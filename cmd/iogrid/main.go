@@ -42,6 +42,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
 )
 
 func main() {

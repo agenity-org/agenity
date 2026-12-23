@@ -29,6 +29,7 @@ RUN apt-get update && apt-get install -y \
 
 # chepherd binary (for the MCP-bridge subprocess claude-code launches).
 COPY --from=chepherd-builder /chepherd /usr/local/bin/chepherd
+RUN ln -s chepherd /usr/local/bin/agenity
 
 # Node.js
 RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \

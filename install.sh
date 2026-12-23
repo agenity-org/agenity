@@ -80,6 +80,7 @@ info "Build ok"
 mkdir -p "$INSTALL_DIR"
 mv "/tmp/chepherd-install-$$" "$INSTALL_DIR/$BIN_NAME"
 chmod +x "$INSTALL_DIR/$BIN_NAME"
+ln -sf "$BIN_NAME" "$INSTALL_DIR/agenity"
 info "Installed → $INSTALL_DIR/$BIN_NAME"
 
 # --- PATH hint ---

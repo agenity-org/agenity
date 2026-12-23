@@ -87,6 +87,7 @@ mkdir -p "${BIN_DIR}"
 tar -xzf "${TMP_DIR}/chepherd.tar.gz" -C "${TMP_DIR}"
 mv "${TMP_DIR}/chepherd" "${BIN_DIR}/chepherd"
 chmod +x "${BIN_DIR}/chepherd"
+ln -sf chepherd "${BIN_DIR}/agenity"
 color ok "installed: ${BIN_DIR}/chepherd"
 
 # Path hint
