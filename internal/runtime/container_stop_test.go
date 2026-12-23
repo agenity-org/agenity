@@ -49,6 +49,7 @@ type fakeContainerRuntime struct {
 	stopped     []string
 	listReturns []string
 	listErr     error
+	during      func() // happens while a container stops
 }
 
 func (f *fakeContainerRuntime) Name() string         { return "fake" }
@@ -63,8 +64,12 @@ func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDi
 func (f *fakeContainerRuntime) SetInstanceUUID(string) {}
 func (f *fakeContainerRuntime) StopContainer(name string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.stopped = append(f.stopped, name)
+	during := f.during
+	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	return nil
 }
 func (f *fakeContainerRuntime) ListAgentContainers() ([]string, error) {

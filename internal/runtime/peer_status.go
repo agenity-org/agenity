@@ -57,16 +57,10 @@ func (r *Runtime) BuildPeerStatus(name string) *PeerStatus {
 	}
 
 	// Look up sessionActivity by session ID. r.Get already locked +
-	// returned the SessionInfo; we need a second look-up by ID to
-	// pull the activity tracker.
+	// returned a copy of the SessionInfo; we need a second look-up by ID
+	// to pull the activity tracker.
 	r.mu.Lock()
-	var act *sessionActivity
-	for id, i := range r.info {
-		if i == info {
-			act = r.activity[id]
-			break
-		}
-	}
+	act := r.activity[info.ID]
 	r.mu.Unlock()
 
 	if act != nil {

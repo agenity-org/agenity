@@ -82,6 +82,8 @@ type ResumableSession struct {
 	Team              string
 	Cwd               string
 	ClaudeSessionUUID string // value passed to the agent's --resume flag
+	ClaudeTokenID     string // the Claude account that was picked, "" when none was
+	ClaudeAccount     string // the Claude account the session ran on
 }
 
 // ─── 2. SkillRepository ───────────────────────────────────────────

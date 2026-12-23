@@ -51,6 +51,9 @@ func toSpawnSpecs(sessions []persistence.ResumableSession) []SpawnSpec {
 			Team:      s.Team,
 			Cwd:       s.Cwd,
 			Role:      RoleWorker,
+
+			ClaudeTokenID: s.ClaudeTokenID,
+			ClaudeAccount: s.ClaudeAccount,
 		}
 		if spec.AgentSlug == "" {
 			spec.AgentSlug = "claude-code"

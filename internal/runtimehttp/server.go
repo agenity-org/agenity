@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -1508,6 +1509,15 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// busyOr400 is the status for a restart or a handoff that was refused: 409 when one
+// of the agents is only just being started, restarted or handed off.
+func busyOr400(err error) int {
+	if errors.Is(err, runtime.ErrBusy) {
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
 // cleanupOrphans implements POST /api/v1/sessions/_cleanup-orphans
 // (#393 P1, deferred from #377). Walks the SessionStore, deletes
 // every row whose name is NOT in the live runtime registry, returns
@@ -1610,6 +1620,14 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		sess, info = s.rt.Get(name)
 	}
 	if sess == nil {
+		// An agent that is just being started has no session either. It is not gone,
+		// and deleting its row would not stop it.
+		if s.rt != nil && (sub == "" && r.Method == http.MethodDelete || sub == "restart" || sub == "handoff") {
+			if err := s.rt.Busy(name); err != nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+				return
+			}
+		}
 		// #357 P0: distinguish persisted-but-not-live (410 Gone, can
 		// resume) from never-existed (404, definitive). The dashboard
 		// uses the distinction to stop the 5s WebSocket attach loop on
@@ -1667,7 +1685,10 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		_ = s.rt.Stop(name)
+		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+			return
+		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
 		// next chepherd restart doesn't auto-resume a stopped container
 		// and re-create the orphan. Without this, every live DELETE
@@ -1716,7 +1737,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	case sub == "restart" && r.Method == http.MethodPost:
 		info2, err := s.rt.Restart(name)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, info2)
@@ -1732,7 +1753,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		}
 		info, err := s.rt.Handoff(name, req.Target)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, info)
@@ -2683,7 +2704,8 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 				}
 				return cwd
 			}(),
-			"claude_uuid": "",
+			"claude_uuid":     "",
+			"claude_token_id": req.MemberOverrides[m.Name].ClaudeTokenID,
 		})
 	}
 	teamDir := filepath.Join(s.rt.StateDir(), "teams", team)
@@ -2752,6 +2774,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		role, _ := m["role"].(string)
 		mcwd, _ := m["cwd"].(string)
 		uuid, _ := m["claude_uuid"].(string)
+		account, _ := m["claude_token_id"].(string)
 		if mcwd == "" {
 			mcwd = loose.Cwd
 		}
@@ -2772,7 +2795,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name: name, AgentSlug: agent, Team: team, Role: role0, Cwd: mcwd,
-			SystemPrompt: sysPrompt, AgentArgs: args,
+			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
 		if err != nil {

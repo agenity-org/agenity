@@ -155,6 +155,8 @@ func (r *SessionRepository) ResumableSessions(ctx context.Context) ([]persistenc
 		}
 		team, _ := state["team"].(string)
 		cwd, _ := state["cwd"].(string)
+		picked, _ := state["claude_token_id"].(string)
+		account, _ := state["claude_account"].(string)
 		out = append(out, persistence.ResumableSession{
 			SessionID:         id,
 			Name:              name,
@@ -162,6 +164,8 @@ func (r *SessionRepository) ResumableSessions(ctx context.Context) ([]persistenc
 			Team:              team,
 			Cwd:               cwd,
 			ClaudeSessionUUID: uuidStr,
+			ClaudeTokenID:     picked,
+			ClaudeAccount:     account,
 		})
 	}
 	return out, rows.Err()

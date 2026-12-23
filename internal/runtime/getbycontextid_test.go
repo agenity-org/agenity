@@ -41,12 +41,12 @@ func TestRuntime_GetByContextID_AcceptsBothShapes(t *testing.T) {
 	rt.mu.Unlock()
 
 	// Lookup by full session ID — the shape /api/v1/sessions returns.
-	if _, gotInfo := rt.GetByContextID(sessID); gotInfo != info {
+	if _, gotInfo := rt.GetByContextID(sessID); gotInfo == nil || gotInfo.ID != info.ID {
 		t.Errorf("GetByContextID(%q) = %v, want %v (lookup-by-ID broken — #216 walk-failure mode)", sessID, gotInfo, info)
 	}
 
 	// Lookup by short @-name — the historical chepherd convention.
-	if _, gotInfo := rt.GetByContextID(name); gotInfo != info {
+	if _, gotInfo := rt.GetByContextID(name); gotInfo == nil || gotInfo.ID != info.ID {
 		t.Errorf("GetByContextID(%q) = %v, want %v (lookup-by-name broken)", name, gotInfo, info)
 	}
 
@@ -81,7 +81,7 @@ func TestRuntime_GetByContextID_IDPreferredOverName(t *testing.T) {
 	rt.byName["real-name"] = conflict
 	rt.mu.Unlock()
 
-	if _, gotInfo := rt.GetByContextID(conflict); gotInfo != infoByID {
+	if _, gotInfo := rt.GetByContextID(conflict); gotInfo == nil || gotInfo.ID != infoByID.ID {
 		t.Errorf("GetByContextID(%q) returned name-match %v, want id-match %v (order wrong)", conflict, gotInfo, infoByID)
 	}
 }
