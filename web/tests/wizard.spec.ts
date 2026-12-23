@@ -325,7 +325,7 @@ test.describe('a changed choice', () => {
     expect(started('team')).toEqual({ generalist: 'solo' });
   });
 
-  test('of the shape resets the skills, the type and the account of a member that both shapes have', async ({ page }) => {
+  test('of the shape resets the skills, the type, the model and the account of a member that both shapes have', async ({ page }) => {
     api.vault = [...claude, { id: 'q', label: 'Q', provider: 'dashscope-api' }];
     await toSkills(page, 'Trio');
     await skill(page, 0, 2).click();
@@ -333,6 +333,7 @@ test.describe('a changed choice', () => {
     await teamName(page).fill('my-team');
     await next(page);
     await page.getByLabel('Agent type for qa').selectOption('qwen-code');
+    await page.getByLabel('Model for backend').selectOption('claude-haiku-4-5');
     await next(page);
     await account(page, 'backend').selectOption('b');
     // The same shape once more is no change.
@@ -350,6 +351,7 @@ test.describe('a changed choice', () => {
     await expect(teamName(page)).toHaveValue('my-team'); // the person wrote it
     await next(page);
     await expect(page.getByLabel('Agent type for qa')).toHaveValue('claude-code');
+    await expect(page.getByLabel('Model for backend')).toHaveValue('claude-opus-4-7');
     await next(page);
     await expect(account(page, 'backend')).toHaveValue('');
     await expect(nextButton(page)).toBeDisabled();
@@ -421,7 +423,7 @@ test.describe('a changed choice', () => {
     api.vault = [...claude];
     await toSkills(page, 'Trio');
     await next(page); await next(page);
-    for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('a');
+    for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('b');
     await expect(page.locator('.state.ok')).toBeVisible();
     await back(page);
     await page.getByLabel('Agent type for frontend').selectOption('codex-cli');
@@ -434,12 +436,12 @@ test.describe('a changed choice', () => {
     await next(page);
     // One agent of claude-code is left. Its choice is on the screen and can be changed.
     const only = page.locator('.row', { hasText: 'claude-code' }).locator('select');
-    await expect(only).toHaveValue('a');
-    await only.selectOption('b');
+    await expect(only).toHaveValue('b'); // not simply the first one of the list
+    await only.selectOption('a');
     await next(page);
     // gemini-cli and qwen-code use the sign-in of the machine: step 5 says so, and the last step lets them go.
     await launch(page, 3);
-    expect(started('account_id')).toEqual({ backend: 'b', frontend: '', qa: '' });
+    expect(started('account_id')).toEqual({ backend: 'a', frontend: '', qa: '' });
     expect(started('agent')).toEqual({ backend: 'claude-code', frontend: 'qwen-code', qa: 'gemini-cli' });
   });
 
