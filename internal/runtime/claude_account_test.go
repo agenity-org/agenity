@@ -178,7 +178,7 @@ func (v listedVault) ListByProvider(string) []VaultCredMeta {
 	var out []VaultCredMeta
 	for _, id := range v.ids {
 		if _, err := v.GetValue(id); err == nil {
-			out = append(out, VaultCredMeta{ID: id, Provider: "claude-oauth"})
+			out = append(out, VaultCredMeta{ID: id, Provider: "claude-oauth", Label: map[string]string{"old": "work"}[id]})
 		}
 	}
 	return out
@@ -285,23 +285,23 @@ func TestTheLogNamesTheAccountThatIsUsed(t *testing.T) {
 		full        bool     // the vault cannot store
 	}{
 		"to the machine": {"old", -time.Hour, -time.Hour, time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; the sign-in of this machine is used", "", 0, nil, false},
+			"agent-7: the account \"work\" (old) has expired and cannot be renewed; the sign-in of this machine is used", "", 0, nil, false},
 		"to the vault": {"old", -time.Hour, time.Hour, -time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; the account newest is used", "", 0, nil, false},
+			"agent-7: the account \"work\" (old) has expired and cannot be renewed; the account newest is used", "", 0, nil, false},
 		"from the machine": {hostAccount, -time.Hour, time.Hour, -time.Hour, false,
 			"agent-7: the sign-in of this machine has expired and cannot be renewed; the account newest is used", "", 0, nil, false},
 		"deleted": {"removed", -time.Hour, time.Hour, -time.Hour, false,
 			"agent-7: the account removed is not there any more; the account newest is used", "", 0, nil, false},
 		"nothing works": {"old", -time.Hour, -time.Hour, -time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; no other account works", "", 0, nil, false},
+			"agent-7: the account \"work\" (old) has expired and cannot be renewed; no other account works", "", 0, nil, false},
 		"without containers": {"old", time.Hour, time.Hour, time.Hour, true,
-			"agent-7: without containers all agents share the sign-in of this machine; the account old is not used", "payload from", 0, nil, false},
+			"agent-7: without containers all agents share the sign-in of this machine; the account \"work\" (old) is not used", "payload from", 0, nil, false},
 		"without containers, none picked": {"", time.Hour, 8 * time.Hour, time.Hour, true,
 			"agent-7: without containers all agents share the sign-in of this machine\n", "payload from", 0, nil, false},
 		"no answer": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, service: http.StatusServiceUnavailable,
-			want: "agent-7: the account old has expired: the service that renews Claude sign-ins gives no usable answer; try again in a few minutes (503 ", never: "is used"},
+			want: "agent-7: the account \"work\" (old) has expired: the service that renews Claude sign-ins gives no usable answer; try again in a few minutes (503 ", never: "is used"},
 		"not stored": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, renewable: []string{"old"}, full: true,
-			want: "the account old was renewed, but the new pair could not be stored: disk full. The stored one is spent", never: "RT-"},
+			want: "the account \"work\" (old) was renewed, but the new pair could not be stored: disk full. The stored one is spent", never: "RT-"},
 	}
 	if c, ok := cases[os.Getenv("ACCOUNT_LOG_CASE")]; ok {
 		machineSignIn(t, signIn("machine", c.machine))

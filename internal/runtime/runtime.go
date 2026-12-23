@@ -3449,7 +3449,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 	}
 	flavorSpec := oauthCredsSpecFor(slug)
 	if flavorSpec != nil && r.sharedHome() {
-		saySharedSignIn(spec)
+		r.saySharedSignIn(spec)
 	}
 	if flavorSpec == nil || flavorSpec.flavor != "claude-code" {
 		if flavorSpec != nil {

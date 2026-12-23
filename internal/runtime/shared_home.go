@@ -306,10 +306,18 @@ const (
 	noAccount   = "__none__"
 )
 
-// accountName is an account in a sentence of the log.
-func accountName(id string) string {
+// accountName is an account in a sentence for a person. The dashboard's list of
+// accounts shows the label and not the id.
+func (r *Runtime) accountName(id string) string {
 	if id == hostAccount {
 		return "the sign-in of this machine"
+	}
+	if r.vault != nil {
+		for _, c := range r.vault.ListByProvider("claude-oauth") {
+			if c.ID == id && c.Label != "" {
+				return fmt.Sprintf("the account %q (%s)", c.Label, id)
+			}
+		}
 	}
 	return "the account " + id
 }
@@ -325,10 +333,10 @@ func (s SpawnSpec) storedAccount() string {
 }
 
 // saySharedSignIn notes that a pick has no effect without containers.
-func saySharedSignIn(spec SpawnSpec) {
+func (r *Runtime) saySharedSignIn(spec SpawnSpec) {
 	unused := ""
 	if id := spec.storedAccount(); id != "" && id != hostAccount && id != noAccount {
-		unused = "; " + accountName(id) + " is not used"
+		unused = "; " + r.accountName(id) + " is not used"
 	}
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: without containers all agents share the sign-in of this machine%s\n", spec.Name, unused)
 }
@@ -452,7 +460,7 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 	if stored != "" {
 		payload, err = fresh(stored)
 		if err == nil && workingClaudeCreds(payload) {
-			say("%s is used (%d bytes)", accountName(stored), len(payload))
+			say("%s is used (%d bytes)", r.accountName(stored), len(payload))
 			return payload, stored, nil
 		}
 		if silent != nil {
@@ -461,13 +469,13 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 			if stored == hostAccount {
 				helps = "sign in again with claude on this machine"
 			}
-			err = fmt.Errorf("%s has expired: %w. If it stays like this, %s", accountName(stored), silent, helps)
+			err = fmt.Errorf("%s has expired: %w. If it stays like this, %s", r.accountName(stored), silent, helps)
 			say("%v", err)
 			return "", "", err
 		}
-		gaveWay = accountName(stored) + " has expired and cannot be renewed; "
+		gaveWay = r.accountName(stored) + " has expired and cannot be renewed; "
 		if err == nil && payload == "" {
-			gaveWay = accountName(stored) + " is not there any more; "
+			gaveWay = r.accountName(stored) + " is not there any more; "
 		}
 	}
 	// What an agent without an account starts with when nothing works: the
@@ -479,7 +487,7 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 	for _, id := range r.claudeAccounts(stored, fs) {
 		payload, err = fresh(id)
 		if err == nil && workingClaudeCreds(payload) {
-			say("%s%s is used (%d bytes)", gaveWay, accountName(id), len(payload))
+			say("%s%s is used (%d bytes)", gaveWay, r.accountName(id), len(payload))
 			return payload, id, nil
 		}
 		if last.account == "" && (err != nil || payload != "") {
@@ -501,7 +509,7 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 		if silent != nil {
 			why = silent.Error()
 		}
-		say("no account works; %s is used, which has expired: %s", accountName(last.account), why)
+		say("no account works; %s is used, which has expired: %s", r.accountName(last.account), why)
 	}
 	return last.payload, last.account, last.err
 }
@@ -559,7 +567,7 @@ func (r *Runtime) freshClaudeCreds(account string, fs agentOAuthCredsSpec) (stri
 	refreshed, ok, err := refreshClaudeOAuthIfNeeded(payload)
 	if ok {
 		if err := r.vault.UpdateValue(account, refreshed); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s was renewed, but the new pair could not be stored: %v. The stored one is spent; sign in again when this one ends\n", accountName(account), err)
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s was renewed, but the new pair could not be stored: %v. The stored one is spent; sign in again when this one ends\n", r.accountName(account), err)
 		}
 	}
 	return refreshed, err
