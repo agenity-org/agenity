@@ -4,6 +4,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.9.7] — 2026-12-24
+
 ### Fixed
 
 - Every start of an agent made a code graph of the folder it worked in, also when that was no repository. Three agents without a folder read your whole home at the same time, and that took every processor for up to 90 seconds. Now there is a graph only in a git repository, and never of your home. Agents that start in one folder share it, one graph is made at a time, and it is made again only when a file changed. A folder with more than 20,000 files gets none. One that takes longer than 90 seconds gets none either, and is tried again only when a file changed. An agent that has none is told why. The graph also grew with every start of an agent, even when no file had changed, and kept calls that were gone from the code. It no longer does.
