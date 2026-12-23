@@ -1,5 +1,5 @@
 // internal/mcpserver/get_task_test.go — #473 Wave K2 unit tests for
-// the chepherd.get_task MCP tool.
+// the agenity.get_task MCP tool.
 //
 // Named assertions K2.G1-G5:
 //

@@ -14,7 +14,7 @@ import (
 //
 // PROBLEM (observed live 2026-06-21, opencode/Groq): a non-claude CLI
 // agent receives a [chepherd-knock] marker but never calls
-// chepherd.get_task, so the task sits in "working" forever and the agent
+// agenity.get_task, so the task sits in "working" forever and the agent
 // pane appears frozen. Two root causes, both outside chepherd's control:
 //
 //   1. Groq returns invalid_request_error ("Failed to call a function.
@@ -66,7 +66,7 @@ func reKnockMax() int {
 	return 2
 }
 
-// MarkTaskFetched records that the recipient called chepherd.get_task for
+// MarkTaskFetched records that the recipient called agenity.get_task for
 // taskID. The MCP server invokes this from its get_task handler after a
 // successful (recipient-scoped) fetch. Thread-safe; the watchdog reads
 // the same set under the same mutex.

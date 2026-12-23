@@ -1,7 +1,7 @@
 // internal/runtime/a2a_reknock_test.go — #79 re-knock watchdog.
 //
 // Pins the observation-based recovery: when a non-claude agent gets a
-// knock but never calls chepherd.get_task (opencode/Groq malformed
+// knock but never calls agenity.get_task (opencode/Groq malformed
 // tool-call → no retry; or stacked-knock stall), the daemon re-injects
 // the knock — UNLESS get_task was seen (MarkTaskFetched) or the task
 // already left "working". Drives reKnockWatch directly with a fake

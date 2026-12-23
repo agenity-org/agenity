@@ -1360,7 +1360,7 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 		}
 		// #671 — surface #669/#672 externally-registered + hub-discovered
 		// peers here too, so the dashboard /api/v1/sessions matches what the
-		// MCP chepherd.list tool returns (parity; see mcpserver/server.go
+		// MCP agenity.list tool returns (parity; see mcpserver/server.go
 		// case "list"). external=true distinguishes them from PTY sessions.
 		if s.rt.Peers() != nil {
 			for _, p := range s.rt.Peers().List() {
@@ -1653,7 +1653,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, info)
 	case sub == "agent-card" && r.Method == http.MethodGet:
 		// #404 P0.1 — per-session AgentCard for peer-awareness. A spawned
-		// agent can call chepherd.get_peer_card(peerName) which fetches
+		// agent can call agenity.get_peer_card(peerName) which fetches
 		// this endpoint to discover the peer's role, capabilities,
 		// skills, current state, scorecard. Sibling of the chepherd-
 		// instance-level /.well-known/agent-card.json (a2a discovery)

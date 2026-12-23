@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -352,7 +353,7 @@ type Runtime struct {
 
 	// spawnHooks are invoked after every successful Spawn with the new
 	// session + its canonical name. The messagebus relay registers a
-	// hook here so dynamically-spawned agents (via chepherd.spawn MCP
+	// hook here so dynamically-spawned agents (via agenity.spawn MCP
 	// tool) get their output watched for @target relay routing.
 	spawnHooks []func(*session.Session, string)
 
@@ -442,7 +443,7 @@ func (r *Runtime) WithShepherd(s scrummaster.ScrumMaster) *Runtime {
 
 // RecordEvent appends an event to the runtime's audit log. Called by
 // runtime internals on spawn/exit/scorecard/etc. and by agents via the
-// chepherd.record_event MCP tool.
+// agenity.record_event MCP tool.
 //
 // v0.9.2 (#208): when a shepherd is attached via WithShepherd, the
 // event is also broadcast to scrummaster.Observe so band/judge/signals
@@ -1660,7 +1661,7 @@ func (r *Runtime) MarkAllInboxRead() int {
 // the given team, excluding self) used by materializeAgentBriefing
 // to populate the per-agent CLAUDE.md at spawn time. Best-effort:
 // peers spawned AFTER this snapshot won't appear in the static list;
-// the agent is expected to use chepherd.list_sessions for live data
+// the agent is expected to use agenity.list for live data
 // (called out in the CLAUDE.md text). #395.
 func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
 	r.mu.Lock()
@@ -2726,11 +2727,11 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 				"X-Chepherd-Agent": sessionName,
 			}
 		}
-		cfg = map[string]any{"mcpServers": map[string]any{"chepherd": entry}}
+		cfg = map[string]any{"mcpServers": map[string]any{"agenity": entry}}
 	} else {
 		cfg = map[string]any{
 			"mcpServers": map[string]any{
-				"chepherd": map[string]any{
+				"agenity": map[string]any{
 					"command": chepBin,
 					"args":    []string{"mcp", "--url", mcpURL},
 					"env":     mcpEnv,
@@ -2937,7 +2938,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			security["auth"] = map[string]any{"selectedType": "gemini-api-key"}
 		}
 		cfg = map[string]any{
-			"mcpServers": map[string]any{"chepherd": entry},
+			"mcpServers": map[string]any{"agenity": entry},
 			"security":   security,
 		}
 		// #79 — pin gemini-3.1-flash-lite via settings.model.name (mirrors the
@@ -2964,7 +2965,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if httpURL != "" {
 			entry = map[string]any{"type": "http", "url": httpURL, "headers": headers, "tools": []string{"*"}}
 		}
-		cfg = map[string]any{"mcpServers": map[string]any{"chepherd": entry}}
+		cfg = map[string]any{"mcpServers": map[string]any{"agenity": entry}}
 	case "opencode":
 		rel = filepath.Join(".config", "opencode", "opencode.json")
 		// opencode's MCP block: top-level "mcp" key. remote (http) or local
@@ -2980,7 +2981,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		}
 		cfg = map[string]any{
 			"$schema": "https://opencode.ai/config.json",
-			"mcp":     map[string]any{"chepherd": chepEntry},
+			"mcp":     map[string]any{"agenity": chepEntry},
 			// TPM-fit slim, MEASURED live 2026-06-21 against Cerebras + Groq via
 			// a token-counting proxy. opencode's baseline per-turn request is huge
 			// (measured 11,034 prompt_tokens for a trivial reply): opencode's own
@@ -2997,8 +2998,8 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			//       re-enables ("chepherd_get_task") that NEVER matched the real
 			//       tool names. opencode names MCP tools <server>_<tool> where the
 			//       chepherd server's tools are ALREADY "chepherd.<x>", so the
-			//       sanitized name is the DOUBLE-prefixed "chepherd_chepherd_<x>"
-			//       (verified live). The deny-wildcard "chepherd_chepherd_*" sorts
+			//       sanitized name is the DOUBLE-prefixed "agenity_agenity_<x>"
+			//       (verified live). The deny-wildcard "agenity_agenity_*" sorts
 			//       BEFORE the specific allows under Go's alphabetical map marshal
 			//       ('*'=0x2A < '_a'/'_g'/'_l'/'_s'), and opencode applies last-
 			//       entry-wins over Object.entries insertion order, so the specific
@@ -3086,12 +3087,12 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 // Names are opencode's sanitized form <server>_<tool>. The chepherd MCP
 // server registers tools already named "chepherd.<x>", and opencode
 // prefixes the server id and replaces '.' with '_', yielding the
-// DOUBLE-prefixed "chepherd_chepherd_<x>" (verified live 2026-06-21).
+// DOUBLE-prefixed "agenity_agenity_<x>" (verified live 2026-06-21).
 var opencodeMeshTools = []string{
-	"chepherd_chepherd_get_task",
-	"chepherd_chepherd_send_to_session",
-	"chepherd_chepherd_alert_human",
-	"chepherd_chepherd_list",
+	"agenity_agenity_get_task",
+	"agenity_agenity_send_to_session",
+	"agenity_agenity_alert_human",
+	"agenity_agenity_list",
 }
 
 // opencodeToolSlim builds the opencode.json "tools" map: deny every
@@ -3101,8 +3102,8 @@ var opencodeMeshTools = []string{
 // CORRECTNESS (the #743 bug this fixes): opencode resolves the "tools"
 // map into permissions by iterating Object.entries and applying
 // last-entry-wins. Go's json.Marshal sorts map keys alphabetically, and
-// the deny-wildcard "chepherd_chepherd_*" sorts BEFORE the specific
-// "chepherd_chepherd_<x>" allows ('*' = 0x2A precedes '_a'/'_g'/'_l'/'_s'),
+// the deny-wildcard "agenity_agenity_*" sorts BEFORE the specific
+// "agenity_agenity_<x>" allows ('*' = 0x2A precedes '_a'/'_g'/'_l'/'_s'),
 // so the specific allows land last and win. The old #743 slim used
 // "chepherd*": false with single-prefix re-enables that never matched the
 // real double-prefixed names, so every chepherd tool stayed denied.
@@ -3117,7 +3118,7 @@ func opencodeToolSlim() map[string]any {
 		"glob": false, "grep": false, "webfetch": false, "websearch": false,
 		"skill": false, "task": false, "todowrite": false, "patch": false,
 		// deny every chepherd MCP tool…
-		"chepherd_chepherd_*": false,
+		"agenity_agenity_*": false,
 	}
 	// …then re-enable only the mesh-essential ones.
 	for _, name := range opencodeMeshTools {
@@ -3137,14 +3138,14 @@ func opencodeMeshPrompt(name string) string {
 		`Call MCP tools as native tool calls (never as bash).
 
 Available chepherd tools:
-- chepherd_chepherd_get_task(taskID): fetch an inbound task envelope
-- chepherd_chepherd_send_to_session(name, body): reply to or message a peer
-- chepherd_chepherd_alert_human(kind, urgency, body): escalate to the operator
-- chepherd_chepherd_list: list peers
+- agenity_agenity_get_task(taskID): fetch an inbound task envelope
+- agenity_agenity_send_to_session(name, body): reply to or message a peer
+- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator
+- agenity_agenity_list: list peers
 
 KNOCK PROTOCOL: when your input contains a line like [chepherd-knock taskID=<uuid> from=<name>], `+
-		`a peer sent you a task. Handle it now: (1) call chepherd_chepherd_get_task with that taskID `+
-		`to read the request; (2) do the task; (3) call chepherd_chepherd_send_to_session with `+
+		`a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID `+
+		`to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with `+
 		`name=<from> and body=<your reply>. Also print your reply. Be concise — do not call tools you do not need.`, name)
 }
 
@@ -4211,9 +4212,9 @@ func (r *Runtime) ListMemberships(agentName, teamName string) []*Membership {
 }
 
 // SetReviewAxis records a per-axis review on a target agent. Used by
-// reviewer agents in the council pattern (v0.6-C). Multiple reviewers
-// can write different axes for the same target; the shepherd composes
-// the final scorecard by reading all of them.
+// reviewer agents in the council pattern (v0.6-C). Each reviewer has one
+// review per axis and target, and a new one replaces only their own; the
+// shepherd composes the final scorecard by reading all of them.
 func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, note string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -4223,7 +4224,7 @@ func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, no
 	if r.axisReviews[target] == nil {
 		r.axisReviews[target] = make(map[string]*AxisReview)
 	}
-	r.axisReviews[target][axis] = &AxisReview{
+	r.axisReviews[target][axis+"\x00"+reviewer] = &AxisReview{
 		Reviewer: reviewer,
 		Axis:     axis,
 		Score:    score,
@@ -4234,20 +4235,18 @@ func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, no
 	return nil
 }
 
-// ListReviews returns all per-axis reviews for a target agent. Used by
-// the shepherd to compose a final scorecard.
+// ListReviews returns all per-axis reviews for a target agent, oldest first.
+// Used by the shepherd to compose a final scorecard.
 func (r *Runtime) ListReviews(target string) []*AxisReview {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	byAxis := r.axisReviews[target]
-	if byAxis == nil {
-		return nil
-	}
-	out := make([]*AxisReview, 0, len(byAxis))
-	for _, rev := range byAxis {
+	reviews := r.axisReviews[target]
+	out := make([]*AxisReview, 0, len(reviews))
+	for _, rev := range reviews {
 		c := *rev
 		out = append(out, &c)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out
 }
 

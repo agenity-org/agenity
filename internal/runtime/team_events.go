@@ -164,7 +164,7 @@ func (r *Runtime) fanOutTeamEvent(ev teamEvent) {
 func renderTeamEventNotification(ev teamEvent) string {
 	switch ev.Kind {
 	case TeamEventJoin:
-		return fmt.Sprintf("\n[chepherd team-event] `%s` joined team `%s` as `%s` — use `chepherd.get_peer_card(\"%s\")` for details\n",
+		return fmt.Sprintf("\n[chepherd team-event] `%s` joined team `%s` as `%s` — use `agenity.get_peer_card(\"%s\")` for details\n",
 			ev.Agent, ev.Team, ev.NewRole, ev.Agent)
 	case TeamEventLeave:
 		return fmt.Sprintf("\n[chepherd team-event] `%s` left team `%s` (was `%s`)\n",
@@ -312,10 +312,10 @@ func renderTeamCanon(team string, topology string, members []teamCanonMemberBrie
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "## How to coordinate within this team\n\n")
-	fmt.Fprintf(&b, "- Use `chepherd.list_sessions` for live peers\n")
-	fmt.Fprintf(&b, "- Use `chepherd.get_peer_card(name)` for a peer's capabilities + skills\n")
-	fmt.Fprintf(&b, "- Use `chepherd.peer_status(name)` for a peer's live activity\n")
-	fmt.Fprintf(&b, "- Use `chepherd.send_to_session(name, body)` to message a peer\n\n")
+	fmt.Fprintf(&b, "- Use `agenity.list` for live peers\n")
+	fmt.Fprintf(&b, "- Use `agenity.get_peer_card(name)` for a peer's capabilities + skills\n")
+	fmt.Fprintf(&b, "- Use `agenity.peer_status(name)` for a peer's live activity\n")
+	fmt.Fprintf(&b, "- Use `agenity.send_to_session(name, body)` to message a peer\n\n")
 	fmt.Fprintf(&b, "_Materialized by chepherd on every team membership change._\n")
 	return b.String()
 }

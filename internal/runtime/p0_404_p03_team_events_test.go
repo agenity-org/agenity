@@ -36,7 +36,7 @@ func TestP0_404_P03_RenderTeamEventNotification_Shape(t *testing.T) {
 			contains: []string{
 				"[chepherd team-event]",
 				"`beta` joined team `dev` as `reviewer`",
-				"chepherd.get_peer_card(\"beta\")",
+				"agenity.get_peer_card(\"beta\")",
 			},
 		},
 		{
@@ -89,10 +89,10 @@ func TestP0_404_P03_RenderTeamCanon_HasCurrentMembers(t *testing.T) {
 		"## Current members",
 		"**`alpha`** — role `worker`, agent `claude-code`",
 		"**`beta`** — role `reviewer`, agent `claude-code`",
-		"chepherd.list_sessions",
-		"chepherd.get_peer_card",
-		"chepherd.peer_status",
-		"chepherd.send_to_session",
+		"agenity.list",
+		"agenity.get_peer_card",
+		"agenity.peer_status",
+		"agenity.send_to_session",
 	}
 	for _, sub := range required {
 		if !strings.Contains(body, sub) {

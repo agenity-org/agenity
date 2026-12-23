@@ -7,7 +7,7 @@ import (
 // PeerStatus is the live-state shape returned by:
 //
 //	GET /api/v1/sessions/<name>/peer-status   (HTTP)
-//	chepherd.peer_status(name)                 (MCP tool)
+//	agenity.peer_status(name)                 (MCP tool)
 //
 // Distinct from PeerAgentCard (#404 P0.1) which is the
 // capabilities-and-skills surface. PeerStatus answers "what is

@@ -1,5 +1,5 @@
 // internal/mcpserver/list_peers_test.go — unit tests for the #474
-// Wave K3 chepherd.list_peers MCP tool.
+// Wave K3 agenity.list_peers MCP tool.
 //
 // Asserts the §10 Pattern 1 step 1 contract: team-scoped Agent Card
 // directory in the {sid, name, agent_card_url} shape matching
@@ -85,7 +85,7 @@ func TestK3_ListPeers_TeamScope_FiltersBothDirections(t *testing.T) {
 
 // TestK3_ListPeers_EmptyTeamFilter_ReturnsEmpty pins the design
 // decision: list_peers with empty team filter returns empty (NOT
-// global). The global view is chepherd.list — list_peers is
+// global). The global view is agenity.list — list_peers is
 // team-scoped by contract.
 func TestK3_ListPeers_EmptyTeamFilter_ReturnsEmpty(t *testing.T) {
 	infos := []*runtime.SessionInfo{

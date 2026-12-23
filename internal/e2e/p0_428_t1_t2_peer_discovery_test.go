@@ -525,7 +525,7 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 
 	// T2.B4 — agent-card endpoint reflects the same skills set.
 	// This is the surface the dashboard 🎮 Skills tab consumes
-	// (#404 P0.1) and the chepherd.get_peer_card MCP tool returns.
+	// (#404 P0.1) and the agenity.get_peer_card MCP tool returns.
 	req, _ := http.NewRequest(http.MethodGet, h.base()+"/sessions/"+agent+"/agent-card", nil)
 	if h.bootstrapTok != "" {
 		req.Header.Set("Authorization", "Bearer "+h.bootstrapTok)

@@ -216,7 +216,7 @@ func (e *a2aEndpoint) Addr() string {
 }
 
 // Store returns the runner's task store so other surfaces
-// (chepherd.get_task MCP tool — #473 Wave K2) can read tasks
+// (agenity.get_task MCP tool — #473 Wave K2) can read tasks
 // persisted by the A2A SendMessage path. nil when the endpoint
 // wasn't started.
 func (e *a2aEndpoint) Store() *sqlite.Store {

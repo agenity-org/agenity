@@ -5,7 +5,7 @@
 
 **A runtime and dashboard for teams of AI coding agents.** Start agents with roles, let them message each other, and steer the whole team from one screen. Open source, self-hosted, and not tied to one model.
 
-> **The name.** Agenity was called *chepherd* until June 2026. The command, the settings (`CHEPHERD_*`), the agent tools (`chepherd.*`) and the data folders still carry the old name.
+> **The name.** Agenity was called *chepherd* until June 2026. The command and the settings answer to both names (`agenity` and `chepherd`, `AGENITY_*` and `CHEPHERD_*`). The data folders and the container names still carry the old one.
 
 ## What it does
 

@@ -2,7 +2,7 @@
 // operator-reply drop (operator-reported 2026-06-20).
 //
 // Bug: an operator message reaches an agent with from="operator". The agent
-// replies via chepherd.send_to_session("operator", body) per the knock-pattern
+// replies via agenity.send_to_session("operator", body) per the knock-pattern
 // briefing. But "operator" is the human, not an agent PTY session, so
 // s.rt.Get("operator") returned nil and the shim answered "no such session:
 // operator" — the reply was silently dropped and never reached the Talk

@@ -531,7 +531,7 @@
     </label>
 
     <!-- #725 — Plugins: Graphify code-graph (default on; opt out per launch) -->
-    <label class="recipe" title="Builds a per-agent code knowledge graph on spawn (tree-sitter, no LLM). Queryable via chepherd.graph_explain / graph_path. Uncheck to skip.">
+    <label class="recipe" title="Builds a per-agent code knowledge graph on spawn (tree-sitter, no LLM). Queryable via agenity.graph_explain / graph_path. Uncheck to skip.">
       <input type="checkbox" bind:checked={graphifyEnabled} />
       Graphify code-graph plugin <span class="plugin-hint">— built on spawn, queryable by the agent</span>
     </label>

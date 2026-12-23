@@ -57,7 +57,7 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 func (r *Runtime) writeSettings(path string, cfg map[string]any) error {
 	homeFiles.Lock()
 	defer homeFiles.Unlock()
-	merged, loses := addToSettings(path, cfg, r.lastWritten(path) != "")
+	merged, loses := addToSettings(path, cfg)
 	b, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func (r *Runtime) writeSettings(path string, cfg map[string]any) error {
 func sharedHomeBriefing(spec SpawnSpec, peers []PeerBrief) string {
 	var b strings.Builder
 	b.WriteString(strings.Replace(renderAgentClaudeMD(spec, peers), briefingRegenNote,
-		"This briefing was given to you at start and does not change. Call `chepherd.list` for the agents that are there now.\n\n", 1))
+		"This briefing was given to you at start and does not change. Call `agenity.list` for the agents that are there now.\n\n", 1))
 	writeEmbeddedSkills(&b, spec)
 	return b.String()
 }
@@ -127,9 +127,9 @@ func isGeneratedBriefing(s string) (generated, only bool) {
 
 // addToSettings returns the settings file at path with cfg added to it: what
 // cfg names wins, one level down as well, and everything else stays. loses says
-// that a value is replaced that somebody else set; the daemon's own tool server
-// changes with every agent and counts only in a file it has not written yet.
-func addToSettings(path string, cfg map[string]any, writtenBefore bool) (merged map[string]any, loses bool) {
+// that a value is replaced that somebody else set; an entry of the daemon's own
+// tool server changes with every agent and does not count.
+func addToSettings(path string, cfg map[string]any) (merged map[string]any, loses bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return cfg, false
@@ -143,24 +143,38 @@ func addToSettings(path string, cfg map[string]any, writtenBefore bool) (merged 
 	if _, err := dec.Token(); err != io.EOF {
 		return cfg, true // a comment after the settings, for one, cannot be merged
 	}
-	set := func(m map[string]any, key string, value any, ours bool) {
-		if old, there := m[key]; there && !sameJSON(old, value) && !(ours && writtenBefore) {
+	set := func(m map[string]any, key string, value any) {
+		if old, there := m[key]; there && !sameJSON(old, value) && !isOurServer(old) {
 			loses = true
 		}
 		m[key] = value
+	}
+	// The server was called chepherd until December 2026. Our own entry goes, or
+	// the agent would have every tool twice.
+	for _, key := range []string{"mcpServers", "mcp"} {
+		if servers, ok := own[key].(map[string]any); ok && isOurServer(servers["chepherd"]) {
+			delete(servers, "chepherd")
+		}
 	}
 	for key, value := range cfg {
 		theirs, both := own[key].(map[string]any)
 		add, ok := value.(map[string]any)
 		if !both || !ok {
-			set(own, key, value, false)
+			set(own, key, value)
 			continue
 		}
 		for k, v := range add {
-			set(theirs, k, v, (key == "mcpServers" || key == "mcp") && (k == "chepherd" || k == "agenity"))
+			set(theirs, k, v)
 		}
 	}
 	return own, loses
+}
+
+// isOurServer says whether a tool server in a settings file is the daemon's: it
+// names the agent it was written for.
+func isOurServer(entry any) bool {
+	b, err := json.Marshal(entry)
+	return err == nil && (bytes.Contains(b, []byte(`"CHEPHERD_AGENT_NAME":`)) || bytes.Contains(b, []byte(`"X-Chepherd-Agent":`)))
 }
 
 func sameJSON(a, b any) bool {

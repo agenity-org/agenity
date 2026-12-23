@@ -407,7 +407,7 @@ func BridgeStdioToHTTP(url string) error {
 			// Response shape in the client's schema, so claude-code
 			// fails validation and DROPS the whole stdio connection
 			// ("STDIO connection dropped after 0s uptime") — every
-			// chepherd.* tool then silently disappears from the agent's
+			// agenity.* tool then silently disappears from the agent's
 			// context and it reports "/mcp not connected, can't reach
 			// peers". Swallow those orphan frames here so the agent only
 			// ever sees well-formed traffic.

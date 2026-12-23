@@ -5,7 +5,7 @@ import Layout from '../../layouts/Layout.astro';
   <main class="container" style="padding: 4rem 0;">
     <h1 style="font-size: 2.5rem;">Agenity-spawned peers vs. Claude Code's sub-agents</h1>
     <p style="font-size: 1.1rem; color: #ccc; margin: 1rem 0 2rem;">
-      Claude Code can already spawn sub-agents and run worktrees. Why use <code>chepherd.spawn_session</code> instead?
+      Claude Code can already spawn sub-agents and run worktrees. Why use <code>agenity.spawn</code> instead?
     </p>
 
     <h2 style="margin-top: 1.5rem;">Claude Code's built-in sub-agents</h2>
@@ -29,7 +29,7 @@ import Layout from '../../layouts/Layout.astro';
 
     <h2 style="margin-top: 2.5rem;">When to use which</h2>
     <p style="color: #aaa;">
-      Claude Code's internal sub-agents are great for short, contained tasks — a 30-second fork to count files, search a codebase, or run a single tool call. <code>chepherd.spawn_session</code> is the right call for long-running peers that should be:
+      Claude Code's internal sub-agents are great for short, contained tasks — a 30-second fork to count files, search a codebase, or run a single tool call. <code>agenity.spawn</code> is the right call for long-running peers that should be:
     </p>
     <ul style="color: #aaa; line-height: 1.8; margin-top: 0.5rem;">
       <li>Watched by the operator</li>

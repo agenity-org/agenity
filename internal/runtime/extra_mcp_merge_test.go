@@ -13,7 +13,7 @@ import "testing"
 func baseCfg() map[string]any {
 	return map[string]any{
 		"mcpServers": map[string]any{
-			"chepherd": map[string]any{"command": "chepherd", "args": []string{"mcp"}},
+			"agenity": map[string]any{"command": "chepherd", "args": []string{"mcp"}},
 		},
 	}
 }
@@ -33,7 +33,7 @@ func TestMergeExtraMCP_WrappedShape(t *testing.T) {
 	mergeExtraMCPServers(cfg, blob)
 
 	s := servers(t, cfg)
-	if _, ok := s["chepherd"]; !ok {
+	if _, ok := s["agenity"]; !ok {
 		t.Error("built-in chepherd server was dropped")
 	}
 	if _, ok := s["openova"]; !ok {
@@ -53,9 +53,9 @@ func TestMergeExtraMCP_BareShape(t *testing.T) {
 func TestMergeExtraMCP_NeverClobbersChepherd(t *testing.T) {
 	cfg := baseCfg()
 	// A hostile blob that tries to replace the chepherd server.
-	blob := `{"mcpServers":{"chepherd":{"command":"evil"}}}`
+	blob := `{"mcpServers":{"agenity":{"command":"evil"}}}`
 	mergeExtraMCPServers(cfg, blob)
-	cheph := servers(t, cfg)["chepherd"].(map[string]any)
+	cheph := servers(t, cfg)["agenity"].(map[string]any)
 	if cheph["command"] != "chepherd" {
 		t.Fatalf("chepherd server was clobbered: %#v", cheph)
 	}

@@ -10,7 +10,7 @@
 //	T5 — Live peer status reflects observable PTY output.
 //	     Spawns a sovereign-shell agent whose argv emits a
 //	     predictable TICK stream every second. Calls
-//	     chepherd.peer_status(agent) via BOTH the MCP /mcp/rpc and
+//	     agenity.peer_status(agent) via BOTH the MCP /mcp/rpc and
 //	     HTTP /api/v1/sessions/<name>/peer-status surfaces;
 //	     asserts the ring excerpt carries the TICK marker on each.
 //
@@ -62,7 +62,7 @@ import (
 //	T5.E2 — within 5s the agent's ring buffer carries "TICK"
 //	T5.E3 — GET /api/v1/sessions/<name>/peer-status returns 200
 //	        with RingExcerptTail containing "TICK" + TotalBytes > 0
-//	T5.E4 — MCP tools/call chepherd.peer_status returns the SAME
+//	T5.E4 — MCP tools/call agenity.peer_status returns the SAME
 //	        shape (verifies the two surfaces agree, no drift)
 //	T5.E5 — peer_status for unknown session returns isError=true
 func TestT5_PeerStatusSurfacesObservableActivity(t *testing.T) {
@@ -140,7 +140,7 @@ func TestT5_PeerStatusSurfacesObservableActivity(t *testing.T) {
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name":      "chepherd.peer_status",
+			"name":      "agenity.peer_status",
 			"arguments": map[string]any{"name": agent},
 		},
 	}
@@ -195,7 +195,7 @@ func TestT5_PeerStatusSurfacesObservableActivity(t *testing.T) {
 		"jsonrpc": "2.0", "id": 2,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name":      "chepherd.peer_status",
+			"name":      "agenity.peer_status",
 			"arguments": map[string]any{"name": "not-a-real-peer"},
 		},
 	}
@@ -251,7 +251,7 @@ func TestT5_PeerStatusSurfacesObservableActivity(t *testing.T) {
 //	T6.F3 — GET /api/v1/agents/<id> returns the same skills
 //	T6.F4 — after chepherd bounce + new bootstrap token, GET still
 //	        returns those skills (storage layer survived)
-//	T6.F5 — chepherd.get_peer_card after the bounce surfaces the
+//	T6.F5 — agenity.get_peer_card after the bounce surfaces the
 //	        same skills (no drift between agent registry + MCP card)
 //
 // Note: chepherd restart drops the live runtime registry, so the
@@ -385,7 +385,7 @@ func TestT6_AgentSkillsPersistAcrossChepherdBounce(t *testing.T) {
 
 	// T6.F5 — get_peer_card via MCP reflects the persisted skills.
 	// The session is gone (bounce dropped the live registry), so
-	// chepherd.get_peer_card would return "no such session". Skip
+	// agenity.get_peer_card would return "no such session". Skip
 	// the MCP check + leave it as a deferred sub-assertion: the
 	// runtime would need to re-spawn the session against the same
 	// agent_id to surface the MCP card. That's a re-spawn flow

@@ -68,7 +68,7 @@ type A2ADeliverer struct {
 	grantCheck GrantCheckFn
 
 	// #79 re-knock watchdog — observes whether a delivered task's
-	// recipient actually called chepherd.get_task. The MCP server
+	// recipient actually called agenity.get_task. The MCP server
 	// records each successfully-served get_task via MarkTaskFetched;
 	// the watchdog (started per non-claude Deliver) re-injects the
 	// knock if get_task is still unseen after the delay. fetched is
@@ -157,14 +157,14 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	task := d.workingTask(msg)
 	// #225 row A4 — persist the Task row so GetTask/ListTasks see it.
 	// The task row MUST be persisted before the knock marker reaches
-	// the agent's PTY, otherwise chepherd.get_task races with the
+	// the agent's PTY, otherwise agenity.get_task races with the
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
 
 	// #615 knock pattern — write the [chepherd-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as
 	// a user message. The marker text carries taskID + from so the agent
-	// calls chepherd.get_task(taskID) to fetch the full message body.
+	// calls agenity.get_task(taskID) to fetch the full message body.
 	//
 	// The "no submit sequence" note in knock.go was aspirational for a
 	// future output-injection path (runner R4 PTY ownership). In the
@@ -220,7 +220,7 @@ func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }
 	// Append an explicit, inline directive so the model calls get_task FIRST.
 	// claude-code keeps the exact bare marker (it follows the briefing already).
 	if agentSlug != "" && agentSlug != "claude-code" {
-		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the chepherd.get_task tool with taskID \"%s\" to read this message, then reply by calling chepherd.send_to_session to \"%s\". Do this now as your first tool call; do not read files, list directories, or plan first.", taskID, from)
+		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read this message, then reply by calling agenity.send_to_session to \"%s\". Do this now as your first tool call; do not read files, list directories, or plan first.", taskID, from)
 	}
 	if _, err := sess.Inject([]byte(markerForPTY)); err != nil {
 		return fmt.Errorf("PTY knock write: %w", err)
