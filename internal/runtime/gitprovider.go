@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/hkdf"
@@ -39,9 +41,13 @@ type GitProvider struct {
 	RepoURL      string          `json:"repo_url"`      // e.g. https://github.com/org/repo
 	Token        string          `json:"-"`             // cleartext — NEVER persisted
 	TokenCipher  string          `json:"token_cipher,omitempty"` // base64(nonce|ciphertext)
+	User         string          `json:"user,omitempty"` // the name that a password was typed with; a token needs none
 	DisplayName  string          `json:"display_name"`  // user-facing label
 	RegisteredAt time.Time       `json:"registered_at"`
 }
+
+// gitProvidersMu guards a change of the list, from its reading to its writing.
+var gitProvidersMu sync.Mutex
 
 func gitProvidersPath(stateDir string) string {
 	return filepath.Join(stateDir, "git-providers.json")
@@ -74,6 +80,9 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	var migrationNeeded bool
 	kept := providers[:0]
 	for _, p := range providers {
+		if p.CleanAddress() { // until 0.9.5 it was stored as it was typed
+			migrationNeeded = true
+		}
 		if p.TokenCipher == "" {
 			kept = append(kept, p)
 			continue
@@ -115,6 +124,14 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 		migrationNeeded = true // force re-save so dropped entry disappears from disk
 	}
 	providers = kept
+	if migrationNeeded {
+		// Without the password two can be the same server: the later one stays.
+		last := map[string]*GitProvider{}
+		for _, p := range providers {
+			last[p.ID] = p
+		}
+		providers = slices.DeleteFunc(providers, func(p *GitProvider) bool { return last[p.ID] != p })
+	}
 	// One-shot migration: re-encrypt under the stable key so the
 	// next load + every subsequent container bounce is robust. Also
 	// flushes any dropped unrecoverable entries to disk.
@@ -160,7 +177,12 @@ func SaveGitProviders(stateDir string, providers []*GitProvider) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(gitProvidersPath(stateDir), b, 0o600)
+	// Complete or not at all: a password from an old clone may be nowhere else.
+	path := gitProvidersPath(stateDir)
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 // deriveProviderKey returns a 32-byte AES key for git-providers.json
@@ -287,6 +309,8 @@ func aesDecrypt(key []byte, enc string) (string, error) {
 
 // UpsertGitProvider adds or replaces a provider by ID.
 func UpsertGitProvider(stateDir string, p *GitProvider) error {
+	gitProvidersMu.Lock()
+	defer gitProvidersMu.Unlock()
 	providers, err := LoadGitProviders(stateDir)
 	if err != nil {
 		return err
@@ -303,6 +327,8 @@ func UpsertGitProvider(stateDir string, p *GitProvider) error {
 
 // DeleteGitProvider removes a provider by ID.
 func DeleteGitProvider(stateDir string, id string) error {
+	gitProvidersMu.Lock()
+	defer gitProvidersMu.Unlock()
 	providers, err := LoadGitProviders(stateDir)
 	if err != nil {
 		return err

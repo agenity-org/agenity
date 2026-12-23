@@ -193,6 +193,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("runtime: open persistence store %q: %w", persistDB, err)
 	}
 	defer func() { _ = store.Close() }()
+	if self, err := os.Executable(); err == nil {
+		runtime.CleanStateCommand = []string{self, cleanStateCmd.Name()}
+	}
 	// Who may use the daemon is settled before anything listens, also when
 	// --listen is empty: the tool server needs the same check. It comes after
 	// the database: of two daemons started at once on a new folder one may end

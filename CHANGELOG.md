@@ -48,6 +48,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A saved team started, or tried to, although its folder could not be made. Now none of its agents starts, and the answer says why.
 - Errors on the page when a terminal pane was opened or closed or when only a supervising agent ran, and two connections of one pane after a change of the theme.
 - On a phone the panes stand one above the other. The second one was cut off at the right edge.
+- In a repository that Agenity made or cloned, `.mcp.json` and `graphify-out/` showed up as new files, so an agent could commit them. Git now leaves them out there. In a folder of your own nothing changes: add them to its `.gitignore` if you want the same.
+- With podman and Agenity directly on the machine, only the first agent started in a repository cloned from GitHub or another git server. A second one, or the first one again, ended with `fork/exec …/podman: permission denied`. They start now, and the dashboard goes on showing the branch and the link of the repository.
+- An agent can fetch from and push to a repository that was cloned with a stored token. It had the token only as `GITHUB_TOKEN` and the like, which git does not read. In such a clone git now uses the account that is stored for the git server, not one of your machine. Only agents get it: in your own terminal git finds no login there.
+- With podman, agents could write in a cloned repository only when the state folder ended in `/state/chepherd`, so not with the one that Agenity takes by itself (`~/.local/state/chepherd-v05`). Every `--state-dir` works now.
 
 ### Security
 
@@ -66,6 +70,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs. A few cannot be passed and are left out, and the log then names them: one that the container sets itself (`HOME`, `TERM`), one whose name ends in `*`, and a shell function (`BASH_FUNC_…`).
 - The password of the embedded Gitea was on the command line that makes its account. Gitea now makes the password up itself. An account that is there already keeps its password.
 - `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are. If one of them was a key, delete the old logs of the runner and replace the key.
+- **A password in the address of a repository stood in clear, in every version since 0.9.0.** That is each name with a password, and each token, that you typed in an address (`https://name:password@host/…`, `https://token@host/…`), and with podman or docker the password of the built-in Gitea.
+
+  | Where | Versions |
+  |---|---|
+  | the process list of the machine; `.git/config` of the clone; the state folder; the dashboard and the API, and so the other agents | all since 0.9.0 |
+  | the name of the clone's folder (not for Gitea) | all since 0.9.0 |
+  | the daemon's log, at each start of an agent in such a folder | builds of `main` since 30 May 2026, the tag v0.9.4, 0.9.5 |
+
+  Now git gets the password in a variable of the agent, and one that you type is stored encrypted, as the token of that git server. At its start this version does the same with the passwords in the addresses of old clones, and takes them out there. If it cannot store one, it leaves that clone as it is and says so in the log. It does not look into submodules or into a second repository inside a clone.
+
+  **Old folders keep their names**, so that no work is lost. If a name holds a password, the log and an event in the dashboard say so at each start of the daemon, with the address of the repository. While agents work in such a folder, its name still shows in the process list, the log and the dashboard. A saved team goes on in its old folder. If you choose the repository again, it is cloned into a new folder, and what was not pushed is only in the old one.
+
+  What to do:
+  1. Replace each password and token that you typed in an address, at the git server. Then remove the old one in the settings, under "Accounts & Providers", and connect the git server again with the new one.
+  2. For each folder that the log names: start an agent in it and let it push what is not pushed. Then delete the folder, with podman by `podman unshare rm -r <folder>`.
+  3. Delete the old logs of the daemon, and copies of them.
+
+  The password of the built-in Gitea stays the same; Agenity cannot replace it yet.
 
 ## [0.9.5] — 2026-12-23
 

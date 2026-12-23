@@ -37,8 +37,8 @@ const (
 
 // EmbeddedGiteaInfo describes the live embedded Gitea instance.
 type EmbeddedGiteaInfo struct {
-	// CloneURLBase is the base URL agents use to clone. Format:
-	// http://<user>:<pass>@chepherd-gitea:3000 (network-internal) or
+	// CloneURLBase is the base URL agents use to clone, without a user or
+	// password: http://chepherd-gitea:3000 (network-internal) or
 	// http://localhost:3000 (host-side). The runtime picks the one
 	// reachable from where the agent will run.
 	CloneURLBase string `json:"clone_url_base"`
@@ -294,11 +294,10 @@ func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
 	return fmt.Errorf("gitea create repo: status %d: %s", resp.StatusCode, string(rb))
 }
 
-// CloneURLForRepo builds the embedded-credentials clone URL the agent
-// will use. Format: http://<user>:<pass>@<host>:<port>/<user>/<repo>.git
+// CloneURLForRepo is the clone URL of a repository, without the password; see
+// gitLogin for how an agent gets that. Format: http://<host>:<port>/<user>/<repo>.git
 func (g *EmbeddedGiteaInfo) CloneURLForRepo(repoName string) string {
-	base := strings.TrimPrefix(g.CloneURLBase, "http://")
-	return fmt.Sprintf("http://%s:%s@%s/%s/%s.git", g.AdminUser, g.AdminPass, base, g.AdminUser, repoName)
+	return fmt.Sprintf("%s/%s/%s.git", g.CloneURLBase, g.AdminUser, repoName)
 }
 
 // splitGiteaPassword takes the password out of what `gitea admin user create

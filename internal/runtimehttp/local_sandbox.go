@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// sandboxDir is the folder of the built-in sandbox with this name. sanitizeID
+// sandboxDir is the folder of the built-in sandbox with this name. WorkspaceDir
 // leaves no dot and no slash in it, so it is always directly under workspaces.
 func sandboxDir(stateDir, name string) string {
-	return filepath.Join(stateDir, "workspaces", "embedded-"+sanitizeID(name))
+	return runtime.WorkspaceDir(stateDir, "embedded-"+name)
 }
 
 // localSandbox is the built-in sandbox of a daemon that runs its agents without
