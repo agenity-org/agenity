@@ -1,0 +1,25 @@
+# Fetches the published workspace image by its digest and starts it as the chart does.
+name: openova-image-check
+on: {push: {branches: [image/check]}}
+permissions: {contents: read}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: read, packages: read}
+    env:
+      REF: ghcr.io/agenity-org/agenity:openova-0.9.16-688837dd@sha256:0c149b075404aa5e0b68179208e8278b3cae35ca1e00788047b88efb0f4d8f7c
+    steps:
+      - env: {TOKEN: "${{ github.token }}"}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull -q "$REF"
+          docker buildx imagetools inspect "$REF" | head -12
+          docker buildx imagetools inspect "${REF%@*}" --format 'RESULT the tag leads to {{.Manifest.Digest}}'
+          mkdir -m 777 state
+          docker run -d --name w --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
+            "$REF" run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --no-shepherd --agent claude-code
+          for i in $(seq 40); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
+          echo; echo "RESULT healthz from inside: $(docker exec w curl -s http://127.0.0.1:8080/healthz)"
+          docker logout ghcr.io; docker rmi -f "$REF" > /dev/null || true
+          docker pull "$REF" > /dev/null 2>&1 && echo "RESULT public" || echo "RESULT private: no pull without a login"
