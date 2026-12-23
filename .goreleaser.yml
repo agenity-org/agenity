@@ -4,7 +4,9 @@ project_name: chepherd
 before:
   hooks:
     - go mod tidy
-    - go test ./...
+    # -count=1 as in CI: without it go writes a log of its own beside each test,
+    # and that write fails while a test acts as if the disk were full.
+    - go test -count=1 ./...
 
 builds:
   - id: chepherd
