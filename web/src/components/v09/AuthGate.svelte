@@ -18,8 +18,8 @@
     4. Listen for chepherd-logout event from Workspace's topbar logout
        button → clear token + re-render login screen
     5. Listen for chepherd-401 event from the global fetch wrapper
-       (#157) → if it fires AFTER initial auth (mid-session token
-       expiry), re-prompt login. Workspace's own modal fallback still
+       (#157) → if it fires AFTER initial auth (the token was
+       replaced), re-prompt login. Workspace's own modal fallback still
        handles in-place re-auth without losing wizard state.
 
   Props:
@@ -144,8 +144,8 @@
     }
     // After mount, the global 'chepherd-401' event (dispatched by the
     // module-top fetch wrapper installed by Workspace) signals a
-    // mid-session token rejection — could be expiry, server restart
-    // with new auth.secret, etc. Bring up the login screen + clear
+    // mid-session token rejection — the server restarted with a new
+    // token. Bring up the login screen + clear
     // workspace.
     window.addEventListener('chepherd-401', () => {
       clearStoredToken();
@@ -165,7 +165,7 @@
     <div class="login-card">
       <h2 id="login-heading">🔑 Agenity login</h2>
       <p class="prose">Paste the bootstrap token Agenity printed at startup.</p>
-      <p class="prose tiny">Find it in Agenity's stdout (right after the “Bootstrap token (operator, 30d):” banner), or read it from <code>$STATE_DIR/auth.printed</code> where <code>$STATE_DIR</code> is the path you passed to <code>--state-dir</code> at boot.</p>
+      <p class="prose tiny">Find it in Agenity's stdout (right after the “Bootstrap token (operator):” banner), or read it from <code>$STATE_DIR/auth.printed</code> where <code>$STATE_DIR</code> is the path you passed to <code>--state-dir</code> at boot.</p>
       <textarea
         bind:value={tokenInput}
         placeholder="eyJhbGc…"

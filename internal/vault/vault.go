@@ -1,9 +1,9 @@
 // Package vault provides an encrypted local credential store.
 //
 // Credentials are stored in ~/.local/state/chepherd/vault.json (or the
-// runtime state-dir equivalent). Values are AES-256-GCM encrypted with a
-// key derived from machine identity — good enough for local dev tooling
-// and prevents casual reads of the file by other users.
+// runtime state-dir equivalent). Values are AES-256-GCM encrypted with the
+// random key in vault.key beside it. Whoever can read both files can read the
+// values; without vault.key they are lost.
 //
 // At spawn time the runtime calls Inject(sess) to merge matching credentials
 // as env vars into the spawned agent's environment.
@@ -15,12 +15,15 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
-
 )
 
 // ProviderMeta describes a known credential provider.
@@ -118,9 +121,9 @@ var KnownProviders = map[string]ProviderMeta{
 type Cred struct {
 	ID        string    `json:"id"`
 	Provider  string    `json:"provider"`
-	Label     string    `json:"label"`      // user-given name (e.g. "work claude max")
-	EnvVar    string    `json:"env_var"`    // injection env var (overrides provider default)
-	Cipher    string    `json:"cipher"`     // base64(nonce+ciphertext)
+	Label     string    `json:"label"`   // user-given name (e.g. "work claude max")
+	EnvVar    string    `json:"env_var"` // injection env var (overrides provider default)
+	Cipher    string    `json:"cipher"`  // base64(nonce+ciphertext)
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -131,24 +134,45 @@ type vaultFile struct {
 
 // Vault is the in-memory credential store backed by an encrypted JSON file.
 type Vault struct {
-	mu      sync.RWMutex
-	path    string
-	key     []byte
-	creds   []Cred
+	mu    sync.RWMutex
+	path  string
+	key   []byte
+	creds []Cred
 }
 
 // Open loads (or creates) the vault at path. Encryption key lives at
 // path's-parent/vault.key (real random 32 bytes, 0600); generated on
 // first Open, persisted thereafter (#141).
+//
+// Without their key the stored values are lost, so no key file is ever
+// overwritten or deleted. A vault that cannot be opened is an error that says
+// what to do, and no file is changed.
 func Open(path string) (*Vault, error) {
-	vaultKeyPath = filepath.Join(filepath.Dir(path), "vault.key")
-	key, err := deriveKey()
-	if err != nil {
-		return nil, fmt.Errorf("vault key: %w", err)
-	}
-	v := &Vault{path: path, key: key}
+	v := &Vault{path: path}
+	// The values come first: they decide what may be done about the key.
 	if err := v.load(); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("vault load: %w", err)
+	}
+	dir := filepath.Dir(path)
+	keyPath := filepath.Join(dir, "vault.key")
+	key, err := readKey(keyPath)
+	v.key = key
+	switch {
+	case len(v.creds) > 0:
+		if err == nil {
+			err = v.checkKey(keyPath)
+		}
+	case errors.Is(err, errKeySize):
+		if err = setAside(keyPath, err); err == nil {
+			v.key, err = newKey(keyPath)
+		}
+	case errors.Is(err, fs.ErrNotExist):
+		v.key, err = newKey(keyPath)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("vault key: %w. The vault stays closed. Put the right vault.key back, readable for Agenity, and restart.%s "+
+			"Or, to start with an empty vault, move vault.json and vault.key out of %s together and restart; "+
+			"to return to the old credentials, stop Agenity, move the two files that are there now away together, and put both old files back", err, earlierKeys(keyPath), dir)
 	}
 	return v, nil
 }
@@ -345,7 +369,7 @@ func (v *Vault) load() error {
 	}
 	var vf vaultFile
 	if err := json.Unmarshal(data, &vf); err != nil {
-		return fmt.Errorf("parse vault: %w", err)
+		return fmt.Errorf("parse %s: %w", v.path, err)
 	}
 	v.creds = vf.Creds
 	return nil
@@ -356,46 +380,198 @@ func (v *Vault) save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(v.path), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(v.path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(v.path, data, 0600)
+	return replaceFile(v.path, data)
+}
+
+// replaceFile puts a new file with mode 0600 in the place of the one at path,
+// or of the one behind it when path is a symbolic link. After a crash or on a
+// full disk the old file is still whole, unless it can only be written in place.
+func replaceFile(path string, data []byte) error {
+	path, err := behindLinks(path)
+	if err != nil {
+		return err
+	}
+	tmp, err := writeBeside(path, data)
+	if err == nil {
+		defer func() { _ = os.Remove(tmp) }()
+		err = rename(tmp, path)
+	}
+	for _, refusal := range onlyInPlace {
+		if errors.Is(err, refusal) {
+			return os.WriteFile(path, data, 0o600)
+		}
+	}
+	return err
+}
+
+// onlyInPlace are the answers when a file cannot be replaced and may still be
+// writable: it is a mount of its own, or its folder is not ours to change. A
+// full disk is not among them: there the old file must stay.
+var onlyInPlace = []error{syscall.EBUSY, syscall.EACCES, syscall.EPERM, syscall.EROFS}
+
+// Tests let these two fail.
+var createTemp, rename = os.CreateTemp, os.Rename
+
+// createFile is replaceFile for a file that must not be there yet. One that is
+// there stays, and the error is fs.ErrExist.
+func createFile(path string, data []byte) error {
+	path, err := behindLinks(path)
+	if err != nil {
+		return err
+	}
+	tmp, err := writeBeside(path, data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp) }()
+	err = os.Link(tmp, path)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// This file system has no hard links.
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return fs.ErrExist
+	}
+	return os.Rename(tmp, path)
+}
+
+// writeBeside writes data to a new file in the folder of path, with mode 0600,
+// and returns its name.
+func writeBeside(path string, data []byte) (string, error) {
+	tmp, err := createTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
+}
+
+// behindLinks returns the file that path leads to. It need not be there yet;
+// filepath.EvalSymlinks wants that.
+func behindLinks(path string) (string, error) {
+	for range 40 {
+		dir, name := filepath.Split(path)
+		dir, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(dir, name)
+		to, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // no link
+		}
+		if !filepath.IsAbs(to) {
+			to = dir + string(filepath.Separator) + to
+		}
+		path = to
+	}
+	return "", fmt.Errorf("%s: too many symbolic links", path)
 }
 
 // ─── crypto ──────────────────────────────────────────────────────────────────
 
-// deriveKey returns the 32-byte AES key for vault encryption (#141).
-//
-// First call: generates a real 32-byte random key, writes it to
-// $stateDir/vault.key with mode 0600. Subsequent calls read it back.
-// This replaces the v0.5–v0.8-pre derivation from hostname+username
-// which was effectively obfuscation (anyone with read on vault.json
-// AND `hostname; whoami` output could decrypt offline).
-//
-// The path to vault.key is derived from where vault.json lives — set
-// before deriveKey is called by Open().
-var vaultKeyPath string
+// keySize is the length of the AES-256 key in vault.key (#141).
+const keySize = 32
 
-func deriveKey() ([]byte, error) {
-	if vaultKeyPath == "" {
-		return nil, fmt.Errorf("vault: keyPath not set — call Open() before deriveKey()")
-	}
-	if b, err := os.ReadFile(vaultKeyPath); err == nil && len(b) == 32 {
-		return b, nil
-	}
-	// Generate a fresh random key.
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("vault: rand: %w", err)
-	}
-	// Ensure parent dir exists with restrictive perms before writing.
-	if err := os.MkdirAll(filepath.Dir(vaultKeyPath), 0o700); err != nil {
+var errKeySize = errors.New("wrong size")
+
+func readKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(vaultKeyPath, key, 0o600); err != nil {
-		return nil, err
+	if len(key) != keySize {
+		return nil, fmt.Errorf("%s has %d bytes, want %d: %w", path, len(key), keySize, errKeySize)
 	}
 	return key, nil
+}
+
+// checkKey tries the key on every stored value. A key that opens none is the
+// wrong one. Values that do not open beside others that do are named in the log.
+func (v *Vault) checkKey(path string) error {
+	var closed []string
+	for _, c := range v.creds {
+		if _, err := v.decrypt(c.Cipher); err != nil {
+			closed = append(closed, c.ID)
+		}
+	}
+	if len(closed) == len(v.creds) {
+		return fmt.Errorf("%s opens none of the %d stored credentials", path, len(v.creds))
+	}
+	if len(closed) > 0 {
+		fmt.Fprintf(os.Stderr, "warn: vault: %s does not open %d of the %d stored credentials: %q\n", path, len(closed), len(v.creds), closed)
+	}
+	return nil
+}
+
+// newKey makes the first key. When another start was faster, it is that one's.
+func newKey(path string) ([]byte, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	key := make([]byte, keySize)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("rand: %w", err)
+	}
+	err := createFile(path, key)
+	if errors.Is(err, fs.ErrExist) {
+		return readKey(path)
+	}
+	return key, err
+}
+
+// setAside gives a key file that is no key a new name in its folder and prints
+// it. why says what is wrong with the file.
+func setAside(path string, why error) error {
+	path, err := behindLinks(path)
+	if err != nil {
+		return err
+	}
+	// An empty file of our own keeps the name free.
+	aside, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".old-*")
+	if err != nil {
+		return err
+	}
+	_ = aside.Close()
+	if err := os.Rename(path, aside.Name()); err != nil {
+		_ = os.Remove(aside.Name())
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "warn: vault: %v. Nothing is stored, so a new key is made. The old file is kept as %s\n", why, aside.Name())
+	return nil
+}
+
+// earlierKeys names the files that setAside kept: one of them may be the right
+// key when the old values are back.
+func earlierKeys(path string) string {
+	path, err := behindLinks(path)
+	if err != nil {
+		return ""
+	}
+	files, _ := os.ReadDir(filepath.Dir(path))
+	var kept []string
+	for _, f := range files {
+		if strings.HasPrefix(f.Name(), filepath.Base(path)+".old-") {
+			kept = append(kept, filepath.Join(filepath.Dir(path), f.Name()))
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return " It may be one that was set aside earlier: " + strings.Join(kept, ", ") + "."
 }
 
 func (v *Vault) encrypt(plaintext string) (string, error) {

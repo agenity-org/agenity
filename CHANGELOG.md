@@ -9,6 +9,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
 - The line that tells an agent about a message is `[agenity-knock …]`. `lean-coder` and `tool-coder` still get `[chepherd-knock …]`, so an agent image of 0.9.5 keeps working; see `docs/adr/0001`.
 - The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
+- **The daemon stops when it cannot check who calls.** This is so for `CHEPHERD_AUTH_MODE=oidc`, which was never built, also when `CHEPHERD_PROFILE=enterprise` chooses it; for an unknown word; and when the secret that signs the token cannot be read. It used to print a warning and leave the API and the agents' tool server open to everyone who could reach them. It also stops when the token itself cannot be read or saved. With a sign-in gate in front, set `CHEPHERD_AUTH_MODE=none`; without one, set `local`.
+- `CHEPHERD_AUTH_MODE=none` is a mode of its own: nothing is checked, for a daemon behind a sign-in gate. The start warns about it.
+- The tool server asks for the token from its first moment, and with `--listen ""` too. At each start it was open until the token was set, for up to 30 seconds with a hub that did not answer, and with `--listen ""` it stayed open.
 
 ### Added
 
@@ -22,6 +25,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
 - With docker, an agent got the daemon's `HOME` and `TERM`. It now gets `/home/agent` and `xterm-256color`, as with podman.
 - When several agents called tools at the same time, a call could go on under another agent's name: a message named the wrong sender, `get_task` refused the recipient, and an agent could stop a session with another agent's role. Each call now keeps the name of the agent that made it.
+- A `vault.key` that was missing or not 32 bytes long was replaced without a message, and all stored credentials were lost. No key file is overwritten any more. With credentials stored, the vault now stays closed, the start says why and what to do, and both files stay as they are. To return to old files later, move the present two away first: old files put back over them destroy what was stored since. With nothing stored, a key file of the wrong size gets a new name, which the start prints, and a new key is made.
+- A `vault.key` of another vault opened, and new credentials were stored with it beside the old ones. A key that opens none of the stored credentials now leaves the vault closed. When it opens some, the start names the others.
+- A crash while `vault.json` or `vault.key` was written could leave half a file. Each is now written beside its place and put there in one step. `vault.json` is still written in place where it cannot be replaced: when it is a mount of its own, or its folder refuses new files.
+- The start said that the sign-in token lasts 30 days. It does not expire, and the start now says how to replace it.
+- The help of `--mcp-listen` named the default `0.0.0.0:9090`. It is `127.0.0.1:9090`.
 
 ### Security
 
