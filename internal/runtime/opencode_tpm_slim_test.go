@@ -20,19 +20,19 @@ import (
 
 // The four mesh-essential chepherd tools, in opencode's sanitized
 // double-prefixed name form (<server>_<tool> where the tool is already
-// "chepherd.<x>" → "chepherd_chepherd_<x>").
+// "chepherd.<x>" → "agenity_agenity_<x>").
 var wantOpencodeAllowed = []string{
-	"chepherd_chepherd_get_task",
-	"chepherd_chepherd_send_to_session",
-	"chepherd_chepherd_alert_human",
-	"chepherd_chepherd_list",
+	"agenity_agenity_get_task",
+	"agenity_agenity_send_to_session",
+	"agenity_agenity_alert_human",
+	"agenity_agenity_list",
 }
 
 func TestOpencodeToolSlim_AllowsExactlyTheMeshTools(t *testing.T) {
 	slim := opencodeToolSlim()
 	// Wildcard denies all chepherd tools.
-	if v, ok := slim["chepherd_chepherd_*"]; !ok || v != false {
-		t.Fatalf("expected chepherd_chepherd_* => false, got %v (ok=%v)", v, ok)
+	if v, ok := slim["agenity_agenity_*"]; !ok || v != false {
+		t.Fatalf("expected agenity_agenity_* => false, got %v (ok=%v)", v, ok)
 	}
 	// Each mesh tool is explicitly re-enabled.
 	for _, name := range wantOpencodeAllowed {
@@ -52,14 +52,14 @@ func TestOpencodeToolSlim_AllowsExactlyTheMeshTools(t *testing.T) {
 // re-enables so opencode's last-entry-wins (over Object.entries insertion
 // order) lets the allows win. Go's json.Marshal sorts map keys
 // alphabetically; '*' (0x2A) precedes '_' (0x5F), so
-// "chepherd_chepherd_*" lands before "chepherd_chepherd_<x>". Pin that.
+// "agenity_agenity_*" lands before "agenity_agenity_<x>". Pin that.
 func TestOpencodeToolSlim_WildcardSortsBeforeAllows(t *testing.T) {
 	b, err := json.Marshal(opencodeToolSlim())
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	s := string(b)
-	wildcardIdx := strings.Index(s, `"chepherd_chepherd_*"`)
+	wildcardIdx := strings.Index(s, `"agenity_agenity_*"`)
 	if wildcardIdx < 0 {
 		t.Fatal("deny-wildcard key not found in marshaled JSON")
 	}
@@ -85,11 +85,11 @@ func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
 	if !ok {
 		t.Fatal("opencode.json missing top-level tools map")
 	}
-	if tools["chepherd_chepherd_get_task"] != true {
-		t.Error("tools.chepherd_chepherd_get_task should be true")
+	if tools["agenity_agenity_get_task"] != true {
+		t.Error("tools.agenity_agenity_get_task should be true")
 	}
-	if tools["chepherd_chepherd_*"] != false {
-		t.Error("tools.chepherd_chepherd_* should be false")
+	if tools["agenity_agenity_*"] != false {
+		t.Error("tools.agenity_agenity_* should be false")
 	}
 
 	// (2) build-agent prompt override present + names the tools + knock.
@@ -102,7 +102,7 @@ func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
 		t.Fatal("opencode.json missing agent.build")
 	}
 	prompt, _ := build["prompt"].(string)
-	for _, want := range []string{"oc-test", "chepherd_chepherd_get_task", "chepherd_chepherd_send_to_session", "[chepherd-knock"} {
+	for _, want := range []string{"oc-test", "agenity_agenity_get_task", "agenity_agenity_send_to_session", "[chepherd-knock"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("agent.build.prompt missing %q", want)
 		}
@@ -170,7 +170,7 @@ func buildOpencodeConfigForTest(t *testing.T, model, name string) map[string]any
 	t.Helper()
 	cfg := map[string]any{
 		"$schema":      "https://opencode.ai/config.json",
-		"mcp":          map[string]any{"chepherd": map[string]any{}},
+		"mcp":          map[string]any{"agenity": map[string]any{}},
 		"tools":        opencodeToolSlim(),
 		"instructions": []string{},
 	}

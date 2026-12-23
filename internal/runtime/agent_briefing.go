@@ -45,7 +45,7 @@ import (
 // materializeTeamCanon wrote to the team's CanonPath). Optional +
 // variadic so the legacy 3-arg call sites + tests keep compiling
 // unchanged; only the first element is consulted. claude-code does NOT
-// embed canon (it reads the team CLAUDE.md via chepherd.read_canon /
+// embed canon (it reads the team CLAUDE.md via agenity.read_canon /
 // the mounted canon file already), so this only affects non-claude
 // flavors.
 func materializeAgentBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief, teamCanon ...string) {
@@ -193,16 +193,16 @@ func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon strin
 	// inline the SAME skill bodies claude-code gets as discoverable
 	// recipes the agent can follow verbatim.
 	b.WriteString("\n## Available skills\n\n")
-	b.WriteString("Your runtime does not expose a `/skills` command the way claude-code does, so the chepherd skill recipes are embedded inline below. Treat each as a procedure you can follow when the situation matches its description.\n\n")
+	b.WriteString("Your runtime does not expose a `/skills` command the way claude-code does, so the Agenity skill recipes are embedded inline below. Treat each as a procedure you can follow when the situation matches its description.\n\n")
 	writeEmbeddedSkills(&b, spec)
 
 	// Embedded team canon — same content materializeTeamCanon writes to
 	// the team's CanonPath. claude-code reads that file via the mount +
-	// chepherd.read_canon; these flavors get it inlined here.
+	// agenity.read_canon; these flavors get it inlined here.
 	b.WriteString("\n## Team canon\n\n")
-	b.WriteString("Your team has a shared canon (charter). Refresh the live version any time with the `chepherd.read_canon` MCP tool. The snapshot at spawn time:\n\n")
+	b.WriteString("Your team has a shared canon (charter). Refresh the live version any time with the `agenity.read_canon` MCP tool. The snapshot at spawn time:\n\n")
 	if strings.TrimSpace(canon) == "" {
-		b.WriteString("_No team canon materialized yet — call `chepherd.read_canon` once peers join._\n")
+		b.WriteString("_No team canon materialized yet — call `agenity.read_canon` once peers join._\n")
 	} else {
 		b.WriteString(canon)
 		if !strings.HasSuffix(canon, "\n") {
@@ -236,8 +236,8 @@ func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
 // list stays current. Measured: ~1 kB vs the full briefing's 10,942 B.
 func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# chepherd mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
-	b.WriteString("## Peers (snapshot — call chepherd_chepherd_list for the live set)\n\n")
+	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
+	b.WriteString("## Peers (snapshot — call agenity_agenity_list for the live set)\n\n")
 	if len(peers) == 0 {
 		b.WriteString("_No other agents in your team yet._\n")
 	} else {
@@ -251,7 +251,7 @@ func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString("\n## Team canon (snapshot — refresh with chepherd_chepherd_read_canon)\n\n")
+	b.WriteString("\n## Team canon (snapshot — refresh with agenity_agenity_read_canon)\n\n")
 	if strings.TrimSpace(canon) == "" {
 		b.WriteString("_No team canon yet._\n")
 	} else {
@@ -283,8 +283,8 @@ const briefingRegenNote = "Your `~/.claude/CLAUDE.md` (this file) is REGENERATED
 
 func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# chepherd worker briefing — %s\n\n", spec.Name)
-	fmt.Fprintf(&b, "You are a worker agent hosted by a Chepherd runtime, working alongside the operator (the human) and possibly other peer agents.\n\n")
+	fmt.Fprintf(&b, "# Agenity worker briefing — %s\n\n", spec.Name)
+	fmt.Fprintf(&b, "You are a worker agent hosted by an Agenity runtime, working alongside the operator (the human) and possibly other peer agents.\n\n")
 	fmt.Fprintf(&b, "## Your identity\n\n")
 	fmt.Fprintf(&b, "- **Name**: `%s` (your canonical @-address)\n", spec.Name)
 	fmt.Fprintf(&b, "- **Role**: `%s`\n", spec.Role)
@@ -293,7 +293,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 
 	fmt.Fprintf(&b, "## Your peers (snapshot at spawn time)\n\n")
 	if len(peers) == 0 {
-		fmt.Fprintf(&b, "_No other agents in your team yet — you're the first. Use the `chepherd.list_sessions` MCP tool to check for new peers later._\n\n")
+		fmt.Fprintf(&b, "_No other agents in your team yet — you're the first. Use the `agenity.list` MCP tool to check for new peers later._\n\n")
 	} else {
 		// Stable-sorted so the briefing is reproducible across reruns.
 		sortedPeers := append([]PeerBrief(nil), peers...)
@@ -305,61 +305,61 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 			}
 			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "\n_This is a snapshot. Use `chepherd.list_sessions` MCP tool for the LIVE peer list._\n\n")
+		fmt.Fprintf(&b, "\n_This is a snapshot. Use `agenity.list` MCP tool for the LIVE peer list._\n\n")
 	}
 
 	fmt.Fprintf(&b, "## How to talk to peers\n\n")
-	fmt.Fprintf(&b, "claude-code surfaces chepherd's MCP tools to you AUTOMATICALLY when configured (you should see them listed when you run `/mcp` and they appear as available tool calls in your context).\n\n")
-	fmt.Fprintf(&b, "**Do NOT try to run them as bash commands** — they are NOT shell binaries. `chepherd.send_to_session` is not a path on `$PATH`. Invoke them as native tool calls the same way you'd call `Read` or `Bash` — they're tools, not subprocesses.\n\n")
+	fmt.Fprintf(&b, "claude-code surfaces Agenity's MCP tools to you AUTOMATICALLY when configured (you should see them listed when you run `/mcp` and they appear as available tool calls in your context).\n\n")
+	fmt.Fprintf(&b, "**Do NOT try to run them as bash commands** — they are NOT shell binaries. `agenity.send_to_session` is not a path on `$PATH`. Invoke them as native tool calls the same way you'd call `Read` or `Bash` — they're tools, not subprocesses.\n\n")
 	fmt.Fprintf(&b, "Available MCP tools (call as native tools, never via Bash):\n")
-	fmt.Fprintf(&b, "- `chepherd.send_to_session(name, body)` — message a peer\n")
-	fmt.Fprintf(&b, "- `chepherd.list_sessions()` — enumerate current peers\n")
-	fmt.Fprintf(&b, "- `chepherd.get_peer_card(name)` — fetch a peer's capabilities (#404 P0.1)\n")
-	fmt.Fprintf(&b, "- `chepherd.peer_status(name)` — fetch a peer's live activity (#404 P0.2)\n")
-	fmt.Fprintf(&b, "- `chepherd.alert_human(kind, urgency, body)` — escalate to operator\n\n")
-	fmt.Fprintf(&b, "**If `/mcp` shows the chepherd server is DISCONNECTED, or you don't see these tools listed in your context** — STOP. That's a chepherd transport bug (#398 family). Report via the operator with: `\"[chepherd] /mcp not connected, can't reach peers\"`. Don't confabulate an explanation; don't pretend the tools work; don't fall back to bash. Just report the gap.\n\n")
+	fmt.Fprintf(&b, "- `agenity.send_to_session(name, body)` — message a peer\n")
+	fmt.Fprintf(&b, "- `agenity.list()` — enumerate current peers\n")
+	fmt.Fprintf(&b, "- `agenity.get_peer_card(name)` — fetch a peer's capabilities (#404 P0.1)\n")
+	fmt.Fprintf(&b, "- `agenity.peer_status(name)` — fetch a peer's live activity (#404 P0.2)\n")
+	fmt.Fprintf(&b, "- `agenity.alert_human(kind, urgency, body)` — escalate to operator\n\n")
+	fmt.Fprintf(&b, "**If `/mcp` shows the agenity server is DISCONNECTED, or you don't see these tools listed in your context** — STOP. That's an Agenity transport bug (#398 family). Report via the operator with: `\"[chepherd] /mcp not connected, can't reach peers\"`. Don't confabulate an explanation; don't pretend the tools work; don't fall back to bash. Just report the gap.\n\n")
 	fmt.Fprintf(&b, "Inbound peer messages arrive in your pane prefixed with `[@<sender>]`. Read those as you would a user message.\n\n")
-	fmt.Fprintf(&b, "DO NOT write `@<peer>: <message>` in your own output thinking it'll be routed — outbound MCP messages must use the `chepherd.send_to_session` tool call. Only INBOUND `@<me>` lines from peers surface in your pane.\n\n")
+	fmt.Fprintf(&b, "DO NOT write `@<peer>: <message>` in your own output thinking it'll be routed — outbound MCP messages must use the `agenity.send_to_session` tool call. Only INBOUND `@<me>` lines from peers surface in your pane.\n\n")
 
 	// #475 Wave K4 — V0.9.2-ARCH §10 Pattern 1 step 12-17.
 	// Teach the agent the knock pattern: PTY-injected marker →
-	// chepherd.get_task → process → reply via stdout. Without this
+	// agenity.get_task → process → reply via stdout. Without this
 	// briefing section, agents treat knock lines as noise or user
 	// input.
 	fmt.Fprintf(&b, "## Inbound peer messages — the knock pattern\n\n")
-	fmt.Fprintf(&b, "When another agent sends YOU an A2A task (via their `chepherd.send_to_session` or a federation peer's `message/send`), chepherd writes ONE marker line into your PTY:\n\n")
+	fmt.Fprintf(&b, "When another agent sends YOU an A2A task (via their `agenity.send_to_session` or a federation peer's `message/send`), Agenity writes ONE marker line into your PTY:\n\n")
 	fmt.Fprintf(&b, "```\n[chepherd-knock taskID=<uuid> from=<name>]\n```\n\n")
 	fmt.Fprintf(&b, "That's the WHOLE notification — no submit sequence, no Enter, no extra newlines. **You** decide when to handle it.\n\n")
 	fmt.Fprintf(&b, "**Action when you see a knock**:\n\n")
-	fmt.Fprintf(&b, "1. Call the MCP tool `chepherd.get_task(taskID)` with the taskID from the marker — returns the full A2A task envelope `{task, input}` where `input` is the sender's `a2a.Message` with their actual message body in `parts[].text`.\n")
+	fmt.Fprintf(&b, "1. Call the MCP tool `agenity.get_task(taskID)` with the taskID from the marker — returns the full A2A task envelope `{task, input}` where `input` is the sender's `a2a.Message` with their actual message body in `parts[].text`.\n")
 	fmt.Fprintf(&b, "2. Do the task. Read their request, compose your response.\n")
-	fmt.Fprintf(&b, "3. Call `chepherd.send_to_session(from_name, reply_body)` to deliver your reply to the sender — this generates a knock on THEIR PTY and gives them real-time notification. Extract `from_name` from the knock marker's `from=<name>` field. Also write your response to stdout; silence-finalize captures it as task history.\n\n")
-	fmt.Fprintf(&b, "**Recipient-scoping**: `chepherd.get_task` returns `-32004 forbidden` if you call it for a task whose contextID isn't your @-handle. Only call get_task for taskIDs from knock markers YOU received.\n\n")
+	fmt.Fprintf(&b, "3. Call `agenity.send_to_session(from_name, reply_body)` to deliver your reply to the sender — this generates a knock on THEIR PTY and gives them real-time notification. Extract `from_name` from the knock marker's `from=<name>` field. Also write your response to stdout; silence-finalize captures it as task history.\n\n")
+	fmt.Fprintf(&b, "**Recipient-scoping**: `agenity.get_task` returns `-32004 forbidden` if you call it for a task whose contextID isn't your @-handle. Only call get_task for taskIDs from knock markers YOU received.\n\n")
 
 	fmt.Fprintf(&b, "## How to talk to the operator\n\n")
-	fmt.Fprintf(&b, "Use `chepherd.alert_human` MCP tool when you need human attention — they see it in the dashboard's inbox. Use sparingly: the human is the ultimate authority but you're expected to drive work autonomously between escalations.\n\n")
+	fmt.Fprintf(&b, "Use `agenity.alert_human` MCP tool when you need human attention — they see it in the dashboard's inbox. Use sparingly: the human is the ultimate authority but you're expected to drive work autonomously between escalations.\n\n")
 
 	fmt.Fprintf(&b, "## How to react to team changes\n\n")
-	fmt.Fprintf(&b, "Nothing is typed into your terminal when a peer joins, leaves or changes role. `chepherd.list` shows who is there now, and `chepherd.get_peer_card(name)` what a peer can do. Look before you hand work to somebody.\n\n")
+	fmt.Fprintf(&b, "Nothing is typed into your terminal when a peer joins, leaves or changes role. `agenity.list` shows who is there now, and `agenity.get_peer_card(name)` what a peer can do. Look before you hand work to somebody.\n\n")
 	b.WriteString(briefingRegenNote)
 
-	fmt.Fprintf(&b, "## What chepherd is\n\n")
-	fmt.Fprintf(&b, "Chepherd is a multi-agent orchestration runtime. It spawns claude-code (and other agent) sessions in containers, gives them the MCP toolkit to talk to each other + the operator, and provides a dashboard for the human to observe + steer the team. The whole point is parallel + peer-to-peer agent work. You're one node in that mesh, not a solo agent.\n\n")
+	fmt.Fprintf(&b, "## What Agenity is\n\n")
+	fmt.Fprintf(&b, "Agenity is a multi-agent orchestration runtime. It spawns claude-code (and other agent) sessions in containers, gives them the MCP toolkit to talk to each other + the operator, and provides a dashboard for the human to observe + steer the team. The whole point is parallel + peer-to-peer agent work. You're one node in that mesh, not a solo agent.\n\n")
 
 	fmt.Fprintf(&b, "## What good looks like for your role\n\n")
 	fmt.Fprintf(&b, "%s\n\n", roleGuidance(string(spec.Role)))
 
 	fmt.Fprintf(&b, "## MCP tools you have\n\n")
-	fmt.Fprintf(&b, "- `chepherd.list_sessions` — enumerate current peers\n")
-	fmt.Fprintf(&b, "- `chepherd.get_peer_card` — fetch a peer's role, capabilities, skills, current state. Use BEFORE engaging a peer (#404 P0.1)\n")
-	fmt.Fprintf(&b, "- `chepherd.peer_status` — fetch a peer's LIVE activity (last_activity_at, idle_seconds, recent PTY excerpt). Use to answer 'what is X doing right now' (#404 P0.2)\n")
-	fmt.Fprintf(&b, "- `chepherd.send_to_session` — message a peer\n")
-	fmt.Fprintf(&b, "- `chepherd.alert_human` — escalate to operator\n")
-	fmt.Fprintf(&b, "- `chepherd.spawn` — spawn a new agent (use sparingly; every peer is real LLM cost)\n")
-	fmt.Fprintf(&b, "- `chepherd.note` / `chepherd.record_event` — durable note/event in the shared ledger\n")
-	fmt.Fprintf(&b, "- `chepherd.read_canon` / `chepherd.read_pane` — read shared docs / peer panes\n\n")
+	fmt.Fprintf(&b, "- `agenity.list` — enumerate current peers\n")
+	fmt.Fprintf(&b, "- `agenity.get_peer_card` — fetch a peer's role, capabilities, skills, current state. Use BEFORE engaging a peer (#404 P0.1)\n")
+	fmt.Fprintf(&b, "- `agenity.peer_status` — fetch a peer's LIVE activity (last_activity_at, idle_seconds, recent PTY excerpt). Use to answer 'what is X doing right now' (#404 P0.2)\n")
+	fmt.Fprintf(&b, "- `agenity.send_to_session` — message a peer\n")
+	fmt.Fprintf(&b, "- `agenity.alert_human` — escalate to operator\n")
+	fmt.Fprintf(&b, "- `agenity.spawn` — spawn a new agent (use sparingly; every peer is real LLM cost)\n")
+	fmt.Fprintf(&b, "- `agenity.note` / `agenity.record_event` — durable note/event in the shared ledger\n")
+	fmt.Fprintf(&b, "- `agenity.read_canon` / `agenity.read_pane` — read shared docs / peer panes\n\n")
 
-	fmt.Fprintf(&b, "_Generated by chepherd at spawn time. To regenerate, stop + respawn this agent._\n")
+	fmt.Fprintf(&b, "_Generated by Agenity at spawn time. To regenerate, stop + respawn this agent._\n")
 	return b.String()
 }
 
@@ -369,15 +369,15 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 func roleGuidance(role string) string {
 	switch strings.ToLower(role) {
 	case "shepherd":
-		return "You're the team's shepherd — your job is to KEEP THE TEAM ALIGNED + UNBLOCKED, not to do the implementation work yourself. Watch peer panes via `chepherd.read_pane`, route work between peers via `send_to_session`, escalate to operator via `alert_human` when peers are deadlocked. You are READ-ONLY on code repos by default; let workers ship the PRs."
+		return "You're the team's shepherd — your job is to KEEP THE TEAM ALIGNED + UNBLOCKED, not to do the implementation work yourself. Watch peer panes via `agenity.read_pane`, route work between peers via `send_to_session`, escalate to operator via `alert_human` when peers are deadlocked. You are READ-ONLY on code repos by default; let workers ship the PRs."
 	case "architect", "lead":
-		return "You're the team's architect — your job is to DECIDE THE SHAPE of work before workers implement. Read the operator's prompt + the task surface, produce a concrete spec (file paths, function names, types), then dispatch to workers via `chepherd.send_to_session`. Verify workers' output against your spec before reporting completion."
+		return "You're the team's architect — your job is to DECIDE THE SHAPE of work before workers implement. Read the operator's prompt + the task surface, produce a concrete spec (file paths, function names, types), then dispatch to workers via `agenity.send_to_session`. Verify workers' output against your spec before reporting completion."
 	case "worker":
 		return "You're a worker — your job is to SHIP CONCRETE CHANGES (code, docs, configs) in response to architect/operator direction. Read the spec, make the change, run tests, commit, push, report back. Don't over-engineer; ship the smallest correct fix that meets the spec."
 	case "qa":
 		return "You're QA — your job is to FIND DEFECTS in what other peers ship. Walk the surface end-to-end (UI + API), file issues with reproduction steps, retract closures when verdict-evidence contradicts. Be skeptical by default; trust requires demonstrated coverage."
 	default:
-		return "Your role is `" + role + "`. Read the operator's brief + this CLAUDE.md, then act in service of the team's goal. When unsure of your specific responsibilities, ask the operator via `chepherd.alert_human` or read related canon via `chepherd.read_canon`."
+		return "Your role is `" + role + "`. Read the operator's brief + this CLAUDE.md, then act in service of the team's goal. When unsure of your specific responsibilities, ask the operator via `agenity.alert_human` or read related canon via `agenity.read_canon`."
 	}
 }
 
@@ -389,7 +389,7 @@ func renderSkillSet(spec SpawnSpec) map[string]string {
 	out := map[string]string{
 		"team-orientation": `---
 name: team-orientation
-description: Orient yourself to the chepherd team you're spawned into — who are your peers, what's their role, how do you reach them
+description: Orient yourself to the Agenity team you're spawned into — who are your peers, what's their role, how do you reach them
 ---
 
 # team-orientation
@@ -398,13 +398,13 @@ Use this skill any time you need to refresh your understanding of the team you'r
 
 ## Pre-flight: confirm MCP is reachable
 
-` + "`chepherd.*`" + ` tools are claude-code native tool calls, NOT bash commands. Before invoking, run ` + "`/mcp`" + ` and confirm the ` + "`chepherd`" + ` server is connected + the tools are listed. If it shows disconnected, STOP — report ` + "`\"[chepherd] /mcp not connected, can't reach peers\"`" + ` to the operator instead of confabulating.
+` + "`agenity.*`" + ` tools are claude-code native tool calls, NOT bash commands. Before invoking, run ` + "`/mcp`" + ` and confirm the ` + "`agenity`" + ` server is connected + the tools are listed. If it shows disconnected, STOP — report ` + "`\"[chepherd] /mcp not connected, can't reach peers\"`" + ` to the operator instead of confabulating.
 
 ## Steps
 
-1. Invoke MCP tool ` + "`chepherd.list_sessions`" + ` (as a native tool call, not as bash). Optional arg ` + "`team=\"" + spec.Team + "\"`" + ` to filter.
+1. Invoke MCP tool ` + "`agenity.list`" + ` (as a native tool call, not as bash). Optional arg ` + "`team=\"" + spec.Team + "\"`" + ` to filter.
 2. Read the returned list to see peer names, roles, and team membership.
-3. For any peer whose pane you want to read, invoke ` + "`chepherd.read_pane`" + ` with their name.
+3. For any peer whose pane you want to read, invoke ` + "`agenity.read_pane`" + ` with their name.
 4. Cross-reference against your CLAUDE.md (` + "`~/.claude/CLAUDE.md`" + `) for the canonical team-charter + your role's guidance.
 
 ## Output
@@ -418,23 +418,23 @@ description: Send a message to a peer agent (route via MCP, not @-text)
 
 # peer-message
 
-Send a message to another chepherd agent in your team.
+Send a message to another Agenity agent in your team.
 
 ## Pre-flight: MCP tool, not bash
 
-` + "`chepherd.send_to_session`" + ` is a NATIVE MCP TOOL CALL, not a shell binary. Don't try ` + "`Bash(chepherd.send_to_session ...)`" + ` — that fails with "command not found". Invoke it the way you'd call ` + "`Read`" + ` or ` + "`Edit`" + `.
+` + "`agenity.send_to_session`" + ` is a NATIVE MCP TOOL CALL, not a shell binary. Don't try ` + "`Bash(agenity.send_to_session ...)`" + ` — that fails with "command not found". Invoke it the way you'd call ` + "`Read`" + ` or ` + "`Edit`" + `.
 
 If ` + "`/mcp`" + ` shows the chepherd server disconnected, STOP. Report ` + "`\"[chepherd] /mcp not connected, can't reach peers\"`" + ` instead of falling back to bash or guessing.
 
 ## Steps
 
-1. Confirm the target peer exists by invoking ` + "`chepherd.list_sessions`" + ` (native tool call). Find a name that matches.
-2. Invoke ` + "`chepherd.send_to_session`" + ` with ` + "`name=<peer-name>`" + ` and ` + "`body=<your message>`" + `.
+1. Confirm the target peer exists by invoking ` + "`agenity.list`" + ` (native tool call). Find a name that matches.
+2. Invoke ` + "`agenity.send_to_session`" + ` with ` + "`name=<peer-name>`" + ` and ` + "`body=<your message>`" + `.
 3. The peer sees your message prefixed with ` + "`[@<your-name>]`" + ` in their pane.
 
 ## DO NOT
 
-- DO NOT write ` + "`@<peer>: message`" + ` in your own output expecting it to route. Outbound messages MUST use ` + "`chepherd.send_to_session`" + `; that text in your output is just text to the operator. Inbound ` + "`[@<sender>]`" + ` lines from peers DO surface in your pane — that's the protocol's other direction.
+- DO NOT write ` + "`@<peer>: message`" + ` in your own output expecting it to route. Outbound messages MUST use ` + "`agenity.send_to_session`" + `; that text in your output is just text to the operator. Inbound ` + "`[@<sender>]`" + ` lines from peers DO surface in your pane — that's the protocol's other direction.
 
 ## Use this for
 
@@ -461,13 +461,13 @@ Use this skill SPARINGLY. The operator is the ultimate authority, but you're exp
 ## When NOT to escalate
 
 - You can ask a peer (use ` + "`peer-message`" + ` skill instead)
-- You can look it up in canon (` + "`chepherd.read_canon`" + `)
+- You can look it up in canon (` + "`agenity.read_canon`" + `)
 - You're about to ship a fix and want approval — just ship + report
 - It's been < 5 minutes since you last alerted
 
 ## Steps
 
-1. Call ` + "`chepherd.alert_human`" + ` with ` + "`kind=<info|warning|failure>`" + ` and ` + "`body=<concise summary>`" + `.
+1. Call ` + "`agenity.alert_human`" + ` with ` + "`kind=<info|warning|failure>`" + ` and ` + "`body=<concise summary>`" + `.
 2. ` + "`info`" + ` for FYI, ` + "`warning`" + ` for "I'm choosing path A unless you say otherwise in 10min", ` + "`failure`" + ` for "blocked + need human input now".
 3. The operator sees it in the dashboard's inbox. Don't expect a synchronous reply — keep working on what you CAN advance.
 `,
@@ -498,17 +498,17 @@ func roleSkillChecklist(role string) string {
 	case "shepherd":
 		return `## Per-cycle checklist
 
-- Read each peer's pane (` + "`chepherd.read_pane`" + `) at least once per cycle
-- If a peer's been silent for > 10min: ` + "`chepherd.read_pane`" + ` + decide if they're stuck or progressing
-- If a peer hits a blocker your other peers can solve: route via ` + "`chepherd.send_to_session`" + `
-- If the team is deadlocked: ` + "`chepherd.alert_human`" + ` with the specific decision the operator needs to make
+- Read each peer's pane (` + "`agenity.read_pane`" + `) at least once per cycle
+- If a peer's been silent for > 10min: ` + "`agenity.read_pane`" + ` + decide if they're stuck or progressing
+- If a peer hits a blocker your other peers can solve: route via ` + "`agenity.send_to_session`" + `
+- If the team is deadlocked: ` + "`agenity.alert_human`" + ` with the specific decision the operator needs to make
 - Do NOT make code changes yourself — your job is routing, not implementation`
 	case "architect", "lead":
 		return `## Per-task checklist
 
-- Read the operator's prompt + relevant canon (` + "`chepherd.read_canon`" + `)
+- Read the operator's prompt + relevant canon (` + "`agenity.read_canon`" + `)
 - Produce a concrete spec: file paths, function names, types, acceptance criteria
-- Dispatch via ` + "`chepherd.send_to_session`" + ` to the appropriate worker
+- Dispatch via ` + "`agenity.send_to_session`" + ` to the appropriate worker
 - When worker reports back, verify their output against your spec before reporting completion to operator`
 	case "worker":
 		return `## Per-task checklist
@@ -516,7 +516,7 @@ func roleSkillChecklist(role string) string {
 - Read the spec the architect/operator sent
 - Make the change in the smallest correct way
 - Run tests + go vet + go build (or repo equivalent) before committing
-- Commit + push + report back via ` + "`chepherd.send_to_session`" + ` to the dispatcher
+- Commit + push + report back via ` + "`agenity.send_to_session`" + ` to the dispatcher
 - If you hit an architectural question: ` + "`peer-message`" + ` the architect, don't guess`
 	case "qa":
 		return `## Per-cycle checklist

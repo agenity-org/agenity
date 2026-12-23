@@ -3,7 +3,7 @@
 // daemon's agent card to the central chepherd-hub (heartbeat every 60s)
 // and polls the hub's peer directory, upserting each remote org into the
 // AgentCardRepository (so HubDeliverer can resolve them) AND into the
-// runtime PeerRegistry surface (so chepherd.list / list_peers shows them
+// runtime PeerRegistry surface (so agenity.list / list_peers shows them
 // with external=true).
 //
 // Hub directory contract (sibling agent adds these to chepherd-hub):
@@ -216,7 +216,7 @@ func (h *HubDiscovery) upsertPeer(ctx context.Context, p hubPeer) {
 	}
 
 	if h.peers != nil {
-		// External peers surface in chepherd.list / list_peers with
+		// External peers surface in agenity.list / list_peers with
 		// external=true. AgentCardURL carries the hub:// origin marker so
 		// the operator sees the peer is reached via the hub, not HTTP.
 		h.peers.Register(p.OrgID, h.team, hubURL, hubURL)

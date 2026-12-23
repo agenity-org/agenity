@@ -1,7 +1,7 @@
 // internal/runtimehttp/p0_404_agent_card_endpoint_test.go — pins
 // #404 P0.1 HTTP surface: GET /api/v1/sessions/<name>/agent-card
 // returns the peer's PeerAgentCard JSON (role, capabilities,
-// skills, state, scorecard). Dashboard + the chepherd.get_peer_card
+// skills, state, scorecard). Dashboard + the agenity.get_peer_card
 // MCP tool both consume this endpoint.
 //
 // Refs #404 P0.1 #225.

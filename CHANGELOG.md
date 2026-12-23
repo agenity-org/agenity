@@ -4,6 +4,20 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Changed
+
+- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The markers `[chepherd-knock …]` and the folders keep their names for now.
+
+### Added
+
+- `agenity.list_reviews`: an agent can read the reviews that a council recorded for a worker.
+
+### Fixed
+
+- Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+
+## [0.9.5] — 2026-12-23
+
 Everything since 0.9.2. The tag v0.9.4 exists and has no release.
 
 ### Changed
@@ -29,7 +43,7 @@ Everything since 0.9.2. The tag v0.9.4 exists and has no release.
 
 ## [0.9.2] — 2026-05-29
 
-Latest released daemon tag. A2A-compliant runtime: the runner becomes its own process and IS an A2A endpoint.
+A2A-compliant runtime: the runner becomes its own process and IS an A2A endpoint.
 
 ### Added
 

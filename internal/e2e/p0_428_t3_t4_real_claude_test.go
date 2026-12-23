@@ -24,7 +24,7 @@
 //	     bind-mount). Skips cleanly otherwise — running ungated is
 //	     a no-op rather than a fake-green.
 //
-//	T4 — chepherd.get_peer_card MCP tool returns correct role +
+//	T4 — agenity.get_peer_card MCP tool returns correct role +
 //	     skills + agent slug for every peer in a 4-role team.
 //	     This is the SAME shape the in-agent MCP call sees, so it
 //	     verifies chepherd's promise to agents without burning real
@@ -525,17 +525,17 @@ func TestT3_RealClaudePeerSummaryViaA2A(t *testing.T) {
 	}
 }
 
-// ─── T4 — chepherd.get_peer_card MCP contract ──────────────────
+// ─── T4 — agenity.get_peer_card MCP contract ──────────────────
 
 // TestT4_GetPeerCardSurfacesRolesAndSkills pins the chepherd-side
-// contract that backs the in-agent chepherd.get_peer_card MCP tool.
+// contract that backs the in-agent agenity.get_peer_card MCP tool.
 // The MCP server returns the same PeerAgentCard shape regardless of
 // caller, so calling /jsonrpc with the bootstrap token tests the
 // same code path the agent's claude-code MCP transport hits.
 //
 // Architect note: this is NOT a stub of claude's response. It tests
 // chepherd's promise to agents — when an agent calls
-// chepherd.get_peer_card("peer-x") via its MCP bridge, the response
+// agenity.get_peer_card("peer-x") via its MCP bridge, the response
 // MUST carry peer-x's role + skills + agent slug correctly. The
 // in-agent reply quality (i.e. whether claude USES the response to
 // build a useful summary) is T3's domain.
@@ -581,7 +581,7 @@ func TestT4_GetPeerCardSurfacesRolesAndSkills(t *testing.T) {
 			"id":      1,
 			"method":  "tools/call",
 			"params": map[string]any{
-				"name":      "chepherd.get_peer_card",
+				"name":      "agenity.get_peer_card",
 				"arguments": map[string]any{"name": p.name},
 			},
 		}
@@ -671,7 +671,7 @@ func TestT4_GetPeerCardSurfacesRolesAndSkills(t *testing.T) {
 			"jsonrpc": "2.0", "id": 1,
 			"method": "tools/call",
 			"params": map[string]any{
-				"name":      "chepherd.get_peer_card",
+				"name":      "agenity.get_peer_card",
 				"arguments": map[string]any{"name": "definitely-not-a-peer"},
 			},
 		}

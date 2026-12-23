@@ -8,9 +8,9 @@
 //	B1 — Section header "Inbound peer messages — the knock pattern"
 //	B2 — Marker format shown verbatim: [chepherd-knock taskID=<uuid>
 //	     from=<name>]
-//	B3 — Action #1 mentions chepherd.get_task by exact tool name
+//	B3 — Action #1 mentions agenity.get_task by exact tool name
 //	B4 — Recipient-scoping warning present (mentions -32004 forbidden)
-//	B5 — Reply instruction: "chepherd.send_to_session(from_name, reply_body)"
+//	B5 — Reply instruction: "agenity.send_to_session(from_name, reply_body)"
 //	     for real-time sender notification (B5b checks wrong anti-pattern absent)
 //	B6 — Briefing knock section is positioned BEFORE the operator
 //	     section (so chronological reading hits knock-handling before
@@ -51,19 +51,19 @@ func TestK4_KnockSection_AllLandmarksPresent(t *testing.T) {
 		t.Errorf("B2 FAIL: knock marker format missing or wrong")
 	}
 	// B3 — get_task tool by exact name
-	if !strings.Contains(s, "chepherd.get_task(taskID)") {
-		t.Errorf("B3 FAIL: chepherd.get_task(taskID) reference missing")
+	if !strings.Contains(s, "agenity.get_task(taskID)") {
+		t.Errorf("B3 FAIL: agenity.get_task(taskID) reference missing")
 	}
 	// B4 — recipient-scoping
 	if !strings.Contains(s, "-32004 forbidden") {
 		t.Errorf("B4 FAIL: -32004 forbidden warning missing (recipient-scoping)")
 	}
 	// B5 — reply via send_to_session for real-time delivery (correct pattern)
-	if !strings.Contains(s, "chepherd.send_to_session(from_name, reply_body)") {
+	if !strings.Contains(s, "agenity.send_to_session(from_name, reply_body)") {
 		t.Errorf("B5 FAIL: send_to_session reply instruction missing")
 	}
 	// B5b — wrong anti-pattern must NOT be present
-	if strings.Contains(s, "Don't reply by calling `chepherd.send_to_session` back") {
+	if strings.Contains(s, "Don't reply by calling `agenity.send_to_session` back") {
 		t.Errorf("B5b FAIL: anti-pattern 'Don't reply via send_to_session' still present — must be removed")
 	}
 	// B6 — knock section before operator section

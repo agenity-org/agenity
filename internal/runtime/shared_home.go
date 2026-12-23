@@ -70,7 +70,7 @@ func (r *Runtime) writeSettings(path string, cfg map[string]any) error {
 func sharedHomeBriefing(spec SpawnSpec, peers []PeerBrief) string {
 	var b strings.Builder
 	b.WriteString(strings.Replace(renderAgentClaudeMD(spec, peers), briefingRegenNote,
-		"This briefing was given to you at start and does not change. Call `chepherd.list` for the agents that are there now.\n\n", 1))
+		"This briefing was given to you at start and does not change. Call `agenity.list` for the agents that are there now.\n\n", 1))
 	writeEmbeddedSkills(&b, spec)
 	return b.String()
 }
@@ -148,6 +148,15 @@ func addToSettings(path string, cfg map[string]any, writtenBefore bool) (merged 
 			loses = true
 		}
 		m[key] = value
+	}
+	if writtenBefore {
+		// The server was called chepherd until December 2026. Our own entry
+		// goes, or the agent would have every tool twice.
+		for _, key := range []string{"mcpServers", "mcp"} {
+			if servers, ok := own[key].(map[string]any); ok {
+				delete(servers, "chepherd")
+			}
+		}
 	}
 	for key, value := range cfg {
 		theirs, both := own[key].(map[string]any)

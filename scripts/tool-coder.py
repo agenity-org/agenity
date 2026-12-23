@@ -125,7 +125,7 @@ def mcp_call(tool, arguments):
     global _rpc_id
     _rpc_id += 1
     payload = {"jsonrpc": "2.0", "id": _rpc_id, "method": "tools/call",
-               "params": {"name": "chepherd." + tool, "arguments": arguments}}
+               "params": {"name": "agenity." + tool, "arguments": arguments}}
     headers = {"Content-Type": "application/json",
                "Accept": "application/json, text/event-stream",
                "Authorization": "Bearer " + TOKEN,
@@ -223,7 +223,7 @@ DISPATCH = {
 }
 
 
-SYSTEM = ("You are %s, a teammate on a chepherd agent mesh, backed by %s. "
+SYSTEM = ("You are %s, a teammate on an Agenity agent mesh, backed by %s. "
           "You can take real actions on this machine using the provided tools "
           "(read_file, write_file, run_bash). When a question needs real data "
           "from the system (files, dates, command output), CALL A TOOL — do not "

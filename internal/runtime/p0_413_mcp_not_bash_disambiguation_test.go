@@ -1,11 +1,11 @@
 // internal/runtime/p0_413_mcp_not_bash_disambiguation_test.go —
 // pins #413 P0: the per-agent CLAUDE.md briefing + the team-
 // orientation/peer-message skills must explicitly disambiguate
-// that chepherd.* MCP tools are claude-code native tool calls,
+// that agenity.* MCP tools are claude-code native tool calls,
 // NOT bash commands. Without this, operator-quoted regression:
 //
-//   ● Bash(chepherd.list_sessions 2>&1 | head -20)
-//     ⎿  /bin/bash: line 1: chepherd.list_sessions: command not found
+//   ● Bash(agenity.list 2>&1 | head -20)
+//     ⎿  /bin/bash: line 1: agenity.list: command not found
 //
 // Agent treated the MCP tool names as shell binaries. The briefing
 // listed them in operator-friendly format but ambiguous about
@@ -27,7 +27,7 @@ import (
 // TestP0_413_ClaudeMD_DisambiguatesMCPVsBash locks the load-bearing
 // strings: bash anti-pattern callout + native-tool-call framing +
 // /mcp escalation pattern. Without these, the agent regresses to
-// trying `Bash(chepherd.list_sessions)`.
+// trying `Bash(agenity.list)`.
 func TestP0_413_ClaudeMD_DisambiguatesMCPVsBash(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
@@ -47,7 +47,7 @@ func TestP0_413_ClaudeMD_DisambiguatesMCPVsBash(t *testing.T) {
 		"they are NOT shell binaries",
 		// /mcp escalation pattern
 		"/mcp",
-		"chepherd transport bug",
+		"Agenity transport bug",
 		"[chepherd] /mcp not connected",
 		// Confabulation guard
 		"Don't confabulate",
@@ -93,7 +93,7 @@ func TestP0_413_TeamOrientationSkill_DisambiguatesMCP(t *testing.T) {
 // peer-message skill. Operator's failure mode was specifically on
 // peer messaging:
 //
-//	● Bash(chepherd.send_to_session code-reviewer << 'EOF' ...)
+//	● Bash(agenity.send_to_session code-reviewer << 'EOF' ...)
 //	  ⎿  Error: Exit code 127 ... command not found
 //
 // so the peer-message skill must lead with the bash disambiguation.
@@ -111,7 +111,7 @@ func TestP0_413_PeerMessageSkill_DisambiguatesMCP(t *testing.T) {
 	required := []string{
 		"NATIVE MCP TOOL CALL",
 		"not a shell binary",
-		"Bash(chepherd.send_to_session ...)",
+		"Bash(agenity.send_to_session ...)",
 		"command not found",
 		"[chepherd] /mcp not connected",
 	}

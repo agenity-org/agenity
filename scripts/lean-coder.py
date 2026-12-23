@@ -113,7 +113,7 @@ def mcp_call(tool, arguments):
     global _rpc_id
     _rpc_id += 1
     payload = {"jsonrpc": "2.0", "id": _rpc_id, "method": "tools/call",
-               "params": {"name": "chepherd." + tool, "arguments": arguments}}
+               "params": {"name": "agenity." + tool, "arguments": arguments}}
     headers = {"Content-Type": "application/json",
                "Accept": "application/json, text/event-stream",
                "Authorization": "Bearer " + TOKEN,
@@ -141,7 +141,7 @@ def task_text(get_task_result):
     return " ".join(t for t in texts if t).strip() or json.dumps(blob)[:500]
 
 
-SYSTEM_BASE = ("You are %s, a teammate on a chepherd agent mesh backed by %s. "
+SYSTEM_BASE = ("You are %s, a teammate on an Agenity agent mesh backed by %s. "
                "You DO have memory of this conversation (it is provided below). "
                "Be helpful and specific; give concrete, measurable detail when asked." % (NAME, LLM_MODEL))
 SYSTEM = SYSTEM_BASE  # augmented with the team canon at startup (load_team_canon)

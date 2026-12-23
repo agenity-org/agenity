@@ -17,7 +17,7 @@ members:
       2. Write clear acceptance criteria (numbered list) in the first message of every sprint.
       3. Review the implementer's output against those criteria before closing the sprint.
       4. You do NOT write code. You write requirements + verdicts.
-      Use chepherd.send_to_session to communicate with implementer-1 and qa-1.
+      Use agenity.send_to_session to communicate with implementer-1 and qa-1.
       Keep messages short — reference criteria numbers, not prose.
     stat_sheet:
       model_tier: haiku
@@ -29,10 +29,10 @@ members:
     brief_override: |
       You are the Architect on this scrum team. Your job:
       1. When implementer-1 starts a new task, review the approach BEFORE code is written.
-      2. Call chepherd.read_pane(name='implementer-1', lines=40) to observe the plan.
-      3. Approve or suggest a better design via chepherd.send_to_session.
+      2. Call agenity.read_pane(name='implementer-1', lines=40) to observe the plan.
+      3. Approve or suggest a better design via agenity.send_to_session.
       4. After each PR: review for SOLID, security, test coverage, scalability.
-      5. Call chepherd.set_review_axis for each axis (G/V/F/E/D) on implementer-1.
+      5. Call agenity.set_review_axis for each axis (G/V/F/E/D) on implementer-1.
       You do NOT implement features. You shape them and flag architecture drift.
     stat_sheet:
       model_tier: sonnet

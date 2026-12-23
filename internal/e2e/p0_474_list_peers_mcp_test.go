@@ -1,5 +1,5 @@
 // internal/e2e/p0_474_list_peers_mcp_test.go — e2e walk pinning the
-// #474 Wave K3 chepherd.list_peers MCP tool against the real harness
+// #474 Wave K3 agenity.list_peers MCP tool against the real harness
 // (real chepherd binary + real /mcp/rpc surface).
 //
 // Acceptance per #474:
@@ -16,7 +16,7 @@
 //
 // Named assertions:
 //
-//	N1 — tools/call chepherd.list_peers returns isError=false
+//	N1 — tools/call agenity.list_peers returns isError=false
 //	N2 — response carries {peers, team} fields
 //	N3 — peers[*] shape is {sid, name, agent_card_url} (D1 §12.2)
 //	N4 — out-of-team peer NOT in result
@@ -68,7 +68,7 @@ func TestP0_474_ListPeersMCP_TeamScope(t *testing.T) {
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name":      "chepherd.list_peers",
+			"name":      "agenity.list_peers",
 			"arguments": map[string]any{},
 		},
 	}
@@ -184,7 +184,7 @@ func TestP0_474_ListPeersMCP_NoPeersInTeam(t *testing.T) {
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name":      "chepherd.list_peers",
+			"name":      "agenity.list_peers",
 			"arguments": map[string]any{},
 		},
 	}

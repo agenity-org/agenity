@@ -210,7 +210,7 @@ func TestSharedHomeKeepsLaterChanges(t *testing.T) {
 func TestSharedHomeKeepsSettingsThatNameOurServer(t *testing.T) {
 	r, home := sharedHomeRuntime(t)
 	path := filepath.Join(home, ".gemini", "settings.json")
-	own := `{"theme":"mine","mcpServers":{"chepherd":{"command":"/my/own"}}}`
+	own := `{"theme":"mine","mcpServers":{"agenity":{"command":"/my/own"}}}`
 	write(t, path, own)
 	r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
 	if !survives(t, path, own) {
@@ -266,6 +266,27 @@ func TestSharedHomeStartsTogether(t *testing.T) {
 	}
 	if near, _ := filepath.Glob(filepath.Join(home, ".gemini", "*before-agenity*")); len(near) != 0 {
 		t.Errorf("needless copies: %v", near)
+	}
+}
+
+// An entry that an earlier version wrote under the old name goes; one of the
+// person's own under that name stays.
+func TestSharedHomeHasOurServerOnce(t *testing.T) {
+	for _, ours := range []bool{true, false} {
+		r, home := sharedHomeRuntime(t)
+		path := filepath.Join(home, ".gemini", "settings.json")
+		old := `{"mcpServers":{"chepherd":{"command":"old"},"mine":{}}}`
+		write(t, path, old)
+		if ours {
+			if err := r.noteWritten(path, []byte(old)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
+		got := mustRead(t, path)
+		if strings.Contains(got, `"chepherd":`) == ours || !strings.Contains(got, `"agenity":`) || !strings.Contains(got, `"mine"`) {
+			t.Errorf("written by us %v: %s", ours, got)
+		}
 	}
 }
 

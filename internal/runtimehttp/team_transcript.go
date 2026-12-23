@@ -438,7 +438,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	}
 
 	// 2. A2A TaskStore rows (agent↔agent + human↔agent comms via
-	//    chepherd.send_to_session / A2A message/send).
+	//    agenity.send_to_session / A2A message/send).
 	if s.TaskStore != nil {
 		// Newest:true — without it List orders by ascending UUIDv7 id, so
 		// `LIMIT 200` returns the OLDEST 200 tasks and recent operator/agent
@@ -681,9 +681,9 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	}
 
 	// Fan out to each named recipient via the A2A Deliverer — same path
-	// chepherd.send_to_session uses. Each delivery becomes a knock
+	// agenity.send_to_session uses. Each delivery becomes a knock
 	// marker in the recipient's PTY so the agent wakes and calls
-	// chepherd.get_task to fetch the body. The operator never gets a
+	// agenity.get_task to fetch the body. The operator never gets a
 	// knock (they see everything in the transcript UI).
 	//
 	// Operator-hit 2026-06-02: before this commit the loop only filtered

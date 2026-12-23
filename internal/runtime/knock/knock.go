@@ -3,7 +3,7 @@
 // Per V0.9.2-ARCHITECTURE.md §10 Pattern 1 step 12: when runner-A
 // delivers an A2A task to runner-B, A writes ONE marker line to B's
 // PTY so claude-code's pattern-detector sees it + calls
-// chepherd.get_task on its own. NO submit sequence — no Enter, no
+// agenity.get_task on its own. NO submit sequence — no Enter, no
 // Ctrl-J, no extra newlines. Just the marker + a single trailing
 // LF.
 //

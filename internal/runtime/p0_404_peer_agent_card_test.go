@@ -3,9 +3,9 @@
 // capabilities, skills, current state, scorecard. Peers consume
 // it via:
 //   GET /api/v1/sessions/<name>/agent-card  (HTTP)
-//   chepherd.get_peer_card(name)            (MCP tool)
+//   agenity.get_peer_card(name)            (MCP tool)
 //
-// Without the card, peers know names+roles (chepherd.list_sessions)
+// Without the card, peers know names+roles (agenity.list)
 // but not capabilities. Operator quote 2026-05-31: "they must see
 // the cards of their sibling".
 //
