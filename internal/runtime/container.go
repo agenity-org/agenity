@@ -388,7 +388,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	podArgs = append(podArgs, "-e", "COPILOT_AUTO_UPDATE=false")
 	// Second copilot startup-gate: on first launch in a not-yet-trusted folder
 	// the CLI renders a blocking "Confirm folder trust" modal that ONLY listens
-	// for ↑/↓/Enter/Esc/1/2/3. The injected [chepherd-knock] marker + CR is
+	// for ↑/↓/Enter/Esc/1/2/3. The injected [agenity-knock] marker + CR is
 	// swallowed by that modal (the CR just dismisses it) so the knock never
 	// reaches copilot as a prompt — agent shows "Session: 0 AIC used", never
 	// calls get_task (operator-observed 2026-06-20). The bundle's trust gate is

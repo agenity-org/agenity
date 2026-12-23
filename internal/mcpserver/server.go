@@ -352,7 +352,7 @@ func (s *Server) toolList() []map[string]any {
 		// or the call returns isError=true (-32004 forbidden). This
 		// prevents cross-task task-data leakage between agents
 		// hosted by the same daemon / sharing the runner's MCP.
-		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[chepherd-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
+		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[agenity-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"taskID"},
 			"properties": map[string]any{

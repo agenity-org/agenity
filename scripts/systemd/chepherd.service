@@ -10,7 +10,7 @@
 
 [Unit]
 Description=chepherd — agent runtime + supervisor + multi-agent dashboard
-Documentation=https://chepherd.io
+Documentation=https://agenity.org/docs
 After=network-online.target
 
 [Service]

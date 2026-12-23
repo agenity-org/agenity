@@ -13,7 +13,7 @@ import (
 // #79 re-knock watchdog.
 //
 // PROBLEM (observed live 2026-06-21, opencode/Groq): a non-claude CLI
-// agent receives a [chepherd-knock] marker but never calls
+// agent receives a [agenity-knock] marker but never calls
 // agenity.get_task, so the task sits in "working" forever and the agent
 // pane appears frozen. Two root causes, both outside chepherd's control:
 //

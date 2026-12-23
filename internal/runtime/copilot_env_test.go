@@ -2,7 +2,7 @@
 // env vars that the daemon MUST inject into every agent container spawn.
 //
 // Both were operator-observed 2026-06-20 as the cause of qa/copilot connecting
-// its MCP client but never calling get_task (the [chepherd-knock] marker was
+// its MCP client but never calling get_task (the [agenity-knock] marker was
 // swallowed before it reached the model):
 //
 //   COPILOT_AUTO_UPDATE=false — without it, @github/copilot self-updates its

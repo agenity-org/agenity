@@ -46,7 +46,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		// Watch loop — clear screen + redraw every N sec.
 		for {
 			fmt.Print("\033[H\033[2J") // clear screen + home
-			fmt.Printf("chepherd status — refreshing every %ds — press Ctrl+C to exit\n\n",
+			fmt.Printf("agenity status — refreshing every %ds — press Ctrl+C to exit\n\n",
 				statusWatchN)
 			if err := renderStatus(); err != nil {
 				return err

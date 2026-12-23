@@ -6,7 +6,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
-- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The markers `[chepherd-knock …]` and the folders keep their names for now.
+- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
+- The line that tells an agent about a message is `[agenity-knock …]`. `lean-coder` and `tool-coder` still get `[chepherd-knock …]`, so an agent image of 0.9.5 keeps working; see `docs/adr/0001`.
+- The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
 
 ### Added
 
@@ -14,6 +16,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- The agent cards linked to `chepherd.org`, which answers nothing.
+- A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
+- Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
 - An agent runs on the Claude account that was picked for it as long as that account works or can be renewed, and keeps it over a restart. Before, the machine's own sign-in took its place when it lived longer, and the renewal in the background could move an agent to the newest account. A sign-in on the machine during a renewal is no longer overwritten ([#765](https://github.com/agenity-org/agenity/issues/765)).
 

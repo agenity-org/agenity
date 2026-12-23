@@ -16,13 +16,13 @@ import (
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "First-run setup wizard — config, systemd unit, optional CLAUDE.md integration",
-	Long: `Walks a new chepherd user through one-time setup:
+	Long: `Walks a new Agenity user through one-time setup:
 
-  1. Run 'chepherd doctor' (verify prereqs)
+  1. Run 'agenity doctor' (verify prereqs)
   2. Create ~/.config/chepherd/ (config + state dirs)
   3. Show detected tmux sessions + ask which to watch
   4. Detect VCS adapter (github via gh, fallback to local)
-  5. Optionally append a "## chepherd integration" section to
+  5. Optionally append a "## Agenity integration" section to
      ~/.claude/CLAUDE.md so sessions recognise [SUPERVISOR — …]
      injections (with backup of the original first)
   6. Generate + install systemd --user (Linux) / launchd plist (macOS) unit
@@ -49,7 +49,7 @@ func init() {
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
-	header("chepherd init — first-run setup")
+	header("agenity init — first-run setup")
 
 	// Step 1: doctor
 	header("step 1/5 · prerequisites")
@@ -80,15 +80,15 @@ func runInit(cmd *cobra.Command, args []string) error {
 	tmuxLines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	if len(tmuxLines) == 1 && tmuxLines[0] == "" {
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
-			"  no tmux sessions running yet. Start some claude sessions in tmux, then run 'chepherd' to watch them."))
+			"  no tmux sessions running yet. Start some claude sessions in tmux, then run 'agenity' to watch them."))
 	} else {
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
-			"  tmux sessions visible to chepherd:"))
+			"  tmux sessions visible to Agenity:"))
 		for _, l := range tmuxLines {
 			fmt.Println("   ", stylepkg.Sprint(stylepkg.Primary, l))
 		}
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
-			"  chepherd auto-watches sessions matching ^<repo>-<idx>$ "+
+			"  Agenity auto-watches sessions matching ^<repo>-<idx>$ "+
 				"(e.g. myapp-1). Other names are ignored."))
 	}
 
@@ -98,7 +98,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient, "  --no-claude-md flag — skipping."))
 	} else {
 		claudeMD := filepath.Join(home, ".claude", "CLAUDE.md")
-		if !confirm(fmt.Sprintf("  append chepherd integration section to %s ? "+
+		if !confirm(fmt.Sprintf("  append Agenity integration section to %s ? "+
 			"(backup will be created)", claudeMD)) {
 			fmt.Println(stylepkg.Sprint(stylepkg.Ambient, "  skipped."))
 		} else {
@@ -128,10 +128,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 	// Done
 	header("done")
 	fmt.Println(stylepkg.Sprint(stylepkg.Primary, "  open the dashboard with:"))
-	fmt.Println(stylepkg.Sprint(stylepkg.IssueRef, "    chepherd"))
+	fmt.Println(stylepkg.Sprint(stylepkg.IssueRef, "    agenity"))
 	fmt.Println()
 	fmt.Println(stylepkg.Sprint(stylepkg.Primary, "  or create a new watched session:"))
-	fmt.Println(stylepkg.Sprint(stylepkg.IssueRef, "    chepherd new --repo ~/path/to/repo"))
+	fmt.Println(stylepkg.Sprint(stylepkg.IssueRef, "    agenity new --repo ~/path/to/repo"))
 	fmt.Println()
 	return nil
 }
@@ -160,7 +160,7 @@ func appendChepherdSectionToClaudeMD(path string) error {
 	// Idempotent: if our marker is already present, no-op.
 	if strings.Contains(string(current), "<!-- chepherd:integration:start -->") {
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
-			"  chepherd section already present — no-op."))
+			"  Agenity section already present — no-op."))
 		return nil
 	}
 
@@ -178,27 +178,27 @@ func appendChepherdSectionToClaudeMD(path string) error {
 	addition := `
 
 <!-- chepherd:integration:start -->
-## chepherd integration
+## Agenity integration
 
-This Claude Code session may be watched by chepherd (https://chepherd.org) — a TUI supervisor that scores parallel sessions on goal/velocity/focus/end-state-proximity and coaches them when they drift.
+This Claude Code session may be watched by Agenity (https://agenity.org) — a TUI supervisor that scores parallel sessions on goal/velocity/focus/end-state-proximity and coaches them when they drift.
 
 When you receive a user message starting with ` + "`[SUPERVISOR — <refs> | G/V/F/E=<scores>] …`" + `:
 
-1. **Read it.** chepherd has read this same CLAUDE.md as the rubric. The refs (P21, D22, etc.) point to your own principles above.
+1. **Read it.** Agenity has read this same CLAUDE.md as the rubric. The refs (P21, D22, etc.) point to your own principles above.
 2. **Acknowledge in 2-4 sentences before your next tool call:**
-   - Sentence 1: state the SPECIFIC divergence chepherd caught (prove you read it, not pattern-matched).
+   - Sentence 1: state the SPECIFIC divergence Agenity caught (prove you read it, not pattern-matched).
    - Sentence 2-3: state your immediate 1-2 concrete next actions (file:line / command / tool call — not aspirations).
    - Then ship the first tool call.
-3. **Pushback is legitimate.** If the scorecard is wrong (e.g. you have evidence chepherd missed), say so in the ack with evidence. chepherd updates its read on the next tick.
+3. **Pushback is legitimate.** If the scorecard is wrong (e.g. you have evidence Agenity missed), say so in the ack with evidence. Agenity updates its read on the next tick.
 4. **The G/V/F/E scorecard is a mirror.**
    - G (Goal clarity): does this session know its mission right now?
    - V (Velocity): real delivery last hour (commits, PRs, closures — not typing)
    - F (Focus): on the highest-ICE blocker, or scattered?
    - E (End-state proximity): close to user-visible deliverable?
    - Optimize for high V + E. High G + F without delivery is theater.
-5. **Anti-theater:** when chepherd names a SPECIFIC blocker, your next tool calls must touch THAT blocker. Shipping cover-fire commits to deflect IS the anti-pattern.
+5. **Anti-theater:** when Agenity names a SPECIFIC blocker, your next tool calls must touch THAT blocker. Shipping cover-fire commits to deflect IS the anti-pattern.
 
-chepherd does NOT see issue bodies, dependency graphs, or your internal reasoning — only title-level signals. So you decide priority. chepherd nudges; you call.
+Agenity does NOT see issue bodies, dependency graphs, or your internal reasoning — only title-level signals. So you decide priority. Agenity nudges; you call.
 <!-- chepherd:integration:end -->
 `
 
@@ -224,7 +224,7 @@ func installSystemdUnit(home string) error {
 	unitPath := filepath.Join(unitDir, "chepherd.service")
 
 	unit := fmt.Sprintf(`[Unit]
-Description=chepherd — TUI supervisor for parallel AI coding agents
+Description=Agenity — TUI supervisor for parallel AI coding agents
 After=default.target
 
 [Service]

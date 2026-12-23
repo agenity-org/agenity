@@ -305,10 +305,10 @@ func buildRunnerAgentCard(sid, runnerName, baseURL, daemonJWKSURL string) a2a.Ag
 		},
 		// #577 — A2A v1.0 §4.4 optional Agent Card fields.
 		Provider: &a2a.AgentProvider{
-			URL:          "https://chepherd.org",
-			Organization: "chepherd",
+			URL:          "https://agenity.org",
+			Organization: "Agenity",
 		},
-		DocumentationURL: "https://chepherd.org/docs",
+		DocumentationURL: "https://agenity.org/docs",
 		SupportedInterfaces: []a2a.AgentInterface{
 			{
 				URL:             endpointURL,

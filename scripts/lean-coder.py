@@ -18,7 +18,7 @@ Contract (provided by the chepherd daemon at spawn):
   Provider via args:  --base-url URL  --model NAME  --key-env ENVVAR   (env fallbacks)
 
 Knock protocol: the daemon writes one line to stdin per inbound task:
-  [chepherd-knock taskID=<uuid> from=<name>]
+  [agenity-knock taskID=<uuid> from=<name>]
 We get_task(uuid) -> ask the LLM (with history) -> reply via send_to_session
 (peer) or alert_human (operator). Anything else typed in is live chat.
 """
@@ -72,7 +72,7 @@ if "/" in LLM_MODEL:
 LLM_KEY = (os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY")
            or os.environ.get("CEREBRAS_API_KEY") or os.environ.get("OPENAI_API_KEY") or "")
 
-KNOCK_RE = re.compile(r"\[chepherd-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
+KNOCK_RE = re.compile(r"\[(?:agenity|chepherd)-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
 
 # Bounded conversation memory — last HISTORY_MAX turns shared across knocks +
 # interactive chat, so follow-ups keep context. Capped to stay within free TPM
