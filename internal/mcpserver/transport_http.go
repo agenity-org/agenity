@@ -353,7 +353,7 @@ func BridgeStdioToHTTP(url string) error {
 	// bridge. Stdin reads are line-buffered because claude-code emits one
 	// JSON-RPC request per line.
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(1) // the ws → stdout side only, see the end
 	done := make(chan struct{})
 	closeOnce := sync.Once{}
 	closeAll := func() {
@@ -362,7 +362,6 @@ func BridgeStdioToHTTP(url string) error {
 
 	// stdin → ws
 	go func() {
-		defer wg.Done()
 		defer closeAll()
 		dec := json.NewDecoder(os.Stdin)
 		for {
@@ -393,7 +392,7 @@ func BridgeStdioToHTTP(url string) error {
 			}
 			// Each WS frame is one JSON-RPC response; emit newline-terminated
 			// so the agent's MCP client splits them correctly.
-			if _, err := os.Stdout.Write(append(frame, '\n')); err != nil {
+			if _, err := os.Stdout.Write(append(bytes.TrimRight(frame, "\r\n"), '\n')); err != nil {
 				return
 			}
 		}
@@ -401,7 +400,9 @@ func BridgeStdioToHTTP(url string) error {
 
 	<-done
 	_ = c.Close()
-	_ = os.Stdin.Close()
+	// Not waited for: a read of stdin that has begun does not end when stdin is
+	// closed here. The bridge then stayed alive after the server had gone, and
+	// the agent kept a connection that answers nothing.
 	wg.Wait()
 	_ = io.Discard // silence unused import on builds that strip dead code
 	return nil
