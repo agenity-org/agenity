@@ -269,23 +269,33 @@ func TestSharedHomeStartsTogether(t *testing.T) {
 	}
 }
 
-// An entry that an earlier version wrote under the old name goes; one of the
-// person's own under that name stays.
+// An entry that an earlier version wrote under the old name goes, whether this
+// daemon wrote the file or an older one did. One of the person's own under that
+// name stays, also when they added it after our first write.
 func TestSharedHomeHasOurServerOnce(t *testing.T) {
-	for _, ours := range []bool{true, false} {
-		r, home := sharedHomeRuntime(t)
-		path := filepath.Join(home, ".gemini", "settings.json")
-		old := `{"mcpServers":{"chepherd":{"command":"old"},"mine":{}}}`
-		write(t, path, old)
-		if ours {
-			if err := r.noteWritten(path, []byte(old)); err != nil {
-				t.Fatal(err)
+	for name, c := range map[string]struct {
+		entry string
+		stays bool
+	}{
+		"over a command": {`{"command":"old","env":{"CHEPHERD_AGENT_NAME":"other"}}`, false},
+		"over http":      {`{"httpUrl":"http://x","headers":{"X-Chepherd-Agent":"other"}}`, false},
+		"the person's":   {`{"command":"/my/own"}`, true},
+	} {
+		for _, first := range []bool{true, false} {
+			r, home := sharedHomeRuntime(t)
+			path := filepath.Join(home, ".gemini", "settings.json")
+			start := func() {
+				r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
 			}
-		}
-		r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
-		got := mustRead(t, path)
-		if strings.Contains(got, `"chepherd":`) == ours || !strings.Contains(got, `"agenity":`) || !strings.Contains(got, `"mine"`) {
-			t.Errorf("written by us %v: %s", ours, got)
+			if !first {
+				start()
+			}
+			write(t, path, `{"mcpServers":{"mine":{},"chepherd":`+c.entry+`}}`)
+			start()
+			got := mustRead(t, path)
+			if strings.Contains(got, `"chepherd":`) != c.stays || !strings.Contains(got, `"agenity":`) || !strings.Contains(got, `"mine"`) {
+				t.Errorf("%s, first start %v: %s", name, first, got)
+			}
 		}
 	}
 }

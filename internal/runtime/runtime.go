@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -4211,9 +4212,9 @@ func (r *Runtime) ListMemberships(agentName, teamName string) []*Membership {
 }
 
 // SetReviewAxis records a per-axis review on a target agent. Used by
-// reviewer agents in the council pattern (v0.6-C). Multiple reviewers
-// can write different axes for the same target; the shepherd composes
-// the final scorecard by reading all of them.
+// reviewer agents in the council pattern (v0.6-C). Each reviewer has one
+// review per axis and target, and a new one replaces only their own; the
+// shepherd composes the final scorecard by reading all of them.
 func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, note string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -4223,7 +4224,7 @@ func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, no
 	if r.axisReviews[target] == nil {
 		r.axisReviews[target] = make(map[string]*AxisReview)
 	}
-	r.axisReviews[target][axis] = &AxisReview{
+	r.axisReviews[target][axis+"\x00"+reviewer] = &AxisReview{
 		Reviewer: reviewer,
 		Axis:     axis,
 		Score:    score,
@@ -4234,20 +4235,18 @@ func (r *Runtime) SetReviewAxis(reviewer, target, axis string, score float64, no
 	return nil
 }
 
-// ListReviews returns all per-axis reviews for a target agent. Used by
-// the shepherd to compose a final scorecard.
+// ListReviews returns all per-axis reviews for a target agent, oldest first.
+// Used by the shepherd to compose a final scorecard.
 func (r *Runtime) ListReviews(target string) []*AxisReview {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	byAxis := r.axisReviews[target]
-	if byAxis == nil {
-		return nil
-	}
-	out := make([]*AxisReview, 0, len(byAxis))
-	for _, rev := range byAxis {
+	reviews := r.axisReviews[target]
+	out := make([]*AxisReview, 0, len(reviews))
+	for _, rev := range reviews {
 		c := *rev
 		out = append(out, &c)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out
 }
 

@@ -424,7 +424,7 @@ Send a message to another Agenity agent in your team.
 
 ` + "`agenity.send_to_session`" + ` is a NATIVE MCP TOOL CALL, not a shell binary. Don't try ` + "`Bash(agenity.send_to_session ...)`" + ` — that fails with "command not found". Invoke it the way you'd call ` + "`Read`" + ` or ` + "`Edit`" + `.
 
-If ` + "`/mcp`" + ` shows the chepherd server disconnected, STOP. Report ` + "`\"[chepherd] /mcp not connected, can't reach peers\"`" + ` instead of falling back to bash or guessing.
+If ` + "`/mcp`" + ` shows the agenity server disconnected, STOP. Report ` + "`\"[chepherd] /mcp not connected, can't reach peers\"`" + ` instead of falling back to bash or guessing.
 
 ## Steps
 

@@ -52,11 +52,14 @@ func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 		real[strings.TrimPrefix(tool["name"].(string), "agenity.")] = true
 	}
 	mention := regexp.MustCompile("(?:agenity|chepherd)\\.([a-z]+(?:_[a-z]+)*)\\b")
-	notATool := map[string]bool{"io": true, "org": true, "db": true, "log": true, "service": true}
+	notATool := map[string]bool{ // files, hosts and keys that start with the name
+		"io": true, "org": true, "db": true, "log": true, "service": true, "svc": true, "yaml": true,
+		"local": true, "claude": true, "openova": true, "rc": true, "test": true, "chepherd": true,
+	}
 	root := filepath.Join("..", "..")
-	for _, dir := range []string{"internal/prompts", "internal/skills", "internal/runtime/agent_briefing.go", "internal/runtime/bootstrap.go", "catalog"} {
+	for _, dir := range []string{"internal/prompts", "internal/skills", "internal/runtime", "internal/runtimehttp", "internal/mcpserver", "internal/federation", "catalog", "cmd", "scripts", "web/src"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") {
+			if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "testdata") || filepath.Base(path) == "tool_name.go" {
 				return err
 			}
 			b, err := os.ReadFile(path)

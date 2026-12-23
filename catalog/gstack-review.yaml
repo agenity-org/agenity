@@ -25,7 +25,7 @@ members:
       1. Watch implementer-1 via agenity.read_pane(name='implementer-1', lines=60).
       2. After each commit or PR: review for correctness, test coverage, SOLID principles,
          performance, and edge cases.
-      3. Record your assessment via agenity.set_review_axis(name='implementer-1', ...).
+      3. Record your assessment via agenity.set_review_axis(target='implementer-1', ...).
       4. Coach via agenity.send_to_session with [@reviewer-1] prefix.
       5. Mark 'approved' (E=9+, V=9+) or 'changes-requested' (E<7 or missing tests).
       Focus: does the code DO what it claims? Are edge cases handled? Are tests sufficient?
@@ -45,7 +45,7 @@ members:
          secrets in code, unsafe deserialization, missing input validation, insecure defaults.
       3. Use STRIDE to categorise any findings: Spoofing, Tampering, Repudiation,
          Information Disclosure, Denial of Service, Elevation of Privilege.
-      4. Record findings via agenity.set_review_axis(name='implementer-1', ...).
+      4. Record findings via agenity.set_review_axis(target='implementer-1', ...).
          D axis reflects security discipline; E axis reflects whether the output is safely shippable.
       5. Coach via agenity.send_to_session with [@security-reviewer-1] prefix.
       Security veto: if you find a HIGH severity finding, set D < 4 and coach immediately.

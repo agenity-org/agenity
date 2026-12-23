@@ -1154,7 +1154,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
 	default:
-		resp.Error = &rpcErr{Code: -32601, Message: "unknown chepherd tool: " + name}
+		resp.Error = &rpcErr{Code: -32601, Message: "unknown tool: " + name}
 	}
 	return resp
 }

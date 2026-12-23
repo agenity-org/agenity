@@ -49,7 +49,7 @@ func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
 2. For each team, agenity.list_memberships(team=<team>) → find workers (members with role 'worker' or anything non-shepherd)
 3. For each worker:
    a. agenity.read_pane(name=<worker>, lines=60) → observe its state
-   b. Council composition: if reviewers in the same team have recorded per-axis assessments, you can read them with agenity.list_reviews/<worker>. Use the lowest score per axis (most conservative judgment) when reviewers disagree. If no reviewers exist, use your own judgment from the pane.
+   b. Council composition: if reviewers in the same team have recorded per-axis assessments, you can read them with agenity.list_reviews(target=<worker>). Use the lowest score per axis (most conservative judgment) when reviewers disagree. If no reviewers exist, use your own judgment from the pane.
    c. agenity.set_scorecard(name=<worker>, G, V, F, E, D, note=<short evidence>)
    d. agenity.record_verdict(name=<worker>, verdict='silent'|'praise'|'coach'|'intervene', message=<brief>)
 4. Only call agenity.alert_human when something is HIGH SIGNAL: kind='accomplishment' (PR merged, walk shipped), 'failure' (build broke, security issue), 'stuck' (worker stuck 3+ ticks despite intervention), or 'question' (operator decision needed). Routine observations go to agenity.note(target=<worker>, body=<obs>) or agenity.record_event.
