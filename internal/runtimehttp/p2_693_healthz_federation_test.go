@@ -37,12 +37,12 @@ func healthzFor(t *testing.T, hubURL, orgID string) map[string]any {
 }
 
 func TestP2_693_Healthz_SurfacesHubFederation(t *testing.T) {
-	out := healthzFor(t, "https://signal.openova.io", "openova-hq")
+	out := healthzFor(t, "https://signal.openova.io", "host-a")
 	fed, ok := out["federation"].(map[string]any)
 	if !ok {
 		t.Fatalf("healthz missing federation block: %v", out)
 	}
-	if fed["hub_url"] != "https://signal.openova.io" || fed["org_id"] != "openova-hq" {
+	if fed["hub_url"] != "https://signal.openova.io" || fed["org_id"] != "host-a" {
 		t.Fatalf("federation = %v, want hub_url+org_id", fed)
 	}
 }

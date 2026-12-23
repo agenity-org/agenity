@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# chepherd one-command install
+# Agenity one-command install. The command it installs is `chepherd`.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/chepherd/chepherd/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/install.sh | bash
 #   -- or --
 #   ./install.sh [--port PORT] [--cwd DIR] [--no-start]
 #
@@ -43,7 +43,7 @@ error() { echo -e "\033[31m[chepherd]\033[0m $*" >&2; exit 1; }
 if ! command -v go &>/dev/null; then
   error "Go is required but not found. Install from https://go.dev/dl/ then re-run."
 fi
-GO_VER=$(go version | grep -oP 'go\K[0-9]+\.[0-9]+' | head -1)
+GO_VER=$(go version | sed -E 's/.*go([0-9]+\.[0-9]+).*/\1/')  # no grep -P on macOS
 GO_MAJOR=$(echo "$GO_VER" | cut -d. -f1)
 GO_MINOR=$(echo "$GO_VER" | cut -d. -f2)
 if [[ "$GO_MAJOR" -lt 1 ]] || [[ "$GO_MAJOR" -eq 1 && "$GO_MINOR" -lt 22 ]]; then
@@ -80,6 +80,7 @@ info "Build ok"
 mkdir -p "$INSTALL_DIR"
 mv "/tmp/chepherd-install-$$" "$INSTALL_DIR/$BIN_NAME"
 chmod +x "$INSTALL_DIR/$BIN_NAME"
+ln -sf "$BIN_NAME" "$INSTALL_DIR/agenity"
 info "Installed → $INSTALL_DIR/$BIN_NAME"
 
 # --- PATH hint ---

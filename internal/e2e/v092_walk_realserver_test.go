@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -835,17 +836,37 @@ func waitForHTTPOK(addr, path string, timeout time.Duration) error {
 }
 
 // freeTCPPort grabs an unused localhost port. The kernel-assigned port
-// is released before return; collision under heavy parallelism is
-// theoretically possible but not observed in practice.
+// is released before return, so another process may still take it.
+// It never returns the same port twice: the kernel may, once the first
+// listener is closed, and a daemon was then given one port for two servers.
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("free port: %v", err)
+	for range 100 {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("free port: %v", err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		_ = l.Close()
+		if _, taken := portsHandedOut.LoadOrStore(port, true); !taken {
+			return port
+		}
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	return port
+	t.Fatal("free port: 100 attempts gave only ports already handed out")
+	return 0
+}
+
+var portsHandedOut sync.Map
+
+func TestFreeTCPPortNeverRepeats(t *testing.T) {
+	seen := map[int]bool{}
+	for range 1000 {
+		p := freeTCPPort(t)
+		if seen[p] {
+			t.Fatalf("port %d was handed out twice", p)
+		}
+		seen[p] = true
+	}
 }
 
 // init guards against running on non-Linux/Darwin where SIGTERM

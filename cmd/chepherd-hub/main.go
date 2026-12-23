@@ -48,6 +48,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
 )
 
 // hubVersion is the embedded version string surfaced via /healthz.

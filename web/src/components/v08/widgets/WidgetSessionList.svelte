@@ -450,13 +450,13 @@
              explains the rows, click team-head to expand. -->
         <h3 class="team-head orphan-head"
             onclick={() => orphansExpanded = !orphansExpanded}
-            title="Orphan session rows from prior chepherd bounces — click to expand">
+            title="Orphan session rows from prior Agenity bounces — click to expand">
           <span class="team-name">{orphansExpanded ? '▾' : '▸'} {group.team.name}</span>
           <span class="team-meta">· {group.members.length} {group.members.length === 1 ? 'row' : 'rows'} from prior bounces</span>
         </h3>
         {#if orphansExpanded}
           <p class="orphan-banner">
-            These are session rows from prior chepherd bounces — their containers are gone but the records remain. Click <code>×</code> on a row to delete one, or <code>✕ Clean up orphans</code> at the top of this pane to delete all at once.
+            These are session rows from prior Agenity bounces — their containers are gone but the records remain. Click <code>×</code> on a row to delete one, or <code>✕ Clean up orphans</code> at the top of this pane to delete all at once.
           </p>
         {/if}
       {:else}

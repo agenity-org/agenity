@@ -1,8 +1,8 @@
 # Chepherd v0.5+ runtime — systemd user unit
 #
-# Install via the chepherd .deb/.rpm package, or manually:
+# Install:
 #   mkdir -p ~/.config/systemd/user
-#   cp /usr/lib/systemd/user/chepherd.service ~/.config/systemd/user/
+#   cp scripts/systemd/chepherd.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now chepherd
 #

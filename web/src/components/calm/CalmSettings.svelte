@@ -220,7 +220,7 @@
 
       {:else if section === 'about'}
         <h2>calm</h2>
-        <p class="lede">A spacious, focus-first dashboard for the chepherd mesh.</p>
+        <p class="lede">A spacious, focus-first dashboard for the Agenity mesh.</p>
         <ul class="about-list">
           <li><b>Focus stage</b> — one primary terminal, big and quiet.</li>
           <li><b>Peek strip</b> — every open pane as a live thumbnail; tap to bring forward.</li>

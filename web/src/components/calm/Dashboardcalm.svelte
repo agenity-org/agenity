@@ -431,7 +431,7 @@
       <div class="login-card">
         <div class="login-mark">calm</div>
         <h1>Welcome back</h1>
-        <p>Paste the bootstrap token chepherd printed at startup.</p>
+        <p>Paste the bootstrap token Agenity printed at startup.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
         {#if loginError}<div class="login-err">{loginError}</div>{/if}
         <button class="login-btn" onclick={doLogin}>Enter</button>

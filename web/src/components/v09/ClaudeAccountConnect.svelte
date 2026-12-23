@@ -137,9 +137,9 @@
       <h4>Connect a Claude account</h4>
     </header>
     <p class="helper">
-      chepherd spawns a temporary capture agent that asks Claude for an OAuth URL.
+      Agenity spawns a temporary capture agent that asks Claude for an OAuth URL.
       You authorise it in your browser, paste back the code Claude shows you, and
-      chepherd stores the refresh-token in its vault. No tokens cross your clipboard manually.
+      Agenity stores the refresh-token in its vault. No tokens cross your clipboard manually.
     </p>
     {#if oauthError}
       <p class="connect-error" role="alert">⚠ {oauthError}</p>

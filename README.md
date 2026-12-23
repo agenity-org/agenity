@@ -1,169 +1,78 @@
-# chepherd
+# Agenity
 
-[![daemon release](https://img.shields.io/badge/daemon-v0.9.2-green)](https://github.com/agenity-org/agenity/releases/tag/v0.9.2)
-[![license](https://img.shields.io/github/license/chepherd/chepherd)](LICENSE)
-[![chepherd-rc client](https://img.shields.io/badge/chepherd--rc%20client-v0.2.0--rc3-blue)](https://chepherd.org)
+[![release](https://img.shields.io/github/v/release/agenity-org/agenity)](https://github.com/agenity-org/agenity/releases)
+[![license](https://img.shields.io/github/license/agenity-org/agenity)](LICENSE)
 
-> A multi-agent runtime + dashboard for parallel AI coding agents.
+**A runtime and dashboard for teams of AI coding agents.** Start agents with roles, let them message each other, and steer the whole team from one screen. Open source, self-hosted, and not tied to one model.
 
-`chepherd` (pronounced *shepherd*, spelled with a `c` — intentional) is a Go daemon + interactive dashboard that watches every Claude Code session you run across all your repos, scores each on goal/velocity/focus/end-state-proximity, and coaches them when they drift — using your own `CLAUDE.md` as the rubric. It also spawns and orchestrates teams of agents that talk to each other (and across hosts) over A2A.
-
-Inspired by the [k9s](https://k9scli.io) experience for Kubernetes operators, but for the parallel-AI-agent operator.
-
-> **Status:** The chepherd **daemon** (this Go binary) is at released tag **v0.9.2**; **v0.9.4** is in active development (QA complete, not yet tagged). The **chepherd-rc clients** (web, iOS, Android, relay) are a separately versioned component line at **v0.2.0-rc3** (pre-release). The two version lines are independent — do not conflate the daemon version with the client version. The original architecture was [validated in Python](https://github.com/dynolabs-io/workflow); this repo is the Go implementation.
+> **The name.** Agenity was called *chepherd* until June 2026. The command, the settings (`CHEPHERD_*`), the agent tools (`chepherd.*`) and the data folders still carry the old name.
 
 ## What it does
 
-```
-chepherd ───────────────────────── reads ──────────► tmux sessions running `claude`
-   │                                                  │
-   │                                                  ├── openova-27 (claude in ~/repos/openova)
-   │                                                  ├── iogrid-8   (claude in ~/repos/iogrid)
-   │                                                  ├── ping-5     (claude in ~/repos/ping)
-   │                                                  └── …
-   │
-   │  every N minutes (adaptive cadence) per session:
-   ▼
-┌───────────────────────────────────────────────────────────────┐
-│  read last 20 events from ~/.claude/projects/<uuid>.jsonl     │
-│  fetch in-progress + backlog counts via `gh issue list`       │
-│  compute: quiet_ratio, banned-phrase hits, addressed_last_coach│
-│  ↓                                                            │
-│  Call Claude Sonnet (subscription-billed via claude-agent-sdk)│
-│  as a JUDGE — emits {verdict, scorecard G/V/F/E, message}     │
-│  ↓                                                            │
-│  if coach/intervene: tmux paste-buffer + Enter the message    │
-│  into the target session's prompt.                            │
-└───────────────────────────────────────────────────────────────┘
-```
+- **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
+- **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter.
+- **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
+- **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
+- **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
 
-The receiving Claude Code session reads the injection as a normal user message, acknowledges in 2-4 sentences, and ships its next tool call.
-
-## Why it exists
-
-Running 3+ parallel Claude Code sessions across multiple repos exposes failure patterns that don't appear in a single session:
-
-- Sessions end turns with status summaries instead of tool calls (P21 violation)
-- Sessions wait for async tasks idle instead of doing parallel inline work (D10/D15)
-- Sessions get stuck on the same blocker for hours
-- Sessions claim 30+ in-progress issues simultaneously (no focus)
-- Sessions ship "theater commits" after coaching without addressing the actual blocker
-- Sessions stop maintaining the TRACKER ledger
-- Operators can't watch all panes at once
-
-`chepherd` catches these via an LLM-judge that has the same ~/.claude/CLAUDE.md context as the sessions, applies it as a checklist, and intervenes when divergence is real.
-
-## Install (when releases land)
-
-```bash
-# Linux/macOS — single binary, no runtime deps
-brew install chepherd/chepherd/chepherd                          # macOS via homebrew tap (soon)
-curl -fsSL https://chepherd.org/install.sh | sh                  # universal installer (soon)
-
-# from source
-go install github.com/agenity-org/agenity@latest
-```
+Agents that completed a full message round trip in the last test (June 2026): Claude Code, GitHub Copilot CLI, Gemini CLI, opencode, and `lean-coder`, a small agent of our own for free model tiers. See the [capability matrix](docs/AGENT-CAPABILITY-MATRIX.md) and [free agents](docs/FREE-AGENTS.md).
 
 ## Quick start
 
+You need Linux with rootless [podman](https://podman.io), Node 22 to build the dashboard, and a signed-in Claude Code (`~/.claude`) or a key for another agent.
+
 ```bash
-chepherd init           # detect tmux sessions + write ~/.config/chepherd/config.toml
-chepherd start          # start the daemon (systemd --user unit)
-chepherd                # open the interactive TUI dashboard
-chepherd status         # one-shot text status of all sessions
+git clone https://github.com/agenity-org/agenity && cd agenity
+(cd web && npm ci && npm run build)                    # the dashboard
+podman build -t chepherd:latest -f Containerfile .     # the runtime
+make agent-image                                       # the image agents run in
+scripts/start.sh
 ```
 
-## Architecture
+Agents can read and change everything in `~/repos`, the folder they work in.
 
-| Layer | Tech |
+Open <http://127.0.0.1:8083/app/> and paste the sign-in token:
+
+```bash
+podman exec chepherd cat /home/chepherd/.local/state/chepherd/auth.printed
+```
+
+To install only the command-line program on Linux or macOS, without the dashboard:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
+chepherd run
+```
+
+Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.
+
+Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
+
+## Status
+
+Good for demos and internal use. Known limits:
+
+- One shared sign-in token. There are no user accounts, roles or single sign-on.
+- Agents on Kubernetes: the code exists but the runtime does not use it yet ([#653](https://github.com/agenity-org/agenity/issues/653)).
+- Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
+- Messages between agents carry text only.
+- The iOS and Android apps are pre-release.
+
+[OpenOva](https://github.com/openova-io/openova/tree/main/products/agenity) packages Agenity for its platform and puts its own sign-in in front.
+
+## Repository
+
+| Path | What it is |
 |---|---|
-| TUI | [rivo/tview](https://github.com/rivo/tview) (same as k9s) |
-| CLI | [spf13/cobra](https://github.com/spf13/cobra) |
-| Config | TOML at `~/.config/chepherd/config.toml` |
-| State | JSON per session at `~/.local/state/chepherd/sessions/<uuid>.json` |
-| Log | Plain text at `~/.local/state/chepherd/chepherd.log` |
-| Judge | [Anthropic Claude Code SDK](https://docs.anthropic.com/en/docs/agent-sdk) (subprocess shell-out for now; native Go SDK when Anthropic ships one) |
-| A2A mesh | Cross-host agent-to-agent over hub-relayed WebRTC (STUN P2P + TURN relay) via the `signal.openova.io` rendezvous hub |
-| Distribution | [goreleaser](https://goreleaser.com) for cross-platform binaries |
+| `cmd/`, `internal/` | The runtime (Go): sessions, agent tools, A2A, storage |
+| `cmd/chepherd-hub/` | The hub that connects hosts |
+| `web/` | The dashboard (Astro, Svelte) |
+| `relay/`, `mobile/` | The relay and the phone apps |
+| `deploy/chart/` | A Helm chart |
+| `docs/` | [Architecture](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md) |
 
-See [docs/V0.9.2-ARCHITECTURE.md](docs/V0.9.2-ARCHITECTURE.md) for the full design (v0.9.2 canon; v0.9.4 in development).
-
-## v0.9.2 ship gate — end-to-end walk
-
-The v0.9.2 release closes via the canonical 9-step walk on a fresh provision
-(epic [#208](https://github.com/agenity-org/agenity/issues/208)). The in-process
-regression gate runs in CI on every commit:
-
-```bash
-go test ./internal/e2e/...
-```
-
-The operator-facing full walk (curl + dashboard screenshot + sub-agent reviewer)
-runs against a real `chepherd run` process:
-
-```bash
-chepherd run &                                            # step 1
-scripts/v092-e2e-walk.sh http://127.0.0.1:8083 <session>  # steps 3, 4, 6
-```
-
-Steps 2 (spawn), 5 (≥60s shepherd-tick wait), 7 (Playwright dashboard
-screenshot), 8 (epic comment), and 9 (4-eyes sub-agent review) are operator-driven.
-See `scripts/v092-e2e-walk.sh` for the exact contract.
-
-### Anthropic credential resolution for spawned agents (#218)
-
-chepherd spawns each agent (worker, shepherd) as a `claude-code` PTY child
-inside a podman sidecar container. The claude binary inside the container
-reads its credentials in this priority order at spawn time:
-
-1. **Per-session vault entry** — when `SpawnSpec.ClaudeTokenID` references a
-   specific `claude-oauth` credential in chepherd's vault.
-2. **Most-recently-updated vault `claude-oauth`** — single shared credential
-   used across all agent spawns (R4 default).
-3. **Host fallback** — `~/.claude/.credentials.json` on the chepherd-run
-   host. Preserves the v0.5-v0.7 "you already ran `claude login`, it just
-   works" behavior.
-
-The credential gets materialized into a per-spawn `/run/secrets/claude-credentials`
-bind-mount; the chepherd-agent image entrypoint links it to
-`~/.claude/.credentials.json` inside the container. A short-lived access
-token is auto-refreshed via Anthropic's OAuth `/token` endpoint at spawn
-time and the new pair is written back to the vault. If NONE of the three
-resolve, the spawned claude-code hits the OAuth login screen, idles, and
-its PTY eventually closes — `scripts/v092-e2e-walk.sh` fails fast at the
-preflight stage with a clear remediation in that case.
-
-The `TestV092Walk_ShepherdPTYAliveAtT30s` integration test in
-`internal/e2e/` is the regression gate: spawn a shepherd, wait 30s,
-SendMessage — assert a real Task result (NOT `error.code=-32603 "session:
-closed"`).
-
-## Roadmap
-
-Shipped (daemon):
-
-- **v0.5** — Architectural pivot from tmux supervisor to agent runtime + multi-agent control room (`chepherd run`, MCP control plane, web client scaffold, provider abstraction)
-- **v0.9.0–v0.9.2** — A2A-compliant runtime: runner-as-A2A-endpoint, ES256 JWT auth, credential vault, dashboard backend; **v0.9.2 is the latest released tag**
-
-In development:
-
-- **v0.9.4** — QA-hardening pass + cross-host federation mesh (STUN P2P + TURN relay via `signal.openova.io`); see the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md)
-
-Planned:
-
-- Adapter abstraction for non-Claude-Code agents (Aider, Cline, Cursor) — contributions from those communities welcome
-- Hardened TURN relay on Kubernetes (currently STUN-P2P-primary)
+Run the tests with `go test ./...`. The end-to-end tests also need podman and the agent image.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
-
-## Related
-
-- The original [Python proof-of-concept](https://github.com/dynolabs-io/workflow) — same architecture, single-file
-- [Wink paper (arXiv 2602.17037)](https://arxiv.org/abs/2602.17037) — academic precedent for asynchronous self-intervention systems
-- [k9s](https://k9scli.io) — UX inspiration
-
-## Contributing
-
-Issues + PRs welcome via the [GitHub issue tracker](https://github.com/agenity-org/agenity/issues).
+MIT, see [LICENSE](LICENSE). Issues and pull requests are welcome.

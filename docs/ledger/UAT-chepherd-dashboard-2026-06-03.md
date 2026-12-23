@@ -56,15 +56,15 @@ Evidence is a committed screenshot under [`evidence/`](evidence), linked `[📷 
 
 ### TC-02 — See another party's node discovered via the central mesh
 
-- **Persona:** Operator checking that an independent peer (`openova-bastion`) shows up in their dashboard.
+- **Persona:** Operator checking that an independent peer (`host-b`) shows up in their dashboard.
 - **Goal (user's words):** *"As an operator, I want to see other chepherd parties that joined the mesh, on screen, without configuring anything by hand."*
 - **Surface:** Responsive web.
-- **Preconditions:** Signed in (TC-01); another party (`openova-bastion`) is registered on the hub; this daemon is hub-connected.
+- **Preconditions:** Signed in (TC-01); another party (`host-b`) is registered on the hub; this daemon is hub-connected.
 
 | # | Screen you're on | What you do | What you must see | Result | Evidence |
 |---|---|---|---|---|---|
-| 1 | Workspace → **federation** pane | Look at the pane | The peer **`openova-bastion`** listed under **"Federation (1)"** with *"synced Ns ago"* | ✅ | [📷 tc02-2-federation-peer](evidence/tc02-2-federation-peer.png) |
-| 2 | Header | Look at the top bar | A peer switcher **`openova-bastion ▾`** is present | ✅ | [📷 tc02-2-federation-peer](evidence/tc02-2-federation-peer.png) |
+| 1 | Workspace → **federation** pane | Look at the pane | The peer **`host-b`** listed under **"Federation (1)"** with *"synced Ns ago"* | ✅ | [📷 tc02-2-federation-peer](evidence/tc02-2-federation-peer.png) |
+| 2 | Header | Look at the top bar | A peer switcher **`host-b ▾`** is present | ✅ | [📷 tc02-2-federation-peer](evidence/tc02-2-federation-peer.png) |
 | 3 | **multi-host** pane | Look at the peer's row | Peer shown reachable (*"Reachable via hub mesh"*), not a red error | ✅ | [📷 tc02-2-federation-peer](evidence/tc02-2-federation-peer.png) |
 
 - **Journey verdict:** 🟢 **PASS (after fixes)** — On the **first** walk this journey **FAILED**: the federation pane showed *"Federation (0) — configure --federation-registry-url"* ([📷 before](evidence/tc02-1-federation-empty-before.png)) because the launcher never connected the daemon to the hub ([#676](https://github.com/agenity-org/agenity/issues/676)); the multi-host row showed *"Failed to fetch"* ([#679](https://github.com/agenity-org/agenity/issues/679)); the empty-state pointed at the wrong flag ([#678](https://github.com/agenity-org/agenity/issues/678)). After those fixes the re-walk passes as recorded above.
@@ -76,12 +76,12 @@ Evidence is a committed screenshot under [`evidence/`](evidence), linked `[📷 
 - **Persona:** Operator messaging the federated peer.
 - **Goal (user's words):** *"As an operator, I want to type a message to another party in the transcript and have it delivered over the mesh."*
 - **Surface:** Responsive web.
-- **Preconditions:** Signed in; `openova-bastion` is a discovered team member (TC-02).
+- **Preconditions:** Signed in; `host-b` is a discovered team member (TC-02).
 
 | # | Screen you're on | What you do | What you must see | Result | Evidence |
 |---|---|---|---|---|---|
-| 1 | **team transcript** pane | Read the *"members:"* line | The list includes **`@openova-bastion`** | ✅ | [📷 tc03-1-message-sent](evidence/tc03-1-message-sent.png) |
-| 2 | team transcript compose box | Type `@openova-bastion <message>` and press **Enter** | The compose box clears (sent) and the message appears in the transcript addressed **operator → openova-bastion** (routed over the mesh) | ✅ | [📷 tc03-1-message-sent](evidence/tc03-1-message-sent.png) |
+| 1 | **team transcript** pane | Read the *"members:"* line | The list includes **`@host-b`** | ✅ | [📷 tc03-1-message-sent](evidence/tc03-1-message-sent.png) |
+| 2 | team transcript compose box | Type `@host-b <message>` and press **Enter** | The compose box clears (sent) and the message appears in the transcript addressed **operator → host-b** (routed over the mesh) | ✅ | [📷 tc03-1-message-sent](evidence/tc03-1-message-sent.png) |
 
 - **Journey verdict:** 🟢 **PASS** — a message composed in the UI routed to the federated peer.
 
@@ -135,7 +135,7 @@ Evidence is a committed screenshot under [`evidence/`](evidence), linked `[📷 
 | Federation pane empty (launcher didn't pass `--hub-url`) | TC-02.1 | *"Federation (0) — configure --federation-registry-url"* despite a live mesh | P1 | [#676](https://github.com/agenity-org/agenity/issues/676) ✅ fixed |
 | Terminal retried a dead session's WebSocket → 404 loop | dashboard load | Repeating `…/attach` 404 errors every ~5s | P2 | [#677](https://github.com/agenity-org/agenity/issues/677) ✅ fixed |
 | Empty-state copy pointed at the wrong flag | TC-02.1 | *"configure --federation-registry-url"* (older mechanism, not the hub mesh) | P3 | [#678](https://github.com/agenity-org/agenity/issues/678) ✅ fixed |
-| Multi-host showed a red error for hub peers | TC-02.3 | *"Failed to fetch"* under `openova-bastion` | P2 | [#679](https://github.com/agenity-org/agenity/issues/679) ✅ fixed |
+| Multi-host showed a red error for hub peers | TC-02.3 | *"Failed to fetch"* under `host-b` | P2 | [#679](https://github.com/agenity-org/agenity/issues/679) ✅ fixed |
 
 ---
 

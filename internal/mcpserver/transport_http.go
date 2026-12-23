@@ -231,6 +231,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		resp := s.dispatchWithAgent(&req, connAgent)
+		// JSON-RPC 2.0 §4.1 — a notification (no "id") MUST NOT be
+		// answered. Replying produces an id-less {"result":…} frame that
+		// fails client-side schema validation and tears down the whole
+		// MCP connection (see the matching guard in BridgeStdioToHTTP).
+		if req.ID == nil {
+			continue
+		}
 		if err := c.WriteJSON(resp); err != nil {
 			return
 		}
@@ -353,7 +360,7 @@ func BridgeStdioToHTTP(url string) error {
 	// bridge. Stdin reads are line-buffered because claude-code emits one
 	// JSON-RPC request per line.
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(1) // the ws → stdout side only, see the end
 	done := make(chan struct{})
 	closeOnce := sync.Once{}
 	closeAll := func() {
@@ -362,7 +369,6 @@ func BridgeStdioToHTTP(url string) error {
 
 	// stdin → ws
 	go func() {
-		defer wg.Done()
 		defer closeAll()
 		dec := json.NewDecoder(os.Stdin)
 		for {
@@ -391,9 +397,31 @@ func BridgeStdioToHTTP(url string) error {
 			if err != nil {
 				return
 			}
+			// JSON-RPC 2.0: a NOTIFICATION (request with no "id") must
+			// never be answered. handleWS dispatches every inbound frame
+			// and writes a response unconditionally, so a client
+			// notification (e.g. "notifications/initialized", which
+			// claude-code sends right after initialize) comes back as
+			// {"jsonrpc":"2.0","result":{…}} with no "id" and no
+			// "method". That frame matches neither the Request nor the
+			// Response shape in the client's schema, so claude-code
+			// fails validation and DROPS the whole stdio connection
+			// ("STDIO connection dropped after 0s uptime") — every
+			// chepherd.* tool then silently disappears from the agent's
+			// context and it reports "/mcp not connected, can't reach
+			// peers". Swallow those orphan frames here so the agent only
+			// ever sees well-formed traffic.
+			var probe struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			if err := json.Unmarshal(frame, &probe); err == nil &&
+				len(probe.ID) == 0 && probe.Method == "" {
+				continue
+			}
 			// Each WS frame is one JSON-RPC response; emit newline-terminated
 			// so the agent's MCP client splits them correctly.
-			if _, err := os.Stdout.Write(append(frame, '\n')); err != nil {
+			if _, err := os.Stdout.Write(append(bytes.TrimRight(frame, "\r\n"), '\n')); err != nil {
 				return
 			}
 		}
@@ -401,7 +429,9 @@ func BridgeStdioToHTTP(url string) error {
 
 	<-done
 	_ = c.Close()
-	_ = os.Stdin.Close()
+	// Not waited for: a read of stdin that has begun does not end when stdin is
+	// closed here. The bridge then stayed alive after the server had gone, and
+	// the agent kept a connection that answers nothing.
 	wg.Wait()
 	_ = io.Discard // silence unused import on builds that strip dead code
 	return nil

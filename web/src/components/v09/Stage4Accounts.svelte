@@ -208,7 +208,14 @@
       const r = await fetch(`${API}/vault`);
       if (!r.ok) { vaultEntries = []; return; }
       const j = await r.json();
-      vaultEntries = Array.isArray(j) ? j : (j.entries || []);
+      const entries = Array.isArray(j) ? j : (j.entries || []);
+      // A sign-in to Claude in the daemon's own home is not in the vault.
+      try {
+        const t = await fetch(`${API}/claude-tokens`);
+        const host = t.ok && ((await t.json()).tokens || []).find((x) => x.id === 'host');
+        if (host) entries.push({ id: 'host', label: host.label, provider: 'claude-oauth' });
+      } catch {}
+      vaultEntries = entries;
     } catch {
       vaultEntries = [];
     } finally {
@@ -246,6 +253,7 @@
   function entriesForType(t) {
     const legacyCls = classOf(t);
     return vaultEntries.filter(v => {
+      if (v.id === 'host') return t === 'claude-code'; // a file only claude-code reads
       const compat = PROVIDER_COMPATIBILITY[v.provider] || [];
       if (compat.includes(t)) return true;
       // Legacy fallback for pre-v0.9.2 entries that may set account_class
@@ -293,7 +301,10 @@
     let any = false;
     for (const t of teamTypes) {
       if (typeAccounts[t]) continue;
-      const matches = entriesForType(t);
+      // An account that was added goes before the sign-in found on the machine.
+      const all = entriesForType(t);
+      const added = all.filter(v => v.id !== 'host');
+      const matches = added.length ? added : all;
       if (matches.length === 1) {
         updates[t] = matches[0].id;
         any = true;
@@ -366,7 +377,7 @@
 <div class="stage4">
   <h2>Which accounts do they use?</h2>
   <p class="lead">
-    chepherd injects credentials per agent. Pick a default per type — open
+    Agenity injects credentials per agent. Pick a default per type — open
     <strong>▶ Advanced</strong> if a specific agent needs a different one.
     No account yet? Use a <strong>Get it free →</strong> link (no credit card).
     <strong>Launch unlocks once every agent has an account</strong> — except
@@ -453,7 +464,7 @@
             {#if g.oauth}
               <p class="ghint">
                 <strong>Free:</strong> sign in once on the host
-                (run <code>{g.oauth.cmd}</code>) — chepherd captures your login.
+                (run <code>{g.oauth.cmd}</code>) — Agenity captures your login.
                 No account pick needed; this credential is optional.
               </p>
             {/if}

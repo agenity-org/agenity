@@ -187,7 +187,7 @@ func podmanArgs() []string {
 
 // toHostPath translates a path that exists inside the chepherd
 // container (e.g. /home/chepherd/repos/foo) to the equivalent host
-// path (e.g. /home/openova/repos/foo) the host podman daemon will
+// path (e.g. /home/you/repos/foo) the host podman daemon will
 // see when constructing bind-mounts. Returns the input unchanged when
 // we're not running containerised (the host-state-dir env vars are
 // only set by scripts/start.sh when chepherd is itself in a pod).

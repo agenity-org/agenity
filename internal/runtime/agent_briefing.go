@@ -57,7 +57,11 @@ func materializeAgentBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerB
 	if flavor == "" {
 		flavor = "claude-code"
 	}
-	if flavor == "claude-code" {
+	// A flavor without a context file of its own (sovereign-shell, aider,
+	// lean-coder, ...) gets the ~/.claude layout, as every flavor did before
+	// #742. Skipping it left those agents with no role, peers or skills, and
+	// kept the e2e suite red: its agents are sovereign-shell.
+	if flavor == "claude-code" || flavorContextFile(flavor) == "" {
 		materializeClaudeBriefing(spec, agentHomeDir, peers)
 		return
 	}
@@ -124,7 +128,8 @@ func materializeClaudeBriefing(spec SpawnSpec, agentHomeDir string, peers []Peer
 //     $HOME/.copilot/copilot-instructions.md").
 //
 // claude-code intentionally absent — it has its own dedicated write
-// path (materializeClaudeBriefing) that must stay byte-identical.
+// path (materializeClaudeBriefing) that must stay byte-identical. A
+// flavor that is not listed here takes that same path.
 func flavorContextFile(flavor string) string {
 	switch flavor {
 	case "gemini-cli":
@@ -149,10 +154,6 @@ func flavorContextFile(flavor string) string {
 // section. Best-effort: a write failure logs + the spawn continues.
 func materializeFlavorBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief, flavor, canon string) {
 	rel := flavorContextFile(flavor)
-	if rel == "" {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: no context-file mapping for flavor %q — skipping briefing\n", spec.Name, flavor)
-		return
-	}
 	dest := filepath.Join(agentHomeDir, rel)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
@@ -193,17 +194,7 @@ func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon strin
 	// recipes the agent can follow verbatim.
 	b.WriteString("\n## Available skills\n\n")
 	b.WriteString("Your runtime does not expose a `/skills` command the way claude-code does, so the chepherd skill recipes are embedded inline below. Treat each as a procedure you can follow when the situation matches its description.\n\n")
-	skills := renderSkillSet(spec)
-	names := make([]string, 0, len(skills))
-	for name := range skills {
-		names = append(names, name)
-	}
-	sort.Strings(names) // stable, reproducible ordering across reruns
-	for _, name := range names {
-		fmt.Fprintf(&b, "### skill: %s\n\n", name)
-		b.WriteString(skills[name])
-		b.WriteString("\n")
-	}
+	writeEmbeddedSkills(&b, spec)
 
 	// Embedded team canon — same content materializeTeamCanon writes to
 	// the team's CanonPath. claude-code reads that file via the mount +
@@ -219,6 +210,20 @@ func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon strin
 		}
 	}
 	return b.String()
+}
+
+func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
+	skills := renderSkillSet(spec)
+	names := make([]string, 0, len(skills))
+	for name := range skills {
+		names = append(names, name)
+	}
+	sort.Strings(names) // stable, reproducible ordering across reruns
+	for _, name := range names {
+		fmt.Fprintf(b, "### skill: %s\n\n", name)
+		b.WriteString(skills[name])
+		b.WriteString("\n")
+	}
 }
 
 // renderCompactFlavorBriefing is the TPM-fit AGENTS.md for opencode: just
@@ -272,6 +277,10 @@ type PeerBrief struct {
 // .claude/CLAUDE.md. Same shape as the chepherd-shell preamble the
 // control-plane claude session sees on startup (so spawned agents
 // have the same orientation their orchestrator has).
+// briefingRegenNote is true where the briefing is a file; sharedHomeBriefing
+// replaces it.
+const briefingRegenNote = "Your `~/.claude/CLAUDE.md` (this file) is REGENERATED ~1 second after each event so the peer list stays current. Reload by running `cat ~/.claude/CLAUDE.md` if you want a fresh view; for live state use the MCP tools above.\n\n"
+
 func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# chepherd worker briefing — %s\n\n", spec.Name)
@@ -331,11 +340,8 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	fmt.Fprintf(&b, "Use `chepherd.alert_human` MCP tool when you need human attention — they see it in the dashboard's inbox. Use sparingly: the human is the ultimate authority but you're expected to drive work autonomously between escalations.\n\n")
 
 	fmt.Fprintf(&b, "## How to react to team changes\n\n")
-	fmt.Fprintf(&b, "When a peer joins/leaves your team or changes role, chepherd injects a notification into your PTY prefixed `[chepherd team-event]`. Read those notifications — they're authoritative team-state updates. Examples:\n\n")
-	fmt.Fprintf(&b, "- `[chepherd team-event] `beta` joined team `dev` as `reviewer`` — call `chepherd.get_peer_card(\"beta\")` if their role is relevant to your work\n")
-	fmt.Fprintf(&b, "- `[chepherd team-event] `gamma` left team `dev` (was `qa`)` — your handoff target may need re-routing\n")
-	fmt.Fprintf(&b, "- `[chepherd team-event] `alpha` role in team `dev`: `worker` → `lead`` — escalations should now go to them, not the previous lead\n\n")
-	fmt.Fprintf(&b, "Your `~/.claude/CLAUDE.md` (this file) is REGENERATED ~1 second after each event so the peer list stays current. Reload by running `cat ~/.claude/CLAUDE.md` if you want a fresh view; otherwise rely on the inline notifications + the MCP tools above for live state.\n\n")
+	fmt.Fprintf(&b, "Nothing is typed into your terminal when a peer joins, leaves or changes role. `chepherd.list` shows who is there now, and `chepherd.get_peer_card(name)` what a peer can do. Look before you hand work to somebody.\n\n")
+	b.WriteString(briefingRegenNote)
 
 	fmt.Fprintf(&b, "## What chepherd is\n\n")
 	fmt.Fprintf(&b, "Chepherd is a multi-agent orchestration runtime. It spawns claude-code (and other agent) sessions in containers, gives them the MCP toolkit to talk to each other + the operator, and provides a dashboard for the human to observe + steer the team. The whole point is parallel + peer-to-peer agent work. You're one node in that mesh, not a solo agent.\n\n")

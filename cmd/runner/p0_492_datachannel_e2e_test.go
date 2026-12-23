@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/webrtc/v4"
-
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
@@ -142,24 +140,13 @@ func connectPair() (*webrtcrtc.PeerConnection, *webrtcrtc.PeerConnection, error)
 		_ = a.Close()
 		return nil, nil, err
 	}
-	// Bidirectional ICE trickle in-process.
-	a.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil {
-			return
-		}
-		_ = b.AddICECandidate(c.ToJSON())
-	})
-	b.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil {
-			return
-		}
-		_ = a.AddICECandidate(c.ToJSON())
-	})
-	offer, err := a.CreateOffer()
+	// The candidates travel inside the offer and the answer: sent one by
+	// one, early ones were lost and the pair sometimes never connected.
+	offer, err := a.CreateOfferGathered()
 	if err != nil {
 		return nil, nil, err
 	}
-	answer, err := b.SetRemoteOffer(offer)
+	answer, err := b.SetRemoteOfferGathered(offer)
 	if err != nil {
 		return nil, nil, err
 	}

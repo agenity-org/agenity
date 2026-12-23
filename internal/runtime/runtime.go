@@ -1134,12 +1134,18 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// silently — the prompt is still embedded in our per-agent MCP config
 	// payload for agents that read it from there.
 	extraArgs := append([]string(nil), spec.AgentArgs...)
-	if spec.SystemPrompt != "" {
+	systemPrompt := spec.SystemPrompt
+	if spec.AgentSlug == "claude-code" && r.sharedHome() {
+		// Its briefing goes on the command line, not into the person's own
+		// ~/.claude/CLAUDE.md (shared_home.go).
+		systemPrompt = strings.TrimSpace(sharedHomeBriefing(spec, r.snapshotPeersForBriefing(spec.Team, spec.Name)) + "\n" + systemPrompt)
+	}
+	if systemPrompt != "" {
 		switch spec.AgentSlug {
 		case "claude-code":
-			extraArgs = append(extraArgs, "--append-system-prompt", spec.SystemPrompt)
+			extraArgs = append(extraArgs, "--append-system-prompt", systemPrompt)
 		case "qwen-code":
-			extraArgs = append(extraArgs, "--system-prompt", spec.SystemPrompt)
+			extraArgs = append(extraArgs, "--system-prompt", systemPrompt)
 		}
 	}
 	// Pass model_tier through to the CLI so the operator's pick in
@@ -1251,7 +1257,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// are your siblings" with claude-code's local subagent catalog
 	// (Explore, Plan, statusline-setup) instead of the actual peer
 	// list. Best-effort: failures log + spawn continues.
-	materializeAgentBriefing(spec, agentHomeDir, r.snapshotPeersForBriefing(spec.Team, spec.Name), r.teamCanonBody(spec.Team))
+	if r.sharedHome() {
+		setAsideOldBriefing(agentHomeDir)
+	}
+	r.writeBriefing(spec, agentHomeDir, r.snapshotPeersForBriefing(spec.Team, spec.Name))
 	// #741 — for non-claude flavors, register chepherd's MCP server in
 	// the CLI's NATIVE config under the agent home dir (gemini-cli /
 	// qwen-code settings.json, opencode.json, copilot mcp-config.json).
@@ -1272,7 +1281,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Delegate to the configured AgentSpawner (#127). The local path
 	// returns argv ready for ptyhost to exec; future K8s paths return a
 	// PodName instead and the ptyhost streams from there.
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), argv)
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), forLog(argv))
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.Name,
 		AgentHomeDir: agentHomeDir,
@@ -1285,7 +1294,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn FAILED: %v\n", spec.Name, err)
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn OK (LocalArgv=%v)\n", spec.Name, artifact.LocalArgv)
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn OK (LocalArgv=%v)\n", spec.Name, forLog(artifact.LocalArgv))
 	if artifact.PodName != "" {
 		return nil, nil, fmt.Errorf("runtime.Spawn: PodName attach path not yet implemented (set CHEPHERD_SPAWNER=podman-sidecar)")
 	}
@@ -1293,7 +1302,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	// Spawn the PTY child via ptyhost
 	id := newSessionID(spec.Name)
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New ENTER (cmd=%v cwd=%s)\n", spec.Name, spawnArgv, spec.Cwd)
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New ENTER (cmd=%v cwd=%s)\n", spec.Name, forLog(spawnArgv), spec.Cwd)
 	s, err := session.New(id, session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
@@ -2401,7 +2410,7 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 }
 
 func decodeClaudeProjectDirSimple(name string) string {
-	// Claude encodes /home/openova/repos/chepherd as -home-openova-repos-chepherd
+	// Claude encodes /home/you/repos/project as -home-you-repos-project
 	// (replaces / with -). To decode, simply replace - back to /. This is the
 	// "simple" form — it can confuse hyphenated repo names, but is sufficient
 	// for matching since we're checking equality against an absolute path.
@@ -3045,6 +3054,12 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	}
 
 	dest := filepath.Join(agentHomeDir, rel)
+	if r.sharedHome() {
+		if err := r.writeSettings(dest, cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, dest, err)
+		}
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
 		return
@@ -3381,6 +3396,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 
 	var payload string
 	var src string
+	var vaultID string // the vault entry the payload came from
 	// __none__ is a sentinel set by the OAuth login-capture flow (R5):
 	// the ephemeral agent must have NO credentials so claude-code falls
 	// into its OAuth prompt and prints the URL we'll capture. Skip both
@@ -3389,10 +3405,12 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
 		return nil
 	}
-	if r.vault != nil {
+	// "host" is the sign-in in the daemon's own home, as claudeTokens lists it.
+	if r.vault != nil && spec.ClaudeTokenID != "host" {
 		if spec.ClaudeTokenID != "" {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
+				vaultID = spec.ClaudeTokenID
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
 		}
@@ -3404,6 +3422,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 				latest := creds[len(creds)-1]
 				if v, err := r.vault.GetValue(latest.ID); err == nil {
 					payload = v
+					vaultID = latest.ID
 					src = "vault:fallback-most-recent-claude-oauth:" + latest.ID
 				}
 			}
@@ -3421,7 +3440,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 			hostPayload := string(b)
 			hostExp := claudeCredsExpiresAt(hostPayload)
 			vaultExp := claudeCredsExpiresAt(payload) // 0 if payload empty
-			if hostExp > vaultExp {
+			if hostGoesFirst(hostPayload, payload) {
 				if payload != "" {
 					fmt.Fprintf(os.Stderr,
 						"[chepherd-spawn-secrets] %s: vault payload stale (expiresAt %d) < host (%d); preferring host (#369 P0)\n",
@@ -3487,16 +3506,21 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		// "Please run /login · API Error: 401". Pin host bytes
 		// through to the WriteFile below by gating the re-read.
 		pickedFromHost := strings.HasPrefix(src, "host-fallback:")
-		if !pickedFromHost && r.vault != nil && spec.ClaudeTokenID != "" {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil && v != "" {
+		if !pickedFromHost && r.vault != nil && vaultID != "" {
+			if v, err := r.vault.GetValue(vaultID); err == nil && v != "" {
 				payload = v
 			}
 		}
-		if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
-			payload = refreshed
-			if r.vault != nil && spec.ClaudeTokenID != "" {
-				_ = r.vault.UpdateValue(spec.ClaudeTokenID, refreshed)
+		// Without containers claude-code reads and renews the sign-in in the
+		// home itself, and never this copy. A renewal here would spend the
+		// refresh token of that file and leave the file with the spent one.
+		if !r.sharedHome() {
+			renewed, err := r.freshClaudeCreds(payload, vaultID, pickedFromHost, fs)
+			if err != nil {
+				r.claudeRefreshMu.Unlock()
+				return fmt.Errorf("materializeAgentSecrets: %w", err)
 			}
+			payload = renewed
 		}
 		r.claudeRefreshMu.Unlock()
 		// #744 — blank the refreshToken in the CONTAINER copy only. The
@@ -3566,7 +3590,7 @@ func (r *Runtime) resolveFreshestClaudeCred(tokenID string, fs agentOAuthCredsSp
 	if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
 		if b, err := os.ReadFile(hostSrc); err == nil {
 			hostPayload := string(b)
-			if claudeCredsExpiresAt(hostPayload) > claudeCredsExpiresAt(payload) {
+			if hostGoesFirst(hostPayload, payload) {
 				payload = hostPayload
 				src = "host-fallback:" + hostSrc
 				vaultID = "" // host bytes are not a vault entry
@@ -3654,17 +3678,14 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		}
 
 		// Refresh under claudeRefreshMu (same serialization as spawn, #264)
-		// and persist the UN-blanked refreshed pair back to the vault when
-		// the source was a vault entry — never when the host was picked
-		// (#374: re-reading/overwriting the host pick would regress).
+		// and put the UN-blanked refreshed pair back where it came from.
 		r.claudeRefreshMu.Lock()
-		if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
-			payload = refreshed
-			if !pickedFromHost && r.vault != nil && vaultID != "" {
-				_ = r.vault.UpdateValue(vaultID, refreshed)
-			}
-		}
+		payload, err = r.freshClaudeCreds(payload, vaultID, pickedFromHost, *fs)
 		r.claudeRefreshMu.Unlock()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: %v\n", ref.name, err)
+			continue
+		}
 
 		// Blank the refreshToken in the container copy (#744) and push it
 		// INTO the running container via the container runtime. We cannot
@@ -3800,8 +3821,9 @@ func buildClaudeOnboardingStub() string {
 	return string(b)
 }
 
-// cleanupStaleSecretsDirs removes spawn-* subdirectories of parent
-// except the one we just wrote. Uses `podman unshare rm -rf` so files
+// cleanupStaleSecretsDirs removes the spawn-* subdirectories of parent that
+// are older than keep, the one we just wrote. It runs in the background, so a
+// newer one is a later start of the same agent and still in use. Uses `podman unshare rm -rf` so files
 // chowned into the container's user namespace by a previous :U mount
 // are reachable. Failures are swallowed — this is best-effort cleanup.
 func cleanupStaleSecretsDirs(parent, keep string) {
@@ -3814,7 +3836,7 @@ func cleanupStaleSecretsDirs(parent, keep string) {
 			continue
 		}
 		full := filepath.Join(parent, e.Name())
-		if full == keep {
+		if full >= keep { // the names end in the time in nanoseconds
 			continue
 		}
 		// Try host first; if EACCES, fall back to podman unshare.

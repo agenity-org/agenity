@@ -7,8 +7,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/pion/webrtc/v4"
 )
 
 // connectPair wires two PeerConnections (caller A + answerer B) by
@@ -25,25 +23,14 @@ func connectPair(t *testing.T) (*PeerConnection, *PeerConnection) {
 		t.Fatalf("NewPeerConnection B: %v", err)
 	}
 
-	// Trickle ICE: A's local candidates → B; B's local candidates → A.
-	a.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil {
-			return
-		}
-		_ = b.AddICECandidate(c.ToJSON())
-	})
-	b.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil {
-			return
-		}
-		_ = a.AddICECandidate(c.ToJSON())
-	})
+	// The candidates travel inside the offer and the answer: sent one by
+	// one, early ones were lost and the pair sometimes never connected.
 
-	offer, err := a.CreateOffer()
+	offer, err := a.CreateOfferGathered()
 	if err != nil {
 		t.Fatalf("CreateOffer: %v", err)
 	}
-	answer, err := b.SetRemoteOffer(offer)
+	answer, err := b.SetRemoteOfferGathered(offer)
 	if err != nil {
 		t.Fatalf("SetRemoteOffer: %v", err)
 	}
