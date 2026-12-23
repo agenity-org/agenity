@@ -1,9 +1,11 @@
 package runtime
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -213,6 +215,57 @@ func TestSharedHomeKeepsSettingsThatNameOurServer(t *testing.T) {
 	r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
 	if !survives(t, path, own) {
 		t.Errorf("no copy of the person's settings; the file is now %s", mustRead(t, path))
+	}
+}
+
+// The person's settings may hold secrets: their rights stay, and a comment that
+// cannot be merged is in a copy.
+func TestSharedHomeKeepsRightsAndComments(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	path := filepath.Join(home, ".gemini", "settings.json")
+	own := "{\"token\":\"mine\"}\n// why this is here\n"
+	write(t, path, own)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
+	if !survives(t, path, own) {
+		t.Error("the comment is gone")
+	}
+	near, _ := filepath.Glob(path + "*")
+	for _, p := range near {
+		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s has the rights %o", filepath.Base(p), fi.Mode().Perm())
+		}
+	}
+	fresh := filepath.Join(home, ".qwen", "settings.json")
+	r.writeFlavorMCPConfig(SpawnSpec{Name: "a2", AgentSlug: "qwen-code", Team: "t", Role: "worker"}, home)
+	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("a new settings file: %v %v", fi, err)
+	}
+}
+
+// Agents that start together lose no settings and make no needless copies.
+func TestSharedHomeStartsTogether(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	path := filepath.Join(home, ".gemini", "settings.json")
+	write(t, path, `{"theme":"mine"}`)
+	var wg sync.WaitGroup
+	for n := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			spec := SpawnSpec{Name: fmt.Sprintf("a%d", n), AgentSlug: "gemini-cli", Team: "t", Role: "worker"}
+			r.writeFlavorMCPConfig(spec, home)
+			r.writeBriefing(spec, home, nil)
+		}()
+	}
+	wg.Wait()
+	if got := mustRead(t, path); !strings.Contains(got, `"theme": "mine"`) || !strings.Contains(got, "mcpServers") {
+		t.Errorf("settings.json is now %s", got)
+	}
+	if near, _ := filepath.Glob(filepath.Join(home, ".gemini", "*before-agenity*")); len(near) != 0 {
+		t.Errorf("needless copies: %v", near)
 	}
 }
 

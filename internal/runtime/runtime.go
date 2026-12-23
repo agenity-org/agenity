@@ -3440,7 +3440,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 			hostPayload := string(b)
 			hostExp := claudeCredsExpiresAt(hostPayload)
 			vaultExp := claudeCredsExpiresAt(payload) // 0 if payload empty
-			if hostExp > vaultExp {
+			if hostGoesFirst(hostPayload, payload) {
 				if payload != "" {
 					fmt.Fprintf(os.Stderr,
 						"[chepherd-spawn-secrets] %s: vault payload stale (expiresAt %d) < host (%d); preferring host (#369 P0)\n",
@@ -3515,11 +3515,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		// home itself, and never this copy. A renewal here would spend the
 		// refresh token of that file and leave the file with the spent one.
 		if !r.sharedHome() {
-			hostFile := ""
-			if pickedFromHost {
-				hostFile = hostOAuthCredsPath(fs)
-			}
-			renewed, err := r.renewClaudeCreds(payload, hostFile, vaultID)
+			renewed, err := r.freshClaudeCreds(payload, vaultID, pickedFromHost, fs)
 			if err != nil {
 				r.claudeRefreshMu.Unlock()
 				return fmt.Errorf("materializeAgentSecrets: %w", err)
@@ -3594,7 +3590,7 @@ func (r *Runtime) resolveFreshestClaudeCred(tokenID string, fs agentOAuthCredsSp
 	if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
 		if b, err := os.ReadFile(hostSrc); err == nil {
 			hostPayload := string(b)
-			if claudeCredsExpiresAt(hostPayload) > claudeCredsExpiresAt(payload) {
+			if hostGoesFirst(hostPayload, payload) {
 				payload = hostPayload
 				src = "host-fallback:" + hostSrc
 				vaultID = "" // host bytes are not a vault entry
@@ -3684,11 +3680,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		// Refresh under claudeRefreshMu (same serialization as spawn, #264)
 		// and put the UN-blanked refreshed pair back where it came from.
 		r.claudeRefreshMu.Lock()
-		hostFile := ""
-		if pickedFromHost {
-			hostFile = hostOAuthCredsPath(*fs)
-		}
-		payload, err = r.renewClaudeCreds(payload, hostFile, vaultID)
+		payload, err = r.freshClaudeCreds(payload, vaultID, pickedFromHost, *fs)
 		r.claudeRefreshMu.Unlock()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: %v\n", ref.name, err)

@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,6 +24,9 @@ import (
 //     wrote last. Anything else it finds there is the person's, or the agent
 //     program's, and is kept beside the file before it is replaced. Settings
 //     are added to the ones that are there.
+
+// homeFiles lets one start at a time read, merge and write there.
+var homeFiles sync.Mutex
 
 // sharedHome says whether agents run in the daemon's own home.
 func (r *Runtime) sharedHome() bool {
@@ -39,6 +44,8 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 	if rel == "" {
 		return // claude-code: see sharedHomeBriefing; the rest read no file of ours
 	}
+	homeFiles.Lock()
+	defer homeFiles.Unlock()
 	path := filepath.Join(home, rel)
 	body := []byte(renderFlavorBriefing(spec, peers, spec.AgentSlug, canon))
 	if err := r.replaceInHome(path, body, true); err != nil {
@@ -48,6 +55,8 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 
 // writeSettings adds cfg to the settings file at path.
 func (r *Runtime) writeSettings(path string, cfg map[string]any) error {
+	homeFiles.Lock()
+	defer homeFiles.Unlock()
 	merged, loses := addToSettings(path, cfg, r.lastWritten(path) != "")
 	b, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
@@ -131,6 +140,9 @@ func addToSettings(path string, cfg map[string]any, writtenBefore bool) (merged 
 	if dec.Decode(&own) != nil || own == nil {
 		return cfg, true
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return cfg, true // a comment after the settings, for one, cannot be merged
+	}
 	set := func(m map[string]any, key string, value any, ours bool) {
 		if old, there := m[key]; there && !sameJSON(old, value) && !(ours && writtenBefore) {
 			loses = true
@@ -157,12 +169,37 @@ func sameJSON(a, b any) bool {
 	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
-// replaceInHome puts body at path. A file there that the daemon did not write
-// is kept beside it when keep is set. A link is always kept as the link it is
-// and never written through: it may lead to another file of the person's own.
+// replaceInHome puts body at path, with the rights of the file that was there. A
+// file that the daemon did not write is kept beside it when keep is set. A link
+// is always kept as the link it is and never written through: it may lead to
+// another file of the person's own. The path always holds the old file or the
+// new one.
 func (r *Runtime) replaceInHome(path string, body []byte, keep bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	rights := os.FileMode(0o600) // settings hold tokens
+	if fi, err := os.Stat(path); err == nil {
+		rights = fi.Mode().Perm()
+	}
+	if fi, err := os.Lstat(path); err == nil {
+		link := fi.Mode()&os.ModeSymlink != 0
+		if !link {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			keep = keep && fingerprint(b) != r.lastWritten(path)
+		}
+		if link || keep {
+			kept := besideName(path)
+			if err := keepAs(path, kept, link, rights); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: what was there is kept as %s\n", path, kept)
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".agenity-*")
@@ -172,7 +209,7 @@ func (r *Runtime) replaceInHome(path string, body []byte, keep bool) error {
 	defer os.Remove(tmp.Name())
 	_, err = tmp.Write(body)
 	if err == nil {
-		err = tmp.Chmod(0o644)
+		err = tmp.Chmod(rights)
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -180,29 +217,29 @@ func (r *Runtime) replaceInHome(path string, body []byte, keep bool) error {
 	if err != nil {
 		return err
 	}
-	if fi, err := os.Lstat(path); err == nil {
-		foreign := fi.Mode()&os.ModeSymlink != 0
-		if !foreign {
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			foreign = keep && fingerprint(b) != r.lastWritten(path)
-		}
-		if foreign {
-			kept := besideName(path)
-			if err := os.Rename(path, kept); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: what was there is kept as %s\n", path, kept)
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
 	return r.noteWritten(path, body)
+}
+
+// keepAs gives the file at path a second name, and leaves it where it is.
+func keepAs(path, kept string, link bool, rights os.FileMode) error {
+	if link {
+		to, err := os.Readlink(path)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(to, kept)
+	}
+	if os.Link(path, kept) == nil {
+		return nil
+	}
+	b, err := os.ReadFile(path) // a file system without hard links
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(kept, b, rights)
 }
 
 // The daemon keeps a fingerprint of what it last wrote to each path.
@@ -246,49 +283,87 @@ func forLog(argv []string) []string {
 	return out
 }
 
-// renewClaudeCreds renews an expiring sign-in and puts the new pair where the
-// old one was: a refresh token works once. It returns the pair to use. The pair
-// comes from hostFile, or from the vault entry vaultID when hostFile is empty.
-// When the new pair of a file cannot be put back, nothing is renewed. The
-// caller holds claudeRefreshMu.
-func (r *Runtime) renewClaudeCreds(payload, hostFile, vaultID string) (string, error) {
-	if hostFile == "" {
-		refreshed, ok := refreshClaudeOAuthIfNeeded(payload)
-		if ok && r.vault != nil && vaultID != "" {
+// validClaudeCreds says whether the access token lives for another minute.
+func validClaudeCreds(payload string) bool {
+	return claudeCredsExpiresAt(payload) > time.Now().Add(time.Minute).UnixMilli()
+}
+
+// hostGoesFirst says whether the machine's own sign-in is used instead of the
+// account from the vault. It is when it lives longer, and never when it has
+// expired itself: the account can be renewed and kept, the file perhaps not.
+func hostGoesFirst(host, account string) bool {
+	return claudeCredsExpiresAt(host) > claudeCredsExpiresAt(account) && (account == "" || validClaudeCreds(host))
+}
+
+// freshClaudeCreds returns the payload with a token that lives, renewed when
+// needed. An account that cannot be renewed gives way to the machine's own
+// sign-in when that one can. The caller holds claudeRefreshMu.
+func (r *Runtime) freshClaudeCreds(payload, vaultID string, fromHost bool, fs agentOAuthCredsSpec) (string, error) {
+	hostFile := hostOAuthCredsPath(fs)
+	if fromHost {
+		return r.renewHostCreds(payload, hostFile)
+	}
+	if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
+		if r.vault != nil && vaultID != "" {
 			_ = r.vault.UpdateValue(vaultID, refreshed)
 		}
 		return refreshed, nil
 	}
+	if !validClaudeCreds(payload) && hostFile != "" {
+		if host, err := r.renewHostCreds("", hostFile); err == nil && validClaudeCreds(host) {
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] the account has expired and cannot be renewed; the sign-in of this machine is used\n")
+			return host, nil
+		}
+	}
+	return payload, nil
+}
+
+// renewHostCreds returns the sign-in in hostFile, renewed and put back when it
+// has expired: a refresh token works once. When it could not be put back,
+// nothing is renewed and the error says what to do.
+func (r *Runtime) renewHostCreds(payload, hostFile string) (string, error) {
 	if b, err := os.ReadFile(hostFile); err == nil {
 		payload = string(b) // another start may have renewed it by now
 	}
-	if exp := claudeCredsExpiresAt(payload); exp == 0 || exp > time.Now().Add(time.Minute).UnixMilli() {
+	if claudeCredsExpiresAt(payload) == 0 || validClaudeCreds(payload) {
 		return payload, nil
 	}
 	target, err := filepath.EvalSymlinks(hostFile)
 	if err != nil {
 		target = hostFile
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".credentials-*") // mode 0600
+	f, err := os.OpenFile(target, os.O_WRONLY, 0)
 	if err != nil {
 		return "", fmt.Errorf("the Claude sign-in on this machine has expired and cannot be renewed from here (%v). Start claude once on the machine itself, or add an account in the dashboard", err)
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
+	_ = f.Close()
 	refreshed, ok := refreshClaudeOAuthIfNeeded(payload)
 	if !ok {
 		return payload, nil
 	}
-	whole := withNewTokens(payload, refreshed)
-	if _, err = tmp.WriteString(whole); err == nil {
-		if err = tmp.Close(); err == nil {
-			err = os.Rename(tmp.Name(), target)
-		}
+	// The call took a while; claude-code may have written the sign-in of a tool
+	// to the same file by now.
+	if b, err := os.ReadFile(target); err == nil {
+		payload = string(b)
 	}
-	if err != nil {
+	whole := withNewTokens(payload, refreshed)
+	if err := putBack(target, []byte(whole)); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: the renewed sign-in could not be put back: %v\n", hostFile, err)
 	}
 	return whole, nil
+}
+
+// putBack replaces the file in one step, or in place where that is not allowed:
+// a file that is mounted by itself, or a folder that is not ours to write.
+func putBack(path string, body []byte) error {
+	if tmp, err := os.CreateTemp(filepath.Dir(path), ".credentials-*"); err == nil { // mode 0600
+		defer os.Remove(tmp.Name())
+		_, werr := tmp.Write(body)
+		if cerr := tmp.Close(); werr == nil && cerr == nil && os.Rename(tmp.Name(), path) == nil {
+			return nil
+		}
+	}
+	return os.WriteFile(path, body, 0o600)
 }
 
 // withNewTokens returns the credentials file with the tokens of renewed in it

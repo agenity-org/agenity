@@ -9,7 +9,7 @@
 
 ## What it does
 
-- **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman or Docker and the agent image (`make agent-image`), each one runs in its own container.
+- **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
 - **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
 - **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
@@ -44,7 +44,9 @@ curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public
 chepherd run
 ```
 
-Without the agent image in podman or Docker, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
+Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.
+
+Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
 
 ## Status
 
