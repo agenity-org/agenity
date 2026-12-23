@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -994,14 +995,21 @@ func (s *Server) promptsHandler(w http.ResponseWriter, r *http.Request) {
 // ServeOn binds to addr + serves. Returns once listen is established;
 // runs the accept loop on a goroutine. Returns an error from Listen.
 // Use Stop() via the returned *http.Server.
+//
+// The port is open when it returns. A port that is taken is an error: the
+// daemon used to say it was listening and stay unreachable.
 func (s *Server) ServeOn(addr string) (*http.Server, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		_ = srv.ListenAndServe()
+		_ = srv.Serve(ln)
 	}()
 	return srv, nil
 }
