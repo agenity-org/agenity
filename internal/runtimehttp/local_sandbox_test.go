@@ -52,7 +52,7 @@ func TestSandboxWithoutContainers(t *testing.T) {
 	}
 	t.Setenv("GIT_DIR", filepath.Join(home, "elsewhere"))
 
-	dir, err := s.resolveProviderCwd("embedded", wizardCwd+"my-sandbox", "")
+	dir, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"my-sandbox", "")
 	if err != nil {
 		t.Fatalf("the built-in choice: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestSandboxWithoutContainers(t *testing.T) {
 	}
 	gitIn(t, dir, "add", "work.txt")
 	gitIn(t, dir, "commit", "-m", "work")
-	again, err := s.resolveProviderCwd("embedded", wizardCwd+"my-sandbox", "")
+	again, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"my-sandbox", "")
 	if err != nil || again != dir {
 		t.Fatalf("second launch: %s, %v, want %s", again, err, dir)
 	}
@@ -88,7 +88,7 @@ func TestSandboxWithoutContainers(t *testing.T) {
 func TestSandboxNameStaysInItsFolder(t *testing.T) {
 	s, _, state := bareServer(t)
 	for _, cwd := range []string{"", "/", "..", "/x/..", "/x/../..", wizardCwd + "..", wizardCwd + ".git", wizardCwd + "a b;c", "../../../../etc"} {
-		dir, err := s.resolveProviderCwd("embedded", cwd, "")
+		dir, err := s.resolveProviderCwd(t.Context(), "embedded", cwd, "")
 		if err != nil {
 			t.Errorf("%q: %v", cwd, err)
 			continue
@@ -111,7 +111,7 @@ func TestSandboxForAWholeTeamAtOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			dirs[i], errs[i] = s.resolveProviderCwd("embedded", wizardCwd+"team", "")
+			dirs[i], errs[i] = s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"team", "")
 		}()
 	}
 	close(start)
@@ -146,12 +146,12 @@ func TestSandboxFolderThatExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if dir, err := s.resolveProviderCwd("embedded", wizardCwd+"empty", ""); err != nil || dir != empty {
+	if dir, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"empty", ""); err != nil || dir != empty {
 		t.Errorf("empty folder: %s, %v", dir, err)
 	} else if n := gitIn(t, dir, "rev-list", "--count", "HEAD"); n != "1" {
 		t.Errorf("empty folder: %s commits, want one", n)
 	}
-	if _, err := s.resolveProviderCwd("embedded", wizardCwd+"other", ""); err == nil || !strings.Contains(err.Error(), other) {
+	if _, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"other", ""); err == nil || !strings.Contains(err.Error(), other) {
 		t.Errorf("a folder with other files: error %v, want one that names %s", err, other)
 	}
 	if b, err := os.ReadFile(note); err != nil || string(b) != "mine" {
@@ -177,7 +177,7 @@ func TestSandboxLeavesAFileOrALinkAlone(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"file", "link", "broken-link"} {
-		if dir, err := s.resolveProviderCwd("embedded", wizardCwd+name, ""); err == nil || !strings.Contains(err.Error(), at(name)) {
+		if dir, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+name, ""); err == nil || !strings.Contains(err.Error(), at(name)) {
 			t.Errorf("%s: %q, error %v, want one that names %s", name, dir, err, at(name))
 		}
 	}

@@ -18,7 +18,9 @@ codebase without burning context re-reading files.
   `<cwd>/graphify-out/graph.json`, so an agent only ever reads the graph for the
   repo it was assigned (`graphPathForCaller` in `internal/mcpserver`).
 - **Code-only, no database.** Graphify uses NetworkX + a `graph.json` file (no
-  Neo4j/service). It lands in the agent's repository as `graphify-out/`: add that line to its `.gitignore`.
+  Neo4j/service). It lands in the agent's repository as `graphify-out/`. In a repository that
+  Agenity made or cloned git leaves it out (`.git/info/exclude`); in a folder of
+  your own, add that line to its `.gitignore`.
 
 ## How an agent queries it (MCP tools)
 

@@ -154,6 +154,7 @@ type PodmanRuntime struct {
 	// never set, container names fall back to the pre-#270 unscoped
 	// shape so a forgotten configure doesn't silently break spawn.
 	instanceUUID string
+	stateDir     string // the daemon's state folder; see workspaceMountFlags
 }
 
 // containerNamePrefix returns the per-instance prefix used for all
@@ -322,9 +323,8 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		// chepherd-managed workspace clones (under state-dir), FATAL
 		// on operator-owned host bind mounts (recursive chown fails
 		// on foreign-owned files like iogrid/.git/index → container
-		// stuck in Created). Heuristic: ,U only when path includes
-		// the managed workspaces/ path. Operator-hit 2026-06-02.
-		"-v", hostCwd+":"+cwd+workspaceMountFlags(hostCwd),
+		// stuck in Created). Operator-hit 2026-06-02.
+		"-v", hostCwd+":"+cwd+workspaceMountFlags(cwd, r.stateDir),
 		"--workdir", cwd,
 	)
 
@@ -722,17 +722,25 @@ func mcpMounts(env []string) []string {
 //
 // Returns "" if neither mode resolves; callers default CHEPHERD_MCP_URL.
 // workspaceMountFlags returns the podman mount flags for the cwd bind.
-// Returns ":rw,U" when the source path is under chepherd's managed
-// workspaces/ tree (safe to recursive-chown), ":rw" otherwise. The latter
+// Returns ":rw,U" when cwd is in the workspaces/ tree of the state folder
+// (safe to recursive-chown), ":rw" otherwise. Both are paths as the daemon
+// sees them, and a link in cwd that leads out of the tree counts. The latter
 // protects operator-owned host directories where ,U would fail on
 // foreign-owned files (e.g. another user's git checkout in the same
 // repos parent) and leave the container in Created status forever.
-func workspaceMountFlags(hostCwd string) string {
-	if strings.Contains(hostCwd, "/.local/state/chepherd/workspaces/") ||
-		strings.Contains(hostCwd, "/state/chepherd/workspaces/") {
-		return ":rw,U"
+func workspaceMountFlags(cwd, stateDir string) string {
+	real, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return ":rw"
 	}
-	return ":rw"
+	workspaces, err := filepath.EvalSymlinks(filepath.Join(stateDir, "workspaces"))
+	if err != nil {
+		return ":rw"
+	}
+	if rel, err := filepath.Rel(workspaces, real); err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return ":rw"
+	}
+	return ":rw,U"
 }
 
 func HostAddrForAgent() string {
