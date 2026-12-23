@@ -17,9 +17,9 @@ jobs:
           docker buildx imagetools inspect "$REF" | head -12
           docker buildx imagetools inspect "${REF%@*}" --format 'RESULT the tag leads to {{.Manifest.Digest}}'
           mkdir -m 777 state
-          docker run -d --name w --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
+          docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
             "$REF" run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --no-shepherd --agent claude-code
           for i in $(seq 40); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
-          echo; echo "RESULT healthz from inside: $(docker exec w curl -s http://127.0.0.1:8080/healthz)"
-          docker logout ghcr.io; docker rmi -f "$REF" > /dev/null || true
+          echo; echo "RESULT healthz from inside: $(docker exec work curl -s http://127.0.0.1:8080/healthz)"
+          docker logout ghcr.io; docker rm -f work > /dev/null; docker rmi -f "$REF" > /dev/null || true
           docker pull "$REF" > /dev/null 2>&1 && echo "RESULT public" || echo "RESULT private: no pull without a login"
