@@ -158,3 +158,38 @@ func TestSandboxFolderThatExists(t *testing.T) {
 		t.Errorf("the file in it is now %q, %v", b, err)
 	}
 }
+
+// A person may have put something of their own where the sandbox belongs.
+func TestSandboxLeavesAFileOrALinkAlone(t *testing.T) {
+	s, _, state := bareServer(t)
+	workspaces := filepath.Join(state, "workspaces")
+	elsewhere := t.TempDir()
+	if err := os.MkdirAll(workspaces, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	at := func(name string) string { return filepath.Join(workspaces, "embedded-"+name) }
+	if err := os.WriteFile(at("file"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"link": elsewhere, "broken-link": filepath.Join(elsewhere, "nothing")} {
+		if err := os.Symlink(target, at(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"file", "link", "broken-link"} {
+		if dir, err := s.resolveProviderCwd("embedded", wizardCwd+name, ""); err == nil || !strings.Contains(err.Error(), at(name)) {
+			t.Errorf("%s: %q, error %v, want one that names %s", name, dir, err, at(name))
+		}
+	}
+	if b, err := os.ReadFile(at("file")); err != nil || string(b) != "mine" {
+		t.Errorf("the file is now %q, %v", b, err)
+	}
+	for _, name := range []string{"link", "broken-link"} {
+		if _, err := os.Readlink(at(name)); err != nil {
+			t.Errorf("the link is gone: %v", err)
+		}
+	}
+	if left, err := os.ReadDir(workspaces); err != nil || len(left) != 3 {
+		t.Errorf("%d entries under workspaces, want the three that were there (%v)", len(left), err)
+	}
+}

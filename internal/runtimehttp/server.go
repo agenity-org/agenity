@@ -1019,8 +1019,8 @@ func (s *Server) ServeOn(addr string) (*http.Server, error) {
 
 // ---- handlers ----
 
-// Version is the version /healthz reports; cmd sets it.
-var Version = "dev"
+// Version is the version /healthz reports. It is empty until cmd sets it.
+var Version string
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -2564,9 +2564,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	if team == "" {
 		team = p.Name
 	}
-	cwd, _ := s.resolveProviderCwd(req.ProviderID, req.Cwd, req.CloneURL)
-	if cwd == "" {
-		cwd = os.Getenv("HOME")
+	cwd, err := s.resolveProviderCwd(req.ProviderID, req.Cwd, req.CloneURL)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
 	}
 	// Spawn each member; auto-join to team
 	effectiveTopology := p.Topology

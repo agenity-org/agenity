@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // sandboxDir is the folder of the built-in sandbox with this name. sanitizeID
@@ -38,9 +39,11 @@ func localSandbox(stateDir, name string) (string, error) {
 	if err := firstCommit(fresh, name); err != nil {
 		return "", fmt.Errorf("built-in sandbox: %w", err)
 	}
-	_ = os.Remove(dir) // only an empty folder goes; an earlier failed launch leaves one
-	if err := os.Rename(fresh, dir); err != nil && !isGitRepo(dir) {
-		return "", fmt.Errorf("built-in sandbox: %w (if the folder holds other files, choose another name)", err)
+	// The system puts a folder only in the place of nothing or of an empty folder,
+	// which an earlier failed launch leaves. A file, a link or a folder with files
+	// is somebody's and stays. (os.Rename refuses the empty folder too.)
+	if err := syscall.Rename(fresh, dir); err != nil && !isGitRepo(dir) {
+		return "", fmt.Errorf("built-in sandbox: cannot make %s: %w (if something else is there, move it away or choose another name)", dir, err)
 	}
 	return dir, nil
 }

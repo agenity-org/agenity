@@ -171,7 +171,69 @@ func TestSignInHelperEndsByItself(t *testing.T) {
 	if rec := call(t, s, http.MethodGet, "/api/v1/claude-tokens/login-url/"+name, ""); rec.Code != http.StatusNotFound {
 		t.Errorf("after its end login-url answers %d, want 404", rec.Code)
 	}
-	if _, left := s.tokenBefore.Load(name); left {
-		t.Error("the note about the earlier sign-in is still there")
+	eventually(t, "the end of the note about the earlier sign-in", func() bool {
+		_, left := s.tokenBefore.Load(name)
+		return !left
+	})
+}
+
+// The browser was closed before it asked for anything.
+func TestSignInHelperEndsWhenNobodyEverAsks(t *testing.T) {
+	s, home := signInServer(t, "sleep 60")
+	s.signIns.limit = 700 * time.Millisecond
+	beginSignIn(t, s)
+	eventually(t, "the start of the helper", func() bool { return helperRuns(home) })
+	eventually(t, "the end of a helper nobody ever asked for", func() bool { return !helperRuns(home) })
+}
+
+// With containers a finished sign-in goes to the vault, and the container of its
+// helper goes away. The script keeps a list of its containers as podman does:
+// `run` adds one, only `rm` takes it away.
+func TestFinishedSignInEndsItsContainer(t *testing.T) {
+	list, bin := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte(`#!/bin/bash
+case "$1" in
+  run)
+    while [ $# -gt 0 ]; do [ "$1" = --name ] && name=$2; shift; done
+    touch "$LIST/$name"
+    read -r code
+    printf '{"claudeAiOauth":{"accessToken":"%s"}}' "$code" > "$LIST/$name"
+    exec sleep 60 ;;
+  exec) cat "$LIST/$2" ;;
+  rm) rm -f "$LIST/${@: -1}" ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIST", list)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "")
+	state := t.TempDir()
+	rt, err := runtime.New(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name := rt.ContainerRuntime().Name(); name != "podman" {
+		t.Fatalf("the daemon uses %s, want the stand-in for podman", name)
+	}
+	s := New(rt)
+	if s.Vault, err = vault.Open(filepath.Join(state, "vault.json")); err != nil {
+		t.Fatal(err)
+	}
+	containers := func() int { l, _ := os.ReadDir(list); return len(l) }
+
+	name := beginSignIn(t, s)
+	eventually(t, "the container of the helper", func() bool { return containers() == 1 })
+	rec := call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-submit/"+name, `{"code":"the-code","label":"work"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login-submit: %d %s", rec.Code, rec.Body)
+	}
+	if n := containers(); n != 0 {
+		t.Errorf("%d containers after the sign-in, want none", n)
+	}
+	saved := s.Vault.ListByProvider("claude-oauth")
+	if len(saved) != 1 || saved[0].Label != "work" {
+		t.Errorf("in the vault: %+v, want one account with the label work", saved)
 	}
 }

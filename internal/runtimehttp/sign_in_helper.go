@@ -2,7 +2,9 @@ package runtimehttp
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,10 +46,8 @@ func (l *signIns) add(name string, sess *session.Session, stop func()) {
 	h := &signIn{sess: sess, stop: stop}
 	l.open[name] = h
 	h.timer = time.AfterFunc(l.limit, func() {
-		l.mu.Lock()
-		busy := h.using > 0
-		l.mu.Unlock()
-		if !busy && l.end(name) {
+		if l.take(name, true) != nil {
+			stop()
 			fmt.Fprintf(os.Stderr, "[agenity] sign-in helper %s ended: nobody asked for it for %s\n", name, l.limit)
 		}
 	})
@@ -74,16 +74,37 @@ func (l *signIns) use(name string) (sess *session.Session, done func()) {
 	}
 }
 
-// end stops a helper. It reports whether there was one.
-func (l *signIns) end(name string) bool {
+// take removes a helper from the list and returns it, or nil, so only one caller
+// stops it. With onlyIdle it leaves a helper that a request works with.
+func (l *signIns) take(name string, onlyIdle bool) *signIn {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	h := l.open[name]
-	delete(l.open, name)
-	l.mu.Unlock()
-	if h == nil {
-		return false
+	if h == nil || onlyIdle && h.using > 0 {
+		return nil
 	}
+	delete(l.open, name)
 	h.timer.Stop()
-	h.stop()
-	return true
+	return h
+}
+
+// end stops a helper, if there is one with this name.
+func (l *signIns) end(name string) {
+	if h := l.take(name, false); h != nil {
+		h.stop()
+	}
+}
+
+// EndSignIns stops the open sign-in helpers and returns when they are gone. The
+// runtime does not know them, so the daemon calls this when it stops.
+func (s *Server) EndSignIns() {
+	l := &s.signIns
+	l.mu.Lock()
+	names := slices.Collect(maps.Keys(l.open))
+	l.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Go(func() { l.end(name) })
+	}
+	wg.Wait()
 }
