@@ -35,7 +35,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - The steps for starting a team can be read in the light theme too. They had dark text on black.
 - Connecting a Claude account no longer leaves an agent `oauth-capture-…` behind. The helper for it is not an agent any more: it is in no list, takes no pane, and nothing that you type in a terminal reaches it. It ends when you close the steps or the page, when Agenity stops, and after ten minutes in which nobody asked for it.
 - The steps for starting a team kept choices that no longer fitted. After a change from Trio to Solo three agents started. After a change from GitHub to Built-in the repo from GitHub was used, as long as the new name was not valid. An agent whose type or model was changed kept its old account. Now a change resets what depends on it, and what the steps show is what starts.
-- Gemini, Qwen and Copilot agents could not be launched without an account, although the step before says that they need none when you signed in on the host.
+- Gemini, Qwen and Copilot agents could not be launched without an account, although the step before says that they need none when you signed in on the host. When you leave the account out there, it stays out when you go back a step.
+- After a reload the pane with the focus showed the oldest agent, also when you had put another one there.
 - Saving a key broke off a sign-in to Claude that was open beside it.
 - A saved team started, or tried to, although its folder could not be made. Now none of its agents starts, and the answer says why.
 - Errors on the page when a terminal pane was opened or closed or when only a supervising agent ran, and two connections of one pane after a change of the theme.

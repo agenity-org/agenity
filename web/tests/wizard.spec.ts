@@ -286,6 +286,29 @@ test.describe('an agent that no pane is given', () => {
   });
 });
 
+test('the panes a person filled keep their agents over a reload', async ({ page }) => {
+  await page.routeWebSocket(/\/attach/, () => {});
+  api.sessions = [agent('first'), agent('second'), agent('third')];
+  await open(page);
+  const names = () => page.locator('.agent-pill .aname').allInnerTexts();
+  const give = async (pane: number, name: string) => {
+    await page.locator('.agent-pill').nth(pane).click();
+    await page.locator('.agent-menu .menu-item', { hasText: name }).click();
+  };
+  await page.getByLabel('Add workspace').click();
+  await expect.poll(names).toEqual(['first']);
+  await page.locator('.leaf', { has: page.locator('.agent-pill') }).getByLabel('Split right').click();
+  await expect(page.locator('.agent-pill')).toHaveCount(2);
+  await give(0, 'second');
+  await give(1, 'third');
+  await expect.poll(names).toEqual(['second', 'third']);
+  await page.waitForTimeout(700); // the layout is saved
+  await page.reload();
+  await expect(page.locator('.srow')).toHaveCount(3);
+  await page.waitForTimeout(3000); // more than one refresh
+  expect(await names()).toEqual(['second', 'third']);
+});
+
 // What a person chose in a step must fit what the steps before it say now.
 test.describe('a changed choice', () => {
   const back = (page: Page) => page.getByRole('button', { name: '← Back' }).click();
@@ -466,6 +489,24 @@ test.describe('a changed choice', () => {
     await next(page);
     await launch(page, 1);
     expect(started('account_id')).toEqual({ generalist: 'g2' });
+  });
+
+  test('of no account, for a type with the sign-in of the machine, is kept when a person goes back', async ({ page }) => {
+    api.vault = [{ id: 'k', label: 'a key', provider: 'google-api' }];
+    await toSkills(page, 'Solo');
+    await next(page);
+    await page.getByLabel('Agent type for generalist').selectOption('gemini-cli');
+    await next(page);
+    const only = page.locator('.row', { hasText: 'gemini-cli' }).locator('select');
+    await expect(only).toHaveValue('k'); // the only one there is
+    await only.selectOption('');
+    await next(page);
+    await back(page);
+    await expect(page.locator('.stage4 .state')).toBeVisible();
+    await expect(only).toHaveValue('');
+    await next(page);
+    await launch(page, 1);
+    expect(started('account_id')).toEqual({ generalist: '' });
   });
 
   test('of the last step is kept when a person goes back', async ({ page }) => {

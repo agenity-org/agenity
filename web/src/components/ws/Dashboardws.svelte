@@ -195,19 +195,9 @@
         selectedAgent = fb || '';
       }
       if (!selectedAgent && sessions.length) {
-        const worker = T.paneAgents(sessions)[0];
-        selectedAgent = worker || sessions.find((x) => !x.exited)?.name || '';
-        if (worker) {
-          // Only bind into an EXISTING terminal pane. Never split a new
-          // terminal as a side effect of a background refresh — a
-          // terminal-less workspace (seeded "Overview", or any operator-
-          // composed one) must stay exactly as the operator left it.
-          // SKIP when the active workspace has an AUTO-managed terminal region
-          // that the operator hasn't taken over (#4) — syncAutoTerminalRegions
-          // owns the bindings there; binding here would race it.
-          const autoManaged = activeWs && !activeWs.workManual && !!T.findAutoRegionSplit(activeWs.layout);
-          if (activeWs && firstTerminalLeafId(activeWs.layout) && !autoManaged) bindFocusedTerminal(worker, false);
-        }
+        // Only the focus. The panes get their agents from fillEmptyPanes, and one
+        // that a person filled keeps its agent.
+        selectedAgent = T.paneAgents(sessions)[0] || sessions.find((x) => !x.exited)?.name || '';
       }
     } catch {}
   }

@@ -282,9 +282,12 @@
   // After every load: a choice that no longer fits its agent goes (another type,
   // another model, an account that was removed). An agent without one gets the only
   // account there is for it, or the first one of the provider that its model names.
+  // "" is a choice too: the person left the account out for a type that has the
+  // sign-in of the machine.
   function settle() {
     const next = {};
     for (const a of agents) {
+      if (accounts[a.label] === '' && isOauthHostMount(effectiveTypeFor(a))) { next[a.label] = ''; continue; }
       const fit = entriesForAgent(a);
       const added = fit.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
       const best = added.length ? added : fit;
