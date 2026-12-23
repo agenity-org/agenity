@@ -56,7 +56,7 @@ struct DashboardView: View {
                     )
                 }
             }
-            .navigationTitle("chepherd")
+            .navigationTitle("Agenity")
         }
         .tint(Palette.logo)
         .task {

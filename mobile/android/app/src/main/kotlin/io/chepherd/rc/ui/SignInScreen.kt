@@ -34,7 +34,7 @@ fun SignInScreen(onSignedIn: () -> Unit) {
         horizontalAlignment = Alignment.Start,
     ) {
         Text(
-            text = "chepherd",
+            text = "Agenity",
             color = Palette.logo,
             fontSize = ChepherdFont.xxl,
             fontWeight = FontWeight.Bold,
@@ -93,7 +93,7 @@ fun SignInScreen(onSignedIn: () -> Unit) {
         Spacer(Modifier.weight(1f))
 
         Text(
-            text = "chepherd-rc encrypts every byte. By default the daemon and your device talk peer-to-peer via WebRTC. Your data is your data.",
+            text = "Agenity encrypts every byte. By default the daemon and your device talk peer-to-peer via WebRTC. Your data is your data.",
             color = Palette.timestamp,
             style = ChepherdFont.bodyMono.copy(fontSize = ChepherdFont.sm),
         )

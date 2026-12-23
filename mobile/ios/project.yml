@@ -45,7 +45,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: chepherd
+        CFBundleDisplayName: Agenity
         CFBundleShortVersionString: 0.2.0
         CFBundleVersion: '1'
         LSRequiresIPhoneOS: true
