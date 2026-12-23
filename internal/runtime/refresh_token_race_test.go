@@ -128,7 +128,7 @@ func TestRefreshTokenSerialisedAcrossConcurrentSpawns(t *testing.T) {
 				Name:          fmt.Sprintf("agent-%d", i),
 				ClaudeTokenID: "test-token",
 			}
-			if _, err := rt.materializeAgentSecrets(spec); err != nil {
+			if _, _, err := rt.materializeAgentSecrets(spec); err != nil {
 				errCh <- fmt.Errorf("agent-%d: %w", i, err)
 			}
 		}(i)

@@ -33,7 +33,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		write(t, path, stalePayload())
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
 		for _, id := range []string{"", "host"} {
-			if _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code", ClaudeTokenID: id}); err != nil {
+			if _, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code", ClaudeTokenID: id}); err != nil {
 				t.Fatalf("token id %q: %v", id, err)
 			}
 		}
@@ -53,7 +53,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		write(t, path, strings.Replace(stalePayload(), "{", `{"mcpOAuth":{"mine":1},`, 1))
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}}
 		for _, name := range []string{"a", "b"} {
-			if _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: "claude-code", ClaudeTokenID: "host"}); err != nil {
+			if _, _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: "claude-code", ClaudeTokenID: "host"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -77,7 +77,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		t.Setenv("HOME", home)
 		readOnlySignIn(t, home)
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}}
-		_, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code"})
+		_, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code"})
 		if err == nil || !strings.Contains(err.Error(), "has expired") {
 			t.Errorf("error %v, want one that says what to do", err)
 		}
@@ -95,7 +95,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		vault := &inMemoryVault{data: map[string]string{"test-token": older}}
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
 		for _, id := range []string{"test-token", ""} {
-			dir, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code", ClaudeTokenID: id})
+			dir, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code", ClaudeTokenID: id})
 			if err != nil {
 				t.Fatalf("token id %q: %v", id, err)
 			}
@@ -121,7 +121,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		claudeOAuthTokenEndpointOverride = during.URL
 		defer func() { claudeOAuthTokenEndpointOverride = srv.URL }()
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}}
-		if _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code"}); err != nil {
+		if _, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := mustRead(t, path); !strings.Contains(got, "mcpOAuth") || !strings.Contains(got, "RT-new") {
@@ -138,7 +138,7 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		vault := &inMemoryVault{data: map[string]string{"test-token": stalePayload()}}
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
 		for _, name := range []string{"a", "b"} {
-			if _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: "claude-code"}); err != nil {
+			if _, _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: "claude-code"}); err != nil {
 				t.Fatal(err)
 			}
 		}

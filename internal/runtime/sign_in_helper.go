@@ -26,7 +26,7 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: home: %w", err)
 	}
-	secrets, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: agent.Slug, ClaudeTokenID: "__none__"})
+	secrets, _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: agent.Slug, ClaudeTokenID: noAccount})
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: secrets: %w", err)
 	}

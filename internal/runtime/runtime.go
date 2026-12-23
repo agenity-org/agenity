@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -151,6 +152,14 @@ type SessionInfo struct {
 	ContainerRuntime string `json:"container_runtime,omitempty"`
 	// AgentHomeDir is the per-agent persistent home directory on the host.
 	AgentHomeDir string `json:"agent_home_dir,omitempty"`
+
+	// ClaudeTokenID is the Claude account that was picked, as in SpawnSpec. Empty
+	// when it gave way to another, and without containers, where it has no effect.
+	ClaudeTokenID string `json:"claude_token_id,omitempty"`
+	// ClaudeAccount is the one the agent runs on, and the only one the daemon
+	// renews for it: the id of a vault entry, or hostAccount. Empty when the
+	// daemon gave it none, or when claude-code renews its own (no containers).
+	ClaudeAccount string `json:"claude_account,omitempty"`
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -264,6 +273,10 @@ type Runtime struct {
 	sessions map[string]*session.Session // by ID
 	byName   map[string]string           // name → ID
 
+	// restarting are the names of the agents that are being restarted, replaced
+	// or handed off; see claim.
+	restarting map[string]bool
+
 	// persistent metadata
 	info   map[string]*SessionInfo // by ID
 	grants []Grant
@@ -316,6 +329,10 @@ type Runtime struct {
 	// fast, deterministic ticks.
 	credRefreshInterval  time.Duration
 	credRefreshThreshold time.Duration
+
+	// shepherdHandoffTime is how long a shepherd that is to be replaced gets to
+	// write its handoff. Tests shorten it.
+	shepherdHandoffTime time.Duration
 
 	// credPusher writes the given credentials.json bytes into the named agent's
 	// running container at ~/.claude/.credentials.json (UID-translated via the
@@ -959,6 +976,7 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 		// overwrite directly (same package) for fast ticks.
 		credRefreshInterval:  5 * time.Minute,
 		credRefreshThreshold: 15 * time.Minute,
+		shepherdHandoffTime:  15 * time.Second,
 	}
 	// #744 — default the container-write seam to the real podman-cp impl.
 	// Tests inject a fake credPusher to capture (containerName, payload)
@@ -1067,11 +1085,23 @@ type SpawnSpec struct {
 	// operators run agents under different Claude accounts. (R5, R4.)
 	ClaudeTokenID string
 
+	// ClaudeAccount is the account a restored session ran on
+	// (SessionInfo.ClaudeAccount). It counts when none was picked, so that a
+	// restart of the daemon moves nobody to another account.
+	ClaudeAccount string
+
+	// signIn is set once the account for this start is chosen. See chooseSignIn.
+	signIn *claudeSignIn
+
 	// DisableGraphify opts this session out of the Graphify code-graph
 	// plugin (#725). Default false → graphify builds on spawn (default-on);
 	// the provisioning Plugins step sets this true when the operator opts out.
 	DisableGraphify bool
 }
+
+// spawnPendingSentinel stands in byName for the ID of an agent that is still being
+// started. There is no info for it; see agentLocked.
+const spawnPendingSentinel = "__pending__"
 
 // Spawn creates a new session, registers it, persists metadata, and starts
 // the underlying PTY child process.
@@ -1094,7 +1124,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// any container-start work. (#647 TOCTOU fix — the old code released
 	// the lock between check and registration, allowing concurrent callers
 	// to both pass the "taken" test and then race to overwrite byName.)
-	const spawnPendingSentinel = "__pending__"
 	r.mu.Lock()
 	if existing, taken := r.byName[spec.Name]; taken && existing != spawnPendingSentinel {
 		r.mu.Unlock()
@@ -1245,7 +1274,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
 	}
-	agentSecretsDir, err := r.materializeAgentSecrets(spec)
+	agentSecretsDir, claudeAccount, err := r.materializeAgentSecrets(spec)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
@@ -1352,6 +1381,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		StatSheet:        statSheet,
 		ContainerRuntime: r.containerRuntime.Name(),
 		AgentHomeDir:     agentHomeDir,
+		ClaudeTokenID:    r.pickToKeep(spec.ClaudeTokenID, claudeAccount),
+		ClaudeAccount:    claudeAccount,
 	}
 	// Extract GitHub URL once at spawn — cheap (single git config read),
 	// makes the right-pane "GitHub" link populate immediately. Branch is
@@ -1384,8 +1415,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	r.mu.Lock()
 	r.sessions[id] = s
-	r.byName[spec.Name] = id // replaces sentinel with real ID
-	r.info[id] = info
+	r.byName[spec.Name] = id  // replaces sentinel with real ID
+	r.info[id] = copyOf(info) // the caller gets info itself
 	r.activity[id] = act
 	r.sessionToAgent[id] = ag.ID
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
@@ -1577,11 +1608,10 @@ func (r *Runtime) markExited(id string) {
 func (r *Runtime) Assign(name string, team string, role Role) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.Assign: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.Assign: %w", err)
 	}
-	info := r.info[id]
 	info.Team = team
 	info.Role = role
 	if role == RoleShepherd {
@@ -1723,7 +1753,7 @@ func (r *Runtime) List() []*SessionInfo {
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
-		pairs = append(pairs, pair{info: info, act: r.activity[id]})
+		pairs = append(pairs, pair{info: copyOf(info), act: r.activity[id]})
 	}
 	r.mu.Unlock()
 	out := make([]*SessionInfo, 0, len(pairs))
@@ -1851,14 +1881,14 @@ func (r *Runtime) TeamWorstBand(teams []string) TrustBand {
 // event actor for audit attribution — see #89).
 func (r *Runtime) SetScorecard(caller, name string, sc Scorecard) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.SetScorecard: unknown session %q", name)
+		return fmt.Errorf("runtime.SetScorecard: %w", err)
 	}
 	sc.At = time.Now().UTC()
-	r.info[id].Scorecard = &sc
-	r.info[id].TrustBand = BandFromScorecard(&sc)
+	info.Scorecard = &sc
+	info.TrustBand = BandFromScorecard(&sc)
 	r.cond.Broadcast()
 	r.mu.Unlock()
 	if caller == "" {
@@ -1877,12 +1907,11 @@ func (r *Runtime) SetScorecard(caller, name string, sc Scorecard) error {
 // surfaced for "last_verdict" but don't bump InterventionCount.
 func (r *Runtime) RecordVerdict(caller, name, verdict, msg string) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.RecordVerdict: unknown session %q", name)
+		return fmt.Errorf("runtime.RecordVerdict: %w", err)
 	}
-	info := r.info[id]
 	info.LastVerdict = verdict
 	info.LastVerdictAt = time.Now().UTC()
 	info.LastVerdictMsg = msg
@@ -1919,7 +1948,18 @@ func (r *Runtime) Get(name string) (*session.Session, *SessionInfo) {
 	if !ok {
 		return nil, nil
 	}
-	return r.sessions[id], r.info[id]
+	return r.sessions[id], copyOf(r.info[id])
+}
+
+// copyOf is info for use outside the lock: Rename, Pause and others change the
+// original at any time.
+func copyOf(info *SessionInfo) *SessionInfo {
+	if info == nil {
+		return nil
+	}
+	c := *info
+	c.Shepherding = slices.Clone(info.Shepherding) // UpdateTeam writes into it
+	return &c
 }
 
 // GetByContextID resolves a session against EITHER its byID index OR
@@ -1940,10 +1980,10 @@ func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionIn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if info, ok := r.info[contextID]; ok {
-		return r.sessions[contextID], info
+		return r.sessions[contextID], copyOf(info)
 	}
 	if id, ok := r.byName[contextID]; ok {
-		return r.sessions[id], r.info[id]
+		return r.sessions[id], copyOf(r.info[id])
 	}
 	return nil, nil
 }
@@ -1954,11 +1994,11 @@ func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionIn
 func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.UpdateStatSheet: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.UpdateStatSheet: %w", err)
 	}
-	cur := r.info[id].StatSheet
+	cur := info.StatSheet
 	if patch.ContextBudget != 0 {
 		cur.ContextBudget = patch.ContextBudget
 	}
@@ -1977,8 +2017,8 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	if patch.ToolAllowlist != nil {
 		cur.ToolAllowlist = patch.ToolAllowlist
 	}
-	r.info[id].StatSheet = cur
-	_ = r.persistInfoLocked(r.info[id])
+	info.StatSheet = cur
+	_ = r.persistInfoLocked(info)
 	return nil
 }
 
@@ -1989,14 +2029,14 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 // two-write pattern as the shepherd bootstrap.
 func (r *Runtime) PokePrompt(name string, body string) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.PokePrompt: unknown session %q", name)
+		return fmt.Errorf("runtime.PokePrompt: %w", err)
 	}
-	sess := r.sessions[id]
-	r.info[id].SystemPrompt = body
-	_ = r.persistInfoLocked(r.info[id])
+	sess := r.sessions[r.byName[name]]
+	info.SystemPrompt = body
+	_ = r.persistInfoLocked(info)
 	r.mu.Unlock()
 	if sess == nil {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
@@ -2019,12 +2059,12 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 func (r *Runtime) Pause(name string, paused bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.Pause: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.Pause: %w", err)
 	}
-	r.info[id].Paused = paused
-	_ = r.persistInfoLocked(r.info[id])
+	info.Paused = paused
+	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
 }
@@ -2036,17 +2076,84 @@ func (r *Runtime) Pause(name string, paused bool) error {
 func (r *Runtime) SetIcon(name, icon string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.SetIcon: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.SetIcon: %w", err)
 	}
-	r.info[id].Icon = icon
-	_ = r.persistInfoLocked(r.info[id])
+	info.Icon = icon
+	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
 }
 
-// Stop closes the named session's PTY and removes it from the registry.
+// ErrBusy is the error for an agent that has no session because it is being
+// started, restarted or handed off. The same call works once that is done.
+var ErrBusy = errors.New("try again when that is done")
+
+// agentLocked is what is known of the agent called name. The caller holds mu. A
+// name is reserved before its agent is there: whoever reads info by name asks
+// here, because there is none until then.
+func (r *Runtime) agentLocked(name string) (*SessionInfo, error) {
+	id, reserved := r.byName[name]
+	switch info := r.info[id]; {
+	case info != nil:
+		return info, nil
+	case r.restarting[name]:
+		return nil, errRestarting(name)
+	case reserved:
+		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
+	}
+	return nil, fmt.Errorf("unknown session %q", name)
+}
+
+func errRestarting(name string) error {
+	return fmt.Errorf("%q is being restarted or handed off; %w", name, ErrBusy)
+}
+
+// Busy is ErrBusy with the reason while the agent has no session yet, else nil.
+func (r *Runtime) Busy(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, err := r.agentLocked(name); errors.Is(err, ErrBusy) {
+		return err
+	}
+	return nil
+}
+
+// claim is for whoever stops agents to start one of them again. It returns what is
+// known of each, and release, to be called at the end. Until then nobody else can
+// claim them: two restarts at once stop each other's start, and leave two agents
+// with one name or none.
+func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range names {
+		if r.restarting[name] {
+			return nil, nil, errRestarting(name)
+		}
+		info, err := r.agentLocked(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		agents = append(agents, *info)
+	}
+	if r.restarting == nil {
+		r.restarting = map[string]bool{}
+	}
+	for _, name := range names {
+		r.restarting[name] = true
+	}
+	return agents, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, name := range names {
+			delete(r.restarting, name)
+		}
+	}, nil
+}
+
+// Stop closes the named session's PTY and removes it from the registry. While the
+// agent is only being started there is nothing to stop yet: the error is ErrBusy.
 //
 // #258 — also calls containerRuntime.StopContainer so the sibling
 // podman/docker container is actually terminated. Pre-#258 this
@@ -2055,7 +2162,11 @@ func (r *Runtime) SetIcon(name, icon string) error {
 // counted 19 zombie chepherd-agent-* containers on `podman ps -a`).
 // StopContainer is best-effort — a container that's already gone is
 // not an error.
-func (r *Runtime) Stop(name string) error {
+func (r *Runtime) Stop(name string) error { return r.stop(name, "") }
+
+// stop is Stop. With an ID it stops only that session of the agent: a restart must
+// not bring back an agent that somebody else stopped or replaced since its claim.
+func (r *Runtime) stop(name, only string) error {
 	// #272 — log every Stop entry/exit so silent-Stop bugs are traceable.
 	// Walker on #258 (round 2) found zero log lines for a Stop click;
 	// either Runtime.Stop's name lookup returned "unknown session" + early-
@@ -2064,23 +2175,22 @@ func (r *Runtime) Stop(name string) error {
 	// stderr.
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: enter Runtime.Stop\n", name)
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	id := r.byName[name]
+	info, err := r.agentLocked(name)
+	if only != "" && id != only {
+		err = fmt.Errorf("somebody else stopped, renamed or replaced %q", name)
+	}
+	if err != nil {
 		r.mu.Unlock()
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: not in byName registry — returning unknown-session error (no container teardown attempted)\n", name)
-		return fmt.Errorf("runtime.Stop: unknown session %q", name)
+		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: %v (no container teardown attempted)\n", name, err)
+		return fmt.Errorf("runtime.Stop: %w", err)
 	}
 	s := r.sessions[id]
 	// #404 P0.3 — snapshot team + role BEFORE we delete info so we can
 	// emit a leave event with the right fields after the mutex
 	// unlock. The event must fire AFTER the registry mutation so peer
 	// fan-out + briefing regen reflect post-leave state.
-	var leaveTeam string
-	var leaveRole string
-	if info := r.info[id]; info != nil {
-		leaveTeam = info.Team
-		leaveRole = string(info.Role)
-	}
+	leaveTeam, leaveRole := info.Team, string(info.Role)
 	delete(r.sessions, id)
 	delete(r.byName, name)
 	delete(r.info, id)
@@ -2470,16 +2580,16 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[oldName]
-	if !ok {
-		return fmt.Errorf("runtime.Rename: unknown session %q", oldName)
+	info, err := r.agentLocked(oldName)
+	if err != nil {
+		return fmt.Errorf("runtime.Rename: %w", err)
 	}
 	if _, taken := r.byName[newName]; taken {
 		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
 	}
-	r.info[id].Name = newName
+	info.Name = newName
+	r.byName[newName] = r.byName[oldName]
 	delete(r.byName, oldName)
-	r.byName[newName] = id
 	// Cascade through memberships keyed by agent name
 	for key, m := range r.memberships {
 		if m.AgentName == oldName {
@@ -2499,15 +2609,16 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // Restart stops the named session + spawns a replacement with the same
 // AgentSlug, Cwd, Role, Team, SystemPrompt, and StatSheet. Used for
 // re-priming an agent after editing its prompt/skills (when poke-prompt
-// isn't strong enough). Returns the new SessionInfo on success.
+// isn't strong enough). Returns the new SessionInfo on success. When no
+// account works for the start, the agent is not stopped. While the agent is
+// already being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Restart(name string) (*SessionInfo, error) {
-	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Restart: unknown session %q", name)
+	agents, release, err := r.claim(name)
+	if err != nil {
+		return nil, fmt.Errorf("runtime.Restart: %w", err)
 	}
-	info := r.info[id]
+	defer release()
+	info := agents[0]
 	spec := SpawnSpec{
 		Name:         info.Name,
 		AgentSlug:    info.AgentSlug,
@@ -2517,9 +2628,13 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 		SystemPrompt: info.SystemPrompt,
 		StatSheet:    info.StatSheet,
 		RepoURL:      info.RepoURL, // preserve the lossless repo URL across restart
+
+		ClaudeTokenID: info.ClaudeTokenID,
 	}
-	r.mu.Unlock()
-	if err := r.Stop(name); err != nil {
+	if err := r.chooseSignIn(&spec); err != nil {
+		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
+	}
+	if err := r.stop(name, info.ID); err != nil {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
@@ -2540,25 +2655,20 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 // agent's home directory and spawns the target with --resume <uuid> so it
 // picks up the conversation where the source left off.
 //
-// The source agent is stopped after the copy completes.
-// Returns the new target SessionInfo on success.
+// Neither agent is stopped when no account works for the start or the session
+// cannot be copied. The target is stopped before the source, and has all that the
+// source did until its end.
+// Returns the new target SessionInfo on success. While either agent is already
+// being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
-	r.mu.Lock()
-	srcID, ok := r.byName[source]
-	if !ok {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Handoff: unknown source session %q", source)
+	agents, release, err := r.claim(source, target)
+	if err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: %w", err)
 	}
-	srcInfo := r.info[srcID]
+	defer release()
+	srcInfo, dstInfo := agents[0], agents[1]
 	uuid := srcInfo.ClaudeUUID
 	srcHome := srcInfo.AgentHomeDir
-
-	dstID, ok2 := r.byName[target]
-	if !ok2 {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Handoff: unknown target session %q", target)
-	}
-	dstInfo := r.info[dstID]
 	dstHome := dstInfo.AgentHomeDir
 	dstSpec := SpawnSpec{
 		Name:         dstInfo.Name,
@@ -2568,14 +2678,18 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		Cwd:          dstInfo.Cwd,
 		SystemPrompt: dstInfo.SystemPrompt,
 		StatSheet:    dstInfo.StatSheet,
+
+		ClaudeTokenID: dstInfo.ClaudeTokenID,
 	}
-	r.mu.Unlock()
 
 	if uuid == "" {
 		return nil, fmt.Errorf("runtime.Handoff: source %q has no active Claude session UUID", source)
 	}
 	if srcHome == "" || dstHome == "" {
 		return nil, fmt.Errorf("runtime.Handoff: source or target has no agent home dir (bare exec?)")
+	}
+	if err := r.chooseSignIn(&dstSpec); err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
 	}
 
 	// Copy the JSONL session file from source home to target home.
@@ -2586,19 +2700,37 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	if err := os.MkdirAll(dstProjectDir, 0o700); err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: create target project dir: %w", err)
 	}
-	data, err := os.ReadFile(srcJSONL)
-	if err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: read source JSONL %s: %w", srcJSONL, err)
+	// In one step: an earlier copy stays whole when a later one fails.
+	copySession := func() error {
+		data, err := os.ReadFile(srcJSONL)
+		if err != nil {
+			return fmt.Errorf("read source JSONL %s: %w", srcJSONL, err)
+		}
+		defer os.Remove(dstJSONL + ".tmp")
+		if err := os.WriteFile(dstJSONL+".tmp", data, 0o600); err != nil {
+			return fmt.Errorf("write target JSONL: %w", err)
+		}
+		return os.Rename(dstJSONL+".tmp", dstJSONL)
 	}
-	if err := os.WriteFile(dstJSONL, data, 0o600); err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: write target JSONL: %w", err)
+	if err := copySession(); err != nil { // shows it while both still run
+		return nil, fmt.Errorf("runtime.Handoff: %w", err)
 	}
 
-	// Stop source, then restart target with --resume.
-	_ = r.Stop(source)
+	// Restart target with --resume. It is stopped first: when somebody else stopped
+	// it meanwhile, it stays stopped and the source runs on.
+	if err := r.stop(target, dstInfo.ID); err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: %q was not stopped: %w", source, err)
+	}
 	time.Sleep(500 * time.Millisecond)
-	_ = r.Stop(target)
+	_ = r.stop(source, srcInfo.ID)
 	time.Sleep(500 * time.Millisecond)
+	// The source worked on while the target stopped.
+	if err := copySession(); err != nil {
+		msg := fmt.Sprintf("[handoff] %q goes on from %q, but does not know what %q did last: %v. The file of %q itself was not touched: %s", target, source, source, err, source, srcJSONL)
+		fmt.Fprintf(os.Stderr, "runtime: %s\n", msg)
+		r.HumanInbox("runtime", msg)
+		r.RecordEvent(Event{Kind: "handoff-incomplete", Actor: "runtime", Body: msg}) // the dashboard shows events, not the inbox
+	}
 
 	dstSpec.AgentArgs = append(dstSpec.AgentArgs, "--resume", uuid)
 	newInfo, _, err := r.Spawn(dstSpec)
@@ -2645,6 +2777,7 @@ func (r *Runtime) persistInfo(info *SessionInfo) error {
 
 // caller holds r.mu
 func (r *Runtime) persistInfoLocked(info *SessionInfo) error {
+	info = copyOf(info)
 	r.mu.Unlock()
 	err := r.persistInfo(info)
 	r.mu.Lock()
@@ -3268,17 +3401,18 @@ func opencodeModelFromEnv(spec SpawnSpec) string {
 // will be bind-mounted at /run/secrets inside the agent container, and
 // returns its host path. Source priority for the Claude credentials:
 //
-//  1. If spec.ClaudeTokenID is set → pull that exact credential from
-//     the token vault.
-//  2. Else if the vault has any claude-oauth credentials → pick the most
-//     recently updated one (R4: shared default token across all agents).
-//  3. Else → fall back to the host's ~/.claude/.credentials.json so a
-//     fresh chepherd install on a machine that already has claude-code
-//     logged in just works.
+//  1. spec.ClaudeTokenID, or else spec.ClaudeAccount, as long as that account
+//     works or can be renewed.
+//  2. Else the newest claude-oauth credential of the vault (R4: shared default
+//     token across all agents), or the host's ~/.claude/.credentials.json when
+//     that lives longer or is the only one, so a fresh install on a machine
+//     that already has claude-code logged in just works. See claudeAccounts.
 //
 // The agent image's entrypoint script links the file into
 // ~/.claude/.credentials.json on container start (see scripts/agent-entrypoint.sh).
-func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (string, error) {
+//
+// account is the Claude account the agent got, as in SessionInfo.ClaudeAccount.
+func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, err error) {
 	// Per-spawn UNIQUE secrets dir. The previous spawn's :U mount option
 	// chowns the host-side directory into the container's user namespace
 	// (~UID 100999), which means the host chepherd process can no longer
@@ -3287,11 +3421,11 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (string, error) {
 	// teardown via `podman unshare` (see #208 cleanup tracker).
 	parent, err := agentSecretsDirPath(spec.Name, r.stateDir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	dir := filepath.Join(parent, fmt.Sprintf("spawn-%d", time.Now().UnixNano()))
+	dir = filepath.Join(parent, fmt.Sprintf("spawn-%d", time.Now().UnixNano()))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	// Dispatch on flavor. claude-code is the first row of
@@ -3314,23 +3448,26 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (string, error) {
 		slug = "claude-code"
 	}
 	flavorSpec := oauthCredsSpecFor(slug)
+	if flavorSpec != nil && r.sharedHome() {
+		r.saySharedSignIn(spec)
+	}
 	if flavorSpec == nil || flavorSpec.flavor != "claude-code" {
 		if flavorSpec != nil {
 			r.materializeGenericOAuthSecrets(spec, dir, *flavorSpec)
 		}
 		// Best-effort GC of prior per-spawn dirs (see below).
 		go cleanupStaleSecretsDirs(parent, dir)
-		return dir, nil
+		return dir, "", nil
 	}
 
-	if err := r.materializeClaudeSecrets(spec, dir, *flavorSpec); err != nil {
-		return "", err
+	if account, err = r.materializeClaudeSecrets(spec, dir, *flavorSpec); err != nil {
+		return "", "", err
 	}
 	// Best-effort GC: nuke prior per-spawn dirs whose contents are now
 	// owned by a container-namespace UID. `podman unshare` enters the
 	// rootless user-namespace where the container-UID maps to UID 0.
 	go cleanupStaleSecretsDirs(parent, dir)
-	return dir, nil
+	return dir, account, nil
 }
 
 // materializeGenericOAuthSecrets resolves an OAuth-file flavor's
@@ -3344,7 +3481,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (string, error) {
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != "__none__" {
+		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != noAccount {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
@@ -3379,236 +3516,61 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.flavor, src, len(payload), dst)
+	if !r.sharedHome() { // where nobody reads this copy
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.flavor, src, len(payload), dst)
+	}
 }
 
-// materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable.
-// Its body is the original (pre-#741) materializeAgentSecrets logic moved
-// verbatim, so claude-code output is byte-identical: same __none__
-// sentinel short-circuit, same vault→host freshness compare (#369), same
-// #374 host-pin gate, same refresh-on-spawn under claudeRefreshMu (#264),
-// same 0o644 writes of claude-credentials + claude-onboarding, and the
-// same hard refuse when no credential is found. The only change is that
-// the filenames/providers/paths now read from the table row (whose values
-// are exactly the historical "claude-credentials" / "claude-oauth" /
-// hostClaudeCredentialsPath constants).
-func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) error {
+// materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable: it
+// writes the sign-in of chooseSignIn, without its refresh token, and the
+// onboarding stub into dir, and refuses the start when there is none.
+func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) (account string, err error) {
 	dst := filepath.Join(dir, fs.secretFileName)
 
-	var payload string
-	var src string
-	var vaultID string // the vault entry the payload came from
-	// __none__ is a sentinel set by the OAuth login-capture flow (R5):
+	// noAccount is a sentinel set by the OAuth login-capture flow (R5):
 	// the ephemeral agent must have NO credentials so claude-code falls
 	// into its OAuth prompt and prints the URL we'll capture. Skip both
 	// vault and host fallbacks in that case.
-	if spec.ClaudeTokenID == "__none__" {
+	if spec.storedAccount() == noAccount {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
-		return nil
+		return "", nil
 	}
-	// "host" is the sign-in in the daemon's own home, as claudeTokens lists it.
-	if r.vault != nil && spec.ClaudeTokenID != "host" {
-		if spec.ClaudeTokenID != "" {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
-				payload = v
-				vaultID = spec.ClaudeTokenID
-				src = "vault:by-token-id:" + spec.ClaudeTokenID
-			}
-		}
-		if payload == "" {
-			// Most recently updated claude-oauth entry (list returns
-			// creation-order; vault re-orders on Set so most-recent is last).
-			creds := r.vault.ListByProvider(fs.oauthVaultProvider)
-			if len(creds) > 0 {
-				latest := creds[len(creds)-1]
-				if v, err := r.vault.GetValue(latest.ID); err == nil {
-					payload = v
-					vaultID = latest.ID
-					src = "vault:fallback-most-recent-claude-oauth:" + latest.ID
-				}
-			}
-		}
+	if err := r.chooseSignIn(&spec); err != nil {
+		return "", fmt.Errorf("materializeAgentSecrets: %w", err)
 	}
-	// #369 P0 — compare vault payload vs host's ~/.claude/.credentials.json
-	// by expiresAt; pick whichever is fresher. Operators who refresh on
-	// the host (interactive claude-code use) would otherwise spawn agents
-	// with the 13H-stale vault snapshot → claude 401 → 'Please run /login'
-	// → operator can't use the agent. Picking the fresher source preserves
-	// the existing v0.5–v0.7 host-fallback semantics AND handles the
-	// refreshed-on-host-but-stale-in-vault case the architect surfaced.
-	if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
-		if b, err := os.ReadFile(hostSrc); err == nil {
-			hostPayload := string(b)
-			hostExp := claudeCredsExpiresAt(hostPayload)
-			vaultExp := claudeCredsExpiresAt(payload) // 0 if payload empty
-			if hostGoesFirst(hostPayload, payload) {
-				if payload != "" {
-					fmt.Fprintf(os.Stderr,
-						"[chepherd-spawn-secrets] %s: vault payload stale (expiresAt %d) < host (%d); preferring host (#369 P0)\n",
-						spec.Name, vaultExp, hostExp)
-				}
-				payload = hostPayload
-				src = "host-fallback:" + hostSrc
-			}
-		}
+	// #744 — blank the refreshToken in the CONTAINER copy only. The
+	// vault UpdateValue above kept the UN-blanked refreshed payload (the
+	// vault is the master store and DOES need the refreshToken so the
+	// daemon can keep refreshing). But the container must NEVER hold a
+	// usable refreshToken: Anthropic rotates the refresh token on use, so
+	// a container that self-refreshes would invalidate the operator's own
+	// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
+	// daemon's background refresher (startClaudeCredRefresher) becomes the
+	// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
+	containerPayload := blankClaudeRefreshToken(spec.signIn.payload)
+	if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
+		return "", err
 	}
-	// #273 — diagnostic stderr logging so the operator's bastion logs
-	// (journalctl / docker logs / stderr tail) carry a clear trace of
-	// which credential source produced the payload for each spawn. Pre-
-	// #273 this was silent — when a spawn produced an empty
-	// /run/secrets/claude-credentials, the operator had no way to tell
-	// whether (a) vault was nil, (b) the token-id mismatched, (c) the
-	// claude-oauth fallback returned 0 entries, or (d) the host fallback
-	// path didn't exist. Now the log line says exactly which source won.
-	if payload == "" {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: NO CREDENTIAL SOURCE produced a payload — vault=%v ClaudeTokenID=%q claude-oauth-fallback=tried host-fallback=%q. Spawn will refuse.\n",
-			spec.Name, r.vault != nil, spec.ClaudeTokenID, hostOAuthCredsPath(fs))
-		return fmt.Errorf("materializeAgentSecrets: no Claude credential available for spawn (set claude_token_id in spawn POST OR seed ~/.claude/.credentials.json on the chepherd host)")
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
+	// Also write the onboarding stub claude-code v2.1.150 requires
+	// in ~/.claude.json. Without hasCompletedOnboarding: true +
+	// userID + oauthAccount, claude-code re-runs the welcome /
+	// login-method flow even with a valid credentials.json — that
+	// was the "4× Enter" bug operators kept hitting.
+	onboarding := buildClaudeOnboardingStub()
+	if onboarding != "" {
+		_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: payload from %s (%d bytes)\n", spec.Name, src, len(payload))
-	if payload != "" {
-		// REFRESH-ON-SPAWN — empirically verified 2026-05-28 (operator
-		// walk #135). The vault stores a one-shot snapshot of the
-		// credentials.json captured at OAuth time. claude-code accessToken
-		// has short lifetime (~minutes). If it's already past expiresAt
-		// by the time we materialize, claude-code on startup shows the
-		// OAuth login screen even though a valid refreshToken sits right
-		// there in the file. (claude-code does its background refresh,
-		// but the login UI doesn't auto-dismiss once drawn.)
-		//
-		// Solution: before writing into the agent, exchange the snapshot's
-		// refreshToken for a fresh access+refresh pair via Anthropic's
-		// OAuth /token endpoint. Persist the new pair back to the vault
-		// so the next spawn doesn't re-burn the refresh.
-		//
-		// #264 — when a team of N agents spawn concurrently (operator
-		// hits Launch on a Squad/Scrum template), all N hit this branch
-		// at the same time with the SAME stale refresh_token. Anthropic
-		// invalidates the refresh_token on FIRST successful POST, so
-		// calls 2…N get HTTP 401 + the spawned containers inherit an
-		// already-stale accessToken → claude-code OAuth-login UI on
-		// boot for (N-1)/N agents. Operator hit 4/5 401s on the scrum
-		// team. Fix: serialize the refresh step behind
-		// claudeRefreshMu, and re-read the vault INSIDE the critical
-		// section so the second-and-later racers pick up the first
-		// racer's freshly-written pair (no spurious second POST).
-		r.claudeRefreshMu.Lock()
-		// Re-read vault inside the lock IFF we previously selected from
-		// vault — by the time we got here, another racer may have
-		// already refreshed + written back, and we want to pick up that
-		// fresher pair instead of double-POSTing the same stale refresh.
-		//
-		// #374 P0 — if we previously selected from the host (#369 P0
-		// path), re-reading vault here would CLOBBER the fresh-host
-		// payload with the stale vault snapshot. The architect's
-		// 2026-05-30 walk showed: log said "preferring host" but the
-		// bytes written to /run/secrets/claude-credentials were the
-		// 13H-stale vault payload — operator's claude printed
-		// "Please run /login · API Error: 401". Pin host bytes
-		// through to the WriteFile below by gating the re-read.
-		pickedFromHost := strings.HasPrefix(src, "host-fallback:")
-		if !pickedFromHost && r.vault != nil && vaultID != "" {
-			if v, err := r.vault.GetValue(vaultID); err == nil && v != "" {
-				payload = v
-			}
-		}
-		// Without containers claude-code reads and renews the sign-in in the
-		// home itself, and never this copy. A renewal here would spend the
-		// refresh token of that file and leave the file with the spent one.
-		if !r.sharedHome() {
-			renewed, err := r.freshClaudeCreds(payload, vaultID, pickedFromHost, fs)
-			if err != nil {
-				r.claudeRefreshMu.Unlock()
-				return fmt.Errorf("materializeAgentSecrets: %w", err)
-			}
-			payload = renewed
-		}
-		r.claudeRefreshMu.Unlock()
-		// #744 — blank the refreshToken in the CONTAINER copy only. The
-		// vault UpdateValue above kept the UN-blanked refreshed payload (the
-		// vault is the master store and DOES need the refreshToken so the
-		// daemon can keep refreshing). But the container must NEVER hold a
-		// usable refreshToken: Anthropic rotates the refresh token on use, so
-		// a container that self-refreshes would invalidate the operator's own
-		// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
-		// daemon's background refresher (startClaudeCredRefresher) becomes the
-		// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
-		containerPayload := blankClaudeRefreshToken(payload)
-		if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
-		// Also write the onboarding stub claude-code v2.1.150 requires
-		// in ~/.claude.json. Without hasCompletedOnboarding: true +
-		// userID + oauthAccount, claude-code re-runs the welcome /
-		// login-method flow even with a valid credentials.json — that
-		// was the "4× Enter" bug operators kept hitting.
-		onboarding := buildClaudeOnboardingStub()
-		if onboarding != "" {
-			_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
-		}
-	}
-	return nil
-}
-
-// resolveFreshestClaudeCred resolves the freshest master Claude credential
-// using the SAME source-priority chain as materializeClaudeSecrets's resolve
-// phase (#369/#374): a pinned vault token-id (if any), then the most-recently-
-// updated claude-oauth vault entry, then the host's ~/.claude/.credentials.json
-// — picking whichever is FRESHER by expiresAt when comparing vault-vs-host.
-//
-// It returns the payload, a human-readable source label, the vault id the
-// payload came from (empty if it came from the host or no vault hit), and a
-// flag indicating the host-fallback path won (the #374 host-pin signal so the
-// caller does NOT re-read the vault and clobber the fresh host bytes).
-//
-// This is read-only: it does NOT refresh or write anything. The daemon
-// refresher (#744) and a potential future spawn refactor both layer the
-// claudeRefreshMu-guarded refresh + vault write-back on top of this.
-func (r *Runtime) resolveFreshestClaudeCred(tokenID string, fs agentOAuthCredsSpec) (payload, src, vaultID string, pickedFromHost bool) {
-	if r.vault != nil {
-		if tokenID != "" && tokenID != "__none__" {
-			if v, err := r.vault.GetValue(tokenID); err == nil {
-				payload = v
-				vaultID = tokenID
-				src = "vault:by-token-id:" + tokenID
-			}
-		}
-		if payload == "" {
-			creds := r.vault.ListByProvider(fs.oauthVaultProvider)
-			if len(creds) > 0 {
-				latest := creds[len(creds)-1]
-				if v, err := r.vault.GetValue(latest.ID); err == nil {
-					payload = v
-					vaultID = latest.ID
-					src = "vault:fallback-most-recent-" + fs.oauthVaultProvider + ":" + latest.ID
-				}
-			}
-		}
-	}
-	// #369 P0 — prefer the host file when it is fresher than the vault snapshot.
-	if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
-		if b, err := os.ReadFile(hostSrc); err == nil {
-			hostPayload := string(b)
-			if hostGoesFirst(hostPayload, payload) {
-				payload = hostPayload
-				src = "host-fallback:" + hostSrc
-				vaultID = "" // host bytes are not a vault entry
-				pickedFromHost = true
-			}
-		}
-	}
-	return payload, src, vaultID, pickedFromHost
+	return spec.signIn.account, nil
 }
 
 // startClaudeCredRefresher runs until ctx is cancelled. Every
 // r.credRefreshInterval it scans running claude-flavor agents; for each whose
 // bind-mounted ~/.claude/.credentials.json expiresAt is within
-// r.credRefreshThreshold of now, it re-resolves the freshest Claude
-// credential (same host-vs-vault #369 priority + refreshClaudeOAuthIfNeeded
-// under claudeRefreshMu as spawn), blanks the refreshToken, and overwrites the
-// agent's credential file. This makes the daemon the SOLE refresher (#744).
+// r.credRefreshThreshold of now, it renews the account the agent started with
+// (under claudeRefreshMu, as spawn does), blanks the refreshToken, and overwrites
+// the agent's credential file. This makes the daemon the SOLE refresher (#744).
 func (r *Runtime) startClaudeCredRefresher(ctx context.Context) {
 	interval := r.credRefreshInterval
 	if interval <= 0 {
@@ -3635,16 +3597,17 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		threshold = 15 * time.Minute
 	}
 
-	// Snapshot the running agents' names+slugs under the lock; do the
-	// file/network work outside it.
+	// Snapshot the running agents' names+slugs+accounts under the lock; do
+	// the file/network work outside it.
 	type agentRef struct {
-		name string
-		slug string
+		name    string
+		slug    string
+		account string
 	}
 	r.mu.Lock()
 	refs := make([]agentRef, 0, len(r.info))
 	for _, info := range r.info {
-		refs = append(refs, agentRef{name: info.Name, slug: info.AgentSlug})
+		refs = append(refs, agentRef{name: info.Name, slug: info.AgentSlug, account: info.ClaudeAccount})
 	}
 	r.mu.Unlock()
 
@@ -3660,6 +3623,9 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		if ref.slug != "" && ref.slug != "claude-code" {
 			continue
 		}
+		if ref.account == "" {
+			continue // the daemon gave it no account, so there is none to renew
+		}
 		credPath := filepath.Join(r.stateDir, "agents", ref.name, "home", ".claude", ".credentials.json")
 		b, err := os.ReadFile(credPath)
 		if err != nil {
@@ -3670,21 +3636,19 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 			continue // still comfortably fresh — nothing to do
 		}
 
-		// Re-resolve the freshest master credential (no pinned token-id at
-		// the session level; resolveFreshestClaudeCred falls through to the
-		// most-recent claude-oauth vault entry vs. the host file).
-		payload, _, vaultID, pickedFromHost := r.resolveFreshestClaudeCred("", *fs)
-		if payload == "" {
-			continue // no master credential available — leave the file as-is
-		}
-
 		// Refresh under claudeRefreshMu (same serialization as spawn, #264)
-		// and put the UN-blanked refreshed pair back where it came from.
+		// and put the UN-blanked refreshed pair back where it came from. Only
+		// the account the agent runs on: it never moves to another one while
+		// it works (#765).
 		r.claudeRefreshMu.Lock()
-		payload, err = r.freshClaudeCreds(payload, vaultID, pickedFromHost, *fs)
+		payload, err := r.freshClaudeCreds(ref.account, *fs)
 		r.claudeRefreshMu.Unlock()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: %v\n", ref.name, err)
+			continue
+		}
+		if !validClaudeCreds(payload) {
+			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: the account %s has no token that lives and cannot be renewed; the agent keeps what it has\n", ref.name, ref.account)
 			continue
 		}
 
@@ -4063,7 +4027,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 			// No-op update — still return the existing membership but
 			// don't emit a noisy event.
 			r.cond.Broadcast()
-			return existing, nil
+			c := *existing // Rename changes the original
+			return &c, nil
 		}
 		evKind = TeamEventRoleChange
 		oldRole = existing.Role
@@ -4087,7 +4052,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 		At:      time.Now().UTC(),
 	})
 	r.cond.Broadcast()
-	return m, nil
+	c := *m // Rename changes the original
+	return &c, nil
 }
 
 // DeleteTeam removes the team + all its memberships. Returns an error
@@ -4380,13 +4346,18 @@ func claudeCredsExpiresAt(payload string) int64 {
 	return doc.ClaudeAiOauth.ExpiresAt
 }
 
+// claudeOAuthTimeout is how long one renewal may take, while other starts wait.
+// Tests shorten it.
+var claudeOAuthTimeout = 10 * time.Second
+
 // refreshClaudeOAuthIfNeeded inspects a credentials.json payload (the
 // JSON shape claude-code writes to ~/.claude/.credentials.json). If
 // the accessToken inside is already expired OR within 60s of expiring,
 // posts the refreshToken to Anthropic's OAuth endpoint, splices the
 // fresh access+refresh pair back into the same JSON shape, and returns
-// it. Returns (input, false) on any error or if the token is still
-// comfortably valid — caller falls back to the unrefreshed payload.
+// it. ok is false when the input comes back as it was: the token is still
+// comfortably valid, there is nothing to renew it with, or the service
+// refused the token. err is errNoAnswer when it said nothing about the token.
 //
 // This is the permanent fix for the "agent shows OAuth login screen
 // even though credentials are present" bug (operator walk 2026-05-28,
@@ -4397,7 +4368,7 @@ func claudeCredsExpiresAt(payload string) int64 {
 // `claudeRefreshMu` to prevent the #264 refresh-token race where N
 // concurrent spawns each POST the same refresh_token and Anthropic
 // 401s all but the first.
-func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
+func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err error) {
 	var doc struct {
 		ClaudeAiOauth struct {
 			AccessToken      string   `json:"accessToken"`
@@ -4408,16 +4379,16 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 		} `json:"claudeAiOauth"`
 	}
 	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return payload, false
+		return payload, false, nil
 	}
 	if doc.ClaudeAiOauth.RefreshToken == "" {
-		return payload, false
+		return payload, false, nil
 	}
 	// Skip if comfortably valid (>60s of life left).
 	const safetyMargin = 60 * 1000 // 60 seconds in ms
 	nowMs := time.Now().UnixMilli()
 	if doc.ClaudeAiOauth.ExpiresAt > nowMs+safetyMargin {
-		return payload, false
+		return payload, false, nil
 	}
 
 	body := map[string]string{
@@ -4430,36 +4401,43 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 	if claudeOAuthTokenEndpointOverride != "" {
 		endpoint = claudeOAuthTokenEndpointOverride
 	}
+	noAnswer := func(why any) (string, bool, error) {
+		return payload, false, fmt.Errorf("%w (%v)", errNoAnswer, why)
+	}
 	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: claudeOAuthTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return payload, false
-	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	var tokRes struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"` // seconds
+		Error        string `json:"error"`
 	}
-	if err := json.Unmarshal(raw, &tokRes); err != nil {
-		return payload, false
+	readable := json.Unmarshal(raw, &tokRes) == nil
+	switch code := resp.StatusCode; {
+	case code >= 200 && code < 300:
+	case (code == http.StatusBadRequest || code == http.StatusUnauthorized) && readable && tokRes.Error == "invalid_grant":
+		return payload, false, nil // refused: the token is spent, revoked or expired
+	default:
+		// Also a 400 or 401 without a readable error: its meaning is not known. A wrong "refused" takes the agent off its account for good, a wrong "no answer" refuses its starts until a person removes the account.
+		return noAnswer(resp.Status)
 	}
-	if tokRes.AccessToken == "" {
-		return payload, false
+	if !readable || tokRes.AccessToken == "" {
+		return noAnswer("an answer without a token") // the login page of a network, for one
 	}
 
 	// Splice the refreshed pair back into the credentials.json shape.
@@ -4473,9 +4451,9 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 
 	out, err := json.Marshal(doc)
 	if err != nil {
-		return payload, false
+		return payload, false, nil
 	}
-	return string(out), true
+	return string(out), true, nil
 }
 
 // persistInitialSessionState writes the initial session row into the
@@ -4501,6 +4479,10 @@ func (r *Runtime) persistInitialSessionState(ctx context.Context, sessionID stri
 		"role":       string(spec.Role),
 		"team":       spec.Team,
 		"created_at": info.CreatedAt.Format(time.RFC3339),
+
+		// Read back by ResumableSessions.
+		"claude_token_id": info.ClaudeTokenID,
+		"claude_account":  info.ClaudeAccount,
 	}
 	return r.sessionsRepo.Save(ctx, sessionID, state)
 }
