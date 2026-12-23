@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           python3 .github/try/walk.py | tee walk.txt
-          ! grep -q FAILED walk.txt
+          if grep FAILED walk.txt; then exit 1; fi # `! grep` would not end the script
           echo "RESULT healthz $(curl -s http://127.0.0.1:8082/healthz)"
       - if: always()
         uses: actions/upload-artifact@v4

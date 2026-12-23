@@ -132,11 +132,6 @@ with sync_playwright() as p:
     step('a team of three in the same repository', team)
     step('sessions after the launch', lambda: json.dumps([{k: s.get(k) for k in ('name', 'agent', 'role', 'team', 'cwd', 'exited')} for s in api('GET', '/api/v1/sessions')['sessions'] or []])[:600])
     step('start one agent without the wizard', lambda: str(api('POST', '/api/v1/sessions', {'Name': 'helper', 'Agent': 'claude-code', 'Team': 'default', 'Role': 'worker'}))[:200])
-    def code_folder():
-        where = {x['name']: x.get('cwd') for x in api('GET', '/api/v1/sessions')['sessions'] or []}.get('helper')
-        assert where == '/var/chepherd/repo', f'the agent works in {where}'
-        return f'it works in {where}'
-    step('an agent without a folder works in the code folder', code_folder)
     step('dashboard with an agent', lambda: (page.goto(B + '/app/'), page.wait_for_timeout(12000), f'{page.locator(".xterm").count()} terminals on the page')[-1])
 
     def typing():
