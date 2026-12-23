@@ -16,6 +16,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/a2a"
@@ -26,17 +27,25 @@ import (
 // in-memory map. Returns ErrNotFound shape via nil + nil to match
 // the get_task handler's expectation.
 type fakeTaskStore struct {
+	mu    sync.Mutex
 	tasks map[string]*persistence.Task
 }
 
 func (f *fakeTaskStore) Get(_ context.Context, id string) (*persistence.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	t, ok := f.tasks[id]
 	if !ok {
 		return nil, nil
 	}
 	return t, nil
 }
-func (f *fakeTaskStore) Save(_ context.Context, _ *persistence.Task) error { return nil }
+func (f *fakeTaskStore) Save(_ context.Context, t *persistence.Task) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tasks[t.ID] = t
+	return nil
+}
 func (f *fakeTaskStore) List(_ context.Context, _ persistence.TaskListOpts) ([]*persistence.Task, error) {
 	return nil, nil
 }
@@ -53,9 +62,8 @@ func (f *fakeTaskStore) Delete(_ context.Context, _ string) error { return nil }
 // toolCallDirect — bypasses the content-wrapper but exposes the
 // raw rpcErr code.
 func dispatchGetTask(s *Server, caller, taskID string) (int, map[string]any) {
-	s.lastCaller = caller
 	args := json.RawMessage(`{"taskID":"` + taskID + `"}`)
-	inner := s.toolCallDirect(nil, "get_task", args)
+	inner := s.toolCallDirect(nil, "get_task", args, caller)
 	if inner.Error != nil {
 		return inner.Error.Code, nil
 	}

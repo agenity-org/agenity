@@ -8,7 +8,7 @@
 //	agent-B's card returned."
 //
 // Cheap path (sovereign-shell, runs in CI): all chepherd-side
-// mechanics — Server.CurrentCaller resolution from X-Chepherd-Agent
+// mechanics — resolution of the caller from the X-Chepherd-Agent
 // header, rt registry filter, JSON envelope shape — are exercised
 // without needing live claude. Real claude isn't needed because the
 // MCP tool is a chepherd-side projection; agent-side invocation is
@@ -63,7 +63,7 @@ func TestP0_474_ListPeersMCP_TeamScope(t *testing.T) {
 	time.Sleep(1 * time.Second)
 
 	// Build + POST the MCP envelope. X-Chepherd-Agent header drives
-	// CurrentCaller resolution on the daemon side.
+	// the resolution of the caller on the daemon side.
 	rpc := map[string]any{
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
