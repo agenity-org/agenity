@@ -2410,7 +2410,7 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 }
 
 func decodeClaudeProjectDirSimple(name string) string {
-	// Claude encodes /home/openova/repos/chepherd as -home-openova-repos-chepherd
+	// Claude encodes /home/you/repos/project as -home-you-repos-project
 	// (replaces / with -). To decode, simply replace - back to /. This is the
 	// "simple" form — it can confuse hyphenated repo names, but is sufficient
 	// for matching since we're checking equality against an absolute path.

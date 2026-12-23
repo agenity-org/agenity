@@ -291,7 +291,7 @@ with copilot one fine-grained PAT away.
 
 ### Common setup (run once)
 ```bash
-export TOK=$(cat /home/openova/.local/state/chepherd/auth.printed)   # daemon bearer token
+export TOK=$(cat ~/.local/state/chepherd/auth.printed)   # daemon bearer token
 BASE=http://127.0.0.1:8083
 PFX=chepherd-agent-42102551-                                          # container name prefix (instanceUUID)
 spawn(){ curl -s -X POST -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \

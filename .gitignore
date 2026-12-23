@@ -18,8 +18,9 @@ walk-evidence/
 # Playwright cache
 .playwright-mcp/
 
-# Claude state
+# Claude state, and the tool configuration the daemon links into a work folder
 .claude/
+.mcp.json
 
 # Spreadsheets
 *.xlsx

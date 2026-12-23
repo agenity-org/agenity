@@ -904,7 +904,7 @@
       <h3>Save project workspace…</h3>
       <label>Workspace name<input bind:value={saveAsName} placeholder="my-project" autofocus /></label>
       <label>Project CWD (optional — used as default cwd for new spawns when this workspace is active)
-        <input bind:value={saveAsCwd} placeholder="/home/openova/repos/my-project" />
+        <input bind:value={saveAsCwd} placeholder="/home/you/repos/my-project" />
       </label>
       <p class="hint">Workspaces save your pane layout + a project root. Switch via the View dropdown.</p>
       <footer>

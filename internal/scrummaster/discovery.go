@@ -63,7 +63,7 @@ func DiscoverSessions() ([]*Session, error) {
 			continue
 		}
 		uuid := extractResumeUUID(proc.args)
-		jsonlPath := findJSONL(repo, uuid)
+		jsonlPath := findJSONL(proc.cwd, uuid)
 		if jsonlPath == "" {
 			continue
 		}
@@ -172,12 +172,16 @@ func extractResumeUUID(args string) string {
 	return m[1]
 }
 
-// findJSONL returns the JSONL path for the given repo + uuid.
+var notInProjectName = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// findJSONL returns the JSONL path of the session with this uuid that runs in
+// the folder cwd. Claude Code keeps it in a folder named after cwd, with a dash
+// for every character that is not a letter or a digit.
 // If uuid is empty, picks the most-recently-modified JSONL in the project dir.
-func findJSONL(repo, uuid string) string {
+func findJSONL(cwd, uuid string) string {
 	home, _ := os.UserHomeDir()
 	projDir := filepath.Join(home, ".claude", "projects",
-		"-home-openova-repos-"+repo)
+		notInProjectName.ReplaceAllString(cwd, "-"))
 	if uuid != "" {
 		p := filepath.Join(projDir, uuid+".jsonl")
 		if _, err := os.Stat(p); err == nil {

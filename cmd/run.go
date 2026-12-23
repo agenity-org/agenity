@@ -884,12 +884,16 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 			})
 			pokeShepherd(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via chepherd.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
 			time.Sleep(15 * time.Second)
+			cwd, _ := os.Getwd()
+			if _, info := rt.Get(runFlagScrumMasterName); info != nil && info.Cwd != "" {
+				cwd = info.Cwd
+			}
 			_ = rt.Stop(runFlagScrumMasterName)
 			time.Sleep(2 * time.Second)
 			// Respawn (skip cycle; new bootstrapShepherd starts its own loop)
 			_, newSess, err := rt.Spawn(runtime.SpawnSpec{
 				Name: runFlagScrumMasterName, AgentSlug: "claude-code", Team: "default",
-				Role: runtime.RoleShepherd, Cwd: "/home/openova",
+				Role: runtime.RoleShepherd, Cwd: cwd,
 				SystemPrompt: prompts.ScrumMaster,
 			})
 			if err == nil {

@@ -2840,8 +2840,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// decodeClaudeProjectDir converts Claude's "-home-openova-repos-iogrid"
-// directory name back to "/home/openova/repos/iogrid". Hyphens are
+// decodeClaudeProjectDir converts Claude's "-home-you-repos-project"
+// directory name back to "/home/you/repos/project". Hyphens are
 // ambiguous (talent-mesh could be "/talent/mesh" or "/talent-mesh") —
 // we resolve by trying each interpretation and picking the one that
 // exists on disk. Falls back to naive "-"→"/" replacement if no
