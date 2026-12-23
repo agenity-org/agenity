@@ -78,7 +78,7 @@ Good for demos and internal use. Known limits:
 | `deploy/chart/` | A Helm chart |
 | `docs/` | [Architecture](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 
-Run the tests with `go test ./...`. The end-to-end tests also need podman and the agent image.
+Run the tests with `go test -count=1 ./...`. The end-to-end tests also need podman and the agent image.
 
 ## License
 

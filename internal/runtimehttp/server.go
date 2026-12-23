@@ -1159,7 +1159,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 	providerID = runtime.WithoutUser(providerID) // it holds an address
 	if providerID == "" {
 		if fallbackCwd == "" {
-			fallbackCwd = s.rt.StartFolder()
+			fallbackCwd, _ = os.UserHomeDir()
 		}
 		// #594 — translate v0.9-wizard's hardcoded
 		// '/home/chepherd/...' (container-only path) to the daemon's
@@ -1257,7 +1257,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)
 	}
 	if fallbackCwd == "" {
-		fallbackCwd = s.rt.StartFolder()
+		fallbackCwd, _ = os.UserHomeDir()
 	}
 	return fallbackCwd, fmt.Errorf("provider %q not registered", providerID)
 }

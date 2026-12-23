@@ -4,10 +4,6 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-### Changed
-
-- An agent that is started without a folder works in the folder that you name with `--cwd`. It worked in your home, whatever `--cwd` said. Without `--cwd`, and with `install.sh` when you name nothing, it is still your home.
-
 ## [0.9.6] — 2026-12-24
 
 ### Changed

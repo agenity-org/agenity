@@ -25,8 +25,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 func TestP0_594_CwdTranslation_HomeChepherdToHostHome(t *testing.T) {
@@ -77,27 +75,15 @@ func TestP0_594_CwdTranslation_NonExistentCwd_ActionableError(t *testing.T) {
 	}
 }
 
-// Without a folder an agent works in the one of --cwd, else in the home.
 func TestP0_594_CwdTranslation_EmptyDefaultsToHome(t *testing.T) {
-	rt, err := runtime.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(rt.Close)
-	s := &Server{rt: rt}
+	s := &Server{}
 	home, _ := os.UserHomeDir()
-	if got, err := s.resolveProviderCwd(t.Context(), "", "", ""); err != nil || got != home {
-		t.Errorf("without --cwd: %q, %v; want the home %q", got, err, home)
-	}
-	named, err := filepath.EvalSymlinks(t.TempDir())
+	got, err := s.resolveProviderCwd(t.Context(), "", "", "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("resolveProviderCwd: %v", err)  // empty fallbackCwd → UserHomeDir
 	}
-	if err := rt.AllowFolder(named); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.resolveProviderCwd(t.Context(), "", "", ""); err != nil || got != named {
-		t.Errorf("with --cwd: %q, %v; want %q", got, err, named)
+	if got != home {
+		t.Fatalf("default cwd = %q, want $HOME = %q", got, home)
 	}
 }
 
