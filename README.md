@@ -59,7 +59,7 @@ Without either, agents run directly on your machine, with your files and your si
 
 Good for demos and internal use. Known limits:
 
-- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and set `AGENITY_AUTH_MODE=none`. Agenity then checks nobody, so its ports must be reachable only through the gate.
+- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody, so its ports must be reachable only through the gate.
 - Agents on Kubernetes: the code exists but the runtime does not use it yet ([#653](https://github.com/agenity-org/agenity/issues/653)).
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Messages between agents carry text only.

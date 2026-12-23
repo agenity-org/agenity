@@ -97,8 +97,8 @@ func New(mode, stateDir string) (AuthProvider, error) {
 
 // LocalProvider signs HS256 JWTs with a per-installation secret stored at
 // $stateDir/auth.secret. On first start (or if the secret file is missing
-// or empty) a 32-byte random secret is generated, written 0600, and used
-// for all subsequent signing. The "bootstrap token" is
+// or too short) a 32-byte random secret is generated, written 0600, and
+// used for all subsequent signing. The "bootstrap token" is
 // just an HS256 JWT issued by this provider — operators paste it once
 // to log into the dashboard.
 type LocalProvider struct {
@@ -119,9 +119,9 @@ func NewLocalProvider(stateDir string) (*LocalProvider, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("auth: read secret: %w", err)
 	}
-	// An empty file is what a cut-off first write leaves. Anyone could sign
-	// with an empty secret, so it counts as none.
-	if len(secret) == 0 {
+	// A cut-off first write leaves a short file. Anyone could guess a short
+	// secret and sign with it, so it counts as none.
+	if len(secret) < 32 {
 		secret = make([]byte, 32)
 		if _, err := rand.Read(secret); err != nil {
 			return nil, fmt.Errorf("auth: rand: %w", err)

@@ -358,10 +358,86 @@ func TestTheToolServerAsksForTheTokenFromItsFirstMoment(t *testing.T) {
 	}
 }
 
+// Two daemons may be started at once on a new folder. The one that ends at the
+// database must not have written the token that the other one does not know.
+func TestAStartThatEndsAtTheDatabaseWritesNoToken(t *testing.T) {
+	bin, dir := buildDaemon(t), t.TempDir()
+	mkdir(t, filepath.Join(dir, "chepherd.db"))
+	d := startDaemon(t, bin, dir, nil)
+	select {
+	case <-d.ended:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("still running\n%s", d.output())
+	}
+	if !strings.Contains(d.output(), "chepherd.db") {
+		t.Fatalf("it did not end at the database:\n%s", d.output())
+	}
+	for _, f := range []string{"auth.printed", "auth.secret"} {
+		if _, err := os.Lstat(filepath.Join(dir, f)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was written (%v)", f, err)
+		}
+	}
+}
+
+// Without the token no agent can use its tools.
+func TestAgentsGetTheToken(t *testing.T) {
+	bin, dir, stub, work := buildDaemon(t), t.TempDir(), t.TempDir(), t.TempDir()
+	seen, creds := filepath.Join(stub, "seen"), filepath.Join(stub, "credentials.json")
+	claude := "#!/bin/sh\nprintf %s \"$CHEPHERD_TOKEN\" > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n"
+	if err := os.WriteFile(filepath.Join(stub, "claude"), []byte(claude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(creds, []byte(`{"claudeAiOauth":{"accessToken":"placeholder","expiresAt":4102444800000}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startDaemon(t, bin, dir, []string{"PATH=" + stub + ":" + os.Getenv("PATH"), "CHEPHERD_CLAUDE_CREDS_PATH=" + creds})
+	d.serves(d.http, "/healthz")
+	token, err := os.ReadFile(filepath.Join(dir, "auth.printed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spawn := fmt.Sprintf(`{"name":"one","agent":"claude-code","cwd":%q}`, work)
+	if got := d.ask(http.MethodPost, "http://"+d.http+"/api/v1/sessions", spawn, string(token)); got/100 != 2 {
+		t.Fatalf("starting an agent answers %d\n%s", got, d.output())
+	}
+	var got []byte
+	for limit := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if got, err = os.ReadFile(seen); err == nil {
+			break
+		}
+		if time.Now().After(limit) {
+			t.Fatalf("the agent never ran\n%s", d.output())
+		}
+	}
+	if len(got) == 0 {
+		t.Fatal("the agent has no token")
+	}
+	if code := d.tools(string(got)); code != http.StatusOK {
+		t.Errorf("the tool server answers %d to the agent's token, want 200", code)
+	}
+	settings, err := os.ReadFile(filepath.Join(work, ".mcp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(settings), string(got)) {
+		t.Error("the agent's tool settings do not hold the token")
+	}
+}
+
 // A vault that will not open leaves the daemon running without it, says why,
 // and changes neither of its files.
 func TestAVaultThatWillNotOpenIsLeftAsItIs(t *testing.T) {
-	bin, dir := buildDaemon(t), t.TempDir()
+	bin := buildDaemon(t)
+	for name, wrong := range map[string]string{
+		"a key of the wrong size": "half a key",
+		"a key of another vault":  strings.Repeat("x", 32),
+	} {
+		t.Run(name, func(t *testing.T) { vaultStaysAsItIs(t, bin, wrong) })
+	}
+}
+
+func vaultStaysAsItIs(t *testing.T, bin, wrong string) {
+	dir := t.TempDir()
 	v, err := vault.Open(filepath.Join(dir, "vault.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +450,7 @@ func TestAVaultThatWillNotOpenIsLeftAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(key, []byte("half a key"), 0o600); err != nil {
+	if err := os.WriteFile(key, []byte(wrong), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -391,7 +467,7 @@ func TestAVaultThatWillNotOpenIsLeftAsItIs(t *testing.T) {
 	if out := d.output(); !strings.Contains(out, "warn: vault:") || !strings.Contains(out, key) {
 		t.Errorf("the start does not name the key file:\n%s", out)
 	}
-	if b, _ := os.ReadFile(key); string(b) != "half a key" {
+	if b, _ := os.ReadFile(key); string(b) != wrong {
 		t.Error("the key file was replaced")
 	}
 	if b, _ := os.ReadFile(values); string(b) != string(stored) {

@@ -23,8 +23,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
-- A missing, damaged or unreadable `vault.key` was replaced without a message, and all stored credentials were lost. The vault now stays closed, the start says why, and both files stay as they are. A new key is made only when nothing is stored.
-- A crash while `vault.json` or `vault.key` was written could leave half a file. Each is now replaced in one step.
+- A `vault.key` that was missing or not 32 bytes long was replaced without a message, and all stored credentials were lost. No key file is overwritten any more. With credentials stored, the vault now stays closed, the start says why and what to do, and both files stay as they are. With nothing stored, a key file of the wrong size gets a new name, which the start prints, and a new key is made.
+- A `vault.key` of another vault opened, and new credentials were stored with it beside the old ones. A key that opens none of the stored credentials now leaves the vault closed. When it opens some, the start names the others.
+- A crash while `vault.json` or `vault.key` was written could leave half a file. Each is now written beside its place and put there in one step.
 - The start said that the sign-in token lasts 30 days. It does not expire, and the start now says how to replace it.
 - The help of `--mcp-listen` named the default `0.0.0.0:9090`. It is `127.0.0.1:9090`.
 

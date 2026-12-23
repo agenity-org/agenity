@@ -187,18 +187,20 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return fmt.Errorf("runtime: create state dir %q: %w", stateDir, err)
 	}
-	// Who may use the daemon is settled before anything listens, also when
-	// --listen is empty: the tool server needs the same check.
-	authProvider, authToken, err := setUpAuth(prof.AuthMode, stateDir)
-	if err != nil {
-		return err
-	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
 	if err != nil {
 		return fmt.Errorf("runtime: open persistence store %q: %w", persistDB, err)
 	}
 	defer func() { _ = store.Close() }()
+	// Who may use the daemon is settled before anything listens, also when
+	// --listen is empty: the tool server needs the same check. It comes after
+	// the database: of two daemons started at once on a new folder one may end
+	// there, and it must not have written a token that the other does not know.
+	authProvider, authToken, err := setUpAuth(prof.AuthMode, stateDir)
+	if err != nil {
+		return err
+	}
 	rt, err := runtime.NewWithStore(stateDir, store)
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)

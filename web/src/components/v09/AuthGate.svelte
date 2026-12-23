@@ -18,8 +18,8 @@
     4. Listen for chepherd-logout event from Workspace's topbar logout
        button → clear token + re-render login screen
     5. Listen for chepherd-401 event from the global fetch wrapper
-       (#157) → if it fires AFTER initial auth (mid-session token
-       expiry), re-prompt login. Workspace's own modal fallback still
+       (#157) → if it fires AFTER initial auth (the token was
+       replaced), re-prompt login. Workspace's own modal fallback still
        handles in-place re-auth without losing wizard state.
 
   Props:
