@@ -17,6 +17,7 @@ walk-evidence/
 
 # Playwright cache
 .playwright-mcp/
+web/test-results/
 
 # Claude state, and the tool configuration the daemon links into a work folder
 .claude/

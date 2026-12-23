@@ -1,0 +1,114 @@
+// A stand-in for the daemon: it serves the built page (web/dist) and answers the
+// calls the page makes with fixed data. No daemon, no agent and no network.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json',
+};
+
+const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
+const TEMPLATES = [
+  { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
+  { id: 'trio', name: 'Trio', icon: 'Network', size_label: '3', description: 'Three agents.', when_to_use: 'a feature', slots: [slot('backend', 'backend-developer'), slot('frontend', 'frontend-developer'), slot('qa', 'qa-engineer')] },
+  { id: 'custom', name: 'Custom', icon: 'PlusCircle', size_label: '0', description: '', when_to_use: '', slots: [] },
+];
+const SKILLS = ['Planning', 'Coding', 'Review'].map((name, i) => ({ id: name.toLowerCase(), name, description: name, read_only: true, sort_order: i, stat_sheet: {} }));
+const ROLES = [['generalist', 'Generalist'], ['backend-developer', 'Backend developer'], ['frontend-developer', 'Frontend developer'], ['qa-engineer', 'QA engineer']]
+  .map(([id, name]) => ({ id, name, default_skills: ['coding'] }));
+
+export function agent(name: string, extra: object = {}) {
+  return { id: name + '-1', name, agent_slug: 'claude-code', team: 'default', role: 'worker', live: true, exited: false, created_at: '2026-01-01T00:00:0' + name.length + 'Z', cwd: '/work', ...extra };
+}
+
+export type StandIn = Awaited<ReturnType<typeof standIn>>;
+
+export async function standIn() {
+  const s = {
+    url: '',
+    calls: [] as string[], // "METHOD /path" of every call to the API
+    launched: [] as any[], // bodies of the calls that start an agent
+    sessions: [] as any[],
+    vault: [] as any[],
+    runtime: 'bare',
+    version: '1.2.3',
+    failLaunchOf: '', // the name of an agent whose launch fails
+    launchTakes: 0, // milliseconds
+    beginTakes: 0, // milliseconds until login-begin answers
+    /** Keeps files whose name contains `text` back until the returned function is called. */
+    holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
+    close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
+  };
+  const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let helpers = 0;
+  let held: { text: string; until: Promise<void> } | null = null;
+
+  async function api(path: string, method: string, body: any, res: ServerResponse) {
+    const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
+    const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
+    if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version });
+    if (path === '/api/v1/sessions' && method === 'POST') {
+      s.launched.push(body);
+      await later(s.launchTakes);
+      if (body.name === s.failLaunchOf) return json({ error: 'the folder of this agent cannot be used' }, 400);
+      s.sessions.push(agent(body.name));
+      return json(agent(body.name), 201);
+    }
+    if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await later(s.beginTakes); return json({ name }, 202); }
+    if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
+    if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
+      if (body.code !== 'good') return text('credentials never appeared — did the auth code work?', 504);
+      s.vault.push({ id: 'account-1', label: 'work', provider: 'claude-oauth' });
+      return json({ id: 'account-1', label: 'work' });
+    }
+    if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
+    if (path === '/api/v1/git-providers' && method === 'POST') return json({ error: 'the token was refused' }, 400);
+    if (path === '/api/v1/vault' && method === 'POST') return text('the key was refused', 400);
+    if (path.startsWith('/api/v1/workspaces/')) return json({ error: 'not found' }, 404);
+    if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
+    const fixed: Record<string, unknown> = {
+      '/api/v1/sessions': { sessions: s.sessions },
+      '/api/v1/teams': { teams: [{ name: 'default' }] },
+      '/api/v1/team-templates': { templates: TEMPLATES },
+      '/api/v1/skills': { skills: SKILLS },
+      '/api/v1/roles': { roles: ROLES },
+      '/api/v1/vault': { entries: s.vault },
+      '/api/v1/claude-tokens': { tokens: [] },
+      '/api/v1/git-providers': { providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] },
+      '/api/v1/discovery/github-1': {
+        identity: { login: 'example', display_name: 'An Example' },
+        orgs: [{ name: 'example', repos: [
+          { name: 'one', full_name: 'example/one', visibility: 'public', default_branch: 'main', clone_url: 'https://git.example.org/one.git' },
+          { name: 'two', full_name: 'example/two', visibility: 'private', default_branch: 'main', clone_url: 'https://git.example.org/two.git' },
+        ] }],
+      },
+    };
+    return json(fixed[path] ?? {});
+  }
+
+  async function file(path: string, res: ServerResponse) {
+    let name = join(DIST, normalize(decodeURIComponent(path)));
+    if (await stat(name).then((f) => f.isDirectory(), () => false)) name = join(name, 'index.html');
+    if (held && name.includes(held.text)) await held.until;
+    try {
+      const content = await readFile(name);
+      res.writeHead(200, { 'content-type': TYPES[extname(name)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      res.end(content);
+    } catch { res.writeHead(404); res.end(); }
+  }
+
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    if (!path.startsWith('/api') && path !== '/healthz') return file(path, res);
+    s.calls.push(req.method + ' ' + path);
+    let raw = '';
+    for await (const part of req) raw += part;
+    return api(path, req.method!, raw ? JSON.parse(raw) : {}, res);
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  s.url = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  return s;
+}

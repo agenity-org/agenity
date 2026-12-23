@@ -156,7 +156,7 @@
     selectedRepo = {
       kind: 'builtin',
       token_id: 'embedded',
-      full_name: 'chepherd-admin/' + name,
+      full_name: name,
       clone_url: '',
       default_branch: 'main',
     };
@@ -273,16 +273,14 @@
 
   {#if mode === 'builtin'}
     <section class="below">
-      <h3>Existing repos</h3>
-      {#if builtinSandboxes.length === 0}
-        <p class="hint">No repos yet. Name a new one below — valid name auto-commits.</p>
-      {:else}
+      {#if builtinSandboxes.length > 0}
+        <h3>Existing repos</h3>
         <div class="sandbox-grid">
           {#each builtinSandboxes as p}
             <button
               type="button"
               class="sandbox-card"
-              class:selected={selectedRepo?.full_name?.endsWith('/' + (p.display_name || p.id))}
+              class:selected={selectedRepo?.kind === 'builtin' && selectedRepo.full_name === (p.display_name || p.id)}
               onclick={() => pickBuiltin(p.display_name || p.id)}
             >
               <span class="sand-name">⌘ {p.display_name || p.id}</span>
@@ -293,15 +291,14 @@
       {/if}
 
       <div class="newsandbox">
-        <label for="new-sb">Or create a new repo</label>
+        <label for="new-sb">Name of the repo</label>
         <input
           id="new-sb"
           type="text"
           bind:value={newSandboxName}
           placeholder="my-repo"
           oninput={() => {
-            // #682 — commit as soon as the name is valid so the hint
-            // ("valid name auto-commits") is true and Next enables live.
+            // #682 — commit as soon as the name is valid so Next enables live.
             // Previously this only fired on blur/Enter, so a mouse user's
             // first Next click merely blurred the field (Next still
             // disabled) and a confusing second click was needed.
@@ -318,6 +315,7 @@
         {#if newSandboxName && !/^[a-z0-9-]{3,40}$/.test(newSandboxName.trim())}
           <p class="hint name-hint">Use lowercase letters, digits, hyphens — 3 to 40 chars.</p>
         {/if}
+        <p class="hint">A new name makes a new repo on launch. A name you used before opens that repo again.</p>
       </div>
 
       {#if selectedRepo?.kind === 'builtin'}
@@ -401,7 +399,7 @@
     cursor: pointer; font: inherit; text-align: center;
   }
   .card:hover { border-color: var(--accent-2, #87ceeb); }
-  .card.selected { border-color: var(--accent-2, #87ceeb); background: rgba(135,206,235,0.08); box-shadow: 0 0 0 2px rgba(135,206,235,0.18) inset; }
+  .card.selected { border-color: var(--accent-2, #87ceeb); background: color-mix(in srgb, var(--accent-2, #87ceeb) 8%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2, #87ceeb) 18%, transparent) inset; }
   .card .icon { color: var(--accent-2, #87ceeb); }
   .card .name { font-weight: 600; font-size: 0.92rem; }
   .card .sub { color: var(--fg-muted, #888); font-size: 0.74rem; }
@@ -419,19 +417,19 @@
     transition: border-color 80ms;
   }
   .sandbox-card:hover { border-color: var(--accent-2, #87ceeb); }
-  .sandbox-card.selected { background: rgba(135,206,235,0.12); border-color: var(--accent-2, #87ceeb); }
+  .sandbox-card.selected { background: color-mix(in srgb, var(--accent-2, #87ceeb) 12%, transparent); border-color: var(--accent-2, #87ceeb); }
   .sand-name { font-weight: 600; font-size: 0.84rem; }
   .sand-when { color: var(--fg-muted, #888); font-size: 0.72rem; }
   .newsandbox { margin-top: 0.6rem; }
   .newsandbox label { color: var(--fg-muted, #888); font-size: 0.82rem; margin-bottom: 0.3rem; display: block; }
   .newsandbox input { width: 100%; box-sizing: border-box; padding: 0.4rem 0.55rem; border-radius: 4px; border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5); font: inherit; }
   .name-hint { color: var(--danger, #e74c3c); font-size: 0.74rem; margin: 0.3rem 0 0 0; font-style: italic; }
-  .primary { background: var(--accent-2, #87ceeb); border: 0; color: #0a0a0a; padding: 0.45rem 0.95rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
-  .primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .primary { background: var(--accent-2, #87ceeb); border: 0; color: var(--bg-elevated, #0a0a0a); padding: 0.45rem 0.95rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
+  .primary:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
   .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
   .chip { background: var(--bg, #0a0a0a); border: 1px solid var(--border, #2a2a2a); color: var(--fg, #f5f5f5); padding: 0.32rem 0.65rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.85rem; }
   .chip:hover { border-color: var(--accent-2, #87ceeb); }
-  .chip.active { background: rgba(135,206,235,0.18); border-color: var(--accent-2, #87ceeb); }
+  .chip.active { background: color-mix(in srgb, var(--accent-2, #87ceeb) 18%, transparent); border-color: var(--accent-2, #87ceeb); }
   .chip.add { color: var(--accent-2, #87ceeb); border-style: dashed; }
   .picked { margin-top: 0.65rem; color: var(--fg, #fff); font-size: 0.88rem; }
   .picked strong { color: var(--accent-2, #87ceeb); }
@@ -456,8 +454,8 @@
   .link:hover { color: var(--fg, #fff); }
   .connect-error {
     margin: 0; padding: 0.45rem 0.7rem;
-    background: rgba(231,76,60,0.10); border: 1px solid rgba(231,76,60,0.35);
-    border-radius: 4px; color: #e74c3c; font-size: 0.85rem;
+    background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger, #e74c3c) 35%, transparent);
+    border-radius: 4px; color: var(--danger, #e74c3c); font-size: 0.85rem;
   }
   .optional { color: var(--fg-muted, #888); font-style: italic; font-size: 0.72rem; font-weight: 400; }
 </style>

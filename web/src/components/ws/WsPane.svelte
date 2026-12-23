@@ -128,7 +128,8 @@
   <div class="split {node.kind === 'h' ? 'split-h' : 'split-v'}" bind:this={container}>
     <div
       class="split-side"
-      style={fixedSide === 'a' ? `flex:0 0 ${fixedPx}px` : fixedSide === 'b' ? 'flex:1 1 0; min-width:0' : (node.kind === 'h' ? `width:${aPct}%` : `height:${aPct}%`)}
+      class:rail={fixedSide === 'a'}
+      style={fixedSide === 'a' ? `flex:0 0 ${fixedPx}px` : fixedSide === 'b' ? 'flex:1 1 0; min-width:0' : (node.kind === 'h' ? `flex:${aPct} 1 0` : `height:${aPct}%`)}
     >
       <svelte:self
         node={node.a}
@@ -144,7 +145,8 @@
     </div>
     <div
       class="split-side"
-      style={fixedSide === 'b' ? `flex:0 0 ${fixedPx}px` : fixedSide === 'a' ? 'flex:1 1 0; min-width:0' : (node.kind === 'h' ? `width:${100 - aPct}%` : `height:${100 - aPct}%`)}
+      class:rail={fixedSide === 'b'}
+      style={fixedSide === 'b' ? `flex:0 0 ${fixedPx}px` : fixedSide === 'a' ? 'flex:1 1 0; min-width:0' : (node.kind === 'h' ? `flex:${100 - aPct} 1 0` : `height:${100 - aPct}%`)}
     >
       <svelte:self
         node={node.b}
@@ -173,4 +175,13 @@
   .divider-h .grip { width: 3px; height: 34px; }
   .divider-v .grip { width: 34px; height: 3px; }
   .divider:hover .grip, .divider.is-dragging .grip { background: var(--calm-accent); }
+
+  /* A phone is too narrow for two panes side by side: they stand one above the
+     other, and the side rails leave most of the height to the rest (#770). */
+  @media (max-width: 719px) {
+    .split-h { flex-direction: column; }
+    .split-h > .rail { max-height: 30%; }
+    .divider-h { width: auto; height: 10px; pointer-events: none; }
+    .divider-h .grip { display: none; }
+  }
 </style>

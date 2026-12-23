@@ -18,6 +18,16 @@
 
   let checks = $state([]);
   let timer = null;
+  let sandbox = null; // what the built-in sandbox will be, once the daemon said how it runs agents
+
+  async function describeSandbox() {
+    try {
+      const { container_runtime: how } = await (await fetch('/healthz')).json();
+      if (how === 'bare') return 'a git repository on this machine, made on launch if it is not there yet';
+      if (how) return 'a Gitea container, started on launch; the first start downloads its image';
+    } catch {}
+    return null;
+  }
 
   async function probe() {
     const out = [];
@@ -39,17 +49,16 @@
         out.push({ kind: 'repo', label: 'Repo accessible', state: 'fail', detail: 'network error' });
       }
     } else if (selection?.repo?.kind === 'builtin') {
-      // #682 — the embedded sandbox is provisioned ON launch (the Gitea
-      // sidecar boots + the repo is created when the first agent spawns).
-      // There's nothing to verify beforehand, so a green "ready" here is
-      // a false green: it used to show pass right before the spawn failed.
-      // Report it honestly as pending ("provisioned on launch") — amber,
-      // not green; launch stays enabled because pending != fail.
+      // #682 — the sandbox is made ON launch. There's nothing to verify
+      // beforehand, so a green "ready" here is a false green: it used to
+      // show pass right before the spawn failed. Report it as pending —
+      // amber, not green; launch stays enabled because pending != fail.
+      sandbox ??= await describeSandbox();
       out.push({
         kind: 'repo',
-        label: 'Embedded sandbox',
+        label: 'Built-in sandbox',
         state: 'pending',
-        detail: 'provisioned on launch',
+        detail: sandbox || 'made on launch',
       });
     }
 
@@ -111,8 +120,8 @@
   ul { list-style: none; padding: 0; margin: 0; }
   .check { display: flex; align-items: center; gap: 0.55rem; padding: 0.18rem 0; font-size: 0.88rem; }
   .icon { display: inline-flex; width: 18px; justify-content: center; font-weight: 700; }
-  .check-pass .icon { color: #5fd75f; }
-  .check-pending .icon { color: #ffa500; }
+  .check-pass .icon { color: var(--success, #5fd75f); }
+  .check-pending .icon { color: var(--warn, #ffa500); }
   .check-fail .icon { color: var(--danger, #e74c3c); }
   .check-fail .label { color: var(--danger, #e74c3c); }
   .detail { color: var(--fg-muted, #888); font-size: 0.8rem; font-style: italic; }

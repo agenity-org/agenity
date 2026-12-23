@@ -1,0 +1,81 @@
+package runtimehttp
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// sandboxDir is the folder of the built-in sandbox with this name. sanitizeID
+// leaves no dot and no slash in it, so it is always directly under workspaces.
+func sandboxDir(stateDir, name string) string {
+	return filepath.Join(stateDir, "workspaces", "embedded-"+sanitizeID(name))
+}
+
+// localSandbox is the built-in sandbox of a daemon that runs its agents without
+// containers, where Gitea cannot start: a plain git repository with the branch
+// main and one first commit. It needs no network. A sandbox that exists is used
+// again.
+//
+// All agents of a team ask for it at the same moment. Each makes a repository
+// under a name of its own and renames it into place; the first one wins and the
+// others use what they find there, so nobody ever sees half a repository.
+func localSandbox(stateDir, name string) (string, error) {
+	dir := sandboxDir(stateDir, name)
+	if isGitRepo(dir) {
+		return dir, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", fmt.Errorf("built-in sandbox: %w", err)
+	}
+	fresh, err := os.MkdirTemp(filepath.Dir(dir), ".new-")
+	if err != nil {
+		return "", fmt.Errorf("built-in sandbox: %w", err)
+	}
+	defer os.RemoveAll(fresh)
+	if err := firstCommit(fresh, name); err != nil {
+		return "", fmt.Errorf("built-in sandbox: %w", err)
+	}
+	_ = os.Remove(dir) // only an empty folder goes; an earlier failed launch leaves one
+	if err := os.Rename(fresh, dir); err != nil && !isGitRepo(dir) {
+		return "", fmt.Errorf("built-in sandbox: %w (if the folder holds other files, choose another name)", err)
+	}
+	return dir, nil
+}
+
+func isGitRepo(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func firstCommit(dir, name string) error {
+	if err := os.Chmod(dir, 0o755); err != nil { // MkdirTemp makes it 0700
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# "+name+"\n"), 0o644); err != nil {
+		return err
+	}
+	// The settings of the machine and of the person stay out: they may ask for a
+	// signature, run a hook, or name nobody.
+	env := []string{"HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1"}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "XDG_CONFIG_HOME=") {
+			env = append(env, kv)
+		}
+	}
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"symbolic-ref", "HEAD", "refs/heads/main"},
+		{"add", "README.md"},
+		{"-c", "user.name=Agenity", "-c", "user.email=agenity@localhost", "commit", "--quiet", "-m", "Initial commit"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %w (%s)", args[0], err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}

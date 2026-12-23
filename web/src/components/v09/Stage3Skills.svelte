@@ -228,12 +228,12 @@
     text-align: center; cursor: pointer; user-select: none;
     padding: 0.32rem 0.55rem; min-width: 5rem;
     color: var(--fg-muted, #777); font-weight: 600;
-    border-bottom: 1px solid rgba(255,255,255,0.03);
+    border-bottom: 1px solid var(--border, #2a2a2a);
     transition: background 80ms, color 80ms;
   }
-  .cell:hover { background: rgba(135, 206, 235, 0.08); color: var(--fg, #f5f5f5); }
-  .cell.on { color: var(--accent-2, #87ceeb); background: rgba(135,206,235,0.10); }
-  .cell.on:hover { background: rgba(135, 206, 235, 0.18); }
-  .skills-grid tbody tr:hover { background: rgba(255,255,255,0.02); }
+  .cell:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 8%, transparent); color: var(--fg, #f5f5f5); }
+  .cell.on { color: var(--accent-2, #87ceeb); background: color-mix(in srgb, var(--accent-2, #87ceeb) 10%, transparent); }
+  .cell.on:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 12%, transparent); }
+  .skills-grid tbody tr:hover { background: color-mix(in srgb, var(--fg, #f5f5f5) 3%, transparent); }
   .hint { color: var(--fg-muted, #888); font-size: 0.85rem; }
 </style>

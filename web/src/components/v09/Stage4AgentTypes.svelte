@@ -202,7 +202,7 @@
   }
   .picker-label { letter-spacing: 0.02em; display: flex; gap: 0.4rem; align-items: baseline; }
   .picker-note {
-    color: var(--accent-warn, #d4a35a);
+    color: var(--warn, #ffa500);
     font-size: 0.66rem;
     font-style: italic;
     text-transform: none;
@@ -227,7 +227,7 @@
     padding-right: 1.6rem;
   }
   .picker select:disabled {
-    opacity: 0.55;
+    color: var(--fg-muted, #888);
     cursor: not-allowed;
   }
   .picker select:hover:not(:disabled) { border-color: var(--accent-2, #87ceeb); }
@@ -242,7 +242,7 @@
     }
     .agent-label {
       font-size: 0.95rem; padding-bottom: 0.15rem;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
+      border-bottom: 1px solid var(--border, #2a2a2a);
     }
   }
 </style>

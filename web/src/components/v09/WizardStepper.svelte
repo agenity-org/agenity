@@ -69,9 +69,8 @@
     font: inherit;
   }
   .step.done { color: var(--accent-2, #87ceeb); cursor: pointer; }
-  .step.done:hover { background: rgba(135, 206, 235, 0.08); }
+  .step.done:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 8%, transparent); }
   .step.current { color: var(--fg, #fff); font-weight: 600; }
-  .step.future { opacity: 0.5; }
   .dot {
     width: 22px; height: 22px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
@@ -79,7 +78,7 @@
     border: 1.5px solid currentColor;
     font-size: 0.72rem; line-height: 1;
   }
-  .step.current .dot { background: var(--accent-2, #87ceeb); color: #0a0a0a; border-color: var(--accent-2, #87ceeb); }
+  .step.current .dot { background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a); border-color: var(--accent-2, #87ceeb); }
   .num { font-weight: 600; }
   .sep { color: var(--fg-faint, #555); font-size: 0.9rem; padding: 0 0.1rem; }
 </style>

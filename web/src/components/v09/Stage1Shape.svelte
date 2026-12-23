@@ -197,11 +197,11 @@
     font: inherit;
     text-align: center;
   }
-  .card:hover { border-color: var(--accent-2, #87ceeb); background: rgba(135, 206, 235, 0.04); }
+  .card:hover { border-color: var(--accent-2, #87ceeb); background: color-mix(in srgb, var(--accent-2, #87ceeb) 4%, transparent); }
   .card.selected {
     border-color: var(--accent-2, #87ceeb);
-    background: rgba(135, 206, 235, 0.08);
-    box-shadow: 0 0 0 2px rgba(135, 206, 235, 0.18) inset;
+    background: color-mix(in srgb, var(--accent-2, #87ceeb) 8%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2, #87ceeb) 18%, transparent) inset;
   }
   .icon { color: var(--accent-2, #87ceeb); }
   .name { font-weight: 600; font-size: 0.92rem; line-height: 1.15; }
@@ -209,7 +209,7 @@
   .size-badge {
     display: inline-block; min-width: 1.35rem;
     padding: 0.05rem 0.35rem; border-radius: 999px;
-    background: var(--accent-2, #87ceeb); color: #0a0a0a;
+    background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a);
     font-size: 0.72rem; font-weight: 700; line-height: 1.2;
   }
   .count { font-size: 0.74rem; color: var(--fg-muted, #888); }

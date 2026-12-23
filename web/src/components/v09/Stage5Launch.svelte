@@ -569,20 +569,20 @@
   .collision-banner {
     display: flex; gap: 0.7rem; align-items: flex-start;
     padding: 0.6rem 0.85rem;
-    background: rgba(255, 193, 7, 0.08);
-    border: 1px solid rgba(255, 193, 7, 0.35);
+    background: color-mix(in srgb, var(--warn, #ffa500) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 35%, transparent);
     border-radius: 5px;
     margin-bottom: 0.9rem;
     font-size: 0.82rem;
   }
-  .cb-icon { color: #f7b500; font-size: 1rem; flex-shrink: 0; }
+  .cb-icon { color: var(--warn, #ffa500); font-size: 1rem; flex-shrink: 0; }
   .cb-text { color: var(--fg, #f5f5f5); line-height: 1.45; }
-  .cb-text strong { color: #f7b500; }
+  .cb-text strong { color: var(--warn, #ffa500); }
   .cb-text code {
     font-family: ui-monospace, SFMono-Regular, monospace;
     font-size: 0.78rem;
     padding: 0 0.25rem;
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--border, #2a2a2a);
     border-radius: 3px;
   }
   .cb-list {
@@ -591,13 +591,13 @@
   }
   .cb-list li { padding: 0.08rem 0; }
   .cb-text em { color: var(--fg-muted, #aaa); font-style: italic; font-size: 0.78rem; }
-  .lbl-renamed { color: #f7b500; font-weight: 600; }
+  .lbl-renamed { color: var(--warn, #ffa500); font-weight: 600; }
   .lbl-was { display: block; color: var(--fg-faint, #777); font-size: 0.7rem; margin-top: 0.1rem; }
 
   .team-header {
     display: flex; align-items: center; gap: 1rem;
     padding: 0.7rem 0.85rem;
-    background: rgba(135, 206, 235, 0.04);
+    background: color-mix(in srgb, var(--accent-2, #87ceeb) 4%, transparent);
     border: 1px solid var(--border, #2a2a2a);
     border-radius: 6px;
     margin-bottom: 0.9rem;
@@ -636,7 +636,7 @@
   }
   .agents-table tbody td {
     padding: 0.42rem 0.55rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--border, #2a2a2a);
     color: var(--fg, #f5f5f5);
     white-space: nowrap;
     overflow: hidden;
@@ -656,7 +656,7 @@
     max-width: 70%;
     word-break: break-word;
   }
-  .agents-table tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+  .agents-table tbody tr:hover { background: color-mix(in srgb, var(--fg, #f5f5f5) 3%, transparent); }
   .col-label { width: 18%; font-weight: 600; }
   .col-role  { width: 26%; color: var(--accent-2, #87ceeb); }
   .col-type  { width: 16%; color: var(--fg-muted, #aaa); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.78rem; }
@@ -669,13 +669,13 @@
   tr.row-ready    .col-status .status-ready    { color: var(--success, #4ade80); }
   tr.row-ready    .col-status .status-ready em { color: var(--fg-muted, #888); font-style: italic; font-size: 0.75rem; }
   tr.row-spawning .col-status .status-spawning { color: var(--accent-2, #87ceeb); }
-  tr.row-failed   { background: rgba(231, 76, 60, 0.08); }
+  tr.row-failed   { background: color-mix(in srgb, var(--danger, #e74c3c) 8%, transparent); }
   tr.row-failed   .col-status .status-failed   { color: var(--danger, #e74c3c); font-size: 0.78rem; }
   tr.row-queued   .col-status .status-queued   { color: var(--fg-faint, #666); }
   .row-retry {
     margin-left: 0.5rem;
     padding: 0.18rem 0.6rem;
-    background: rgba(135, 206, 235, 0.18);
+    background: transparent;
     color: var(--accent-2, #87ceeb);
     border: 1px solid var(--accent-2, #87ceeb);
     border-radius: 4px;
@@ -684,20 +684,20 @@
     font: inherit;
     font-weight: 500;
   }
-  .row-retry:hover { background: rgba(135, 206, 235, 0.28); }
-  .row-retry:disabled { opacity: 0.45; cursor: not-allowed; }
+  .row-retry:hover { background: var(--bg-elevated, #1a1a1a); }
+  .row-retry:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
 
   /* Coverage notice — kept but compact + muted relative to the agents
      table which now carries the primary information density. */
   .coverage-note {
-    background: rgba(255, 193, 7, 0.06);
-    border: 1px solid rgba(255, 193, 7, 0.25);
+    background: color-mix(in srgb, var(--warn, #ffa500) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 25%, transparent);
     border-radius: 5px; padding: 0.4rem 0.65rem;
     margin: 0 0 0.85rem 0;
     display: flex; gap: 0.5rem; align-items: flex-start;
     font-size: 0.78rem;
   }
-  .coverage-icon { color: #f7b500; flex-shrink: 0; }
+  .coverage-icon { color: var(--warn, #ffa500); flex-shrink: 0; }
   .coverage-text { color: var(--fg, #f5f5f5); line-height: 1.4; }
   .coverage-text em { color: var(--fg-muted, #aaa); font-style: italic; font-size: 0.74rem; }
 

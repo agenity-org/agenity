@@ -3,6 +3,8 @@ package cmd
 import (
 	"runtime/debug"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/runtimehttp"
 )
 
 func TestVersionOfABuildWithoutFlags(t *testing.T) {
@@ -20,5 +22,11 @@ func TestVersionOfABuildWithoutFlags(t *testing.T) {
 		if got := versionOr(c.set, built(c.recorded)); got != c.want {
 			t.Errorf("versionOr(%q) with %q recorded = %q, want %q", c.set, c.recorded, got, c.want)
 		}
+	}
+}
+
+func TestDashboardGetsTheVersion(t *testing.T) {
+	if runtimehttp.Version != Version {
+		t.Errorf("the dashboard is told %q, the program is %q", runtimehttp.Version, Version)
 	}
 }

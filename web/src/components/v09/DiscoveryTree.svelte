@@ -98,7 +98,7 @@
     </div>
     <div class="identity">
       Signed in as <strong>{result.identity.login}</strong>
-      {#if result.identity.display_name}<span class="dim">· {result.identity.display_name}</span>{/if}
+      {#if result.identity.display_name}<span>· {result.identity.display_name}</span>{/if}
     </div>
     {#if filtered.length === 0}
       <p class="hint">No repos match "{query}".</p>
@@ -137,7 +137,6 @@
   .ghost:hover { color: var(--accent-2, #87ceeb); border-color: var(--accent-2, #87ceeb); }
   .refresh { padding: 0.35rem 0.55rem; }
   .identity { color: var(--fg-muted, #888); font-size: 0.82rem; margin-bottom: 0.55rem; }
-  .dim { opacity: 0.65; }
   .orgs { list-style: none; padding: 0; margin: 0; }
   .org { margin-bottom: 0.65rem; }
   .org-head { font-weight: 600; font-size: 0.88rem; color: var(--fg, #fff); margin-bottom: 0.2rem; }
@@ -150,12 +149,12 @@
     color: var(--fg, #f5f5f5);
     padding: 0.28rem 0.55rem; border-radius: 4px; cursor: pointer; font: inherit; font-size: 0.85rem;
   }
-  .repo:hover { background: rgba(135, 206, 235, 0.05); }
-  .repo.selected { background: rgba(135, 206, 235, 0.18); border-color: var(--accent-2, #87ceeb); }
+  .repo:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 5%, transparent); }
+  .repo.selected { background: color-mix(in srgb, var(--accent-2, #87ceeb) 10%, transparent); border-color: var(--accent-2, #87ceeb); }
   .repo-name { font-weight: 600; }
   .vis { font-size: 0.7rem; padding: 0.04rem 0.4rem; border-radius: 3px; }
-  .vis-public { background: rgba(95, 215, 95, 0.18); color: #5fd75f; }
-  .vis-private { background: rgba(255, 165, 0, 0.18); color: #ffa500; }
+  .vis-public { background: color-mix(in srgb, var(--success, #5fd75f) 10%, transparent); color: var(--success, #5fd75f); }
+  .vis-private { background: color-mix(in srgb, var(--warn, #ffa500) 10%, transparent); color: var(--warn, #ffa500); }
   .branch { color: var(--fg-muted, #888); font-size: 0.78rem; }
   .hint { color: var(--fg-muted, #888); font-size: 0.85rem; }
   .err { color: var(--danger, #e74c3c); font-size: 0.85rem; }

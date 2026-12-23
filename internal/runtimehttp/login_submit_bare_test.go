@@ -3,14 +3,11 @@ package runtimehttp
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/vault"
+	"time"
 )
 
 // Without containers a sign-in lands in the daemon's own home. The screen must
@@ -19,9 +16,10 @@ import (
 // is stopped, and keep no copy.
 // It used to answer "credentials never appeared" after a sign-in that worked.
 func TestLoginSubmitWithoutContainers(t *testing.T) {
-	home, state := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
+	// Stands in for claude-code: takes the code, then writes the sign-in.
+	s, home := signInServer(t, `read -r code; printf '{"mcpOAuth":{"x":1}}' > "$HOME/.claude/.credentials.json"; sleep 1
+printf '{"claudeAiOauth":{"accessToken":"%s"}}' "$code" > "$HOME/.claude/.credentials.json"; sleep 1
+printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"; sleep 60`)
 	cred := filepath.Join(home, ".claude", ".credentials.json")
 	if err := os.MkdirAll(filepath.Dir(cred), 0o700); err != nil {
 		t.Fatal(err)
@@ -29,29 +27,10 @@ func TestLoginSubmitWithoutContainers(t *testing.T) {
 	if err := os.WriteFile(cred, []byte(`{"claudeAiOauth":{"accessToken":"old"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rt, err := runtime.New(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := vault.Open(filepath.Join(state, "vault.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := New(rt)
-	s.Vault = v
-	// Stands in for claude-code: takes the code, then writes the sign-in.
-	if _, _, err := rt.Spawn(runtime.SpawnSpec{
-		Name: "login", AgentSlug: "sovereign-shell", Team: "default", Role: runtime.RoleWorker, Cwd: t.TempDir(),
-		AgentArgs: []string{"-c", `read -r code; printf '{"mcpOAuth":{"x":1}}' > "$HOME/.claude/.credentials.json"; sleep 1
-printf '{"claudeAiOauth":{"accessToken":"%s"}}' "$code" > "$HOME/.claude/.credentials.json"; sleep 1
-printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"; sleep 60`},
-	}); err != nil {
-		t.Fatalf("spawn: %v", err)
-	}
-	t.Cleanup(func() { _ = rt.Stop("login") })
+	s.signIns.limit = time.Second // shorter than the submit: it must not cut one that is under way
 
-	rec := httptest.NewRecorder()
-	s.claudeLoginSubmit(rec, httptest.NewRequest(http.MethodPost, "/api/v1/claude-tokens/login-submit/login", strings.NewReader(`{"code":"new"}`)))
+	name := beginSignIn(t, s)
+	rec := call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-submit/"+name, `{"code":"new"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -67,30 +46,19 @@ printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding
 	if _, err := os.Stat(filepath.Join(home, ".claude.json")); err != nil {
 		t.Error("claude-code was stopped before it noted who signed in")
 	}
-	if n := len(v.ListByProvider("claude-oauth")); n != 0 {
+	if n := len(s.Vault.ListByProvider("claude-oauth")); n != 0 {
 		t.Errorf("%d copies of the sign-in in the vault, want none", n)
+	}
+	if helperRuns(home) {
+		t.Error("the helper still runs after the sign-in")
 	}
 }
 
 // The first submit ran out of time and the sign-in came after it. A second
 // submit finds it, because it is compared with the token from the beginning.
 func TestLoginSubmitAgainAfterASlowSignIn(t *testing.T) {
-	home, state := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
-	rt, err := runtime.New(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := New(rt)
-	if _, _, err := rt.Spawn(runtime.SpawnSpec{
-		Name: "login", AgentSlug: "sovereign-shell", Team: "default", Role: runtime.RoleWorker, Cwd: t.TempDir(),
-		AgentArgs: []string{"-c", "sleep 60"},
-	}); err != nil {
-		t.Fatalf("spawn: %v", err)
-	}
-	t.Cleanup(func() { _ = rt.Stop("login") })
-	s.tokenBefore.Store("login", "") // as claudeLoginBegin does
+	s, home := signInServer(t, "sleep 60")
+	name := beginSignIn(t, s)
 	for path, body := range map[string]string{
 		filepath.Join(home, ".claude", ".credentials.json"): `{"claudeAiOauth":{"accessToken":"new"}}`,
 		filepath.Join(home, ".claude.json"):                 `{"oauthAccount":{},"hasCompletedOnboarding":true}`,
@@ -100,8 +68,7 @@ func TestLoginSubmitAgainAfterASlowSignIn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rec := httptest.NewRecorder()
-	s.claudeLoginSubmit(rec, httptest.NewRequest(http.MethodPost, "/api/v1/claude-tokens/login-submit/login", strings.NewReader(`{"code":"new"}`)))
+	rec := call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-submit/"+name, `{"code":"new"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}

@@ -54,7 +54,7 @@
   import { registerRoster, agentIdentity } from '../../lib/agentIdentity.js';
   import * as T from './layoutWs.js';
 
-  let { version = 'ws' } = $props();
+  let version = $state(''); // of the daemon
 
   // ---- fetch-auth wrapper (idempotent; shared with every chepherd route) ----
   if (typeof window !== 'undefined' && !window.__chepherdFetchPatched) {
@@ -1141,6 +1141,9 @@
     fontSize = Math.max(9, Math.min(22, f));
     try { document.documentElement.style.setProperty('--ws-font', fontSize + 'px'); } catch {}
 
+    fetch('/healthz').then((r) => r.json())
+      .then((h) => { version = (h.version || '').replace(/^(?=\d)/, 'v'); }).catch(() => {});
+
     // ?token= ingest.
     try {
       const urlTok = new URL(location.href).searchParams.get('token');
@@ -1223,7 +1226,7 @@
     <!-- ===================== TOP BAR ===================== -->
     <header class="topbar">
       <div class="top-left">
-        <span class="brand"><span class="brand-dot"></span>workspaces<span class="brand-ver">{version}</span></span>
+        <span class="brand"><span class="brand-dot"></span>workspaces{#if version}<span class="brand-ver" title={version}>{version}</span>{/if}</span>
       </div>
 
       <div class="top-center">
@@ -1443,6 +1446,9 @@
     --calm-fg: #eef1f5; --calm-fg-muted: #a7b0bd; --calm-fg-faint: #6b7480;
     --calm-accent: #6ea8fe; --calm-accent-2: #5ce0c6; --calm-ok: #5cd6a0;
     --calm-warn: #f0c060; --calm-danger: #ff7a7a;
+    /* the same four as text: at least 4.5 to 1 on the grounds of the theme */
+    --calm-accent-2-text: #5ce0c6; --calm-ok-text: #5cd6a0;
+    --calm-warn-text: #f0c060; --calm-danger-text: #ff7a7a;
     --calm-shadow-sm: 0 1px 2px rgba(0,0,0,0.35);
     --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 30%, transparent), 0 8px 28px rgba(0,0,0,0.45);
     --calm-shadow-lg: 0 20px 60px rgba(0,0,0,0.55);
@@ -1455,6 +1461,8 @@
     --calm-fg: #1b2330; --calm-fg-muted: #51607a; --calm-fg-faint: #8a97aa;
     --calm-accent: #3b7bff; --calm-accent-2: #14a08a; --calm-ok: #1f9d6b;
     --calm-warn: #b67d18; --calm-danger: #d23d3d;
+    --calm-accent-2-text: #0c6e5f; --calm-ok-text: #146c49;
+    --calm-warn-text: #7d5408; --calm-danger-text: #b42828;
     --calm-shadow-sm: 0 1px 2px rgba(20,30,50,0.06);
     --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 28%, transparent), 0 10px 30px rgba(30,50,90,0.12);
     --calm-shadow-lg: 0 24px 64px rgba(30,50,90,0.18);
@@ -1487,7 +1495,7 @@
 
   .brand { display: inline-flex; align-items: baseline; gap: 0.35rem; font-weight: 800; font-size: 1rem; letter-spacing: -0.01em; }
   .brand-dot { width: 9px; height: 9px; border-radius: 50%; align-self: center; background: linear-gradient(135deg, var(--calm-accent), var(--calm-accent-2)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-accent) 20%, transparent); }
-  .brand-ver { font-size: 0.62rem; font-weight: 600; color: var(--calm-fg-faint); background: var(--calm-chip); padding: 0.1rem 0.4rem; border-radius: 6px; }
+  .brand-ver { font-size: 0.62rem; font-weight: 600; color: var(--calm-fg-muted); background: var(--calm-chip); padding: 0.1rem 0.4rem; border-radius: 6px; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* #10 — user / overflow menus fully tokened so they match light AND dark. */
   .user-menu, .ctx-menu { position: absolute; z-index: 80; min-width: 11rem; background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.3rem; box-shadow: var(--calm-shadow-lg); display: flex; flex-direction: column; gap: 0.1rem; }

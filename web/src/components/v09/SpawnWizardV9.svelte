@@ -207,10 +207,18 @@
 </div>
 
 <style>
+  /* The steps take their colours from here. The theme's accent and its three
+     signal colours are made for marks; as text they need a darker shade in the
+     light theme, and the faintest grey is too pale in both. */
   .wiz {
-    background: #0a0a0a;
-    color: #f5f5f5;
-    border: 1px solid #2a2a2a;
+    --accent-2: var(--calm-accent-2-text, #87ceeb);
+    --success: var(--calm-ok-text, #5fd75f);
+    --warn: var(--calm-warn-text, #ffa500);
+    --danger: var(--calm-danger-text, #e74c3c);
+    --fg-faint: var(--fg-muted, #888);
+    background: var(--bg, #0a0a0a);
+    color: var(--fg, #f5f5f5);
+    border: 1px solid var(--border, #2a2a2a);
     border-radius: 10px;
     overflow: hidden;
     width: 820px;
@@ -218,18 +226,18 @@
     max-height: 92vh;
     display: flex; flex-direction: column;
   }
-  .head { display: flex; align-items: center; padding: 0.65rem 1rem; border-bottom: 1px solid #2a2a2a; }
+  .wiz :global(::placeholder) { color: var(--fg-muted, #888); opacity: 1; }
+  .head { display: flex; align-items: center; padding: 0.65rem 1rem; border-bottom: 1px solid var(--border, #2a2a2a); }
   .head h1 { flex: 1; font-size: 1rem; margin: 0; }
-  .x { background: transparent; border: 0; color: #888; font-size: 1.2rem; cursor: pointer; padding: 0 0.4rem; }
-  .x:hover { color: #e74c3c; }
+  .x { background: transparent; border: 0; color: var(--fg-muted, #888); font-size: 1.2rem; cursor: pointer; padding: 0 0.4rem; }
+  .x:hover { color: var(--danger, #e74c3c); }
   .body { flex: 1; overflow-y: auto; }
-  .foot { display: flex; gap: 0.5rem; padding: 0.85rem 1rem; border-top: 1px solid #2a2a2a; }
+  .foot { display: flex; gap: 0.5rem; padding: 0.85rem 1rem; border-top: 1px solid var(--border, #2a2a2a); }
   .back, .cancel, .next {
     padding: 0.5rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; font: inherit; border: 0;
   }
-  .back { background: transparent; color: #87ceeb; border: 1px solid #2a2a2a; }
-  .back:disabled { opacity: 0.35; cursor: not-allowed; }
-  .cancel { background: transparent; color: #888; }
-  .next { background: #87ceeb; color: #0a0a0a; margin-left: auto; }
-  .next:disabled { opacity: 0.35; cursor: not-allowed; }
+  .back { background: transparent; color: var(--accent-2, #87ceeb); border: 1px solid var(--border, #2a2a2a); }
+  .cancel { background: transparent; color: var(--fg-muted, #888); }
+  .next { background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a); margin-left: auto; }
+  .back:disabled, .next:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
 </style>

@@ -9,6 +9,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
 - The line that tells an agent about a message is `[agenity-knock …]`. `lean-coder` and `tool-coder` still get `[chepherd-knock …]`, so an agent image of 0.9.5 keeps working; see `docs/adr/0001`.
 - The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
+- The header of the dashboard shows the version of the program that runs, and `/healthz` tells it. It said 0.9.4 whatever the version was.
 
 ### Added
 
@@ -20,6 +21,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- Without a container program, "Built-in" as the place for the code could not launch: it needed podman for Gitea. It now makes a plain git repository in the state folder, without the network. With containers it is Gitea as before ([#770](https://github.com/agenity-org/agenity/issues/770)).
+- The steps for starting a team can be read in the light theme too. They had dark text on black.
+- Connecting a Claude account no longer leaves an agent `oauth-capture-…` behind. The helper for it is not an agent any more: it is in no list, takes no pane and gets nothing that you type. It ends when you close the steps or the page, and after ten minutes in which nobody asked for it.
+- Errors on the page when a terminal pane was opened or closed, and two connections of one pane after a change of the theme.
+- On a phone the panes stand one above the other. The second one was cut off at the right edge.
 
 ## [0.9.5] — 2026-12-23
 

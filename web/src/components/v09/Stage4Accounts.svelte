@@ -554,7 +554,7 @@
   .per-agent {
     display: flex; flex-direction: column; gap: 0.35rem;
     margin: 0.15rem 0 0.5rem 8.1rem;
-    border-left: 2px solid rgba(135, 206, 235, 0.25); padding-left: 0.7rem;
+    border-left: 2px solid color-mix(in srgb, var(--accent-2, #87ceeb) 25%, transparent); padding-left: 0.7rem;
   }
   .pa-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
   .pa-label {
@@ -562,31 +562,31 @@
   }
   .pa-model {
     font-size: 0.7rem; color: var(--fg-muted, #888); font-family: ui-monospace, monospace;
-    background: rgba(135, 206, 235, 0.1); padding: 0.05rem 0.4rem; border-radius: 4px;
+    background: color-mix(in srgb, var(--accent-2, #87ceeb) 10%, transparent); padding: 0.05rem 0.4rem; border-radius: 4px;
   }
 
   .state {
     margin-top: 0.65rem; padding: 0.5rem 0.75rem;
     border-radius: 5px; font-size: 0.85rem; line-height: 1.4;
   }
-  .state.ok { background: rgba(46,213,115,0.08); border: 1px solid rgba(46,213,115,0.3); color: #2ed573; }
-  .state.miss { background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); color: #f7b500; }
+  .state.ok { background: color-mix(in srgb, var(--success, #5fd75f) 8%, transparent); border: 1px solid color-mix(in srgb, var(--success, #5fd75f) 30%, transparent); color: var(--success, #5fd75f); }
+  .state.miss { background: color-mix(in srgb, var(--warn, #ffa500) 8%, transparent); border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 30%, transparent); color: var(--warn, #ffa500); }
 
   /* #741 — guided free-signup affordances */
   .guide { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
   .getfree {
     color: var(--accent-2, #87ceeb); font-size: 0.8rem; text-decoration: none;
-    border: 1px solid rgba(135,206,235,0.4); border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--accent-2, #87ceeb) 40%, transparent); border-radius: 999px;
     padding: 0.18rem 0.6rem; white-space: nowrap;
   }
-  .getfree:hover { background: rgba(135,206,235,0.12); color: var(--fg, #fff); }
+  .getfree:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 12%, transparent); color: var(--fg, #fff); }
   .guide-detail { margin: -0.15rem 0 0.25rem 8.1rem; }
   .ghint {
     color: var(--fg-muted, #888); font-size: 0.76rem; line-height: 1.5; margin: 0.1rem 0;
   }
   .ghint strong { color: var(--fg, #f5f5f5); }
   .ghint code {
-    color: var(--accent-2, #87ceeb); background: rgba(135,206,235,0.1);
+    color: var(--accent-2, #87ceeb); background: color-mix(in srgb, var(--accent-2, #87ceeb) 10%, transparent);
     padding: 0.03rem 0.3rem; border-radius: 3px; font-size: 0.74rem;
   }
   .keyadd {
@@ -602,14 +602,14 @@
   }
   .keyfield:focus { outline: 2px solid var(--accent-2, #87ceeb); outline-offset: 1px; }
   .save {
-    background: var(--accent-2, #87ceeb); color: #0a0a0a; border: 0;
+    background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a); border: 0;
     border-radius: 4px; padding: 0.35rem 0.8rem; font-weight: 600;
     cursor: pointer; font: inherit; font-size: 0.82rem;
   }
-  .save:disabled { opacity: 0.4; cursor: not-allowed; }
+  .save:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
   .err {
     margin-top: 0.4rem; padding: 0.35rem 0.6rem;
-    background: rgba(255,107,107,0.1); border: 1px solid rgba(255,107,107,0.5);
-    color: #ff6b6b; border-radius: 5px; font-size: 0.8rem;
+    background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger, #e74c3c) 50%, transparent);
+    color: var(--danger, #e74c3c); border-radius: 5px; font-size: 0.8rem;
   }
 </style>
