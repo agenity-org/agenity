@@ -160,8 +160,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 // get it. Without, it is only for the clone: the token of another git server.
 func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
-		_ = os.MkdirAll(dir, 0o755) // the folder above is closed, see CleanState
-		args, env := []string{"clone", "--depth=1", address, dir}, os.Environ()
+		args, env := []string{"clone", "--depth=1", "--", address}, os.Environ()
 		if password != "" {
 			l := gitLogin{address, user, password, "AGENITY_GIT_CLONE"}
 			// The empty helper drops those of the machine: one could answer with
@@ -170,10 +169,16 @@ func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool
 			args = append([]string{"-c", setting, "-c", setting + l.helper()}, args...)
 			env = append(env, l.env(), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0")
 		}
-		cmd := exec.Command("git", args...)
-		cmd.Env = env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("git clone failed: %w\n%s", err, out)
+		err := cloneInto(dir, 0o755, func(fresh string) error {
+			cmd := exec.Command("git", append(args, fresh)...)
+			cmd.Env = env
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("git clone failed: %w\n%s", err, out)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 	}
 	r.workspaceMu.Lock()

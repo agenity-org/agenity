@@ -87,7 +87,7 @@ func TestServe_StartStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := New()
+	c := New(t.TempDir())
 	srv, err := c.Serve(context.Background(), ServeConfig{
 		GraphPath: filepath.Join(dir, "graph.json"),
 		APIKey:    "k",

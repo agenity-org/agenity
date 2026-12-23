@@ -42,3 +42,8 @@ func TestEveryCatalogFlavorGetsABriefing(t *testing.T) {
 		})
 	}
 }
+
+// materializeAgentBriefing puts the files of a briefing into a plain folder.
+func materializeAgentBriefing(spec SpawnSpec, home string, peers []PeerBrief) {
+	(&Runtime{}).giveFiles("test", spec.Name, home, briefingFiles(spec, peers, ""))
+}

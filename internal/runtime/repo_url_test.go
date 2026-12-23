@@ -13,6 +13,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 )
 
@@ -101,54 +102,22 @@ func TestNormalizeRepoURL(t *testing.T) {
 }
 
 // TestDeriveRepoURL_ReadsOnDiskRemote confirms the serve-time fallback (#1)
-// reads `git -C <cwd> config remote.origin.url` and returns the normalized,
-// EXACT repo — proving sessions with an empty RepoURL recover the real repo
-// from disk instead of guessing from the ambiguous cwd path. Also asserts
-// the per-cwd cache avoids a second git exec.
+// reads remote.origin.url from the settings of the repository and returns the
+// normalized, EXACT repo — proving sessions with an empty RepoURL recover the
+// real repo from disk instead of guessing from the ambiguous cwd path. Also
+// asserts that the per-cwd cache avoids a second read.
 func TestDeriveRepoURL_ReadsOnDiskRemote(t *testing.T) {
-	// Not parallel: swaps the package-level execCommand stub.
-	orig := execCommand
-	t.Cleanup(func() { execCommand = orig })
-
-	var calls int
-	var gotArgs []string
-	execCommand = func(name string, args ...string) (string, error) {
-		calls++
-		gotArgs = args
-		// Verify we're reading the on-disk remote, not decoding cwd.
-		if name != "git" {
-			t.Fatalf("expected git exec, got %q", name)
-		}
-		return "git@github.com:ping-cash/ping-cash.git\n", nil
-	}
+	cwd := filepath.Join(t.TempDir(), "p0-ping-cash-ping-cash-abc123")
+	config := filepath.Join(cwd, ".git", "config")
+	write(t, config, "[remote \"origin\"]\n\turl = git@github.com:ping-cash/ping-cash.git\n")
 
 	r := &Runtime{repoURLCache: make(map[string]string)}
-	const cwd = "/home/agent/p0-ping-cash-ping-cash-abc123"
 	got := r.deriveRepoURL(cwd)
 	if got != "https://github.com/ping-cash/ping-cash" {
 		t.Errorf("deriveRepoURL = %q, want https://github.com/ping-cash/ping-cash", got)
 	}
-	// Second call must hit the cache (no extra git exec).
+	write(t, config, "")
 	if got2 := r.deriveRepoURL(cwd); got2 != got {
 		t.Errorf("cached deriveRepoURL = %q, want %q", got2, got)
 	}
-	if calls != 1 {
-		t.Errorf("git exec called %d times, want 1 (cache miss + hit)", calls)
-	}
-	// The git invocation MUST carry `-c safe.directory=<cwd>` — without it,
-	// agent repos owned by a uid-shifted user trip git's "dubious ownership"
-	// guard and `config --get` returns empty, silently defeating the fix
-	// (verified against the live ping-cash workspace, 2026-06-08).
-	if !containsArg(gotArgs, "-c") || !containsArg(gotArgs, "safe.directory="+cwd) {
-		t.Errorf("git args = %v, want -c safe.directory=%s present", gotArgs, cwd)
-	}
-}
-
-func containsArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
 }

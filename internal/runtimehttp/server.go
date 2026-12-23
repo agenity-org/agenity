@@ -586,7 +586,7 @@ func (s *Server) claudeProfileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	home, _ := os.UserHomeDir()
-	b, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json"))
+	b, err := s.rt.ReadFile(filepath.Join(home, ".claude", ".credentials.json"))
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false})
 		return
@@ -717,8 +717,8 @@ func (s *Server) gitInfoHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"exists": true, "is_git": false})
 		return
 	}
-	branch := readGitBranchAt(cwd)
-	remote := readGitRemoteAt(cwd)
+	branch := s.rt.GitBranch(cwd)
+	remote := s.rt.GitRemote(cwd)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"exists": true, "is_git": true,
 		"branch": branch, "remote": remote,
@@ -743,13 +743,17 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "cwd required"})
 		return
 	}
+	if s.rt.AgentsWrite(req.Cwd) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "agents work in " + req.Cwd + ", and Agenity runs no git where they can change its settings. Set it up there yourself, or let an agent do it"})
+		return
+	}
 	if err := os.MkdirAll(req.Cwd, 0o755); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	if req.Mode == "init-new" || req.Mode == "connect-remote" {
 		if _, err := os.Stat(filepath.Join(req.Cwd, ".git")); err != nil {
-			cmd := execCommand("git", "init")
+			cmd := exec.Command("git", "init")
 			cmd.Dir = req.Cwd
 			if out, err := cmd.CombinedOutput(); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("git init: %v — %s", err, out)})
@@ -759,7 +763,7 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Remote = runtime.WithoutUser(req.Remote)
 	if req.Mode == "connect-remote" && req.Remote != "" {
-		cmd := execCommand("git", "remote", "add", "origin", req.Remote)
+		cmd := exec.Command("git", "remote", "add", "origin", req.Remote)
 		cmd.Dir = req.Cwd
 		_, _ = cmd.CombinedOutput() // ignore "remote already exists"
 	}
@@ -768,28 +772,6 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 		Body: fmt.Sprintf("git setup in %q (mode=%s, remote=%q)", req.Cwd, req.Mode, req.Remote),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func readGitBranchAt(cwd string) string {
-	cmd := execCommand("git", "branch", "--show-current")
-	cmd.Dir = cwd
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-func readGitRemoteAt(cwd string) string {
-	cmd := execCommand("git", "config", "--get", "remote.origin.url")
-	cmd.Dir = cwd
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return runtime.WithoutUser(strings.TrimSpace(string(out)))
-}
-func execCommand(name string, args ...string) *exec.Cmd {
-	return exec.Command(name, args...)
 }
 
 // gitReposHandler — GET /api/v1/folders/git-repos
@@ -943,7 +925,7 @@ func (s *Server) claudeStatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	home, _ := os.UserHomeDir()
 	path := filepath.Join(home, ".claude", ".credentials.json")
-	b, err := os.ReadFile(path)
+	b, err := s.rt.ReadFile(path)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false})
 		return
@@ -1907,10 +1889,10 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 // Claude session whose canonical cwd matches `cwd`, or "" if none. Used
 // by templateApply's "resume_strategy=latest-in-cwd" path so a Council /
 // Pair template can auto-resume each member's prior session.
-func latestClaudeSessionUUID(cwd string) string {
+func (s *Server) latestClaudeSessionUUID(cwd string) string {
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".claude", "projects")
-	entries, err := os.ReadDir(root)
+	entries, err := s.rt.ReadDir(root)
 	if err != nil {
 		return ""
 	}
@@ -1926,7 +1908,7 @@ func latestClaudeSessionUUID(cwd string) string {
 		if decodeClaudeProjectDir(projDir.Name()) != cwd {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(root, projDir.Name()))
+		files, err := s.rt.ReadDir(filepath.Join(root, projDir.Name()))
 		if err != nil {
 			continue
 		}
@@ -1934,12 +1916,8 @@ func latestClaudeSessionUUID(cwd string) string {
 			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
 				continue
 			}
-			info, err := f.Info()
-			if err != nil {
-				continue
-			}
-			if info.ModTime().After(best.mod) {
-				best.mod = info.ModTime()
+			if f.ModTime().After(best.mod) {
+				best.mod = f.ModTime()
 				best.uuid = strings.TrimSuffix(f.Name(), ".jsonl")
 			}
 		}
@@ -1963,7 +1941,7 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 	filterCwd := r.URL.Query().Get("cwd")
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".claude", "projects")
-	entries, err := os.ReadDir(root)
+	entries, err := s.rt.ReadDir(root)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"sessions": []any{}})
 		return
@@ -1988,7 +1966,7 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 		// authoritative for "which project this session belongs to".
 		decodedDir := decodeClaudeProjectDir(projDir.Name())
 		projPath := filepath.Join(root, projDir.Name())
-		files, err := os.ReadDir(projPath)
+		files, err := s.rt.ReadDir(projPath)
 		if err != nil {
 			continue
 		}
@@ -1996,12 +1974,8 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
 				continue
 			}
-			info, err := f.Info()
-			if err != nil {
-				continue
-			}
 			uuid := strings.TrimSuffix(f.Name(), ".jsonl")
-			_, first := readSessionMeta(filepath.Join(projPath, f.Name()))
+			_, first := s.readSessionMeta(filepath.Join(projPath, f.Name()))
 			// The directory-decoded cwd is what we filter and display by.
 			cwd := decodedDir
 			if filterCwd != "" && cwd != filterCwd {
@@ -2010,8 +1984,8 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 			out = append(out, cs{
 				UUID:         uuid,
 				Cwd:          cwd,
-				Modified:     info.ModTime().UTC().Format(time.RFC3339),
-				SizeBytes:    info.Size(),
+				Modified:     f.ModTime().UTC().Format(time.RFC3339),
+				SizeBytes:    f.Size(),
 				FirstMessage: first,
 			})
 		}
@@ -2026,7 +2000,7 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".claude", "projects")
-	entries, err := os.ReadDir(root)
+	entries, err := s.rt.ReadDir(root)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"folders": []any{}})
 		return
@@ -2046,7 +2020,7 @@ func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 		if cwd == "" {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(root, d.Name()))
+		files, err := s.rt.ReadDir(filepath.Join(root, d.Name()))
 		if err != nil {
 			continue
 		}
@@ -2054,11 +2028,7 @@ func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
 				continue
 			}
-			info, err := f.Info()
-			if err != nil {
-				continue
-			}
-			modTime := info.ModTime().UTC().Format(time.RFC3339)
+			modTime := f.ModTime().UTC().Format(time.RFC3339)
 			if cur, ok := byPath[cwd]; ok {
 				cur.Sessions++
 				if modTime > cur.Modified {
@@ -2085,8 +2055,8 @@ func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 // user message). We now stream via bufio.Scanner with a large line cap.
 // Fallback: derive cwd from the encoded directory name when the JSONL
 // has no cwd field at all (very early Claude versions).
-func readSessionMeta(path string) (string, string) {
-	f, err := os.Open(path)
+func (s *Server) readSessionMeta(path string) (string, string) {
+	f, err := s.rt.Open(path)
 	if err != nil {
 		return "", ""
 	}
@@ -2409,15 +2379,11 @@ func truncatePrompt(s string) string {
 	return s
 }
 
-// templatesHandler — list available TeamProfile templates from the
-// catalog dir priority: bundled image catalog → operator custom → repo fallback (dev).
+// catalogDirs are the folders with templates of teams: those of the image, of the
+// folder the daemon was started in, and the operator's own. A template says in
+// which folder an agent starts, so none counts that an agent can write.
 func (s *Server) catalogDirs() []string {
-	return []string{
-		"/app/catalog",
-		"./catalog",
-		filepath.Join(s.rt.StateDir(), "catalog"),
-		filepath.Join(os.Getenv("HOME"), "repos", "chepherd", "catalog"),
-	}
+	return slices.DeleteFunc([]string{"/app/catalog", "./catalog", filepath.Join(s.rt.StateDir(), "catalog")}, s.rt.AgentsWrite)
 }
 
 func (s *Server) templatesHandler(w http.ResponseWriter, r *http.Request) {
@@ -2644,7 +2610,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		if m.Agent == "claude-code" && !ov.Fresh {
 			resumeUUID := ov.ResumeUUID
 			if resumeUUID == "" && req.ResumeStrategy == "latest-in-cwd" {
-				resumeUUID = latestClaudeSessionUUID(memberCwd)
+				resumeUUID = s.latestClaudeSessionUUID(memberCwd)
 			}
 			if resumeUUID != "" {
 				agentArgs = append(agentArgs, "--resume", resumeUUID)
@@ -3167,7 +3133,7 @@ func (s *Server) globalMDHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"body": ""})
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md"))
+	data, err := s.rt.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md"))
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]string{"body": ""})
 		return
@@ -3372,7 +3338,7 @@ func (s *Server) claudeTokensHarvest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credPath := filepath.Join(s.rt.StateDir(), "agents", body.AgentName, "home", ".claude", ".credentials.json")
-	data, err := os.ReadFile(credPath)
+	data, err := s.rt.ReadFile(credPath)
 	if err != nil {
 		http.Error(w, "no credentials at "+credPath+": "+err.Error(), http.StatusNotFound)
 		return
@@ -3895,7 +3861,7 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 				lastErr = "podman exec: " + err.Error()
 			}
 		}
-		if b, err := os.ReadFile(credPathHost); err == nil {
+		if b, err := s.rt.ReadFile(credPathHost); err == nil {
 			if token := accessToken(b); token != "" && token != before {
 				data = b
 				break

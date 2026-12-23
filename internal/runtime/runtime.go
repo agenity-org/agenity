@@ -278,15 +278,18 @@ type Runtime struct {
 	// or handed off; see claim.
 	restarting map[string]bool
 
-	personsFoldersMu sync.Mutex // guards persons-folders.json
-	namedFolder      string     // see AllowFolder
+	foldersMu   sync.Mutex // guards the lists in folders.go and worked
+	worked      []string   // see workFolders
+	namedFolder string     // see AllowFolder
 
 	// persistent metadata
 	info   map[string]*SessionInfo // by ID
 	grants []Grant
 
 	// configuration
-	stateDir         string           // ~/.local/state/chepherd
+	stateDir         string           // ~/.local/state/chepherd, without any link
+	stateName        string           // the same as the person named it
+	stateLinks       []string         // the links on the way from there, as they were at the start
 	containerRuntime ContainerRuntime // podman | docker | bare
 	spawner          AgentSpawner     // podman-sidecar | operator | direct (#127)
 
@@ -926,6 +929,33 @@ func New(stateDir string) (*Runtime, error) {
 //
 // Refs #208.
 func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
+	name, real, err := StateFolder(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return NewIn(name, real, store)
+}
+
+// StateFolder makes the state folder that a person named. real is where it lies,
+// without any link. A daemon asks once, at its start: a link may lie in a folder
+// where an agent works, who can change it.
+func StateFolder(named string) (name, real string, err error) {
+	if name, err = filepath.Abs(named); err != nil {
+		return "", "", err
+	}
+	if err = os.MkdirAll(name, 0o700); err != nil {
+		return "", "", fmt.Errorf("runtime: create state dir %q: %w", named, err)
+	}
+	real, err = filepath.EvalSymlinks(name)
+	return name, real, err
+}
+
+// NewIn is NewWithStore for a state folder that StateFolder has found.
+func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
+	var links []string
+	if _, err := goAlong(name, func(at, to string) string { links = append(links, at); return to }); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Join(stateDir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}
@@ -945,7 +975,8 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 	// distinct container-name pools. SHA256 of the resolved absolute
 	// path; first 8 hex chars suffice (collision probability ~1e-19
 	// across the realistic count of chepherd binaries on one host).
-	instUUID := instanceUUIDFromStateDir(stateDir)
+	// It is the path as the person named it, so containers keep their names.
+	instUUID := instanceUUIDFromStateDir(name)
 	cr.SetInstanceUUID(instUUID)
 	if err := os.MkdirAll(filepath.Join(stateDir, "agents"), 0o700); err != nil {
 		return nil, err
@@ -974,6 +1005,8 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 		byName:           make(map[string]string),
 		info:             make(map[string]*SessionInfo),
 		stateDir:         stateDir,
+		stateName:        name,
+		stateLinks:       links,
 		activity:         make(map[string]*sessionActivity),
 		repoURLCache:     make(map[string]string),
 		teams:            make(map[string]*Team),
@@ -1424,7 +1457,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Extract GitHub URL once at spawn — cheap (single git config read),
 	// makes the right-pane "GitHub" link populate immediately. Branch is
 	// refreshed in List() since it can change mid-session.
-	info.GitHubURL, info.Branch = readGitContext(spec.Cwd)
+	info.GitHubURL, info.Branch = githubFromGitURL(r.GitRemote(spec.Cwd)), r.GitBranch(spec.Cwd)
 	// Store the LOSSLESS repo URL from the spawn's clone_url (#651 Stage 2
 	// selection) BEFORE it's lost to cwd-encoding. Normalize ssh→https +
 	// strip .git/trailing-slash via normalizeRepoURL so the dashboard link
@@ -1831,7 +1864,7 @@ func (r *Runtime) List() []*SessionInfo {
 		}
 		// Refresh branch on every read — cheap and changes mid-session.
 		if c.Cwd != "" {
-			c.Branch = readGitBranch(c.Cwd)
+			c.Branch = r.GitBranch(c.Cwd)
 		}
 		// #1 — derive RepoURL at serve-time for sessions that lack it
 		// (spawned before SessionInfo.RepoURL existed, or whose spawn
@@ -2485,7 +2518,7 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 		return claudeExtras{}
 	}
 	projects := filepath.Join(home, ".claude", "projects")
-	entries, err := os.ReadDir(projects)
+	entries, err := r.ReadDir(projects)
 	if err != nil {
 		return claudeExtras{}
 	}
@@ -2503,7 +2536,7 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 	if projDir == "" {
 		return claudeExtras{}
 	}
-	files, err := os.ReadDir(projDir)
+	files, err := r.ReadDir(projDir)
 	if err != nil {
 		return claudeExtras{}
 	}
@@ -2515,15 +2548,11 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
 			continue
 		}
-		info, err := f.Info()
-		if err != nil {
+		if !spawnedAfter.IsZero() && f.ModTime().Before(spawnedAfter) {
 			continue
 		}
-		if !spawnedAfter.IsZero() && info.ModTime().Before(spawnedAfter) {
-			continue
-		}
-		if info.ModTime().After(bestMod) {
-			bestMod = info.ModTime()
+		if f.ModTime().After(bestMod) {
+			bestMod = f.ModTime()
 			bestPath = filepath.Join(projDir, f.Name())
 		}
 	}
@@ -2532,7 +2561,7 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 	}
 	uuid := strings.TrimSuffix(filepath.Base(bestPath), ".jsonl")
 	// Tail-read the file: only need the last assistant usage block.
-	data, err := os.ReadFile(bestPath)
+	data, err := r.readEnd(bestPath, mostOfAFile)
 	if err != nil {
 		return claudeExtras{ClaudeUUID: uuid}
 	}
@@ -2772,26 +2801,12 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 
 	// Copy the JSONL session file from source home to target home.
 	srcJSONL := filepath.Join(srcHome, ".claude", "projects", "-"+strings.ReplaceAll(filepath.ToSlash(dstSpec.Cwd), "/", "-"), uuid+".jsonl")
-	dstProjectDir := filepath.Join(dstHome, ".claude", "projects", "-"+strings.ReplaceAll(filepath.ToSlash(dstSpec.Cwd), "/", "-"))
-	dstJSONL := filepath.Join(dstProjectDir, uuid+".jsonl")
+	dstJSONL := filepath.Join(dstHome, ".claude", "projects", "-"+strings.ReplaceAll(filepath.ToSlash(dstSpec.Cwd), "/", "-"), uuid+".jsonl")
 
-	if err := os.MkdirAll(dstProjectDir, 0o700); err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: create target project dir: %w", err)
-	}
 	// In one step: an earlier copy stays whole when a later one fails.
-	copySession := func() error {
-		data, err := os.ReadFile(srcJSONL)
-		if err != nil {
-			return fmt.Errorf("read source JSONL %s: %w", srcJSONL, err)
-		}
-		defer os.Remove(dstJSONL + ".tmp")
-		if err := os.WriteFile(dstJSONL+".tmp", data, 0o600); err != nil {
-			return fmt.Errorf("write target JSONL: %w", err)
-		}
-		return os.Rename(dstJSONL+".tmp", dstJSONL)
-	}
+	copySession := func() error { return r.copyFile(srcJSONL, dstJSONL, mostOfATalk, 0o700, 0o600) }
 	if err := copySession(); err != nil { // shows it while both still run
-		return nil, fmt.Errorf("runtime.Handoff: %w", err)
+		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: copy of the conversation: %w", source, target, err)
 	}
 
 	// Restart target with --resume. It is stopped first: when somebody else stopped
@@ -2977,30 +2992,10 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 	}
 	_ = os.Chmod(cfgPath, fileMode)
 	// Symlink into cwd as ./.mcp.json so Claude Code's per-project lookup
-	// finds our config. If a symlink already exists, repair it if it
-	// points at a missing target (e.g. an old per-session config that
-	// has been cleaned up); never clobber a real non-symlink file the
-	// user may have authored themselves.
+	// finds our config, the freshly written one of this session. Never
+	// clobber a real non-symlink file the user may have authored themselves.
 	if cwd != "" {
-		target := filepath.Join(cwd, ".mcp.json")
-		fi, lerr := os.Lstat(target)
-		switch {
-		case lerr != nil && os.IsNotExist(lerr):
-			_ = os.Symlink(cfgPath, target)
-		case lerr == nil && fi.Mode()&os.ModeSymlink != 0:
-			// Existing symlink — repair if its target is missing or stale.
-			if _, srcErr := os.Stat(target); srcErr != nil {
-				_ = os.Remove(target)
-				_ = os.Symlink(cfgPath, target)
-			} else {
-				// Symlink resolves OK — repoint it at the freshly-written
-				// config for this session so the operator gets the
-				// most-recent .mcp.json semantics.
-				_ = os.Remove(target)
-				_ = os.Symlink(cfgPath, target)
-			}
-		}
-		// If target is a real file the user wrote, leave it alone.
+		r.linkSettings(sessionName, cwd, cfgPath)
 	}
 	// Env hint for agents that read MCP server URL directly (e.g. some
 	// experimental SDK paths). Harmless if unused.
@@ -3272,15 +3267,11 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		return
 	}
 
-	dest := filepath.Join(agentHomeDir, rel)
 	if r.sharedHome() {
+		dest := filepath.Join(agentHomeDir, rel)
 		if err := r.writeSettings(dest, cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, dest, err)
 		}
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
 		return
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -3288,12 +3279,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: marshal %s config: %v\n", spec.Name, flavor, err)
 		return
 	}
-	if err := os.WriteFile(dest, b, 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: write %s: %v\n", spec.Name, dest, err)
-		return
-	}
-	_ = os.Chmod(dest, 0o644)
-	fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: wrote %s (flavor=%s, chepherd MCP via HTTP) (#741)\n", spec.Name, rel, flavor)
+	r.giveFiles("chepherd-mcp-flavor", spec.Name, agentHomeDir, map[string]string{rel: string(b)})
 }
 
 // opencodeMeshTools is the allow-list of chepherd MCP tools an opencode
@@ -3585,9 +3571,12 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 	}
 	if payload == "" {
 		if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" {
-			if b, err := os.ReadFile(hostSrc); err == nil {
+			b, err := r.ReadFile(hostSrc)
+			if err == nil {
 				payload = string(b)
 				src = "host-fallback:" + hostSrc
+			} else if errors.Is(err, errLeadsOut) {
+				r.leaveOut(spec.Name, hostSrc)
 			}
 		}
 	}
@@ -3643,7 +3632,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 	// userID + oauthAccount, claude-code re-runs the welcome /
 	// login-method flow even with a valid credentials.json — that
 	// was the "4× Enter" bug operators kept hitting.
-	onboarding := buildClaudeOnboardingStub()
+	onboarding := r.buildClaudeOnboardingStub()
 	if onboarding != "" {
 		_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
 	}
@@ -3712,7 +3701,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 			continue // the daemon gave it no account, so there is none to renew
 		}
 		credPath := filepath.Join(r.stateDir, "agents", ref.name, "home", ".claude", ".credentials.json")
-		b, err := os.ReadFile(credPath)
+		b, err := r.ReadFile(credPath)
 		if err != nil {
 			continue // file missing (agent not booted yet / non-claude) — skip
 		}
@@ -3818,12 +3807,12 @@ func (r *Runtime) pushCredToContainer(agentName, containerName, payload string) 
 // Returns "" if no host file exists; callers skip writing the stub and
 // the agent runs through the onboarding flow as before (only useful for
 // the very-first OAuth-capture, which is acceptable).
-func buildClaudeOnboardingStub() string {
+func (r *Runtime) buildClaudeOnboardingStub() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	raw, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	raw, err := r.readUpTo(filepath.Join(home, ".claude.json"), 16*mostOfAFile) // it grows with each project
 	if err != nil {
 		return ""
 	}
@@ -3897,17 +3886,6 @@ func cleanupStaleSecretsDirs(parent, keep string) {
 	}
 }
 
-// readGitContext runs `git -C <cwd>` twice to extract the remote-origin
-// HTTPS URL and the current branch. Returns ("", "") if cwd isn't a git
-// repo or git is unavailable. Called once at spawn; the URL is stored.
-func readGitContext(cwd string) (githubURL, branch string) {
-	if cwd == "" {
-		return "", ""
-	}
-	url := readGitOriginURL(cwd)
-	return githubFromGitURL(url), readGitBranch(cwd)
-}
-
 // deriveRepoURL returns the canonical repo URL for a cwd by reading the
 // cloned repo's actual `remote.origin.url` from disk and normalizing it
 // (ssh→https, strip .git/trailing slash). Memoized per cwd so repeated
@@ -3931,34 +3909,12 @@ func (r *Runtime) deriveRepoURL(cwd string) string {
 	}
 	r.repoURLCacheMu.Unlock()
 
-	url := normalizeRepoURL(readGitOriginURL(cwd))
+	url := normalizeRepoURL(r.GitRemote(cwd))
 
 	r.repoURLCacheMu.Lock()
 	r.repoURLCache[cwd] = url
 	r.repoURLCacheMu.Unlock()
 	return url
-}
-
-func readGitOriginURL(cwd string) string {
-	// `-c safe.directory=<cwd>` is REQUIRED: agent repos are cloned/owned by a
-	// different uid than the runtime process (container :U-mount uid-shift), so
-	// modern git refuses with "detected dubious ownership" and `config --get`
-	// returns empty — silently defeating the repo-URL derivation (#1). Scoping
-	// the override to this exact cwd keeps it tight (not a global "*").
-	out, err := execCommand("git", "-c", "safe.directory="+cwd, "-C", cwd, "config", "--get", "remote.origin.url")
-	if err != nil {
-		return ""
-	}
-	return WithoutUser(strings.TrimSpace(out))
-}
-
-func readGitBranch(cwd string) string {
-	// Same dubious-ownership guard applies to branch reads — see readGitOriginURL.
-	out, err := execCommand("git", "-c", "safe.directory="+cwd, "-C", cwd, "branch", "--show-current")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
 }
 
 // normalizeRepoURL canonicalizes ANY git remote URL (ssh or https, any
@@ -4024,14 +3980,6 @@ func githubFromGitURL(url string) string {
 	return ""
 }
 
-// execCommand is a thin wrapper so test code can stub git/etc. The
-// runtime production path uses os/exec directly.
-var execCommand = func(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
-	out, err := cmd.Output()
-	return string(out), err
-}
-
 // stripEnv returns env with the named keys removed. Used to scrub
 // inherited env vars (like TMUX) that would falsely orient the child
 // process about its execution context.
@@ -4074,20 +4022,12 @@ func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (
 	if topology == "" {
 		topology = TopologyHub
 	}
-	ownText := ""
 	if canonPath == "" {
 		canonPath = r.teamTextPath(name)
-	} else {
-		abs, err := filepath.Abs(canonPath)
-		if err != nil {
-			return nil, false, fmt.Errorf("runtime.CreateTeam: %w", err)
-		}
-		ownText = resolved(abs)
 	}
 	t := &Team{
 		Name:      name,
 		CanonPath: canonPath,
-		ownText:   ownText,
 		Topology:  topology,
 		CreatedAt: time.Now().UTC(),
 	}

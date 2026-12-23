@@ -10,13 +10,23 @@ import (
 	"testing"
 )
 
+// Each repository has a graph of its own, in the daemon's folder.
 func TestGraphPath(t *testing.T) {
-	c := New()
-	got := c.GraphPath("/repo")
-	want := filepath.Join("/repo", "graphify-out", "graph.json")
-	if got != want {
-		t.Fatalf("GraphPath = %q, want %q", got, want)
+	c := New("/state")
+	one, other := c.GraphPath("/repo"), c.GraphPath("/other/repo")
+	if filepath.Dir(filepath.Dir(one)) != "/state/graphs" || filepath.Base(one) != GraphFile || one == other || one != New("/state").GraphPath("/repo") {
+		t.Fatalf("GraphPath = %q and %q", one, other)
 	}
+}
+
+func open(t *testing.T, repo string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
 }
 
 // writeStub drops an executable shell script named "graphify" in its own dir
@@ -37,18 +47,17 @@ func writeStub(t *testing.T, body string) string {
 func TestBuildCodeOnly_InvokesUpdateNoClusterAndDetectsGraph(t *testing.T) {
 	repo := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "args.txt")
-	// $1=update $2=<repo> $3=--no-cluster ; record args + emit a graph.json.
+	// $1=update $2=<copy> $3=--no-cluster ; record args + emit a graph.json.
 	stub := writeStub(t,
 		"printf '%s\\n' \"$@\" > "+argsFile+"\n"+
-			"mkdir -p \"$2/"+OutDir+"\"\n"+
-			"printf '{\"nodes\":[],\"links\":[]}' > \"$2/"+OutDir+"/"+GraphFile+"\"\n")
+			"printf '{\"nodes\":[],\"links\":[]}' > \"$GRAPHIFY_OUT/"+GraphFile+"\"\n")
 
-	c := &Client{Bin: stub}
-	if err := c.BuildCodeOnly(context.Background(), repo); err != nil {
+	c := &Client{Bin: stub, StateDir: t.TempDir()}
+	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
 		t.Fatalf("BuildCodeOnly: %v", err)
 	}
 	got, _ := os.ReadFile(argsFile)
-	for _, want := range []string{"update", repo, "--no-cluster"} {
+	for _, want := range []string{"update", filepath.Join(filepath.Dir(c.GraphPath(repo)), "source"), "--no-cluster"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("graphify args missing %q; got:\n%s", want, got)
 		}
@@ -61,8 +70,8 @@ func TestBuildCodeOnly_InvokesUpdateNoClusterAndDetectsGraph(t *testing.T) {
 func TestBuildCodeOnly_CLIFailureReturnsError(t *testing.T) {
 	repo := t.TempDir()
 	stub := writeStub(t, "echo boom >&2\nexit 1\n")
-	c := &Client{Bin: stub}
-	if err := c.BuildCodeOnly(context.Background(), repo); err == nil {
+	c := &Client{Bin: stub, StateDir: t.TempDir()}
+	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err == nil {
 		t.Fatal("expected error when graphify exits non-zero, got nil")
 	}
 }
@@ -71,14 +80,14 @@ func TestBuildCodeOnly_GraphNotProducedReturnsError(t *testing.T) {
 	repo := t.TempDir()
 	// exits 0 but writes nothing — wrapper must still fail.
 	stub := writeStub(t, "exit 0\n")
-	c := &Client{Bin: stub}
-	if err := c.BuildCodeOnly(context.Background(), repo); err == nil {
+	c := &Client{Bin: stub, StateDir: t.TempDir()}
+	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err == nil {
 		t.Fatal("expected error when no graph.json produced, got nil")
 	}
 }
 
 func TestBuildCodeOnly_EmptyRepoPath(t *testing.T) {
-	if err := New().BuildCodeOnly(context.Background(), ""); err == nil {
+	if err := New(t.TempDir()).BuildCodeOnly(context.Background(), "", nil); err == nil {
 		t.Fatal("expected error for empty repoPath")
 	}
 }
@@ -88,16 +97,22 @@ func TestBuildCodeOnly_EmptyRepoPath(t *testing.T) {
 // non-empty node set. Skips in environments without graphify (e.g. the bare
 // CI image) — the stub tests above cover the wrapper contract there.
 func TestBuildCodeOnly_RealGraphify(t *testing.T) {
-	c := New()
+	c := New(t.TempDir())
 	if !c.Available() {
 		t.Skip("real graphify not on PATH")
 	}
+	// A person who keeps their home in git, and lets it ignore everything else there.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	put(t, filepath.Join(home, ".git/HEAD"), "ref: refs/heads/main\n")
+	put(t, filepath.Join(home, ".gitignore"), "*\n")
+	c.StateDir = filepath.Join(home, ".local/state/chepherd")
 	repo := t.TempDir()
 	src := "package main\nfunc add(a, b int) int { return a + b }\nfunc main() { println(add(1, 2)) }\n"
 	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.BuildCodeOnly(context.Background(), repo); err != nil {
+	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
 		t.Fatalf("real graphify build: %v", err)
 	}
 	data, err := os.ReadFile(c.GraphPath(repo))
