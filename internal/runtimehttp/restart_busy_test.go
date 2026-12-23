@@ -31,17 +31,20 @@ func TestAStopWhileAnAgentRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(rt.Close)
-	t.Cleanup(func() { _ = os.WriteFile(goOn, nil, 0o600); _ = rt.Stop("m1") })
+	t.Cleanup(func() { _ = os.WriteFile(goOn, nil, 0o600); _ = rt.Stop("m1"); _ = rt.Stop("m2") })
 	rt.SetVault(&accounts{ids: []string{"picked"}, ends: map[string]int64{"picked": 9999999999999}})
 	s := New(rt)
-	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "m1", AgentSlug: "claude-code", Cwd: t.TempDir()}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"m1", "m2"} {
+		if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: name, AgentSlug: "claude-code", Cwd: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ask := func(method, sub string) *httptest.ResponseRecorder {
+	about := func(name, method, sub string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.sessionByName(rec, httptest.NewRequest(method, "/api/v1/sessions/m1"+sub, strings.NewReader(`{"target":"m1"}`)))
+		s.sessionByName(rec, httptest.NewRequest(method, "/api/v1/sessions/"+name+sub, strings.NewReader(`{"target":"m1"}`)))
 		return rec
 	}
+	ask := func(method, sub string) *httptest.ResponseRecorder { return about("m1", method, sub) }
 
 	first := make(chan *httptest.ResponseRecorder)
 	go func() { first <- ask(http.MethodPost, "/restart") }()
@@ -55,6 +58,7 @@ func TestAStopWhileAnAgentRestarts(t *testing.T) {
 	}
 	for what, rec := range map[string]*httptest.ResponseRecorder{
 		"stop": ask(http.MethodDelete, ""), "restart": ask(http.MethodPost, "/restart"), "handoff": ask(http.MethodPost, "/handoff"),
+		"handoff to it": about("m2", http.MethodPost, "/handoff"),
 	} {
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is being restarted or handed off") {
 			t.Errorf("a %s: %d %s", what, rec.Code, rec.Body)

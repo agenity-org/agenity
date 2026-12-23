@@ -2,10 +2,14 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -296,6 +300,139 @@ func noted(r *Runtime, kind string) (out []string) {
 		}
 	}
 	return out
+}
+
+// The source of a handoff works until it is stopped itself, and the target stops
+// before it and takes its time. The target goes on with all that the source did.
+func TestAHandoffTakesTheWholeConversation(t *testing.T) {
+	r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+	_, a := r.Get("a")
+	_, b := r.Get("b")
+	source, copied := conversation(a, "a"), conversation(b, "a")
+	whileStopping(r, func() { more(t, source, r) })
+	if err := handoff(r, "a", "b"); err != nil {
+		t.Fatal(err)
+	}
+	want := "{}\nwhile b stops\nwhile a stops\n"
+	if is := mustRead(t, source); is != want {
+		t.Fatalf("the source has %q, want %q", is, want)
+	}
+	if got := mustRead(t, copied); got != want {
+		t.Errorf("the target has %q, want %q", got, want)
+	}
+}
+
+// more writes one line to a conversation: who is being stopped just now.
+func more(t *testing.T, path string, r *Runtime) {
+	stopped := r.containerRuntime.(*fakeContainerRuntime).stoppedNames()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "while %s stops\n", stopped[len(stopped)-1])
+}
+
+// The conversation cannot be copied. When that shows before anybody is stopped, the
+// handoff is refused. When it shows afterwards, the target goes on with what it
+// got before, the source's own file stays, and the inbox and the events name it.
+func TestAHandoffThatCannotCopy(t *testing.T) {
+	t.Run("before the stop", func(t *testing.T) {
+		r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+		_, a := r.Get("a")
+		if err := os.Remove(conversation(a, "a")); err != nil {
+			t.Fatal(err)
+		}
+		was := [][]string{ids(r, "a"), ids(r, "b")}
+		if handoff(r, "a", "b") == nil {
+			t.Error("no error")
+		}
+		if is := [][]string{ids(r, "a"), ids(r, "b")}; !slices.Equal(is[0], was[0]) || !slices.Equal(is[1], was[1]) {
+			t.Errorf("the agents were %v and are now %v", was, is)
+		}
+	})
+	t.Run("after the stop", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes anywhere")
+		}
+		r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+		_, a := r.Get("a")
+		_, b := r.Get("b")
+		source, copied := conversation(a, "a"), conversation(b, "a")
+		t.Cleanup(func() { whileStopping(r, nil); _ = os.Chmod(filepath.Dir(copied), 0o700) })
+		whileStopping(r, func() {
+			more(t, source, r)
+			_ = os.Chmod(filepath.Dir(copied), 0o500)
+		})
+		if err := handoff(r, "a", "b"); err != nil {
+			t.Fatal(err)
+		}
+		if is := ids(r, "b"); len(is) != 1 || is[0] == b.ID {
+			t.Errorf("b was %s and is now %v, want one new session", b.ID, is)
+		}
+		if got := mustRead(t, copied); got != "{}\n" {
+			t.Errorf("the target has %q, want what was copied before", got)
+		}
+		if is := mustRead(t, source); !strings.HasSuffix(is, "while a stops\n") {
+			t.Errorf("the source has %q", is)
+		}
+		var inbox, events string
+		for _, e := range r.Inbox() {
+			inbox += e.Body + "\n"
+		}
+		for _, e := range r.Events(0) {
+			events += e.Body + "\n"
+		}
+		if !strings.Contains(inbox, source) || !strings.Contains(events, source) {
+			t.Errorf("one of them does not name the source's file:\ninbox %q\nevents %q", inbox, events)
+		}
+	})
+}
+
+// A person renames an agent while others list, read, restart, stop or hand off the
+// same ones, and what these get is sent to the dashboard. It is the race detector
+// that fails here. At the end no name has two sessions.
+func TestARenameBesideOtherCalls(t *testing.T) {
+	r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker, "c": RoleWorker})
+	end := time.Now().Add(4 * time.Second)
+	start := func(name string) any {
+		info, _, _ := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Team: "crew", ClaudeTokenID: "work"})
+		return info
+	}
+	var wg sync.WaitGroup
+	for _, call := range []func() any{
+		func() any { _ = r.Rename("a", "z"); return r.Rename("z", "a") },
+		func() any { _ = r.Rename("b", "y"); return r.Rename("y", "b") },
+		func() any { info, _ := r.Restart("a"); return info },
+		func() any { info, _ := r.Handoff("b", "a"); return info },
+		func() any { return r.Stop("c") },
+		func() any { return start("b") },
+		func() any { return start("c") },
+		func() any { return r.List() },
+		func() any { _, info := r.Get("a"); return info },
+		func() any { _, info := r.GetByContextID("b"); return info },
+		func() any { return r.BuildPeerStatus("a") },
+		func() any { m, _ := r.JoinTeam("a", "crew", "worker", ""); return m },
+		func() any { return r.Pause("b", true) },
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for time.Now().Before(end) {
+				if _, err := json.Marshal(call()); err != nil {
+					t.Error(err)
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+	for _, name := range []string{"a", "b", "c", "y", "z"} {
+		if is := ids(r, name); len(is) > 1 {
+			t.Errorf("%s has the sessions %v", name, is)
+		}
+	}
 }
 
 // The name of an agent is taken before there is an agent. Whoever asks for it by

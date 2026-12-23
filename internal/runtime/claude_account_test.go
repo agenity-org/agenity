@@ -299,7 +299,7 @@ func TestTheLogNamesTheAccountThatIsUsed(t *testing.T) {
 		"without containers, none picked": {"", time.Hour, 8 * time.Hour, time.Hour, true,
 			"agent-7: without containers all agents share the sign-in of this machine\n", "payload from", 0, nil, false},
 		"no answer": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, service: http.StatusServiceUnavailable,
-			want: "agent-7: the account old has expired: the service that renews Claude sign-ins cannot be reached; try again in a few minutes (503 ", never: "is used"},
+			want: "agent-7: the account old has expired: the service that renews Claude sign-ins gives no usable answer; try again in a few minutes (503 ", never: "is used"},
 		"not stored": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, renewable: []string{"old"}, full: true,
 			want: "the account old was renewed, but the new pair could not be stored: disk full. The stored one is spent", never: "RT-"},
 	}

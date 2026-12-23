@@ -1509,6 +1509,15 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// busyOr400 is the status for a restart or a handoff that was refused: 409 when one
+// of the agents is only just being started, restarted or handed off.
+func busyOr400(err error) int {
+	if errors.Is(err, runtime.ErrBusy) {
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
 // cleanupOrphans implements POST /api/v1/sessions/_cleanup-orphans
 // (#393 P1, deferred from #377). Walks the SessionStore, deletes
 // every row whose name is NOT in the live runtime registry, returns
@@ -1728,7 +1737,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	case sub == "restart" && r.Method == http.MethodPost:
 		info2, err := s.rt.Restart(name)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, info2)
@@ -1744,7 +1753,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		}
 		info, err := s.rt.Handoff(name, req.Target)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, info)

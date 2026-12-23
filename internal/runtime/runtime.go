@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1414,8 +1415,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	r.mu.Lock()
 	r.sessions[id] = s
-	r.byName[spec.Name] = id // replaces sentinel with real ID
-	r.info[id] = info
+	r.byName[spec.Name] = id  // replaces sentinel with real ID
+	r.info[id] = copyOf(info) // the caller gets info itself
 	r.activity[id] = act
 	r.sessionToAgent[id] = ag.ID
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
@@ -1752,7 +1753,7 @@ func (r *Runtime) List() []*SessionInfo {
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
-		pairs = append(pairs, pair{info: info, act: r.activity[id]})
+		pairs = append(pairs, pair{info: copyOf(info), act: r.activity[id]})
 	}
 	r.mu.Unlock()
 	out := make([]*SessionInfo, 0, len(pairs))
@@ -1947,7 +1948,18 @@ func (r *Runtime) Get(name string) (*session.Session, *SessionInfo) {
 	if !ok {
 		return nil, nil
 	}
-	return r.sessions[id], r.info[id]
+	return r.sessions[id], copyOf(r.info[id])
+}
+
+// copyOf is info for use outside the lock: Rename, Pause and others change the
+// original at any time.
+func copyOf(info *SessionInfo) *SessionInfo {
+	if info == nil {
+		return nil
+	}
+	c := *info
+	c.Shepherding = slices.Clone(info.Shepherding) // UpdateTeam writes into it
+	return &c
 }
 
 // GetByContextID resolves a session against EITHER its byID index OR
@@ -1968,10 +1980,10 @@ func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionIn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if info, ok := r.info[contextID]; ok {
-		return r.sessions[contextID], info
+		return r.sessions[contextID], copyOf(info)
 	}
 	if id, ok := r.byName[contextID]; ok {
-		return r.sessions[id], r.info[id]
+		return r.sessions[id], copyOf(r.info[id])
 	}
 	return nil, nil
 }
@@ -2643,8 +2655,9 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 // agent's home directory and spawns the target with --resume <uuid> so it
 // picks up the conversation where the source left off.
 //
-// The source agent is stopped after the copy completes, and neither agent is
-// when no account works for the start.
+// Neither agent is stopped when no account works for the start or the session
+// cannot be copied. The target is stopped before the source, and has all that the
+// source did until its end.
 // Returns the new target SessionInfo on success. While either agent is already
 // being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
@@ -2687,12 +2700,20 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	if err := os.MkdirAll(dstProjectDir, 0o700); err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: create target project dir: %w", err)
 	}
-	data, err := os.ReadFile(srcJSONL)
-	if err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: read source JSONL %s: %w", srcJSONL, err)
+	// In one step: an earlier copy stays whole when a later one fails.
+	copySession := func() error {
+		data, err := os.ReadFile(srcJSONL)
+		if err != nil {
+			return fmt.Errorf("read source JSONL %s: %w", srcJSONL, err)
+		}
+		defer os.Remove(dstJSONL + ".tmp")
+		if err := os.WriteFile(dstJSONL+".tmp", data, 0o600); err != nil {
+			return fmt.Errorf("write target JSONL: %w", err)
+		}
+		return os.Rename(dstJSONL+".tmp", dstJSONL)
 	}
-	if err := os.WriteFile(dstJSONL, data, 0o600); err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: write target JSONL: %w", err)
+	if err := copySession(); err != nil { // shows it while both still run
+		return nil, fmt.Errorf("runtime.Handoff: %w", err)
 	}
 
 	// Restart target with --resume. It is stopped first: when somebody else stopped
@@ -2703,6 +2724,13 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	time.Sleep(500 * time.Millisecond)
 	_ = r.stop(source, srcInfo.ID)
 	time.Sleep(500 * time.Millisecond)
+	// The source worked on while the target stopped.
+	if err := copySession(); err != nil {
+		msg := fmt.Sprintf("[handoff] %q goes on from %q, but does not know what %q did last: %v. The file of %q itself was not touched: %s", target, source, source, err, source, srcJSONL)
+		fmt.Fprintf(os.Stderr, "runtime: %s\n", msg)
+		r.HumanInbox("runtime", msg)
+		r.RecordEvent(Event{Kind: "handoff-incomplete", Actor: "runtime", Body: msg}) // the dashboard shows events, not the inbox
+	}
 
 	dstSpec.AgentArgs = append(dstSpec.AgentArgs, "--resume", uuid)
 	newInfo, _, err := r.Spawn(dstSpec)
@@ -2749,6 +2777,7 @@ func (r *Runtime) persistInfo(info *SessionInfo) error {
 
 // caller holds r.mu
 func (r *Runtime) persistInfoLocked(info *SessionInfo) error {
+	info = copyOf(info)
 	r.mu.Unlock()
 	err := r.persistInfo(info)
 	r.mu.Lock()
@@ -3998,7 +4027,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 			// No-op update — still return the existing membership but
 			// don't emit a noisy event.
 			r.cond.Broadcast()
-			return existing, nil
+			c := *existing // Rename changes the original
+			return &c, nil
 		}
 		evKind = TeamEventRoleChange
 		oldRole = existing.Role
@@ -4022,7 +4052,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 		At:      time.Now().UTC(),
 	})
 	r.cond.Broadcast()
-	return m, nil
+	c := *m // Rename changes the original
+	return &c, nil
 }
 
 // DeleteTeam removes the team + all its memberships. Returns an error
@@ -4402,7 +4433,7 @@ func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err er
 	case (code == http.StatusBadRequest || code == http.StatusUnauthorized) && readable && tokRes.Error == "invalid_grant":
 		return payload, false, nil // refused: the token is spent, revoked or expired
 	default:
-		// Also a 400 or 401 without a readable error: its meaning is not known, and a wrong "refused" costs the account, a wrong "no answer" a retry.
+		// Also a 400 or 401 without a readable error: its meaning is not known. A wrong "refused" takes the agent off its account for good, a wrong "no answer" refuses its starts until a person removes the account.
 		return noAnswer(resp.Status)
 	}
 	if !readable || tokRes.AccessToken == "" {

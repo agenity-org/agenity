@@ -169,11 +169,43 @@ func TestOnlyARefusalMakesAnAccountDead(t *testing.T) {
 				switch {
 				case c.dead && (err != nil || runsOn != "private"):
 					t.Errorf("runs on %q, %v; want the account that works", runsOn, err)
-				case !c.dead && (err == nil || !strings.Contains(err.Error(), "cannot be reached; try again")):
-					t.Errorf("runs on %q, %v; want an error that says to try again", runsOn, err)
+				case !c.dead && (err == nil || !strings.Contains(err.Error(), "gives no usable answer; try again") || !strings.Contains(err.Error(), wayOut[stored])):
+					t.Errorf("runs on %q, %v; want an error that says to try again, and what helps if that does not", runsOn, err)
 				}
 			})
 		}
+	}
+}
+
+// wayOut is what the error offers when the service never gives a usable answer.
+var wayOut = map[string]string{
+	"work":      "remove this account in the dashboard under Settings, Accounts & Providers",
+	hostAccount: "sign in again with claude on this machine",
+}
+
+// The service never says that a dead account is dead. Then each start is refused,
+// also after a new sign-in, until a person removes the account.
+func TestAnAccountThatNobodyCallsDead(t *testing.T) {
+	r, _, vault := crew(t, map[string]Role{"a": RoleWorker})
+	newTokenEndpoint(t).answers(says(http.StatusForbidden))
+	_ = vault.UpdateValue("work", signIn("work", -time.Minute))
+	for _, after := range []string{"", "a new sign-in"} {
+		if after != "" {
+			_ = vault.UpdateValue("private", signIn("private", time.Hour))
+		}
+		if info, err := r.Restart("a"); err == nil || !strings.Contains(err.Error(), wayOut["work"]) {
+			t.Errorf("after %q: %+v, %v; want an error that says what helps", after, info, err)
+		}
+	}
+	vault.mu.Lock()
+	delete(vault.data, "work")
+	vault.mu.Unlock()
+	info, err := r.Restart("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ClaudeAccount != "private" {
+		t.Errorf("runs on %q, want the new account", info.ClaudeAccount)
 	}
 }
 
@@ -221,7 +253,7 @@ func TestOneStartAsksASilentServiceOnce(t *testing.T) {
 			if runsOn != c.runsOn || (err != nil) != (c.runsOn == "") {
 				t.Errorf("runs on %q, %v; want %q", runsOn, err, c.runsOn)
 			}
-			if err != nil && !strings.Contains(err.Error(), "cannot be reached; try again") {
+			if err != nil && (!strings.Contains(err.Error(), "gives no usable answer; try again") || !strings.Contains(err.Error(), "If it stays like this, ")) {
 				t.Errorf("the error does not say what to do: %v", err)
 			}
 			if sent := e.asked(); !slices.Equal(sent, c.sent) {

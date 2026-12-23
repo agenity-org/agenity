@@ -375,7 +375,7 @@ func hostGoesFirst(host, account string) bool {
 }
 
 // errNoAnswer says nothing about the account: it may be renewed later.
-var errNoAnswer = errors.New("the service that renews Claude sign-ins cannot be reached; try again in a few minutes")
+var errNoAnswer = errors.New("the service that renews Claude sign-ins gives no usable answer; try again in a few minutes")
 
 var errNoClaudeAccount = errors.New("no Claude credential available for spawn (set claude_token_id in spawn POST OR seed ~/.claude/.credentials.json on the chepherd host)")
 
@@ -414,6 +414,10 @@ func (r *Runtime) chooseSignIn(spec *SpawnSpec) error {
 // dashboard gets a new account, and the agent must reach it. While the service
 // that renews it gives no answer it is not dead, and the start is refused: a
 // short outage must not take the agent off the account that was picked for it.
+// The price is an account that is dead without the service ever saying so: it is
+// refused until a person removes it, and the error says that. A sign-in that
+// cannot be read counts as none as well: an entry the vault cannot decrypt, or the
+// file of this machine while somebody writes it.
 // The caller holds claudeRefreshMu.
 func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSpec) (payload, account string, err error) {
 	say := func(format string, args ...any) {
@@ -452,7 +456,12 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 			return payload, stored, nil
 		}
 		if silent != nil {
-			err = fmt.Errorf("%s has expired: %w", accountName(stored), silent)
+			// The dashboard cannot give an agent another account, only remove one.
+			helps := "remove this account in the dashboard under Settings, Accounts & Providers: the next start then takes another one"
+			if stored == hostAccount {
+				helps = "sign in again with claude on this machine"
+			}
+			err = fmt.Errorf("%s has expired: %w. If it stays like this, %s", accountName(stored), silent, helps)
 			say("%v", err)
 			return "", "", err
 		}
@@ -479,8 +488,9 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 	}
 	switch {
 	case stored != "" && silent != nil:
-		say("%sno other account works: %v", gaveWay, silent)
-		return "", "", silent
+		err = fmt.Errorf("%sno other account works: %w. If it stays like this, add an account in the dashboard", gaveWay, silent)
+		say("%v", err)
+		return "", "", err
 	case stored != "":
 		say("%sno other account works", gaveWay)
 		return "", "", errNoClaudeAccount
