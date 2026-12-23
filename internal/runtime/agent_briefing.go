@@ -57,7 +57,11 @@ func materializeAgentBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerB
 	if flavor == "" {
 		flavor = "claude-code"
 	}
-	if flavor == "claude-code" {
+	// A flavor without a context file of its own (sovereign-shell, aider,
+	// lean-coder, ...) gets the ~/.claude layout, as every flavor did before
+	// #742. Skipping it left those agents with no role, peers or skills, and
+	// kept the e2e suite red: its agents are sovereign-shell.
+	if flavor == "claude-code" || flavorContextFile(flavor) == "" {
 		materializeClaudeBriefing(spec, agentHomeDir, peers)
 		return
 	}
@@ -124,7 +128,8 @@ func materializeClaudeBriefing(spec SpawnSpec, agentHomeDir string, peers []Peer
 //     $HOME/.copilot/copilot-instructions.md").
 //
 // claude-code intentionally absent — it has its own dedicated write
-// path (materializeClaudeBriefing) that must stay byte-identical.
+// path (materializeClaudeBriefing) that must stay byte-identical. A
+// flavor that is not listed here takes that same path.
 func flavorContextFile(flavor string) string {
 	switch flavor {
 	case "gemini-cli":
@@ -149,10 +154,6 @@ func flavorContextFile(flavor string) string {
 // section. Best-effort: a write failure logs + the spawn continues.
 func materializeFlavorBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief, flavor, canon string) {
 	rel := flavorContextFile(flavor)
-	if rel == "" {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: no context-file mapping for flavor %q — skipping briefing\n", spec.Name, flavor)
-		return
-	}
 	dest := filepath.Join(agentHomeDir, rel)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
