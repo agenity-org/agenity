@@ -14,6 +14,7 @@ const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_d
 const TEMPLATES = [
   { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
   { id: 'trio', name: 'Trio', icon: 'Network', size_label: '3', description: 'Three agents.', when_to_use: 'a feature', slots: [slot('backend', 'backend-developer'), slot('frontend', 'frontend-developer'), slot('qa', 'qa-engineer')] },
+  { id: 'duo', name: 'Duo', icon: 'Users', size_label: '2', description: 'Two of the three.', when_to_use: 'a fix', slots: [slot('backend', 'backend-developer'), slot('qa', 'qa-engineer')] },
   { id: 'custom', name: 'Custom', icon: 'PlusCircle', size_label: '0', description: '', when_to_use: '', slots: [] },
 ];
 const SKILLS = ['Planning', 'Coding', 'Review'].map((name, i) => ({ id: name.toLowerCase(), name, description: name, read_only: true, sort_order: i, stat_sheet: {} }));
@@ -33,6 +34,7 @@ export async function standIn() {
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
+    providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }],
     runtime: 'bare',
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
@@ -60,13 +62,23 @@ export async function standIn() {
     if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await later(s.beginTakes); return json({ name }, 202); }
     if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
     if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
+      if (body.code === 'late') return text('this sign-in has ended; start it again', 404);
       if (body.code !== 'good') return text('credentials never appeared — did the auth code work?', 504);
       s.vault.push({ id: 'account-1', label: 'work', provider: 'claude-oauth' });
       return json({ id: 'account-1', label: 'work' });
     }
     if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
-    if (path === '/api/v1/git-providers' && method === 'POST') return json({ error: 'the token was refused' }, 400);
-    if (path === '/api/v1/vault' && method === 'POST') return text('the key was refused', 400);
+    if (path === '/api/v1/git-providers' && method === 'POST') {
+      if (body.token !== 'good') return json({ error: 'the token was refused' }, 400);
+      const saved = { id: body.kind + '-2', kind: body.kind, display_name: 'other', registered_at: '2026-01-02T00:00:00Z' };
+      s.providers = [...s.providers.filter((p) => p.kind !== body.kind), saved]; // one token for each kind, as the daemon keeps them
+      return json(saved, 201);
+    }
+    if (path === '/api/v1/vault' && method === 'POST') {
+      if (body.value !== 'good') return text('the key was refused', 400);
+      s.vault.push({ id: 'key-' + body.provider, label: body.provider, provider: body.provider });
+      return json({ id: 'key-' + body.provider }, 201);
+    }
     if (path.startsWith('/api/v1/workspaces/')) return json({ error: 'not found' }, 404);
     if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
     const fixed: Record<string, unknown> = {
@@ -77,15 +89,17 @@ export async function standIn() {
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': { entries: s.vault },
       '/api/v1/claude-tokens': { tokens: [] },
-      '/api/v1/git-providers': { providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] },
-      '/api/v1/discovery/github-1': {
+      '/api/v1/git-providers': { providers: s.providers },
+    };
+    if (path.startsWith('/api/v1/discovery/')) {
+      return json({
         identity: { login: 'example', display_name: 'An Example' },
         orgs: [{ name: 'example', repos: [
           { name: 'one', full_name: 'example/one', visibility: 'public', default_branch: 'main', clone_url: 'https://git.example.org/one.git' },
           { name: 'two', full_name: 'example/two', visibility: 'private', default_branch: 'main', clone_url: 'https://git.example.org/two.git' },
         ] }],
-      },
-    };
+      });
+    }
     return json(fixed[path] ?? {});
   }
 

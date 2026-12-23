@@ -101,6 +101,16 @@ export function gridOf(configs) {
   return vsplit(hsplit(L(c[0]), L(c[1]), 0.5), hsplit(L(c[2]), L(c[3]), 0.5), 0.5);
 }
 
+// paneAgents names the agents that a terminal pane may be given without a person
+// choosing them: workers that run, oldest first. This is the only such rule. A
+// supervising agent, or one that no longer runs, is shown only when picked.
+export function paneAgents(sessions) {
+  return (sessions || [])
+    .filter((s) => !s.exited && s.live !== false && s.role !== 'shepherd')
+    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || (a.name || '').localeCompare(b.name || ''))
+    .map((s) => s.name);
+}
+
 // AUTO_REGION marks the split whose `a` side is the DASHBOARD-MANAGED terminal
 // region of the Work view — the centre column between the Sessions (left) and
 // Details (right) rails. The dashboard reactively rebuilds that `a` subtree to

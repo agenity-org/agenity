@@ -18,6 +18,7 @@
     onselect(sel): callback when operator finalises a selection
 -->
 <script>
+  import { untrack } from 'svelte';
   import DiscoveryTree from './DiscoveryTree.svelte';
 
   let { selectedRepo = $bindable(null), onselect } = $props();
@@ -108,10 +109,14 @@
     Globe:     '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><line x1="3" y1="12" x2="21" y2="12" stroke="currentColor" stroke-width="2"/><path d="M12 3 a9 9 0 0 1 0 18 a9 9 0 0 1 0 -18" fill="none" stroke="currentColor" stroke-width="2"/>',
   };
 
-  let mode = $state('');                 // "" | id from CARDS
+  // selectedRepo is always the choice of the card that is open, or null. A person
+  // who comes back to this step finds the card and the name of before (#770).
+  const SANDBOX_NAME = /^[a-z0-9-]{3,40}$/;
+  const before = untrack(() => selectedRepo);
+  let mode = $state(before?.kind || '');  // "" | id from CARDS
   let providers = $state([]);
-  let activeTokenID = $state('');
-  let newSandboxName = $state('');
+  let providersLoaded = $state(false);
+  let newSandboxName = $state(before?.kind === 'builtin' && SANDBOX_NAME.test(before.full_name) ? before.full_name : '');
   let pasteToken = $state('');
   let pasteURL = $state('');
 
@@ -128,7 +133,7 @@
       providers = Array.isArray(j.providers) ? j.providers
                 : Array.isArray(j) ? j
                 : [];
-    } catch {}
+    } catch {} finally { providersLoaded = true; }
   }
   $effect(() => { loadProviders(); });
 
@@ -138,16 +143,13 @@
     const k = mode === 'onprem' ? 'gitea' : mode; // on-prem reuses gitea provider kind for now
     return providers.filter(p => (p.kind || '') === k);
   });
-  // Auto-select the most-recent saved provider for the active kind.
-  $effect(() => {
-    if (providersForKind.length > 0 && !activeTokenID) {
-      activeTokenID = providersForKind[0].id;
-    }
-  });
-  // Reset active when mode changes
-  $effect(() => {
-    if (mode) { activeTokenID = ''; }
-  });
+
+  function openCard(id) {
+    if (id === mode) return;
+    mode = id;
+    selectedRepo = null;
+    newSandboxName = ''; pasteToken = ''; pasteURL = ''; connectError = ''; // typed for the other card
+  }
 
   const builtinProvider = $derived(providers.find(p => (p.kind || '') === 'embedded' || p.id === 'embedded'));
   const builtinSandboxes = $derived(providers.filter(p => (p.kind || '') === 'embedded'));
@@ -162,10 +164,17 @@
     };
     onselect?.(selectedRepo);
   }
+  // #682 — with every key, so Next is enabled as soon as the name is valid, and
+  // off again when it is not.
+  function typeName() {
+    const name = newSandboxName.trim();
+    if (SANDBOX_NAME.test(name)) pickBuiltin(name);
+    else selectedRepo = null;
+  }
   function pickRemote(repo) {
     selectedRepo = {
       kind: mode,
-      token_id: activeTokenID,
+      token_id: providersForKind[0].id,
       full_name: repo.full_name,
       clone_url: repo.clone_url,
       default_branch: repo.default_branch,
@@ -234,13 +243,11 @@
         connectError = detail ? `${msg} — ${detail}` : (msg || `HTTP ${r.status}`);
         return;
       }
-      const saved = await r.json();
       pasteToken = '';
       pasteURL = '';
       showPasteFor[kind] = false;
+      selectedRepo = null; // the old token found it
       await loadProviders();
-      // Auto-select the (now sole) provider for this kind.
-      if (saved && saved.id) activeTokenID = saved.id;
     } catch (e) {
       connectError = 'Network error: ' + (e?.message || e);
     } finally {
@@ -260,7 +267,7 @@
         class="card"
         class:selected={mode === c.id}
         aria-pressed={mode === c.id}
-        onclick={() => mode = c.id}
+        onclick={() => openCard(c.id)}
       >
         <span class="icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">{@html icons[c.icon] || '<circle cx="12" cy="12" r="6"/>'}</svg>
@@ -281,7 +288,7 @@
               type="button"
               class="sandbox-card"
               class:selected={selectedRepo?.kind === 'builtin' && selectedRepo.full_name === (p.display_name || p.id)}
-              onclick={() => pickBuiltin(p.display_name || p.id)}
+              onclick={() => { newSandboxName = ''; pickBuiltin(p.display_name || p.id); }}
             >
               <span class="sand-name">⌘ {p.display_name || p.id}</span>
               <span class="sand-when">{new Date(p.registered_at || Date.now()).toLocaleDateString()}</span>
@@ -297,34 +304,23 @@
           type="text"
           bind:value={newSandboxName}
           placeholder="my-repo"
-          oninput={() => {
-            // #682 — commit as soon as the name is valid so Next enables live.
-            // Previously this only fired on blur/Enter, so a mouse user's
-            // first Next click merely blurred the field (Next still
-            // disabled) and a confusing second click was needed.
-            const v = newSandboxName.trim();
-            if (/^[a-z0-9-]{3,40}$/.test(v)) pickBuiltin(v);
-          }}
-          onkeydown={(e) => {
-            if (e.key === 'Enter') {
-              const v = newSandboxName.trim();
-              if (/^[a-z0-9-]{3,40}$/.test(v)) pickBuiltin(v);
-            }
-          }}
+          oninput={typeName}
         />
-        {#if newSandboxName && !/^[a-z0-9-]{3,40}$/.test(newSandboxName.trim())}
+        {#if newSandboxName && !SANDBOX_NAME.test(newSandboxName.trim())}
           <p class="hint name-hint">Use lowercase letters, digits, hyphens — 3 to 40 chars.</p>
         {/if}
         <p class="hint">A new name makes a new repo on launch. A name you used before opens that repo again.</p>
       </div>
 
-      {#if selectedRepo?.kind === 'builtin'}
+      {#if selectedRepo}
         <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong></p>
       {/if}
     </section>
   {:else if mode}
     <section class="below">
-      {#if providersForKind.length > 0 && !showPasteFor[mode]}
+      {#if !providersLoaded}
+        <p class="hint">Loading…</p>
+      {:else if providersForKind.length > 0 && !showPasteFor[mode]}
         <!-- Connected — show discovery tree + small "use a different token" toggle.
              The "stale provider" category is impossible by design: validate-
              before-save on the server (POST /api/v1/git-providers calls the
@@ -339,9 +335,6 @@
           onpick={pickRemote}
           selected={selectedRepo?.full_name || ''}
         />
-        {#if selectedRepo?.kind === mode}
-          <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong> ({selectedRepo.default_branch})</p>
-        {/if}
       {:else}
         <!-- No saved token yet (or operator clicked "use different token"): paste form inline.
              No modal, no chip list, no Connect-new button. The form IS the
@@ -379,6 +372,9 @@
         <button class="primary" onclick={() => saveProviderInline(mode)} disabled={!pasteToken.trim() || connectSaving}>
           {connectSaving ? 'Validating…' : 'Save + Connect'}
         </button>
+      {/if}
+      {#if selectedRepo}
+        <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong> ({selectedRepo.default_branch})</p>
       {/if}
     </section>
   {/if}

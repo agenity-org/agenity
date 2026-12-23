@@ -1,29 +1,21 @@
 <!--
   Stage 4 — Accounts.
 
-  Per-agent-type credential picker with ▶ advanced expand for per-agent
-  overrides. Inline Connect-Claude flow lives here (was Stage 3 banner).
+  One account for each agent, in rows by agent type. Inline Connect-Claude
+  flow lives here (was Stage 3 banner).
 
   UX (operator-locked 2026-05-29):
     Row 1: claude-code  → [▼ pick account]  [+ Connect Claude account]
     Row 2: codex-cli    → [▼ pick account]
     ...
-    ▶ Advanced (per-agent override)  ← starts collapsed when type defaults
-                                       resolve every agent
-
-  Outputs bound to the wizard:
-    typeAccounts[agentType]        = vault entry id (default for that type)
-    agentAccountOverrides[label]  = vault entry id (per-agent override)
-
-  Validation surfaced by the wizard:
-    Stage 4 canAdvance = every agent has a resolvable account_id
-    (override OR type default). The Next button to Stage 5 won't enable
-    until that's true.
+    a type with several agents   → one picker for each of them, below the row
 
   Props:
-    agents                       — read-only roster
-    typeAccounts                 — $bindable map (agentType → vault id)
-    agentAccountOverrides        — $bindable map (agent label → vault id)
+    agents    — read-only roster
+    accounts  — $bindable map (agent label → vault entry id). What a picker
+                shows is what the launch uses; there is no other source.
+    loading   — $bindable, true until the choices of an earlier visit were
+                checked against the vault. The wizard's "Next" waits for it.
 -->
 <script>
   import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
@@ -42,8 +34,8 @@
     // already-chosen model instead of offering an unrelated free choice
     // (operator-reported 2026-06-19).
     agentModelOverrides = {},
-    typeAccounts = $bindable({}),
-    agentAccountOverrides = $bindable({}),
+    accounts = $bindable({}),
+    loading = $bindable(false),
   } = $props();
 
   // Resolves the effective agent type for the per-agent row, honoring
@@ -151,9 +143,7 @@
   function isOauthHostMount(t) { return !!TYPE_GUIDANCE[t]?.oauth; }
 
   let vaultEntries = $state([]);    // [{ id, label, provider, account_class, ... }]
-  let loadingVault = $state(false);
   let showConnect = $state(false);  // inline Connect Claude flow
-  let bootHydrated = $state(false); // guard against re-running auto-select
 
   // #741 — inline "+ Add key" state, keyed by agent type. Mirrors the
   // Connect-Claude affordance for key providers so an empty-vault user
@@ -203,27 +193,27 @@
   }
 
   async function loadVault() {
-    loadingVault = true;
+    let entries = [];
     try {
       const r = await fetch(`${API}/vault`);
-      if (!r.ok) { vaultEntries = []; return; }
-      const j = await r.json();
-      const entries = Array.isArray(j) ? j : (j.entries || []);
-      // A sign-in to Claude in the daemon's own home is not in the vault.
-      try {
-        const t = await fetch(`${API}/claude-tokens`);
-        const host = t.ok && ((await t.json()).tokens || []).find((x) => x.id === 'host');
-        if (host) entries.push({ id: 'host', label: host.label, provider: 'claude-oauth' });
-      } catch {}
-      vaultEntries = entries;
-    } catch {
-      vaultEntries = [];
-    } finally {
-      loadingVault = false;
-    }
+      if (r.ok) {
+        const j = await r.json();
+        entries = Array.isArray(j) ? j : (j.entries || []);
+        // A sign-in to Claude in the daemon's own home is not in the vault.
+        try {
+          const t = await fetch(`${API}/claude-tokens`);
+          const host = t.ok && ((await t.json()).tokens || []).find((x) => x.id === 'host');
+          if (host) entries.push({ id: 'host', label: host.label, provider: 'claude-oauth' });
+        } catch {}
+      }
+    } catch {}
+    vaultEntries = entries;
+    settle();
   }
 
-  $effect(() => { loadVault(); });
+  // Only the first load hides the rows: a later one, after a key was saved, must
+  // not take a sign-in away that is under way.
+  $effect(() => { loading = true; loadVault().finally(() => { loading = false; }); });
 
   // Distinct agent types in this team (preserve first-seen order).
   const teamTypes = $derived.by(() => {
@@ -289,72 +279,31 @@
     return entriesForType(effectiveTypeFor(a));
   }
 
-  // Auto-select the newest matching entry per agent-type once the
-  // vault list arrives, IFF the operator hasn't already picked one
-  // and there's exactly one obvious match. (UX nicety; operator can
-  // override via the dropdown.)
-  $effect(() => {
-    if (bootHydrated) return;
-    if (vaultEntries.length === 0) return;
-    bootHydrated = true;
-    const updates = {};
-    let any = false;
-    for (const t of teamTypes) {
-      if (typeAccounts[t]) continue;
-      // An account that was added goes before the sign-in found on the machine.
-      const all = entriesForType(t);
-      const added = all.filter(v => v.id !== 'host');
-      const matches = added.length ? added : all;
-      if (matches.length === 1) {
-        updates[t] = matches[0].id;
-        any = true;
-      }
-    }
-    if (any) typeAccounts = { ...typeAccounts, ...updates };
-  });
-
-  // Model-driven per-agent auto-select: when an agent's chosen model dictates a
-  // provider (opencode/lean-coder cerebras|groq|gemini/…), pre-pick the matching
-  // vault entry FOR THAT AGENT so its account follows its model with no extra
-  // clicks. Re-maps if the operator changes the model in the Agents step.
-  // Converges (only writes when the current pick isn't valid for the provider).
-  $effect(() => {
-    if (vaultEntries.length === 0) return;
-    const updates = {};
-    let any = false;
+  // After every load: a choice that no longer fits its agent goes (another type,
+  // another model, an account that was removed). An agent without one gets the only
+  // account there is for it, or the first one of the provider that its model names.
+  function settle() {
+    const next = {};
     for (const a of agents) {
-      const prov = providerForModel(agentModelOverrides[a.label]);
-      if (!prov) continue;
-      const m = vaultEntries.filter(v => v.provider === prov);
-      const cur = agentAccountOverrides[a.label];
-      const curValid = cur && m.some(v => v.id === cur);
-      if (m.length >= 1 && !curValid) { updates[a.label] = m[0].id; any = true; }
+      const fit = entriesForAgent(a);
+      const added = fit.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
+      const best = added.length ? added : fit;
+      const entry = fit.find((v) => v.id === accounts[a.label])
+        || ((best.length === 1 || providerForModel(agentModelOverrides[a.label])) && best[0]);
+      if (entry) next[a.label] = entry.id;
     }
-    if (any) agentAccountOverrides = { ...agentAccountOverrides, ...updates };
-  });
-
-  function pickType(t, id) {
-    typeAccounts = { ...typeAccounts, [t]: id };
-  }
-  function pickAgent(label, id) {
-    if (!id) {
-      const { [label]: _, ...rest } = agentAccountOverrides;
-      agentAccountOverrides = rest;
-    } else {
-      agentAccountOverrides = { ...agentAccountOverrides, [label]: id };
-    }
+    accounts = next;
   }
 
-  function effectiveFor(a) {
-    return agentAccountOverrides[a.label] || typeAccounts[effectiveTypeFor(a)] || '';
-  }
+  function pick(label, id) { accounts = { ...accounts, [label]: id }; }
+
   // #741 — an agent is "resolved" if it has a picked account OR its type is
   // an OAuth host-mount flavor (gemini-cli / qwen-code / copilot), whose
   // credential the backend supplies from the host login dir. Those don't
   // need a vault entry, so they must NOT block Launch. claude-code et al.
-  // keep requiring a concrete account. Mirrors SpawnWizardV9.accountFor.
+  // keep requiring a concrete account. Mirrors SpawnWizardV9.
   function isResolved(a) {
-    return !!effectiveFor(a) || isOauthHostMount(effectiveTypeFor(a));
+    return !!accounts[a.label] || isOauthHostMount(effectiveTypeFor(a));
   }
   const allResolved = $derived.by(() =>
     agents.length > 0 && agents.every(a => isResolved(a))
@@ -363,28 +312,46 @@
     agents.filter(a => !isResolved(a)).length
   );
 
-  function onClaudeConnected(newID) {
+  // The new account is for every agent of claude-code that has none in the vault
+  // yet, and for the only one in any case.
+  async function onClaudeConnected(newID) {
     showConnect = false;
-    loadVault().then(() => {
-      // Auto-pick the new entry for claude-code if no other was set.
-      if (!typeAccounts['claude-code'] || teamTypes.includes('claude-code')) {
-        typeAccounts = { ...typeAccounts, 'claude-code': newID };
-      }
-    });
+    await loadVault();
+    const all = agentsOfType('claude-code');
+    const next = { ...accounts };
+    for (const { label } of all) {
+      if (all.length === 1 || !next[label] || next[label] === 'host') next[label] = newID;
+    }
+    accounts = next;
   }
 </script>
+
+{#snippet picker(a)}
+  <select
+    class="picker"
+    aria-label={`Account for ${a.label}`}
+    value={accounts[a.label] || ''}
+    onchange={(e) => pick(a.label, e.currentTarget.value)}
+  >
+    <option value="">
+      {isOauthHostMount(effectiveTypeFor(a)) ? '— optional (host login) —' : `— pick ${classOf(effectiveTypeFor(a)) || 'account'} —`}
+    </option>
+    {#each entriesForAgent(a) as v}
+      <option value={v.id}>{v.label || v.id} {v.provider ? `(${v.provider})` : ''}</option>
+    {/each}
+  </select>
+{/snippet}
 
 <div class="stage4">
   <h2>Which accounts do they use?</h2>
   <p class="lead">
-    Agenity injects credentials per agent. Pick a default per type — open
-    <strong>▶ Advanced</strong> if a specific agent needs a different one.
+    Agenity injects credentials per agent. Pick an account for each one.
     No account yet? Use a <strong>Get it free →</strong> link (no credit card).
     <strong>Launch unlocks once every agent has an account</strong> — except
     host-login flavors (gemini-cli / qwen-code / copilot), which are optional.
   </p>
 
-  {#if loadingVault}
+  {#if loading}
     <p class="hint">Loading vault…</p>
   {:else}
     <div class="rows">
@@ -396,18 +363,7 @@
             <span class="type-count">×{agentsOfType(t).length}</span>
           </div>
           {#if agentsOfType(t).length === 1}
-            <select
-              class="picker"
-              value={typeAccounts[t] || ''}
-              onchange={(e) => pickType(t, e.currentTarget.value)}
-            >
-              <option value="">
-                {isOauthHostMount(t) ? '— optional (host login) —' : `— pick ${classOf(t) || 'account'} —`}
-              </option>
-              {#each entriesForAgent(agentsOfType(t)[0]) as v}
-                <option value={v.id}>{v.label || v.id} {v.provider ? `(${v.provider})` : ''}</option>
-              {/each}
-            </select>
+            {@render picker(agentsOfType(t)[0])}
           {:else}
             <span class="multi-hint">↓ pick an account per agent</span>
           {/if}
@@ -433,24 +389,13 @@
         {#if agentsOfType(t).length > 1}
           <!-- duplicated type → one independent account picker PER agent
                instance (operator-reported 2026-06-19: 2× opencode must be
-               able to use e.g. one Cerebras + one Groq). Each binds its own
-               agentAccountOverrides[label]; labels are unique (Stage3Skills). -->
+               able to use e.g. one Cerebras + one Groq). Labels are unique
+               (Stage3Skills). -->
           <div class="per-agent">
             {#each agentsOfType(t) as a}
               <div class="pa-row">
                 <span class="pa-label">{a.label}</span>
-                <select
-                  class="picker"
-                  value={effectiveFor(a)}
-                  onchange={(e) => pickAgent(a.label, e.currentTarget.value)}
-                >
-                  <option value="">
-                    {isOauthHostMount(t) ? '— optional (host login) —' : `— pick ${classOf(t) || 'account'} —`}
-                  </option>
-                  {#each entriesForAgent(a) as v}
-                    <option value={v.id}>{v.label || v.id} {v.provider ? `(${v.provider})` : ''}</option>
-                  {/each}
-                </select>
+                {@render picker(a)}
                 {#if agentModelOverrides[a.label]}
                   <span class="pa-model" title="model chosen in the Agents step">{agentModelOverrides[a.label]}</span>
                 {/if}

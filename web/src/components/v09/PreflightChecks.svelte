@@ -24,7 +24,7 @@
     try {
       const { container_runtime: how } = await (await fetch('/healthz')).json();
       if (how === 'bare') return 'a git repository on this machine, made on launch if it is not there yet';
-      if (how) return 'a Gitea container, started on launch; the first start downloads its image';
+      if (how) return 'a Gitea container, started with podman on launch; the first start downloads its image';
     } catch {}
     return null;
   }

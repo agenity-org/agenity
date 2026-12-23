@@ -59,9 +59,6 @@
   $effect(() => {
     if (!template || agents.length > 0) return;
     if (!template.slots || template.slots.length === 0) return;
-    if (!teamName) {
-      teamName = (template.name || '').toLowerCase().replace(/\s+/g, '-');
-    }
     const _labelCounts = {};
     agents = template.slots.map(s => {
       // Ensure UNIQUE labels: duplicate slots (e.g. two "opencode" workers)

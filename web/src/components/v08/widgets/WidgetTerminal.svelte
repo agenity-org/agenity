@@ -14,18 +14,9 @@
   let { selectedAgent, sessions, node } = $props();
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
-  // fall back to the workspace-wide selectedAgent.
+  // fall back to the workspace-wide selectedAgent. This widget only shows an
+  // agent: which one a pane is given is decided in Dashboardws (#770).
   let myAgent = $derived(node?.config?.agent || selectedAgent || '');
-
-  // If neither is set, the pane takes the first non-shepherd live agent and
-  // keeps it, so the operator never sees an empty "(no agent)" state at
-  // first open. An effect, because a derived value must not write (#770).
-  $effect(() => {
-    if (myAgent || !node) return;
-    const live = (sessions || []).filter(s => !s.exited);
-    const candidate = live.find(s => s.role !== 'shepherd') || live[0];
-    if (candidate) node.config = { ...node.config, agent: candidate.name };
-  });
 
   let term = null;
   let ws = null;

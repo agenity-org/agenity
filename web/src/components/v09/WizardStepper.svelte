@@ -4,6 +4,7 @@
   Props:
     steps:     [{label}, ...]
     current:   1-based index of the active step
+    locked:    no step can be opened (the agents are starting)
     onnavigate(targetIndex): callback when operator clicks a past step
 
   Rules:
@@ -12,7 +13,7 @@
     - Done steps get a check + dim primary color
 -->
 <script>
-  let { steps, current, onnavigate } = $props();
+  let { steps, current, locked = false, onnavigate } = $props();
 </script>
 
 <nav class="stepper" aria-label="wizard progress">
@@ -26,7 +27,7 @@
       class:done={isDone}
       class:current={isCurrent}
       class:future={isFuture}
-      disabled={!isDone}
+      disabled={!isDone || locked}
       aria-current={isCurrent ? 'step' : undefined}
       onclick={() => isDone && onnavigate?.(num)}
       type="button"

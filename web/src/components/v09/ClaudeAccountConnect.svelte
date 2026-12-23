@@ -130,13 +130,18 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: oauthCode.trim(), label: oauthLabel.trim() }),
       });
-      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      if (!r.ok) {
+        const why = (await r.text()).trim() || `HTTP ${r.status}`;
+        if (r.status === 404 && !left) { resetState(); oauthError = why; return; } // the agent has ended: offer "Try again"
+        throw new Error(why);
+      }
       const d = await r.json();
       if (left) return;
       resetState();
       oncomplete?.(d.id);
     } catch (e) {
       if (left) { endAgent(name); return; }
+      oauthStatus = '';
       oauthError = e.message || String(e);
       oauthBusy = false;
     } finally {

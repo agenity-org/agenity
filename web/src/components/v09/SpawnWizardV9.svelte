@@ -18,18 +18,16 @@
                   empty for a role = use that role's global default_skills
     agentTypeOverrides[agentLabel] → agent type slug (Stage 4 — NEW)
     agentModelOverrides[agentLabel] → model name (Stage 4 — NEW)
-    typeAccounts[agentType] → vault entry id  (set in Stage 5 Accounts)
-    agentAccountOverrides[agentLabel] → vault entry id  (Stage 5 advanced)
+    accounts[agentLabel] → vault entry id  (set in Stage 5 Accounts)
 
   Hard rules:
     - Per-team override semantics: Stage 3 edits NEVER mutate the global
       role catalog. Only the dashboard 🎮 roles widget does that.
     - Launch is blocked until every agent has a resolvable account.
-    - Per-agent type-changes in Stage 4 do NOT auto-clear typeAccounts
-      (architect call 2026-05-30): if the existing type-level cred matches
-      the new type's compatibility map it stays valid; if not, the
-      per-agent slot shows empty and operator gets the "Next disabled"
-      signal naturally.
+    - A choice holds only while it fits the steps before it (#770). Another
+      shape starts Stages 3 to 5 afresh. Another type or model in Stage 4
+      drops an account that cannot drive it: Stage 5 checks each account
+      when it opens, and "Next" waits for that.
 
   Props:
     onclose(): close handler from Workspace
@@ -63,11 +61,12 @@
   let agentTypeOverrides = $state({});
   let agentModelOverrides = $state({});
 
-  // Stage 5 Accounts output. typeAccounts is the per-agent-type
-  // default; agentAccountOverrides is the per-individual-agent
-  // override (advanced mode in Stage 5).
-  let typeAccounts = $state({});
-  let agentAccountOverrides = $state({});
+  // Stage 5 Accounts output: agent label → vault entry id.
+  let accounts = $state({});
+  let accountsLoading = $state(false);
+
+  // Stage 6 choice, kept here so that going back does not lose it.
+  let graphifyEnabled = $state(true);
 
   function next() { if (current < 6) current += 1; }
   function back() { if (current > 1) current -= 1; }
@@ -81,10 +80,6 @@
     return agentTypeOverrides[a.label] || a.agent_type || 'claude-code';
   }
 
-  function accountFor(a) {
-    return agentAccountOverrides[a.label] || typeAccounts[agentTypeFor(a)] || '';
-  }
-
   // #741 — OAuth host-mount flavors (gemini-cli / qwen-code / copilot) get
   // their credential from the host login dir the backend auto-mounts
   // (~/.gemini / ~/.qwen / ~/.config/gh), so they need NO vault account and
@@ -95,7 +90,7 @@
 
   const allAgentsHaveAccount = $derived.by(() =>
     agents.length > 0 &&
-    agents.every(a => !!accountFor(a) || OAUTH_HOST_MOUNT_TYPES.has(agentTypeFor(a)))
+    agents.every(a => !!accounts[a.label] || OAUTH_HOST_MOUNT_TYPES.has(agentTypeFor(a)))
   );
 
   const canAdvance = $derived.by(() => {
@@ -104,18 +99,25 @@
       case 2: return !!repo;
       case 3: return agents.length > 0 && !!teamName;
       case 4: return agents.length > 0;       // Agent Types & Models — defaults satisfy
-      case 5: return allAgentsHaveAccount;    // block Launch until all accounts set
+      case 5: return !accountsLoading && allAgentsHaveAccount;    // block Launch until all accounts set
       case 6: return true;
       default: return false;
     }
   });
 
+  const defaultTeamName = (t) => (t?.name || '').toLowerCase().replace(/\s+/g, '-');
+
   function selectTemplate(id, t) {
+    const before = template;
     templateId = id;
     template = t;
-    if (!template || !template.slots || template.slots.length === 0) {
-      agents = [];
-    }
+    if (before?.id === id) return;
+    agents = []; // Stage 3 fills it from the template
+    skillOverrides = {};
+    agentTypeOverrides = {};
+    agentModelOverrides = {};
+    accounts = {};
+    if (!teamName || teamName === defaultTeamName(before)) teamName = defaultTeamName(t); // a name that the person wrote stays
   }
 
   function launchedThenClose() { onclose?.(); }
@@ -154,7 +156,7 @@
     <button class="x" onclick={() => onclose?.()} aria-label="close">×</button>
   </header>
 
-  <WizardStepper steps={stepLabels} current={current} onnavigate={jumpTo} />
+  <WizardStepper steps={stepLabels} current={current} locked={launchController.launching} onnavigate={jumpTo} />
 
   <div class="body">
     {#if current === 1}
@@ -179,13 +181,15 @@
         agents={agents}
         agentTypeOverrides={agentTypeOverrides}
         agentModelOverrides={agentModelOverrides}
-        bind:typeAccounts
-        bind:agentAccountOverrides
+        bind:accounts
+        bind:loading={accountsLoading}
       />
     {:else if current === 6}
       <Stage5Launch
-        selection={{ template, repo, members: agents, teamName, skillOverrides, agentTypeOverrides, agentModelOverrides, typeAccounts, agentAccountOverrides }}
+        selection={{ template, repo, members: agents, teamName, skillOverrides, agentTypeOverrides, agentModelOverrides, accounts }}
+        ready={allAgentsHaveAccount}
         bind:saveAsRecipe
+        bind:graphifyEnabled
         bind:controller={launchController}
         onlaunch={launchedThenClose}
       />

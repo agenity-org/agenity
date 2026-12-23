@@ -7,20 +7,19 @@
       skillOverrides:           { roleID → string[] },
       agentTypeOverrides:       { agentLabel → agent type slug },
       agentModelOverrides:      { agentLabel → model name },
-      typeAccounts:             { agentType → vaultEntryID },
-      agentAccountOverrides:    { agentLabel → vaultEntryID },
+      accounts:                 { agentLabel → vaultEntryID },
     }
 
   Per-agent resolution at Launch time (unchanged from v0.9.1):
-    accountID(a)  = agentAccountOverrides[a.label]
-                    || typeAccounts[a.agent_type || 'claude-code']
-                    || ''
+    accountID(a)  = accounts[a.label] || ''
     ownedSkills(a)= skillOverrides[a.role_id]
                     || a.owned_skills
                     || [a.primary_skill]
 
   Operator-locked policy 2026-05-29 (unchanged):
-    Launch is BLOCKED if any agent has no resolvable account_id.
+    Launch is BLOCKED if any agent has no resolvable account_id. The wizard
+    says so with `ready`, by the rule of Stage 5: a type that signs in on the
+    host needs none (#741).
 
   Architect-greenlit redesign 2026-05-30 (#252):
     1. Primary CTA lives in the OUTER wizard footer via `controller`
@@ -42,7 +41,9 @@
 
   let {
     selection,
+    ready = true,
     saveAsRecipe = $bindable(false),
+    graphifyEnabled = $bindable(true), // #725 — see the Plugins toggle below
     onlaunch,
     controller = $bindable({
       label: 'Launch',
@@ -62,9 +63,6 @@
   // null = pre-launch (not yet attempted)
   let launchResults = $state(null);
   let launchingNow = $state(false);
-  // #725 — Plugins: Graphify code-graph is built on spawn by default;
-  // operator can opt out per launch. Threads to body.disable_graphify.
-  let graphifyEnabled = $state(true);
 
   async function loadSkillNames() {
     try {
@@ -156,9 +154,7 @@
   }
 
   function accountFor(m) {
-    const ov = selection?.agentAccountOverrides?.[m.label];
-    if (ov) return ov;
-    return selection?.typeAccounts?.[resolvedAgentType(m)] || '';
+    return selection?.accounts?.[m.label] || '';
   }
 
   function shortAccount(id) {
@@ -171,11 +167,7 @@
   // account, show it ONCE in the team header. Otherwise return null
   // and the per-row Account column will surface the variation.
   const sharedAccount = $derived.by(() => {
-    const accounts = new Set();
-    for (const m of (selection?.members || [])) {
-      const a = accountFor(m);
-      if (a) accounts.add(a);
-    }
+    const accounts = new Set((selection?.members || []).map(accountFor));
     return accounts.size === 1 ? [...accounts][0] : null;
   });
 
@@ -198,10 +190,6 @@
       ok: covered.length === total && total > 0,
     };
   });
-
-  const allAccountsResolved = $derived.by(() =>
-    (selection?.members || []).every(m => !!accountFor(m))
-  );
 
   // Per-agent owned-skill list for tooltip on Role cell.
   function roleTooltip(m) {
@@ -329,7 +317,7 @@
   }
 
   async function runBatch(labelsToSpawn) {
-    if (!allAccountsResolved) {
+    if (!ready) {
       launchError = 'Every agent needs an account selected. Go back to Accounts.';
       return;
     }
@@ -399,7 +387,7 @@
         : (launchedAtLeastOne
             ? (failedCount > 0 ? `Retry ${failedCount} failed` : '✓ Done')
             : `⚡ Launch ${(selection?.members || []).length} agents`),
-      canLaunch: !preflight.anyFail && allAccountsResolved && !launchingNow
+      canLaunch: !preflight.anyFail && ready && !launchingNow
                   && (launchedAtLeastOne ? failedCount > 0 : true),
       launching: launchingNow,
       launch: launchedAtLeastOne ? retryFailed : launch,
@@ -481,7 +469,7 @@
             {#if accountFor(m)}
               <td class="col-account" title={accountFor(m)}>⚓ {shortAccount(accountFor(m))}</td>
             {:else}
-              <td class="col-account miss">⚠ no account</td>
+              <td class="col-account">host login</td>
             {/if}
           {/if}
           {#if launchResults}
@@ -662,7 +650,6 @@
   .col-type  { width: 16%; color: var(--fg-muted, #aaa); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.78rem; }
   .col-model { width: 18%; color: var(--fg-muted, #aaa); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.78rem; }
   .col-account { width: 22%; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.78rem; color: var(--fg-muted, #aaa); }
-  .col-account.miss { color: var(--danger, #e74c3c); }
   .col-status { width: 30%; }
 
   /* Per-row launch state colors. Spawning/ready/failed/queued. */
