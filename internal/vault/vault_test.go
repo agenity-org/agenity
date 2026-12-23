@@ -176,7 +176,8 @@ func TestAVaultWithoutItsKeyStaysClosed(t *testing.T) {
 // The second way back: move both files away, start empty, and later return to
 // the old ones. The person may take the steps in any order, or only one of
 // them, and start the program after each. In the end he has to do no more than
-// put right the key, or one that the last message names.
+// put right the key, or one that the last message names. What he stored in the
+// meantime is then still in the two files that the message had him move away.
 func TestFollowingTheAdviceLosesNothing(t *testing.T) {
 	both, turned := []string{"vault.json", "vault.key"}, []string{"vault.key", "vault.json"}
 	orders := []struct{ away, back []string }{
@@ -192,7 +193,7 @@ func TestFollowingTheAdviceLosesNothing(t *testing.T) {
 				values, key, id := filled(t)
 				dir, aside := filepath.Dir(values), t.TempDir()
 				d.damage(t, key)
-				staysClosed(t, values)
+				advice := staysClosed(t, values)
 
 				start := func() (v *vault.Vault, says string) {
 					log(t, func() {
@@ -207,10 +208,17 @@ func TestFollowingTheAdviceLosesNothing(t *testing.T) {
 					must(t, os.Rename(filepath.Join(dir, f), filepath.Join(aside, f)))
 					start()
 				}
+				between, later := "", t.TempDir()
 				if v, says := start(); v != nil {
-					set(t, v, "in between")
+					between = set(t, v, "in between")
 				} else if len(o.away) == 2 {
 					t.Fatalf("both files were moved away and the vault does not open: %s", says)
+				}
+				if len(o.away) == 2 && strings.Contains(advice, "move the two files that are there now away together") {
+					for _, f := range o.away {
+						must(t, os.Rename(filepath.Join(dir, f), filepath.Join(later, f)))
+						start()
+					}
 				}
 				var says string
 				for _, f := range o.back {
@@ -227,9 +235,15 @@ func TestFollowingTheAdviceLosesNothing(t *testing.T) {
 					must(t, os.Chmod(k, 0o600))
 					write(t, key, d.repair(read(t, k)))
 					if v, _ := start(); v != nil {
-						if got, err := v.GetValue(id); err == nil && got == "kept" {
-							return
+						if got, err := v.GetValue(id); err != nil || got != "kept" {
+							continue
 						}
+						if len(o.away) == 2 {
+							if got, err := open(t, filepath.Join(later, "vault.json")).GetValue(between); err != nil || got != "in between" {
+								t.Errorf("the value stored in the meantime is %q (%v)", got, err)
+							}
+						}
+						return
 					}
 				}
 				t.Errorf("the stored value is lost. The folder holds %v, the last message was: %s", keys, says)
@@ -447,6 +461,22 @@ func TestALinkStaysALink(t *testing.T) {
 		}
 		if !bytes.Equal(read(t, second), before) {
 			t.Error("the file behind the link was written in place")
+		}
+	})
+	t.Run("to a folder that refuses new files", func(t *testing.T) {
+		if os.Getuid() == 0 {
+			t.Skip("root writes everywhere")
+		}
+		state, store := setup(t)
+		id := set(t, open(t, filepath.Join(state, "vault.json")), "kept")
+		must(t, os.Chmod(store, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
+		if err := open(t, filepath.Join(state, "vault.json")).UpdateValue(id, "renewed"); err != nil {
+			t.Errorf("storing the value: %v", err)
+		}
+		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")
+		if got, err := open(t, filepath.Join(state, "vault.json")).GetValue(id); err != nil || got != "renewed" {
+			t.Errorf("after a restart the value is %q (%v)", got, err)
 		}
 	})
 	t.Run("to a key of the wrong size", func(t *testing.T) {

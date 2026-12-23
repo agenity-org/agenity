@@ -172,7 +172,7 @@ func Open(path string) (*Vault, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vault key: %w. The vault stays closed. Put the right vault.key back, readable for Agenity, and restart.%s "+
 			"Or, to start with an empty vault, move vault.json and vault.key out of %s together and restart; "+
-			"to return to the old credentials, stop Agenity and put both files back together", err, earlierKeys(keyPath), dir)
+			"to return to the old credentials, stop Agenity, move the two files that are there now away together, and put both old files back", err, earlierKeys(keyPath), dir)
 	}
 	return v, nil
 }
@@ -388,24 +388,32 @@ func (v *Vault) save() error {
 
 // replaceFile puts a new file with mode 0600 in the place of the one at path,
 // or of the one behind it when path is a symbolic link. After a crash or on a
-// full disk the old file is still whole.
+// full disk the old file is still whole, unless it can only be written in place.
 func replaceFile(path string, data []byte) error {
 	path, err := behindLinks(path)
 	if err != nil {
 		return err
 	}
 	tmp, err := writeBeside(path, data)
-	if err != nil {
-		return err
+	if err == nil {
+		defer func() { _ = os.Remove(tmp) }()
+		err = rename(tmp, path)
 	}
-	defer func() { _ = os.Remove(tmp) }()
-	err = os.Rename(tmp, path)
-	if errors.Is(err, syscall.EBUSY) {
-		// The file is a mount of its own: only its contents can change.
-		return os.WriteFile(path, data, 0o600)
+	for _, refusal := range onlyInPlace {
+		if errors.Is(err, refusal) {
+			return os.WriteFile(path, data, 0o600)
+		}
 	}
 	return err
 }
+
+// onlyInPlace are the answers when a file cannot be replaced and may still be
+// writable: it is a mount of its own, or its folder is not ours to change. A
+// full disk is not among them: there the old file must stay.
+var onlyInPlace = []error{syscall.EBUSY, syscall.EACCES, syscall.EPERM, syscall.EROFS}
+
+// Tests let these two fail.
+var createTemp, rename = os.CreateTemp, os.Rename
 
 // createFile is replaceFile for a file that must not be there yet. One that is
 // there stays, and the error is fs.ErrExist.
@@ -433,7 +441,7 @@ func createFile(path string, data []byte) error {
 // writeBeside writes data to a new file in the folder of path, with mode 0600,
 // and returns its name.
 func writeBeside(path string, data []byte) (string, error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	tmp, err := createTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return "", err
 	}
