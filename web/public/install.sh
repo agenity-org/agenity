@@ -103,4 +103,4 @@ if command -v chepherd > /dev/null 2>&1 || [ -x "${BIN_DIR}/chepherd" ]; then
   "${BIN_DIR}/chepherd" doctor || true
 fi
 
-color ok "done. start the dashboard with:  chepherd"
+color ok "done. start it with:  chepherd run"

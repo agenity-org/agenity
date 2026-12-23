@@ -197,7 +197,7 @@ func (r *Runtime) scheduleBriefingRegen(sessionID string, spec SpawnSpec, agentH
 	}
 	r.regenTimers[sessionID] = time.AfterFunc(1*time.Second, func() {
 		peers := r.snapshotPeersForBriefing(spec.Team, spec.Name)
-		materializeAgentBriefing(spec, agentHomeDir, peers, r.teamCanonBody(spec.Team))
+		r.writeBriefing(spec, agentHomeDir, peers)
 	})
 }
 

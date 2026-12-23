@@ -4,11 +4,20 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-Work toward **v0.9.4** (QA complete, not yet tagged).
+Everything since 0.9.2. The tag v0.9.4 exists and has no release.
 
 ### Changed
 
-- The product is called **Agenity** in the dashboard, the web pages and the README. The command, settings, tools and folders keep their old names for now.
+- The product is called **Agenity** in the dashboard, the web pages, the phone apps and the README. The command also answers to `agenity`, and every setting `CHEPHERD_X` can be given as `AGENITY_X`; the old names keep working and win when both are set.
+- A dashboard port that is taken stops the program with an error. It used to say it was listening.
+
+### Fixed
+
+- Without containers, agents no longer write to `~/.claude/CLAUDE.md` in your home. Settings files of other agents that would be replaced there are kept beside the new ones.
+- Without containers, the sign-in screen no longer reports a failure after a sign-in to Claude that worked.
+- Every agent type gets its briefing and skills in a container.
+- The tool server no longer answers notifications, and the tool bridge ends when the server is gone.
+- The first start on a new machine creates its data folder ([#674](https://github.com/agenity-org/agenity/issues/674)).
 
 ### Added
 

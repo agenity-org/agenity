@@ -43,7 +43,7 @@ error() { echo -e "\033[31m[chepherd]\033[0m $*" >&2; exit 1; }
 if ! command -v go &>/dev/null; then
   error "Go is required but not found. Install from https://go.dev/dl/ then re-run."
 fi
-GO_VER=$(go version | grep -oP 'go\K[0-9]+\.[0-9]+' | head -1)
+GO_VER=$(go version | sed -E 's/.*go([0-9]+\.[0-9]+).*/\1/')  # no grep -P on macOS
 GO_MAJOR=$(echo "$GO_VER" | cut -d. -f1)
 GO_MINOR=$(echo "$GO_VER" | cut -d. -f2)
 if [[ "$GO_MAJOR" -lt 1 ]] || [[ "$GO_MAJOR" -eq 1 && "$GO_MINOR" -lt 22 ]]; then

@@ -75,7 +75,7 @@ if [ ! -S "${HOST_PODMAN_SOCK}" ]; then
   }
 fi
 
-mkdir -p "${STATE_DIR}"
+mkdir -p "${STATE_DIR}" "${REPOS_DIR}"
 
 # Stop any existing instance
 podman rm -f chepherd 2>/dev/null || true

@@ -1134,12 +1134,18 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// silently — the prompt is still embedded in our per-agent MCP config
 	// payload for agents that read it from there.
 	extraArgs := append([]string(nil), spec.AgentArgs...)
-	if spec.SystemPrompt != "" {
+	systemPrompt := spec.SystemPrompt
+	if spec.AgentSlug == "claude-code" && r.sharedHome() {
+		// Its briefing goes on the command line, not into the person's own
+		// ~/.claude/CLAUDE.md (shared_home.go).
+		systemPrompt = strings.TrimSpace(sharedHomeBriefing(spec, r.snapshotPeersForBriefing(spec.Team, spec.Name)) + "\n" + systemPrompt)
+	}
+	if systemPrompt != "" {
 		switch spec.AgentSlug {
 		case "claude-code":
-			extraArgs = append(extraArgs, "--append-system-prompt", spec.SystemPrompt)
+			extraArgs = append(extraArgs, "--append-system-prompt", systemPrompt)
 		case "qwen-code":
-			extraArgs = append(extraArgs, "--system-prompt", spec.SystemPrompt)
+			extraArgs = append(extraArgs, "--system-prompt", systemPrompt)
 		}
 	}
 	// Pass model_tier through to the CLI so the operator's pick in
@@ -1251,7 +1257,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// are your siblings" with claude-code's local subagent catalog
 	// (Explore, Plan, statusline-setup) instead of the actual peer
 	// list. Best-effort: failures log + spawn continues.
-	materializeAgentBriefing(spec, agentHomeDir, r.snapshotPeersForBriefing(spec.Team, spec.Name), r.teamCanonBody(spec.Team))
+	if r.sharedHome() {
+		setAsideOldBriefing(agentHomeDir)
+	}
+	r.writeBriefing(spec, agentHomeDir, r.snapshotPeersForBriefing(spec.Team, spec.Name))
 	// #741 — for non-claude flavors, register chepherd's MCP server in
 	// the CLI's NATIVE config under the agent home dir (gemini-cli /
 	// qwen-code settings.json, opencode.json, copilot mcp-config.json).
@@ -3045,6 +3054,9 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	}
 
 	dest := filepath.Join(agentHomeDir, rel)
+	if r.sharedHome() && !keepOwnFile(dest) {
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
 		return

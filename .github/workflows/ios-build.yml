@@ -1,14 +1,12 @@
 name: ios-build
 
 # Drives the iOS DoD path FROM CI rather than requiring a local Mac:
-#   1. macos-14 runner with Xcode 16
+#   1. macos-15 runner with Xcode 16
 #   2. xcodegen generates chepherd-rc.xcodeproj
-#   3. xcodebuild builds for iPhone Simulator (iOS 17.5)
+#   3. xcodebuild builds for the iPhone Simulator
 #   4. boots a simulator + installs the .app
 #   5. snapshots the running app via xcrun simctl io ... screenshot
-#   6. uploads the screenshot as a workflow artifact AND as evidence
-#      on the open #28 issue (when an authenticated GITHUB_TOKEN is
-#      configured with org-write access)
+#   6. uploads the screenshot as a workflow artifact
 #
 # Free on public repos. ~6 min wall-time end-to-end.
 
