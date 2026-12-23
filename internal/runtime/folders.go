@@ -228,6 +228,16 @@ func (r *Runtime) AllowFolder(dir string) error {
 	return err
 }
 
+// StartFolder is where an agent works when nobody named a folder for it: the one
+// that the person named when they started the daemon, else their home.
+func (r *Runtime) StartFolder() string {
+	if r.namedFolder != "" {
+		return r.namedFolder
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
 // settleFolder decides what the agent of spec gets, before anything is written or
 // started. A restart keeps the folder of the first start.
 func (r *Runtime) settleFolder(spec *SpawnSpec) error {
