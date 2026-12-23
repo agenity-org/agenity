@@ -60,7 +60,7 @@ func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testin
 
 	// This is exactly what the wizard sends for Solo + Built-in:
 	// provider_id "embedded", empty clone_url, cwd under repos/<owner>/<repo>.
-	_, err = s.resolveProviderCwd("embedded", "/home/chepherd/repos/chepherd-admin/uat-walk-demo", "")
+	_, err = s.resolveProviderCwd(t.Context(), "embedded", "/home/chepherd/repos/chepherd-admin/uat-walk-demo", "")
 	if err == nil {
 		t.Fatal("expected the stub sentinel error, got nil — embedded path not reached")
 	}
@@ -99,7 +99,7 @@ func TestP1_682_UnknownProvider_StillNotRegistered(t *testing.T) {
 		t.Fatalf("runtime.New: %v", err)
 	}
 	s := &Server{rt: rt}
-	_, err = s.resolveProviderCwd("github:does-not-exist", filepath.Join(t.TempDir(), "x"), "")
+	_, err = s.resolveProviderCwd(t.Context(), "github:does-not-exist", filepath.Join(t.TempDir(), "x"), "")
 	if err == nil {
 		t.Fatal("expected 'not registered' error for unknown provider, got nil")
 	}

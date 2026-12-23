@@ -389,6 +389,9 @@ type Runtime struct {
 	repoURLCache   map[string]string
 	repoURLCacheMu sync.Mutex
 
+	// workspaceMu guards the settings of the clones (repo_address.go).
+	workspaceMu sync.Mutex
+
 	// v0.6 unified data model — Agent + Team + Membership as first-class objects.
 	// Coexists with v0.5 SessionInfo during the transition; new MCP tools
 	// (create_team / join_team / leave_team / list_teams) operate on these.
@@ -925,7 +928,14 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 	if err := os.MkdirAll(filepath.Join(stateDir, "inbox"), 0o700); err != nil {
 		return nil, err
 	}
+	// The clones in it are open (see CleanState), so it is closed itself.
+	if err := os.MkdirAll(filepath.Join(stateDir, "workspaces"), 0o700); err != nil {
+		return nil, err
+	}
 	cr := DetectRuntime()
+	if p, ok := cr.(*PodmanRuntime); ok {
+		p.stateDir = stateDir
+	}
 	// #270 — derive a stable 8-char UUID from the absolute state-dir
 	// path so two chepherd binaries with distinct state-dirs spawn
 	// distinct container-name pools. SHA256 of the resolved absolute
@@ -1004,6 +1014,7 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 	if r.sessionsRepo != nil {
 		go r.orphanReaperLoop()
 	}
+	r.cleanOldState()
 	return r, nil
 }
 
@@ -1216,6 +1227,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
+	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.Cwd)...)
 	// Append the operator's registered agent-env overlay (CHEPHERD_TOKEN
 	// for MCP auth, #139). Inserted before AGENT_NAME so per-spawn
 	// overrides win.
@@ -1333,10 +1345,14 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Spawn the PTY child via ptyhost
 	id := newSessionID(spec.Name)
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New ENTER (cmd=%v cwd=%s)\n", spec.Name, forLog(spawnArgv), spec.Cwd)
+	dir, err := r.startIn(spec.Cwd)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
+	}
 	s, err := session.New(id, session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
-		Cwd:       spec.Cwd,
+		Cwd:       dir,
 		RingBytes: spec.RingBytes,
 	})
 	if err != nil {
@@ -1469,6 +1485,25 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.mu.Unlock()
 	r.broadcast()
 	return info, s, nil
+}
+
+// startIn is the folder in which the daemon starts the process of an agent.
+// Without containers it is the agent's own. With them the process is the client
+// of podman or docker, and --workdir takes the agent to its folder. The daemon
+// may not go there: with podman a clone belongs to the agents' user after the
+// first start. It only sees to it that there is such a folder.
+func (r *Runtime) startIn(cwd string) (string, error) {
+	if cwd == "" || r.sharedHome() {
+		return cwd, nil
+	}
+	fi, err := os.Stat(cwd)
+	if err == nil && !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", cwd)
+	}
+	if err != nil && !errors.Is(err, os.ErrPermission) {
+		return "", err
+	}
+	return "", nil
 }
 
 // runActivitySniffer subscribes to a session's PTY output stream and
@@ -2790,13 +2825,19 @@ func (r *Runtime) persistInfoLocked(info *SessionInfo) error {
 // child process for tools that prefer env-pointing over file discovery.
 func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, error) {
 	cfgDir := filepath.Join(r.stateDir, "sessions", sessionName)
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+	// The file holds the daemon's token. In a container another user reads it
+	// (a different UID in the user namespace); the other users of the machine
+	// are kept out by the folder above, which is 0700.
+	dirMode, fileMode := os.FileMode(0o755), os.FileMode(0o644)
+	if r.sharedHome() {
+		dirMode, fileMode = 0o700, 0o600
+	}
+	if err := os.MkdirAll(cfgDir, dirMode); err != nil {
 		return nil, "", err
 	}
 	// MkdirAll does not change permissions on pre-existing dirs, and WriteFile
-	// is subject to the process umask. Chmod explicitly so the container user
-	// (different UID in the user namespace) can read both.
-	_ = os.Chmod(cfgDir, 0o755)
+	// is subject to the process umask. Chmod explicitly.
+	_ = os.Chmod(cfgDir, dirMode)
 	// MCP URL the agent's bridge subprocess will dial. v0.8 default:
 	// resolve the host's primary outbound IP — rootless Podman's reported
 	// bridge gateway (10.88.0.1) is a slirp4netns phantom that isn't
@@ -2887,10 +2928,11 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 		return nil, "", err
 	}
 	cfgPath := filepath.Join(cfgDir, ".mcp.json")
-	if err := os.WriteFile(cfgPath, b, 0o644); err != nil {
+	_ = os.Chmod(cfgPath, fileMode) // one from before is there with 0644
+	if err := os.WriteFile(cfgPath, b, fileMode); err != nil {
 		return nil, "", err
 	}
-	_ = os.Chmod(cfgPath, 0o644)
+	_ = os.Chmod(cfgPath, fileMode)
 	// Symlink into cwd as ./.mcp.json so Claude Code's per-project lookup
 	// finds our config. If a symlink already exists, repair it if it
 	// points at a missing target (e.g. an old per-session config that
@@ -3864,7 +3906,7 @@ func readGitOriginURL(cwd string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(out)
+	return WithoutUser(strings.TrimSpace(out))
 }
 
 func readGitBranch(cwd string) string {
@@ -3883,7 +3925,7 @@ func readGitBranch(cwd string) string {
 // form. Used by serve-time RepoURL derivation (#1) where we want the EXACT
 // repo regardless of host. Returns "" for empty/unparseable input.
 func normalizeRepoURL(url string) string {
-	url = strings.TrimSpace(url)
+	url = WithoutUser(strings.TrimSpace(url))
 	if url == "" {
 		return ""
 	}

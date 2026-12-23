@@ -39,7 +39,11 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	if art.PodName != "" {
 		return nil, nil, errors.New("sign-in helper: it cannot run in a pod yet")
 	}
-	sess, err = session.New(newSessionID(name), session.Spec{Command: art.LocalArgv, Env: art.LocalEnv, Cwd: cwd})
+	dir, err := r.startIn(cwd)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
+	}
+	sess, err = session.New(newSessionID(name), session.Spec{Command: art.LocalArgv, Env: art.LocalEnv, Cwd: dir})
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
