@@ -69,7 +69,7 @@ Good for demos and internal use. Known limits:
 | `web/` | The dashboard (Astro, Svelte) |
 | `relay/`, `mobile/` | The relay and the phone apps |
 | `deploy/chart/` | A Helm chart |
-| `docs/` | [Architecture](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md) |
+| `docs/` | [Architecture](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 
 Run the tests with `go test ./...`. The end-to-end tests also need podman and the agent image.
 
