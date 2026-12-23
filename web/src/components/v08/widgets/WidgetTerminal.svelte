@@ -14,22 +14,9 @@
   let { selectedAgent, sessions, node } = $props();
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
-  // fall back to the workspace-wide selectedAgent. If neither is set,
-  // auto-pick the first non-shepherd live agent so the operator never
-  // sees an empty "(no agent)" state at first open.
-  let myAgent = $derived.by(() => {
-    if (node?.config?.agent) return node.config.agent;
-    if (selectedAgent) return selectedAgent;
-    const candidate = (sessions || []).find(s => !s.exited && s.role !== 'shepherd')
-                   || (sessions || []).find(s => !s.exited)
-                   || null;
-    if (candidate && node) {
-      if (!node.config) node.config = {};
-      node.config.agent = candidate.name;
-      return candidate.name;
-    }
-    return '';
-  });
+  // fall back to the workspace-wide selectedAgent. This widget only shows an
+  // agent: which one a pane is given is decided in Dashboardws (#770).
+  let myAgent = $derived(node?.config?.agent || selectedAgent || '');
 
   let term = null;
   let ws = null;
@@ -37,6 +24,10 @@
   let resizeObs = null;
   let termContainer;
   let attached = null;
+  // Counts the calls of attachTo that got through. What an older call still
+  // has under way (imports, a reconnect) stops when it is no longer the last,
+  // and when the pane is gone.
+  let turn = 0;
   let fontObs = null;
   let themeObs = null;
   let lastThemeSig = '';
@@ -71,6 +62,7 @@
   async function attachTo(name) {
     if (attached === name) return;
     attached = name;
+    const mine = ++turn;
     if (ws) { ws.close(); ws = null; }
     if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
     if (term) {
@@ -88,6 +80,7 @@
     const { Terminal } = await import('@xterm/xterm');
     const { FitAddon } = await import('@xterm/addon-fit');
     const { WebLinksAddon } = await import('@xterm/addon-web-links');
+    if (mine !== turn) return;
     // #133 / 2026-05-27 operator review #2: "colors are still burnt".
     // The surgical 14-slot tuning (c1cc9ce) STILL shifted hue/saturation
     // away from what claude-code's TUI was designed for. Final answer:
@@ -166,7 +159,7 @@
         setTimeout(sendResize, 200);
       });
       ws.addEventListener('close', () => {
-        if (attached !== name) return; // user switched agent — don't reconnect
+        if (mine !== turn) return; // another agent, or no pane any more — don't reconnect
         // #677 — a close WITHOUT the socket ever opening is a handshake
         // failure (e.g. HTTP 404 — the session no longer exists), which is
         // PERMANENT: never retry it (that was the 404 reconnect loop). Only
@@ -181,7 +174,7 @@
         wsReconnectAttempts++;
         if (wsReconnectAttempts > 8) return;
         const delay = Math.min(5000, 250 * 2 ** wsReconnectAttempts);
-        setTimeout(() => { if (attached === name) openWS(); }, delay);
+        setTimeout(() => { if (mine === turn) openWS(); }, delay);
       });
     };
     openWS();
@@ -448,6 +441,7 @@
   });
 
   onDestroy(() => {
+    turn++;
     if (ws) ws.close();
     if (resizeObs) resizeObs.disconnect();
     if (term) {

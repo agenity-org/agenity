@@ -1,0 +1,642 @@
+// The dashboard and its wizard in a real browser (#770). It needs only the built
+// page: `npm run build && npm run test:page`.
+import { test, expect, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { paleTexts } from './contrast';
+
+let api: StandIn;
+let pageErrors: string[];
+
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.goto(api.url + '/app/');
+  await expect(page.locator('.topbar')).toBeVisible();
+}
+const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).click();
+
+/** Opens the wizard and goes to the step with the accounts. */
+async function toAccounts(page: Page, shape = 'Solo') {
+  await page.getByTitle('Spawn agents').click();
+  await page.locator('.card', { hasText: shape }).click();
+  await next(page);
+  await page.locator('.card', { hasText: 'Built-in' }).click();
+  await page.locator('#new-sb').fill('my-sandbox');
+  await next(page);
+  await expect(page.locator('.skills-grid')).toBeVisible();
+  await next(page);
+  await next(page);
+  await expect(page.locator('.stage4 .state')).toBeVisible();
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`every step of the wizard can be read in the ${theme} theme`, async ({ page }, info) => {
+    test.slow();
+    const pale: string[] = [];
+    let n = 0;
+    const look = async (what: string) => {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(150); // colours change with a short transition
+      n += 1;
+      await page.screenshot({ path: info.outputPath(`${theme}-${String(n).padStart(2, '0')}-${what}.png`) });
+      pale.push(...(await paleTexts(page, '.wiz')).map((t) => `${what}: ${t}`));
+    };
+    api.sessions = [agent('qa')]; // one name of the team is taken
+    api.failLaunchOf = 'frontend';
+    api.launchTakes = 700;
+    await open(page, theme);
+
+    await page.getByTitle('Spawn agents').click();
+    await page.locator('.card', { hasText: 'Trio' }).click();
+    await look('1-shape');
+
+    await next(page);
+    await look('2-repo');
+    await page.locator('.card', { hasText: 'GitLab' }).click();
+    await page.getByPlaceholder('paste here').fill('x');
+    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(page.locator('.connect-error')).toBeVisible();
+    await look('2-repo-token-refused');
+    await page.locator('.card', { hasText: 'GitHub' }).click();
+    await page.locator('.repo', { hasText: 'two' }).click();
+    await look('2-repo-tree');
+    await page.locator('.card', { hasText: 'Built-in' }).click();
+    await page.locator('#new-sb').fill('A');
+    await look('2-repo-bad-name');
+    await page.locator('#new-sb').fill('my-sandbox');
+    await look('2-repo-sandbox');
+
+    await next(page);
+    await expect(page.locator('.skills-grid')).toBeVisible();
+    await look('3-skills');
+
+    await next(page);
+    await page.getByLabel('Agent type for qa').selectOption('qwen-code');
+    await look('4-agents');
+
+    await next(page);
+    await page.getByRole('button', { name: '+ Add key' }).click();
+    await page.locator('.keyfield').fill('x');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('.stage4 .err')).toBeVisible();
+    await look('5-accounts-missing');
+    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await page.getByPlaceholder('e.g. abc123#xyz789').fill('bad');
+    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(page.locator('.connect-error')).toBeVisible();
+    await look('5-accounts-sign-in-failed');
+    await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
+    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(page.locator('.claude-connect')).toHaveCount(0);
+    // A type with one agent and a type with two: back to one type for all.
+    await page.getByRole('button', { name: '← Back' }).click();
+    await page.getByLabel('Agent type for qa').selectOption('claude-code');
+    await next(page);
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await look('5-accounts-ready');
+
+    await next(page);
+    await expect(page.locator('.collision-banner')).toBeVisible();
+    await expect(page.locator('.coverage-note')).toBeVisible();
+    await page.locator('.preflight-details summary').click();
+    await look('6-launch');
+    await page.locator('.next.launch').click();
+    await expect(page.locator('.status-spawning')).toBeVisible();
+    await look('6-launch-under-way');
+    await expect(page.locator('.status-failed')).toBeVisible();
+    await expect(page.locator('.next.launch')).toHaveText(/Retry 1 failed/);
+    await look('6-launch-one-failed');
+
+    expect(pale, 'text with a contrast under 4.5 to 1').toEqual([]);
+  });
+}
+
+test.describe('the sign-in helper ends when the person leaves', () => {
+  const cancels = () => api.calls.filter((c) => c.includes('/login-cancel/'));
+  const connect = async (page: Page) => {
+    await open(page);
+    await toAccounts(page);
+    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+  };
+  const cancelled = (name: string) => expect.poll(cancels).toEqual(['POST /api/v1/claude-tokens/login-cancel/' + name]);
+
+  test('by closing the wizard', async ({ page }) => {
+    await connect(page);
+    await expect(page.locator('.url-block a')).toBeVisible();
+    await page.getByLabel('close', { exact: true }).click();
+    await cancelled('helper-1');
+  });
+  test('by going back a step', async ({ page }) => {
+    await connect(page);
+    await expect(page.locator('.url-block a')).toBeVisible();
+    await page.getByRole('button', { name: '← Back' }).click();
+    await cancelled('helper-1');
+  });
+  test('by leaving the page', async ({ page }) => {
+    await connect(page);
+    await expect(page.locator('.url-block a')).toBeVisible();
+    await page.goto(api.url + '/favicon.svg');
+    await cancelled('helper-1');
+  });
+  test('before the daemon answered', async ({ page }) => {
+    api.beginTakes = 500;
+    await connect(page);
+    await page.getByLabel('close', { exact: true }).click();
+    expect(cancels()).toEqual([]);
+    await cancelled('helper-1');
+  });
+  test('but a finished sign-in is left alone', async ({ page }) => {
+    await connect(page);
+    await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
+    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await page.getByLabel('close', { exact: true }).click();
+    await page.waitForTimeout(300);
+    expect(cancels()).toEqual([]);
+  });
+});
+
+test.describe('terminals', () => {
+  let connected: Map<object, string>; // open connection → name of its agent
+  test.beforeEach(async ({ page }) => {
+    connected = new Map();
+    await page.routeWebSocket(/\/attach/, (ws) => {
+      const name = ws.url().split('/').at(-2)!;
+      connected.set(ws, name);
+      ws.send(`I am ${name}\r\n`);
+      ws.onClose(() => { connected.delete(ws); ws.close(); }); // the page hears of the end only from here
+    });
+  });
+  const connections = () => [...connected.values()].reduce<Record<string, number>>((n, name) => ({ ...n, [name]: (n[name] || 0) + 1 }), {});
+
+  test('an agent is opened, changed and closed without an error', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await expect(page.locator('.term-pane .xterm')).toHaveCount(2);
+    await expect.poll(connections).toEqual({ one: 1, three: 1 });
+
+    // Change the agent of a pane.
+    await page.locator('.agent-pill', { hasText: 'one' }).click();
+    await page.locator('.agent-menu .menu-item', { hasText: 'three' }).click();
+    await expect.poll(connections).toEqual({ three: 2 });
+
+    // Close a pane.
+    await page.locator('.leaf', { has: page.locator('.term-pane') }).first().getByLabel('Close pane').click();
+    await expect.poll(connections).toEqual({ three: 1 });
+
+    // An agent ends while its pane is open.
+    api.sessions = [agent('one')];
+    await expect(page.locator('.agent-pill .status')).toHaveCount(0, { timeout: 6000 });
+  });
+
+  test('a pane keeps one connection when the theme changes', async ({ page }) => {
+    api.sessions = [agent('one')];
+    await open(page);
+    await expect.poll(connections).toEqual({ one: 1 });
+    await page.getByLabel('Toggle theme').click();
+    await page.waitForTimeout(1500); // a dropped connection is opened again after half a second
+    expect(connections()).toEqual({ one: 1 });
+  });
+
+  test('a new pane takes the first agent that runs', async ({ page }) => {
+    await open(page);
+    await page.getByLabel('Add workspace').click();
+    await expect(page.locator('.term-pane')).toHaveCount(1);
+    api.sessions = [agent('one')];
+    await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
+    await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
+    await expect(page.locator('.agent-pill .aname')).toHaveText('one');
+    // It stays with that agent when others come.
+    api.sessions = [agent('a'), agent('one')];
+    await expect(page.locator('.srow')).toHaveCount(2, { timeout: 6000 });
+    expect(connections()).toEqual({ one: 1 });
+  });
+
+  test('a pane that is gone opens no terminal', async ({ page }) => {
+    const release = api.holdFile('xterm');
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await expect(page.locator('.term-pane')).toHaveCount(2);
+    const loading = page.locator('.leaf', { has: page.locator('.term-pane') }).first();
+    await loading.getByLabel('Close pane').click(); // while its terminal still loads
+    await expect(page.locator('.term-pane')).toHaveCount(1);
+    release();
+    await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    expect(connections()).toEqual({ three: 1 });
+  });
+});
+
+// Which agents a pane may be given without a person: only workers that run.
+test.describe('an agent that no pane is given', () => {
+  let connected: string[];
+  test.beforeEach(async ({ page }) => {
+    connected = [];
+    await page.routeWebSocket(/\/attach/, (ws) => { connected.push(ws.url().split('/').at(-2)!); });
+  });
+  const supervisor = agent('shepherd', { role: 'shepherd' });
+  const names = (page: Page) => page.locator('.agent-pill .aname').allInnerTexts();
+  /** A worker that starts later gets its terminal, and the page still reacts. */
+  async function goesOn(page: Page, other: object) {
+    api.sessions = [other, agent('worker')];
+    await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['worker']);
+    await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
+    expect(connected.at(-1)).toBe('worker');
+    await page.getByTitle('Spawn agents').click();
+    await expect(page.locator('.wiz')).toBeVisible();
+  }
+
+  for (const [what, row] of [
+    ['a supervising agent', supervisor],
+    ['a row of an agent from before the daemon was killed', { name: 'one-17', id: 'one-17', live: false, state: { name: 'one' } }],
+  ] as const) {
+    test(`${what} is alone`, async ({ page }) => {
+      api.sessions = [row];
+      await open(page);
+      await expect(page.locator('.srow')).toHaveCount(1);
+      await expect.poll(() => names(page)).toEqual(['pick agent']);
+      expect(connected).toEqual([]);
+      await goesOn(page, row);
+    });
+  }
+  test('the last worker ends and the supervising agent stays', async ({ page }) => {
+    api.sessions = [supervisor, agent('first')];
+    await open(page);
+    await expect.poll(() => names(page)).toEqual(['first']);
+    api.sessions = [supervisor];
+    await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['pick agent']);
+    await goesOn(page, supervisor);
+  });
+  test('in a workspace of the person too', async ({ page }) => {
+    api.sessions = [supervisor];
+    await open(page);
+    await page.getByLabel('Add workspace').click();
+    await expect(page.locator('.srow')).toHaveCount(1);
+    await expect.poll(() => names(page)).toEqual(['pick agent']);
+    await goesOn(page, supervisor);
+  });
+});
+
+test('the panes a person filled keep their agents over a reload', async ({ page }) => {
+  await page.routeWebSocket(/\/attach/, () => {});
+  api.sessions = [agent('first'), agent('second'), agent('third')];
+  await open(page);
+  const names = () => page.locator('.agent-pill .aname').allInnerTexts();
+  const give = async (pane: number, name: string) => {
+    await page.locator('.agent-pill').nth(pane).click();
+    await page.locator('.agent-menu .menu-item', { hasText: name }).click();
+  };
+  await page.getByLabel('Add workspace').click();
+  await expect.poll(names).toEqual(['first']);
+  await page.locator('.leaf', { has: page.locator('.agent-pill') }).getByLabel('Split right').click();
+  await expect(page.locator('.agent-pill')).toHaveCount(2);
+  await give(0, 'second');
+  await give(1, 'third');
+  await expect.poll(names).toEqual(['second', 'third']);
+  await page.waitForTimeout(700); // the layout is saved
+  await page.reload();
+  await expect(page.locator('.srow')).toHaveCount(3);
+  await page.waitForTimeout(3000); // more than one refresh
+  expect(await names()).toEqual(['second', 'third']);
+});
+
+// What a person chose in a step must fit what the steps before it say now.
+test.describe('a changed choice', () => {
+  const back = (page: Page) => page.getByRole('button', { name: '← Back' }).click();
+  const nextButton = (page: Page) => page.getByRole('button', { name: 'Next →' });
+  const card = (page: Page, name: string) => page.locator('.card', { hasText: name });
+  const skill = (page: Page, row: number, column: number) => page.locator('.skills-grid tbody tr').nth(row).locator('td').nth(column);
+  const teamName = (page: Page) => page.getByLabel('Team name');
+  const account = (page: Page, label: string) => page.locator('.pa-row', { has: page.getByText(label, { exact: true }) }).locator('select');
+  const toRepo = async (page: Page, shape: string) => { await open(page); await page.getByTitle('Spawn agents').click(); await card(page, shape).click(); await next(page); };
+  const toSkills = async (page: Page, shape: string) => {
+    await toRepo(page, shape);
+    await card(page, 'Built-in').click();
+    await page.locator('#new-sb').fill('my-sandbox');
+    await next(page);
+    await expect(page.locator('.skills-grid')).toBeVisible();
+  };
+  const claude = [{ id: 'a', label: 'A', provider: 'claude-oauth' }, { id: 'b', label: 'B', provider: 'claude-oauth' }];
+  const launch = async (page: Page, n: number) => {
+    await page.locator('.next.launch').click();
+    await expect.poll(() => api.launched.length).toBe(n);
+    await expect(page.locator('.wiz')).toHaveCount(0);
+  };
+  const started = (key: string) => Object.fromEntries(api.launched.map((b) => [b.name, b[key]]));
+
+  test('of the shape starts the agents of the new shape', async ({ page }) => {
+    api.vault = [claude[0]];
+    await toSkills(page, 'Trio');
+    await expect(teamName(page)).toHaveValue('trio');
+    await back(page); await back(page);
+    await card(page, 'Solo').click();
+    await next(page); await next(page);
+    await expect(teamName(page)).toHaveValue('solo');
+    await next(page); await next(page);
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await next(page);
+    await launch(page, 1);
+    expect(started('team')).toEqual({ generalist: 'solo' });
+  });
+
+  test('of the shape resets the skills, the type, the model and the account of a member that both shapes have', async ({ page }) => {
+    api.vault = [...claude, { id: 'q', label: 'Q', provider: 'dashscope-api' }];
+    await toSkills(page, 'Trio');
+    await skill(page, 0, 2).click();
+    await expect(skill(page, 0, 2)).toHaveText('✓');
+    await teamName(page).fill('my-team');
+    await next(page);
+    await page.getByLabel('Agent type for qa').selectOption('qwen-code');
+    await page.getByLabel('Model for backend').selectOption('claude-haiku-4-5');
+    await next(page);
+    await account(page, 'backend').selectOption('b');
+    // The same shape once more is no change.
+    await page.getByRole('button', { name: 'Shape' }).click();
+    await card(page, 'Trio').click();
+    await next(page); await next(page);
+    await expect(skill(page, 0, 2)).toHaveText('✓');
+    await next(page);
+    await expect(page.getByLabel('Agent type for qa')).toHaveValue('qwen-code');
+    // Another one is.
+    await page.getByRole('button', { name: 'Shape' }).click();
+    await card(page, 'Duo').click();
+    await next(page); await next(page);
+    await expect(skill(page, 0, 1)).toHaveText('·');
+    await expect(teamName(page)).toHaveValue('my-team'); // the person wrote it
+    await next(page);
+    await expect(page.getByLabel('Agent type for qa')).toHaveValue('claude-code');
+    await expect(page.getByLabel('Model for backend')).toHaveValue('claude-opus-4-7');
+    await next(page);
+    await expect(account(page, 'backend')).toHaveValue('');
+    await expect(nextButton(page)).toBeDisabled();
+  });
+
+  test('of the provider drops the repo of the other one', async ({ page }) => {
+    await toRepo(page, 'Solo');
+    await card(page, 'GitHub').click();
+    await page.locator('.repo', { hasText: 'two' }).click();
+    await expect(nextButton(page)).toBeEnabled();
+    for (const other of ['Built-in', 'GitLab', 'Bitbucket', 'Gitea', 'On-prem', 'GitHub']) {
+      await card(page, other).click();
+      await expect(nextButton(page), other).toBeDisabled();
+    }
+  });
+
+  test('of the name counts only while the name is valid', async ({ page }) => {
+    await toRepo(page, 'Solo');
+    await card(page, 'GitHub').click();
+    await page.locator('.repo', { hasText: 'two' }).click();
+    await card(page, 'Built-in').click();
+    const name = page.locator('#new-sb');
+    for (const [typed, valid] of [['My Repo', false], ['my-repo', true], ['my', false], ['my-repo', true], ['', false]] as const) {
+      await name.fill(typed);
+      await (valid ? expect(nextButton(page), typed).toBeEnabled() : expect(nextButton(page), typed).toBeDisabled());
+      await expect(page.locator('.picked')).toHaveCount(valid ? 1 : 0);
+    }
+    await name.pressSequentially('my-repo.v2');
+    await expect(nextButton(page)).toBeDisabled();
+  });
+
+  test('is shown again when a person comes back to the step', async ({ page }) => {
+    await toSkills(page, 'Solo');
+    await back(page);
+    await expect(page.locator('.card.selected .name')).toHaveText('Built-in');
+    await expect(page.locator('#new-sb')).toHaveValue('my-sandbox');
+    await card(page, 'GitHub').click();
+    await page.locator('.repo', { hasText: 'two' }).click();
+    await next(page);
+    await expect(page.locator('.skills-grid')).toBeVisible();
+    await back(page);
+    await expect(page.locator('.card.selected .name')).toHaveText('GitHub');
+    await expect(page.locator('.repo.selected')).toContainText('two');
+    await expect(page.locator('.picked')).toContainText('example/two');
+    await expect(nextButton(page)).toBeEnabled();
+  });
+
+  test('of the token drops the repo that the old token found', async ({ page }) => {
+    api.vault = [claude[0]];
+    await toRepo(page, 'Solo');
+    await card(page, 'GitHub').click();
+    await page.locator('.repo', { hasText: 'two' }).click();
+    await page.getByRole('button', { name: 'Use a different token' }).click();
+    await page.getByPlaceholder('paste here').fill('good');
+    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(page.locator('.repo', { hasText: 'one' })).toBeVisible();
+    await expect(nextButton(page)).toBeDisabled();
+    await page.locator('.repo', { hasText: 'one' }).click();
+    await next(page);
+    await expect(page.locator('.skills-grid')).toBeVisible();
+    await next(page); await next(page);
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await next(page);
+    await launch(page, 1);
+    expect(api.launched[0]).toMatchObject({ provider_id: 'github-2', clone_url: 'https://git.example.org/one.git' });
+  });
+
+  test('of the type drops the account, and the account on the screen is the one that is used', async ({ page }) => {
+    api.vault = [...claude];
+    await toSkills(page, 'Trio');
+    await next(page); await next(page);
+    for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('b');
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await back(page);
+    await page.getByLabel('Agent type for frontend').selectOption('codex-cli');
+    await page.getByLabel('Agent type for qa').selectOption('gemini-cli');
+    await next(page);
+    await expect(page.locator('.stage4 .state')).toContainText('1 of 3 agents still need an account');
+    await expect(nextButton(page)).toBeDisabled();
+    await back(page);
+    await page.getByLabel('Agent type for frontend').selectOption('qwen-code');
+    await next(page);
+    // One agent of claude-code is left. Its choice is on the screen and can be changed.
+    const only = page.locator('.row', { hasText: 'claude-code' }).locator('select');
+    await expect(only).toHaveValue('b'); // not simply the first one of the list
+    await only.selectOption('a');
+    await next(page);
+    // gemini-cli and qwen-code use the sign-in of the machine: step 5 says so, and the last step lets them go.
+    await launch(page, 3);
+    expect(started('account_id')).toEqual({ backend: 'a', frontend: '', qa: '' });
+    expect(started('agent')).toEqual({ backend: 'claude-code', frontend: 'qwen-code', qa: 'gemini-cli' });
+  });
+
+  test('of the account by a new sign-in reaches every agent, unless there was a choice', async ({ page }) => {
+    const connect = async () => {
+      await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+      await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
+      await page.getByRole('button', { name: 'Save + Connect' }).click();
+      await expect(page.locator('.claude-connect')).toHaveCount(0);
+    };
+    const labels = ['backend', 'frontend', 'qa'];
+    api.vault = [claude[0]]; // used up, or the wrong one
+    await toSkills(page, 'Trio');
+    await next(page); await next(page);
+    for (const label of labels) await expect(account(page, label)).toHaveValue('a');
+    await connect();
+    for (const label of labels) await expect(account(page, label)).toHaveValue('account-1');
+
+    api.vault = [...claude];
+    await page.reload();
+    await toSkills(page, 'Trio');
+    await next(page); await next(page);
+    await account(page, 'backend').selectOption('a');
+    await account(page, 'frontend').selectOption('b');
+    await connect();
+    for (const [i, id] of ['a', 'b', 'account-1'].entries()) await expect(account(page, labels[i])).toHaveValue(id);
+  });
+
+  test('of the model drops an account of another provider', async ({ page }) => {
+    api.vault = [{ id: 'g1', label: 'first', provider: 'groq-api' }, { id: 'g2', label: 'second', provider: 'groq-api' }];
+    await toSkills(page, 'Solo');
+    await next(page);
+    await page.getByLabel('Agent type for generalist').selectOption('opencode');
+    await next(page);
+    const only = page.locator('.row', { hasText: 'opencode' }).locator('select');
+    await expect(only).toHaveValue('g1'); // the model names the provider
+    await only.selectOption('g2');
+    await back(page);
+    await page.getByLabel('Model for generalist').selectOption('cerebras/llama-3.3-70b');
+    await next(page);
+    await expect(only).toHaveValue('');
+    await expect(nextButton(page)).toBeDisabled();
+    await back(page);
+    await page.getByLabel('Model for generalist').selectOption('groq/llama-3.3-70b-versatile');
+    await next(page);
+    await only.selectOption('g2');
+    await next(page);
+    await launch(page, 1);
+    expect(started('account_id')).toEqual({ generalist: 'g2' });
+  });
+
+  test('of no account, for a type with the sign-in of the machine, is kept when a person goes back', async ({ page }) => {
+    api.vault = [{ id: 'k', label: 'a key', provider: 'google-api' }];
+    await toSkills(page, 'Solo');
+    await next(page);
+    await page.getByLabel('Agent type for generalist').selectOption('gemini-cli');
+    await next(page);
+    const only = page.locator('.row', { hasText: 'gemini-cli' }).locator('select');
+    await expect(only).toHaveValue('k'); // the only one there is
+    await only.selectOption('');
+    await next(page);
+    await back(page);
+    await expect(page.locator('.stage4 .state')).toBeVisible();
+    await expect(only).toHaveValue('');
+    await next(page);
+    await launch(page, 1);
+    expect(started('account_id')).toEqual({ generalist: '' });
+  });
+
+  test('of the last step is kept when a person goes back', async ({ page }) => {
+    api.vault = [claude[0]];
+    await open(page);
+    await toAccounts(page);
+    await next(page);
+    await page.getByLabel(/Graphify/).uncheck();
+    await back(page);
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await next(page);
+    await expect(page.getByLabel(/Graphify/)).not.toBeChecked();
+    await launch(page, 1);
+    expect(started('disable_graphify')).toEqual({ generalist: true });
+  });
+
+  test('is not possible while the agents start', async ({ page }) => {
+    api.vault = [claude[0]];
+    api.launchTakes = 700;
+    await open(page);
+    await toAccounts(page);
+    await next(page);
+    await page.locator('.next.launch').click();
+    await expect(page.locator('.status-spawning')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Repo' })).toBeDisabled();
+    await expect(page.locator('.wiz')).toHaveCount(0);
+  });
+});
+
+test('a key that is saved during a sign-in leaves the sign-in alone', async ({ page }) => {
+  await open(page);
+  await toAccounts(page, 'Trio');
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByLabel('Agent type for qa').selectOption('qwen-code');
+  await next(page);
+  await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+  const code = page.getByPlaceholder('e.g. abc123#xyz789');
+  await code.fill('half');
+  await page.getByRole('button', { name: '+ Add key' }).click();
+  await page.locator('.keyfield').fill('good');
+  await page.getByRole('button', { name: 'Save key' }).click();
+  await expect(page.locator('.row', { hasText: 'qwen-code' }).locator('select')).toHaveValue('key-dashscope-api');
+  await expect(code).toHaveValue('half');
+  expect(api.calls.filter((c) => /login-(begin|cancel)/.test(c))).toEqual(['POST /api/v1/claude-tokens/login-begin']);
+});
+
+test('a sign-in that ended by itself can be started again', async ({ page }) => {
+  await open(page);
+  await toAccounts(page);
+  await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+  await page.getByPlaceholder('e.g. abc123#xyz789').fill('late');
+  await page.getByRole('button', { name: 'Save + Connect' }).click();
+  await expect(page.locator('.claude-connect .connect-error')).toContainText('this sign-in has ended');
+  await expect(page.locator('.claude-connect')).not.toContainText('Submitting');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.url-block a')).toContainText('helper-2');
+});
+
+for (const [runtime, says] of [['bare', /git repository on this machine/], ['podman', /Gitea container, started with podman/]] as const) {
+  test(`the wizard says what the sandbox is with the runtime ${runtime}`, async ({ page }) => {
+    api.runtime = runtime;
+    api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+    await open(page);
+    await toAccounts(page);
+    await next(page);
+    await expect(page.locator('.th-meta')).toContainText('my-sandbox');
+    await expect(page.locator('.th-meta')).not.toContainText('chepherd');
+    await page.locator('.preflight-details summary').click();
+    await expect(page.locator('.preflight-details .check', { hasText: 'sandbox' })).toContainText(says);
+    if (runtime === 'bare') await expect(page.locator('.wiz')).not.toContainText('Gitea');
+    await page.locator('.next.launch').click();
+    await expect.poll(() => api.launched.length).toBe(1);
+    expect(api.launched[0].provider_id).toBe('embedded');
+    expect(api.launched[0].cwd).toMatch(/\/my-sandbox$/);
+  });
+}
+
+test('a refused start is told to the end', async ({ page }) => {
+  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.failLaunchOf = 'generalist';
+  api.launchError = 'the account has expired: ' + 'the service gives no answer. '.repeat(8) + 'Remove this account under Settings.';
+  await open(page);
+  await toAccounts(page);
+  await next(page);
+  await page.locator('.next.launch').click();
+  await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
+});
+
+test('the header shows the version of the daemon', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.brand-ver')).toHaveText('v1.2.3');
+});
+
+test('on a phone every pane is on the screen', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  api.sessions = [agent('one')];
+  await open(page);
+  await expect(page.locator('.leaf')).toHaveCount(3);
+  await page.screenshot({ path: info.outputPath('dashboard-phone.png') });
+  for (const leaf of await page.locator('.leaf').all()) {
+    const box = (await leaf.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.width).toBeGreaterThan(300);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.height).toBeGreaterThan(100);
+    expect(box.y + box.height).toBeLessThanOrEqual(844);
+  }
+});

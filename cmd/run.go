@@ -374,8 +374,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
 	// and remote-TUI clients. Disabled when --listen "".
 	var httpSrv *http.Server
+	endSignIns := func() {}
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
+		endSignIns = rs.EndSignIns
 		rs.WebDir = runFlagWebDir
 		rs.Profile = &prof
 		rs.AgentCardStore = store.AgentCards()
@@ -668,6 +670,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		if httpSrv != nil {
 			_ = httpSrv.Close()
 		}
+		endSignIns()
 		mcpSrv.Stop()
 		for _, info := range rt.List() {
 			_ = rt.Stop(info.Name)

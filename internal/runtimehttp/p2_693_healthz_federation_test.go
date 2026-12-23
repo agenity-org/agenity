@@ -53,3 +53,10 @@ func TestP2_693_Healthz_OmitsFederationWhenMeshOff(t *testing.T) {
 		t.Fatalf("federation block present with mesh off: %v", out)
 	}
 }
+
+// The header of the dashboard shows it (#770).
+func TestHealthz_TellsTheVersion(t *testing.T) {
+	if out := healthzFor(t, "", ""); out["version"] != Version {
+		t.Fatalf("version = %v, want %q", out["version"], Version)
+	}
+}

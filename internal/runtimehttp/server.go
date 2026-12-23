@@ -67,6 +67,7 @@ type Server struct {
 	// tokenBefore: sign-in session without a container → the access token that
 	// was in the shared home when the sign-in began.
 	tokenBefore sync.Map
+	signIns     signIns           // running sign-in helpers (sign_in_helper.go)
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
@@ -1019,10 +1020,14 @@ func (s *Server) ServeOn(addr string) (*http.Server, error) {
 
 // ---- handlers ----
 
+// Version is the version /healthz reports. It is empty until cmd sets it.
+var Version string
+
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	resp := map[string]any{
 		"ok":       true,
+		"version":  Version,
 		"sessions": len(s.rt.List()),
 		"ts":       time.Now().UTC(),
 	}
@@ -1270,11 +1275,14 @@ func (s *Server) resolveEmbeddedCwd(repoName, fallbackCwd string) (string, error
 	if repoName == "" {
 		repoName = "workspace"
 	}
+	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
+		return localSandbox(s.rt.StateDir(), repoName)
+	}
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
 	if err != nil {
 		return fallbackCwd, fmt.Errorf("embedded gitea: %w", err)
 	}
-	dir := filepath.Join(s.rt.StateDir(), "workspaces", "embedded-"+sanitizeID(repoName))
+	dir := sandboxDir(s.rt.StateDir(), repoName)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
 		_ = os.MkdirAll(dir, 0o755)
 		cmd := exec.Command("git", "clone", "--depth=1", info.CloneURLForRepo(repoName), dir)
@@ -2577,9 +2585,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	if team == "" {
 		team = p.Name
 	}
-	cwd, _ := s.resolveProviderCwd(req.ProviderID, req.Cwd, req.CloneURL)
-	if cwd == "" {
-		cwd = os.Getenv("HOME")
+	cwd, err := s.resolveProviderCwd(req.ProviderID, req.Cwd, req.CloneURL)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
 	}
 	// Spawn each member; auto-join to team
 	effectiveTopology := p.Topology
@@ -3502,8 +3511,8 @@ func trimTUIHelperSuffix(v string) string {
 	return v
 }
 
-// claudeLoginBegin spawns an ephemeral agent with NO Claude credentials
-// in its secrets dir. claude-code's first-run prompt prints the OAuth
+// claudeLoginBegin starts a sign-in helper: claude-code with NO Claude
+// credentials in its secrets dir. Its first-run prompt prints the OAuth
 // URL within seconds; the URL is captured via /login-url polling.
 func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -3515,8 +3524,6 @@ func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := fmt.Sprintf("oauth-capture-%d", time.Now().UnixNano())
-	// Pass an unresolvable ClaudeTokenID to force materializeAgentSecrets
-	// to skip both vault + host fallback.
 	// Use a small dedicated cwd to avoid mounting the operator's full
 	// home dir + interfering with their .mcp.json symlink.
 	cwd := filepath.Join(s.rt.StateDir(), "oauth-cwd")
@@ -3524,26 +3531,19 @@ func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 	if path, bare := s.signInFile(name); bare {
 		s.tokenBefore.Store(name, signInToken(path))
 	}
-	_, sess, err := s.rt.Spawn(runtime.SpawnSpec{
-		Name:          name,
-		AgentSlug:     "claude-code",
-		Team:          "default",
-		Role:          runtime.RoleWorker,
-		Cwd:           cwd,
-		ClaudeTokenID: "__none__",
-	})
+	sess, stop, err := s.rt.StartSignInHelper(name, cwd)
 	if err != nil {
-		http.Error(w, "spawn: "+err.Error(), http.StatusInternalServerError)
+		s.tokenBefore.Delete(name)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.signIns.add(name, sess, func() { stop(); s.tokenBefore.Delete(name) })
 	// claude-code on first run shows a sequence of prompts before the
 	// OAuth URL: theme picker → "use API key?" (if env has one) → intro
 	// "Press Enter to continue" → "Bypass permissions" warning. Watch
 	// the ring buffer for marker text and inject the right reply only
 	// AFTER each marker appears — blind Enter-spam races the prompts.
-	if sess != nil {
-		go autoDismissClaudeFirstRunPrompts(sess)
-	}
+	go autoDismissClaudeFirstRunPrompts(sess)
 	writeJSON(w, http.StatusAccepted, map[string]string{"name": name})
 }
 
@@ -3744,9 +3744,10 @@ func (s *Server) claudeLoginURL(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name required", http.StatusBadRequest)
 		return
 	}
-	sess, _ := s.rt.Get(name)
+	sess, done := s.signIns.use(name)
+	defer done()
 	if sess == nil {
-		http.Error(w, "no such session", http.StatusNotFound)
+		http.Error(w, signInEnded, http.StatusNotFound)
 		return
 	}
 	sub, replay, err := sess.Subscribe(1)
@@ -3790,9 +3791,10 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "code required", http.StatusBadRequest)
 		return
 	}
-	sess, _ := s.rt.Get(name)
+	sess, done := s.signIns.use(name)
+	defer done()
 	if sess == nil {
-		http.Error(w, "no such session", http.StatusNotFound)
+		http.Error(w, signInEnded, http.StatusNotFound)
 		return
 	}
 	// Without containers the agent signs in to the daemon's own home. That
@@ -3852,8 +3854,7 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// other copy's sign-in. "host" is the id claudeTokens lists for it.
 		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 10*time.Second,
 			func() { _, _ = sess.Inject([]byte("\r")) })
-		_ = s.rt.Stop(name)
-		s.tokenBefore.Delete(name)
+		s.signIns.end(name)
 		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
 		return
 	}
@@ -3866,8 +3867,8 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// Terminate the ephemeral agent — its job is done.
-	_ = s.rt.Stop(name)
+	// Terminate the helper — its job is done.
+	s.signIns.end(name)
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "label": label})
 }
 
@@ -3921,8 +3922,7 @@ func waitForFirstRun(path string, limit time.Duration, enter func()) {
 	}
 }
 
-// claudeLoginCancel terminates an in-progress login-capture agent
-// without saving anything. Idempotent.
+// claudeLoginCancel ends a sign-in helper without saving anything. Idempotent.
 func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3933,13 +3933,11 @@ func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name required", http.StatusBadRequest)
 		return
 	}
-	_ = s.rt.Stop(name)
-	s.tokenBefore.Delete(name)
-	// #646 — Stop only clears the runtime registry. The persisted
-	// SessionStore row remains and listSessionsMerged surfaces it
-	// with live=false, leaving the cancelled oauth-capture session
-	// permanently visible in the topbar. Delete the persisted row.
-	if s.SessionStore != nil {
+	s.signIns.end(name)
+	// #646 — versions before #770 ran the helper as an agent and may have
+	// left its row in the SessionStore, which listSessionsMerged shows
+	// with live=false. Delete it.
+	if s.SessionStore != nil && strings.HasPrefix(name, "oauth-capture-") {
 		_ = s.SessionStore.Delete(r.Context(), name)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"cancelled": name})

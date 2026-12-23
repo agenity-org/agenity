@@ -18,6 +18,7 @@ package runtimehttp
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,9 +27,20 @@ import (
 )
 
 func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testing.T) {
+	// A podman that answers yes: Gitea is the sandbox only where agents run in
+	// containers. Without them it is local_sandbox.go.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "")
 	rt, err := runtime.New(t.TempDir())
 	if err != nil {
 		t.Fatalf("runtime.New: %v", err)
+	}
+	if n := rt.ContainerRuntime().Name(); n != "podman" {
+		t.Fatalf("container runtime %q, want podman", n)
 	}
 	s := &Server{rt: rt}
 

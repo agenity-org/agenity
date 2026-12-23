@@ -13,6 +13,8 @@
     5. server injects code into agent PTY, harvests credentials.json,
        upserts vault, terminates ephemeral agent, returns the new
        token's vault id.
+  Leaving in any other way (Cancel, the wizard, the page) ends the
+  ephemeral agent; the server ends it too when nobody asks for it (#770).
 
   Same conversational shape as the git-PAT inline flow: button → status
   → URL → code paste → done. No browser alert(); inline error banner.
@@ -23,13 +25,15 @@
     oncancel():          fires when the operator cancels mid-flow.
 -->
 <script>
+  import { onMount } from 'svelte';
+
   // autostart=true: begin the OAuth flow on mount so the parent's
   // "+ Connect Claude account" click goes straight to "Spawning
   // capture agent…" — no double-button.
   let { oncomplete, oncancel, autostart = false } = $props();
 
   let oauthMode = $state(false);
-  let oauthAgentName = $state('');
+  let oauthAgentName = ''; // no $state: while a component goes away Svelte hands out the value from before
   let oauthURL = $state('');
   let oauthCode = $state('');
   let oauthLabel = $state('');
@@ -37,6 +41,8 @@
   let oauthError = $state('');
   let oauthStatus = $state('');
   let oauthPollHandle = null;
+  let left = false;       // the person went away from this sign-in
+  let submitting = false; // the server has the code and ends the agent itself
 
   const API = '/api/v1';
 
@@ -44,13 +50,34 @@
     if (autostart) beginOAuthLogin();
   });
 
+  // keepalive: the request goes out although the page is being closed.
+  function endAgent(name) {
+    if (name) fetch(`${API}/claude-tokens/login-cancel/${name}`, { method: 'POST', keepalive: true }).catch(() => {});
+  }
+  function leave(cancelled) {
+    left = true;
+    if (cancelled || !submitting) endAgent(oauthAgentName); // a code that was sent may still be saved
+    resetState();
+  }
+  onMount(() => {
+    const leavePage = () => {
+      const running = oauthMode || oauthBusy;
+      leave();
+      if (running) oauthError = 'This sign-in ended when you left the page.'; // seen when the browser goes back to it
+    };
+    window.addEventListener('pagehide', leavePage);
+    return () => { window.removeEventListener('pagehide', leavePage); leave(); };
+  });
+
   async function beginOAuthLogin() {
+    left = false;
     oauthBusy = true; oauthError = ''; oauthURL = ''; oauthCode = '';
     oauthStatus = 'Spawning capture agent…';
     try {
       const r = await fetch(`${API}/claude-tokens/login-begin`, { method: 'POST' });
       if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
       const d = await r.json();
+      if (left) { endAgent(d.name); return; }
       oauthAgentName = d.name;
       oauthMode = true;
       oauthStatus = 'Waiting for Claude to print the login URL…';
@@ -70,12 +97,14 @@
         const r = await fetch(`${API}/claude-tokens/login-url/${oauthAgentName}`);
         if (r.status === 200) {
           const d = await r.json();
+          if (left) return;
           oauthURL = d.url;
           oauthStatus = 'Click the link below to authorise, then paste the code that Claude shows you.';
           oauthBusy = false;
           return;
         }
       } catch {}
+      if (left) return;
       if (attempts > 60) {
         oauthError = 'Capture agent never printed a Claude login URL. Cancel and retry.';
         oauthBusy = false;
@@ -93,28 +122,35 @@
     }
     oauthBusy = true; oauthError = '';
     oauthStatus = 'Submitting code to capture agent…';
+    const name = oauthAgentName;
+    submitting = true;
     try {
-      const r = await fetch(`${API}/claude-tokens/login-submit/${oauthAgentName}`, {
+      const r = await fetch(`${API}/claude-tokens/login-submit/${name}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: oauthCode.trim(), label: oauthLabel.trim() }),
       });
-      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      if (!r.ok) {
+        const why = (await r.text()).trim() || `HTTP ${r.status}`;
+        if (r.status === 404 && !left) { resetState(); oauthError = why; return; } // the agent has ended: offer "Try again"
+        throw new Error(why);
+      }
       const d = await r.json();
-      oncomplete?.(d.id);
+      if (left) return;
       resetState();
+      oncomplete?.(d.id);
     } catch (e) {
+      if (left) { endAgent(name); return; }
+      oauthStatus = '';
       oauthError = e.message || String(e);
       oauthBusy = false;
+    } finally {
+      submitting = false;
     }
   }
 
-  async function cancelOAuthLogin() {
-    if (oauthPollHandle) { clearTimeout(oauthPollHandle); oauthPollHandle = null; }
-    if (oauthAgentName) {
-      try { await fetch(`${API}/claude-tokens/login-cancel/${oauthAgentName}`, { method: 'POST' }); } catch {}
-    }
-    resetState();
+  function cancelOAuthLogin() {
+    leave(true);
     oncancel?.();
   }
 
@@ -219,10 +255,10 @@
   .onprem-row input { padding: 0.4rem 0.55rem; border-radius: 4px; border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5); font: inherit; }
   .optional { color: var(--fg-muted, #888); font-style: italic; font-size: 0.72rem; font-weight: 400; }
   .primary {
-    background: var(--accent-2, #87ceeb); border: 0; color: #0a0a0a;
+    background: var(--accent-2, #87ceeb); border: 0; color: var(--bg-elevated, #0a0a0a);
     padding: 0.45rem 0.95rem; border-radius: 4px; cursor: pointer; font-weight: 600; font: inherit;
   }
-  .primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .primary:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
   .link {
     background: transparent; border: 0; color: var(--accent-2, #87ceeb);
     cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0; text-decoration: underline;
@@ -230,8 +266,8 @@
   .link:hover { color: var(--fg, #fff); }
   .connect-error {
     margin: 0; padding: 0.45rem 0.7rem;
-    background: rgba(231,76,60,0.10); border: 1px solid rgba(231,76,60,0.35);
-    border-radius: 4px; color: #e74c3c; font-size: 0.82rem;
+    background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger, #e74c3c) 35%, transparent);
+    border-radius: 4px; color: var(--danger, #e74c3c); font-size: 0.82rem;
   }
   .actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
 </style>

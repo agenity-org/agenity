@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/agenity-org/agenity/internal/runtimehttp"
 )
 
 // Set at build time via -ldflags. See the Makefile.
@@ -30,6 +32,7 @@ var versionCmd = &cobra.Command{
 
 func init() {
 	Version = versionOr(Version, debug.ReadBuildInfo)
+	runtimehttp.Version = Version
 	rootCmd.AddCommand(versionCmd)
 }
 
