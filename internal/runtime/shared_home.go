@@ -297,37 +297,42 @@ func forLog(argv []string) []string {
 	return out
 }
 
+// hostAccount names the sign-in of this machine where an account is asked for,
+// as the dashboard's list of accounts does.
+const hostAccount = "host"
+
 // validClaudeCreds says whether the access token lives for another minute.
 func validClaudeCreds(payload string) bool {
 	return claudeCredsExpiresAt(payload) > time.Now().Add(time.Minute).UnixMilli()
 }
 
 // hostGoesFirst says whether the machine's own sign-in is used instead of the
-// account from the vault. It is when it lives longer, and never when it has
-// expired itself: the account can be renewed and kept, the file perhaps not.
+// newest account from the vault, when none was picked. It is when it lives
+// longer, and never when it has expired itself: the account can be renewed and
+// kept, the file perhaps not.
 func hostGoesFirst(host, account string) bool {
 	return claudeCredsExpiresAt(host) > claudeCredsExpiresAt(account) && (account == "" || validClaudeCreds(host))
 }
 
-// freshClaudeCreds returns the payload with a token that lives, renewed when
-// needed. An account that cannot be renewed gives way to the machine's own
-// sign-in when that one can. The caller holds claudeRefreshMu.
+// freshClaudeCreds returns the sign-in of one account, the machine's own or a
+// vault entry, renewed and put back when needed. When it cannot be renewed it
+// comes back as it is. The caller holds claudeRefreshMu.
 func (r *Runtime) freshClaudeCreds(payload, vaultID string, fromHost bool, fs agentOAuthCredsSpec) (string, error) {
-	hostFile := hostOAuthCredsPath(fs)
 	if fromHost {
-		return r.renewHostCreds(payload, hostFile)
+		return r.renewHostCreds(payload, hostOAuthCredsPath(fs))
+	}
+	if r.vault != nil && vaultID != "" {
+		// Another start may have renewed it before this one got the lock, and
+		// then the refresh token in payload is spent.
+		if v, err := r.vault.GetValue(vaultID); err == nil && v != "" {
+			payload = v
+		}
 	}
 	if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
 		if r.vault != nil && vaultID != "" {
 			_ = r.vault.UpdateValue(vaultID, refreshed)
 		}
 		return refreshed, nil
-	}
-	if !validClaudeCreds(payload) && hostFile != "" {
-		if host, err := r.renewHostCreds("", hostFile); err == nil && validClaudeCreds(host) {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] the account has expired and cannot be renewed; the sign-in of this machine is used\n")
-			return host, nil
-		}
 	}
 	return payload, nil
 }
@@ -352,19 +357,39 @@ func (r *Runtime) renewHostCreds(payload, hostFile string) (string, error) {
 	}
 	_ = f.Close()
 	refreshed, ok := refreshClaudeOAuthIfNeeded(payload)
+	// The call took a while, and the file may have changed.
+	now, err := os.ReadFile(target)
+	if err == nil && signedInAgain(payload, string(now)) {
+		return string(now), nil // the tokens of the old sign-in have no place there
+	}
 	if !ok {
 		return payload, nil
 	}
-	// The call took a while; claude-code may have written the sign-in of a tool
-	// to the same file by now.
-	if b, err := os.ReadFile(target); err == nil {
-		payload = string(b)
+	if err == nil {
+		payload = string(now) // claude-code may have added the sign-in of a tool
 	}
 	whole := withNewTokens(payload, refreshed)
 	if err := putBack(target, []byte(whole)); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: the renewed sign-in could not be put back: %v\n", hostFile, err)
 	}
 	return whole, nil
+}
+
+// signedInAgain says whether the file holds another refresh token than the one
+// that was sent. A file that cannot be parsed is half written and says nothing.
+func signedInAgain(sent, now string) bool {
+	token := func(payload string) (string, error) {
+		var doc struct {
+			ClaudeAiOauth struct {
+				RefreshToken string `json:"refreshToken"`
+			} `json:"claudeAiOauth"`
+		}
+		err := json.Unmarshal([]byte(payload), &doc)
+		return doc.ClaudeAiOauth.RefreshToken, err
+	}
+	was, _ := token(sent)
+	is, err := token(now)
+	return err == nil && is != was
 }
 
 // putBack replaces the file in one step, or in place where that is not allowed:

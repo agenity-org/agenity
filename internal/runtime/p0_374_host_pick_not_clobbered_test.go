@@ -66,7 +66,7 @@ func TestP0_374_HostPick_NotClobbered_ByVaultReread(t *testing.T) {
 		Name:          "agent-374",
 		ClaudeTokenID: "test-token",
 	}
-	dir, err := rt.materializeAgentSecrets(spec)
+	dir, _, err := rt.materializeAgentSecrets(spec)
 	if err != nil {
 		t.Fatalf("materializeAgentSecrets: %v", err)
 	}

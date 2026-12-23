@@ -2683,7 +2683,8 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 				}
 				return cwd
 			}(),
-			"claude_uuid": "",
+			"claude_uuid":     "",
+			"claude_token_id": req.MemberOverrides[m.Name].ClaudeTokenID,
 		})
 	}
 	teamDir := filepath.Join(s.rt.StateDir(), "teams", team)
@@ -2752,6 +2753,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		role, _ := m["role"].(string)
 		mcwd, _ := m["cwd"].(string)
 		uuid, _ := m["claude_uuid"].(string)
+		account, _ := m["claude_token_id"].(string)
 		if mcwd == "" {
 			mcwd = loose.Cwd
 		}
@@ -2772,7 +2774,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name: name, AgentSlug: agent, Team: team, Role: role0, Cwd: mcwd,
-			SystemPrompt: sysPrompt, AgentArgs: args,
+			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
 		if err != nil {

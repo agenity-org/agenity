@@ -197,6 +197,7 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 	team := info.Team
 	cwd := info.Cwd
 	agentSlug := info.AgentSlug
+	claudeTokenID := info.ClaudeTokenID
 	r.mu.Unlock()
 
 	// Stop the retired shepherd (this also unmaps it from byName so the
@@ -215,6 +216,8 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 		Team:      team,
 		Role:      RoleShepherd,
 		Cwd:       cwd,
+
+		ClaudeTokenID: claudeTokenID,
 	})
 	if err != nil {
 		r.RecordEvent(Event{

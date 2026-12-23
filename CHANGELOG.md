@@ -15,6 +15,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Fixed
 
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- An agent runs on the Claude account that was picked for it as long as that account works or can be renewed, and keeps it over a restart. Before, the machine's own sign-in took its place when it lived longer, and the renewal in the background could move an agent to the newest account. A sign-in on the machine during a renewal is no longer overwritten ([#765](https://github.com/agenity-org/agenity/issues/765)).
 
 ## [0.9.5] — 2026-12-23
 

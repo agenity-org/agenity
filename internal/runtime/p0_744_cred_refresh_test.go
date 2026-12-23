@@ -126,7 +126,7 @@ func TestMaterializeClaudeSecrets_WritesBlankedRefreshToken(t *testing.T) {
 	}
 
 	spec := SpawnSpec{Name: "agent-744", ClaudeTokenID: "test-token"}
-	dir, err := rt.materializeAgentSecrets(spec)
+	dir, _, err := rt.materializeAgentSecrets(spec)
 	if err != nil {
 		t.Fatalf("materializeAgentSecrets: %v", err)
 	}
@@ -180,8 +180,7 @@ func TestMaterializeClaudeSecrets_WritesBlankedRefreshToken(t *testing.T) {
 // injects a fake credPusher that captures (containerName, payload) so it
 // asserts on the BYTES the daemon would push, with NO podman dependency.
 func TestClaudeCredRefresher_RefreshesNearExpiryAgent(t *testing.T) {
-	// HOME isolation so resolveFreshestClaudeCred doesn't pick up a real
-	// developer host ~/.claude/.credentials.json.
+	// HOME isolation: no test touches a real ~/.claude/.credentials.json.
 	t.Setenv("HOME", t.TempDir())
 
 	// Mock Anthropic OAuth endpoint: returns a fresh access+refresh pair.
@@ -230,7 +229,7 @@ func TestClaudeCredRefresher_RefreshesNearExpiryAgent(t *testing.T) {
 
 	// Register a running claude-flavor agent.
 	agentName := "agent-refresh"
-	rt.info["id-1"] = &SessionInfo{ID: "id-1", Name: agentName, AgentSlug: "claude-code"}
+	rt.info["id-1"] = &SessionInfo{ID: "id-1", Name: agentName, AgentSlug: "claude-code", ClaudeAccount: "test-token"}
 
 	// Seed the agent's bind-mounted credential file with a NEAR-EXPIRY
 	// (within threshold) blanked credential, as it would be post-spawn. The
