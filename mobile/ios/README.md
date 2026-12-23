@@ -56,6 +56,8 @@ chepherd-rc-ios/
 
 ## Building
 
+`scripts/ios-build.sh` in the root of the repository builds the app for the simulator from a clean checkout, without signing, into `build/`; with `pictures` it also starts the app and takes a picture. It installs XcodeGen and librsvg with Homebrew when they are missing. By hand:
+
 ```bash
 # One-time on a Mac with Xcode 16+ installed:
 brew install xcodegen
