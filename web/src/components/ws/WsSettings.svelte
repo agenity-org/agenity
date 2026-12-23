@@ -222,7 +222,7 @@
 
       {:else if section === 'about'}
         <h2>workspaces</h2>
-        <p class="lede">An OS-virtual-desktop dashboard for the chepherd mesh.</p>
+        <p class="lede">An OS-virtual-desktop dashboard for the Agenity mesh.</p>
         <ul class="about-list">
           <li><b>Workspaces</b> — named, saved desktops; each holds its own split-tree of panes.</li>
           <li><b>Switch fast</b> — Ctrl+1..9 jump, Ctrl+` / Ctrl+Tab cycle, or click the strip.</li>

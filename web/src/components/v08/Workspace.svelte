@@ -746,7 +746,7 @@
 
 <div class="workspace">
   <header class="topbar">
-    <a href="/" class="brand"><span class="brand-mark">░</span>chepherd<span class="ver">{version}</span></a>
+    <a href="/" class="brand"><span class="brand-mark">░</span>Agenity<span class="ver">{version}</span></a>
     <div class="stats">
       <!-- #148 — pluralize correctly. "1 agent" not "1 agents". -->
       {sessions.length} {sessions.length === 1 ? 'agent' : 'agents'} · {teams.length} {teams.length === 1 ? 'team' : 'teams'} · {memberships.length} {memberships.length === 1 ? 'membership' : 'memberships'}
@@ -873,8 +873,8 @@
        page loads skip this screen. -->
   <div class="backdrop">
     <div class="modal-login">
-      <h2>🔑 chepherd login</h2>
-      <p class="prose">Paste the bootstrap token chepherd printed at startup.</p>
+      <h2>🔑 Agenity login</h2>
+      <p class="prose">Paste the bootstrap token Agenity printed at startup.</p>
       <p class="prose tiny">Find it with: <code>podman exec chepherd cat /home/chepherd/.local/state/chepherd/auth.printed</code></p>
       <textarea bind:value={loginTokenInput} placeholder="eyJhbGc…" rows="4"></textarea>
       {#if loginError}<div class="error">{loginError}</div>{/if}
@@ -976,8 +976,8 @@
       </table>
       <p class="cs-note">
         Plain <kbd>Ctrl+T</kbd> and <kbd>Ctrl+Tab</kbd> are intentionally not bound —
-        browsers capture them at the OS layer. Install chepherd as a PWA
-        (Chrome menu → "Install chepherd…") for those to work too.
+        browsers capture them at the OS layer. Install Agenity as a PWA
+        (Chrome menu → "Install Agenity…") for those to work too.
       </p>
       <p class="cs-note">
         Capture is <strong>{captureMode ? 'ON' : 'OFF'}</strong>. The ⌨ topbar icon

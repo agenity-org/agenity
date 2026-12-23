@@ -417,7 +417,7 @@
         <button
           class="ph-tab-add"
           on:click={() => addTab()}
-          title="new tab (Ctrl+Alt+T · plain Ctrl+T works only when chepherd is installed as a PWA — Chrome steals Ctrl+T from regular tabs)"
+          title="new tab (Ctrl+Alt+T · plain Ctrl+T works only when Agenity is installed as a PWA — Chrome steals Ctrl+T from regular tabs)"
         >+</button>
       </div>
 

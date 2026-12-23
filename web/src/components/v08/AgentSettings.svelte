@@ -464,7 +464,7 @@
         </div>
         </section>
       {:else if tab === 'canon'}
-        <p class="hint">Team CLAUDE.md — every member reads this each tick (chepherd via <code>read_canon</code> MCP). Shared across the whole team.</p>
+        <p class="hint">Team CLAUDE.md — every member reads this each tick (the Scrum Master via <code>read_canon</code> MCP). Shared across the whole team.</p>
         {#if canonEditing}
           <textarea bind:value={canonDraft} rows="18"></textarea>
           <div class="row">
