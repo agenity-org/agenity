@@ -33,7 +33,8 @@ The pattern is expand and contract: the readers in code learn the new name one r
 
 ## Consequences
 
-- An agent image of 0.9.5 or older works with the new daemon, and a new image with an old one.
+- An agent image of 0.9.5 or older works with the new daemon. A new image does not work with an old daemon: its scripts call
+  `agenity.get_task`, which 0.9.5 refuses. Update the daemon first.
 - A model behind a runner of 0.9.5 or older sees the old name in the line and the new one in its briefing. The fields are the
-  same and the line names the tool to call.
+  same.
 - Still to do, when images of 0.9.5 and older are gone: remove `FormatKnockFor`, then the old name from the readers.

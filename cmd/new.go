@@ -56,7 +56,7 @@ func init() {
 	newCmd.Flags().StringVar(&newName, "name", "", "tmux session name (default: <repo>-<N>)")
 	newCmd.Flags().StringVar(&newResume, "resume", "", "resume existing claude UUID")
 	newCmd.Flags().StringVar(&newFork, "fork", "", "fork existing claude UUID")
-	newCmd.Flags().StringVar(&newVCS, "vcs", "", "force vcs adapter (github/gitlab/gitea/local)")
+	newCmd.Flags().StringVar(&newVCS, "vcs", "", "vcs adapter: github, gitlab, gitea or local (has no effect at present)")
 	newCmd.Flags().BoolVar(&newNoLabel, "no-labels", false, "skip creating status/severity labels")
 }
 

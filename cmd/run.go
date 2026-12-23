@@ -79,7 +79,7 @@ var runCmd = &cobra.Command{
 @target in-band relay for agent-to-agent messaging, runtime registry with tribe/role
 metadata.
 
-It starts without any agent. Agents are started in the dashboard. With
+The first start has no agent. Agents are started in the dashboard. With
 --no-shepherd=false it also starts the shepherd, an agent that watches the
 others in the "default" tribe.
 
@@ -116,7 +116,7 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagOpenBaoTokenFile, "openbao-token-file", "",
 		"File path containing the OpenBao auth token (required when --keychain-backend=openbao).")
 	runCmd.Flags().StringVar(&runFlagIOgridEndpoint, "iogrid-endpoint", "",
-		"iogrid recipe-dispatch endpoint URL — empty disables the iogrid extension on agent-card.json. When set, peers can discover this Agenity's iogrid surface via /.well-known/agent-card.json's x-iogrid block.")
+		"iogrid recipe-dispatch endpoint URL (has no effect at present).")
 	runCmd.Flags().StringVar(&runFlagFederationPublicURL, "federation-public-url", "",
 		"this Agenity's public URL announced to peers (default: derived from --listen).")
 	runCmd.Flags().BoolVar(&runFlagFederationMTLS, "federation-mtls", false,
