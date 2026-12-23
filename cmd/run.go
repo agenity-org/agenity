@@ -31,7 +31,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
@@ -80,10 +79,9 @@ var runCmd = &cobra.Command{
 @target in-band relay for agent-to-agent messaging, runtime registry with tribe/role
 metadata.
 
-By default it starts with ZERO workers and ONE shepherd (the meta-supervisor
-watching the "default" tribe). Workers are spawned on demand by the operator
-via the dashboard's "+ spawn agent" button. Pass --no-shepherd to start
-completely empty (4-eyes off).
+It starts without any agent. Agents are started in the dashboard. With
+--no-shepherd=false it also starts the shepherd, an agent that watches the
+others in the "default" tribe.
 
 agenity run is the single entrypoint — it integrates
 runtime, shepherd tier, persistence layer, A2A endpoint, and MCP HTTP into
@@ -731,73 +729,6 @@ func profileNameOrDefault(n string) string {
 	return n
 }
 
-// newAgentCard builds the v0.9.2 A2A Agent Card served at
-// /.well-known/agent-card.json. listenAddr is the chepherd run
-// HTTP/WS listen address (e.g. "127.0.0.1:8080"); it determines
-// the canonical URL advertised on the card so A2A clients hit the
-// correct /jsonrpc endpoint.
-//
-// All three capabilities are advertised; SendMessage is wired to
-// the PTY Deliverer (the other 10 methods still return scaffold
-// errors until S5-S7 sub-branches). All 5 securitySchemes from
-// V0.9.2-ARCHITECTURE.md §6 are listed; runners pick which to
-// require via per-deployment policy.
-//
-// Refs #208.
-func newAgentCard(listenAddr string) *a2a.AgentCard {
-	return &a2a.AgentCard{
-		ProtocolVersion: "1.0",
-		Name:            "chepherd",
-		Description:     "Agenity control-plane Agent — PTY-host runtime + Scrum Master intelligence + A2A endpoint",
-		URL:             "http://" + listenAddr + "/jsonrpc",
-		Version:         Version,
-		Capabilities: a2a.AgentCapabilities{
-			Streaming:         true,
-			PushNotifications: true,
-			ExtendedCard:      true,
-		},
-		DefaultInputModes:  []string{"text"},
-		DefaultOutputModes: []string{"text"},
-		Skills: []a2a.AgentSkill{
-			{
-				ID:          "send-message",
-				Name:        "Send PTY message",
-				Description: "Deliver a text message into an Agenity PTY session keyed by contextId (= Agenity session ID).",
-			},
-		},
-		Security: []map[string][]string{
-			{"mtls": {}},
-			{"httpAuth": {}},
-			{"apiKey": {}},
-			{"oauth2": {}},
-			{"oidc": {}},
-		},
-		SecuritySchemes: map[string]a2a.SecurityScheme{
-			"mtls":     {Type: "mutualTLS"},
-			"httpAuth": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
-			"apiKey":   {Type: "apiKey", In: "header", Name: "X-API-Key"},
-			"oauth2":   {Type: "oauth2"},
-			"oidc":     {Type: "openIdConnect"},
-		},
-		// #577 — A2A v1.0 §4.4 optional Agent Card fields.
-		Provider: &a2a.AgentProvider{
-			URL:          "https://agenity.org",
-			Organization: "Agenity",
-		},
-		DocumentationURL: "https://agenity.org/docs",
-		SupportedInterfaces: []a2a.AgentInterface{
-			{
-				URL:             "http://" + listenAddr + "/jsonrpc",
-				ProtocolBinding: "JSONRPC",
-				ProtocolVersion: "1.0",
-			},
-		},
-		XChepherdP2P:           a2a.DefaultExtension(),
-		XIOgrid:                iogridExtension(),
-		XChepherdMethodAliases: a2a.MethodAliases(),
-	}
-}
-
 // runtimeVaultAdapter adapts *vault.Vault to runtime.VaultProvider — the
 // runtime package can't import vault directly without an import cycle, so
 // we adapt at the cmd layer.
@@ -913,22 +844,6 @@ func pokeShepherd(sess *session.Session, body string) {
 	_, _ = sess.Write([]byte(body))
 	time.Sleep(120 * time.Millisecond)
 	_, _ = sess.Write([]byte("\r"))
-}
-
-// iogridExtension returns the AgentCard's x-iogrid extension shape.
-// Returns nil when --iogrid-endpoint is unset (extension omitted from
-// the marshalled agent-card.json). When set, defaults are populated
-// via a2a.DefaultIOgridExtension() and the Endpoint URL is taken from
-// the operator flag.
-//
-// Refs #318 (#225 row E1).
-func iogridExtension() *a2a.IOgridExtension {
-	if runFlagIOgridEndpoint == "" {
-		return nil
-	}
-	ext := a2a.DefaultIOgridExtension()
-	ext.Endpoint = runFlagIOgridEndpoint
-	return ext
 }
 
 // firstN returns the first n runes of s, or s when shorter.

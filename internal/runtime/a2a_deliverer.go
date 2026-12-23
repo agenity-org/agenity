@@ -206,7 +206,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 // on the bare marker); claude-code gets the bare marker (its briefing
 // pattern-detector handles it).
 func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from string) error {
-	marker := knock.FormatKnock(taskID, from)
+	marker := knock.FormatKnockFor(agentSlug, taskID, from)
 	// Strip the trailing \n from the Marker wire format before PTY
 	// injection. The \n is correct for log/pipe contexts but toxic for
 	// TUI PTY injection: it triggers claude-code's multi-line textarea

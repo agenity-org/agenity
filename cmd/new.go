@@ -110,12 +110,6 @@ func runNew(cmd *cobra.Command, args []string) error {
 		stylepkg.Sprint(stylepkg.BandTrusted, "✓ Agenity will pick this up on the next tick (≤60s)"),
 		stylepkg.Sprint(stylepkg.Ambient, ""))
 
-	if newVCS == "github" {
-		fmt.Printf("\n  %s\n",
-			stylepkg.Sprint(stylepkg.Primary, "label installation requested — install via:"))
-		fmt.Printf("    agenity init --repo %s --labels-only\n", dir)
-	}
-
 	fmt.Printf("\n  %s  tmux attach -t %s\n",
 		stylepkg.Sprint(stylepkg.Primary, "attach now:"),
 		name)

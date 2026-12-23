@@ -3,13 +3,15 @@ package cmd
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
 
 // Set at build time via -ldflags. See the Makefile.
 var (
-	Version   = "0.2.0-rc3"
+	Version   = "dev"
 	Commit    = "unknown"
 	BuildDate = "unknown"
 )
@@ -27,5 +29,18 @@ var versionCmd = &cobra.Command{
 }
 
 func init() {
+	Version = versionOr(Version, debug.ReadBuildInfo)
 	rootCmd.AddCommand(versionCmd)
+}
+
+// versionOr gives a build without -ldflags the version Go itself recorded: the
+// tag for `go install ...@v0.9.6`, a version made from the commit in a clone.
+func versionOr(set string, info func() (*debug.BuildInfo, bool)) string {
+	if set != "dev" {
+		return set
+	}
+	if b, ok := info(); ok && strings.HasPrefix(b.Main.Version, "v") {
+		return strings.TrimPrefix(b.Main.Version, "v")
+	}
+	return set
 }

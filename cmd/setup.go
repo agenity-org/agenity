@@ -199,9 +199,10 @@ func runSetupCmd(_ *cobra.Command, _ []string) error {
 
 	fmt.Println()
 	fmt.Println("Done! Start Agenity with:")
-	fmt.Println("  agenity run")
-	if !monitored {
-		fmt.Println("  agenity run --unmonitored")
+	if monitored {
+		fmt.Println("  agenity run --no-shepherd=false")
+	} else {
+		fmt.Println("  agenity run")
 	}
 	return nil
 }

@@ -37,14 +37,27 @@ const Marker = "[agenity-knock taskID=%s from=%s]\n"
 // regex.
 const MarkerPrefix = "[agenity-knock "
 
-// oldMarkerPrefix is the name until 0.9.5. A runner of that version still
-// writes it, so it is read, never written.
+// oldMarkerPrefix is the name until 0.9.5. It is still read, and
+// FormatKnockFor still writes it to two agents.
 const oldMarkerPrefix = "[chepherd-knock "
 
 // FormatKnock returns the marker string for the given taskID + from
 // name, ready to write to the recipient's PTY.
 func FormatKnock(taskID, from string) string {
 	return fmt.Sprintf(Marker, taskID, from)
+}
+
+// FormatKnockFor is FormatKnock for one kind of agent. lean-coder and
+// tool-coder read the marker with code of their own in the agent image, which
+// is updated apart from the daemon: an image of 0.9.5 or older knows only the
+// old name, and a line it does not know is answered as chat, so the message is
+// lost. They get the old name until such images are gone (docs/adr/0001).
+func FormatKnockFor(agentSlug, taskID, from string) string {
+	line := FormatKnock(taskID, from)
+	if agentSlug == "lean-coder" || agentSlug == "tool-coder" {
+		return oldMarkerPrefix + strings.TrimPrefix(line, MarkerPrefix)
+	}
+	return line
 }
 
 // knockRE matches a knock marker anywhere in a byte stream. The

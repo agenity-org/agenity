@@ -33,8 +33,7 @@ Designed to run alongside the judge daemon: judge handles divergence
 detection (expensive, infrequent), live handles dashboard freshness (cheap,
 constant).
 
-State dir defaults to ~/.local/state/chepherd-shadow/sessions/ — the same
-dir 'agenity shadow' writes to.`,
+State dir defaults to ~/.local/state/chepherd-shadow/sessions/.`,
 	RunE: runLive,
 }
 

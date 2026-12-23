@@ -233,7 +233,7 @@ func runDoctorMCP() error {
 	if err != nil {
 		fmt.Printf("  ✗ DNS resolve %s FAILED: %v\n", host, err)
 		fmt.Println()
-		fmt.Println("    HINT: host name doesn't resolve. Check Agenity container is on same podman network as agent.")
+		fmt.Println("    HINT: host name doesn't resolve. Check that the container 'chepherd' is on the agent's podman network.")
 		fmt.Println("    HINT: if CHEPHERD_MCP_URL uses the host 'chepherd' but you're on slirp4netns, switch to 'host.containers.internal'.")
 		return fmt.Errorf("DNS lookup failed")
 	}

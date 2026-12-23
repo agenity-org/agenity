@@ -56,7 +56,7 @@ release:
   header: |
     # Agenity {{ .Version }}
 
-    A runtime and dashboard for teams of AI coding agents. The command is `chepherd`.
+    A runtime and dashboard for teams of AI coding agents. The command is `agenity`. The archives hold it under its old name, `chepherd`; the installer sets up both.
 
     Install via:
     ```

@@ -210,3 +210,22 @@ func TestReKnock_StopsMidLoopWhenFetched(t *testing.T) {
 		t.Fatalf("re-knock count = %d, want 1 or 2 (stopped after fetch, not full max)", got)
 	}
 }
+
+// The scripts of lean-coder and tool-coder are in the agent image; one of 0.9.5
+// or older reads only the old marker.
+func TestKnock_TheLineEachAgentCanRead(t *testing.T) {
+	for slug, want := range map[string]string{
+		"claude-code": "[agenity-knock taskID=t-1 from=operator]",
+		"opencode":    "[agenity-knock taskID=t-1 from=operator]",
+		"lean-coder":  "[chepherd-knock taskID=t-1 from=operator]",
+		"tool-coder":  "[chepherd-knock taskID=t-1 from=operator]",
+	} {
+		sink := &injectSink{}
+		if err := newReknockDeliverer(&captureTaskRepo{}).injectKnock(sink, slug, "t-1", "operator"); err != nil {
+			t.Fatal(err)
+		}
+		if got := sink.joined(); !strings.HasPrefix(got, want) {
+			t.Errorf("%s gets %q, want %q", slug, got, want)
+		}
+	}
+}
