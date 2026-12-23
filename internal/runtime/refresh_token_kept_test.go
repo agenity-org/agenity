@@ -45,6 +45,52 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 		}
 	})
 
+	t.Run("with containers the machine's own sign-in gets it back", func(t *testing.T) {
+		posts.Store(0)
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		path := filepath.Join(home, ".claude", ".credentials.json")
+		write(t, path, strings.Replace(stalePayload(), "{", `{"mcpOAuth":{"mine":1},`, 1))
+		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}}
+		for _, name := range []string{"a", "b"} {
+			if _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: "claude-code", ClaudeTokenID: "host"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := posts.Load(); n != 1 {
+			t.Errorf("%d renewals for two agents, want 1", n)
+		}
+		got := mustRead(t, path)
+		for _, want := range []string{"RT-new", "AT-new", "mcpOAuth", "subscriptionType"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("the file lost %s: %s", want, got)
+			}
+		}
+	})
+
+	t.Run("a sign-in that cannot be put back is not renewed", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes anywhere")
+		}
+		posts.Store(0)
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		dir := filepath.Join(home, ".claude")
+		write(t, filepath.Join(dir, ".credentials.json"), stalePayload())
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chmod(dir, 0o700) }()
+		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}}
+		_, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", AgentSlug: "claude-code"})
+		if err == nil || !strings.Contains(err.Error(), "has expired") {
+			t.Errorf("error %v, want one that says what to do", err)
+		}
+		if n := posts.Load(); n != 0 {
+			t.Errorf("the refresh token was spent %d times", n)
+		}
+	})
+
 	t.Run("an account the spawn did not name gets it back", func(t *testing.T) {
 		posts.Store(0)
 		t.Setenv("HOME", t.TempDir())
@@ -62,4 +108,22 @@ func TestARenewedSignInIsNeverLost(t *testing.T) {
 			t.Errorf("the vault still holds the spent token: %s", v)
 		}
 	})
+}
+
+// The clean-up of a start runs late. It must not take the folder of the next
+// start of the same agent, which then failed for want of its sign-in.
+func TestCleanUpLeavesALaterStartAlone(t *testing.T) {
+	parent := t.TempDir()
+	old, own, later := filepath.Join(parent, "spawn-100"), filepath.Join(parent, "spawn-200"), filepath.Join(parent, "spawn-300")
+	for _, dir := range []string{old, own, later} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleanupStaleSecretsDirs(parent, own)
+	for dir, stays := range map[string]bool{old: false, own: true, later: true} {
+		if _, err := os.Stat(dir); (err == nil) != stays {
+			t.Errorf("%s stays: %v, want %v", filepath.Base(dir), err == nil, stays)
+		}
+	}
 }

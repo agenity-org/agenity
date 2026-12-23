@@ -8,14 +8,14 @@ Everything since 0.9.2. The tag v0.9.4 exists and has no release.
 
 ### Changed
 
-- The product is called **Agenity** in the dashboard, the web pages, the phone apps and the README. The command also answers to `agenity`, and every setting `CHEPHERD_X` can be given as `AGENITY_X`; the old names keep working and win when both are set.
+- The product is called **Agenity** in the dashboard, the web pages, the phone apps and the README. The command also answers to `agenity`, and a setting the program reads as `CHEPHERD_X` can be given as `AGENITY_X`; the old names keep working and win when both are set. The scripts and the relay still read only the old names.
 - A dashboard port that is taken stops the program with an error. It used to say it was listening.
 
 ### Fixed
 
-- Without containers, agents no longer write to `~/.claude/CLAUDE.md` in your home. Settings files of other agents that would be replaced there are kept beside the new ones.
+- Without containers, agents no longer write to `~/.claude/CLAUDE.md` in your home. Settings of other agents there are added to yours, and a file that has to be replaced is copied beside it first.
 - Without containers, the sign-in screen no longer reports a failure after a sign-in to Claude that worked.
-- Every agent type gets its briefing and skills in a container.
+- Every agent type gets its briefing and skills in a container. Docker is used only when it has the agent image.
 - The tool server no longer answers notifications, and the tool bridge ends when the server is gone.
 - The first start on a new machine creates its data folder ([#674](https://github.com/agenity-org/agenity/issues/674)).
 

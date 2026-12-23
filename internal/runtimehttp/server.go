@@ -3827,7 +3827,8 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// Every agent uses this same file, and claude-code renews it there.
 		// A copy in the vault would be renewed too, and each renewal ends the
 		// other copy's sign-in. "host" is the id claudeTokens lists for it.
-		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 5*time.Second)
+		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 10*time.Second,
+			func() { _, _ = sess.Inject([]byte("\r")) })
 		_ = s.rt.Stop(name)
 		s.tokenBefore.Delete(name)
 		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
@@ -3879,9 +3880,14 @@ func signInToken(path string) string {
 
 // waitForFirstRun gives claude-code time to note in ~/.claude.json who signed
 // in. It writes the sign-in first; stopped before the second step, it would ask
-// the next agent to sign in again.
-func waitForFirstRun(path string, limit time.Duration) {
-	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+// the next agent to sign in again. Between the two it waits for Enter.
+func waitForFirstRun(path string, limit time.Duration, enter func()) {
+	start := time.Now()
+	for n := 1; time.Since(start) < limit; time.Sleep(200 * time.Millisecond) {
+		if time.Since(start) > time.Duration(n)*time.Second {
+			enter()
+			n++
+		}
 		var c struct {
 			Account json.RawMessage `json:"oauthAccount"`
 			Done    bool            `json:"hasCompletedOnboarding"`

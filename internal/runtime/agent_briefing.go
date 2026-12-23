@@ -194,17 +194,7 @@ func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon strin
 	// recipes the agent can follow verbatim.
 	b.WriteString("\n## Available skills\n\n")
 	b.WriteString("Your runtime does not expose a `/skills` command the way claude-code does, so the chepherd skill recipes are embedded inline below. Treat each as a procedure you can follow when the situation matches its description.\n\n")
-	skills := renderSkillSet(spec)
-	names := make([]string, 0, len(skills))
-	for name := range skills {
-		names = append(names, name)
-	}
-	sort.Strings(names) // stable, reproducible ordering across reruns
-	for _, name := range names {
-		fmt.Fprintf(&b, "### skill: %s\n\n", name)
-		b.WriteString(skills[name])
-		b.WriteString("\n")
-	}
+	writeEmbeddedSkills(&b, spec)
 
 	// Embedded team canon — same content materializeTeamCanon writes to
 	// the team's CanonPath. claude-code reads that file via the mount +
@@ -220,6 +210,20 @@ func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon strin
 		}
 	}
 	return b.String()
+}
+
+func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
+	skills := renderSkillSet(spec)
+	names := make([]string, 0, len(skills))
+	for name := range skills {
+		names = append(names, name)
+	}
+	sort.Strings(names) // stable, reproducible ordering across reruns
+	for _, name := range names {
+		fmt.Fprintf(b, "### skill: %s\n\n", name)
+		b.WriteString(skills[name])
+		b.WriteString("\n")
+	}
 }
 
 // renderCompactFlavorBriefing is the TPM-fit AGENTS.md for opencode: just

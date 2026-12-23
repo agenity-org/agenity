@@ -523,6 +523,9 @@ func (r *DockerRuntime) Available() error {
 	if err := exec.Command("docker", "info").Run(); err != nil {
 		return fmt.Errorf("docker daemon not running")
 	}
+	if err := exec.Command("docker", "image", "inspect", "chepherd-agent:latest").Run(); err != nil {
+		return fmt.Errorf("chepherd-agent:latest image not found; build it from Dockerfile.agent")
+	}
 	return nil
 }
 func (r *DockerRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {

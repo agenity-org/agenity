@@ -197,7 +197,7 @@ Sent ONCE at connection establishment by the daemon.
   "ts": "...",
   "seq": 1,
   "payload": {
-    "bastion_id": "emrah-bastion-01",     // operator-chosen, stable
+    "bastion_id": "bastion-01",     // operator-chosen, stable
     "user_id": "alice@example.com",        // from auth token claim
     "chepherd_version": "0.2.0",
     "capabilities": ["pause", "unpause", "inject", "refresh", "tmux_attach"],

@@ -11,7 +11,7 @@ import (
 func TestRoundtrip(t *testing.T) {
 	var seq atomic.Uint64
 	payload := RegisterPayload{
-		BastionID:       "emrah-bastion-01",
+		BastionID:       "bastion-01",
 		UserID:          "alice@example.com",
 		ChepherdVersion: "0.2.0",
 		Capabilities:    []string{"pause", "inject"},

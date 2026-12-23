@@ -72,6 +72,12 @@ func TestSharedHomeKeepsEveryOwnFile(t *testing.T) {
 				r.writeFlavorMCPConfig(spec, home)
 			}
 			for rel, body := range own {
+				if strings.HasSuffix(rel, ".json") {
+					if !strings.Contains(mustRead(t, filepath.Join(home, rel)), "mine") {
+						t.Errorf("%s: the person's settings in %s are gone", a.Slug, rel)
+					}
+					continue
+				}
 				if !survives(t, filepath.Join(home, rel), body) {
 					t.Errorf("%s: the person's own %s is gone", a.Slug, rel)
 				}
@@ -109,7 +115,7 @@ func TestSharedHomeClaudeGetsItsBriefingAsAnArgument(t *testing.T) {
 			break
 		}
 	}
-	for _, want := range []string{"**Team**: `team-x`", "OWN PROMPT", "does not change"} {
+	for _, want := range []string{"**Team**: `team-x`", "OWN PROMPT", "does not change", "### skill: peer-message"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("claude was started without %q", want)
 		}
@@ -133,10 +139,11 @@ func TestSharedHomeSetsAsideAnOldBriefing(t *testing.T) {
 		body  string
 		stays bool
 	}{
-		"generated": {old, false},
-		"quoted":    {ownText + old, true},
-		"extended":  {old + "\n" + ownText, true},
-		"own":       {ownText, true},
+		"generated":    {old, false},
+		"quoted":       {ownText + old, true},
+		"extended":     {old + "\n" + ownText, true},
+		"rules inside": {strings.Replace(old, "## How to talk to peers", "## 🛑 HARD RULE\n\nMine.\n\n## How to talk to peers", 1), true},
+		"own":          {ownText, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -151,4 +158,90 @@ func TestSharedHomeSetsAsideAnOldBriefing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What a person, or the agent's program, changes later stays too: other settings
+// in the same file, a setting of ours they changed and text in a copy beside it.
+func TestSharedHomeKeepsLaterChanges(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	settings := filepath.Join(home, ".gemini", "settings.json")
+	text := filepath.Join(home, ".gemini", "GEMINI.md")
+	start := func(name string) {
+		spec := SpawnSpec{Name: name, AgentSlug: "gemini-cli", Team: "team-x", Role: "worker"}
+		r.writeBriefing(spec, home, nil)
+		r.writeFlavorMCPConfig(spec, home)
+	}
+	kept := func(of string) int {
+		m, _ := filepath.Glob(of + ".before-agenity-*")
+		return len(m)
+	}
+	start("a1")
+	start("a2") // another agent: other names in both files, and nothing of a person
+	if n := kept(settings) + kept(text); n != 0 {
+		t.Fatalf("%d copies of our own files", n)
+	}
+
+	write(t, settings, strings.Replace(mustRead(t, settings), "{", `{"theme":"mine","big":9007199254740993,`, 1))
+	start("a1")
+	if got := mustRead(t, settings); !strings.Contains(got, `"theme": "mine"`) || !strings.Contains(got, "9007199254740993") {
+		t.Errorf("settings.json lost what was added:\n%s", got)
+	}
+	if n := kept(settings); n != 0 {
+		t.Errorf("%d copies of settings that lost nothing", n)
+	}
+
+	changed := strings.Replace(mustRead(t, settings), "gemini-3.1-flash-lite", "my-own-model", 1)
+	write(t, settings, changed)
+	extended := mustRead(t, text) + "\nAlways answer in Turkish.\n"
+	write(t, text, extended)
+	start("a1")
+	start("a1")
+	if !survives(t, settings, changed) || kept(settings) != 1 {
+		t.Errorf("the changed model is not in the one copy (%d)", kept(settings))
+	}
+	if !survives(t, text, extended) || kept(text) != 1 {
+		t.Errorf("the text added to GEMINI.md is not in the one copy (%d)", kept(text))
+	}
+}
+
+// A person's own settings that already name our tool server are theirs.
+func TestSharedHomeKeepsSettingsThatNameOurServer(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	path := filepath.Join(home, ".gemini", "settings.json")
+	own := `{"theme":"mine","mcpServers":{"chepherd":{"command":"/my/own"}}}`
+	write(t, path, own)
+	r.writeFlavorMCPConfig(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home)
+	if !survives(t, path, own) {
+		t.Errorf("no copy of the person's settings; the file is now %s", mustRead(t, path))
+	}
+}
+
+// GEMINI.md may be a link to the person's CLAUDE.md. Nothing goes through it.
+func TestSharedHomeWritesThroughNoLink(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	own := filepath.Join(home, ".claude", "CLAUDE.md")
+	link := filepath.Join(home, ".gemini", "GEMINI.md")
+	write(t, own, ownText)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(own, link); err != nil {
+		t.Fatal(err)
+	}
+	r.writeBriefing(SpawnSpec{Name: "a1", AgentSlug: "gemini-cli", Team: "t", Role: "worker"}, home, nil)
+	if got := mustRead(t, own); got != ownText {
+		t.Errorf("CLAUDE.md was written through the link: %.60s", got)
+	}
+	if !strings.Contains(mustRead(t, link), "worker briefing") {
+		t.Error("gemini has no briefing")
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

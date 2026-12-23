@@ -253,6 +253,7 @@
   function entriesForType(t) {
     const legacyCls = classOf(t);
     return vaultEntries.filter(v => {
+      if (v.id === 'host') return t === 'claude-code'; // a file only claude-code reads
       const compat = PROVIDER_COMPATIBILITY[v.provider] || [];
       if (compat.includes(t)) return true;
       // Legacy fallback for pre-v0.9.2 entries that may set account_class
@@ -300,7 +301,10 @@
     let any = false;
     for (const t of teamTypes) {
       if (typeAccounts[t]) continue;
-      const matches = entriesForType(t);
+      // An account that was added goes before the sign-in found on the machine.
+      const all = entriesForType(t);
+      const added = all.filter(v => v.id !== 'host');
+      const matches = added.length ? added : all;
       if (matches.length === 1) {
         updates[t] = matches[0].id;
         any = true;
