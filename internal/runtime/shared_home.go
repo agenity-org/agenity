@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -298,12 +300,70 @@ func forLog(argv []string) []string {
 }
 
 // hostAccount names the sign-in of this machine where an account is asked for,
-// as the dashboard's list of accounts does.
-const hostAccount = "host"
+// as the dashboard's list of accounts does. noAccount asks for none.
+const (
+	hostAccount = "host"
+	noAccount   = "__none__"
+)
+
+// accountName is an account in a sentence of the log.
+func accountName(id string) string {
+	if id == hostAccount {
+		return "the sign-in of this machine"
+	}
+	return "the account " + id
+}
+
+// storedAccount is the account an agent is to start with: the picked one, or
+// else the one it ran on before the daemon was restarted. "" when neither is
+// known.
+func (s SpawnSpec) storedAccount() string {
+	if s.ClaudeTokenID != "" {
+		return s.ClaudeTokenID
+	}
+	return s.ClaudeAccount
+}
+
+// saySharedSignIn notes that a pick has no effect without containers.
+func saySharedSignIn(spec SpawnSpec) {
+	unused := ""
+	if id := spec.storedAccount(); id != "" && id != hostAccount && id != noAccount {
+		unused = "; " + accountName(id) + " is not used"
+	}
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: without containers all agents share the sign-in of this machine%s\n", spec.Name, unused)
+}
+
+// pickToKeep is the pick that a session goes on with: none when it gave way to
+// the account the agent runs on, and none where no pick has an effect.
+func (r *Runtime) pickToKeep(picked, runsOn string) string {
+	if picked != noAccount && (r.sharedHome() || runsOn != "" && runsOn != picked) {
+		return ""
+	}
+	return picked
+}
 
 // validClaudeCreds says whether the access token lives for another minute.
 func validClaudeCreds(payload string) bool {
 	return claudeCredsExpiresAt(payload) > time.Now().Add(time.Minute).UnixMilli()
+}
+
+// workingClaudeCreds says whether an agent can start on this sign-in. A
+// long-lived token names neither an end nor a refresh token, and works as far as
+// anybody can tell.
+func workingClaudeCreds(payload string) bool {
+	if validClaudeCreds(payload) {
+		return true
+	}
+	var doc struct {
+		ClaudeAiOauth struct {
+			AccessToken  string `json:"accessToken"`
+			RefreshToken string `json:"refreshToken"`
+			ExpiresAt    int64  `json:"expiresAt"`
+		} `json:"claudeAiOauth"`
+	}
+	err := json.Unmarshal([]byte(payload), &doc)
+	c := doc.ClaudeAiOauth
+	return err == nil && c.AccessToken != "" && c.RefreshToken == "" && c.ExpiresAt == 0
 }
 
 // hostGoesFirst says whether the machine's own sign-in is used instead of the
@@ -314,36 +374,133 @@ func hostGoesFirst(host, account string) bool {
 	return claudeCredsExpiresAt(host) > claudeCredsExpiresAt(account) && (account == "" || validClaudeCreds(host))
 }
 
-// freshClaudeCreds returns the sign-in of one account, the machine's own or a
-// vault entry, renewed and put back when needed. When it cannot be renewed it
-// comes back as it is. The caller holds claudeRefreshMu.
-func (r *Runtime) freshClaudeCreds(payload, vaultID string, fromHost bool, fs agentOAuthCredsSpec) (string, error) {
-	if fromHost {
-		return r.renewHostCreds(payload, hostOAuthCredsPath(fs))
+var errNoClaudeAccount = errors.New("no Claude credential available for spawn (set claude_token_id in spawn POST OR seed ~/.claude/.credentials.json on the chepherd host)")
+
+// claudeCredsForStart returns the sign-in that an agent starts with and its
+// account. It is renewed when needed: claude-code shows its login screen when the
+// token has ended at the start, and never takes that screen away again.
+//
+// stored is the account the agent is to have, "" for none. One that neither works
+// nor can be renewed counts as none (#765): a person who signs in again in the
+// dashboard gets a new account, and the agent must reach it. The caller holds
+// claudeRefreshMu.
+func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSpec) (payload, account string, err error) {
+	say := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s\n", agent, fmt.Sprintf(format, args...))
 	}
-	if r.vault != nil && vaultID != "" {
-		// Another start may have renewed it before this one got the lock, and
-		// then the refresh token in payload is spent.
-		if v, err := r.vault.GetValue(vaultID); err == nil && v != "" {
-			payload = v
+	if r.sharedHome() {
+		// claude-code reads and renews the sign-in in the home itself, and never
+		// this copy. A renewal here would spend the refresh token of that file and
+		// leave the file with the spent one.
+		for _, id := range r.claudeAccounts("", fs) {
+			if payload = r.storedClaudeCreds(id, fs); payload != "" {
+				return payload, "", nil
+			}
+		}
+		return "", "", errNoClaudeAccount
+	}
+
+	gaveWay := ""
+	if stored != "" {
+		payload, err = r.freshClaudeCreds(stored, fs)
+		if err == nil && workingClaudeCreds(payload) {
+			say("%s is used (%d bytes)", accountName(stored), len(payload))
+			return payload, stored, nil
+		}
+		gaveWay = accountName(stored) + " has expired and cannot be renewed; "
+		if err == nil && payload == "" {
+			gaveWay = accountName(stored) + " is not there any more; "
 		}
 	}
-	if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
-		if r.vault != nil && vaultID != "" {
-			_ = r.vault.UpdateValue(vaultID, refreshed)
-		}
-		return refreshed, nil
+	// What an agent without an account starts with when nothing works: the
+	// renewal in the background may still bring it back.
+	var last struct {
+		payload, account string
+		err              error
 	}
-	return payload, nil
+	for _, id := range r.claudeAccounts(stored, fs) {
+		payload, err = r.freshClaudeCreds(id, fs)
+		if err == nil && workingClaudeCreds(payload) {
+			say("%s%s is used (%d bytes)", gaveWay, accountName(id), len(payload))
+			return payload, id, nil
+		}
+		if last.account == "" && (err != nil || payload != "") {
+			last.payload, last.account, last.err = payload, id, err
+		}
+	}
+	switch {
+	case stored != "":
+		say("%sno other account works", gaveWay)
+		return "", "", errNoClaudeAccount
+	case last.account == "":
+		return "", "", errNoClaudeAccount
+	case last.err == nil:
+		say("no account works; %s is used, which has expired and cannot be renewed", accountName(last.account))
+	}
+	return last.payload, last.account, last.err
 }
 
-// renewHostCreds returns the sign-in in hostFile, renewed and put back when it
-// has expired: a refresh token works once. When it could not be put back,
-// nothing is renewed and the error says what to do.
-func (r *Runtime) renewHostCreds(payload, hostFile string) (string, error) {
-	if b, err := os.ReadFile(hostFile); err == nil {
-		payload = string(b) // another start may have renewed it by now
+// claudeAccounts lists the accounts for an agent that has none of its own, the
+// best one first: the newest of the vault, then the sign-in of this machine,
+// then the older ones of the vault. The machine's goes first when it lives
+// longer (#369): people who use claude there would otherwise get agents with a
+// token that ended hours ago. without is left out.
+func (r *Runtime) claudeAccounts(without string, fs agentOAuthCredsSpec) []string {
+	var ids []string
+	if r.vault != nil {
+		for _, c := range r.vault.ListByProvider(fs.oauthVaultProvider) { // the newest is last
+			if c.ID != without {
+				ids = append(ids, c.ID)
+			}
+		}
+		slices.Reverse(ids)
 	}
+	host := r.storedClaudeCreds(hostAccount, fs)
+	if without == hostAccount || claudeCredsExpiresAt(host) == 0 {
+		return ids // nobody is signed in there
+	}
+	if len(ids) == 0 || hostGoesFirst(host, r.storedClaudeCreds(ids[0], fs)) {
+		return append([]string{hostAccount}, ids...)
+	}
+	return slices.Insert(ids, 1, hostAccount)
+}
+
+// storedClaudeCreds returns the sign-in of an account as it is stored, "" when
+// there is none.
+func (r *Runtime) storedClaudeCreds(account string, fs agentOAuthCredsSpec) string {
+	if account == hostAccount {
+		b, _ := os.ReadFile(hostOAuthCredsPath(fs))
+		return string(b)
+	}
+	if r.vault == nil {
+		return ""
+	}
+	v, err := r.vault.GetValue(account)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+// freshClaudeCreds returns the sign-in of one account, renewed and put back when
+// needed. When it cannot be renewed it comes back as it is. The caller holds
+// claudeRefreshMu.
+func (r *Runtime) freshClaudeCreds(account string, fs agentOAuthCredsSpec) (string, error) {
+	payload := r.storedClaudeCreds(account, fs)
+	if account == hostAccount {
+		return renewHostCreds(payload, hostOAuthCredsPath(fs))
+	}
+	refreshed, ok := refreshClaudeOAuthIfNeeded(payload)
+	if ok {
+		_ = r.vault.UpdateValue(account, refreshed)
+	}
+	return refreshed, nil
+}
+
+// renewHostCreds returns payload, the sign-in in hostFile, renewed and put back
+// when it has expired: a refresh token works once. When it could not be put
+// back, nothing is renewed and the error says what to do.
+func renewHostCreds(payload, hostFile string) (string, error) {
 	if claudeCredsExpiresAt(payload) == 0 || validClaudeCreds(payload) {
 		return payload, nil
 	}

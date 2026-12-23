@@ -152,7 +152,8 @@ type SessionInfo struct {
 	// AgentHomeDir is the per-agent persistent home directory on the host.
 	AgentHomeDir string `json:"agent_home_dir,omitempty"`
 
-	// ClaudeTokenID is the Claude account that was picked, as in SpawnSpec.
+	// ClaudeTokenID is the Claude account that was picked, as in SpawnSpec. Empty
+	// when it gave way to another, and without containers, where it has no effect.
 	ClaudeTokenID string `json:"claude_token_id,omitempty"`
 	// ClaudeAccount is the one the agent runs on, and the only one the daemon
 	// renews for it: the id of a vault entry, or hostAccount. Empty when the
@@ -1364,7 +1365,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		StatSheet:        statSheet,
 		ContainerRuntime: r.containerRuntime.Name(),
 		AgentHomeDir:     agentHomeDir,
-		ClaudeTokenID:    spec.ClaudeTokenID,
+		ClaudeTokenID:    r.pickToKeep(spec.ClaudeTokenID, claudeAccount),
 		ClaudeAccount:    claudeAccount,
 	}
 	// Extract GitHub URL once at spawn — cheap (single git config read),
@@ -3286,13 +3287,12 @@ func opencodeModelFromEnv(spec SpawnSpec) string {
 // will be bind-mounted at /run/secrets inside the agent container, and
 // returns its host path. Source priority for the Claude credentials:
 //
-//  1. If spec.ClaudeTokenID is set → pull that exact credential from
-//     the token vault.
-//  2. Else if the vault has any claude-oauth credentials → pick the most
-//     recently updated one (R4: shared default token across all agents).
-//  3. Else → fall back to the host's ~/.claude/.credentials.json so a
-//     fresh chepherd install on a machine that already has claude-code
-//     logged in just works.
+//  1. spec.ClaudeTokenID, or else spec.ClaudeAccount, as long as that account
+//     works or can be renewed.
+//  2. Else the newest claude-oauth credential of the vault (R4: shared default
+//     token across all agents), or the host's ~/.claude/.credentials.json when
+//     that lives longer or is the only one, so a fresh install on a machine
+//     that already has claude-code logged in just works. See claudeAccounts.
 //
 // The agent image's entrypoint script links the file into
 // ~/.claude/.credentials.json on container start (see scripts/agent-entrypoint.sh).
@@ -3334,6 +3334,9 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 		slug = "claude-code"
 	}
 	flavorSpec := oauthCredsSpecFor(slug)
+	if flavorSpec != nil && r.sharedHome() {
+		saySharedSignIn(spec)
+	}
 	if flavorSpec == nil || flavorSpec.flavor != "claude-code" {
 		if flavorSpec != nil {
 			r.materializeGenericOAuthSecrets(spec, dir, *flavorSpec)
@@ -3364,7 +3367,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != "__none__" {
+		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != noAccount {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
@@ -3399,184 +3402,57 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.flavor, src, len(payload), dst)
+	if !r.sharedHome() { // where nobody reads this copy
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.flavor, src, len(payload), dst)
+	}
 }
 
-// materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable.
-// Its body is the original (pre-#741) materializeAgentSecrets logic moved
-// verbatim, so claude-code output is byte-identical: same __none__
-// sentinel short-circuit, same vault→host freshness compare (#369), same
-// #374 host-pin gate, same refresh-on-spawn under claudeRefreshMu (#264),
-// same 0o644 writes of claude-credentials + claude-onboarding, and the
-// same hard refuse when no credential is found. The only change is that
-// the filenames/providers/paths now read from the table row (whose values
-// are exactly the historical "claude-credentials" / "claude-oauth" /
-// hostClaudeCredentialsPath constants).
+// materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable: it
+// writes the sign-in of claudeCredsForStart, without its refresh token, and the
+// onboarding stub into dir, and refuses the start when there is none.
 func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) (account string, err error) {
 	dst := filepath.Join(dir, fs.secretFileName)
 
-	var payload string
-	var src string
-	var vaultID string // the vault entry the payload came from
-	if spec.ClaudeTokenID == "" {
-		spec.ClaudeTokenID = spec.ClaudeAccount
-	}
-	// __none__ is a sentinel set by the OAuth login-capture flow (R5):
+	// noAccount is a sentinel set by the OAuth login-capture flow (R5):
 	// the ephemeral agent must have NO credentials so claude-code falls
 	// into its OAuth prompt and prints the URL we'll capture. Skip both
 	// vault and host fallbacks in that case.
-	if spec.ClaudeTokenID == "__none__" {
+	if spec.storedAccount() == noAccount {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
 		return "", nil
 	}
-	// "host" is the sign-in in the daemon's own home, as claudeTokens lists it.
-	if r.vault != nil && spec.ClaudeTokenID != hostAccount {
-		if spec.ClaudeTokenID != "" {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
-				payload = v
-				vaultID = spec.ClaudeTokenID
-				src = "vault:by-token-id:" + spec.ClaudeTokenID
-			}
-		}
-		if payload == "" {
-			// Most recently updated claude-oauth entry (list returns
-			// creation-order; vault re-orders on Set so most-recent is last).
-			creds := r.vault.ListByProvider(fs.oauthVaultProvider)
-			if len(creds) > 0 {
-				latest := creds[len(creds)-1]
-				if v, err := r.vault.GetValue(latest.ID); err == nil {
-					payload = v
-					vaultID = latest.ID
-					src = "vault:fallback-most-recent-claude-oauth:" + latest.ID
-				}
-			}
-		}
+	// #264 — a refresh token works once. When the agents of a team start
+	// together, or while the background renews, the account is read, renewed and
+	// put back by one of them at a time.
+	r.claudeRefreshMu.Lock()
+	payload, account, err := r.claudeCredsForStart(spec.Name, spec.storedAccount(), fs)
+	r.claudeRefreshMu.Unlock()
+	if err != nil {
+		return "", fmt.Errorf("materializeAgentSecrets: %w", err)
 	}
-	// #369 P0 — compare vault payload vs host's ~/.claude/.credentials.json
-	// by expiresAt; pick whichever is fresher. Operators who refresh on
-	// the host (interactive claude-code use) would otherwise spawn agents
-	// with the 13H-stale vault snapshot → claude 401 → 'Please run /login'
-	// → operator can't use the agent. Picking the fresher source preserves
-	// the existing v0.5–v0.7 host-fallback semantics AND handles the
-	// refreshed-on-host-but-stale-in-vault case the architect surfaced.
-	//
-	// #765 — not for an account that was picked: that one is renewed below, and
-	// gives way only when it cannot be.
-	picked := payload != "" && vaultID == spec.ClaudeTokenID
-	if hostSrc := hostOAuthCredsPath(fs); hostSrc != "" && !picked {
-		if b, err := os.ReadFile(hostSrc); err == nil {
-			hostPayload := string(b)
-			hostExp := claudeCredsExpiresAt(hostPayload)
-			vaultExp := claudeCredsExpiresAt(payload) // 0 if payload empty
-			if hostGoesFirst(hostPayload, payload) {
-				if payload != "" {
-					fmt.Fprintf(os.Stderr,
-						"[chepherd-spawn-secrets] %s: vault payload stale (expiresAt %d) < host (%d); preferring host (#369 P0)\n",
-						spec.Name, vaultExp, hostExp)
-				}
-				payload = hostPayload
-				src = "host-fallback:" + hostSrc
-			}
-		}
+	// #744 — blank the refreshToken in the CONTAINER copy only. The
+	// vault UpdateValue above kept the UN-blanked refreshed payload (the
+	// vault is the master store and DOES need the refreshToken so the
+	// daemon can keep refreshing). But the container must NEVER hold a
+	// usable refreshToken: Anthropic rotates the refresh token on use, so
+	// a container that self-refreshes would invalidate the operator's own
+	// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
+	// daemon's background refresher (startClaudeCredRefresher) becomes the
+	// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
+	containerPayload := blankClaudeRefreshToken(payload)
+	if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
+		return "", err
 	}
-	// #273 — diagnostic stderr logging so the operator's bastion logs
-	// (journalctl / docker logs / stderr tail) carry a clear trace of
-	// which credential source produced the payload for each spawn. Pre-
-	// #273 this was silent — when a spawn produced an empty
-	// /run/secrets/claude-credentials, the operator had no way to tell
-	// whether (a) vault was nil, (b) the token-id mismatched, (c) the
-	// claude-oauth fallback returned 0 entries, or (d) the host fallback
-	// path didn't exist. Now the log line says exactly which source won.
-	if payload == "" {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: NO CREDENTIAL SOURCE produced a payload — vault=%v ClaudeTokenID=%q claude-oauth-fallback=tried host-fallback=%q. Spawn will refuse.\n",
-			spec.Name, r.vault != nil, spec.ClaudeTokenID, hostOAuthCredsPath(fs))
-		return "", fmt.Errorf("materializeAgentSecrets: no Claude credential available for spawn (set claude_token_id in spawn POST OR seed ~/.claude/.credentials.json on the chepherd host)")
-	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: payload from %s (%d bytes)\n", spec.Name, src, len(payload))
-	if payload != "" {
-		// REFRESH-ON-SPAWN — empirically verified 2026-05-28 (operator
-		// walk #135). The vault stores a one-shot snapshot of the
-		// credentials.json captured at OAuth time. claude-code accessToken
-		// has short lifetime (~minutes). If it's already past expiresAt
-		// by the time we materialize, claude-code on startup shows the
-		// OAuth login screen even though a valid refreshToken sits right
-		// there in the file. (claude-code does its background refresh,
-		// but the login UI doesn't auto-dismiss once drawn.)
-		//
-		// Solution: before writing into the agent, exchange the snapshot's
-		// refreshToken for a fresh access+refresh pair via Anthropic's
-		// OAuth /token endpoint. Persist the new pair back to the vault
-		// so the next spawn doesn't re-burn the refresh.
-		//
-		// #264 — when a team of N agents spawn concurrently (operator
-		// hits Launch on a Squad/Scrum template), all N hit this branch
-		// at the same time with the SAME stale refresh_token. Anthropic
-		// invalidates the refresh_token on FIRST successful POST, so
-		// calls 2…N get HTTP 401 + the spawned containers inherit an
-		// already-stale accessToken → claude-code OAuth-login UI on
-		// boot for (N-1)/N agents. Operator hit 4/5 401s on the scrum
-		// team. Fix: serialize the refresh step behind
-		// claudeRefreshMu, and re-read the vault INSIDE the critical
-		// section (freshClaudeCreds) so the second-and-later racers pick
-		// up the first racer's freshly-written pair (no spurious second
-		// POST).
-		r.claudeRefreshMu.Lock()
-		// #374 P0 — if we previously selected from the host (#369 P0
-		// path), re-reading vault there would CLOBBER the fresh-host
-		// payload with the stale vault snapshot. The architect's
-		// 2026-05-30 walk showed: log said "preferring host" but the
-		// bytes written to /run/secrets/claude-credentials were the
-		// 13H-stale vault payload — operator's claude printed
-		// "Please run /login · API Error: 401". Pin host bytes
-		// through to the WriteFile below by gating the re-read.
-		pickedFromHost := strings.HasPrefix(src, "host-fallback:")
-		// Without containers claude-code reads and renews the sign-in in the
-		// home itself, and never this copy. A renewal here would spend the
-		// refresh token of that file and leave the file with the spent one.
-		if !r.sharedHome() {
-			renewed, err := r.freshClaudeCreds(payload, vaultID, pickedFromHost, fs)
-			if err != nil {
-				r.claudeRefreshMu.Unlock()
-				return "", fmt.Errorf("materializeAgentSecrets: %w", err)
-			}
-			payload = renewed
-			if !pickedFromHost && !validClaudeCreds(payload) {
-				// #369: better the machine's sign-in than an agent that cannot work.
-				if host, err := r.renewHostCreds("", hostOAuthCredsPath(fs)); err == nil && validClaudeCreds(host) {
-					fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: the account %s has expired and cannot be renewed; the sign-in of this machine is used\n", spec.Name, vaultID)
-					payload, pickedFromHost = host, true
-				}
-			}
-			account = vaultID
-			if pickedFromHost {
-				account = hostAccount
-			}
-		}
-		r.claudeRefreshMu.Unlock()
-		// #744 — blank the refreshToken in the CONTAINER copy only. The
-		// vault UpdateValue above kept the UN-blanked refreshed payload (the
-		// vault is the master store and DOES need the refreshToken so the
-		// daemon can keep refreshing). But the container must NEVER hold a
-		// usable refreshToken: Anthropic rotates the refresh token on use, so
-		// a container that self-refreshes would invalidate the operator's own
-		// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
-		// daemon's background refresher (startClaudeCredRefresher) becomes the
-		// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
-		containerPayload := blankClaudeRefreshToken(payload)
-		if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
-			return "", err
-		}
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
-		// Also write the onboarding stub claude-code v2.1.150 requires
-		// in ~/.claude.json. Without hasCompletedOnboarding: true +
-		// userID + oauthAccount, claude-code re-runs the welcome /
-		// login-method flow even with a valid credentials.json — that
-		// was the "4× Enter" bug operators kept hitting.
-		onboarding := buildClaudeOnboardingStub()
-		if onboarding != "" {
-			_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
-		}
+	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
+	// Also write the onboarding stub claude-code v2.1.150 requires
+	// in ~/.claude.json. Without hasCompletedOnboarding: true +
+	// userID + oauthAccount, claude-code re-runs the welcome /
+	// login-method flow even with a valid credentials.json — that
+	// was the "4× Enter" bug operators kept hitting.
+	onboarding := buildClaudeOnboardingStub()
+	if onboarding != "" {
+		_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
 	}
 	return account, nil
 }
@@ -3657,7 +3533,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		// the account the agent runs on: it never moves to another one while
 		// it works (#765).
 		r.claudeRefreshMu.Lock()
-		payload, err := r.freshClaudeCreds("", ref.account, ref.account == hostAccount, *fs)
+		payload, err := r.freshClaudeCreds(ref.account, *fs)
 		r.claudeRefreshMu.Unlock()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: %v\n", ref.name, err)

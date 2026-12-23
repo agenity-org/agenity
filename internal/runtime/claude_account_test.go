@@ -127,41 +127,182 @@ func TestAPickedAccountIsUsedAsLongAsItWorks(t *testing.T) {
 	}
 }
 
-// The person asked for another account, so the log has to say it. A process of
-// its own, because the log goes to standard error, which every test shares.
-func TestTheLogSaysThatAPickedAccountGaveWay(t *testing.T) {
-	if os.Getenv("ACCOUNT_GIVES_WAY") == "1" {
-		machineSignIn(t, signIn("machine", time.Hour))
-		vault := &inMemoryVault{data: map[string]string{"test-token": signIn("mine", -time.Hour)}}
-		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
-		if _, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "agent-7", ClaudeTokenID: "test-token"}); err != nil {
-			t.Fatal(err)
+// listedVault is a vault with more than one account, the newest one last.
+type listedVault struct {
+	*inMemoryVault
+	ids []string
+}
+
+func (v listedVault) ListByProvider(string) []VaultCredMeta {
+	var out []VaultCredMeta
+	for _, id := range v.ids {
+		if _, err := v.GetValue(id); err == nil {
+			out = append(out, VaultCredMeta{ID: id, Provider: "claude-oauth"})
 		}
-		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(os.Environ(), "ACCOUNT_GIVES_WAY=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if want := "agent-7: the account test-token has expired and cannot be renewed; the sign-in of this machine is used"; !strings.Contains(string(out), want) {
-		t.Errorf("the log does not say %q:\n%s", want, out)
+	return out
+}
+
+// An account that neither works nor can be renewed counts as none at the next
+// start, whether a person picked it or a restored session ran on it. The agent
+// gets the account it would get if none had been named.
+func TestADeadAccountCountsAsNone(t *testing.T) {
+	const dead, gone = -time.Hour, time.Duration(0)
+	for name, c := range map[string]struct {
+		stored                string
+		older, newer, machine time.Duration // how long each one lives
+		locked                bool          // the machine's file cannot be written
+		renewable             []string
+		token, runsOn         string // none: the start is refused
+	}{
+		"a new sign-in is there":         {"older", dead, time.Hour, gone, false, nil, "AT-newer", "newer"},
+		"the new one can be renewed":     {"older", dead, dead, gone, false, []string{"newer"}, "AT-newer-new", "newer"},
+		"it was deleted":                 {"older", gone, time.Hour, gone, false, nil, "AT-newer", "newer"},
+		"the machine's lives longer":     {"older", dead, time.Hour, 8 * time.Hour, false, nil, "AT-machine", hostAccount},
+		"the vault's lives longer":       {"older", dead, 8 * time.Hour, time.Hour, false, nil, "AT-newer", "newer"},
+		"it is the newest":               {"newer", time.Hour, dead, gone, false, nil, "AT-older", "older"},
+		"the newest is dead as well":     {"removed", time.Hour, dead, gone, false, nil, "AT-older", "older"},
+		"the machine's file is gone":     {hostAccount, gone, time.Hour, gone, false, nil, "AT-newer", "newer"},
+		"the machine's is refused":       {hostAccount, gone, time.Hour, dead, false, nil, "AT-newer", "newer"},
+		"the machine's cannot be stored": {hostAccount, gone, time.Hour, dead, true, []string{"machine"}, "AT-newer", "newer"},
+		"no account works":               {"older", dead, dead, dead, false, nil, "", ""},
+		"no account works, not stored":   {"older", dead, dead, dead, true, nil, "", ""},
+		"the machine's alone is dead":    {hostAccount, gone, gone, dead, false, nil, "", ""},
+		"the machine's alone is gone":    {hostAccount, gone, gone, gone, false, nil, "", ""},
+	} {
+		for how, spec := range map[string]SpawnSpec{
+			"picked":   {Name: "a", ClaudeTokenID: c.stored},
+			"restored": {Name: "a", ClaudeAccount: c.stored},
+		} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				if c.locked && os.Geteuid() == 0 {
+					t.Skip("root writes anywhere")
+				}
+				t.Setenv("HOME", t.TempDir())
+				if c.machine != gone {
+					path := machineSignIn(t, signIn("machine", c.machine))
+					if c.locked {
+						if err := os.Chmod(path, 0o400); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				newTokenEndpoint(t, c.renewable...)
+				vault := listedVault{&inMemoryVault{data: map[string]string{}}, []string{"older", "newer"}}
+				for id, left := range map[string]time.Duration{"older": c.older, "newer": c.newer} {
+					if left != gone {
+						_ = vault.UpdateValue(id, signIn(id, left))
+					}
+				}
+				r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
+				dir, runsOn, err := r.materializeAgentSecrets(spec)
+				if c.token == "" {
+					if err == nil || !strings.Contains(err.Error(), "no Claude credential available") {
+						t.Fatalf("started on %q with the error %v, want the one for no account", runsOn, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := accessTokenIn(mustRead(t, filepath.Join(dir, "claude-credentials"))); got != c.token || runsOn != c.runsOn {
+					t.Errorf("the agent got %s and is noted on %q, want %s and %q", got, runsOn, c.token, c.runsOn)
+				}
+			})
+		}
 	}
 }
 
-// What was read before the lock may be spent by the time the lock is there.
-func TestARenewalReadsTheAccountAgainUnderTheLock(t *testing.T) {
+// A long-lived token names neither an end nor a way to renew it. It works as far
+// as anybody can tell, so it is no reason to leave the picked account.
+func TestATokenWithoutAnEndWorks(t *testing.T) {
+	machineSignIn(t, signIn("machine", time.Hour))
+	vault := &inMemoryVault{data: map[string]string{"test-token": `{"claudeAiOauth":{"accessToken":"AT-long"}}`}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
+	if _, runsOn, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", ClaudeTokenID: "test-token"}); err != nil || runsOn != "test-token" {
+		t.Errorf("runs on %q, %v; want the picked account", runsOn, err)
+	}
+}
+
+// The log says which account gave way and what the agent runs on, and claims no
+// account that nobody reads. Each case is a process of its own, because the log
+// goes to standard error, which every test shares.
+func TestTheLogNamesTheAccountThatIsUsed(t *testing.T) {
+	cases := map[string]struct {
+		pick        string
+		old, newest time.Duration
+		machine     time.Duration
+		bare        bool
+		want, never string
+	}{
+		"to the machine": {"old", -time.Hour, -time.Hour, time.Hour, false,
+			"agent-7: the account old has expired and cannot be renewed; the sign-in of this machine is used", ""},
+		"to the vault": {"old", -time.Hour, time.Hour, -time.Hour, false,
+			"agent-7: the account old has expired and cannot be renewed; the account newest is used", ""},
+		"from the machine": {hostAccount, -time.Hour, time.Hour, -time.Hour, false,
+			"agent-7: the sign-in of this machine has expired and cannot be renewed; the account newest is used", ""},
+		"deleted": {"removed", -time.Hour, time.Hour, -time.Hour, false,
+			"agent-7: the account removed is not there any more; the account newest is used", ""},
+		"nothing works": {"old", -time.Hour, -time.Hour, -time.Hour, false,
+			"agent-7: the account old has expired and cannot be renewed; no other account works", ""},
+		"without containers": {"old", time.Hour, time.Hour, time.Hour, true,
+			"agent-7: without containers all agents share the sign-in of this machine; the account old is not used", "payload from"},
+		"without containers, none picked": {"", time.Hour, 8 * time.Hour, time.Hour, true,
+			"agent-7: without containers all agents share the sign-in of this machine\n", "payload from"},
+	}
+	if c, ok := cases[os.Getenv("ACCOUNT_LOG_CASE")]; ok {
+		machineSignIn(t, signIn("machine", c.machine))
+		vault := listedVault{&inMemoryVault{data: map[string]string{
+			"old":    signIn("old", c.old),
+			"newest": signIn("newest", c.newest),
+		}}, []string{"old", "newest"}}
+		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
+		if c.bare {
+			r.containerRuntime = &BareExecRuntime{}
+		}
+		_, _, _ = r.materializeAgentSecrets(SpawnSpec{Name: "agent-7", ClaudeTokenID: c.pick})
+		return
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestTheLogNamesTheAccountThatIsUsed$")
+			cmd.Env = append(os.Environ(), "ACCOUNT_LOG_CASE="+name)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), c.want) {
+				t.Errorf("the log does not say %q:\n%s", c.want, out)
+			}
+			if c.never != "" && strings.Contains(string(out), c.never) {
+				t.Errorf("the log says %q:\n%s", c.never, out)
+			}
+		})
+	}
+}
+
+// While a start waits for its turn, another one renews the same account. What
+// the waiting one sends must be what is there when its turn comes.
+func TestAStartReadsTheAccountWhenItsTurnComes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	e := newTokenEndpoint(t)
-	readBefore := signIn("mine", -time.Minute)
-	vault := &inMemoryVault{data: map[string]string{"test-token": signIn("mine-new", time.Hour)}}
-	r := &Runtime{vault: vault}
+	vault := &inMemoryVault{data: map[string]string{"test-token": signIn("mine", -time.Minute)}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
 	r.claudeRefreshMu.Lock()
-	got, err := r.freshClaudeCreds(readBefore, "test-token", false, *oauthCredsSpecFor("claude-code"))
+	done := make(chan string)
+	go func() {
+		dir, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "a", ClaudeTokenID: "test-token"})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- dir
+	}()
+	time.Sleep(200 * time.Millisecond) // it waits now
+	_ = vault.UpdateValue("test-token", signIn("mine-new", time.Hour))
 	r.claudeRefreshMu.Unlock()
-	if err != nil || accessTokenIn(got) != "AT-mine-new" {
-		t.Errorf("got %s, %v; want the pair the other start put into the vault", got, err)
+	if got := accessTokenIn(mustRead(t, filepath.Join(<-done, "claude-credentials"))); got != "AT-mine-new" {
+		t.Errorf("got %s, want the pair the other start put into the vault", got)
 	}
 	if len(e.sent) != 0 {
 		t.Errorf("sent the spent refresh token: %v", e.sent)
@@ -377,5 +518,89 @@ func TestAPickedAccountOutlivesARestart(t *testing.T) {
 	}
 	if info.ClaudeAccount != "other" {
 		t.Errorf("after a handoff the agent runs on %q, want other", info.ClaudeAccount)
+	}
+}
+
+// The account of two agents dies, and the person signs in again in the
+// dashboard, which makes a new account. The background moves nobody. Restart and
+// Handoff bring the agents back on the new one, and from then on that one is
+// renewed for them.
+func TestANewSignInReachesTheAgentAtItsNextStart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	e := newTokenEndpoint(t, "new")
+	vault := listedVault{&inMemoryVault{data: map[string]string{"old": signIn("old", time.Hour)}}, []string{"old", "new"}}
+	state := t.TempDir()
+	store := openTestStore(t)
+	r, pushed := withFakeClaude(t, state, store, vault)
+	inContainer := func(name string) string {
+		return filepath.Join(state, "agents", name, "home", ".claude", ".credentials.json")
+	}
+	for _, name := range []string{"a", "b"} {
+		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Team: name, ClaudeTokenID: "old"}); err != nil {
+			t.Fatal(err)
+		}
+		write(t, inContainer(name), signIn("ending", time.Minute))
+	}
+	_ = vault.UpdateValue("old", signIn("old", -time.Hour))
+	_ = vault.UpdateValue("new", signIn("new", time.Hour))
+	r.refreshClaudeCredsOnce()
+	if len(pushed) != 0 {
+		t.Errorf("the background moved a running agent: %v", pushed)
+	}
+
+	check := func(after string, info *SessionInfo, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", after, err)
+		}
+		if info.ClaudeAccount != "new" || info.ClaudeTokenID != "" {
+			t.Errorf("after the %s the agent runs on %q and its pick is %q, want new and none", after, info.ClaudeAccount, info.ClaudeTokenID)
+		}
+		row, err := store.Sessions().Get(context.Background(), info.ID)
+		if err != nil || row["claude_account"] != "new" || row["claude_token_id"] != "" {
+			t.Errorf("after the %s the stored session is on %v, picked %v, %v", after, row["claude_account"], row["claude_token_id"], err)
+		}
+	}
+	info, err := r.Restart("a")
+	check("restart", info, err)
+
+	r.mu.Lock()
+	source := r.info[r.byName["a"]]
+	source.ClaudeUUID = "conversation"
+	r.mu.Unlock()
+	write(t, filepath.Join(source.AgentHomeDir, ".claude", "projects", "-", "conversation.jsonl"), "{}\n")
+	info, err = r.Handoff("a", "b")
+	check("handoff", info, err)
+
+	_ = vault.UpdateValue("new", signIn("new", -time.Minute))
+	e.sent = nil
+	r.refreshClaudeCredsOnce()
+	if pushed["b"] != "AT-new-new" || !slices.Equal(e.sent, []string{"RT-new"}) {
+		t.Errorf("renewed %v and pushed %v, want the account the agent runs on", e.sent, pushed)
+	}
+}
+
+// Without containers claude-code uses the sign-in in the home, whatever was
+// picked. Neither the dashboard nor the stored session may say otherwise.
+func TestWithoutContainersNoSessionShowsAPick(t *testing.T) {
+	machineSignIn(t, signIn("machine", time.Hour))
+	vault := &inMemoryVault{data: map[string]string{"test-token": signIn("mine", time.Hour)}}
+	store := openTestStore(t)
+	r, _ := withFakeClaude(t, t.TempDir(), store, vault)
+	r.containerRuntime = &BareExecRuntime{}
+	r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
+	info, _, err := r.Spawn(SpawnSpec{Name: "a", AgentSlug: "claude-code", ClaudeTokenID: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.Sessions().Get(context.Background(), info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, v := range map[string]any{"the dashboard's answer": info, "the stored session": row} {
+		b, err := json.Marshal(v)
+		if err != nil || strings.Contains(string(b), "test-token") {
+			t.Errorf("%s names the picked account: %s %v", where, b, err)
+		}
 	}
 }

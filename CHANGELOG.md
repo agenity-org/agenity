@@ -20,7 +20,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
-- An agent runs on the Claude account that was picked for it as long as that account works or can be renewed, and keeps it over a restart. Before, the machine's own sign-in took its place when it lived longer, and the renewal in the background could move an agent to the newest account. A sign-in on the machine during a renewal is no longer overwritten ([#765](https://github.com/agenity-org/agenity/issues/765)).
+- With containers, an agent runs on the Claude account that was picked for it as long as that account works or can be renewed, and keeps it over a restart. Before, the machine's own sign-in took its place when it lived longer, and the renewal in the background could move an agent to the newest account. A picked account that is dead gives way at the next start of the agent, not before, to the newest one that works or to the machine's sign-in, and the log names both. When no account works, that start is refused. Without containers all agents share the machine's sign-in, as before; the log and the dashboard no longer say that the picked account is used. A sign-in on the machine during a renewal is no longer overwritten ([#765](https://github.com/agenity-org/agenity/issues/765)).
 
 ## [0.9.5] — 2026-12-23
 
