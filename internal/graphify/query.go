@@ -3,7 +3,6 @@ package graphify
 import (
 	"context"
 	"fmt"
-	"os/exec"
 )
 
 // Explain returns graphify's plain-language explanation of a node and its
@@ -15,7 +14,7 @@ func (c *Client) Explain(ctx context.Context, graphPath, node string) (string, e
 	if graphPath == "" || node == "" {
 		return "", fmt.Errorf("graphify explain: graphPath and node required")
 	}
-	out, err := exec.CommandContext(ctx, c.bin(), "explain", node, "--graph", graphPath).CombinedOutput()
+	out, err := c.command(ctx, "explain", node, "--graph", graphPath).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("graphify explain %q: %w (output: %s)", node, err, truncate(out, 400))
 	}
@@ -28,7 +27,7 @@ func (c *Client) ShortestPath(ctx context.Context, graphPath, from, to string) (
 	if graphPath == "" || from == "" || to == "" {
 		return "", fmt.Errorf("graphify path: graphPath, from, to required")
 	}
-	out, err := exec.CommandContext(ctx, c.bin(), "path", from, to, "--graph", graphPath).CombinedOutput()
+	out, err := c.command(ctx, "path", from, to, "--graph", graphPath).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("graphify path %q→%q: %w (output: %s)", from, to, err, truncate(out, 400))
 	}

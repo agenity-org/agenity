@@ -1,26 +1,40 @@
 # Graphify code-graph plugin (#725)
 
 Agenity ships **Graphify** as a default-on plugin: when an agent is spawned
-into a repo, the daemon builds a per-agent **code knowledge graph** of that repo
+into a git repo, the daemon builds a **code knowledge graph** of the agent's folder
 and exposes it to the agent over MCP. The agent can ask "what calls this?",
 "how do these two symbols connect?" — grounded structural answers about the
 codebase without burning context re-reading files.
 
 ## What it does
 
-- **Build-on-spawn.** On each spawn the daemon runs `graphify update <repo>
-  --no-cluster` (code-only: tree-sitter parse, **no LLM**, fast) and writes the
-  graph to `<repo>/graphify-out/graph.json`. Wrapper: `internal/graphify`
+- **Only in a repository.** The agent's folder or one above it has to hold `.git`.
+  The person's home, a folder that holds it, and one that holds Agenity's own data
+  never get a graph, and `.git` in the home does not count for the folders below it.
+  The graph shows the agent's folder, also when the repo goes on above it. The rule:
+  `GraphFolder` in `internal/runtime/git.go`.
+- **One build at a time.** graphify uses every processor. Agents that start in one
+  folder while its graph is built share that build. A folder in which no file changed
+  (names, sizes, times) is not built again. When one did, a build takes about as long
+  as the first: graphify's cache spares only the parsing. It begins without the graph
+  from before, or graphify would add all its links to the new one. The 90 seconds of a
+  build do not count the waiting. After a build that took longer there is no other
+  one until a file changes.
+- **Build-on-spawn.** On a spawn the daemon runs `graphify update <copy>
+  --no-cluster` (code-only: tree-sitter parse, **no LLM**, fast) on a copy of the
+  repo's files that it removes again. The graph lies in the daemon's state folder,
+  in `graphs/`. A link in the repo that leads out of it is left out, and so is a
+  file above 2 MiB; above 512 MiB in all, or 20,000 files, there is no graph. Wrapper: `internal/graphify`
   (`Client.BuildCodeOnly`). Hook: `cmd/run.go` registers a spawn hook that fires
-  per session in a 90s-bounded goroutine; failures log to stderr and never block
-  the spawn.
-- **Per-agent scoping.** The query tools resolve the caller's own `cwd` →
-  `<cwd>/graphify-out/graph.json`, so an agent only ever reads the graph for the
+  per session in a goroutine; failures log to stderr and never block the spawn.
+  When the daemon ends, the build ends with it, and a copy that a killed daemon left
+  is removed at the next start.
+- **Per-agent scoping.** The query tools resolve the graph from the caller's own
+  `cwd`, so an agent only ever reads the graph for the
   repo it was assigned (`graphPathForCaller` in `internal/mcpserver`).
 - **Code-only, no database.** Graphify uses NetworkX + a `graph.json` file (no
-  Neo4j/service). It lands in the agent's repository as `graphify-out/`. In a repository that
-  Agenity made or cloned git leaves it out (`.git/info/exclude`); in a folder of
-  your own, add that line to its `.gitignore`.
+  Neo4j/service). Nothing is written into the agent's repository. A `graphify-out/`
+  there is of an earlier version and can be deleted.
 
 ## How an agent queries it (MCP tools)
 
@@ -33,8 +47,9 @@ that would be unreachable from inside the agent's own container):
 - `agenity.graph_path { from, to }` — shortest dependency path between two nodes
   (`graphify path <from> <to> --graph <path>`).
 
-If the graph hasn't been built yet (or the plugin was disabled for that agent),
-the tool returns an actionable error rather than empty data.
+An agent without a graph is told why: its folder is no git repository, the plugin
+was turned off for it, graphify is not installed, the folder is too large, the build
+failed or took too long, or the graph is being made.
 
 ## Opting out
 
@@ -67,5 +82,5 @@ Backend: PR #727. Toggle UI: `web/src/components/v09/Stage5Launch.svelte`.
 - Build is **code-only** by design — Graphify's LLM-backed doc/media enrichment
   is intentionally not run on spawn (latency + cost). The structural code graph
   is what agents need for navigation.
-- The graph is rebuilt fresh on each spawn, so it reflects the repo state the
+- The graph is brought up to date on a spawn, so it reflects the repo state the
   agent starts from.

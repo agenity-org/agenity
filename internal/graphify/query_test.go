@@ -43,7 +43,7 @@ func TestShortestPath_InvokesCLI(t *testing.T) {
 }
 
 func TestQuery_Validation(t *testing.T) {
-	c := New()
+	c := New(t.TempDir())
 	if _, err := c.Explain(context.Background(), "", "x"); err == nil {
 		t.Error("Explain: expected error for empty graphPath")
 	}
@@ -58,7 +58,7 @@ func TestQuery_Validation(t *testing.T) {
 // Real-byte coverage: build a graph with the real CLI, then explain a node
 // that the build produced. Skips when graphify is absent.
 func TestExplain_RealGraphify(t *testing.T) {
-	c := New()
+	c := New(t.TempDir())
 	if !c.Available() {
 		t.Skip("real graphify not on PATH")
 	}
@@ -67,7 +67,7 @@ func TestExplain_RealGraphify(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.BuildCodeOnly(context.Background(), repo); err != nil {
+	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	out, err := c.Explain(context.Background(), c.GraphPath(repo), "add")

@@ -4,6 +4,22 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- Every start of an agent made a code graph of the folder it worked in, also when that was no repository. Three agents without a folder read your whole home at the same time, and that took every processor for up to 90 seconds. Now there is a graph only in a git repository, and never of your home. Agents that start in one folder share it, one graph is made at a time, and it is made again only when a file changed. A folder with more than 20,000 files gets none. One that takes longer than 90 seconds gets none either, and is tried again only when a file changed. An agent that has none is told why. The graph also grew with every start of an agent, even when no file had changed, and kept calls that were gone from the code. It no longer does.
+
+### Security
+
+- **Agenity followed links that an agent had put into its folders.** This is so from 0.9.0 to 0.9.6, with podman and docker. An agent could use such a link to have files outside its container read or overwritten, with the rights of the person who runs Agenity: files of that person, the daemon's token and the stored keys. Now:
+  - A link in a folder of an agent counts only when it leads to a place in the same folder. Otherwise the agent starts without that file, and an event or the log names it. Your own links in other places work as before, and so do all links when agents run without containers. If an agent has worked in your home, a link in it that leads out no longer works for Agenity. Name the folder that it leads to.
+  - The daemon runs no git in a folder where an agent works. It reads the branch and the address itself, and makes a clone in a folder of its own before it puts it in its place. The API refuses to set up git in a folder of an agent.
+  - Templates of teams are not read from a folder where an agent works, and no longer from `~/repos/chepherd/catalog`. Put your own into `catalog/` in Agenity's data folder.
+  - A very large file of an agent no longer takes the memory of the whole daemon. A handoff refuses a conversation above 512 MiB, before it stops anybody.
+  - If Agenity's data folder lies behind a link, also when only `~/.local` is one, no agent starts in the folder where that link lies, for example your home. Name the real folder with `--state-dir`.
+  - The code graph is made from a copy of the files and lies in Agenity's own data. The folder `graphify-out/` that older versions left in your repositories can be deleted.
+
+  If an agent of yours worked on something that you do not trust, replace the daemon's token and the stored keys; the end of the first security entry of 0.9.6 says how.
+
 ## [0.9.6] — 2026-12-24
 
 ### Changed
