@@ -25,7 +25,7 @@ struct SignInView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChepherdSpace.s4) {
-            Text("chepherd")
+            Text("Agenity")
                 .font(ChepherdFont.mono(ChepherdFont.xxl, weight: .bold))
                 .foregroundColor(Palette.logo)
             Text("Sign in to view your sessions from anywhere.")
@@ -50,7 +50,7 @@ struct SignInView: View {
 
             Spacer()
 
-            Text("chepherd-rc encrypts every byte. By default the daemon and your device talk peer-to-peer via WebRTC. Your data is your data.")
+            Text("Agenity encrypts every byte. By default the daemon and your device talk peer-to-peer via WebRTC. Your data is your data.")
                 .font(ChepherdFont.mono(ChepherdFont.sm))
                 .foregroundColor(Palette.timestamp)
         }
