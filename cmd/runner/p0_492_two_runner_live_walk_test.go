@@ -102,8 +102,9 @@ func TestV094Walk_F2_DataChannel_BeatsHTTPBaseline(t *testing.T) {
 	client := webrtcrtc.NewJSONRPCClient(a)
 	defer client.Close()
 
-	// Run N round-trips on each transport so noise washes out.
-	const trials = 10
+	// Run N round-trips on each transport so noise washes out. 10 took a few
+	// hundredths of a second, and one stall of the machine decided the result.
+	const trials = 200
 	req := []byte(`{"jsonrpc":"2.0","id":"f2-walk","method":"message/send","params":{}}`)
 
 	dcTimes := make([]time.Duration, 0, trials)
@@ -133,8 +134,8 @@ func TestV094Walk_F2_DataChannel_BeatsHTTPBaseline(t *testing.T) {
 	}
 	dcMedian := median(dcTimes)
 	httpMedian := median(httpTimes)
-	t.Logf("F2 DataChannel median (n=%d): %v (all: %v)", trials, dcMedian, dcTimes)
-	t.Logf("HTTP baseline median (n=%d):  %v (all: %v)", trials, httpMedian, httpTimes)
+	t.Logf("F2 DataChannel median (n=%d): %v", trials, dcMedian)
+	t.Logf("HTTP baseline median (n=%d):  %v", trials, httpMedian)
 	if dcMedian > 0 {
 		t.Logf("F2 speedup vs HTTP (median):  %.2fx", float64(httpMedian)/float64(dcMedian))
 	}
