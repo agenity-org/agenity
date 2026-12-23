@@ -316,14 +316,16 @@
   );
 
   // The new account is for every agent of claude-code that has none in the vault
-  // yet, and for the only one in any case.
+  // yet, and for the only one in any case. With one account there was nothing to
+  // choose from: settle() had set it, and the new one takes its place too.
   async function onClaudeConnected(newID) {
     showConnect = false;
+    const chose = entriesForType('claude-code').filter((v) => v.id !== 'host').length > 1;
     await loadVault();
     const all = agentsOfType('claude-code');
     const next = { ...accounts };
     for (const { label } of all) {
-      if (all.length === 1 || !next[label] || next[label] === 'host') next[label] = newID;
+      if (!chose || all.length === 1 || !next[label] || next[label] === 'host') next[label] = newID;
     }
     accounts = next;
   }

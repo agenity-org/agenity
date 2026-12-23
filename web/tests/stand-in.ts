@@ -38,6 +38,7 @@ export async function standIn() {
     runtime: 'bare',
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
+    launchError: 'the folder of this agent cannot be used',
     launchTakes: 0, // milliseconds
     beginTakes: 0, // milliseconds until login-begin answers
     /** Keeps files whose name contains `text` back until the returned function is called. */
@@ -55,7 +56,7 @@ export async function standIn() {
     if (path === '/api/v1/sessions' && method === 'POST') {
       s.launched.push(body);
       await later(s.launchTakes);
-      if (body.name === s.failLaunchOf) return json({ error: 'the folder of this agent cannot be used' }, 400);
+      if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       s.sessions.push(agent(body.name));
       return json(agent(body.name), 201);
     }

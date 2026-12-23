@@ -468,6 +468,31 @@ test.describe('a changed choice', () => {
     expect(started('agent')).toEqual({ backend: 'claude-code', frontend: 'qwen-code', qa: 'gemini-cli' });
   });
 
+  test('of the account by a new sign-in reaches every agent, unless there was a choice', async ({ page }) => {
+    const connect = async () => {
+      await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+      await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
+      await page.getByRole('button', { name: 'Save + Connect' }).click();
+      await expect(page.locator('.claude-connect')).toHaveCount(0);
+    };
+    const labels = ['backend', 'frontend', 'qa'];
+    api.vault = [claude[0]]; // used up, or the wrong one
+    await toSkills(page, 'Trio');
+    await next(page); await next(page);
+    for (const label of labels) await expect(account(page, label)).toHaveValue('a');
+    await connect();
+    for (const label of labels) await expect(account(page, label)).toHaveValue('account-1');
+
+    api.vault = [...claude];
+    await page.reload();
+    await toSkills(page, 'Trio');
+    await next(page); await next(page);
+    await account(page, 'backend').selectOption('a');
+    await account(page, 'frontend').selectOption('b');
+    await connect();
+    for (const [i, id] of ['a', 'b', 'account-1'].entries()) await expect(account(page, labels[i])).toHaveValue(id);
+  });
+
   test('of the model drops an account of another provider', async ({ page }) => {
     api.vault = [{ id: 'g1', label: 'first', provider: 'groq-api' }, { id: 'g2', label: 'second', provider: 'groq-api' }];
     await toSkills(page, 'Solo');
@@ -583,6 +608,17 @@ for (const [runtime, says] of [['bare', /git repository on this machine/], ['pod
     expect(api.launched[0].cwd).toMatch(/\/my-sandbox$/);
   });
 }
+
+test('a refused start is told to the end', async ({ page }) => {
+  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.failLaunchOf = 'generalist';
+  api.launchError = 'the account has expired: ' + 'the service gives no answer. '.repeat(8) + 'Remove this account under Settings.';
+  await open(page);
+  await toAccounts(page);
+  await next(page);
+  await page.locator('.next.launch').click();
+  await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
+});
 
 test('the header shows the version of the daemon', async ({ page }) => {
   await open(page);

@@ -238,7 +238,7 @@
         if (pick) s = String(pick);
       }
     } catch {}
-    return s.replace(/\s+/g, ' ').slice(0, 160);
+    return s.replace(/\s+/g, ' '); // whole: what to do often stands at the end
   }
 
   // POST one agent → resolve to { ok, error }.
