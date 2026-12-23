@@ -10,16 +10,17 @@ B = 'http://127.0.0.1:8082'
 # The home on the volume, the onboarding file and the daemon's lookup file, as the chart's first container writes them.
 H = '/tmp/vol3/claude-home'
 trust = {'hasTrustDialogAccepted': True, 'hasCompletedProjectOnboarding': True}
-sh(f'sudo rm -rf /tmp/vol3 /tmp/lookup3; mkdir -p {H}/.claude /tmp/lookup3')
+sh(f'sudo rm -rf /tmp/vol3 /tmp/lookup3 /tmp/repo3; mkdir -p {H}/.claude /tmp/lookup3 /tmp/repo3')
 json.dump({'hasCompletedOnboarding': True, 'bypassPermissionsModeAccepted': True, 'autoPermissionsNotificationCount': 99,
            'projects': {'/var/chepherd/repo': trust, '/home/chepherd': trust}}, open(H + '/.claude.json', 'w'))
 json.dump({'claudeAiOauth': {'accessToken': 'daemon-lookup-placeholder', 'expiresAt': 4102444800000}}, open('/tmp/lookup3/credentials.json', 'w'))
-sh('sudo chown -R 1000:1000 /tmp/vol3 /tmp/lookup3')
+sh('sudo chown -R 1000:1000 /tmp/vol3 /tmp/lookup3 /tmp/repo3')
 r = sh('docker run -d --name walk --user 1000:1000 --cpus 1 --memory 2g -p 8082:8080 -v /tmp/vol3:/var/chepherd/state -v /tmp/vol3/claude-home/.claude:/home/chepherd/.claude '
        '-v /tmp/vol3/claude-home/.claude.json:/home/chepherd/.claude.json -v /tmp/lookup3:/var/chepherd/daemon-lookup:ro '
        '-e CHEPHERD_AUTH_MODE=none -e CHEPHERD_DEFAULT_MODEL=claude-opus-4-7 -e KUBERNETES_SERVICE_HOST= -e CHEPHERD_CLAUDE_CREDS_PATH=/var/chepherd/daemon-lookup/credentials.json '
        '-e ANTHROPIC_BASE_URL=http://127.0.0.1:9991 '
-       'img run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --no-shepherd --agent claude-code')
+       '-v /tmp/repo3:/var/chepherd/repo '
+       'img run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --cwd /var/chepherd/repo --no-shepherd --agent claude-code')
 if r.returncode: sys.exit(r.stderr)
 for _ in range(100):
     try: urllib.request.urlopen(B + '/healthz', timeout=1); break
@@ -131,6 +132,11 @@ with sync_playwright() as p:
     step('a team of three in the same repository', team)
     step('sessions after the launch', lambda: json.dumps([{k: s.get(k) for k in ('name', 'agent', 'role', 'team', 'cwd', 'exited')} for s in api('GET', '/api/v1/sessions')['sessions'] or []])[:600])
     step('start one agent without the wizard', lambda: str(api('POST', '/api/v1/sessions', {'Name': 'helper', 'Agent': 'claude-code', 'Team': 'default', 'Role': 'worker'}))[:200])
+    def code_folder():
+        where = {x['name']: x.get('cwd') for x in api('GET', '/api/v1/sessions')['sessions'] or []}.get('helper')
+        assert where == '/var/chepherd/repo', f'the agent works in {where}'
+        return f'it works in {where}'
+    step('an agent without a folder works in the code folder', code_folder)
     step('dashboard with an agent', lambda: (page.goto(B + '/app/'), page.wait_for_timeout(12000), f'{page.locator(".xterm").count()} terminals on the page')[-1])
 
     def typing():
