@@ -9,6 +9,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
 - The line that tells an agent about a message is `[agenity-knock …]`. `lean-coder` and `tool-coder` still get `[chepherd-knock …]`, so an agent image of 0.9.5 keeps working; see `docs/adr/0001`.
 - The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
+- **The daemon stops when it cannot check who calls.** This is so for `CHEPHERD_AUTH_MODE=oidc`, which was never built, also when `CHEPHERD_PROFILE=enterprise` chooses it; for an unknown word; and when the secret that signs the token cannot be read. It used to print a warning and leave the API and the agents' tool server open to everyone who could reach them. It also stops when the token itself cannot be read or saved. With a sign-in gate in front, set `CHEPHERD_AUTH_MODE=none`; without one, set `local`.
+- `CHEPHERD_AUTH_MODE=none` is a mode of its own: nothing is checked, for a daemon behind a sign-in gate. The start warns about it.
+- The tool server asks for the token from its first moment, and with `--listen ""` too. At each start it was open until the token was set, for up to 30 seconds with a hub that did not answer, and with `--listen ""` it stayed open.
 
 ### Added
 
@@ -20,6 +23,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- A missing, damaged or unreadable `vault.key` was replaced without a message, and all stored credentials were lost. The vault now stays closed, the start says why, and both files stay as they are. A new key is made only when nothing is stored.
+- A crash while `vault.json` or `vault.key` was written could leave half a file. Each is now replaced in one step.
+- The start said that the sign-in token lasts 30 days. It does not expire, and the start now says how to replace it.
+- The help of `--mcp-listen` named the default `0.0.0.0:9090`. It is `127.0.0.1:9090`.
 
 ## [0.9.5] — 2026-12-23
 

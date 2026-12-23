@@ -1,9 +1,9 @@
 // Package vault provides an encrypted local credential store.
 //
 // Credentials are stored in ~/.local/state/chepherd/vault.json (or the
-// runtime state-dir equivalent). Values are AES-256-GCM encrypted with a
-// key derived from machine identity — good enough for local dev tooling
-// and prevents casual reads of the file by other users.
+// runtime state-dir equivalent). Values are AES-256-GCM encrypted with the
+// random key in vault.key beside it. Whoever can read both files can read the
+// values; without vault.key they are lost.
 //
 // At spawn time the runtime calls Inject(sess) to merge matching credentials
 // as env vars into the spawned agent's environment.
@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
 )
 
 // ProviderMeta describes a known credential provider.
@@ -118,9 +117,9 @@ var KnownProviders = map[string]ProviderMeta{
 type Cred struct {
 	ID        string    `json:"id"`
 	Provider  string    `json:"provider"`
-	Label     string    `json:"label"`      // user-given name (e.g. "work claude max")
-	EnvVar    string    `json:"env_var"`    // injection env var (overrides provider default)
-	Cipher    string    `json:"cipher"`     // base64(nonce+ciphertext)
+	Label     string    `json:"label"`   // user-given name (e.g. "work claude max")
+	EnvVar    string    `json:"env_var"` // injection env var (overrides provider default)
+	Cipher    string    `json:"cipher"`  // base64(nonce+ciphertext)
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -131,25 +130,27 @@ type vaultFile struct {
 
 // Vault is the in-memory credential store backed by an encrypted JSON file.
 type Vault struct {
-	mu      sync.RWMutex
-	path    string
-	key     []byte
-	creds   []Cred
+	mu    sync.RWMutex
+	path  string
+	key   []byte
+	creds []Cred
 }
 
 // Open loads (or creates) the vault at path. Encryption key lives at
 // path's-parent/vault.key (real random 32 bytes, 0600); generated on
-// first Open, persisted thereafter (#141).
+// first Open, persisted thereafter (#141). A vault that cannot be opened is an
+// error, and both files stay as they are.
 func Open(path string) (*Vault, error) {
-	vaultKeyPath = filepath.Join(filepath.Dir(path), "vault.key")
-	key, err := deriveKey()
-	if err != nil {
-		return nil, fmt.Errorf("vault key: %w", err)
-	}
-	v := &Vault{path: path, key: key}
+	v := &Vault{path: path}
+	// The values come first: they decide whether a new key may be made.
 	if err := v.load(); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("vault load: %w", err)
 	}
+	key, err := openKey(filepath.Join(filepath.Dir(path), "vault.key"), len(v.creds))
+	if err != nil {
+		return nil, fmt.Errorf("vault key: %w", err)
+	}
+	v.key = key
 	return v, nil
 }
 
@@ -345,7 +346,7 @@ func (v *Vault) load() error {
 	}
 	var vf vaultFile
 	if err := json.Unmarshal(data, &vf); err != nil {
-		return fmt.Errorf("parse vault: %w", err)
+		return fmt.Errorf("parse %s: %w", v.path, err)
 	}
 	v.creds = vf.Creds
 	return nil
@@ -356,43 +357,59 @@ func (v *Vault) save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(v.path), 0700); err != nil {
+	return replaceFile(v.path, data)
+}
+
+// replaceFile puts a new file with mode 0600 in the place of the one at path.
+// After a crash or on a full disk the old file is still whole.
+func replaceFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(v.path, data, 0600)
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*") // mode 0600
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // ─── crypto ──────────────────────────────────────────────────────────────────
 
-// deriveKey returns the 32-byte AES key for vault encryption (#141).
-//
-// First call: generates a real 32-byte random key, writes it to
-// $stateDir/vault.key with mode 0600. Subsequent calls read it back.
-// This replaces the v0.5–v0.8-pre derivation from hostname+username
-// which was effectively obfuscation (anyone with read on vault.json
-// AND `hostname; whoami` output could decrypt offline).
-//
-// The path to vault.key is derived from where vault.json lives — set
-// before deriveKey is called by Open().
-var vaultKeyPath string
+// keySize is the length of the AES-256 key in vault.key (#141).
+const keySize = 32
 
-func deriveKey() ([]byte, error) {
-	if vaultKeyPath == "" {
-		return nil, fmt.Errorf("vault: keyPath not set — call Open() before deriveKey()")
+// openKey reads the key at path. It makes a new one only when nothing is
+// stored: without their key the stored values are lost, and a key file that is
+// damaged, missing or not readable now may still be put right.
+func openKey(path string, stored int) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if err == nil && len(key) == keySize {
+		return key, nil
 	}
-	if b, err := os.ReadFile(vaultKeyPath); err == nil && len(b) == 32 {
-		return b, nil
+	if stored > 0 {
+		if err == nil {
+			err = fmt.Errorf("%s has %d bytes, want %d", path, len(key), keySize)
+		}
+		return nil, fmt.Errorf("%w. vault.json holds %d credentials that only this key opens, so no new key is made. "+
+			"Put the right vault.key back, or move vault.json away to start with an empty vault", err, stored)
 	}
-	// Generate a fresh random key.
-	key := make([]byte, 32)
+	key = make([]byte, keySize)
 	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("vault: rand: %w", err)
+		return nil, fmt.Errorf("rand: %w", err)
 	}
-	// Ensure parent dir exists with restrictive perms before writing.
-	if err := os.MkdirAll(filepath.Dir(vaultKeyPath), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(vaultKeyPath, key, 0o600); err != nil {
+	if err := replaceFile(path, key); err != nil {
 		return nil, err
 	}
 	return key, nil

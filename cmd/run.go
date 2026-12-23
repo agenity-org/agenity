@@ -97,7 +97,7 @@ func init() {
 	runCmd.Flags().BoolVar(&runFlagHeadless, "headless", false, "skip TUI; print runtime status + sleep (for testing / systemd)")
 	runCmd.Flags().StringVar(&runFlagListen, "listen", "127.0.0.1:8080", "HTTP/WS listen addr (set to '' to disable; for web/mobile clients)")
 	runCmd.Flags().StringVar(&runFlagWebDir, "web-dir", "", "serve Astro static build from this dir (production mode; empty = dev-proxy mode)")
-	runCmd.Flags().StringVar(&runFlagMCPListen, "mcp-listen", "", "MCP HTTP/WS listen addr (default: $CHEPHERD_MCP_LISTEN or 0.0.0.0:9090)")
+	runCmd.Flags().StringVar(&runFlagMCPListen, "mcp-listen", "", "MCP HTTP/WS listen addr (default: $CHEPHERD_MCP_LISTEN or "+mcpserver.DefaultListenAddr+")")
 	// #225 row C1 — federation peer registry. Empty string disables;
 	// when set, this chepherd announces itself + polls for peers + caches
 	// each peer's agent-card via AgentCardRepository. PublicURL is what
@@ -186,6 +186,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// (14)". MkdirAll is a no-op when the dir already exists.
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return fmt.Errorf("runtime: create state dir %q: %w", stateDir, err)
+	}
+	// Who may use the daemon is settled before anything listens, also when
+	// --listen is empty: the tool server needs the same check.
+	authProvider, authToken, err := setUpAuth(prof.AuthMode, stateDir)
+	if err != nil {
+		return err
 	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
@@ -323,6 +329,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	daemonDeliverer.SetTaskStore(store.Tasks(), "daemon")
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	if authToken != "" {
+		// Agents inherit CHEPHERD_TOKEN and present it on every request to
+		// the tool server (#139). The dashboard requires the same token.
+		mcpSrv.SetAuthToken(authToken)
+		rt.SetAgentEnv("CHEPHERD_TOKEN", authToken)
+	}
 	if err := mcpSrv.StartHTTP(mcpListen); err != nil {
 		return fmt.Errorf("mcp server: %w", err)
 	}
@@ -575,39 +587,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			// is sourced from the vault on every spawn (TV1 / R4).
 			rt.SetVault(newRuntimeVaultAdapter(vlt))
 		}
-		// Auth provider — sourced from resolved profile (#129). The
-		// per-knob env vars are already applied by profile.Resolve, so
-		// pass the materialized values here instead of letting auth.New
-		// re-read the environment.
-		if ap, err := auth.New(prof.AuthMode, stateDir, prof.OIDCIssuer); err != nil {
-			fmt.Fprintf(os.Stderr, "warn: auth: %v (server is unauthenticated)\n", err)
-		} else {
-			rs.Auth = ap
-			fmt.Printf("✓ Auth provider: %s\n", ap.Mode())
-			if lp, ok := ap.(*auth.LocalProvider); ok {
-				// Bootstrap token: issue once, persist, re-use on every
-				// boot so agents spawned across restarts keep working.
-				tokenPath := filepath.Join(stateDir, "auth.printed")
-				var tok string
-				if existing, err := os.ReadFile(tokenPath); err == nil && len(existing) > 0 {
-					tok = strings.TrimSpace(string(existing))
-				} else {
-					if t, err := lp.IssueBootstrapToken(nil, "operator", 0); err == nil {
-						tok = t
-						_ = os.WriteFile(tokenPath, []byte(t), 0o600)
-						fmt.Printf("\n  Bootstrap token (operator, 30d):\n  %s\n\n", tok)
-					}
-				}
-				if tok != "" {
-					// Wire token into MCP server (#139) + runtime spawn env
-					// (#139). Agents inherit CHEPHERD_TOKEN and present it
-					// on every WS upgrade. Dashboard requires same Bearer.
-					mcpSrv.SetAuthToken(tok)
-					rt.SetAgentEnv("CHEPHERD_TOKEN", tok)
-					rs.AuthToken = tok
-				}
-			}
-		}
+		rs.Auth = authProvider
+		rs.AuthToken = authToken
 		hs, err := rs.ServeOn(runFlagListen)
 		if err != nil {
 			return fmt.Errorf("http server: %w", err)
@@ -720,6 +701,55 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	err = app.Run()
 	shutdown()
 	return err
+}
+
+// setUpAuth returns the sign-in of the mode and the token to ask for. An error
+// must end the start: a daemon that cannot check its callers does not serve.
+// The token is empty only in the mode "none".
+func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
+	ap, err := auth.New(mode, stateDir)
+	if err != nil {
+		return nil, "", err
+	}
+	switch p := ap.(type) {
+	case auth.NoneProvider:
+		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody. Whoever reaches the port of the dashboard or of the "+
+			"tool server controls the agents and everything they can reach. Keep both behind a sign-in gate.")
+		return p, "", nil
+	case *auth.LocalProvider:
+		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"))
+		if err != nil {
+			return nil, "", fmt.Errorf("auth: sign-in token: %w", err)
+		}
+		fmt.Printf("✓ Auth provider: %s\n", p.Mode())
+		return p, token, nil
+	default:
+		return nil, "", fmt.Errorf("auth: the mode %q gives the daemon nothing to check", ap.Mode())
+	}
+}
+
+// operatorToken reads the token that the person and every agent present, and
+// issues one when the file holds none. The same token is used at every start,
+// so agents spawned across restarts keep working. It does not expire: it is
+// replaced by deleting the file and starting again.
+func operatorToken(lp *auth.LocalProvider, path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if token := strings.TrimSpace(string(b)); token != "" {
+		return token, nil
+	}
+	token, err := lp.IssueBootstrapToken(context.Background(), "operator", 0)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+		return "", err
+	}
+	fmt.Printf("\n  Bootstrap token (operator):\n  %s\n\n"+
+		"  It does not expire. To replace it, delete %s and restart Agenity.\n\n", token, path)
+	return token, nil
 }
 
 func profileNameOrDefault(n string) string {

@@ -37,6 +37,13 @@ Open <http://127.0.0.1:8083/app/> and paste the sign-in token:
 podman exec chepherd cat /home/chepherd/.local/state/chepherd/auth.printed
 ```
 
+The token does not expire. To replace it, delete that file and restart; the old token stops working:
+
+```bash
+podman exec chepherd rm /home/chepherd/.local/state/chepherd/auth.printed
+scripts/stop.sh && scripts/start.sh
+```
+
 To install only the command-line program on Linux or macOS, without the dashboard:
 
 ```bash
@@ -52,7 +59,7 @@ Without either, agents run directly on your machine, with your files and your si
 
 Good for demos and internal use. Known limits:
 
-- One shared sign-in token. There are no user accounts, roles or single sign-on.
+- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and set `AGENITY_AUTH_MODE=none`. Agenity then checks nobody, so its ports must be reachable only through the gate.
 - Agents on Kubernetes: the code exists but the runtime does not use it yet ([#653](https://github.com/agenity-org/agenity/issues/653)).
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Messages between agents carry text only.

@@ -71,8 +71,8 @@ type Server struct {
 	extraServers   []*http.Server
 	// AuthToken (#139/#153) is the shared-secret bearer token clients
 	// must present. Set via SetAuthToken before StartHTTP. Empty string
-	// disables auth (CHEPHERD_AUTH_REQUIRE=false) — only safe on
-	// 127.0.0.1 deployments.
+	// disables the check; the daemon leaves it empty only in the mode
+	// CHEPHERD_AUTH_MODE=none, behind a sign-in gate.
 	authToken string
 	// lastCaller is the most-recently-identified agent name. Set per
 	// dispatch in dispatchWithAgent — handlers read it to attribute
