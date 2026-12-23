@@ -73,7 +73,7 @@
 
   const SHAPES = [
     { id: 'solo',            icon: '🧑',  title: 'Solo',             blurb: 'One agent, no Scrum Master. Quick exploration.' },
-    { id: 'solo-supervised', icon: '👤',  title: 'Solo + Chepherd',  blurb: 'One worker + one chepherd watching. The daily default.' },
+    { id: 'solo-supervised', icon: '👤',  title: 'Solo + Scrum Master',  blurb: 'One worker + one Scrum Master watching. The daily default.' },
     { id: 'pair',            icon: '👥',  title: 'Pair',             blurb: 'Implementer + reviewer + Scrum Master. Code review built in.' },
     { id: 'council',         icon: '🏛',  title: 'Council',          blurb: '5 agents: implementer + tester + 2 reviewers + orchestrator.' },
     { id: 'resurrect',       icon: '↻',   title: 'Resurrect a team', blurb: 'Bring back a previously-spawned team with their last sessions.' },
@@ -528,8 +528,8 @@
         <!-- #165 — Embedded Gitea CTA ALWAYS visible, even after other
              providers are registered. One click → boot Gitea + advance. -->
         <button class="embedded-cta" on:click={useEmbeddedGitea} disabled={regBusy}>
-          <div class="cta-title">⚡ Use chepherd's built-in Gitea</div>
-          <div class="cta-blurb">No external account needed. chepherd boots a local Gitea container and creates the repo for you.</div>
+          <div class="cta-title">⚡ Use Agenity's built-in Gitea</div>
+          <div class="cta-blurb">No external account needed. Agenity boots a local Gitea container and creates the repo for you.</div>
           {#if regBusy && !regUrl}<div class="cta-status">Starting Gitea…</div>{/if}
         </button>
         {#if providers.length > 0}
@@ -594,7 +594,7 @@
           <label class="field-label">Topology
             <select bind:value={topology}>
               <option value="">(template default)</option>
-              <option value="hub">hub (chepherd in the middle)</option>
+              <option value="hub">hub (Scrum Master in the middle)</option>
               <option value="mesh">mesh (peer-to-peer)</option>
             </select>
           </label>
@@ -671,7 +671,7 @@
              '+ Log in to Claude' on stage 3 but the flow is still mid-air. -->
         {#if oauthMode}
           <div class="register-form" style="margin-top:1rem">
-            <p class="prose" style="margin-top:0"><strong>Step 1.</strong> Authorise chepherd at the link below, then paste the code Claude shows you.</p>
+            <p class="prose" style="margin-top:0"><strong>Step 1.</strong> Authorise Agenity at the link below, then paste the code Claude shows you.</p>
             {#if oauthBusy && !oauthURL}
               <div class="login-status">{oauthStatus}</div>
               <div class="spinner-row"><div class="spinner"></div></div>

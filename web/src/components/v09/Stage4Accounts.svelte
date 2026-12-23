@@ -366,7 +366,7 @@
 <div class="stage4">
   <h2>Which accounts do they use?</h2>
   <p class="lead">
-    chepherd injects credentials per agent. Pick a default per type — open
+    Agenity injects credentials per agent. Pick a default per type — open
     <strong>▶ Advanced</strong> if a specific agent needs a different one.
     No account yet? Use a <strong>Get it free →</strong> link (no credit card).
     <strong>Launch unlocks once every agent has an account</strong> — except
@@ -453,7 +453,7 @@
             {#if g.oauth}
               <p class="ghint">
                 <strong>Free:</strong> sign in once on the host
-                (run <code>{g.oauth.cmd}</code>) — chepherd captures your login.
+                (run <code>{g.oauth.cmd}</code>) — Agenity captures your login.
                 No account pick needed; this credential is optional.
               </p>
             {/if}

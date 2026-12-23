@@ -26,7 +26,7 @@
 
   const INTROS = {
     appearance: 'Theme, font size and density for this browser.',
-    accounts: 'Claude accounts and git providers chepherd injects into agents at spawn.',
+    accounts: 'Claude accounts and git providers Agenity injects into agents at spawn.',
     roles: 'Which skills each role brings; tune defaults for every future spawn.',
     team: 'Team charters (canon) that agents read as shared ground truth.',
     mesh: 'This daemon\'s hub connection and the peers discovered through it.',

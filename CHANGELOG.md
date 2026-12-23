@@ -1,10 +1,14 @@
 # Changelog
 
-All notable changes to chepherd. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); chepherd follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to Agenity (called chepherd until June 2026). Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Agenity follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
 Work toward **v0.9.4** (QA complete, not yet tagged).
+
+### Changed
+
+- The product is called **Agenity** in the dashboard, the web pages and the README. The command, settings, tools and folders keep their old names for now.
 
 ### Added
 
