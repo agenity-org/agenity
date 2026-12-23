@@ -208,7 +208,14 @@
       const r = await fetch(`${API}/vault`);
       if (!r.ok) { vaultEntries = []; return; }
       const j = await r.json();
-      vaultEntries = Array.isArray(j) ? j : (j.entries || []);
+      const entries = Array.isArray(j) ? j : (j.entries || []);
+      // A sign-in to Claude in the daemon's own home is not in the vault.
+      try {
+        const t = await fetch(`${API}/claude-tokens`);
+        const host = t.ok && ((await t.json()).tokens || []).find((x) => x.id === 'host');
+        if (host) entries.push({ id: 'host', label: host.label, provider: 'claude-oauth' });
+      } catch {}
+      vaultEntries = entries;
     } catch {
       vaultEntries = [];
     } finally {

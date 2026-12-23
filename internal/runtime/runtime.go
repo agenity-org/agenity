@@ -3393,6 +3393,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 
 	var payload string
 	var src string
+	var vaultID string // the vault entry the payload came from
 	// __none__ is a sentinel set by the OAuth login-capture flow (R5):
 	// the ephemeral agent must have NO credentials so claude-code falls
 	// into its OAuth prompt and prints the URL we'll capture. Skip both
@@ -3401,10 +3402,12 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
 		return nil
 	}
-	if r.vault != nil {
+	// "host" is the sign-in in the daemon's own home, as claudeTokens lists it.
+	if r.vault != nil && spec.ClaudeTokenID != "host" {
 		if spec.ClaudeTokenID != "" {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
+				vaultID = spec.ClaudeTokenID
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
 		}
@@ -3416,6 +3419,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 				latest := creds[len(creds)-1]
 				if v, err := r.vault.GetValue(latest.ID); err == nil {
 					payload = v
+					vaultID = latest.ID
 					src = "vault:fallback-most-recent-claude-oauth:" + latest.ID
 				}
 			}
@@ -3499,15 +3503,22 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		// "Please run /login · API Error: 401". Pin host bytes
 		// through to the WriteFile below by gating the re-read.
 		pickedFromHost := strings.HasPrefix(src, "host-fallback:")
-		if !pickedFromHost && r.vault != nil && spec.ClaudeTokenID != "" {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil && v != "" {
+		if !pickedFromHost && r.vault != nil && vaultID != "" {
+			if v, err := r.vault.GetValue(vaultID); err == nil && v != "" {
 				payload = v
 			}
 		}
-		if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
-			payload = refreshed
-			if r.vault != nil && spec.ClaudeTokenID != "" {
-				_ = r.vault.UpdateValue(spec.ClaudeTokenID, refreshed)
+		// Without containers claude-code reads and renews the sign-in in the
+		// home itself, and never this copy. A renewal here would spend the
+		// refresh token of that file and leave the file with the spent one.
+		if !r.sharedHome() {
+			if refreshed, ok := refreshClaudeOAuthIfNeeded(payload); ok {
+				payload = refreshed
+				// Back to the entry it came from, also when the spawn named none:
+				// that entry still holds the refresh token just spent.
+				if r.vault != nil && vaultID != "" && !pickedFromHost {
+					_ = r.vault.UpdateValue(vaultID, refreshed)
+				}
 			}
 		}
 		r.claudeRefreshMu.Unlock()

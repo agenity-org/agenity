@@ -19,7 +19,6 @@ package runtimehttp
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
@@ -64,6 +63,9 @@ type Server struct {
 	rt        *runtime.Runtime
 	WebDir    string            // optional: serve Astro static build from this dir
 	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
+	// tokenBefore: sign-in session without a container → the access token that
+	// was in the shared home when the sign-in began.
+	tokenBefore sync.Map
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
@@ -3496,6 +3498,9 @@ func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 	// home dir + interfering with their .mcp.json symlink.
 	cwd := filepath.Join(s.rt.StateDir(), "oauth-cwd")
 	_ = os.MkdirAll(cwd, 0o755)
+	if path, bare := s.signInFile(name); bare {
+		s.tokenBefore.Store(name, signInToken(path))
+	}
 	_, sess, err := s.rt.Spawn(runtime.SpawnSpec{
 		Name:          name,
 		AgentSlug:     "claude-code",
@@ -3769,18 +3774,14 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	// Without containers the agent signs in to the daemon's own home. That
 	// file may hold an earlier sign-in, so only a changed one counts.
-	bare := false
-	credPathHost := filepath.Join(s.rt.StateDir(), "agents", name, "home", ".claude", ".credentials.json")
-	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
-		home, err := cr.AgentHomeDir(name, s.rt.StateDir())
-		if err != nil {
-			http.Error(w, "agent home: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		bare = true
-		credPathHost = filepath.Join(home, ".claude", ".credentials.json")
+	// The earlier token is the one from when the sign-in began: a second submit
+	// after a slow first one finds the new sign-in already there.
+	credPathHost, bare := s.signInFile(name)
+	before := ""
+	if bare {
+		v, _ := s.tokenBefore.LoadOrStore(name, signInToken(credPathHost))
+		before = v.(string)
 	}
-	before, _ := os.ReadFile(credPathHost)
 
 	// Inject the auth code into the agent's stdin + Enter.
 	_, _ = sess.Inject([]byte(body.Code))
@@ -3802,7 +3803,7 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// First try `podman exec` — works regardless of UID remapping.
 		if !bare {
 			out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
-			if err == nil && len(out) > 0 && bytes.HasPrefix(bytes.TrimSpace(out), []byte("{")) {
+			if err == nil && accessToken(out) != "" {
 				data = out
 				break
 			}
@@ -3810,9 +3811,11 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 				lastErr = "podman exec: " + err.Error()
 			}
 		}
-		if b, err := os.ReadFile(credPathHost); err == nil && json.Valid(b) && !bytes.Equal(b, before) {
-			data = b
-			break
+		if b, err := os.ReadFile(credPathHost); err == nil {
+			if token := accessToken(b); token != "" && token != before {
+				data = b
+				break
+			}
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -3824,7 +3827,9 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// Every agent uses this same file, and claude-code renews it there.
 		// A copy in the vault would be renewed too, and each renewal ends the
 		// other copy's sign-in. "host" is the id claudeTokens lists for it.
+		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 5*time.Second)
 		_ = s.rt.Stop(name)
+		s.tokenBefore.Delete(name)
 		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
 		return
 	}
@@ -3842,6 +3847,51 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "label": label})
 }
 
+// signInFile returns where claude-code of this session keeps its sign-in, and
+// whether that is the home all agents share because there are no containers.
+func (s *Server) signInFile(session string) (string, bool) {
+	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
+		if home, err := cr.AgentHomeDir(session, s.rt.StateDir()); err == nil {
+			return filepath.Join(home, ".claude", ".credentials.json"), true
+		}
+	}
+	return filepath.Join(s.rt.StateDir(), "agents", session, "home", ".claude", ".credentials.json"), false
+}
+
+// accessToken returns the access token of a claude-code sign-in, or "" when the
+// text holds none.
+func accessToken(credentials []byte) string {
+	var c struct {
+		OAuth struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(credentials, &c) != nil {
+		return ""
+	}
+	return c.OAuth.AccessToken
+}
+
+func signInToken(path string) string {
+	b, _ := os.ReadFile(path)
+	return accessToken(b)
+}
+
+// waitForFirstRun gives claude-code time to note in ~/.claude.json who signed
+// in. It writes the sign-in first; stopped before the second step, it would ask
+// the next agent to sign in again.
+func waitForFirstRun(path string, limit time.Duration) {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		var c struct {
+			Account json.RawMessage `json:"oauthAccount"`
+			Done    bool            `json:"hasCompletedOnboarding"`
+		}
+		if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &c) == nil && len(c.Account) > 0 && c.Done {
+			return
+		}
+	}
+}
+
 // claudeLoginCancel terminates an in-progress login-capture agent
 // without saving anything. Idempotent.
 func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
@@ -3855,6 +3905,7 @@ func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.rt.Stop(name)
+	s.tokenBefore.Delete(name)
 	// #646 — Stop only clears the runtime registry. The persisted
 	// SessionStore row remains and listSessionsMerged surfaces it
 	// with live=false, leaving the cancelled oauth-capture session
