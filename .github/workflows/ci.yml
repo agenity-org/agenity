@@ -79,3 +79,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run build
+      # The page and the wizard in a real browser, against a stand-in for the
+      # daemon. npx takes the Playwright of the lock file, and it its Chromium.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:page
