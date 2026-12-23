@@ -3,6 +3,7 @@
 /chepherd-hub
 chepherd-v0?
 *.tar
+/build/
 
 # Walk evidence screenshots
 *.png

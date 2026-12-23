@@ -1,130 +1,50 @@
 name: ios-build
 
-# Drives the iOS DoD path FROM CI rather than requiring a local Mac:
-#   1. macos-15 runner with Xcode 16
-#   2. xcodegen generates chepherd-rc.xcodeproj
-#   3. xcodebuild builds for the iPhone Simulator
-#   4. boots a simulator + installs the .app
-#   5. snapshots the running app via xcrun simctl io ... screenshot
-#   6. uploads the screenshot as a workflow artifact
-#
-# Free on public repos. ~6 min wall-time end-to-end.
+# scripts/ios-build.sh builds the iPhone app for the simulator, without signing,
+# starts it there and takes a picture. The same script runs on any Mac. It is free
+# for public repositories and takes about six minutes. When GitHub has no free Mac,
+# a job ends red after 15 minutes ("not acquired by Runner"): start it again.
 
 on:
   push:
     branches: [main]
-
     paths:
       - "mobile/ios/**"
+      - "scripts/ios-build.sh"
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
   pull_request:
-
     paths:
       - "mobile/ios/**"
+      - "scripts/ios-build.sh"
       - ".github/workflows/ios-build.yml"
+
 # Cancel prior in-flight runs on the same ref when a new push lands.
-# Otherwise an iterate-on-CI-error cycle starts 3+ runs in parallel that
-# all build the same code + waste macOS-runner minutes.
 concurrency:
   group: ios-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: mobile/ios
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Choose the newest Xcode 26
         run: |
-          # Pick the latest Xcode 16.x installed on the runner — the
-          # runner image may carry 16.1, 16.2, etc., never plain 16.0.
-          XCODE_APP=$(ls -d /Applications/Xcode_16*.app | grep -v '/Xcode_16.app$' | sort -V | tail -1)
-          if [ -z "$XCODE_APP" ]; then
-            XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          fi
-          echo "Using $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP"
-          xcodebuild -version
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
 
-      - name: Install XcodeGen + rsvg-convert
-        run: |
-          brew install xcodegen librsvg
+      - name: Build, start and take a picture
+        run: scripts/ios-build.sh pictures
 
-      - name: Generate Xcode project
-        run: xcodegen
-
-      - name: Rasterize app icon from SVG
-        run: |
-          cd App/Assets.xcassets/AppIcon.appiconset
-          rsvg-convert -w 1024 -h 1024 chepherd-icon.svg -o chepherd-icon-1024.png
-          ls -la
-
-      - name: Resolve SPM dependencies
-        run: |
-          xcodebuild -resolvePackageDependencies \
-            -project chepherd-rc.xcodeproj \
-            -scheme chepherd-rc
-
-      - name: Build for iPhone Simulator
-        run: |
-          # ENABLE_DEBUG_DYLIB=NO: the debug and the preview library are linked
-          # at the same time and write one dependency file; now and then it is
-          # corrupt and the build fails. CI needs neither library.
-          xcodebuild build \
-            -project chepherd-rc.xcodeproj \
-            -scheme chepherd-rc \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            ENABLE_DEBUG_DYLIB=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Boot an iPhone simulator
-        run: |
-          # The first iPhone the runner image has; the models change with it.
-          SIM=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          echo "SIM=$SIM" >> "$GITHUB_ENV"
-          xcrun simctl boot "$SIM" || true
-          xcrun simctl bootstatus "$SIM" -b
-
-      - name: Install + launch on simulator
-        run: |
-          APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData \
-            -name 'chepherd-rc.app' -type d -path '*Debug-iphonesimulator*' \
-            | head -1)
-          echo "App bundle: $APP_PATH"
-          xcrun simctl install "$SIM" "$APP_PATH"
-          xcrun simctl launch "$SIM" io.chepherd.rc
-
-      - name: Screenshot sequence (launch + render + interaction)
-        run: |
-          mkdir -p screenshots
-          # 01: immediately after launch — catches the launch image if
-          # the SwiftUI scene hasn't drawn yet.
-          xcrun simctl io "$SIM" screenshot screenshots/01-launch.png
-          sleep 4
-          # 02: after the SwiftUI scene has time to render. This is the
-          # canonical 'sign-in screen' shot — what the operator first
-          # sees when they tap the app.
-          xcrun simctl io "$SIM" screenshot screenshots/02-signin-rendered.png
-          sleep 4
-          # 03: same screen, longer settle window — covers slow first-
-          # render on cold simulator boots.
-          xcrun simctl io "$SIM" screenshot screenshots/03-signin-settled.png
-          ls -la screenshots/
-
-      - name: Upload screenshot artifact
+      - name: Upload the picture
         uses: actions/upload-artifact@v4
         with:
           name: ios-signin-screenshot
-          path: mobile/ios/screenshots/
+          path: build/pictures/
+          if-no-files-found: error
