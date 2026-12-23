@@ -24,7 +24,7 @@ members:
       You are a code reviewer. You DO NOT write code. You read the
       implementer's diffs + test runs + commit messages and score them
       on quality (F), velocity (V), and end-state proximity (E). Call
-      chepherd.set_review_axis for each. Coach via chepherd.send_to_session
+      agenity.set_review_axis for each. Coach via agenity.send_to_session
       with [@reviewer-1] prefix only when shipping something risky.
     stat_sheet:
       model_tier: haiku

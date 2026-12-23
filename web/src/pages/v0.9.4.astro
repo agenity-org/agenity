@@ -31,7 +31,7 @@
 //     improvement over HTTP fallback.
 //   - Knock pattern (#472-#476 Wave K): runner writes
 //     [chepherd-knock taskID=<uuid> from=<name>] marker;
-//     receiver agent calls chepherd.get_task via MCP to fetch
+//     receiver agent calls agenity.get_task via MCP to fetch
 //     the A2A task envelope.
 //   - Audit aggregation (#489 Wave AU2 + #490 AU3):
 //     per-runner audit events persisted in daemon + dashboard
@@ -46,7 +46,13 @@
 // redirect to /v0.9.4/ for one release window. That redirect
 // lives in middleware/server config — out of scope for this
 // route file.
-import AuthGate from '../components/v09/AuthGate.svelte';
+// #732 — WORKSPACES is now the default dashboard (operator-picked over calm:
+// named virtual-desktops, Ctrl+1..9 switching, composable resizable panes,
+// right-click agent/team → settings). Mounts the ws root (its own login gate
+// + fetch-auth wrapper), mirroring /ux-ws/. ws reuses calm's components
+// (CalmRail/CalmInspector/CalmPane/CalmLeaf), so calm/ stays in the tree;
+// /v0.9.3/ keeps the legacy v09 AuthGate tree.
+import Dashboardws from '../components/ws/Dashboardws.svelte';
 import '../styles/global.css';
 ---
 <!DOCTYPE html>
@@ -54,14 +60,14 @@ import '../styles/global.css';
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>chepherd v0.9.4 — workspace</title>
+    <title>Agenity v0.9.4 — workspace</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
-      html, body { margin: 0; padding: 0; height: 100vh; overflow: hidden; background: #0a0a0a; }
-      body { font-family: ui-sans-serif, system-ui, sans-serif; color: #f5f5f5; }
+      html, body { margin: 0; padding: 0; height: 100vh; overflow: hidden; }
+      body { font-family: ui-sans-serif, system-ui, sans-serif; }
     </style>
   </head>
   <body>
-    <AuthGate client:load version="v0.9.4" />
+    <Dashboardws client:load version="v0.9.4" />
   </body>
 </html>

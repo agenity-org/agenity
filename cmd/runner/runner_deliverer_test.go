@@ -22,8 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chepherd/chepherd/internal/a2a"
-	"github.com/chepherd/chepherd/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
 // newTestStore opens an in-memory-style sqlite store under a temp
@@ -116,7 +116,7 @@ func TestR4_RunnerDeliverer_S2_PTYWritesPassThrough(t *testing.T) {
 	}
 	// K1 #472 — PTY now receives the knock marker (NOT user text).
 	// Per §10 step 12 the agent's pattern detector sees the marker +
-	// calls chepherd.get_task to fetch the message body. Format:
+	// calls agenity.get_task to fetch the message body. Format:
 	//   [chepherd-knock taskID=<uuid> from=<sub>]\n
 	// No JWT in this test → from="anonymous".
 	got := string(pty.writes[0])

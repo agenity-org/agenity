@@ -14,9 +14,9 @@ builds:
       - CGO_ENABLED=0
     ldflags:
       - -s -w
-      - -X github.com/chepherd/chepherd/cmd.Version={{.Version}}
-      - -X github.com/chepherd/chepherd/cmd.Commit={{.ShortCommit}}
-      - -X github.com/chepherd/chepherd/cmd.BuildDate={{.Date}}
+      - -X github.com/agenity-org/agenity/cmd.Version={{.Version}}
+      - -X github.com/agenity-org/agenity/cmd.Commit={{.ShortCommit}}
+      - -X github.com/agenity-org/agenity/cmd.BuildDate={{.Date}}
     goos:
       - linux
       - darwin
@@ -48,21 +48,19 @@ changelog:
       - '^chore:'
       - Merge pull request
 
+# No owner or name: goreleaser takes the repository it runs in.
 release:
-  github:
-    owner: chepherd
-    name: chepherd
   draft: false
   prerelease: auto
-  name_template: "chepherd {{ .Version }}"
+  name_template: "Agenity {{ .Version }}"
   header: |
-    # chepherd {{ .Version }}
+    # Agenity {{ .Version }}
 
-    A TUI supervisor for parallel AI coding agents.
+    A runtime and dashboard for teams of AI coding agents. The command is `chepherd`.
 
     Install via:
     ```
-    curl -fsSL https://chepherd.org/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
     ```
 
     Or download a binary directly from the assets below.
@@ -71,7 +69,7 @@ release:
 # Actions secrets (`HOMEBREW_TAP_TOKEN` or similar). The default GITHUB_TOKEN
 # can only write to the current repo. Until then, the homebrew-chepherd tap
 # stays unpopulated and users install via the universal installer
-# (`curl -fsSL https://chepherd.org/install.sh | sh`) or `go install`.
+# (web/public/install.sh) or `go install`.
 #
 # brews:
 #   - name: chepherd

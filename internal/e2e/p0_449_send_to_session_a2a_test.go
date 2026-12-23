@@ -18,7 +18,7 @@
 //	correct.
 //
 // This test therefore pins the CORRECT behavior of the restored
-// shim: chepherd.send_to_session → A2A Deliverer → PTY write +
+// shim: agenity.send_to_session → A2A Deliverer → PTY write +
 // bare-CR submit → B's pane shows the submitted user turn. If a
 // future change breaks the submit path (e.g., another bypass-
 // architectural-shape PR), this test catches it.
@@ -51,7 +51,7 @@ import (
 // TestP0_449_SendToSessionSubmitsViaA2ADeliverer pins the
 // end-to-end shim path:
 //
-//	chepherd.send_to_session(name=B, body="ping pineapple")
+//	agenity.send_to_session(name=B, body="ping pineapple")
 //	  → MCP server tools/call dispatch
 //	  → A2ADeliverer.Deliver
 //	  → sess.Write(body) + sess.Write(submitSequence)
@@ -102,12 +102,12 @@ func TestP0_449_SendToSessionSubmitsViaA2ADeliverer(t *testing.T) {
 	// Settle so the receiver is at its conversation prompt.
 	time.Sleep(2 * time.Second)
 
-	// K1 — POST tools/call chepherd.send_to_session.
+	// K1 — POST tools/call agenity.send_to_session.
 	rpc := map[string]any{
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name": "chepherd.send_to_session",
+			"name": "agenity.send_to_session",
 			"arguments": map[string]any{
 				"name": receiver,
 				"body": "PING PINEAPPLE",

@@ -31,22 +31,22 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/chepherd/chepherd/internal/a2a"
-	"github.com/chepherd/chepherd/internal/auth"
-	"github.com/chepherd/chepherd/internal/federation"
-	"github.com/chepherd/chepherd/internal/graphify"
-	"github.com/chepherd/chepherd/internal/keychain"
-	"github.com/chepherd/chepherd/internal/mcpserver"
-	"github.com/chepherd/chepherd/internal/persistence/sqlite"
-	"github.com/chepherd/chepherd/internal/profile"
-	"github.com/chepherd/chepherd/internal/prompts"
-	"github.com/chepherd/chepherd/internal/ptyhost/session"
-	"github.com/chepherd/chepherd/internal/runtime"
-	"github.com/chepherd/chepherd/internal/runtimehttp"
-	"github.com/chepherd/chepherd/internal/runtimetui"
-	"github.com/chepherd/chepherd/internal/scrummaster"
-	"github.com/chepherd/chepherd/internal/vault"
-	"github.com/chepherd/chepherd/internal/webrtcrtc"
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/profile"
+	"github.com/agenity-org/agenity/internal/prompts"
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/runtimehttp"
+	"github.com/agenity-org/agenity/internal/runtimetui"
+	"github.com/agenity-org/agenity/internal/scrummaster"
+	"github.com/agenity-org/agenity/internal/vault"
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 var (
@@ -301,7 +301,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// SessionRegistry methods) deleted in this sub-branch. A2A
 	// SendMessage supersedes the regex @-line PTY relay entirely;
 	// cross-agent conversation now goes through the A2A JSON-RPC
-	// endpoint or the chepherd.send_to_session shim (which itself
+	// endpoint or the agenity.send_to_session shim (which itself
 	// translates onto A2A SendMessage via the Deliverer wired below).
 
 	// MCP server on HTTP/WebSocket — `chepherd mcp` subprocess (used by
@@ -315,7 +315,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if mcpListen == "" {
 		mcpListen = mcpserver.DefaultListenAddr
 	}
-	// #614 — wire A2ADeliverer into MCP server so chepherd.send_to_session
+	// #614 — wire A2ADeliverer into MCP server so agenity.send_to_session
 	// routes messages into the target session's PTY. The Wave D5 (#471)
 	// comment that "retired" this was wrong: agents call send_to_session
 	// via MCP and there is no other path for them; the "use runner A2A
@@ -350,6 +350,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
+	// #744 — daemon is the SOLE refresher of every running claude-flavor
+	// agent's bind-mounted ~/.claude/.credentials.json. The container's clone
+	// has its refreshToken blanked at spawn (it must never self-refresh, or it
+	// would rotate the operator's own host token away); this loop keeps the
+	// accessToken fresh on the daemon's behalf. Bound to the process-lifetime
+	// context so ctrl-C / SIGTERM stops it cleanly.
+	go rt.StartClaudeCredRefresher(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -502,7 +509,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			go hubAnswerer.Start(hubCtx)
 
 			// Discovery: announce self + poll peers into the AgentCard cache
-			// + PeerRegistry (external=true via chepherd.list / list_peers).
+			// + PeerRegistry (external=true via agenity.list / list_peers).
 			selfCard, _ := json.Marshal(map[string]any{
 				"protocolVersion": "1.0",
 				"name":            hubOrg,
@@ -831,7 +838,7 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 	_, _ = sess.Write([]byte("\r"))
 	time.Sleep(5 * time.Second)
 	// Kick off the watch cycle.
-	const kickoff = "Begin the tick loop from your system brief. For every non-paused worker, call chepherd.list then chepherd.read_pane(name, 60), then chepherd.set_scorecard(name, G, V, F, E, D, note) with the 5-axis evaluation AND chepherd.record_verdict(name, verdict, message). Use baseline scores of 5/5/5/5/5 with note 'first observation; baseline scores' for any worker you haven't observed before. Each tick poke means: re-list, re-read, re-score, re-verdict every worker."
+	const kickoff = "Begin the tick loop from your system brief. For every non-paused worker, call agenity.list then agenity.read_pane(name, 60), then agenity.set_scorecard(name, G, V, F, E, D, note) with the 5-axis evaluation AND agenity.record_verdict(name, verdict, message). Use baseline scores of 5/5/5/5/5 with note 'first observation; baseline scores' for any worker you haven't observed before. Each tick poke means: re-list, re-read, re-score, re-verdict every worker."
 	pokeShepherd(sess, kickoff)
 
 	// Event-driven: every new spawn (other than shepherd itself) triggers
@@ -848,7 +855,7 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			pokeShepherd(sess, "A new session was just spawned: '"+n+"'. Do an immediate chepherd.list + chepherd.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via chepherd.alert_human.")
+			pokeShepherd(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
 		}(name)
 	})
 
@@ -875,14 +882,18 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 				Kind: "shepherd_refresh", Actor: "runtime",
 				Body: "shepherd hit tick limit (50); refreshing for anti-rot",
 			})
-			pokeShepherd(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via chepherd.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
+			pokeShepherd(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
 			time.Sleep(15 * time.Second)
+			cwd, _ := os.Getwd()
+			if _, info := rt.Get(runFlagScrumMasterName); info != nil && info.Cwd != "" {
+				cwd = info.Cwd
+			}
 			_ = rt.Stop(runFlagScrumMasterName)
 			time.Sleep(2 * time.Second)
 			// Respawn (skip cycle; new bootstrapShepherd starts its own loop)
 			_, newSess, err := rt.Spawn(runtime.SpawnSpec{
 				Name: runFlagScrumMasterName, AgentSlug: "claude-code", Team: "default",
-				Role: runtime.RoleShepherd, Cwd: "/home/openova",
+				Role: runtime.RoleShepherd, Cwd: cwd,
 				SystemPrompt: prompts.ScrumMaster,
 			})
 			if err == nil {
@@ -890,7 +901,7 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 			}
 			return
 		}
-		pokeShepherd(sess, "Tick: chepherd.list + read_pane each non-paused worker. Then chepherd.set_scorecard + chepherd.record_verdict for each — update scores based on what changed since last tick. Stay quiet unless alert_human is needed.")
+		pokeShepherd(sess, "Tick: agenity.list + read_pane each non-paused worker. Then agenity.set_scorecard + agenity.record_verdict for each — update scores based on what changed since last tick. Stay quiet unless alert_human is needed.")
 	}
 }
 

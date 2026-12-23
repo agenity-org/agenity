@@ -1,29 +1,56 @@
 # Changelog
 
-All notable changes to chepherd. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); chepherd follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to Agenity (called chepherd until June 2026). Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); Agenity follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Work toward **v0.9.4** (QA complete, not yet tagged).
+### Changed
+
+- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The markers `[chepherd-knock …]` and the folders keep their names for now.
 
 ### Added
 
-- **Cross-host federation mesh** — independent chepherd parties discover each other via the `chepherd-hub` rendezvous (`/v1/registry/{announce,peers}`) and exchange A2A over hub-relayed WebRTC with zero inbound ports. STUN P2P + TURN relay live at `signal.openova.io` ([#672](https://github.com/chepherd/chepherd/issues/672)). Hub-only peers route through `HubDeliverer` over WebRTC.
+- `agenity.list_reviews`: an agent can read the reviews that a council recorded for a worker.
+
+### Fixed
+
+- Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+
+## [0.9.5] — 2026-12-23
+
+Everything since 0.9.2. The tag v0.9.4 exists and has no release.
+
+### Changed
+
+- The product is called **Agenity** in the dashboard, the web pages, the phone apps and the README. The command also answers to `agenity`, and a setting the program reads as `CHEPHERD_X` can be given as `AGENITY_X`; the old names keep working and win when both are set. The scripts and the relay still read only the old names.
+- A dashboard port that is taken stops the program with an error. It used to say it was listening.
+
+### Fixed
+
+- Without containers, agents no longer write to `~/.claude/CLAUDE.md` in your home. Settings of other agents there are added to yours, and a file that has to be replaced is copied beside it first.
+- Without containers, the sign-in screen no longer reports a failure after a sign-in to Claude that worked.
+- Every agent type gets its briefing and skills in a container.
+- The tool server no longer answers notifications, and the tool bridge ends when the server is gone.
+- The first start on a new machine creates its data folder ([#674](https://github.com/agenity-org/agenity/issues/674)).
+
+### Added
+
+- **Cross-host federation mesh** — independent chepherd parties discover each other via the `chepherd-hub` rendezvous (`/v1/registry/{announce,peers}`) and exchange A2A over hub-relayed WebRTC with zero inbound ports. STUN P2P + TURN relay live at `signal.openova.io` ([#672](https://github.com/agenity-org/agenity/issues/672)). Hub-only peers route through `HubDeliverer` over WebRTC.
 
 ### Deprecated
 
-- `chepherd mcp` stdio bridge subcommand ([#479](https://github.com/chepherd/chepherd/issues/479)). Use MCP HTTP transport via `/run/chepherd/mcp.sock` per [V0.9.2-ARCHITECTURE.md](docs/V0.9.2-ARCHITECTURE.md) §22 ([#525](https://github.com/chepherd/chepherd/issues/525)) instead. The subcommand stays functional in v0.9.4 but emits a deprecation warning to stderr on every invocation; suppress via `CHEPHERD_MCP_DEPRECATION_SILENT=1`. Slated for removal in a future release.
+- `chepherd mcp` stdio bridge subcommand ([#479](https://github.com/agenity-org/agenity/issues/479)). Use MCP HTTP transport via `/run/chepherd/mcp.sock` per [V0.9.2-ARCHITECTURE.md](docs/V0.9.2-ARCHITECTURE.md) §22 ([#525](https://github.com/agenity-org/agenity/issues/525)) instead. The subcommand stays functional in v0.9.4 but emits a deprecation warning to stderr on every invocation; suppress via `CHEPHERD_MCP_DEPRECATION_SILENT=1`. Slated for removal in a future release.
 
 ## [0.9.2] — 2026-05-29
 
-Latest released daemon tag. A2A-compliant runtime: the runner becomes its own process and IS an A2A endpoint.
+A2A-compliant runtime: the runner becomes its own process and IS an A2A endpoint.
 
 ### Added
 
-- **Persistence abstraction** — `internal/persistence/` with 13 Repository interfaces; SQLite (`modernc.org/sqlite`) + PostgreSQL (`jackc/pgx`) implementations behind `database/sql`, with a backend-equivalence test framework (testcontainers). One-time migration tool from `~/.local/state/chepherd` JSON → Store ([#208](https://github.com/chepherd/chepherd/issues/208)).
+- **Persistence abstraction** — `internal/persistence/` with 13 Repository interfaces; SQLite (`modernc.org/sqlite`) + PostgreSQL (`jackc/pgx`) implementations behind `database/sql`, with a backend-equivalence test framework (testcontainers). One-time migration tool from `~/.local/state/chepherd` JSON → Store ([#208](https://github.com/agenity-org/agenity/issues/208)).
 - **A2A runner** — `runtime.Runner` interface (Process + Pod variants); A2A agent-card + JSON-RPC routes wired into `cmd/run.go`'s HTTP server. `chepherd.send_to_session` MCP shim now routes through A2A `SendMessage`. A2A `contextId` accepts session ID OR @-name.
-- **Spawn credential resolution** — `Runtime.Spawn` propagates `vault.claude-oauth` → `CLAUDE_CODE_OAUTH_TOKEN` for claude-code workers; T+30s liveness gate + walk-script auth preflight ([#218](https://github.com/chepherd/chepherd/issues/218)).
-- **End-to-end walk** — in-process regression test (`go test ./internal/e2e/...`) + operator-walk script (`scripts/v092-e2e-walk.sh`) closing epic [#208](https://github.com/chepherd/chepherd/issues/208).
+- **Spawn credential resolution** — `Runtime.Spawn` propagates `vault.claude-oauth` → `CLAUDE_CODE_OAUTH_TOKEN` for claude-code workers; T+30s liveness gate + walk-script auth preflight ([#218](https://github.com/agenity-org/agenity/issues/218)).
+- **End-to-end walk** — in-process regression test (`go test ./internal/e2e/...`) + operator-walk script (`scripts/v092-e2e-walk.sh`) closing epic [#208](https://github.com/agenity-org/agenity/issues/208).
 
 ### Changed
 
@@ -37,7 +64,7 @@ Latest released daemon tag. A2A-compliant runtime: the runner becomes its own pr
 
 ### Added
 
-- **Runtime TUI polish** — per-pane workspace tabs, `Ctrl+Arrow` pane focus, empty-tab center card picker, right-click cascade, role-logo agent cards, uniform-width member cards ([#114](https://github.com/chepherd/chepherd/issues/114), [#179](https://github.com/chepherd/chepherd/issues/179), [#180](https://github.com/chepherd/chepherd/issues/180)).
+- **Runtime TUI polish** — per-pane workspace tabs, `Ctrl+Arrow` pane focus, empty-tab center card picker, right-click cascade, role-logo agent cards, uniform-width member cards ([#114](https://github.com/agenity-org/agenity/issues/114), [#179](https://github.com/agenity-org/agenity/issues/179), [#180](https://github.com/agenity-org/agenity/issues/180)).
 
 ## [0.9.0] — 2026-05-27
 

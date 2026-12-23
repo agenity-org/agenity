@@ -1,8 +1,8 @@
 #!/bin/sh
-# chepherd universal installer.
+# Agenity universal installer. The command it installs is `chepherd`.
 #
 # Usage:
-#   curl -fsSL https://chepherd.org/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
 #
 # Detects OS + arch, downloads the matching binary from the latest GitHub
 # release, places it in ~/.local/bin (no sudo). Runs 'chepherd doctor' so
@@ -10,7 +10,7 @@
 
 set -eu
 
-REPO="chepherd/chepherd"
+REPO="agenity-org/agenity"
 BIN_DIR="${HOME}/.local/bin"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
@@ -49,7 +49,7 @@ uname_arch() {
 
 OS="$(uname_os)"
 ARCH="$(uname_arch)"
-color info "chepherd installer — detected ${OS}/${ARCH}"
+color info "Agenity installer — detected ${OS}/${ARCH}"
 
 # Resolve the most recent release tag — handles prereleases too.
 # 1. Try the stable /releases/latest redirect.
@@ -70,7 +70,7 @@ fi
 if [ -z "${TAG}" ]; then
   color warn "no releases published yet — falling back to 'go install'"
   if command -v go > /dev/null 2>&1; then
-    go install github.com/chepherd/chepherd@latest
+    go install github.com/agenity-org/agenity@latest
     color ok "installed via go install"
     exit 0
   fi
@@ -87,6 +87,7 @@ mkdir -p "${BIN_DIR}"
 tar -xzf "${TMP_DIR}/chepherd.tar.gz" -C "${TMP_DIR}"
 mv "${TMP_DIR}/chepherd" "${BIN_DIR}/chepherd"
 chmod +x "${BIN_DIR}/chepherd"
+ln -sf chepherd "${BIN_DIR}/agenity"
 color ok "installed: ${BIN_DIR}/chepherd"
 
 # Path hint
@@ -102,4 +103,4 @@ if command -v chepherd > /dev/null 2>&1 || [ -x "${BIN_DIR}/chepherd" ]; then
   "${BIN_DIR}/chepherd" doctor || true
 fi
 
-color ok "done. start the dashboard with:  chepherd"
+color ok "done. start it with:  chepherd run"

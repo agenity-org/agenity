@@ -15,7 +15,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags '-s -w' -o /chepherd .
 FROM ubuntu:22.04
 
 ARG CLAUDE_VERSION=latest
-ARG NODE_VERSION=20
+# node 22: @qwen-code/qwen-code requires node>=22 (EBADENGINE on 20). gemini-cli,
+# copilot, claude-code, opencode all support 22 (LTS). (#741)
+ARG NODE_VERSION=22
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV HOME=/home/agent
@@ -27,6 +29,7 @@ RUN apt-get update && apt-get install -y \
 
 # chepherd binary (for the MCP-bridge subprocess claude-code launches).
 COPY --from=chepherd-builder /chepherd /usr/local/bin/chepherd
+RUN ln -s chepherd /usr/local/bin/agenity
 
 # Node.js
 RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
@@ -36,11 +39,45 @@ RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
 # claude-code
 RUN npm install -g @anthropic-ai/claude-code
 
-# qwen-code (optional — best-effort)
-RUN npm install -g qwen-code 2>/dev/null || true
+# qwen-code — npm pkg @qwen-code/qwen-code ships binary `qwen`, but the
+# agentcatalog slug expects /usr/local/bin/qwen-code. Pin + symlink to
+# reconcile binary↔catalog. (Old `qwen-code` pkg name was wrong; #741.)
+RUN npm install -g @qwen-code/qwen-code@0.18.1 \
+ && ln -sf "$(command -v qwen)" /usr/local/bin/qwen-code
 
-# opencode (optional — best-effort)
-RUN npm install -g opencode-ai 2>/dev/null || true
+# gemini-cli — npm pkg @google/gemini-cli ships binary `gemini`. Symlink
+# into /usr/local/bin to match the agentcatalog Binary path. (#741)
+RUN npm install -g @google/gemini-cli@0.46.0 \
+ && ln -sf "$(command -v gemini)" /usr/local/bin/gemini
+
+# github copilot CLI — npm pkg @github/copilot ships binary `copilot`.
+# Symlink into /usr/local/bin to match the agentcatalog Binary path. (#741)
+RUN npm install -g @github/copilot@1.0.62 \
+ && ln -sf "$(command -v copilot)" /usr/local/bin/copilot
+
+# opencode — npm pkg opencode-ai ships binary `opencode`. Symlink into
+# /usr/local/bin to match the agentcatalog Binary path. (#741)
+RUN npm install -g opencode-ai \
+ && ln -sf "$(command -v opencode)" /usr/local/bin/opencode
+
+# aider — lean single-request coding agent (pip pkg `aider-chat`, binary `aider`).
+# The agentcatalog Binary path is /usr/local/bin/aider. Unlike opencode, aider
+# emits one small request per turn, so it fits the free-tier TPM caps
+# (Cerebras 30k TPM / 5 RPM, Groq 6k TPM) that opencode's multi-15-30k-request
+# turns blow past. Pointed at an OpenAI-compatible endpoint via OPENAI_BASE_URL.
+# pip installs the `aider` binary directly into /usr/local/bin (already the
+# agentcatalog Binary path), so no symlink is needed.
+RUN pip3 install --no-cache-dir aider-chat \
+ && test -x /usr/local/bin/aider
+
+# lean-coder — chepherd-native ultra-lean MCP mesh agent. Pure-stdlib python3
+# (already installed). The free mesh node opencode/gemini/qwen/aider can't be.
+COPY --chmod=755 scripts/lean-coder.py /usr/local/bin/lean-coder
+
+# tool-coder — lean-coder's NATIVE-FUNCTION-CALLING sibling. Same pure-stdlib
+# MCP-over-HTTP path, but runs a real tool loop (read_file/write_file/run_bash)
+# driven by the model's tool_calls — proven on free Cerebras/Groq/Gemini.
+COPY --chmod=755 scripts/tool-coder.py /usr/local/bin/tool-coder
 
 # Non-root agent user (UID 1000) — required by chepherd's spawn contract.
 # Host UID 1000 in rootless Podman maps to container root; the actual

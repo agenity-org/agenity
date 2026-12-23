@@ -43,9 +43,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/chepherd/chepherd/internal/auth"
-	"github.com/chepherd/chepherd/internal/mcpserver"
-	"github.com/chepherd/chepherd/internal/runtime"
+	"github.com/agenity-org/agenity/internal/auth"
+	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
+	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 func main() {
@@ -336,10 +337,10 @@ func run() error {
 		}
 		a2aSrv = srv
 		// #473 Wave K2 — wire the runner's task store into the MCP
-		// server so the chepherd.get_task tool can read tasks
+		// server so the agenity.get_task tool can read tasks
 		// persisted by the A2A SendMessage path. nil store means
 		// agents see -32000 "task store not wired" when they call
-		// chepherd.get_task — honest degradation, no silent
+		// agenity.get_task — honest degradation, no silent
 		// blackhole.
 		if store := srv.Store(); store != nil {
 			mcp.SetTaskStore(store.Tasks())

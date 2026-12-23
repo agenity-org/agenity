@@ -49,13 +49,13 @@ func TestP0_395_AgentClaudeMD_ContainsChepherdPreamble(t *testing.T) {
 	}
 	s := string(body)
 	required := []string{
-		"worker agent hosted by a Chepherd runtime",   // preamble
+		"worker agent hosted by an Agenity runtime",   // preamble
 		"test-worker-395",                             // own name
 		"architect-1",                                 // peer name
 		"qa-1",                                        // peer name
-		"chepherd.send_to_session",                    // peer messaging tool
-		"chepherd.alert_human",                        // operator escalation
-		"chepherd.list_sessions",                      // live peer query
+		"agenity.send_to_session",                    // peer messaging tool
+		"agenity.alert_human",                        // operator escalation
+		"agenity.list",                      // live peer query
 		"DO NOT write `@<peer>: <message>`",           // anti-pattern callout
 		"What good looks like for your role",          // role guidance section
 	}
@@ -202,7 +202,7 @@ func TestP0_395_PeerList_StableSort(t *testing.T) {
 
 // TestP0_395_NoPeers_HasGracefulCopy locks the empty-peer-list
 // experience: a freshly-spawned first-member sees the "you're the
-// first" copy + the pointer to chepherd.list_sessions for live data.
+// first" copy + the pointer to agenity.list for live data.
 func TestP0_395_NoPeers_HasGracefulCopy(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
@@ -213,7 +213,7 @@ func TestP0_395_NoPeers_HasGracefulCopy(t *testing.T) {
 	if !strings.Contains(s, "you're the first") {
 		t.Errorf("empty-peer briefing missing graceful empty copy: %q", s)
 	}
-	if !strings.Contains(s, "chepherd.list_sessions") {
-		t.Errorf("empty-peer briefing missing live-query pointer to chepherd.list_sessions")
+	if !strings.Contains(s, "agenity.list") {
+		t.Errorf("empty-peer briefing missing live-query pointer to agenity.list")
 	}
 }

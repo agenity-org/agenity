@@ -1,5 +1,5 @@
 // internal/mcpserver/list_peers.go — V0.9.2-ARCHITECTURE §10 Pattern
-// 1 step 1: chepherd.list_peers MCP tool — Agent Card directory in
+// 1 step 1: agenity.list_peers MCP tool — Agent Card directory in
 // the caller's team scope.
 //
 // Wire shape matches worker2's Wave D1 (#467) /api/v1/agents/
@@ -24,8 +24,8 @@
 package mcpserver
 
 import (
-	"github.com/chepherd/chepherd/internal/a2a"
-	"github.com/chepherd/chepherd/internal/runtime"
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // listPeerEntry is the per-peer wire shape. JSON tags MUST match
@@ -48,7 +48,7 @@ type listPeerEntry struct {
 // self-advertised AgentCardURL verbatim (peers self-host their cards).
 //
 // Empty teamFilter returns an empty slice (callers in no team have no
-// team peers; chepherd.list is the right tool for global view).
+// team peers; agenity.list is the right tool for global view).
 func buildListPeersEntries(rt *runtime.Runtime, caller, teamFilter, baseURL string) []listPeerEntry {
 	entries := []listPeerEntry{}
 	if rt == nil {
@@ -102,7 +102,7 @@ func agentCardURL(baseURL, sid string) string {
 }
 
 // SetA2ABaseURL configures the daemon's externally-reachable base
-// URL (scheme://host:port) so chepherd.list_peers emits absolute
+// URL (scheme://host:port) so agenity.list_peers emits absolute
 // agent_card_urls. Empty leaves URLs relative — agents resolve
 // against the daemon they're already connected to. Wired by
 // cmd/run.go after the runtime HTTP listen address is known.

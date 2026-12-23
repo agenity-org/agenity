@@ -1,7 +1,7 @@
 // internal/e2e/probe_449_claude_submit_test.go — empirical probe
 // for #449 claude-code submit-sequence determination.
 //
-// Operator-surfaced 2026-05-31: chepherd.send_to_session messages
+// Operator-surfaced 2026-05-31: agenity.send_to_session messages
 // landed in claude-code's prompt buffer but were NEVER submitted as
 // user turns. Architect issue #449 directs: empirically determine
 // the correct claude-code SubmitSequence under
@@ -193,7 +193,7 @@ func (h *e2eHarness) writeViaAttach(name string, payload []byte) error {
 	return conn.WriteMessage(websocket.BinaryMessage, payload)
 }
 
-// readPaneViaMCP calls chepherd.read_pane via /mcp/rpc and returns
+// readPaneViaMCP calls agenity.read_pane via /mcp/rpc and returns
 // the concatenated tail lines. Helper for the probe's submit
 // detection.
 func (h *e2eHarness) readPaneViaMCP(name string) (string, error) {
@@ -201,7 +201,7 @@ func (h *e2eHarness) readPaneViaMCP(name string) (string, error) {
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name": "chepherd.read_pane",
+			"name": "agenity.read_pane",
 			"arguments": map[string]any{
 				"name":  name,
 				"lines": 200,

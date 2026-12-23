@@ -6,7 +6,7 @@ import (
 
 // PeerAgentCard is the per-session shape exposed via
 // GET /api/v1/sessions/<name>/agent-card and the
-// chepherd.get_peer_card MCP tool (#404 P0.1).
+// agenity.get_peer_card MCP tool (#404 P0.1).
 //
 // Distinct from the chepherd-instance-level a2a.AgentCard
 // (/.well-known/agent-card.json) which advertises the chepherd

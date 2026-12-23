@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/chepherd/chepherd/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/google/uuid"
 )
 
@@ -25,8 +25,8 @@ import (
 // 2^32 keyspace, ~1e-19 collision chance for the realistic count of
 // chepherd binaries on a host).
 func TestInstanceUUIDIsDeterministicAndUnique(t *testing.T) {
-	a := instanceUUIDFromStateDir("/home/openova/.local/state/chepherd")
-	b := instanceUUIDFromStateDir("/home/openova/.local/state/chepherd")
+	a := instanceUUIDFromStateDir("/home/you/.local/state/chepherd")
+	b := instanceUUIDFromStateDir("/home/you/.local/state/chepherd")
 	if a != b {
 		t.Errorf("expected deterministic UUID, got %q vs %q", a, b)
 	}

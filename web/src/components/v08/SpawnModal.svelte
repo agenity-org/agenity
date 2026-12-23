@@ -139,7 +139,7 @@
         <button class:active={mode==='resume'} on:click={() => { mode='resume'; loadResumeOptions(cwd); }}>Resume previous Claude session</button>
       </div>
 
-      <label>Working directory <input bind:value={cwd} on:input={() => { if (mode==='resume') loadResumeOptions(cwd); }} placeholder="/home/openova/repos/chepherd" /></label>
+      <label>Working directory <input bind:value={cwd} on:input={() => { if (mode==='resume') loadResumeOptions(cwd); }} placeholder="/home/you/repos/my-project" /></label>
 
       {#if recentFolders.length}
         <div class="folder-chips">

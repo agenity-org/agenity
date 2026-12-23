@@ -8,7 +8,7 @@
 //	Pure chepherd-side."
 //
 //	"T10 alert_human escalation: MCP tools/call
-//	chepherd.alert_human{kind:'failure',body:'test'} → assert
+//	agenity.alert_human{kind:'failure',body:'test'} → assert
 //	chepherd's inbox/event-store receives the record. T4-style
 //	MCP roundtrip, no live-claude needed."
 //
@@ -18,7 +18,7 @@
 //	     /api/v1/memberships?team= query parameter actually scope
 //	     correctly.
 //
-//	T10 — chepherd.alert_human MCP tool persists to the human
+//	T10 — agenity.alert_human MCP tool persists to the human
 //	      inbox surface (GET /api/v1/inbox). Proves the escalation
 //	      pipeline (MCP → Server.toolCall → Runtime.HumanInbox →
 //	      Server.inbox HTTP handler) is wired end-to-end.
@@ -143,14 +143,14 @@ func TestT9_CrossTeamIsolationKeepsBriefingsScoped(t *testing.T) {
 // TestT10_AlertHumanPersistsToInbox pins the chepherd escalation
 // path that operators rely on for high-signal worker alerts:
 //
-//	worker calls chepherd.alert_human{body, kind} → MCP server
+//	worker calls agenity.alert_human{body, kind} → MCP server
 //	dispatches to toolCall → Runtime.HumanInbox appends with
 //	the synthesized "[kind] body" payload → dashboard reads via
 //	GET /api/v1/inbox.
 //
 // Named assertions:
 //
-//	T10.J1 — tools/call chepherd.alert_human returns isError=false
+//	T10.J1 — tools/call agenity.alert_human returns isError=false
 //	         with {ok: true} inner result
 //	T10.J2 — GET /api/v1/inbox now contains an entry whose body
 //	         matches the synthesized "[kind] body" payload
@@ -174,7 +174,7 @@ func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 		"jsonrpc": "2.0", "id": 1,
 		"method": "tools/call",
 		"params": map[string]any{
-			"name": "chepherd.alert_human",
+			"name": "agenity.alert_human",
 			"arguments": map[string]any{
 				"body": alertBody,
 				"kind": alertKind,

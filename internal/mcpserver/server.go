@@ -10,16 +10,16 @@
 // The Unix-socket transport (v0.5–v0.7) has been retired — it didn't
 // survive Kubernetes node boundaries.
 //
-// Tool set (chepherd.* namespace; reserved by agreement with openova):
+// Tool set (agenity.* namespace; reserved by agreement with openova):
 //
-//	chepherd.spawn              spawn a peer session
-//	chepherd.assign             change a session's tribe/role
-//	chepherd.grant_channel      authorize cross-tribe routing
-//	chepherd.list               enumerate sessions/tribes/grants
-//	chepherd.read_pane          observe a session's recent output
-//	chepherd.send_to_session    direct write (for shepherd's advise_adam)
-//	chepherd.pause              pause/unpause a session
-//	chepherd.alert_human        push to dashboard inbox
+//	agenity.spawn              spawn a peer session
+//	agenity.assign             change a session's tribe/role
+//	agenity.grant_channel      authorize cross-tribe routing
+//	agenity.list               enumerate sessions/tribes/grants
+//	agenity.read_pane          observe a session's recent output
+//	agenity.send_to_session    direct write (for shepherd's advise_adam)
+//	agenity.pause              pause/unpause a session
+//	agenity.alert_human        push to dashboard inbox
 package mcpserver
 
 import (
@@ -32,17 +32,26 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chepherd/chepherd/internal/a2a"
-	"github.com/chepherd/chepherd/internal/graphify"
-	"github.com/chepherd/chepherd/internal/persistence"
-	"github.com/chepherd/chepherd/internal/runtime"
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // SetTaskStore wires the runner's R2-owned TaskRepository so the
-// chepherd.get_task MCP tool (#473 Wave K2) can fetch persisted
+// agenity.get_task MCP tool (#473 Wave K2) can fetch persisted
 // tasks recipient-scoped. nil disables the tool.
 func (s *Server) SetTaskStore(store persistence.TaskRepository) {
 	s.taskStore = store
+}
+
+// taskFetchMarker is the optional #79 seam: an a2a.Deliverer that wants
+// to know when a recipient called agenity.get_task implements
+// MarkTaskFetched. runtime.A2ADeliverer does; federation deliverers and
+// test fakes don't (the get_task handler's type-assert is a no-op for
+// them). Kept here (not in a2a) so the deliverer interface stays minimal.
+type taskFetchMarker interface {
+	MarkTaskFetched(taskID string)
 }
 
 // Server hosts the chepherd MCP JSON-RPC surface. Constructed once per
@@ -50,7 +59,7 @@ func (s *Server) SetTaskStore(store persistence.TaskRepository) {
 // StartHTTP() and torn down via Stop().
 type Server struct {
 	rt           *runtime.Runtime
-	deliverer    a2a.Deliverer // v0.9.2: backs the chepherd.send_to_session shim onto A2A SendMessage. Removed in v1.0.
+	deliverer    a2a.Deliverer // v0.9.2: backs the agenity.send_to_session shim onto A2A SendMessage. Removed in v1.0.
 	httpListener net.Listener
 	httpServer   *http.Server
 	// extraListeners + extraServers hold additional listeners bound
@@ -75,16 +84,32 @@ type Server struct {
 	lastCaller string
 
 	// a2aBaseURL is the daemon's externally-reachable base URL
-	// (scheme://host[:port]) used by chepherd.list_peers to template
+	// (scheme://host[:port]) used by agenity.list_peers to template
 	// absolute §12.1 agent_card_urls. Empty leaves URLs relative.
 	// Set via SetA2ABaseURL — wired from cmd/run.go. #474 Wave K3.
 	a2aBaseURL string
 
-	// taskStore backs the chepherd.get_task MCP tool (#473 Wave K2).
+	// taskStore backs the agenity.get_task MCP tool (#473 Wave K2).
 	// Runner's MCP server gets this set to its R2-owned sqlite store
 	// so agents can fetch tasks emitted via knock markers. nil
 	// disables the tool (returns -32000 "task store not wired").
 	taskStore persistence.TaskRepository
+
+	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
+	// cadence. Zero (the default in both constructors) means use the
+	// package const sseKeepAliveInterval; tests inject a short interval
+	// to assert keep-alive frames flow without waiting 15s. Read via
+	// sseKeepAlive().
+	keepAliveInterval time.Duration
+}
+
+// sseKeepAlive returns the effective SSE keep-alive interval: the
+// per-server override when set (>0), otherwise the package default.
+func (s *Server) sseKeepAlive() time.Duration {
+	if s.keepAliveInterval > 0 {
+		return s.keepAliveInterval
+	}
+	return sseKeepAliveInterval
 }
 
 // SetAuthToken configures the bearer token required on every WS upgrade
@@ -140,7 +165,7 @@ func (s *Server) CurrentCaller() string {
 }
 
 // taskIDOrEmpty returns task.ID or empty string when task is nil.
-// Used by the chepherd.send_to_session shim to surface the auto-
+// Used by the agenity.send_to_session shim to surface the auto-
 // generated A2A task ID back to legacy MCP callers.
 func taskIDOrEmpty(task *a2a.Task) string {
 	if task == nil {
@@ -153,7 +178,7 @@ func taskIDOrEmpty(task *a2a.Task) string {
 // begin accepting connections.
 //
 // Deprecated: use NewWithDeliverer for v0.9.2 callers; the legacy
-// chepherd.send_to_session MCP tool requires an a2a.Deliverer to bridge
+// agenity.send_to_session MCP tool requires an a2a.Deliverer to bridge
 // onto A2A SendMessage. Calling New produces a Server whose
 // send_to_session handler returns -32000 with a descriptive error.
 // Removed in v1.0.
@@ -162,11 +187,11 @@ func New(rt *runtime.Runtime) *Server {
 }
 
 // NewWithDeliverer constructs a Server bound to the runtime AND an
-// a2a.Deliverer. The Deliverer backs the chepherd.send_to_session MCP
+// a2a.Deliverer. The Deliverer backs the agenity.send_to_session MCP
 // tool — the legacy v0.9.1 tool now translates calls onto A2A
 // SendMessage rather than writing directly to the target session's PTY.
 //
-// chepherd.send_to_session is DEPRECATED. v0.9.2 callers should migrate
+// agenity.send_to_session is DEPRECATED. v0.9.2 callers should migrate
 // to A2A SendMessage directly. The shim is removed in v1.0. Per
 // architect 2026-05-29.
 //
@@ -220,7 +245,7 @@ func (s *Server) dispatch(req *rpcReq) rpcResp {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "chepherd", "version": "0.5.0"},
+			"serverInfo":      map[string]any{"name": "agenity", "version": "0.5.0"},
 		}}
 	}
 	if req.Method == "tools/list" {
@@ -229,22 +254,45 @@ func (s *Server) dispatch(req *rpcReq) rpcResp {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}}
 	}
 	if req.Method == "tools/call" {
+		summary := toolCallSummary(req.Params) // #741 — log tool name + peer target for comms visibility
 		resp := s.toolCall(req)
 		if resp.Error != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call → ERROR %d: %s\n", caller, resp.Error.Code, resp.Error.Message)
+			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → ERROR %d: %s\n", caller, summary, resp.Error.Code, resp.Error.Message)
 		} else {
-			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call → OK\n", caller)
+			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → OK\n", caller, summary)
 		}
 		return resp
 	}
 
-	// Direct chepherd.* method calls (non-MCP test path)
-	if strings.HasPrefix(req.Method, "chepherd.") {
-		resp := s.toolCallDirect(req.ID, strings.TrimPrefix(req.Method, "chepherd."), req.Params)
+	// Direct agenity.* method calls (non-MCP test path)
+	if tool, ok := toolName(req.Method); ok {
+		resp := s.toolCallDirect(req.ID, tool, req.Params)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: %s → ERROR %d: %s\n", caller, req.Method, resp.Error.Code, resp.Error.Message)
 		}
 		return resp
+	}
+	// #743 — notifications/* are JSON-RPC notifications; the MCP spec expects
+	// NO error response. The old -32601 fall-through made gemini-cli treat the
+	// server as broken ("MCP issues detected") and re-handshake in a loop
+	// (claude tolerated it; gemini does not). Ack with a non-error empty result.
+	if strings.HasPrefix(req.Method, "notifications/") {
+		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+	}
+	// #744 follow-up — gemini-cli (unlike claude-code) probes the full MCP
+	// discovery surface after tools/list: prompts/list, resources/list, and
+	// resources/templates/list. chepherd is a tools-only server, so the old
+	// -32601 fall-through on these made gemini flag "MCP issues detected" even
+	// though initialize + tools/list succeeded. Answer with empty collections
+	// (a valid, spec-compliant "this server has none") so gemini sees a clean
+	// server. Operator-observed live on a gemini-cli agent stuck after a knock.
+	switch req.Method {
+	case "prompts/list":
+		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"prompts": []any{}}}
+	case "resources/list":
+		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"resources": []any{}}}
+	case "resources/templates/list":
+		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"resourceTemplates": []any{}}}
 	}
 	fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: %s → -32601 method not found\n", caller, req.Method)
 	return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32601, Message: "method not found: " + req.Method}}
@@ -253,7 +301,7 @@ func (s *Server) dispatch(req *rpcReq) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "chepherd.spawn", "description": "Spawn a new peer session. Args: name (string), agent (string), team (string, optional), role (string, optional 'worker'|'shepherd'), cwd (string, optional).", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. Args: name (string), agent (string), team (string, optional), role (string, optional 'worker'|'shepherd'), cwd (string, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -264,7 +312,7 @@ func (s *Server) toolList() []map[string]any {
 				"cwd":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.assign", "description": "Change a session's team and role. Args: name, team, role.", "inputSchema": map[string]any{
+		{"name": "agenity.assign", "description": "Change a session's team and role. Args: name, team, role.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "team", "role"},
 			"properties": map[string]any{
@@ -273,7 +321,7 @@ func (s *Server) toolList() []map[string]any {
 				"role": map[string]any{"type": "string", "enum": []string{"worker", "shepherd"}},
 			},
 		}},
-		{"name": "chepherd.grant_channel", "description": "Authorize a cross-team channel. Args: from_team, to_team, scope ('read'|'write'|'both').", "inputSchema": map[string]any{
+		{"name": "agenity.grant_channel", "description": "Authorize a cross-team channel. Args: from_team, to_team, scope ('read'|'write'|'both').", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"from_team", "to_team", "scope"},
 			"properties": map[string]any{
@@ -282,7 +330,7 @@ func (s *Server) toolList() []map[string]any {
 				"scope":     map[string]any{"type": "string", "enum": []string{"read", "write", "both"}},
 			},
 		}},
-		{"name": "chepherd.list", "description": "Enumerate sessions. Args: team (string, optional filter).", "inputSchema": map[string]any{
+		{"name": "agenity.list", "description": "Enumerate sessions. Args: team (string, optional filter).", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"team": map[string]any{"type": "string"},
@@ -291,9 +339,9 @@ func (s *Server) toolList() []map[string]any {
 		// #474 Wave K3 — V0.9.2-ARCHITECTURE §10 Pattern 1 step 1.
 		// Returns the §12.2 Agent Card directory shape {sid, name,
 		// agent_card_url} for peers in the CALLER's team (or the
-		// `team` arg override). Distinct from chepherd.list which
+		// `team` arg override). Distinct from agenity.list which
 		// returns session metadata for ALL teams.
-		{"name": "chepherd.list_peers", "description": "Enumerate Agent Cards for runners in your team. Returns {sid, name, agent_card_url} per peer (excludes yourself). The agent_card_url points at the §12.1 well-known URI; resolve with A2A's SendMessage / GetTask. Args: team (string, optional — overrides caller's own team scope). Distinct from chepherd.list which returns session metadata for ALL teams globally.", "inputSchema": map[string]any{
+		{"name": "agenity.list_peers", "description": "Enumerate Agent Cards for runners in your team. Returns {sid, name, agent_card_url} per peer (excludes yourself). The agent_card_url points at the §12.1 well-known URI; resolve with A2A's SendMessage / GetTask. Args: team (string, optional — overrides caller's own team scope). Distinct from agenity.list which returns session metadata for ALL teams globally.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"team": map[string]any{"type": "string"},
@@ -304,14 +352,14 @@ func (s *Server) toolList() []map[string]any {
 		// or the call returns isError=true (-32004 forbidden). This
 		// prevents cross-task task-data leakage between agents
 		// hosted by the same daemon / sharing the runner's MCP.
-		{"name": "chepherd.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[chepherd-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
+		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[chepherd-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"taskID"},
 			"properties": map[string]any{
 				"taskID": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.set_scorecard", "description": "ScrumMaster-only: record a 0..10 score for each axis of a worker. Args: name, G, V, F, E, D, note (optional). G=Goal clarity, V=Velocity, F=Focus, E=End-state proximity, D=Discipline (CLAUDE.md compliance).", "inputSchema": map[string]any{
+		{"name": "agenity.set_scorecard", "description": "ScrumMaster-only: record a 0..10 score for each axis of a worker. Args: name, G, V, F, E, D, note (optional). G=Goal clarity, V=Velocity, F=Focus, E=End-state proximity, D=Discipline (CLAUDE.md compliance).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "G", "V", "F", "E", "D"},
 			"properties": map[string]any{
@@ -324,7 +372,7 @@ func (s *Server) toolList() []map[string]any {
 				"note": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.record_verdict", "description": "ScrumMaster-only: record a per-tick verdict for a worker. Args: name, verdict ('silent'|'praise'|'coach'|'intervene'), message (optional). Increments intervention count on coach/intervene.", "inputSchema": map[string]any{
+		{"name": "agenity.record_verdict", "description": "ScrumMaster-only: record a per-tick verdict for a worker. Args: name, verdict ('silent'|'praise'|'coach'|'intervene'), message (optional). Increments intervention count on coach/intervene.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "verdict"},
 			"properties": map[string]any{
@@ -333,7 +381,7 @@ func (s *Server) toolList() []map[string]any {
 				"message": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.read_pane", "description": "Read the recent output (ring buffer snapshot) of a session. Args: name (string), lines (int, optional, default 50).", "inputSchema": map[string]any{
+		{"name": "agenity.read_pane", "description": "Read the recent output (ring buffer snapshot) of a session. Args: name (string), lines (int, optional, default 50).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -341,21 +389,21 @@ func (s *Server) toolList() []map[string]any {
 				"lines": map[string]any{"type": "integer"},
 			},
 		}},
-		{"name": "chepherd.get_peer_card", "description": "Fetch a sibling agent's per-session AgentCard — role, capabilities, skills, current state, scorecard. Use this to discover what a peer can do BEFORE engaging them. The card complements chepherd.list_sessions (which only lists names+roles). Args: name (the peer's @-address).", "inputSchema": map[string]any{
+		{"name": "agenity.get_peer_card", "description": "Fetch a sibling agent's per-session AgentCard — role, capabilities, skills, current state, scorecard. Use this to discover what a peer can do BEFORE engaging them. The card complements agenity.list (which only lists names+roles). Args: name (the peer's @-address).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
 				"name": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.peer_status", "description": "Fetch a sibling agent's LIVE status: alive/paused/exited, last activity timestamp, idle seconds, recent PTY output excerpt. Use this to answer 'what is peer X doing right now' without reading their pane via chepherd.read_pane. Args: name (the peer's @-address).", "inputSchema": map[string]any{
+		{"name": "agenity.peer_status", "description": "Fetch a sibling agent's LIVE status: alive/paused/exited, last activity timestamp, idle seconds, recent PTY output excerpt. Use this to answer 'what is peer X doing right now' without reading their pane via agenity.read_pane. Args: name (the peer's @-address).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
 				"name": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.send_to_session", "description": "Write a message directly into a session's PTY stdin. Used by the Scrum Master to advise Adam (prefer @target relay for normal conversation). Args: name, body.", "inputSchema": map[string]any{
+		{"name": "agenity.send_to_session", "description": "Write a message directly into a session's PTY stdin. Used by the Scrum Master to advise Adam (prefer @target relay for normal conversation). Args: name, body.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "body"},
 			"properties": map[string]any{
@@ -363,7 +411,7 @@ func (s *Server) toolList() []map[string]any {
 				"body": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.pause", "description": "Pause or unpause a session. Args: name, paused (bool).", "inputSchema": map[string]any{
+		{"name": "agenity.pause", "description": "Pause or unpause a session. Args: name, paused (bool).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "paused"},
 			"properties": map[string]any{
@@ -371,7 +419,7 @@ func (s *Server) toolList() []map[string]any {
 				"paused": map[string]any{"type": "boolean"},
 			},
 		}},
-		{"name": "chepherd.alert_human", "description": "Surface a high-signal message in the human's inbox. ONLY for: accomplishment (major win), failure (something broke), stuck (agent blocked despite intervention), or question (operator decision needed). Routine observations go to chepherd.note or chepherd.record_event instead. Args: body, kind, urgency.", "inputSchema": map[string]any{
+		{"name": "agenity.alert_human", "description": "Surface a high-signal message in the human's inbox. ONLY for: accomplishment (major win), failure (something broke), stuck (agent blocked despite intervention), or question (operator decision needed). Routine observations go to agenity.note or agenity.record_event instead. Args: body, kind, urgency.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"body", "kind"},
 			"properties": map[string]any{
@@ -381,7 +429,7 @@ func (s *Server) toolList() []map[string]any {
 			},
 		}},
 		// v0.6 team / membership tools
-		{"name": "chepherd.create_team", "description": "Create a team. Args: name, canon_path (optional), topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
+		{"name": "agenity.create_team", "description": "Create a team. Args: name, canon_path (optional), topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -390,7 +438,7 @@ func (s *Server) toolList() []map[string]any {
 				"topology":   map[string]any{"type": "string", "enum": []string{"hub", "mesh", "custom"}},
 			},
 		}},
-		{"name": "chepherd.join_team", "description": "Add an agent to a team with a role. Idempotent on (agent, team) — re-call to update role. Args: agent, team, role ('worker'|'shepherd'|'reviewer'|'reviewer-discipline'|'reviewer-architect'|'reviewer-economics'|'tester'|'architect'), brief_override (optional).", "inputSchema": map[string]any{
+		{"name": "agenity.join_team", "description": "Add an agent to a team with a role. Idempotent on (agent, team) — re-call to update role. Args: agent, team, role ('worker'|'shepherd'|'reviewer'|'reviewer-discipline'|'reviewer-architect'|'reviewer-economics'|'tester'|'architect'), brief_override (optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"agent", "team", "role"},
 			"properties": map[string]any{
@@ -400,7 +448,7 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.leave_team", "description": "Remove an agent's membership from a team. Args: agent, team.", "inputSchema": map[string]any{
+		{"name": "agenity.leave_team", "description": "Remove an agent's membership from a team. Args: agent, team.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"agent", "team"},
 			"properties": map[string]any{
@@ -408,18 +456,23 @@ func (s *Server) toolList() []map[string]any {
 				"team":  map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.list_teams", "description": "Enumerate all teams.", "inputSchema": map[string]any{
+		{"name": "agenity.list_teams", "description": "Enumerate all teams.", "inputSchema": map[string]any{
 			"type":       "object",
 			"properties": map[string]any{},
 		}},
-		{"name": "chepherd.list_memberships", "description": "List memberships, optionally filtered by agent or team (pass empty to skip a filter). Args: agent (optional), team (optional).", "inputSchema": map[string]any{
+		{"name": "agenity.list_memberships", "description": "List memberships, optionally filtered by agent or team (pass empty to skip a filter). Args: agent (optional), team (optional).", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"agent": map[string]any{"type": "string"},
 				"team":  map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.set_review_axis", "description": "Reviewer-only: record a per-axis assessment of a target worker. Used in the council pattern (v0.6). Args: target, axis (e.g., 'G','V','F','E','D','quality'), score (0..10), note (optional).", "inputSchema": map[string]any{
+		{"name": "agenity.list_reviews", "description": "Read the per-axis assessments reviewers recorded for a worker with set_review_axis. Args: target.", "inputSchema": map[string]any{
+			"type":       "object",
+			"required":   []string{"target"},
+			"properties": map[string]any{"target": map[string]any{"type": "string"}},
+		}},
+		{"name": "agenity.set_review_axis", "description": "Reviewer-only: record a per-axis assessment of a target worker. Used in the council pattern (v0.6). Args: target, axis (e.g., 'G','V','F','E','D','quality'), score (0..10), note (optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"target", "axis", "score"},
 			"properties": map[string]any{
@@ -429,7 +482,7 @@ func (s *Server) toolList() []map[string]any {
 				"note":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.note", "description": "ScrumMaster-only: attach a per-worker observation note (lightweight, goes to the worker's scorecard.note field — NEVER to the inbox). Use this for routine 'I saw X happen' commentary. Args: target, body.", "inputSchema": map[string]any{
+		{"name": "agenity.note", "description": "ScrumMaster-only: attach a per-worker observation note (lightweight, goes to the worker's scorecard.note field — NEVER to the inbox). Use this for routine 'I saw X happen' commentary. Args: target, body.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"target", "body"},
 			"properties": map[string]any{
@@ -437,7 +490,7 @@ func (s *Server) toolList() []map[string]any {
 				"body":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.record_event", "description": "Append an event to the runtime audit log (events strip). Use for any structured observation that doesn't warrant the inbox. Args: kind (free-form, e.g. 'observation'|'milestone'|'warning'), body, actor (optional, defaults to caller agent).", "inputSchema": map[string]any{
+		{"name": "agenity.record_event", "description": "Append an event to the runtime audit log (events strip). Use for any structured observation that doesn't warrant the inbox. Args: kind (free-form, e.g. 'observation'|'milestone'|'warning'), body, actor (optional, defaults to caller agent).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"kind", "body"},
 			"properties": map[string]any{
@@ -446,7 +499,7 @@ func (s *Server) toolList() []map[string]any {
 				"actor": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.read_canon", "description": "Read the current canon (CLAUDE.md / team-specific rules) for a team. Returns the canon text. Scrum Masters should call this every tick to re-ground their judgment against the live canon (which can be edited mid-run via the dashboard's canon-viewer widget). Args: team.", "inputSchema": map[string]any{
+		{"name": "agenity.read_canon", "description": "Read the current canon (CLAUDE.md / team-specific rules) for a team. Returns the canon text. Scrum Masters should call this every tick to re-ground their judgment against the live canon (which can be edited mid-run via the dashboard's canon-viewer widget). Args: team.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"team"},
 			"properties": map[string]any{
@@ -454,7 +507,7 @@ func (s *Server) toolList() []map[string]any {
 			},
 		}},
 		// v0.8 orchestrator tools — require caller role=orchestrator or role=shepherd
-		{"name": "chepherd.spawn_worker", "description": "Orchestrator-only: spawn a new worker session in the caller's team. Simpler alias for chepherd.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional), brief_override (string, optional).", "inputSchema": map[string]any{
+		{"name": "agenity.spawn_worker", "description": "Orchestrator-only: spawn a new worker session in the caller's team. Simpler alias for agenity.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional), brief_override (string, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -464,24 +517,58 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.stop_session", "description": "Orchestrator-only: permanently stop (terminate) a session. The session is removed from the registry. Use chepherd.pause to temporarily pause instead. Args: name (string).", "inputSchema": map[string]any{
+		{"name": "agenity.stop_session", "description": "Orchestrator-only: permanently stop (terminate) a session. The session is removed from the registry. Use agenity.pause to temporarily pause instead. Args: name (string).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
 				"name": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "chepherd.graph_explain", "description": "Query YOUR repo's code knowledge graph (#725): a plain-language explanation of a code node (function/class/symbol) and its neighbors — calls, dependencies, definitions. Prefer this over grepping/reading files to understand structure (far fewer tokens). Scoped to your own session's repo. Args: node (string, required — e.g. a function or symbol name).", "inputSchema": map[string]any{
+		{"name": "agenity.graph_explain", "description": "Query YOUR repo's code knowledge graph (#725): a plain-language explanation of a code node (function/class/symbol) and its neighbors — calls, dependencies, definitions. Prefer this over grepping/reading files to understand structure (far fewer tokens). Scoped to your own session's repo. Args: node (string, required — e.g. a function or symbol name).", "inputSchema": map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"node": map[string]any{"type": "string"}},
 			"required":   []string{"node"},
 		}},
-		{"name": "chepherd.graph_path", "description": "Query YOUR repo's code knowledge graph (#725): the shortest dependency/call path between two code nodes. Scoped to your own session's repo. Args: from (string, required), to (string, required).", "inputSchema": map[string]any{
+		{"name": "agenity.graph_path", "description": "Query YOUR repo's code knowledge graph (#725): the shortest dependency/call path between two code nodes. Scoped to your own session's repo. Args: from (string, required), to (string, required).", "inputSchema": map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
 	}
+}
+
+// toolCallSummary extracts the tool name (+ peer target for send-style tools)
+// from a tools/call params blob so the daemon log makes agent→agent comms
+// visible — e.g. "tools/call agenity.send_to_session→m-coder → OK". (#741)
+func toolCallSummary(params json.RawMessage) string {
+	var p struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.Name == "" {
+		return "?"
+	}
+	out := p.Name
+	if strings.Contains(p.Name, "send_to_session") || strings.Contains(p.Name, "get_peer_card") || strings.Contains(p.Name, "peer_status") || strings.Contains(p.Name, "get_task") {
+		var a struct {
+			Name    string `json:"name"`
+			Session string `json:"session"`
+			To      string `json:"to"`
+		}
+		if json.Unmarshal(p.Arguments, &a) == nil {
+			tgt := a.Name
+			if tgt == "" {
+				tgt = a.Session
+			}
+			if tgt == "" {
+				tgt = a.To
+			}
+			if tgt != "" {
+				out += "→" + tgt
+			}
+		}
+	}
+	return out
 }
 
 // toolCall handles MCP-style tools/call requests. Per the MCP spec the
@@ -497,10 +584,11 @@ func (s *Server) toolCall(req *rpcReq) rpcResp {
 	if err := json.Unmarshal(req.Params, &p); err != nil {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32602, Message: "invalid params: " + err.Error()}}
 	}
-	if !strings.HasPrefix(p.Name, "chepherd.") {
+	tool, ok := toolName(p.Name)
+	if !ok {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32601, Message: "unknown tool: " + p.Name}}
 	}
-	inner := s.toolCallDirect(req.ID, strings.TrimPrefix(p.Name, "chepherd."), p.Arguments)
+	inner := s.toolCallDirect(req.ID, tool, p.Arguments)
 	// Wrap the raw result in the MCP content envelope.
 	if inner.Error != nil {
 		txt, _ := json.Marshal(map[string]any{"error": inner.Error.Message})
@@ -606,7 +694,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		if teamFilter == "" {
 			// Resolve caller's own team from the runtime registry.
 			// Empty team → empty result, NOT global — list_peers is
-			// scoped by design (chepherd.list is the global tool).
+			// scoped by design (agenity.list is the global tool).
 			_, callerInfo := s.rt.Get(caller)
 			if callerInfo != nil {
 				teamFilter = callerInfo.Team
@@ -629,17 +717,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		_ = json.Unmarshal(args, &a)
 		if a.TaskID == "" {
-			resp.Error = &rpcErr{Code: -32602, Message: "chepherd.get_task: taskID required"}
+			resp.Error = &rpcErr{Code: -32602, Message: "agenity.get_task: taskID required"}
 			break
 		}
 		if s.taskStore == nil {
-			resp.Error = &rpcErr{Code: -32000, Message: "chepherd.get_task: task store not wired (runner SetTaskStore missing)"}
+			resp.Error = &rpcErr{Code: -32000, Message: "agenity.get_task: task store not wired (runner SetTaskStore missing)"}
 			break
 		}
 		callerName := s.CurrentCaller()
 		rec, err := s.taskStore.Get(context.Background(), a.TaskID)
 		if err != nil || rec == nil {
-			resp.Error = &rpcErr{Code: -32603, Message: fmt.Sprintf("chepherd.get_task: task %q not found", a.TaskID)}
+			resp.Error = &rpcErr{Code: -32603, Message: fmt.Sprintf("agenity.get_task: task %q not found", a.TaskID)}
 			break
 		}
 		// Decode InputBlob to recover the original Message (which
@@ -648,8 +736,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		var inputMsg a2a.Message
 		_ = json.Unmarshal(rec.InputBlob, &inputMsg)
 		if callerName != "" && inputMsg.ContextID != "" && callerName != inputMsg.ContextID {
-			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("chepherd.get_task: forbidden (caller %q is not task recipient %q)", callerName, inputMsg.ContextID)}
+			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.get_task: forbidden (caller %q is not task recipient %q)", callerName, inputMsg.ContextID)}
 			break
+		}
+		// #79 — tell the re-knock watchdog the recipient actually fetched
+		// this task, so it won't re-inject the knock. Recorded only after
+		// the recipient-scope check above passes (a forbidden caller's
+		// get_task must NOT count as the real recipient acting). Best-
+		// effort: deliverers that don't implement the marker (federation /
+		// tests) are a no-op.
+		if m, ok := s.deliverer.(taskFetchMarker); ok {
+			m.MarkTaskFetched(a.TaskID)
 		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
@@ -661,9 +758,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 	case "set_scorecard":
 		var a struct {
-			Name           string
-			G, V, F, E, D  float64
-			Note           string
+			Name          string
+			G, V, F, E, D float64
+			Note          string
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -755,7 +852,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			"lines": lines, "total_lines": len(lines),
 		}
 	case "send_to_session":
-		// v0.9.2 shim: chepherd.send_to_session translates onto A2A
+		// v0.9.2 shim: agenity.send_to_session translates onto A2A
 		// SendMessage via the injected Deliverer. DEPRECATED — callers
 		// should migrate to A2A SendMessage directly; the shim removes
 		// in v1.0. Per architect 2026-05-29.
@@ -779,6 +876,23 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			NoSubmit   bool `json:"no_submit"`
 		}
 		_ = json.Unmarshal(args, &a)
+		// "operator"/"human" is the human, NOT an agent PTY session, so
+		// s.rt.Get returns nil and the shim used to reply "no such session:
+		// operator" — silently dropping every agent reply addressed to the
+		// operator. An operator message arrives with from="operator", so when
+		// the agent replies via send_to_session to that handle (exactly as the
+		// knock-pattern briefing instructs) it hit this dead path and the
+		// operator saw nothing in Talk (operator-reported 2026-06-20: messaged
+		// all 5 agents, the MCP log showed send_to_session→operator → OK, but
+		// the transcript had zero replies). Route operator-addressed messages
+		// into the HumanInbox — the same sink alert_human uses — so they
+		// surface in the Talk transcript (collectTranscriptRows section 3) AND
+		// the dashboard inbox. No Deliverer/PTY session needed for this path.
+		if name := strings.ToLower(strings.TrimSpace(a.Name)); name == "operator" || name == "human" {
+			s.rt.HumanInbox(s.CurrentCaller(), strings.TrimRight(a.Body, "\r\n"))
+			resp.Result = map[string]any{"ok": true, "routed": "operator-inbox"}
+			return resp
+		}
 		if s.deliverer == nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "send_to_session shim unavailable: mcpserver constructed without a2a.Deliverer (use mcpserver.NewWithDeliverer)"}
 			return resp
@@ -890,6 +1004,13 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			return resp
 		}
 		resp.Result = map[string]any{"ok": true}
+	case "list_reviews":
+		var a struct{ Target string }
+		if err := json.Unmarshal(args, &a); err != nil || a.Target == "" {
+			resp.Error = &rpcErr{Code: -32602, Message: "target is required"}
+			return resp
+		}
+		resp.Result = map[string]any{"reviews": s.rt.ListReviews(a.Target)}
 	case "note":
 		var a struct{ Target, Body string }
 		_ = json.Unmarshal(args, &a)
@@ -1033,7 +1154,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
 	default:
-		resp.Error = &rpcErr{Code: -32601, Message: "unknown chepherd tool: " + name}
+		resp.Error = &rpcErr{Code: -32601, Message: "unknown tool: " + name}
 	}
 	return resp
 }

@@ -1,5 +1,5 @@
 // internal/mcpserver/get_task_test.go — #473 Wave K2 unit tests for
-// the chepherd.get_task MCP tool.
+// the agenity.get_task MCP tool.
 //
 // Named assertions K2.G1-G5:
 //
@@ -18,8 +18,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/chepherd/chepherd/internal/a2a"
-	"github.com/chepherd/chepherd/internal/persistence"
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/persistence"
 )
 
 // fakeTaskStore implements persistence.TaskRepository with an

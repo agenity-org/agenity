@@ -1,5 +1,5 @@
 // internal/runtime/p0_404_p02_peer_status_test.go — pins #404 P0.2:
-// chepherd.peer_status / GET /api/v1/sessions/<name>/peer-status
+// agenity.peer_status / GET /api/v1/sessions/<name>/peer-status
 // returns the live activity surface so peer agents answer "what is
 // X doing right now" without polling each other's panes.
 //

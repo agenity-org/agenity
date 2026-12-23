@@ -23,6 +23,9 @@ on:
 
 jobs:
   e2e-suite:
+    # main requires a check of exactly this name; without it every merge was blocked
+    # or went past the rule.
+    name: e2e-suite / e2e-suite
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
