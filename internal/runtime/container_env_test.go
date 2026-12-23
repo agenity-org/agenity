@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -118,6 +119,17 @@ func standInClient(dir string, argv []string) {
 		case "-e":
 			i++
 			name, value, given := strings.Cut(argv[i], "=")
+			if argv[0] == "podman" {
+				name = strings.TrimLeft(name, " \t")
+				if prefix, pattern := strings.CutSuffix(name, "*"); pattern && !given {
+					for n, v := range envSliceToMap(os.Environ()) {
+						if strings.HasPrefix(n, prefix) {
+							env[n] = v
+						}
+					}
+					continue
+				}
+			}
 			if !given {
 				value, given = os.LookupEnv(name)
 			}
@@ -160,6 +172,8 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 		"NEW_API_KEY":       "marker-one\nmarker-two\n",
 		"DEPLOY_KEY":        "marker-begin\n  '\"$HOME `id` \\n\r\nmarker-end\n",
 		"with.dot":          "marker-dot",
+		" LEADING":          "marker-leading",
+		"\t MY_KEY":         "marker-tab",
 		"EMPTY":             "",
 		// The client reads these for itself.
 		"PATH":            "/marker/bin",
@@ -171,7 +185,11 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 		// The container gets its own value for these.
 		"HOME": "/marker/home",
 		"TERM": "marker-term",
+		// These cannot be handed over by name.
+		"DOCKER_*":           "marker-pattern",
+		"BASH_FUNC_stored%%": "() { echo marker-function; }",
 	}
+	leftOut := []string{"HOME", "TERM", "DOCKER_*", "BASH_FUNC_stored%%"}
 	var env []string
 	for name, value := range given {
 		env = append(env, name+"="+value)
@@ -206,6 +224,8 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				"CONTAINER_HOST":  "unix:///the/daemon/uses/podman.sock",
 				"XDG_RUNTIME_DIR": dir,
 				"DAEMON_KEY":      "marker-of-the-daemon's-environment",
+				"LEADING":         "from the daemon",
+				"COLORTERM":       "from the daemon",
 			}
 			daemon := exec.Command(exe, "-standin-daemon", dir)
 			for name, value := range envSliceToMap(os.Environ()) {
@@ -243,7 +263,17 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				want[name] = value
 			}
 			if runtimeName != "bare" {
-				want["HOME"], want["TERM"] = "/home/agent", "xterm-256color"
+				for _, name := range leftOut {
+					delete(want, name)
+				}
+				want["HOME"], want["TERM"], want["COLORTERM"] = "/home/agent", "xterm-256color", "truecolor"
+			}
+			want["LEADING"] = own["LEADING"]
+			if runtimeName == "podman" {
+				// podman cuts what stands in front of a name; the stored one comes last.
+				delete(want, " LEADING")
+				delete(want, "\t MY_KEY")
+				want["LEADING"], want["MY_KEY"] = "marker-leading", "marker-tab"
 			}
 			for name, value := range want {
 				if v, set := got[name]; !set || v != value {
@@ -256,7 +286,18 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				}
 			}
 			if runtimeName == "bare" {
+				if strings.Contains(printed, "left out") {
+					t.Errorf("without containers nothing is left out:\n%s", printed)
+				}
 				return
+			}
+			for _, name := range leftOut {
+				if n := strings.Count(printed, fmt.Sprintf("worker: the variable %q is left out", name)); n != 1 {
+					t.Errorf("%d log lines say that %s is left out, want 1", n, name)
+				}
+			}
+			if n := strings.Count(printed, "is left out"); n != len(leftOut) {
+				t.Errorf("%d variables are left out, want %d:\n%s", n, len(leftOut), printed)
 			}
 
 			var client process
@@ -270,6 +311,11 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				}
 			}
 			clientEnv := envSliceToMap(client.Env)
+			for _, name := range []string{"DOCKER_*", "BASH_FUNC_stored%%"} {
+				if _, set := clientEnv[name]; set || slices.Contains(client.Argv, name) {
+					t.Errorf("%s got %s", runtimeName, name)
+				}
+			}
 			for _, name := range []string{"PATH", "HOME", "TERM", "DOCKER_HOST", "CONTAINER_HOST", "XDG_RUNTIME_DIR", "HTTPS_PROXY", "DOCKER_CONFIG"} {
 				v, set := clientEnv[name]
 				value, inDaemon := own[name]

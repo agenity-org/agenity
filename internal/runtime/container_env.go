@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"sort"
@@ -33,8 +34,9 @@ var containerFixedEnv = map[string]bool{
 }
 
 // agentOnlyEnv are names that Agenity hands to agents and that mean nothing to
-// podman and docker. A name that is missing here still reaches the agent; it
-// is only not visible to `podman exec <agent> env` under its own name.
+// podman and docker. Another name still reaches the agent, except a few that
+// bash keeps for itself, such as UID; `podman exec <agent> env` shows it with
+// the prefix.
 var agentOnlyEnv = map[string]bool{
 	"ANTHROPIC_API_KEY":  true,
 	"BITBUCKET_TOKEN":    true,
@@ -57,11 +59,17 @@ var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // containerEnv returns the -e arguments for the agent's variables (names
 // only), the command to run in the container, and the environment for the
-// podman or docker client.
-func containerEnv(env, argv []string) (flags, command, clientEnv []string) {
+// podman or docker client. cut are the characters that this client removes in
+// front of a name. A variable that is left out is named in the log.
+func containerEnv(agentName string, env, argv []string, cut string) (flags, command, clientEnv []string) {
 	clientEnv = os.Environ()
 	own := envSliceToMap(clientEnv)
-	vars := envSliceToMap(env)
+	vars := make(map[string]string, len(env))
+	for _, kv := range env {
+		if name, value, ok := strings.Cut(kv, "="); ok {
+			vars[strings.TrimLeft(name, cut)] = value // the last one wins, as with -e
+		}
+	}
 	names := make([]string, 0, len(vars))
 	for name := range vars {
 		names = append(names, name)
@@ -72,17 +80,24 @@ func containerEnv(env, argv []string) (flags, command, clientEnv []string) {
 	for _, name := range names {
 		value := vars[name]
 		ownValue, inherited := own[name]
+		inherited = inherited && ownValue == value
+		leftOut := ""
 		switch {
-		case name == "" || containerFixedEnv[name]:
-			continue
+		case containerFixedEnv[name]:
+			if inherited {
+				continue // the daemon's own, never meant for the container
+			}
+			leftOut = "the container has its own value"
+		case name == "":
+			leftOut = "it has no name"
 		case strings.HasSuffix(name, "*"):
-			continue // podman reads it as a pattern over its whole environment
-		case inherited && ownValue == value:
+			leftOut = "podman takes such a name for a pattern over its whole environment"
+		case inherited:
 			// The client has it already.
 		case agentOnlyEnv[name] || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_"):
 			clientEnv = append(clientEnv, name+"="+value)
 		case strings.HasPrefix(name, "BASH_FUNC_"):
-			continue // a function for a client that is a shell script
+			leftOut = "it would be a function in a podman or docker that is a shell script"
 		case !shellName.MatchString(name):
 			// A shell cannot set it, and no client has a setting like that.
 			clientEnv = append(clientEnv, name+"="+value)
@@ -91,6 +106,10 @@ func containerEnv(env, argv []string) (flags, command, clientEnv []string) {
 			rename += `export ` + name + `="$` + carrier + `"; unset ` + carrier + `; `
 			clientEnv = append(clientEnv, carrier+"="+value)
 			name = carrier
+		}
+		if leftOut != "" {
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-env] %s: the variable %q is left out: %s\n", agentName, name, leftOut)
+			continue
 		}
 		flags = append(flags, "-e", name)
 	}

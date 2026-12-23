@@ -24,15 +24,21 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Security
 
-- **With podman or docker, the keys of the agents stood in clear in the daemon's log and in the machine's process list.** Each variable of an agent was on the command line of `podman run` or `docker run` with its value: stored API keys, git tokens, the daemon's own token and the daemon's whole environment. All versions since 0.9.0 did this. 0.9.5, and the tag v0.9.4, also wrote that command line to the log at every start of an agent. Now only the names are there. Agents that ran without containers are not affected.
+- **With podman or docker, the keys of the agents could be read in clear in the machine's process list, and in some versions in the daemon's log.** Each variable of an agent was on the command line of `podman run` or `docker run` with its value: every variable stored in Agenity, the git tokens, the daemon's own token, and the whole environment that the daemon was started from. Now only the names are there. Agents that ran without containers are not affected.
 
-  If you used podman or docker:
+  | Version | Process list | Log, at each start of an agent |
+  |---|---|---|
+  | 0.9.0, 0.9.1, 0.9.2 | yes | no |
+  | builds of `main` since 30 May 2026, and the tag v0.9.4, which has no release | yes | yes |
+  | 0.9.5 | yes | yes |
+
+  If you used podman or docker with one of them:
   1. Delete the old logs of the daemon: the container's log, the system journal or the file you sent the output to, and copies of them.
-  2. Replace the API keys and git tokens that you stored in Agenity or that were in the daemon's environment. Revoke the old ones where you got them.
-  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder (`~/.local/state/chepherd` with `scripts/start.sh`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`), and start it again. It makes a new token and prints it, and the old one stops working. Then start the agents again and sign in to the dashboard with the new token.
-- A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs.
-- The password of the embedded Gitea was on a command line when its account was made. Gitea now makes it up itself.
-- `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are.
+  2. Replace every key, token and password that you stored in Agenity, under any name, and every one that was in the environment the daemon was started from: for a model, a git server, a database, a proxy, a cloud and so on. Revoke the old ones where you got them. 0.9.2 also passed the Claude sign-in that the agents used: sign in to that account again.
+  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder, and start it again. The folder is `~/.local/state/chepherd` with `scripts/start.sh`, `~/.local/state/chepherd-v08` with `compose.yaml`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`. The old token stops working. **The daemon prints the new one, so the log of that start holds it:** delete that log too, or keep it as safe as the token. Then start the agents again and sign in to the dashboard with the new token.
+- A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs. A few cannot be passed and are left out, and the log then names them: one that the container sets itself (`HOME`, `TERM`), one whose name ends in `*`, and a shell function (`BASH_FUNC_…`).
+- The password of the embedded Gitea was on the command line that makes its account. Gitea now makes the password up itself. An account that is there already keeps its password. Cloning a repository of the embedded Gitea still puts the password in the address, and so on the command line of `git clone`; that is repaired separately.
+- `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are. If one of them was a key, delete the old logs of the runner and replace the key.
 
 ## [0.9.5] — 2026-12-23
 

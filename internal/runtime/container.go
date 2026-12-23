@@ -361,7 +361,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	}
 
 	// Names only: the values travel in podman's environment (container_env.go).
-	envFlags, command, clientEnv := containerEnv(env, argv)
+	envFlags, command, clientEnv := containerEnv(agentName, env, argv, " \t")
 	podArgs = append(podArgs, envFlags...)
 
 	// Override HOME so claude-code writes to the mounted home dir.
@@ -602,7 +602,7 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		dockerArgs = append(dockerArgs, "-v", mount)
 	}
 	// Names only: the values travel in docker's environment (container_env.go).
-	envFlags, command, clientEnv := containerEnv(env, argv)
+	envFlags, command, clientEnv := containerEnv(agentName, env, argv, "")
 	dockerArgs = append(dockerArgs, envFlags...)
 	dockerArgs = append(dockerArgs, "chepherd-agent:latest")
 	dockerArgs = append(dockerArgs, command...)
