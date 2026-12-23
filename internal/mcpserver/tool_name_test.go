@@ -37,7 +37,7 @@ func TestToolsAnswerToBothNames(t *testing.T) {
 	}
 	for _, name := range []string{"agenity.no_such_tool", "chepherd.no_such_tool"} {
 		params, _ := json.Marshal(map[string]any{"name": name, "arguments": map[string]any{}})
-		resp := New(nil).toolCall(&rpcReq{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params})
+		resp := New(nil).toolCall(&rpcReq{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params}, "alice")
 		if resp.Error != nil {
 			t.Errorf("%s: refused by its prefix: %s", name, resp.Error.Message)
 		}

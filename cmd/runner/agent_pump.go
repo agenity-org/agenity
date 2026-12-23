@@ -49,7 +49,8 @@ func spawnAgentSession(cfg *runnerConfig) (*session.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[chepherd-runner] agent PTY-session started: sid=%s binary=%s argv=%v", id, agent.Binary, argv)
+	// Not the arguments themselves: one of them can be a key.
+	log.Printf("[chepherd-runner] agent PTY-session started: sid=%s binary=%s args=%d", id, agent.Binary, len(argv)-1)
 	return sess, nil
 }
 

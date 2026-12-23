@@ -23,11 +23,31 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- With docker, an agent got the daemon's `HOME` and `TERM`. It now gets `/home/agent` and `xterm-256color`, as with podman.
+- When several agents called tools at the same time, a call could go on under another agent's name: a message named the wrong sender, `get_task` refused the recipient, and an agent could stop a session with another agent's role. Each call now keeps the name of the agent that made it.
 - A `vault.key` that was missing or not 32 bytes long was replaced without a message, and all stored credentials were lost. No key file is overwritten any more. With credentials stored, the vault now stays closed, the start says why and what to do, and both files stay as they are. With nothing stored, a key file of the wrong size gets a new name, which the start prints, and a new key is made.
 - A `vault.key` of another vault opened, and new credentials were stored with it beside the old ones. A key that opens none of the stored credentials now leaves the vault closed. When it opens some, the start names the others.
 - A crash while `vault.json` or `vault.key` was written could leave half a file. Each is now written beside its place and put there in one step.
 - The start said that the sign-in token lasts 30 days. It does not expire, and the start now says how to replace it.
 - The help of `--mcp-listen` named the default `0.0.0.0:9090`. It is `127.0.0.1:9090`.
+
+### Security
+
+- **With podman or docker, the keys of the agents could be read in clear in the machine's process list, and in some versions in the daemon's log.** Each variable of an agent was on the command line of `podman run` or `docker run` with its value: every variable stored in Agenity, the git tokens, the daemon's own token, and the whole environment that the daemon was started from. Now only the names are there. Agents that ran without containers are not affected.
+
+  | Version | Process list | Log, at each start of an agent |
+  |---|---|---|
+  | 0.9.0, 0.9.1, 0.9.2 | yes | no |
+  | builds of `main` since 30 May 2026, and the tag v0.9.4, which has no release | yes | yes |
+  | 0.9.5 | yes | yes |
+
+  If you used podman or docker with one of them:
+  1. Delete the old logs of the daemon: the container's log, the system journal or the file you sent the output to, and copies of them.
+  2. Replace every key, token and password that you stored in Agenity, under any name, and every one that was in the environment the daemon was started from: for a model, a git server, a database, a proxy, a cloud and so on. Revoke the old ones where you got them. 0.9.2 also passed the Claude sign-in that the agents used: sign in to that account again.
+  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder, and start it again. The folder is `~/.local/state/chepherd` with `scripts/start.sh`, `~/.local/state/chepherd-v08` with `compose.yaml`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`. The old token stops working. **The daemon prints the new one, so the log of that start holds it:** delete that log too, or keep it as safe as the token. Then start the agents again and sign in to the dashboard with the new token.
+- A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs. A few cannot be passed and are left out, and the log then names them: one that the container sets itself (`HOME`, `TERM`), one whose name ends in `*`, and a shell function (`BASH_FUNC_…`).
+- The password of the embedded Gitea was on the command line that makes its account. Gitea now makes the password up itself. An account that is there already keeps its password.
+- `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are. If one of them was a key, delete the old logs of the runner and replace the key.
 
 ## [0.9.5] — 2026-12-23
 
