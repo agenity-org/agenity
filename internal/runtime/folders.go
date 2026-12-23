@@ -157,6 +157,9 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 	if clones := filepath.Join(state, "workspaces"); real != clones && inside(real, clones) {
 		rel, _ := filepath.Rel(clones, real)
 		first, _, _ := strings.Cut(rel, string(filepath.Separator))
+		if strings.HasPrefix(first, ".") {
+			return refuse(notAllowed) // it is being made
+		}
 		clone := filepath.Join(clones, first)
 		return folder{at: clone, real: clone}, real, nil
 	}
@@ -186,7 +189,7 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 // come with it.
 func (r *Runtime) allowedFolder(path, state string) string {
 	found := ""
-	for _, dir := range append(r.personsFolders(), r.namedFolder) {
+	for _, dir := range append(r.startedByPerson(), r.namedFolder) {
 		if dir == "" || !inside(path, dir) || found != "" && len(dir) >= len(found) {
 			continue
 		}
@@ -231,25 +234,54 @@ func (r *Runtime) AllowFolder(dir string) error {
 // settleFolder decides what the agent of spec gets, before anything is written or
 // started. A restart keeps the folder of the first start.
 func (r *Runtime) settleFolder(spec *SpawnSpec) error {
-	if spec.folder.real != "" || spec.Cwd == "" {
-		return spec.folder.still()
-	}
-	abs, err := filepath.Abs(spec.Cwd)
+	state, err := r.stateFolder()
 	if err != nil {
 		return err
 	}
-	real, err := filepath.EvalSymlinks(abs)
+	if real := spec.folder.real; real != "" {
+		if err := errors.Join(spec.folder.still(), r.linkToState(real)); err != nil {
+			return err
+		}
+		return r.worksIn(real)
+	}
+	if spec.Cwd == "" {
+		return nil
+	}
+	real, err := r.follow(spec.Cwd)
+	if errors.Is(err, errLeadsOut) {
+		// Only a person gets this far: an agent's folder is settled in SpawnFor.
+		if to, err := filepath.EvalSymlinks(spec.Cwd); err == nil {
+			return fmt.Errorf("agents have worked around %s, so Agenity follows no link there that leads out of their folder. Start this one in the folder that it leads to: %s", spec.Cwd, to)
+		}
+	}
+	if err == nil {
+		_, err = os.Stat(real)
+	}
 	if err != nil {
 		return fmt.Errorf("its folder: %w", err)
 	}
-	state, err := r.stateFolder()
-	if err != nil {
+	if err := r.linkToState(real); err != nil {
 		return err
 	}
 	if _, in := holds(state, real); in && !inside(real, filepath.Join(state, "workspaces")) {
 		return fmt.Errorf("no agent is started in %s: Agenity keeps its own data there", spec.Cwd)
 	}
 	spec.folder = folder{at: spec.Cwd, real: real}
+	return r.worksIn(real)
+}
+
+// linkToState returns an error when the daemon found its state folder through a
+// link in dir. An agent in dir could put a folder of its own in the place of the
+// link, and the next daemon would keep its data there.
+func (r *Runtime) linkToState(dir string) error {
+	if r.sharedHome() {
+		return nil
+	}
+	for _, link := range r.stateLinks {
+		if _, there := holds(dir, filepath.Dir(link)); there {
+			return fmt.Errorf("no agent is started in %s: Agenity reaches its own data through a link there, %s. Start Agenity with --state-dir %s, then an agent can work there", dir, link, r.stateDir)
+		}
+	}
 	return nil
 }
 
@@ -289,7 +321,7 @@ func (r *Runtime) mounts(agent string, f folder) ([]Mount, error) {
 		return nil, err
 	}
 	for _, clone := range clones {
-		if clone.IsDir() {
+		if clone.IsDir() && !strings.HasPrefix(clone.Name(), ".") { // else it is being made
 			place := filepath.Join("workspaces", clone.Name())
 			places = append(places, place)
 			all = append(all, Mount{filepath.Join(state, place), filepath.Join(f.at, rel, place), "rw"})
@@ -303,41 +335,51 @@ func (r *Runtime) mounts(agent string, f folder) ([]Mount, error) {
 	return all, nil
 }
 
-// personsFolders are the folders in which a person has started an agent, each
+// startedByPerson are the folders in which a person has started an agent, each
 // without any link, as it was then.
-func (r *Runtime) personsFolders() []string {
-	r.personsFoldersMu.Lock()
-	defer r.personsFoldersMu.Unlock()
-	return r.readPersonsFolders()
+func (r *Runtime) startedByPerson() []string {
+	r.foldersMu.Lock()
+	defer r.foldersMu.Unlock()
+	return r.readFolders(personsFolders)
 }
 
-func (r *Runtime) readPersonsFolders() []string {
-	var all []string
-	b, err := os.ReadFile(filepath.Join(r.stateDir, "persons-folders.json"))
+// The lists of folders in the state folder.
+const (
+	personsFolders = "persons-folders.json" // where a person has started an agent
+	agentsFolders  = "agents-folders.json"  // where any agent has worked; see links.go
+)
+
+func (r *Runtime) readFolders(list string) []string {
+	all := []string{}
+	b, err := os.ReadFile(filepath.Join(r.stateDir, list))
 	if err == nil {
 		err = json.Unmarshal(b, &all)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(os.Stderr, "[chepherd-folders] where a person has started an agent is not known: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[chepherd-folders] this list of folders does not count: %v\n", err)
 	}
 	return all
 }
 
-// addPersonsFolder allows agents to start others in it from now on.
-func (r *Runtime) addPersonsFolder(real string) error {
-	r.personsFoldersMu.Lock()
-	defer r.personsFoldersMu.Unlock()
-	all := r.readPersonsFolders()
-	if slices.Contains(all, real) {
-		return nil
-	}
-	b, err := json.MarshalIndent(append(all, real), "", "  ")
+func (r *Runtime) writeFolders(list string, all []string) error {
+	b, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(r.stateDir, "persons-folders.json")
+	path := filepath.Join(r.stateDir, list)
 	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(path+".tmp", path)
+}
+
+// addPersonsFolder allows agents to start others in it from now on.
+func (r *Runtime) addPersonsFolder(real string) error {
+	r.foldersMu.Lock()
+	defer r.foldersMu.Unlock()
+	all := r.readFolders(personsFolders)
+	if slices.Contains(all, real) {
+		return nil
+	}
+	return r.writeFolders(personsFolders, append(all, real))
 }

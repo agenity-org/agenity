@@ -1110,7 +1110,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		out, err := graphify.New().Explain(ctx, gp, a.Node)
+		out, err := graphify.New(s.rt.StateDir()).Explain(ctx, gp, a.Node)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
@@ -1132,7 +1132,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		out, err := graphify.New().ShortestPath(ctx, gp, a.From, a.To)
+		out, err := graphify.New(s.rt.StateDir()).ShortestPath(ctx, gp, a.From, a.To)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
@@ -1148,8 +1148,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 // returns the path to its code knowledge graph (#725). This is the per-agent
 // scoping primitive: an agent can only query the graph for the repo it is
 // assigned, because the path is derived from its own session — never an
-// arbitrary one. Errors when there is no caller identity, no workspace, or
-// the graph has not been built yet (it builds asynchronously on spawn).
+// arbitrary one. The error says why there is no graph (it builds asynchronously
+// on spawn).
 func (s *Server) graphPathForCaller(caller string) (string, error) {
 	if caller == "" {
 		return "", fmt.Errorf("graph query: no caller identity")
@@ -1158,11 +1158,25 @@ func (s *Server) graphPathForCaller(caller string) (string, error) {
 	if info == nil || info.Cwd == "" {
 		return "", fmt.Errorf("graph query: caller %q has no workspace", caller)
 	}
-	gp := graphify.New().GraphPath(info.Cwd)
-	if _, err := os.Stat(gp); err != nil {
-		return "", fmt.Errorf("graph not built yet for %q (it builds on spawn)", caller)
+	dir, err := s.rt.GraphFolder(info.Cwd)
+	if err != nil {
+		return "", fmt.Errorf("graph query: %w", err)
 	}
-	return gp, nil
+	graphs := graphify.New(s.rt.StateDir())
+	gp := graphs.GraphPath(dir)
+	if _, err := os.Stat(gp); err == nil {
+		return gp, nil
+	}
+	why := graphs.WhyNot(dir)
+	switch {
+	case info.GraphifyDisabled:
+		return "", errors.New("graph query: the code graph was turned off when this agent was started")
+	case !graphs.Available():
+		return "", errors.New("graph query: graphify is not installed where Agenity runs, so there is no code graph")
+	case why != "":
+		return "", fmt.Errorf("graph query: there is no code graph: %s", why)
+	}
+	return "", errors.New("graph query: the code graph of this folder is being made, ask again in a minute")
 }
 
 // callerHasAuthority returns true if the caller has orchestration

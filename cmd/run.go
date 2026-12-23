@@ -184,8 +184,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// #674 — auto-create the state dir so sqlite can open chepherd.db on a
 	// fresh host/dir instead of dying with "unable to open database file
 	// (14)". MkdirAll is a no-op when the dir already exists.
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return fmt.Errorf("runtime: create state dir %q: %w", stateDir, err)
+	stateName, stateDir, err := runtime.StateFolder(stateDir)
+	if err != nil {
+		return err
 	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
@@ -204,7 +205,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	rt, err := runtime.NewWithStore(stateDir, store)
+	rt, err := runtime.NewIn(stateName, stateDir, store)
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
 	}
@@ -221,11 +222,18 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// (daemon-side, against the session's workspace) so the daemon can later
 	// serve graph queries to that agent over MCP. Best-effort + async: the
 	// hook never blocks or breaks spawn, and is a no-op when graphify isn't
-	// installed (dev/test) or the session has no working dir. The
+	// installed (dev/test) or the session works in no repository. The
 	// agent-facing query surface is wired separately via the daemon's MCP
 	// server (graphify is unreachable as a loopback server from inside the
 	// agent's own container).
-	if gfx := graphify.New(); gfx.Available() {
+	gfx := graphify.New(rt.StateDir())
+	if err := gfx.RemoveCopies(); err != nil {
+		fmt.Fprintf(os.Stderr, "[graphify] files of a build that was cut off: %v\n", err)
+	}
+	builds, endBuilds := context.WithCancel(context.Background())
+	defer gfx.Wait()
+	defer endBuilds()
+	if gfx.Available() {
 		rt.AddSpawnHook(func(_ *session.Session, name string) {
 			_, info := rt.Get(name)
 			if info == nil || info.Cwd == "" {
@@ -234,15 +242,17 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			if info.GraphifyDisabled {
 				return // operator opted out at provisioning (#725 Plugins step)
 			}
-			cwd := info.Cwd
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-				defer cancel()
-				if err := gfx.BuildCodeOnly(ctx, cwd); err != nil {
+				dir, files, err := rt.OpenGraphFolder(info.Cwd)
+				if err == nil {
+					defer files.Close()
+					err = gfx.BuildCodeOnly(builds, dir, files)
+				}
+				if err != nil {
 					fmt.Fprintf(os.Stderr, "[graphify] %s: code graph build skipped: %v\n", name, err)
 					return
 				}
-				fmt.Fprintf(os.Stderr, "[graphify] %s: code graph built at %s\n", name, gfx.GraphPath(cwd))
+				fmt.Fprintf(os.Stderr, "[graphify] %s: code graph at %s\n", name, gfx.GraphPath(dir))
 			}()
 		})
 		fmt.Println("  graphify:  code-graph-on-spawn enabled (#725)")
@@ -676,6 +686,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// SIGINT/SIGTERM arrives.
 	shutdown := func() {
 		fmt.Println("\nShutting down...")
+		endBuilds() // before the agents: whoever ends the daemon may not wait for all of them
 		if httpSrv != nil {
 			_ = httpSrv.Close()
 		}

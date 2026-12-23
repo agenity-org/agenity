@@ -244,9 +244,13 @@ func (r *PodmanRuntime) Available() error {
 // flag handles UID remapping into the container's user namespace.
 func (r *PodmanRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
 	dir := filepath.Join(stateDir, "agents", agentName, "home")
-	claudeDir := filepath.Join(dir, ".claude")
-	if err := os.MkdirAll(filepath.Join(claudeDir, "projects"), 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
+	}
+	// The agent may have put something else there. Its entrypoint makes the folder too.
+	if in, err := os.OpenRoot(dir); err == nil {
+		_ = in.MkdirAll(filepath.Join(".claude", "projects"), 0o755)
+		_ = in.Close()
 	}
 	return dir, nil
 }

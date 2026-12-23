@@ -39,7 +39,7 @@ func (r *Runtime) sharedHome() bool {
 func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) {
 	canon := r.teamCanonBody(spec.Team)
 	if !r.sharedHome() {
-		materializeAgentBriefing(spec, home, peers, canon)
+		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon))
 		return
 	}
 	rel := flavorContextFile(spec.AgentSlug)
@@ -543,7 +543,10 @@ func (r *Runtime) claudeAccounts(without string, fs agentOAuthCredsSpec) []strin
 // there is none.
 func (r *Runtime) storedClaudeCreds(account string, fs agentOAuthCredsSpec) string {
 	if account == hostAccount {
-		b, _ := os.ReadFile(hostOAuthCredsPath(fs))
+		b, err := r.ReadFile(hostOAuthCredsPath(fs))
+		if errors.Is(err, errLeadsOut) {
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] the sign-in of this machine does not count: %v\n", err)
+		}
 		return string(b)
 	}
 	if r.vault == nil {
@@ -562,7 +565,7 @@ func (r *Runtime) storedClaudeCreds(account string, fs agentOAuthCredsSpec) stri
 func (r *Runtime) freshClaudeCreds(account string, fs agentOAuthCredsSpec) (string, error) {
 	payload := r.storedClaudeCreds(account, fs)
 	if account == hostAccount {
-		return renewHostCreds(payload, hostOAuthCredsPath(fs))
+		return r.renewHostCreds(payload, hostOAuthCredsPath(fs))
 	}
 	refreshed, ok, err := refreshClaudeOAuthIfNeeded(payload)
 	if ok {
@@ -576,22 +579,23 @@ func (r *Runtime) freshClaudeCreds(account string, fs agentOAuthCredsSpec) (stri
 // renewHostCreds returns payload, the sign-in in hostFile, renewed and put back
 // when it has expired: a refresh token works once. When it could not be put
 // back, nothing is renewed and the error says what to do.
-func renewHostCreds(payload, hostFile string) (string, error) {
+func (r *Runtime) renewHostCreds(payload, hostFile string) (string, error) {
 	if claudeCredsExpiresAt(payload) == 0 || validClaudeCreds(payload) {
 		return payload, nil
 	}
-	target, err := filepath.EvalSymlinks(hostFile)
-	if err != nil {
-		target = hostFile
+	in, target, err := r.within(hostFile)
+	var f *os.File
+	if err == nil {
+		defer in.Close()
+		f, err = openIn(in, target, os.O_WRONLY, 0)
 	}
-	f, err := os.OpenFile(target, os.O_WRONLY, 0)
 	if err != nil {
 		return "", fmt.Errorf("the Claude sign-in on this machine has expired and cannot be renewed from here (%v). Start claude once on the machine itself, or add an account in the dashboard", err)
 	}
 	_ = f.Close()
 	refreshed, ok, noAnswer := refreshClaudeOAuthIfNeeded(payload)
 	// The call took a while, and the file may have changed.
-	now, err := os.ReadFile(target)
+	now, err := r.ReadFile(hostFile)
 	if err == nil && signedInAgain(payload, string(now)) {
 		return string(now), nil // the tokens of the old sign-in have no place there
 	}
@@ -602,7 +606,7 @@ func renewHostCreds(payload, hostFile string) (string, error) {
 		payload = string(now) // claude-code may have added the sign-in of a tool
 	}
 	whole := withNewTokens(payload, refreshed)
-	if err := putBack(target, []byte(whole)); err != nil {
+	if err := putBack(in, target, []byte(whole)); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: the renewed sign-in could not be put back: %v\n", hostFile, err)
 	}
 	return whole, nil
@@ -627,15 +631,21 @@ func signedInAgain(sent, now string) bool {
 
 // putBack replaces the file in one step, or in place where that is not allowed:
 // a file that is mounted by itself, or a folder that is not ours to write.
-func putBack(path string, body []byte) error {
-	if tmp, err := os.CreateTemp(filepath.Dir(path), ".credentials-*"); err == nil { // mode 0600
-		defer os.Remove(tmp.Name())
-		_, werr := tmp.Write(body)
-		if cerr := tmp.Close(); werr == nil && cerr == nil && os.Rename(tmp.Name(), path) == nil {
-			return nil
+func putBack(in tree, name string, body []byte) error {
+	write := func(name string, flag int) error {
+		f, err := openIn(in, name, os.O_WRONLY|os.O_CREATE|flag, 0o600)
+		if err != nil {
+			return err
 		}
+		_, err = f.Write(body)
+		return errors.Join(err, f.Close())
 	}
-	return os.WriteFile(path, body, 0o600)
+	tmp := filepath.Join(filepath.Dir(name), fmt.Sprintf(".credentials-%d", time.Now().UnixNano()))
+	if write(tmp, os.O_EXCL) == nil && in.Rename(tmp, name) == nil {
+		return nil
+	}
+	_ = in.Remove(tmp)
+	return write(name, os.O_TRUNC)
 }
 
 // withNewTokens returns the credentials file with the tokens of renewed in it

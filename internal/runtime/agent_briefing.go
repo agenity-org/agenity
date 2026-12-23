@@ -2,14 +2,13 @@ package runtime
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 )
 
-// materializeAgentBriefing writes the chepherd-specific CLAUDE.md +
-// skills/ directory into the per-agent home dir at spawn time.
+// The chepherd-specific CLAUDE.md + skills/ directory go into the
+// per-agent home dir at spawn time.
 // Without this, spawned claude-code agents are "vanilla" — they have
 // no idea they're inside a chepherd team, can't message peers, and
 // answer "who are your siblings" with claude-code's local subagent
@@ -42,54 +41,22 @@ import (
 // copilot agents get the same chepherd awareness claude-code has.
 //
 // teamCanon is the current team-canon markdown (the body
-// materializeTeamCanon wrote to the team's CanonPath). Optional +
-// variadic so the legacy 3-arg call sites + tests keep compiling
-// unchanged; only the first element is consulted. claude-code does NOT
+// materializeTeamCanon wrote to the team's CanonPath). claude-code does NOT
 // embed canon (it reads the team CLAUDE.md via agenity.read_canon /
 // the mounted canon file already), so this only affects non-claude
 // flavors.
-func materializeAgentBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief, teamCanon ...string) {
-	canon := ""
-	if len(teamCanon) > 0 {
-		canon = teamCanon[0]
+//
+// briefingFiles returns the files by their place in the home; giveFiles
+// writes them.
+func briefingFiles(spec SpawnSpec, peers []PeerBrief, teamCanon string) map[string]string {
+	if rel := flavorContextFile(spec.AgentSlug); rel != "" {
+		return map[string]string{rel: renderFlavorBriefing(spec, peers, spec.AgentSlug, teamCanon)}
 	}
-	flavor := spec.AgentSlug
-	if flavor == "" {
-		flavor = "claude-code"
-	}
-	// A flavor without a context file of its own (sovereign-shell, aider,
-	// lean-coder, ...) gets the ~/.claude layout, as every flavor did before
-	// #742. Skipping it left those agents with no role, peers or skills, and
+	// claude-code, and every flavor without a context file of its own
+	// (sovereign-shell, aider, lean-coder, ...), as every flavor did before
+	// #742. Skipping those left them with no role, peers or skills, and
 	// kept the e2e suite red: its agents are sovereign-shell.
-	if flavor == "claude-code" || flavorContextFile(flavor) == "" {
-		materializeClaudeBriefing(spec, agentHomeDir, peers)
-		return
-	}
-	materializeFlavorBriefing(spec, agentHomeDir, peers, flavor, canon)
-}
-
-// materializeClaudeBriefing is the historical claude-code write path,
-// unchanged from the pre-#741 body of materializeAgentBriefing. Kept
-// byte-identical: ~/.claude/CLAUDE.md + ~/.claude/skills/<name>/SKILL.md.
-func materializeClaudeBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief) {
-	claudeDir := filepath.Join(agentHomeDir, ".claude")
-	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir .claude: %v\n", spec.Name, err)
-		return
-	}
-
-	claudeMD := renderAgentClaudeMD(spec, peers)
-	if err := os.WriteFile(filepath.Join(claudeDir, "CLAUDE.md"), []byte(claudeMD), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: write CLAUDE.md: %v\n", spec.Name, err)
-	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: wrote CLAUDE.md (%d peers, role=%s, team=%s) (#395 P0)\n", spec.Name, len(peers), spec.Role, spec.Team)
-	}
-
-	skillsDir := filepath.Join(claudeDir, "skills")
-	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir skills: %v\n", spec.Name, err)
-		return
-	}
+	files := map[string]string{filepath.Join(".claude", "CLAUDE.md"): renderAgentClaudeMD(spec, peers)}
 	// #396 P0 REOPENED — claude-code v2.1+ expects subdirectory-per-
 	// skill format: ~/.claude/skills/<skill-name>/SKILL.md, not flat
 	// ~/.claude/skills/<skill-name>.md. Operator's /skills still
@@ -98,17 +65,10 @@ func materializeClaudeBriefing(spec SpawnSpec, agentHomeDir string, peers []Peer
 	// via claude-code release notes. Each skill becomes its own
 	// directory; SKILL.md inside is what claude-code's /skills
 	// surface reads.
-	for skillName, body := range renderSkillSet(spec) {
-		skillDir := filepath.Join(skillsDir, skillName)
-		if err := os.MkdirAll(skillDir, 0o755); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir skill %s: %v\n", spec.Name, skillName, err)
-			continue
-		}
-		if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(body), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: write skill %s/SKILL.md: %v\n", spec.Name, skillName, err)
-		}
+	for name, body := range renderSkillSet(spec) {
+		files[filepath.Join(".claude", "skills", name, "SKILL.md")] = body
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: wrote skills/<name>/SKILL.md (#396 P0 reopened — subdir format)\n", spec.Name)
+	return files
 }
 
 // flavorContextFile maps an agent flavor (catalog slug) to the
@@ -127,9 +87,8 @@ func materializeClaudeBriefing(spec SpawnSpec, agentHomeDir string, peers []Peer
 //     global instructions (GitHub Copilot CLI docs: "create a file at
 //     $HOME/.copilot/copilot-instructions.md").
 //
-// claude-code intentionally absent — it has its own dedicated write
-// path (materializeClaudeBriefing) that must stay byte-identical. A
-// flavor that is not listed here takes that same path.
+// claude-code intentionally absent — it gets ~/.claude/CLAUDE.md and
+// the skills beside it. A flavor that is not listed here gets the same.
 func flavorContextFile(flavor string) string {
 	switch flavor {
 	case "gemini-cli":
@@ -143,29 +102,6 @@ func flavorContextFile(flavor string) string {
 	default:
 		return ""
 	}
-}
-
-// materializeFlavorBriefing writes the chepherd briefing to a
-// non-claude flavor's context file. The briefing body is reused
-// verbatim from renderAgentClaudeMD (same role/peers/team orientation
-// claude-code gets); the selected skills are MIMICKED as an embedded
-// "## Available skills" section (these flavors have no /skills subdir
-// system), and the team canon rides along as a "## Team canon"
-// section. Best-effort: a write failure logs + the spawn continues.
-func materializeFlavorBriefing(spec SpawnSpec, agentHomeDir string, peers []PeerBrief, flavor, canon string) {
-	rel := flavorContextFile(flavor)
-	dest := filepath.Join(agentHomeDir, rel)
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: mkdir %s: %v\n", spec.Name, filepath.Dir(dest), err)
-		return
-	}
-	body := renderFlavorBriefing(spec, peers, flavor, canon)
-	if err := os.WriteFile(dest, []byte(body), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: write %s: %v\n", spec.Name, dest, err)
-		return
-	}
-	_ = os.Chmod(dest, 0o644)
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-briefing] %s: wrote %s (flavor=%s, %d peers, embedded skills+canon) (#741)\n", spec.Name, rel, flavor, len(peers))
 }
 
 // renderFlavorBriefing builds the full context-file body for a

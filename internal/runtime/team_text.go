@@ -1,84 +1,56 @@
 package runtime
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 )
 
 // The text of a team, its CLAUDE.md, lies in the daemon's folder for these
-// texts, or in a file that a person chose through the HTTP API. Agents may be
-// able to write around that file. So no link counts that leads out of the folder
-// the text is in, neither for reading nor for writing.
+// texts, or in a file that a person chose through the HTTP API. No agent writes
+// in the first, but one of an older version could have, so no link leads out of
+// it. Agents may be able to write around the second, so it is opened as every file
+// of theirs; see links.go.
 
 // teamTextPath is where the text of a team lies unless a person chose a file.
 func (r *Runtime) teamTextPath(team string) string {
 	return filepath.Join(r.stateDir, "teams", team, "CLAUDE.md")
 }
 
-// resolved is path without any link, also when its end does not exist yet.
-func resolved(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+func (r *Runtime) openTeamText(t Team) (in tree, name string, err error) {
+	usual := filepath.Join(r.stateDir, "teams")
+	name, err = filepath.Rel(usual, t.CanonPath)
+	if err != nil || !filepath.IsLocal(name) {
+		return r.within(t.CanonPath)
 	}
-	dir := filepath.Dir(path)
-	if dir == path {
-		return path
-	}
-	return filepath.Join(resolved(dir), filepath.Base(path))
-}
-
-// openTeamText opens the folder that the team's text must stay in. name is the
-// path of the text in it. With create, a folder that is missing is made.
-func (r *Runtime) openTeamText(t Team, create bool) (in *os.Root, name string, err error) {
-	dir := filepath.Join(r.stateDir, "teams")
-	name, err = filepath.Rel(dir, t.CanonPath)
-	own := err != nil || !filepath.IsLocal(name)
-	if own {
-		dir, name = filepath.Dir(t.ownText), filepath.Base(t.ownText)
-	}
-	moved := func() error {
-		if now := resolved(dir); own && now != dir {
-			return fmt.Errorf("the folder %s was replaced by a link to %s", dir, now)
-		}
-		return nil
-	}
-	if err := moved(); err != nil {
+	if err := os.MkdirAll(usual, 0o755); err != nil {
 		return nil, "", err
 	}
-	if create {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, "", err
-		}
-	}
-	if in, err = os.OpenRoot(dir); err != nil {
-		return nil, "", err
-	}
-	is, err := in.Stat(name)
-	if err == nil && !is.Mode().IsRegular() {
-		err = fmt.Errorf("%s is not a file", t.CanonPath)
-	} else {
-		err = moved() // what is wrong with the file itself, its reader or writer says
-	}
+	root, err := os.OpenRoot(usual)
 	if err != nil {
-		_ = in.Close()
 		return nil, "", err
 	}
-	return in, name, nil
+	return root, name, nil
 }
 
 func (r *Runtime) readTeamText(t Team) (string, error) {
-	in, name, err := r.openTeamText(t, false)
+	in, name, err := r.openTeamText(t)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	b, err := in.ReadFile(name)
+	f, err := openIn(in, name, os.O_RDONLY, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	b, err := readAll(f, t.CanonPath, mostOfAFile)
 	return string(b), err
 }
 
+// writeTeamText leaves the rights of a file as they are.
 func (r *Runtime) writeTeamText(t Team, text string, dirPerm, perm os.FileMode) error {
-	in, name, err := r.openTeamText(t, true)
+	in, name, err := r.openTeamText(t)
 	if err != nil {
 		return err
 	}
@@ -86,7 +58,12 @@ func (r *Runtime) writeTeamText(t Team, text string, dirPerm, perm os.FileMode) 
 	if err := in.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
 		return err
 	}
-	return in.WriteFile(name, []byte(text), perm)
+	f, err := openIn(in, name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
 }
 
 // teamForText is the team, or one with the usual place for its text when the
