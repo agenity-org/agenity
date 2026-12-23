@@ -20,6 +20,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- When several agents called tools at the same time, a call could go on under another agent's name: a message named the wrong sender, `get_task` refused the recipient, and an agent could stop a session with another agent's role. Each call now keeps the name of the agent that made it.
 
 ## [0.9.5] — 2026-12-23
 
