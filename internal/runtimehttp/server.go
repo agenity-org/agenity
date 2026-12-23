@@ -3767,6 +3767,21 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such session", http.StatusNotFound)
 		return
 	}
+	// Without containers the agent signs in to the daemon's own home. That
+	// file may hold an earlier sign-in, so only a changed one counts.
+	bare := false
+	credPathHost := filepath.Join(s.rt.StateDir(), "agents", name, "home", ".claude", ".credentials.json")
+	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
+		home, err := cr.AgentHomeDir(name, s.rt.StateDir())
+		if err != nil {
+			http.Error(w, "agent home: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		bare = true
+		credPathHost = filepath.Join(home, ".claude", ".credentials.json")
+	}
+	before, _ := os.ReadFile(credPathHost)
+
 	// Inject the auth code into the agent's stdin + Enter.
 	_, _ = sess.Inject([]byte(body.Code))
 	time.Sleep(150 * time.Millisecond)
@@ -3777,25 +3792,25 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// can't read files claude-code (UID 1000 in container = host UID
 	// ~100999) writes inside that namespace. Use `podman exec` so the
 	// read runs INSIDE the container's namespace where the file is
-	// readable. Fallback: try the host path in case the runtime mode is
-	// bare-exec or :U remapping didn't kick in.
-	credPathHost := filepath.Join(s.rt.StateDir(), "agents", name, "home", ".claude", ".credentials.json")
+	// readable. The host path covers bare-exec, where no container exists,
+	// and :U remapping that didn't kick in.
 	containerName := agentContainerName(s.rt.InstanceUUID(), name)
 	deadline := time.Now().Add(40 * time.Second)
 	var data []byte
 	var lastErr string
 	for time.Now().Before(deadline) {
 		// First try `podman exec` — works regardless of UID remapping.
-		out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
-		if err == nil && len(out) > 0 && bytes.HasPrefix(bytes.TrimSpace(out), []byte("{")) {
-			data = out
-			break
+		if !bare {
+			out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
+			if err == nil && len(out) > 0 && bytes.HasPrefix(bytes.TrimSpace(out), []byte("{")) {
+				data = out
+				break
+			}
+			if err != nil {
+				lastErr = "podman exec: " + err.Error()
+			}
 		}
-		if err != nil {
-			lastErr = "podman exec: " + err.Error()
-		}
-		// Fallback: try the bind-mounted host path (works on BareExec).
-		if b, err := os.ReadFile(credPathHost); err == nil && len(b) > 0 {
+		if b, err := os.ReadFile(credPathHost); err == nil && json.Valid(b) && !bytes.Equal(b, before) {
 			data = b
 			break
 		}
@@ -3803,6 +3818,14 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if data == nil {
 		http.Error(w, "credentials never appeared — did the auth code work? "+lastErr, http.StatusGatewayTimeout)
+		return
+	}
+	if bare {
+		// Every agent uses this same file, and claude-code renews it there.
+		// A copy in the vault would be renewed too, and each renewal ends the
+		// other copy's sign-in. "host" is the id claudeTokens lists for it.
+		_ = s.rt.Stop(name)
+		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
 		return
 	}
 	label := body.Label
