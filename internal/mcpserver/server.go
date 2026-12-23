@@ -25,6 +25,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -282,7 +283,7 @@ func (s *Server) dispatch(req *rpcReq, caller string) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. Args: name (string), agent (string), team (string, optional), role (string, optional 'worker'|'shepherd'), cwd (string, optional).", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. Args: name (string), agent (string), team (string, optional), role (string, optional 'worker'|'shepherd'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -410,13 +411,12 @@ func (s *Server) toolList() []map[string]any {
 			},
 		}},
 		// v0.6 team / membership tools
-		{"name": "agenity.create_team", "description": "Create a team. Args: name, canon_path (optional), topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
+		{"name": "agenity.create_team", "description": "Create a team. Its text lies in Agenity's own folder; read it with agenity.read_canon. Args: name, topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
-				"name":       map[string]any{"type": "string"},
-				"canon_path": map[string]any{"type": "string"},
-				"topology":   map[string]any{"type": "string", "enum": []string{"hub", "mesh", "custom"}},
+				"name":     map[string]any{"type": "string"},
+				"topology": map[string]any{"type": "string", "enum": []string{"hub", "mesh", "custom"}},
 			},
 		}},
 		{"name": "agenity.join_team", "description": "Add an agent to a team with a role. Idempotent on (agent, team) — re-call to update role. Args: agent, team, role ('worker'|'shepherd'|'reviewer'|'reviewer-discipline'|'reviewer-architect'|'reviewer-economics'|'tester'|'architect'), brief_override (optional).", "inputSchema": map[string]any{
@@ -488,7 +488,7 @@ func (s *Server) toolList() []map[string]any {
 			},
 		}},
 		// v0.8 orchestrator tools — require caller role=orchestrator or role=shepherd
-		{"name": "agenity.spawn_worker", "description": "Orchestrator-only: spawn a new worker session in the caller's team. Simpler alias for agenity.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional), brief_override (string, optional).", "inputSchema": map[string]any{
+		{"name": "agenity.spawn_worker", "description": "Orchestrator-only: spawn a new worker session in the caller's team. Simpler alias for agenity.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), brief_override (string, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -603,7 +603,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		if role == "" {
 			role = runtime.RoleWorker
 		}
-		info, _, err := s.rt.Spawn(runtime.SpawnSpec{
+		info, _, err := s.rt.SpawnFor(caller, runtime.SpawnSpec{
 			Name:      a.Name,
 			AgentSlug: a.Agent,
 			Team:      a.Team,
@@ -932,15 +932,26 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		s.rt.HumanInbox(from, body)
 		resp.Result = map[string]any{"ok": true}
 	case "create_team":
-		var a struct {
-			Name, CanonPath, Topology string
-		}
+		var a struct{ Name, Topology string }
 		_ = json.Unmarshal(args, &a)
 		if a.Name == "" {
 			resp.Error = &rpcErr{Code: -32602, Message: "name required"}
 			return resp
 		}
-		t, created := s.rt.CreateTeam(a.Name, a.CanonPath, runtime.Topology(a.Topology))
+		// Until 0.9.5 this tool took a path, and with it any file of the daemon.
+		var sent map[string]any
+		_ = json.Unmarshal(args, &sent)
+		for key, v := range sent {
+			if strings.EqualFold(strings.ReplaceAll(key, "_", ""), "canonpath") && v != nil && v != "" {
+				resp.Error = &rpcErr{Code: -32602, Message: fmt.Sprintf("create_team takes no %s: the text of the team lies in Agenity's own folder, and only a person can choose another file for it. Call it again without the path", key)}
+				return resp
+			}
+		}
+		t, created, err := s.rt.CreateTeam(a.Name, "", runtime.Topology(a.Topology))
+		if err != nil {
+			resp.Error = &rpcErr{Code: -32602, Message: err.Error()}
+			return resp
+		}
 		resp.Result = map[string]any{"team": t, "created": created}
 	case "join_team":
 		var a struct {
@@ -1019,15 +1030,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 	case "read_canon":
 		var a struct{ Team string }
 		_ = json.Unmarshal(args, &a)
-		teams := s.rt.ListTeams()
-		var canon string
-		for _, t := range teams {
-			if t.Name == a.Team {
-				if b, err := os.ReadFile(t.CanonPath); err == nil {
-					canon = string(b)
-				}
-				break
-			}
+		_, canon, err := s.rt.TeamText(a.Team)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
+			return resp
 		}
 		resp.Result = map[string]any{"team": a.Team, "canon": canon}
 	case "spawn_worker":
@@ -1065,7 +1071,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 			Cwd:          a.Cwd,
 			SystemPrompt: a.BriefOverride,
 		}
-		_, _, err := s.rt.Spawn(spec)
+		_, _, err := s.rt.SpawnFor(caller, spec)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "spawn_worker: " + err.Error()}
 			return resp

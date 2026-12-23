@@ -149,7 +149,8 @@ func capabilitiesForRole(role string) []string {
 }
 
 // skillsForRole mirrors the per-role skill set that
-// materializeAgentBriefing writes into /home/agent/.claude/skills/.
+// materializeAgentBriefing writes into /home/agent/.claude/skills/,
+// with the role in the name of the last one, which is "role" there.
 // Peer agents reading the card can see which skill files the target
 // has access to without bind-mounting the dir.
 func skillsForRole(role string) []string {

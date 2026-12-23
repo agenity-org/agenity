@@ -53,7 +53,7 @@ func TestP0_365_AgentNetworkMode_RespectsEnvOverride(t *testing.T) {
 func TestP0_365_SpawnArgs_UsesNetworkMode(t *testing.T) {
 	t.Setenv("CHEPHERD_CONTAINER_NETWORK", "host")
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-x", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-x", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude", "--dangerously-skip-permissions"}, nil)
 	// Find --network in argv; assert value is "host"
 	for i, a := range argv {
@@ -73,7 +73,7 @@ func TestP0_365_SpawnArgs_UsesNetworkMode(t *testing.T) {
 func TestP0_365_SpawnArgs_DefaultsToChepherdNet(t *testing.T) {
 	t.Setenv("CHEPHERD_CONTAINER_NETWORK", "")
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-y", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-y", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	for i, a := range argv {
 		if a == "--network" {

@@ -112,7 +112,7 @@ func TestP0_396_AgentSkills_DirectoryPopulated(t *testing.T) {
 		"team-orientation/SKILL.md",
 		"peer-message/SKILL.md",
 		"operator-escalation/SKILL.md",
-		"role-worker/SKILL.md",
+		"role/SKILL.md",
 	}
 	for _, name := range required {
 		p := filepath.Join(skillsDir, name)
@@ -158,7 +158,7 @@ func TestP0_396_RoleSkill_VariesByRole(t *testing.T) {
 			tmp := t.TempDir()
 			spec := SpawnSpec{Name: "agent-" + role, Role: Role(role), Team: "t", AgentSlug: "claude-code"}
 			materializeAgentBriefing(spec, tmp, nil)
-			body, err := os.ReadFile(filepath.Join(tmp, ".claude", "skills", "role-"+role, "SKILL.md"))
+			body, err := os.ReadFile(filepath.Join(tmp, ".claude", "skills", "role", "SKILL.md"))
 			if err != nil {
 				t.Fatalf("read role skill: %v", err)
 			}

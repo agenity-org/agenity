@@ -4,6 +4,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-12-24
+
 ### Changed
 
 - The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
@@ -55,6 +57,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Security
 
+- **An agent could get out of its container through the tools that Agenity gives it.** This is so from 0.9.0 to 0.9.5, with podman and docker. It could read and overwrite files of the person who runs Agenity, among them the daemon's token and the stored keys, and it could start another agent in any folder of the machine. Now:
+  - The text of a team that an agent makes always lies in Agenity's own folder. Only a person can choose another file for it, and a link that leads out of that file's folder is not followed.
+  - An agent can start another one in its own folder, in a repository that Agenity cloned, and in a folder that a person allowed, or below it. Anywhere else the start is refused, and the answer says so. There are two ways to allow a folder. Start Agenity with `--cwd` and the folder, as `scripts/start.sh` and `compose.yaml` do for the folder of your repositories. Or start an agent there once, with `POST /api/v1/sessions` and the folder as `cwd`; Agenity remembers these from this version on. An agent that is started in an allowed folder, or below it, gets the whole folder and can change everything in it.
+  - Your home, a folder that holds it, and one that holds Agenity's own data cannot be allowed in this way. `install.sh` starts Agenity with your home as `--cwd` when you name nothing, and that allows nothing: give it `--cwd` and the folder of your repositories.
+  - To take back a folder that Agenity remembers, take it out of the list in `persons-folders.json` in the state folder. It counts from the next start of an agent on. Agents that run there already are not stopped.
+  - A container never shows the data of the Agenity that started it. When you start an agent in your home, it works there as before, and sees an empty folder in the place where that data lies, with only its own settings and the cloned repositories in it. An agent that it starts there gets the same whole folder. The data of a second Agenity, or of an older version in another folder, is not hidden: do not start an agent in a folder that holds such data.
+  - The name of an agent, a team or a role cannot contain a slash, a backslash, `..` or a control character, begin with a dot or a dash, or be longer than 200 bytes. A saved agent or team with such a name comes back under the nearest name that is allowed and that nobody else has, and the log names both.
+  - The HTTP API checks the names in its addresses too.
+
+  If an agent of yours worked on something that you do not trust, replace the daemon's token and the stored keys; steps 2 and 3 of the entry about the machine's process list say how. **In step 3 delete `auth.secret` together with `auth.printed`**, otherwise the new token can be worked out from the old file. Replace the keys in your own files too, such as those in `~/.ssh`, and look for changes there that you did not make. Agents that run without containers are all the same user of the machine and can reach the same files. This does not change that.
 - **With podman or docker, the keys of the agents could be read in clear in the machine's process list, and in some versions in the daemon's log.** Each variable of an agent was on the command line of `podman run` or `docker run` with its value: every variable stored in Agenity, the git tokens, the daemon's own token, and the whole environment that the daemon was started from. Now only the names are there. Agents that ran without containers are not affected.
 
   | Version | Process list | Log, at each start of an agent |
@@ -66,7 +78,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   If you used podman or docker with one of them:
   1. Delete the old logs of the daemon: the container's log, the system journal or the file you sent the output to, and copies of them.
   2. Replace every key, token and password that you stored in Agenity, under any name, and every one that was in the environment the daemon was started from: for a model, a git server, a database, a proxy, a cloud and so on. Revoke the old ones where you got them. 0.9.2 also passed the Claude sign-in that the agents used: sign in to that account again.
-  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder, and start it again. The folder is `~/.local/state/chepherd` with `scripts/start.sh`, `~/.local/state/chepherd-v08` with `compose.yaml`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`. The old token stops working. **The daemon prints the new one, so the log of that start holds it:** delete that log too, or keep it as safe as the token. Then start the agents again and sign in to the dashboard with the new token.
+  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder, and start it again. The folder is `~/.local/state/chepherd` with `scripts/start.sh` and `install.sh`, `~/.local/state/chepherd-v08` with `compose.yaml`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`. The old token stops working. **The daemon prints the new one, so the log of that start holds it:** delete that log too, or keep it as safe as the token. Then start the agents again and sign in to the dashboard with the new token.
 - A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs. A few cannot be passed and are left out, and the log then names them: one that the container sets itself (`HOME`, `TERM`), one whose name ends in `*`, and a shell function (`BASH_FUNC_…`).
 - The password of the embedded Gitea was on the command line that makes its account. Gitea now makes the password up itself. An account that is there already keeps its password.
 - `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are. If one of them was a key, delete the old logs of the runner and replace the key.
@@ -79,6 +91,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   | the daemon's log, at each start of an agent in such a folder | builds of `main` since 30 May 2026, the tag v0.9.4, 0.9.5 |
 
   Now git gets the password in a variable of the agent, and one that you type is stored encrypted, as the token of that git server. At its start this version does the same with the passwords in the addresses of old clones, and takes them out there. If it cannot store one, it leaves that clone as it is and says so in the log. It does not look into submodules or into a second repository inside a clone.
+
+  The agents in a clone get the login of the git server that it was cloned from, and in an old clone those of the servers that its settings name at the first start of this version. An address at another server that is written there later brings no login. To use one, choose a repository at that server as the agent's repository.
 
   **Old folders keep their names**, so that no work is lost. If a name holds a password, the log and an event in the dashboard say so at each start of the daemon, with the address of the repository. While agents work in such a folder, its name still shows in the process list, the log and the dashboard. A saved team goes on in its old folder. If you choose the repository again, it is cloned into a new folder, and what was not pushed is only in the old one.
 

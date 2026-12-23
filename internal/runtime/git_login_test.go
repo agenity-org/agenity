@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -271,6 +272,7 @@ func TestSettingsThatNeverEnd(t *testing.T) {
 func TestOnlyAnAddressGivesThePassword(t *testing.T) {
 	r, state := bareRuntime(t)
 	put(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
+	cases := 0
 	for config, want := range map[string]int{
 		"[remote \"origin\"]\n\turl = http://10.0.0.2:3000/chepherd-admin/demo.git\n":                     1,
 		"# http://10.0.0.2:3000/\n[remote \"origin\"]\n\turl = https://github.com/o/r.git\n":              0,
@@ -280,11 +282,84 @@ func TestOnlyAnAddressGivesThePassword(t *testing.T) {
 		"[remote \"origin\"]\n\turl = http://10.0.0.2:3000.example.org/r.git\n":                           0,
 		"[remote \"origin\"]\n\turl = https://github.com/o/r.git\n\tpushurl = http://10.0.0.2:3000/a/b\n": 1,
 	} {
-		dir := oldClone(t, state, "clone", config)
+		cases++
+		dir := oldClone(t, state, fmt.Sprint("clone-", cases), config)
 		env := r.prepareWorkspace(dir)
 		if n := len(slices.DeleteFunc(env, func(e string) bool { return !strings.Contains(e, "made-up") })); n != want {
 			t.Errorf("%d variables with the password, want %d, for %s", n, want, config)
 		}
+	}
+}
+
+// An agent writes into the settings of its clone, and the next one there gets no
+// more than the first: the login of the server that the clone came from.
+func TestAnAgentGetsNoLoginByWritingAnAddress(t *testing.T) {
+	const origin = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"
+	writes := map[string]string{
+		"an address at another server":     "[remote \"x\"]\n\turl = https://git.example.org/a/b\n",
+		"the same for a push":              "\tpushurl = https://git.example.org/a/b\n",
+		"an address at the built-in Gitea": "[remote \"x\"]\n\turl = http://10.0.0.2:3000/a/b\n",
+		"the same with a made-up password": "[remote \"x\"]\n\turl = http://x:y@10.0.0.2:3000/a/b\n",
+	}
+	for what, line := range writes {
+		for _, seen := range []string{"when the daemon started", "at the first start of an agent", "as an empty folder"} {
+			r, state := bareRuntime(t)
+			put(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
+			if err := SaveGitProviders(state, []*GitProvider{
+				{ID: "github:https://github.com", Kind: GitProviderGitHub, RepoURL: "https://github.com", Token: "its-own"},
+				{ID: "gitea:https://git.example.org", Kind: GitProviderGitea, RepoURL: "https://git.example.org", Token: "of-another"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			dir, want := oldClone(t, state, "clone", origin), 1
+			switch seen {
+			case "when the daemon started":
+				if err := CleanState(state); err != nil {
+					t.Fatal(err)
+				}
+			case "at the first start of an agent":
+				r.prepareWorkspace(dir)
+			default:
+				want = 0
+				if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+					t.Fatal(err)
+				}
+				if err := CleanState(state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(t, filepath.Join(dir, ".git", "config"), origin+line)
+			for range 2 {
+				env := r.prepareWorkspace(dir)
+				if len(env) != want || want == 1 && !strings.HasSuffix(env[0], ":its-own") {
+					t.Errorf("%s, a clone that was seen %s: the next agent gets %q, want %d", what, seen, env, want)
+				}
+			}
+			if c := got(t, filepath.Join(dir, ".git", "config")); !strings.Contains(c, line) {
+				t.Errorf("%s: its line was changed: %s", what, c)
+			}
+		}
+	}
+}
+
+// A person who chooses a repository says that its server is right, also when the
+// clone is there already.
+func TestAPersonChoosesTheServerOfAClone(t *testing.T) {
+	r, state := bareRuntime(t)
+	const address = "https://git.example.org/o/r.git"
+	dir := oldClone(t, state, "clone", "[core]\n")
+	if err := CleanState(state); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, ".git", "config"), "[remote \"origin\"]\n\turl = "+address+"\n")
+	if env := r.prepareWorkspace(dir); len(env) != 0 {
+		t.Fatalf("before: %q", env)
+	}
+	if err := r.CloneRepository(dir, address, "ada", "typed", true); err != nil {
+		t.Fatal(err)
+	}
+	if env := r.prepareWorkspace(dir); len(env) != 1 || !strings.HasSuffix(env[0], "=ada:typed") {
+		t.Errorf("the next agent gets %q", env)
 	}
 }
 
@@ -374,6 +449,12 @@ func TestManyPasswordsInOneClone(t *testing.T) {
 	if took := time.Since(begin); took > 20*time.Second {
 		t.Errorf("it took %v", took)
 	}
+	// Git writes the password of a clone into the address of each submodule.
+	many := oldClone(t, state, "submodules", regexp.MustCompile(`leakme\d+`).ReplaceAllString(flood(5000, "https://u:leakme%d@sub.example.org/r%d"), "leakme"))
+	r.prepareWorkspace(many)
+	if c := got(t, filepath.Join(many, ".git", "config")); strings.Contains(c, "leakme") || !strings.Contains(c, "https://sub.example.org/r4999\n") {
+		t.Errorf("one password in many addresses: the settings are now %.200q", c)
+	}
 	for i := range 5 { // one server, a few at a time
 		config := strings.ReplaceAll(flood(mostPasswords, "https://u:leakme%d@one.example.org/r%d"), "leakme", fmt.Sprintf("leakme-%d-", i))
 		_ = CleanState(state)
@@ -383,7 +464,60 @@ func TestManyPasswordsInOneClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(providers); n != mostPasswords {
-		t.Errorf("%d entries in the list of git servers, want %d", n, mostPasswords)
+	if n := len(providers); n != mostPasswords+1 {
+		t.Errorf("%d entries in the list of git servers, want %d", n, mostPasswords+1)
+	}
+}
+
+// An agent can take the rights off its .git. The next agent there gets the login
+// of the clone's own server, and not that of one whose name begins alike.
+func TestClosedSettingsGiveNoOtherLogin(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	r, state := bareRuntime(t)
+	var providers []*GitProvider
+	for server, token := range map[string]string{"https://git.example.org": "short", "https://git.example.org:3000": "own", "https://github.com": "hub"} {
+		providers = append(providers, &GitProvider{ID: server, Kind: GitProviderGitea, RepoURL: server, Token: token})
+	}
+	if err := SaveGitProviders(state, providers); err != nil {
+		t.Fatal(err)
+	}
+	for address, want := range map[string]string{
+		"https://git.example.org:3000/o/r":         "oauth2:own",
+		"https://github.com-mirror.example.org/o/r": "",
+	} {
+		name := SanitizeID(address)
+		dir := oldClone(t, state, name, "[remote \"origin\"]\n\turl = "+address+"\n")
+		if _, err := cloneServers(state, name, nil, GitServer(address)); err != nil {
+			t.Fatal(err)
+		}
+		closed := filepath.Join(dir, ".git")
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+		var got []string
+		for _, v := range r.prepareWorkspace(dir) {
+			_, login, _ := strings.Cut(v, "=")
+			got = append(got, login)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: the agent gets %q, want %q", address, got, want)
+		}
+	}
+}
+
+// An old clone can hold two accounts of one server. Its agents get the first one,
+// which is that of origin, at every start.
+func TestTheFirstAccountOfAServerCounts(t *testing.T) {
+	for range 20 {
+		r, state := bareRuntime(t)
+		dir := oldClone(t, state, "clone", "[remote \"origin\"]\n\turl = https://ada:leakme-a@git.example.org/o/r\n[remote \"fork\"]\n\turl = https://bob:leakme-b@git.example.org/b/r\n")
+		for _, start := range []string{"first", "second"} {
+			if env := r.prepareWorkspace(dir); len(env) != 1 || !strings.HasSuffix(env[0], "=ada:leakme-a") {
+				t.Fatalf("%s start: the agent gets %q", start, env)
+			}
+		}
 	}
 }

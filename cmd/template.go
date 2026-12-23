@@ -70,7 +70,8 @@ func ApplyTemplate(rt *runtime.Runtime, p *catalog.TeamProfile, teamName, cwd st
 	if teamName == "" {
 		teamName = p.Name
 	}
-	if _, _ = rt.CreateTeam(teamName, "", p.Topology); false {
+	if _, _, err := rt.CreateTeam(teamName, "", p.Topology); err != nil {
+		return fmt.Errorf("apply template %s: %w", p.Name, err)
 	}
 	for _, m := range p.Members {
 		// Spawn the agent (no team — we attach via membership separately
@@ -81,6 +82,7 @@ func ApplyTemplate(rt *runtime.Runtime, p *catalog.TeamProfile, teamName, cwd st
 			Team:      teamName,
 			Role:      mapRole(m.Role),
 			Cwd:       cwd,
+			ByPerson:  true,
 		})
 		if err != nil {
 			return fmt.Errorf("apply template %s: spawn %s: %w", p.Name, m.Name, err)

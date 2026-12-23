@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -467,7 +468,19 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
-	return logMiddleware(s.authMiddleware(mux))
+	return logMiddleware(s.authMiddleware(noWayUp(mux)))
+}
+
+// noWayUp refuses an address with a ".." in it. Names in an address become names
+// of files, and the mux cleans only what was sent, where %2F is not a "/".
+func noWayUp(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slices.Contains(strings.Split(r.URL.Path, "/"), "..") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": `an address cannot contain ".."`})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // FederationHandler returns an http.Handler for the mTLS-protected
@@ -1417,6 +1430,17 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		err := runtime.CheckName(req.Name)
+		if err == nil && req.Team != "" {
+			err = runtime.CheckName(req.Team)
+		}
+		if err == nil {
+			err = runtime.CheckRole(req.Role)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
 		cwd, err := s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1461,6 +1485,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			Team:            req.Team,
 			Role:            role,
 			Cwd:             cwd,
+			ByPerson:        true,
 			SystemPrompt:    systemPrompt,
 			StatSheet:       req.StatSheet,
 			AgentArgs:       args,
@@ -1474,6 +1499,10 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		})
 		if err == nil && req.Team != "" {
 			_, _ = s.rt.JoinTeam(req.Name, req.Team, runtime.MembershipRole(req.Role), "")
+		}
+		if errors.Is(err, runtime.ErrFolder) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
 		}
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -2137,7 +2166,11 @@ func (s *Server) teamsHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name required"})
 			return
 		}
-		t, created := s.rt.CreateTeam(req.Name, req.CanonPath, runtime.Topology(req.Topology))
+		t, created, err := s.rt.CreateTeam(req.Name, req.CanonPath, runtime.Topology(req.Topology))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
 		status := http.StatusCreated
 		if !created {
 			status = http.StatusOK
@@ -2202,37 +2235,21 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 	}
 	// Sub-resource: /api/v1/teams/{name}/canon — view + edit team CLAUDE.md.
 	if sub == "canon" {
-		var canonPath string
-		for _, t := range s.rt.ListTeams() {
-			if t.Name == name {
-				canonPath = t.CanonPath
-				break
-			}
-		}
-		if canonPath == "" {
-			// Lazily compute default location if team is in the byName
-			// map but no canonPath is set (transitional / legacy teams).
-			canonPath = filepath.Join(s.rt.StateDir(), "teams", name, "CLAUDE.md")
-		}
 		switch r.Method {
 		case http.MethodGet:
-			b, err := os.ReadFile(canonPath)
-			if err != nil && !os.IsNotExist(err) {
+			path, text, err := s.rt.TeamText(name)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"team": name, "path": canonPath, "body": string(b)})
+			writeJSON(w, http.StatusOK, map[string]any{"team": name, "path": path, "body": text})
 		case http.MethodPut:
 			var req struct{ Body string }
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
-			if err := os.MkdirAll(filepath.Dir(canonPath), 0o700); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-				return
-			}
-			if err := os.WriteFile(canonPath, []byte(req.Body), 0o600); err != nil {
+			if err := s.rt.SetTeamText(name, req.Body); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
@@ -2472,6 +2489,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		if newName == "" {
 			newName = srcName + "-fork"
 		}
+		if err := runtime.CheckName(newName); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
 		var srcPath string
 		for _, d := range s.catalogDirs() {
 			candidate := filepath.Join(d, srcName+".yaml")
@@ -2556,6 +2577,16 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	if team == "" {
 		team = p.Name
 	}
+	if err := runtime.CheckName(team); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	for _, m := range p.Members {
+		if err := runtime.CheckRole(string(m.Role)); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("the role of %q: %v", m.Name, err)})
+			return
+		}
+	}
 	cwd, err := s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
 	if r.Context().Err() != nil {
 		return // nobody waits for the team any more, and its clone may not be complete
@@ -2569,7 +2600,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	if req.Topology != "" {
 		effectiveTopology = runtime.Topology(req.Topology)
 	}
-	_, _ = s.rt.CreateTeam(team, "", effectiveTopology)
+	_, _, _ = s.rt.CreateTeam(team, "", effectiveTopology)
 	type spawned struct {
 		Name, Role string
 		Err        string `json:",omitempty"`
@@ -2644,6 +2675,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			Team:          team,
 			Role:          role,
 			Cwd:           memberCwd,
+			ByPerson:      true,
 			SystemPrompt:  sysPrompt,
 			StatSheet:     m.StatSheet,
 			AgentArgs:     agentArgs,
@@ -2713,13 +2745,59 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// savedTeam reads the apply.json of a team. When the team or a member has a name
+// from before names were checked, both get one that is allowed, on disk too.
+func (s *Server) savedTeam(team string) (name string, apply []byte, err error) {
+	root := filepath.Join(s.rt.StateDir(), "teams")
+	apply, err = os.ReadFile(filepath.Join(root, team, "apply.json"))
+	if err != nil {
+		return team, nil, err
+	}
+	var rec map[string]any
+	if json.Unmarshal(apply, &rec) != nil {
+		return team, apply, nil // the caller says what is wrong with it
+	}
+	members, _ := rec["members"].([]any)
+	var names []string
+	for _, m := range members {
+		if m, ok := m.(map[string]any); ok {
+			name, _ := m["name"].(string)
+			names = append(names, name)
+		}
+	}
+	changed, now := false, s.rt.AgentsComeBack(names)
+	for _, m := range members {
+		if m, ok := m.(map[string]any); ok {
+			if name, _ := m["name"].(string); now[name] != name {
+				m["name"], changed = now[name], true
+			}
+		}
+	}
+	var teams []string
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		teams = append(teams, e.Name())
+	}
+	if name = runtime.AllowedNames(append(teams, team))[team]; name != team {
+		rec["team"], changed = name, true
+		if err := os.Rename(filepath.Join(root, team), filepath.Join(root, name)); err != nil {
+			return team, nil, err
+		}
+	}
+	if changed {
+		if apply, err = json.MarshalIndent(rec, "", "  "); err == nil {
+			err = os.WriteFile(filepath.Join(root, name, "apply.json"), apply, 0o600)
+		}
+	}
+	return name, apply, err
+}
+
 // resurrectTeamHandler — POST /api/v1/teams/{name}/resurrect
 // Reads <stateDir>/teams/<name>/apply.json and re-spawns every member
 // using its last-known claude_uuid as --resume. Used by the wizard's
 // Saved-teams card.
 func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, team string) {
-	teamDir := filepath.Join(s.rt.StateDir(), "teams", team)
-	b, err := os.ReadFile(filepath.Join(teamDir, "apply.json"))
+	team, b, err := s.savedTeam(team)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no saved state for team " + team})
 		return
@@ -2745,7 +2823,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 	}
 	_ = rec
 	// Ensure team exists with saved topology
-	_, _ = s.rt.CreateTeam(team, "", runtime.Topology(loose.Topology))
+	_, _, _ = s.rt.CreateTeam(team, "", runtime.Topology(loose.Topology))
 	type res struct {
 		Name string `json:"name"`
 		Err  string `json:"err,omitempty"`
@@ -2765,6 +2843,9 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		if uuid != "" && agent == "claude-code" {
 			args = append(args, "--resume", uuid)
 		}
+		if role != "" { // saved before roles were checked, maybe
+			role = runtime.AllowedNames([]string{role})[role]
+		}
 		role0 := runtime.Role(role)
 		if role0 != runtime.RoleShepherd {
 			role0 = runtime.RoleWorker
@@ -2777,7 +2858,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 			sysPrompt = prompts.Worker
 		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
-			Name: name, AgentSlug: agent, Team: team, Role: role0, Cwd: mcwd,
+			Name: name, AgentSlug: agent, Team: team, Role: role0, Cwd: mcwd, ByPerson: true,
 			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
@@ -3284,6 +3365,10 @@ func (s *Server) claudeTokensHarvest(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.AgentName == "" {
 		http.Error(w, "agent_name required", http.StatusBadRequest)
+		return
+	}
+	if err := runtime.CheckName(body.AgentName); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	credPath := filepath.Join(s.rt.StateDir(), "agents", body.AgentName, "home", ".claude", ".credentials.json")

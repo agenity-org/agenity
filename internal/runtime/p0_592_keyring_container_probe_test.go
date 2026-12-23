@@ -95,7 +95,7 @@ func (s *probeStubRuntime) SetInstanceUUID(_ string)      {}
 func (s *probeStubRuntime) AgentHomeDir(_, _ string) (string, error) {
 	return "/tmp/stub-home", nil
 }
-func (s *probeStubRuntime) SpawnArgs(_, _, _, _ string, argv []string, env []string) ([]string, []string) {
+func (s *probeStubRuntime) SpawnArgs(_, _, _, _ string, _ []Mount, argv []string, env []string) ([]string, []string) {
 	return argv, env
 }
 func (s *probeStubRuntime) StopContainer(_ string) error           { return nil }

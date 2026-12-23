@@ -41,6 +41,7 @@ type SpawnRequest struct {
 	AgentHomeDir string
 	SecretsDir   string
 	Cwd          string
+	Mounts       []Mount  // the folder that Cwd is or lies in, and what covers a part of it
 	Argv         []string // resolved CLI argv (claude --dangerously-skip-permissions ...)
 	Env          []string // KEY=VALUE pairs
 }
@@ -111,7 +112,7 @@ type LocalRuntimeSpawner struct {
 func (s *LocalRuntimeSpawner) Mode() string { return "podman-sidecar" }
 
 func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*SpawnArtifact, error) {
-	argv, env := s.cr.SpawnArgs(req.Name, req.AgentHomeDir, req.SecretsDir, req.Cwd, req.Argv, req.Env)
+	argv, env := s.cr.SpawnArgs(req.Name, req.AgentHomeDir, req.SecretsDir, req.Cwd, req.Mounts, req.Argv, req.Env)
 	return &SpawnArtifact{LocalArgv: argv, LocalEnv: env}, nil
 }
 

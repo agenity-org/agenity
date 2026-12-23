@@ -3,7 +3,6 @@ package runtime
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -218,7 +217,7 @@ func (r *Runtime) materializeTeamCanon(teamName string) {
 		r.mu.Unlock()
 		return
 	}
-	canonPath := t.CanonPath
+	team := *t
 	topology := string(t.Topology)
 	var members []teamCanonMemberBrief
 	for _, m := range r.memberships {
@@ -239,17 +238,12 @@ func (r *Runtime) materializeTeamCanon(teamName string) {
 		})
 	}
 	r.mu.Unlock()
-	if canonPath == "" {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(canonPath), 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-team-canon] mkdir %s: %v\n", filepath.Dir(canonPath), err)
+	if team.CanonPath == "" {
 		return
 	}
 	body := renderTeamCanon(teamName, topology, members)
-	if err := os.WriteFile(canonPath, []byte(body), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-team-canon] write %s: %v\n", canonPath, err)
-		return
+	if err := r.writeTeamText(team, body, 0o755, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "[chepherd-team-canon] write %s: %v\n", team.CanonPath, err)
 	}
 }
 
@@ -268,7 +262,7 @@ func (r *Runtime) teamCanonBody(teamName string) string {
 		r.mu.Unlock()
 		return ""
 	}
-	canonPath := t.CanonPath
+	team := *t
 	topology := string(t.Topology)
 	var members []teamCanonMemberBrief
 	for _, m := range r.memberships {
@@ -289,9 +283,9 @@ func (r *Runtime) teamCanonBody(teamName string) string {
 		})
 	}
 	r.mu.Unlock()
-	if canonPath != "" {
-		if b, err := os.ReadFile(canonPath); err == nil && len(b) > 0 {
-			return string(b)
+	if team.CanonPath != "" {
+		if text, err := r.readTeamText(team); err == nil && text != "" {
+			return text
 		}
 	}
 	return renderTeamCanon(teamName, topology, members)

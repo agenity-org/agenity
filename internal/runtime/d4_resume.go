@@ -39,7 +39,19 @@ func (r *Runtime) ResumableSessions(ctx context.Context) ([]SpawnSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toSpawnSpecs(resumable), nil
+	specs := toSpawnSpecs(resumable)
+	var names, teams []string
+	for _, spec := range specs {
+		names, teams = append(names, spec.Name), append(teams, spec.Team)
+	}
+	agents, teamsNow := r.AgentsComeBack(names), AllowedNames(teams)
+	for i := range specs {
+		specs[i].Name = agents[specs[i].Name]
+		if specs[i].Team != "" {
+			specs[i].Team = teamsNow[specs[i].Team]
+		}
+	}
+	return specs, nil
 }
 
 func toSpawnSpecs(sessions []persistence.ResumableSession) []SpawnSpec {
