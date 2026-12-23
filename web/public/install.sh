@@ -1,8 +1,8 @@
 #!/bin/sh
-# chepherd universal installer.
+# Agenity universal installer. The command it installs is `chepherd`.
 #
 # Usage:
-#   curl -fsSL https://chepherd.org/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
 #
 # Detects OS + arch, downloads the matching binary from the latest GitHub
 # release, places it in ~/.local/bin (no sudo). Runs 'chepherd doctor' so
@@ -10,7 +10,7 @@
 
 set -eu
 
-REPO="chepherd/chepherd"
+REPO="agenity-org/agenity"
 BIN_DIR="${HOME}/.local/bin"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
@@ -49,7 +49,7 @@ uname_arch() {
 
 OS="$(uname_os)"
 ARCH="$(uname_arch)"
-color info "chepherd installer — detected ${OS}/${ARCH}"
+color info "Agenity installer — detected ${OS}/${ARCH}"
 
 # Resolve the most recent release tag — handles prereleases too.
 # 1. Try the stable /releases/latest redirect.
