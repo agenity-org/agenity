@@ -819,14 +819,12 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 			if _, info := rt.Get(runFlagScrumMasterName); info != nil && info.Cwd != "" {
 				cwd = info.Cwd
 			}
-			_ = rt.Stop(runFlagScrumMasterName)
-			time.Sleep(2 * time.Second)
 			// Respawn (skip cycle; new bootstrapShepherd starts its own loop)
-			_, newSess, err := rt.Spawn(runtime.SpawnSpec{
+			_, newSess, err := rt.ReplaceShepherd(runtime.SpawnSpec{
 				Name: runFlagScrumMasterName, AgentSlug: "claude-code", Team: "default",
 				Role: runtime.RoleShepherd, Cwd: cwd,
 				SystemPrompt: prompts.ScrumMaster,
-			})
+			}, sess)
 			if err == nil {
 				go bootstrapShepherd(rt, newSess)
 			}

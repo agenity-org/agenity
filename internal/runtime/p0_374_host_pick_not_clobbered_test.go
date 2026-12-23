@@ -37,6 +37,7 @@ func TestP0_374_HostPick_NotClobbered_ByVaultReread(t *testing.T) {
 	// HOME is process-wide.
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	newTokenEndpoint(t) // refuses to renew the vault's account
 
 	// Architect's reported delta: vault 13h past, host 1h future.
 	staleExp := time.Now().Add(-13 * time.Hour).UnixMilli()

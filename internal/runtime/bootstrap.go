@@ -182,8 +182,9 @@ func (r *Runtime) pokeAgent(sess *session.Session, body string) {
 // replacement with the same name + role + team. Called from the tick
 // loop when the tick counter hits the rotation limit (anti-rot).
 // The replacement reads the prior shepherd's handoff via findShepherdHandoff.
+// See ReplaceShepherd for what happens while no account works.
 func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
-	time.Sleep(15 * time.Second) // let the dying shepherd finish writing handoff
+	time.Sleep(r.shepherdHandoffTime) // let the dying shepherd finish writing handoff
 
 	// Get the old shepherd's spawn context so the replacement gets the
 	// same team + cwd + system prompt.
@@ -200,17 +201,12 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 	claudeTokenID := info.ClaudeTokenID
 	r.mu.Unlock()
 
-	// Stop the retired shepherd (this also unmaps it from byName so the
-	// new one can claim the same name).
-	_ = r.Stop(name)
-	time.Sleep(2 * time.Second)
-
 	// Spawn replacement — same name, same team, same role.
 	// SystemPrompt is left empty so the runtime's default prompts.ScrumMaster
 	// (set by HTTP / cmd path) gets re-applied. For programmatic respawn
 	// we don't have direct access to the prompts.ScrumMaster here, so leave
 	// it as agent-default and let bootstrapShepherd's kickoff seed it.
-	newInfo, newSess, err := r.Spawn(SpawnSpec{
+	newInfo, newSess, err := r.ReplaceShepherd(SpawnSpec{
 		Name:      name,
 		AgentSlug: agentSlug,
 		Team:      team,
@@ -218,7 +214,7 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 		Cwd:       cwd,
 
 		ClaudeTokenID: claudeTokenID,
-	})
+	}, oldSess)
 	if err != nil {
 		r.RecordEvent(Event{
 			Kind: "shepherd_respawn_failed", Actor: "runtime",
@@ -231,6 +227,33 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 		Body: fmt.Sprintf("shepherd %q respawned (id=%s) after anti-rot rotation", name, newInfo.ID),
 	})
 	r.BootstrapShepherd(newSess, name)
+}
+
+// ReplaceShepherd stops the shepherd that runs in old and starts spec under the
+// same name. The account for the new one is chosen first. While there is none
+// that works, the old one stays, and it is tried again every few minutes, as
+// often as the background looks at the accounts: nobody else would replace it.
+func (r *Runtime) ReplaceShepherd(spec SpawnSpec, old *session.Session) (*SessionInfo, *session.Session, error) {
+	for said := false; ; said = true {
+		if live, _ := r.Get(spec.Name); live != old {
+			return nil, nil, fmt.Errorf("somebody else stopped or replaced %q", spec.Name)
+		}
+		err := r.chooseSignIn(&spec)
+		if err == nil {
+			break
+		}
+		if !said {
+			r.RecordEvent(Event{
+				Kind: "shepherd_respawn_failed", Actor: "runtime",
+				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", spec.Name, err, r.credRefreshInterval),
+			})
+		}
+		time.Sleep(r.credRefreshInterval)
+	}
+	// The stop also unmaps the name, so that the new one can claim it.
+	_ = r.Stop(spec.Name)
+	time.Sleep(2 * time.Second)
+	return r.Spawn(spec)
 }
 
 // findShepherdHandoff scans recent events for a shepherd_handoff record

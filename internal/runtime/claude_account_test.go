@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +29,29 @@ type tokenEndpoint struct {
 	mu     sync.Mutex
 	live   map[string]bool
 	sent   []string
-	during func() // happens while the call is under way
+	during func()           // happens while the call is under way
+	answer http.HandlerFunc // instead of the normal answer
+}
+
+// answers makes the service answer like this from now on, nil for normally.
+func (e *tokenEndpoint) answers(how http.HandlerFunc) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.answer = how
+}
+
+// asked is what was sent to the service since the last call of asked.
+func (e *tokenEndpoint) asked() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sent := e.sent
+	e.sent = nil
+	return sent
+}
+
+// says is an answer with only a status.
+func says(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, http.StatusText(status), status) }
 }
 
 // newTokenEndpoint takes the refresh token of each of these accounts.
@@ -48,13 +72,19 @@ func newTokenEndpoint(t *testing.T, accounts ...string) *tokenEndpoint {
 }
 
 func (e *tokenEndpoint) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	var body struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	_ = json.NewDecoder(req.Body).Decode(&body)
+	raw, _ := io.ReadAll(req.Body)
+	_ = json.Unmarshal(raw, &body)
+	e.mu.Lock()
 	e.sent = append(e.sent, body.RefreshToken)
+	if how := e.answer; how != nil {
+		e.mu.Unlock()
+		how(w, req)
+		return
+	}
+	defer e.mu.Unlock()
 	if e.during != nil {
 		e.during()
 	}
@@ -142,6 +172,11 @@ func (v listedVault) ListByProvider(string) []VaultCredMeta {
 	}
 	return out
 }
+
+// fullVault cannot store anything.
+type fullVault struct{ VaultProvider }
+
+func (fullVault) UpdateValue(string, string) error { return errors.New("disk full") }
 
 // An account that neither works nor can be renewed counts as none at the next
 // start, whether a person picked it or a restored session ran on it. The agent
@@ -234,28 +269,41 @@ func TestTheLogNamesTheAccountThatIsUsed(t *testing.T) {
 		machine     time.Duration
 		bare        bool
 		want, never string
+		service     int      // what the service answers, 0 for normally
+		renewable   []string // the accounts it renews
+		full        bool     // the vault cannot store
 	}{
 		"to the machine": {"old", -time.Hour, -time.Hour, time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; the sign-in of this machine is used", ""},
+			"agent-7: the account old has expired and cannot be renewed; the sign-in of this machine is used", "", 0, nil, false},
 		"to the vault": {"old", -time.Hour, time.Hour, -time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; the account newest is used", ""},
+			"agent-7: the account old has expired and cannot be renewed; the account newest is used", "", 0, nil, false},
 		"from the machine": {hostAccount, -time.Hour, time.Hour, -time.Hour, false,
-			"agent-7: the sign-in of this machine has expired and cannot be renewed; the account newest is used", ""},
+			"agent-7: the sign-in of this machine has expired and cannot be renewed; the account newest is used", "", 0, nil, false},
 		"deleted": {"removed", -time.Hour, time.Hour, -time.Hour, false,
-			"agent-7: the account removed is not there any more; the account newest is used", ""},
+			"agent-7: the account removed is not there any more; the account newest is used", "", 0, nil, false},
 		"nothing works": {"old", -time.Hour, -time.Hour, -time.Hour, false,
-			"agent-7: the account old has expired and cannot be renewed; no other account works", ""},
+			"agent-7: the account old has expired and cannot be renewed; no other account works", "", 0, nil, false},
 		"without containers": {"old", time.Hour, time.Hour, time.Hour, true,
-			"agent-7: without containers all agents share the sign-in of this machine; the account old is not used", "payload from"},
+			"agent-7: without containers all agents share the sign-in of this machine; the account old is not used", "payload from", 0, nil, false},
 		"without containers, none picked": {"", time.Hour, 8 * time.Hour, time.Hour, true,
-			"agent-7: without containers all agents share the sign-in of this machine\n", "payload from"},
+			"agent-7: without containers all agents share the sign-in of this machine\n", "payload from", 0, nil, false},
+		"no answer": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, service: http.StatusServiceUnavailable,
+			want: "agent-7: the account old has expired: the service that renews Claude sign-ins cannot be reached; try again in a few minutes (503 ", never: "is used"},
+		"not stored": {pick: "old", old: -time.Hour, newest: time.Hour, machine: time.Hour, renewable: []string{"old"}, full: true,
+			want: "the account old was renewed, but the new pair could not be stored: disk full. The stored one is spent", never: "RT-"},
 	}
 	if c, ok := cases[os.Getenv("ACCOUNT_LOG_CASE")]; ok {
 		machineSignIn(t, signIn("machine", c.machine))
-		vault := listedVault{&inMemoryVault{data: map[string]string{
+		if e := newTokenEndpoint(t, c.renewable...); c.service != 0 {
+			e.answers(says(c.service))
+		}
+		var vault VaultProvider = listedVault{&inMemoryVault{data: map[string]string{
 			"old":    signIn("old", c.old),
 			"newest": signIn("newest", c.newest),
 		}}, []string{"old", "newest"}}
+		if c.full {
+			vault = fullVault{vault}
+		}
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
 		if c.bare {
 			r.containerRuntime = &BareExecRuntime{}

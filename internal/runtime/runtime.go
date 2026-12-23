@@ -325,6 +325,10 @@ type Runtime struct {
 	credRefreshInterval  time.Duration
 	credRefreshThreshold time.Duration
 
+	// shepherdHandoffTime is how long a shepherd that is to be replaced gets to
+	// write its handoff. Tests shorten it.
+	shepherdHandoffTime time.Duration
+
 	// credPusher writes the given credentials.json bytes into the named agent's
 	// running container at ~/.claude/.credentials.json (UID-translated via the
 	// container runtime). The daemon runs as host UID 1000 but the bind-mounted
@@ -967,6 +971,7 @@ func NewWithStore(stateDir string, store persistence.Store) (*Runtime, error) {
 		// overwrite directly (same package) for fast ticks.
 		credRefreshInterval:  5 * time.Minute,
 		credRefreshThreshold: 15 * time.Minute,
+		shepherdHandoffTime:  15 * time.Second,
 	}
 	// #744 — default the container-write seam to the real podman-cp impl.
 	// Tests inject a fake credPusher to capture (containerName, payload)
@@ -1079,6 +1084,9 @@ type SpawnSpec struct {
 	// (SessionInfo.ClaudeAccount). It counts when none was picked, so that a
 	// restart of the daemon moves nobody to another account.
 	ClaudeAccount string
+
+	// signIn is set once the account for this start is chosen. See chooseSignIn.
+	signIn *claudeSignIn
 
 	// DisableGraphify opts this session out of the Graphify code-graph
 	// plugin (#725). Default false → graphify builds on spawn (default-on);
@@ -2514,7 +2522,8 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // Restart stops the named session + spawns a replacement with the same
 // AgentSlug, Cwd, Role, Team, SystemPrompt, and StatSheet. Used for
 // re-priming an agent after editing its prompt/skills (when poke-prompt
-// isn't strong enough). Returns the new SessionInfo on success.
+// isn't strong enough). Returns the new SessionInfo on success. When no
+// account works for the start, the agent is not stopped.
 func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 	r.mu.Lock()
 	id, ok := r.byName[name]
@@ -2536,6 +2545,9 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 		ClaudeTokenID: info.ClaudeTokenID,
 	}
 	r.mu.Unlock()
+	if err := r.chooseSignIn(&spec); err != nil {
+		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
+	}
 	if err := r.Stop(name); err != nil {
 		return nil, err
 	}
@@ -2557,7 +2569,8 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 // agent's home directory and spawns the target with --resume <uuid> so it
 // picks up the conversation where the source left off.
 //
-// The source agent is stopped after the copy completes.
+// The source agent is stopped after the copy completes, and neither agent is
+// when no account works for the start.
 // Returns the new target SessionInfo on success.
 func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	r.mu.Lock()
@@ -2595,6 +2608,9 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	}
 	if srcHome == "" || dstHome == "" {
 		return nil, fmt.Errorf("runtime.Handoff: source or target has no agent home dir (bare exec?)")
+	}
+	if err := r.chooseSignIn(&dstSpec); err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
 	}
 
 	// Copy the JSONL session file from source home to target home.
@@ -3408,7 +3424,7 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 }
 
 // materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable: it
-// writes the sign-in of claudeCredsForStart, without its refresh token, and the
+// writes the sign-in of chooseSignIn, without its refresh token, and the
 // onboarding stub into dir, and refuses the start when there is none.
 func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) (account string, err error) {
 	dst := filepath.Join(dir, fs.secretFileName)
@@ -3421,13 +3437,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
 		return "", nil
 	}
-	// #264 — a refresh token works once. When the agents of a team start
-	// together, or while the background renews, the account is read, renewed and
-	// put back by one of them at a time.
-	r.claudeRefreshMu.Lock()
-	payload, account, err := r.claudeCredsForStart(spec.Name, spec.storedAccount(), fs)
-	r.claudeRefreshMu.Unlock()
-	if err != nil {
+	if err := r.chooseSignIn(&spec); err != nil {
 		return "", fmt.Errorf("materializeAgentSecrets: %w", err)
 	}
 	// #744 — blank the refreshToken in the CONTAINER copy only. The
@@ -3439,7 +3449,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 	// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
 	// daemon's background refresher (startClaudeCredRefresher) becomes the
 	// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
-	containerPayload := blankClaudeRefreshToken(payload)
+	containerPayload := blankClaudeRefreshToken(spec.signIn.payload)
 	if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
 		return "", err
@@ -3454,7 +3464,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 	if onboarding != "" {
 		_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
 	}
-	return account, nil
+	return spec.signIn.account, nil
 }
 
 // startClaudeCredRefresher runs until ctx is cancelled. Every
@@ -4236,13 +4246,18 @@ func claudeCredsExpiresAt(payload string) int64 {
 	return doc.ClaudeAiOauth.ExpiresAt
 }
 
+// claudeOAuthTimeout is how long one renewal may take, while other starts wait.
+// Tests shorten it.
+var claudeOAuthTimeout = 10 * time.Second
+
 // refreshClaudeOAuthIfNeeded inspects a credentials.json payload (the
 // JSON shape claude-code writes to ~/.claude/.credentials.json). If
 // the accessToken inside is already expired OR within 60s of expiring,
 // posts the refreshToken to Anthropic's OAuth endpoint, splices the
 // fresh access+refresh pair back into the same JSON shape, and returns
-// it. Returns (input, false) on any error or if the token is still
-// comfortably valid — caller falls back to the unrefreshed payload.
+// it. ok is false when the input comes back as it was: the token is still
+// comfortably valid, there is nothing to renew it with, or the service
+// refused. err is errNoAnswer when the service did not say either way.
 //
 // This is the permanent fix for the "agent shows OAuth login screen
 // even though credentials are present" bug (operator walk 2026-05-28,
@@ -4253,7 +4268,7 @@ func claudeCredsExpiresAt(payload string) int64 {
 // `claudeRefreshMu` to prevent the #264 refresh-token race where N
 // concurrent spawns each POST the same refresh_token and Anthropic
 // 401s all but the first.
-func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
+func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err error) {
 	var doc struct {
 		ClaudeAiOauth struct {
 			AccessToken      string   `json:"accessToken"`
@@ -4264,16 +4279,16 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 		} `json:"claudeAiOauth"`
 	}
 	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return payload, false
+		return payload, false, nil
 	}
 	if doc.ClaudeAiOauth.RefreshToken == "" {
-		return payload, false
+		return payload, false, nil
 	}
 	// Skip if comfortably valid (>60s of life left).
 	const safetyMargin = 60 * 1000 // 60 seconds in ms
 	nowMs := time.Now().UnixMilli()
 	if doc.ClaudeAiOauth.ExpiresAt > nowMs+safetyMargin {
-		return payload, false
+		return payload, false, nil
 	}
 
 	body := map[string]string{
@@ -4286,36 +4301,40 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 	if claudeOAuthTokenEndpointOverride != "" {
 		endpoint = claudeOAuthTokenEndpointOverride
 	}
+	noAnswer := func(why any) (string, bool, error) {
+		return payload, false, fmt.Errorf("%w (%v)", errNoAnswer, why)
+	}
 	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: claudeOAuthTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return payload, false
+	switch code := resp.StatusCode; {
+	case code >= 200 && code < 300:
+	case code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests:
+		return payload, false, nil // refused
+	default:
+		return noAnswer(resp.Status)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 	if err != nil {
-		return payload, false
+		return noAnswer(err)
 	}
 	var tokRes struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"` // seconds
 	}
-	if err := json.Unmarshal(raw, &tokRes); err != nil {
-		return payload, false
-	}
-	if tokRes.AccessToken == "" {
-		return payload, false
+	if json.Unmarshal(raw, &tokRes) != nil || tokRes.AccessToken == "" {
+		return noAnswer("an answer without a token") // the login page of a network, for one
 	}
 
 	// Splice the refreshed pair back into the credentials.json shape.
@@ -4329,9 +4348,9 @@ func refreshClaudeOAuthIfNeeded(payload string) (string, bool) {
 
 	out, err := json.Marshal(doc)
 	if err != nil {
-		return payload, false
+		return payload, false, nil
 	}
-	return string(out), true
+	return string(out), true, nil
 }
 
 // persistInitialSessionState writes the initial session row into the
