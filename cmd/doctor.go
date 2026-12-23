@@ -25,7 +25,7 @@ var (
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: "Verify prerequisites and surface install hints (or auto-install with --install)",
-	Long: `Checks that the binaries chepherd depends on are present and working:
+	Long: `Checks that the binaries Agenity depends on are present and working:
 
   - tmux (terminal multiplexer — session backbone)
   - git  (version control + repo discovery)
@@ -113,7 +113,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	if !doctorInstall {
 		fmt.Printf("\n  %s  %s\n\n",
 			stylepkg.Sprint(stylepkg.Primary, "run with --install to auto-install (with per-tool confirmation):"),
-			stylepkg.Sprint(stylepkg.IssueRef, "chepherd doctor --install"))
+			stylepkg.Sprint(stylepkg.IssueRef, "agenity doctor --install"))
 		return nil
 	}
 
@@ -208,7 +208,7 @@ func runInstallCmd(cmdStr string) error {
 // connection chain + reports pass/fail with detail at each step.
 func runDoctorMCP() error {
 	fmt.Println()
-	fmt.Println(stylepkg.Sprint(stylepkg.Primary, "chepherd doctor --mcp — MCP transport diagnostic (#414)"))
+	fmt.Println(stylepkg.Sprint(stylepkg.Primary, "agenity doctor --mcp — MCP transport diagnostic (#414)"))
 	fmt.Println()
 
 	// Step 1: env vars
@@ -233,8 +233,8 @@ func runDoctorMCP() error {
 	if err != nil {
 		fmt.Printf("  ✗ DNS resolve %s FAILED: %v\n", host, err)
 		fmt.Println()
-		fmt.Println("    HINT: host name doesn't resolve. Check chepherd container is on same podman network as agent.")
-		fmt.Println("    HINT: if CHEPHERD_MCP_URL uses 'chepherd' but you're on slirp4netns, switch to 'host.containers.internal'.")
+		fmt.Println("    HINT: host name doesn't resolve. Check Agenity container is on same podman network as agent.")
+		fmt.Println("    HINT: if CHEPHERD_MCP_URL uses the host 'chepherd' but you're on slirp4netns, switch to 'host.containers.internal'.")
 		return fmt.Errorf("DNS lookup failed")
 	}
 	fmt.Printf("  ✓ DNS %s → %v\n", host, addrs)
@@ -246,7 +246,7 @@ func runDoctorMCP() error {
 	if err != nil {
 		fmt.Printf("  ✗ TCP dial %s FAILED: %v\n", addr, err)
 		fmt.Println()
-		fmt.Println("    HINT: chepherd MCP server isn't listening on that port from the agent's network namespace.")
+		fmt.Println("    HINT: Agenity MCP server isn't listening on that port from the agent's network namespace.")
 		fmt.Println("    HINT: on slirp4netns + Podman 3.x, kernel-isolation blocks back-connect to host loopback — switch to chepherd-net (Podman 4.x netavark or CNI plugins).")
 		return fmt.Errorf("TCP dial failed")
 	}
@@ -270,10 +270,10 @@ func runDoctorMCP() error {
 		fmt.Printf("  ✗ WS handshake FAILED: HTTP %d %v\n", code, err)
 		fmt.Println()
 		if code == http.StatusUnauthorized {
-			fmt.Println("    HINT: HTTP 401 — chepherd MCP server rejected CHEPHERD_TOKEN.")
-			fmt.Println("    HINT: token may be stale (chepherd container regenerated since agent spawn) OR token wasn't injected into agent env.")
+			fmt.Println("    HINT: HTTP 401 — Agenity MCP server rejected CHEPHERD_TOKEN.")
+			fmt.Println("    HINT: token may be stale (Agenity container regenerated since agent spawn) OR token wasn't injected into agent env.")
 		} else {
-			fmt.Println("    HINT: WS upgrade rejected. Check chepherd MCP server logs for [chepherd-mcp] auth REJECTED entries.")
+			fmt.Println("    HINT: WS upgrade rejected. Check Agenity MCP server logs for [chepherd-mcp] auth REJECTED entries.")
 		}
 		return fmt.Errorf("WS dial failed")
 	}
@@ -298,13 +298,13 @@ func runDoctorMCP() error {
 	}
 	if errObj, ok := initResp["error"]; ok {
 		fmt.Printf("  ✗ initialize returned ERROR: %v\n", errObj)
-		fmt.Println("    HINT: chepherd MCP server received the request but returned an error — likely a bug in the handler.")
+		fmt.Println("    HINT: Agenity MCP server received the request but returned an error — likely a bug in the handler.")
 		return fmt.Errorf("initialize returned error")
 	}
 	fmt.Printf("  ✓ initialize OK → %v\n", initResp["result"])
 	fmt.Println()
 	fmt.Println(stylepkg.Sprint(stylepkg.BandTrusted, "  ALL CHECKS PASS — MCP transport is healthy."))
-	fmt.Println("  If claude-code's /mcp still shows ✘ failed, the issue is in claude-code's MCP client, not chepherd.")
+	fmt.Println("  If claude-code's /mcp still shows ✘ failed, the issue is in claude-code's MCP client, not Agenity.")
 	return nil
 }
 
@@ -313,7 +313,7 @@ func tokSummary(tok string) string {
 		return "(EMPTY — agent's chepherd-spawn env wasn't injected)"
 	}
 	if len(tok) < 20 {
-		return "(suspiciously short — check chepherd token generation)"
+		return "(suspiciously short — check Agenity token generation)"
 	}
 	return "(looks well-formed)"
 }

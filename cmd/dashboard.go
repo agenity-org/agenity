@@ -18,8 +18,8 @@ read-only against either backend.
 
 Keyboard shortcuts visible in the footer; press ? for the full overlay.
 
-This is the default action: running 'chepherd' with no subcommand is
-identical to 'chepherd dashboard'.`,
+This is the default action: running 'agenity' with no subcommand is
+identical to 'agenity dashboard'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		app := tui.New()
 		return app.Run()

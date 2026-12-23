@@ -1423,7 +1423,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Meta: map[string]any{"name": spec.Name, "agent_slug": spec.AgentSlug, "team": spec.Team, "role": string(spec.Role), "cwd": spec.Cwd},
 	})
 	// #404 P0.3 — emit a team-join event so every other peer in the
-	// same team gets a [chepherd team-event] PTY notification + a
+	// same team gets a [agenity team-event] PTY notification + a
 	// debounced briefing regen (1s). Without this, alpha (spawned
 	// first) never learns about beta (spawned later) — exactly the
 	// peer-awareness gap operator filed #404 against.
@@ -3143,7 +3143,7 @@ Available chepherd tools:
 - agenity_agenity_alert_human(kind, urgency, body): escalate to the operator
 - agenity_agenity_list: list peers
 
-KNOCK PROTOCOL: when your input contains a line like [chepherd-knock taskID=<uuid> from=<name>], `+
+KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
 		`a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID `+
 		`to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with `+
 		`name=<from> and body=<your reply>. Also print your reply. Be concise — do not call tools you do not need.`, name)

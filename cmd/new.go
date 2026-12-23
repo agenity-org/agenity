@@ -30,7 +30,7 @@ var newCmd = &cobra.Command{
 	Use:   "new",
 	Short: "Create a watched Claude Code session in tmux",
 	Long: `Creates a tmux session running claude in a target directory and registers
-it with chepherd run's shepherd tier for supervision.
+it with agenity run's shepherd tier for supervision.
 
 Modes:
   --repo PATH         use an existing local repository
@@ -43,7 +43,7 @@ Optional:
   --fork UUID         fork an existing conversation (--fork-session)
   --vcs ADAPTER       force vcs adapter (github/gitlab/gitea/local)
 
-Without flags, 'chepherd new' opens the interactive TUI wizard (W2).`,
+Without flags, 'agenity new' opens the interactive TUI wizard (W2).`,
 	RunE: runNew,
 }
 
@@ -74,7 +74,7 @@ func runNew(cmd *cobra.Command, args []string) error {
 	}
 	if !sessionNameValid(name) {
 		return fmt.Errorf("session name %q invalid — must match ^[a-z][a-z0-9_-]+-\\d+$ "+
-			"(chepherd's discovery regex)", name)
+			"(Agenity's discovery regex)", name)
 	}
 
 	// Phase 3: build the claude command line.
@@ -107,13 +107,13 @@ func runNew(cmd *cobra.Command, args []string) error {
 		stylepkg.Sprint(stylepkg.BandTrusted, "✓ launched"),
 		strings.Join(claudeArgs, " "))
 	fmt.Printf("  %s  %s\n",
-		stylepkg.Sprint(stylepkg.BandTrusted, "✓ chepherd will pick this up on the next tick (≤60s)"),
+		stylepkg.Sprint(stylepkg.BandTrusted, "✓ Agenity will pick this up on the next tick (≤60s)"),
 		stylepkg.Sprint(stylepkg.Ambient, ""))
 
 	if newVCS == "github" {
 		fmt.Printf("\n  %s\n",
 			stylepkg.Sprint(stylepkg.Primary, "label installation requested — install via:"))
-		fmt.Printf("    chepherd init --repo %s --labels-only\n", dir)
+		fmt.Printf("    agenity init --repo %s --labels-only\n", dir)
 	}
 
 	fmt.Printf("\n  %s  tmux attach -t %s\n",

@@ -6,7 +6,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
-- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The markers `[chepherd-knock …]` and the folders keep their names for now.
+- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
+- The line that tells an agent about a message is `[agenity-knock …]`, and the one about its team `[agenity team-event]`. **`lean-coder` and `tool-coder` need a rebuilt agent image** (`podman build -t chepherd-agent:latest -f Dockerfile.agent .`); see `docs/adr/0001`.
+- The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
 
 ### Added
 
@@ -14,6 +16,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- The agent cards linked to `chepherd.org`, which answers nothing, and gave 0.9.3 as the version. The page for templates named a folder that is not used.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
 
 ## [0.9.5] — 2026-12-23

@@ -75,8 +75,8 @@ var (
 
 var runCmd = &cobra.Command{
 	Use:   "run",
-	Short: "v0.5 runtime — pty-host-based, replaces the tmux supervisor (under active development)",
-	Long: `'chepherd run' starts the new chepherd v0.5 runtime: pty-host hosting agents,
+	Short: "Start the runtime and the dashboard",
+	Long: `'agenity run' starts the Agenity runtime: pty-host hosting agents,
 @target in-band relay for agent-to-agent messaging, runtime registry with tribe/role
 metadata.
 
@@ -85,7 +85,7 @@ watching the "default" tribe). Workers are spawned on demand by the operator
 via the dashboard's "+ spawn agent" button. Pass --no-shepherd to start
 completely empty (4-eyes off).
 
-chepherd run is the single canonical entrypoint for v0.9.2 — it integrates
+agenity run is the single entrypoint — it integrates
 runtime, shepherd tier, persistence layer, A2A endpoint, and MCP HTTP into
 one process per docs/V0.9.2-ARCHITECTURE.md.`,
 	RunE: runRunCmd,
@@ -118,9 +118,9 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagOpenBaoTokenFile, "openbao-token-file", "",
 		"File path containing the OpenBao auth token (required when --keychain-backend=openbao).")
 	runCmd.Flags().StringVar(&runFlagIOgridEndpoint, "iogrid-endpoint", "",
-		"iogrid recipe-dispatch endpoint URL — empty disables the iogrid extension on agent-card.json. When set, peers can discover this chepherd's iogrid surface via /.well-known/agent-card.json's x-iogrid block.")
+		"iogrid recipe-dispatch endpoint URL — empty disables the iogrid extension on agent-card.json. When set, peers can discover this Agenity's iogrid surface via /.well-known/agent-card.json's x-iogrid block.")
 	runCmd.Flags().StringVar(&runFlagFederationPublicURL, "federation-public-url", "",
-		"this chepherd's public URL announced to peers (default: derived from --listen).")
+		"this Agenity's public URL announced to peers (default: derived from --listen).")
 	runCmd.Flags().BoolVar(&runFlagFederationMTLS, "federation-mtls", false,
 		"#487 Wave T3 — enforce mTLS on cross-org federation client + server traffic. When false (dev/test default) federation HTTP stays plaintext; when true the daemon mints / loads its own org cert from AuthSecretRepository + presents on every outbound + requires peer cert with chain-to-pinned-CA on every inbound.")
 	runCmd.Flags().StringVar(&runFlagFederationOrgID, "federation-org-id", "",
@@ -171,7 +171,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 
 	prof := profile.Resolve()
 
-	fmt.Printf("chepherd run — v0.8 runtime\n")
+	fmt.Printf("Agenity %s\n", Version)
 	fmt.Printf("  state-dir: %s\n", stateDir)
 	fmt.Printf("  agent:     %s\n", runFlagAgent)
 	fmt.Printf("  cwd:       %s\n", cwd)
@@ -748,9 +748,9 @@ func newAgentCard(listenAddr string) *a2a.AgentCard {
 	return &a2a.AgentCard{
 		ProtocolVersion: "1.0",
 		Name:            "chepherd",
-		Description:     "chepherd v0.9.3 control-plane Agent — PTY-host runtime + Scrum Master intelligence + A2A endpoint",
+		Description:     "Agenity control-plane Agent — PTY-host runtime + Scrum Master intelligence + A2A endpoint",
 		URL:             "http://" + listenAddr + "/jsonrpc",
-		Version:         "0.9.3",
+		Version:         Version,
 		Capabilities: a2a.AgentCapabilities{
 			Streaming:         true,
 			PushNotifications: true,
@@ -762,7 +762,7 @@ func newAgentCard(listenAddr string) *a2a.AgentCard {
 			{
 				ID:          "send-message",
 				Name:        "Send PTY message",
-				Description: "Deliver a text message into a chepherd PTY session keyed by contextId (= chepherd session ID).",
+				Description: "Deliver a text message into an Agenity PTY session keyed by contextId (= Agenity session ID).",
 			},
 		},
 		Security: []map[string][]string{
@@ -781,10 +781,10 @@ func newAgentCard(listenAddr string) *a2a.AgentCard {
 		},
 		// #577 — A2A v1.0 §4.4 optional Agent Card fields.
 		Provider: &a2a.AgentProvider{
-			URL:          "https://chepherd.org",
-			Organization: "chepherd",
+			URL:          "https://agenity.org",
+			Organization: "Agenity",
 		},
-		DocumentationURL: "https://chepherd.org/docs",
+		DocumentationURL: "https://agenity.org/docs",
 		SupportedInterfaces: []a2a.AgentInterface{
 			{
 				URL:             "http://" + listenAddr + "/jsonrpc",

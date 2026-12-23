@@ -161,7 +161,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
 
-	// #615 knock pattern — write the [chepherd-knock] marker line then
+	// #615 knock pattern — write the [agenity-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as
 	// a user message. The marker text carries taskID + from so the agent
 	// calls agenity.get_task(taskID) to fetch the full message body.

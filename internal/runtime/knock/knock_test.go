@@ -20,7 +20,7 @@ import (
 
 func TestK1_U1_FormatExactWireFormat(t *testing.T) {
 	got := FormatKnock("019e7e2d-74fb-7b47-8dca-f35a2228ac10", "alpha")
-	want := "[chepherd-knock taskID=019e7e2d-74fb-7b47-8dca-f35a2228ac10 from=alpha]\n"
+	want := "[agenity-knock taskID=019e7e2d-74fb-7b47-8dca-f35a2228ac10 from=alpha]\n"
 	if got != want {
 		t.Errorf("U1 FAIL: FormatKnock = %q, want %q", got, want)
 	}
@@ -61,10 +61,10 @@ func TestK1_U4_RejectsMalformed(t *testing.T) {
 	for _, bad := range [][]byte{
 		[]byte(""),
 		[]byte("just a log line"),
-		[]byte("[chepherd-knock taskID= from=alpha]"), // empty taskID
-		[]byte("[chepherd-knock taskID=abc from=]"),    // empty from
-		[]byte("[chepherd-knock from=alpha taskID=abc]"), // field order swapped
-		[]byte("[chepherd-knock taskID=abc from=bob;drop table]"), // illegal char in from
+		[]byte("[agenity-knock taskID= from=alpha]"),             // empty taskID
+		[]byte("[agenity-knock taskID=abc from=]"),               // empty from
+		[]byte("[agenity-knock from=alpha taskID=abc]"),          // field order swapped
+		[]byte("[agenity-knock taskID=abc from=bob;drop table]"), // illegal char in from
 	} {
 		_, _, ok := ParseKnock(bad)
 		if ok {
@@ -73,14 +73,25 @@ func TestK1_U4_RejectsMalformed(t *testing.T) {
 	}
 }
 
+func TestTheOldMarkerIsStillRead(t *testing.T) {
+	old := []byte("noise [chepherd-knock taskID=019e7e2d-74fb-7b47-8dca-f35a2228ac10 from=alpha]\n")
+	id, from, ok := ParseKnock(old)
+	if !ok || id != "019e7e2d-74fb-7b47-8dca-f35a2228ac10" || from != "alpha" {
+		t.Errorf("ParseKnock(old marker) = %q, %q, %v", id, from, ok)
+	}
+	if !ContainsKnock(old) {
+		t.Error("ContainsKnock does not see the old marker")
+	}
+}
+
 func TestK1_U5_ContainsKnockFastPath(t *testing.T) {
 	cases := map[string]bool{
 		"":                                  false,
-		"[chepherd-knock taskID=x from=y]\n": true,
-		"prefix [chepherd-knock taskID=x from=y] suffix": true,
-		"[chepherd-knock-something-else]": false, // missing trailing space — not the prefix
-		"[chepherd-knock other-field=x]": true,   // has the prefix space — fast path accepts (regex will reject downstream)
-		"not a knock":                     false,
+		"[agenity-knock taskID=x from=y]\n": true,
+		"prefix [agenity-knock taskID=x from=y] suffix": true,
+		"[agenity-knock-something-else]":                false, // missing trailing space — not the prefix
+		"[agenity-knock other-field=x]":                 true,  // has the prefix space — fast path accepts (regex will reject downstream)
+		"not a knock":                                   false,
 	}
 	for input, want := range cases {
 		got := ContainsKnock([]byte(input))
@@ -95,7 +106,7 @@ func TestK1_U6_MarkerConstantLocked(t *testing.T) {
 	// detector + future federation knock receivers depend on these
 	// exact bytes. If this test fails, you renamed the marker
 	// format — file an ADR + bump K1's wire-version label.
-	const want = "[chepherd-knock taskID=%s from=%s]\n"
+	const want = "[agenity-knock taskID=%s from=%s]\n"
 	if Marker != want {
 		t.Errorf("U6 FAIL: Marker = %q, want %q (wire-locked per §10 step 12)", Marker, want)
 	}

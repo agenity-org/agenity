@@ -34,7 +34,7 @@ detection (expensive, infrequent), live handles dashboard freshness (cheap,
 constant).
 
 State dir defaults to ~/.local/state/chepherd-shadow/sessions/ — the same
-dir 'chepherd shadow' writes to.`,
+dir 'agenity shadow' writes to.`,
 	RunE: runLive,
 }
 
@@ -60,7 +60,7 @@ func runLive(cmd *cobra.Command, args []string) error {
 	}()
 
 	fmt.Printf("%s state-dir=%s interval=%s\n",
-		stylepkg.Sprint(stylepkg.Logo, "chepherd live"),
+		stylepkg.Sprint(stylepkg.Logo, "agenity live"),
 		liveStateDir, lightsignals.Interval)
 
 	// Spawn one refresher goroutine per discovered session.

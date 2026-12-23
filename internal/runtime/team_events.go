@@ -160,20 +160,20 @@ func (r *Runtime) fanOutTeamEvent(ev teamEvent) {
 }
 
 // renderTeamEventNotification formats the inline notification.
-// Single line per architect's spec, prefixed [chepherd team-event].
+// Single line per architect's spec, prefixed [agenity team-event].
 func renderTeamEventNotification(ev teamEvent) string {
 	switch ev.Kind {
 	case TeamEventJoin:
-		return fmt.Sprintf("\n[chepherd team-event] `%s` joined team `%s` as `%s` — use `agenity.get_peer_card(\"%s\")` for details\n",
+		return fmt.Sprintf("\n[agenity team-event] `%s` joined team `%s` as `%s` — use `agenity.get_peer_card(\"%s\")` for details\n",
 			ev.Agent, ev.Team, ev.NewRole, ev.Agent)
 	case TeamEventLeave:
-		return fmt.Sprintf("\n[chepherd team-event] `%s` left team `%s` (was `%s`)\n",
+		return fmt.Sprintf("\n[agenity team-event] `%s` left team `%s` (was `%s`)\n",
 			ev.Agent, ev.Team, ev.OldRole)
 	case TeamEventRoleChange:
-		return fmt.Sprintf("\n[chepherd team-event] `%s` role in team `%s`: `%s` → `%s`\n",
+		return fmt.Sprintf("\n[agenity team-event] `%s` role in team `%s`: `%s` → `%s`\n",
 			ev.Agent, ev.Team, ev.OldRole, ev.NewRole)
 	default:
-		return fmt.Sprintf("\n[chepherd team-event] %s\n", ev.Kind)
+		return fmt.Sprintf("\n[agenity team-event] %s\n", ev.Kind)
 	}
 }
 

@@ -36,14 +36,14 @@ func (s *injectSink) Inject(p []byte) (int, error) {
 }
 
 // count returns the number of distinct knock RE-injections — i.e. how
-// many times the marker line ("[chepherd-knock") was written. This is the
+// many times the marker line ("[agenity-knock") was written. This is the
 // reKnock-attempt count (the bare CR submit writes carry no marker).
 func (s *injectSink) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for _, c := range s.calls {
-		if strings.Contains(string(c), "[chepherd-knock ") {
+		if strings.Contains(string(c), "[agenity-knock ") {
 			n++
 		}
 	}
@@ -110,7 +110,7 @@ func TestReKnock_FiresWhenGetTaskNeverCalled(t *testing.T) {
 	// Each re-knock must carry the marker + the ACTION-REQUIRED directive
 	// for a non-claude flavor.
 	body := sink.joined()
-	if !strings.Contains(body, "[chepherd-knock taskID=task-stuck") {
+	if !strings.Contains(body, "[agenity-knock taskID=task-stuck") {
 		t.Errorf("re-knock body missing marker: %q", body)
 	}
 	if !strings.Contains(body, "ACTION REQUIRED") {

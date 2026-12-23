@@ -226,9 +226,11 @@ def main():
     # KNOCK_RE + task_text parity with lean-coder
     m = load()
     mt = m.KNOCK_RE.search(
-        "[chepherd-knock taskID=019ed169-1092-7170-9efc-ee681e7e9177 from=operator]")
+        "[agenity-knock taskID=019ed169-1092-7170-9efc-ee681e7e9177 from=operator]")
     check("knock taskID", mt.group(1), "019ed169-1092-7170-9efc-ee681e7e9177")
     check("knock from", mt.group(2), "operator")
+    check("old marker is still read",
+          bool(m.KNOCK_RE.search("[chepherd-knock taskID=019ed169-1092 from=operator]")), True)
     check("task_text from A2A envelope",
           m.task_text({"input": {"message": {"parts": [{"text": "ping"}]}}}), "ping")
 

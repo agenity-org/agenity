@@ -157,7 +157,7 @@
           <label>New template name <input bind:value={forkName} placeholder="{selected}-fork" /></label>
           <button class="ghost" on:click={fork} disabled={forkingBusy || !selected}>{forkingBusy ? 'Forking…' : 'Fork'}</button>
         </div>
-        <p class="hint">Forked YAML lands at <code>~/.local/state/chepherd-v06/catalog/&lt;name&gt;.yaml</code>; edit it in your IDE, the template list refreshes on next picker open.</p>
+        <p class="hint">Forked YAML lands as <code>catalog/&lt;name&gt;.yaml</code> in Agenity's data folder; edit it in your IDE, the template list refreshes on next picker open.</p>
       </details>
 
       {#if error}<div class="error">{error}</div>{/if}

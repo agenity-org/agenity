@@ -29,7 +29,7 @@ import (
 var setupCmd = &cobra.Command{
 	Use:   "setup",
 	Short: "v0.6 first-run wizard (CLI) — picks LLM provider + writes config",
-	Long: `Interactive first-run setup for chepherd v0.6+ runtime.
+	Long: `Interactive first-run setup for Agenity v0.6+ runtime.
 
 Walks you through:
   1. Pick a project folder (default: current dir)
@@ -39,7 +39,7 @@ Walks you through:
      Secret Service / 0600-mode file fallback)
   4. Choose monitored mode (Chepherd-the-shepherd watches Adam, recommended on)
 
-Writes ~/.config/chepherd/providers.json. Run 'chepherd run' afterward.
+Writes ~/.config/chepherd/providers.json. Run 'agenity run' afterward.
 
 The browser-based version of this wizard (#58) ships with the web client
 in a later release. The CLI wizard remains as the headless / SSH path.`,
@@ -52,7 +52,7 @@ func init() {
 
 func runSetupCmd(_ *cobra.Command, _ []string) error {
 	in := bufio.NewReader(os.Stdin)
-	fmt.Print("\n✻ chepherd setup\n\n")
+	fmt.Print("\n✻ agenity setup\n\n")
 
 	// 1. Folder
 	defaultCwd, _ := os.Getwd()
@@ -198,10 +198,10 @@ func runSetupCmd(_ *cobra.Command, _ []string) error {
 	fmt.Printf("✓ Config written to %s\n", cfgPath)
 
 	fmt.Println()
-	fmt.Println("Done! Start chepherd with:")
-	fmt.Println("  chepherd run")
+	fmt.Println("Done! Start Agenity with:")
+	fmt.Println("  agenity run")
 	if !monitored {
-		fmt.Println("  chepherd run --unmonitored")
+		fmt.Println("  agenity run --unmonitored")
 	}
 	return nil
 }

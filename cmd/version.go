@@ -16,9 +16,9 @@ var (
 
 var versionCmd = &cobra.Command{
 	Use:   "version",
-	Short: "Show chepherd version + build info",
+	Short: "Show version + build info",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Printf("chepherd %s\n", Version)
+		fmt.Printf("agenity %s\n", Version)
 		fmt.Printf("  commit:     %s\n", Commit)
 		fmt.Printf("  built:      %s\n", BuildDate)
 		fmt.Printf("  go:         %s\n", runtime.Version())

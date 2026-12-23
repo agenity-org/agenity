@@ -9,9 +9,9 @@
 //
 // Wire format (operator-locked, do NOT rename fields without an
 // ADR — K2 #473 + future federation knock interop depend on these
-// exact bytes):
+// exact bytes; docs/adr/0001 renamed the marker itself):
 //
-//	[chepherd-knock taskID=<uuid> from=<name>]\n
+//	[agenity-knock taskID=<uuid> from=<name>]\n
 //
 // The marker may arrive mid-stream with arbitrary preceding bytes
 // — ANSI escape sequences from the agent's TUI, log-line
@@ -29,13 +29,17 @@ import (
 
 // Marker is the §10 step-12 wire format. fmt verbs are %s/%s; pass
 // the taskID string + the from-name string in that order.
-const Marker = "[chepherd-knock taskID=%s from=%s]\n"
+const Marker = "[agenity-knock taskID=%s from=%s]\n"
 
 // MarkerPrefix is the verbatim substring every knock line begins
 // with (after any leading ANSI noise). Used by detectors that just
 // need a fast "is this line a knock?" check before paying for the
 // regex.
-const MarkerPrefix = "[chepherd-knock "
+const MarkerPrefix = "[agenity-knock "
+
+// oldMarkerPrefix is the name until 0.9.5. A runner of that version still
+// writes it, so it is read, never written.
+const oldMarkerPrefix = "[chepherd-knock "
 
 // FormatKnock returns the marker string for the given taskID + from
 // name, ready to write to the recipient's PTY.
@@ -47,12 +51,12 @@ func FormatKnock(taskID, from string) string {
 // taskID + from groups capture identifier-safe characters; this
 // rejects markers whose values have been corrupted by truncation.
 //
-// Pattern: literal `[chepherd-knock taskID=` + group1 + ` from=` +
+// Pattern: literal `[agenity-knock taskID=` (or the old name) + group1 + ` from=` +
 // group2 + `]`. taskID accepts UUID chars (hex + dash); from accepts
 // the same identifier chars chepherd's @-handles use (alnum + dash +
 // underscore).
 var knockRE = regexp.MustCompile(
-	`\[chepherd-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]`,
+	`\[(?:agenity|chepherd)-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]`,
 )
 
 // ParseKnock extracts (taskID, from) from a byte slice containing a
@@ -76,5 +80,5 @@ func ParseKnock(line []byte) (taskID, from string, ok bool) {
 // the input could contain a knock marker. Useful for pump loops that
 // want to skip the regex on lines that obviously aren't knocks.
 func ContainsKnock(line []byte) bool {
-	return strings.Contains(string(line), MarkerPrefix)
+	return strings.Contains(string(line), MarkerPrefix) || strings.Contains(string(line), oldMarkerPrefix)
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Agenity universal installer. The command it installs is `chepherd`.
+# Agenity universal installer. The command it installs is `agenity`; `chepherd` works too.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
@@ -99,8 +99,8 @@ fi
 
 # Quick doctor
 if command -v chepherd > /dev/null 2>&1 || [ -x "${BIN_DIR}/chepherd" ]; then
-  color info "running 'chepherd doctor'..."
+  color info "running 'agenity doctor'..."
   "${BIN_DIR}/chepherd" doctor || true
 fi
 
-color ok "done. start it with:  chepherd run"
+color ok "done. start it with:  agenity run"

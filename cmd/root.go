@@ -17,7 +17,7 @@ import (
 var rootCmd = &cobra.Command{
 	Use:   "chepherd",
 	Short: "TUI supervisor for parallel AI coding agents",
-	Long: `chepherd watches every Claude Code session running in tmux on this host,
+	Long: `Agenity watches every Claude Code session running in tmux on this host,
 scores each session on goal-clarity / velocity / focus / end-state-proximity,
 and coaches them when they drift using your own ~/.claude/CLAUDE.md as the rubric.
 

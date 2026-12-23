@@ -32,7 +32,7 @@ Contract (provided by the chepherd daemon at spawn):
                       or --model provider/model (e.g. groq/llama-3.3-70b-versatile)
 
 Knock protocol: the daemon writes one line to stdin per inbound task:
-  [chepherd-knock taskID=<uuid> from=<name>]
+  [agenity-knock taskID=<uuid> from=<name>]
 We get_task(uuid) -> run the tool loop -> reply via send_to_session/alert_human.
 A plain line typed in is handled the same way (interactive), printed in-pane.
 """
@@ -84,7 +84,7 @@ LLM_KEY = (os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY")
            or os.environ.get("CEREBRAS_API_KEY") or os.environ.get("OPENAI_API_KEY") or "")
 MAX_STEPS = _a.max_steps
 
-KNOCK_RE = re.compile(r"\[chepherd-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
+KNOCK_RE = re.compile(r"\[(?:agenity|chepherd)-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
 
 # Output caps keep each round-trip within free TPM. Tool results are the main
 # token sink in a tool loop, so cap them hard.
