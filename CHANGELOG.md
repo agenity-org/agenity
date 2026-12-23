@@ -20,6 +20,19 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
 - Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
+- With docker, an agent got the daemon's `HOME` and `TERM`. It now gets `/home/agent` and `xterm-256color`, as with podman.
+
+### Security
+
+- **With podman or docker, the keys of the agents stood in clear in the daemon's log and in the machine's process list.** Each variable of an agent was on the command line of `podman run` or `docker run` with its value: stored API keys, git tokens, the daemon's own token and the daemon's whole environment. All versions since 0.9.0 did this. 0.9.5, and the tag v0.9.4, also wrote that command line to the log at every start of an agent. Now only the names are there. Agents that ran without containers are not affected.
+
+  If you used podman or docker:
+  1. Delete the old logs of the daemon: the container's log, the system journal or the file you sent the output to, and copies of them.
+  2. Replace the API keys and git tokens that you stored in Agenity or that were in the daemon's environment. Revoke the old ones where you got them.
+  3. Replace the daemon's own token: stop the daemon, delete `auth.printed` in its state folder (`~/.local/state/chepherd` with `scripts/start.sh`, otherwise `~/.local/state/chepherd-v05` or your `--state-dir`), and start it again. It makes a new token and prints it, and the old one stops working. Then start the agents again and sign in to the dashboard with the new token.
+- A variable that you store for the agents, such as `PATH`, `DOCKER_HOST` or `HTTPS_PROXY`, reaches the agent and does not change how podman or docker itself runs.
+- The password of the embedded Gitea was on a command line when its account was made. Gitea now makes it up itself.
+- `chepherd-runner` wrote the arguments of its agent to its log. It now writes how many there are.
 
 ## [0.9.5] — 2026-12-23
 

@@ -38,6 +38,7 @@ type ContainerRuntime interface {
 	// SpawnArgs returns the full argv to execute, given the agent's
 	// argv, env, cwd, home directory, and secrets directory. For bare
 	// exec this is just argv. For Podman it wraps argv in `podman run ...`.
+	// The second result is the environment to execute it with.
 	// The secrets directory is materialized by the runtime (which has
 	// access to the token vault); the container runtime just bind-mounts
 	// it at /run/secrets.
@@ -359,10 +360,9 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		podArgs = append(podArgs, "-v", mount)
 	}
 
-	// Inject env vars as -e KEY=VAL.
-	for _, e := range env {
-		podArgs = append(podArgs, "-e", e)
-	}
+	// Names only: the values travel in podman's environment (container_env.go).
+	envFlags, command, clientEnv := containerEnv(env, argv)
+	podArgs = append(podArgs, envFlags...)
 
 	// Override HOME so claude-code writes to the mounted home dir.
 	podArgs = append(podArgs, "-e", "HOME=/home/agent")
@@ -401,11 +401,8 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	podArgs = append(podArgs, "-e", "COPILOT_ALLOW_ALL=true")
 
 	podArgs = append(podArgs, "chepherd-agent:latest")
-	podArgs = append(podArgs, argv...)
-
-	// Podman manages its own env via -e flags; return empty env slice so
-	// ptyhost doesn't double-inject.
-	return podArgs, nil
+	podArgs = append(podArgs, command...)
+	return podArgs, clientEnv
 }
 
 // StopContainer terminates + removes the sibling agent container.
@@ -604,12 +601,12 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	for _, mount := range mcpMounts(env) {
 		dockerArgs = append(dockerArgs, "-v", mount)
 	}
-	for _, e := range env {
-		dockerArgs = append(dockerArgs, "-e", e)
-	}
+	// Names only: the values travel in docker's environment (container_env.go).
+	envFlags, command, clientEnv := containerEnv(env, argv)
+	dockerArgs = append(dockerArgs, envFlags...)
 	dockerArgs = append(dockerArgs, "chepherd-agent:latest")
-	dockerArgs = append(dockerArgs, argv...)
-	return dockerArgs, nil
+	dockerArgs = append(dockerArgs, command...)
+	return dockerArgs, clientEnv
 }
 
 // ProbeContainerRunning checks whether the named agent container is
