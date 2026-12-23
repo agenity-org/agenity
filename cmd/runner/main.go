@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/auth"
+	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/runtime"
 )

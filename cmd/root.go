@@ -6,7 +6,12 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/spf13/cobra"
+
+	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
 )
 
 var rootCmd = &cobra.Command{
@@ -23,7 +28,17 @@ non-interactive operations.`,
 	// cobra falls through to the dashboard command (wired in dashboard.go).
 }
 
+// commandName is the name the help shows: agenity when the program was
+// started under that name (a link to the same binary), else chepherd.
+func commandName(arg0 string) string {
+	if filepath.Base(arg0) == "agenity" {
+		return "agenity"
+	}
+	return "chepherd"
+}
+
 // Execute is the package entry point called from main().
 func Execute() error {
+	rootCmd.Use = commandName(os.Args[0])
 	return rootCmd.Execute()
 }

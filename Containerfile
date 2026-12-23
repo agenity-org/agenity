@@ -67,7 +67,8 @@ COPY --from=go-builder  /usr/local/bin/chepherd /usr/local/bin/chepherd
 COPY --from=web-builder /build/web/dist          /app/web/dist
 COPY --from=go-builder  /build/catalog            /app/catalog
 COPY scripts/chepherd-entrypoint.sh             /usr/local/bin/chepherd-entrypoint
-RUN chmod +x /usr/local/bin/chepherd-entrypoint
+RUN chmod +x /usr/local/bin/chepherd-entrypoint \
+ && ln -s chepherd /usr/local/bin/agenity
 
 # Podman storage config for rootless inside container
 RUN mkdir -p /home/chepherd/.config/containers && \
