@@ -58,7 +58,7 @@ func TestP0_398v2_SpawnArgs_AttachesAgentToChepherdNet(t *testing.T) {
 		}
 	}()
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-398v2", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-398v2", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	var sawNetwork bool
 	for i, a := range argv {
@@ -84,7 +84,7 @@ func TestP0_398v2_SpawnArgs_AttachesAgentToChepherdNet(t *testing.T) {
 func TestP0_398v2_SpawnArgs_EnvOverridePreserved(t *testing.T) {
 	t.Setenv("CHEPHERD_CONTAINER_NETWORK", "slirp4netns:port_handler=slirp4netns")
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-bare-dev", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-bare-dev", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	var found string
 	for i, a := range argv {
@@ -112,7 +112,7 @@ func TestP0_398v2_SpawnArgs_MCPURLPropagated(t *testing.T) {
 		}
 	}()
 	r := &PodmanRuntime{}
-	_, env := r.SpawnArgs("agent-mcp", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	_, env := r.SpawnArgs("agent-mcp", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	// PodmanRuntime.SpawnArgs doesn't itself emit CHEPHERD_MCP_URL —
 	// that's added at the Runtime.Spawn level via .mcp.json

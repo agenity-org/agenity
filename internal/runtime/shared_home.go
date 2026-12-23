@@ -385,7 +385,7 @@ func hostGoesFirst(host, account string) bool {
 // errNoAnswer says nothing about the account: it may be renewed later.
 var errNoAnswer = errors.New("the service that renews Claude sign-ins gives no usable answer; try again in a few minutes")
 
-var errNoClaudeAccount = errors.New("no Claude credential available for spawn (set claude_token_id in spawn POST OR seed ~/.claude/.credentials.json on the chepherd host)")
+var errNoClaudeAccount = errors.New("no Claude credential available for spawn: a person adds an account in the dashboard, or signs in with claude on the machine where Agenity runs")
 
 // claudeSignIn is the sign-in that was chosen for a start, and its account, as
 // in SessionInfo.ClaudeAccount.

@@ -61,6 +61,7 @@ type SessionInfo struct {
 	Team      string `json:"team"` // team membership — workers in same team @-reach freely
 	Role      Role   `json:"role"` // worker | shepherd
 	Cwd       string `json:"cwd"`  // working directory the agent was spawned in
+	folder    folder // what it has of the machine; Cwd is that or lies in it
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -276,6 +277,9 @@ type Runtime struct {
 	// restarting are the names of the agents that are being restarted, replaced
 	// or handed off; see claim.
 	restarting map[string]bool
+
+	personsFoldersMu sync.Mutex // guards persons-folders.json
+	namedFolder      string     // see AllowFolder
 
 	// persistent metadata
 	info   map[string]*SessionInfo // by ID
@@ -1069,6 +1073,8 @@ type SpawnSpec struct {
 	Team         string         // default "default"
 	Role         Role           // default worker
 	Cwd          string         // optional working dir
+	ByPerson     bool           // a person starts it; agents may then start others in Cwd too
+	folder       folder         // set when it is not simply Cwd; see settleFolder
 	SystemPrompt string         // optional override for the agent's system prompt
 	StatSheet    AgentStatSheet // optional override for the default per-role stat sheet
 
@@ -1117,17 +1123,26 @@ const spawnPendingSentinel = "__pending__"
 // Spawn creates a new session, registers it, persists metadata, and starts
 // the underlying PTY child process.
 func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) {
-	if spec.Name == "" {
-		return nil, nil, errors.New("runtime.Spawn: Name required")
+	if err := CheckName(spec.Name); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	if spec.Team == "" {
 		spec.Team = "default"
 	}
+	if err := CheckName(spec.Team); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: team: %w", err)
+	}
 	if spec.Role == "" {
 		spec.Role = RoleWorker
 	}
+	if err := CheckRole(string(spec.Role)); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: role: %w", err)
+	}
 	if spec.AgentSlug == "" {
 		return nil, nil, errors.New("runtime.Spawn: AgentSlug required")
+	}
+	if err := r.settleFolder(&spec); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
 	}
 
 	// Reserve the name atomically: hold the lock and insert a sentinel so
@@ -1227,7 +1242,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
-	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.Cwd)...)
+	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
 	// Append the operator's registered agent-env overlay (CHEPHERD_TOKEN
 	// for MCP auth, #139). Inserted before AGENT_NAME so per-spawn
 	// overrides win.
@@ -1324,11 +1339,16 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// returns argv ready for ptyhost to exec; future K8s paths return a
 	// PodName instead and the ptyhost streams from there.
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), forLog(argv))
+	mounts, err := r.mounts(spec.Name, spec.folder)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+	}
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.Name,
 		AgentHomeDir: agentHomeDir,
 		SecretsDir:   agentSecretsDir,
 		Cwd:          spec.Cwd,
+		Mounts:       mounts,
 		Argv:         argv,
 		Env:          env,
 	})
@@ -1390,6 +1410,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Team:             spec.Team,
 		Role:             spec.Role,
 		Cwd:              spec.Cwd,
+		folder:           spec.folder,
 		GraphifyDisabled: spec.DisableGraphify,
 		CreatedAt:        time.Now().UTC(),
 		PID:              s.PID(),
@@ -1439,6 +1460,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.mu.Unlock()
 	reservationCleared = true // sentinel replaced; defer no-op from here
 
+	if spec.ByPerson && spec.folder.real != "" {
+		if err := r.addPersonsFolder(spec.folder.real); err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-folders] agents cannot start others in %s: %v\n", spec.folder.real, err)
+		}
+	}
 	if err := r.persistInfo(info); err != nil {
 		// Non-fatal: session is live, just won't survive restart.
 		fmt.Fprintf(os.Stderr, "runtime: persist %s failed: %v\n", id, err)
@@ -1641,6 +1667,12 @@ func (r *Runtime) markExited(id string) {
 
 // Assign updates an existing session's team + role.
 func (r *Runtime) Assign(name string, team string, role Role) error {
+	if err := CheckName(team); err != nil {
+		return fmt.Errorf("runtime.Assign: team: %w", err)
+	}
+	if err := CheckRole(string(role)); err != nil {
+		return fmt.Errorf("runtime.Assign: role: %w", err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	info, err := r.agentLocked(name)
@@ -2613,6 +2645,9 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	if oldName == newName {
 		return nil
 	}
+	if err := CheckName(newName); err != nil {
+		return fmt.Errorf("runtime.Rename: %w", err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	info, err := r.agentLocked(oldName)
@@ -2660,11 +2695,15 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 		Team:         info.Team,
 		Role:         info.Role,
 		Cwd:          info.Cwd,
+		folder:       info.folder,
 		SystemPrompt: info.SystemPrompt,
 		StatSheet:    info.StatSheet,
 		RepoURL:      info.RepoURL, // preserve the lossless repo URL across restart
 
 		ClaudeTokenID: info.ClaudeTokenID,
+	}
+	if err := r.settleFolder(&spec); err != nil {
+		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
 	}
 	if err := r.chooseSignIn(&spec); err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
@@ -2711,6 +2750,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		Team:         dstInfo.Team,
 		Role:         dstInfo.Role,
 		Cwd:          dstInfo.Cwd,
+		folder:       dstInfo.folder,
 		SystemPrompt: dstInfo.SystemPrompt,
 		StatSheet:    dstInfo.StatSheet,
 
@@ -2722,6 +2762,9 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	}
 	if srcHome == "" || dstHome == "" {
 		return nil, fmt.Errorf("runtime.Handoff: source or target has no agent home dir (bare exec?)")
+	}
+	if err := r.settleFolder(&dstSpec); err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
 	}
 	if err := r.chooseSignIn(&dstSpec); err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
@@ -4016,43 +4059,62 @@ func stripEnv(env []string, keys ...string) []string {
 // CreateTeam adds a new Team to the runtime. Idempotent — if a team with
 // the same name already exists, returns it unchanged. Returns the team
 // + a "created" bool (true if new, false if pre-existed).
-func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (*Team, bool) {
+//
+// canonPath is a file that a person chose for the text of the team, or "" for
+// the usual place. It never comes from an agent; see team_text.go.
+func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (*Team, bool, error) {
+	if err := CheckName(name); err != nil {
+		return nil, false, fmt.Errorf("runtime.CreateTeam: %w", err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if existing, ok := r.teams[name]; ok {
-		return existing, false
+		return existing, false, nil
 	}
 	if topology == "" {
 		topology = TopologyHub
 	}
+	ownText := ""
 	if canonPath == "" {
-		canonPath = filepath.Join(r.stateDir, "teams", name, "CLAUDE.md")
+		canonPath = r.teamTextPath(name)
+	} else {
+		abs, err := filepath.Abs(canonPath)
+		if err != nil {
+			return nil, false, fmt.Errorf("runtime.CreateTeam: %w", err)
+		}
+		ownText = resolved(abs)
 	}
 	t := &Team{
 		Name:      name,
 		CanonPath: canonPath,
+		ownText:   ownText,
 		Topology:  topology,
 		CreatedAt: time.Now().UTC(),
 	}
 	r.teams[name] = t
 	r.cond.Broadcast()
-	return t, true
+	return t, true, nil
 }
 
 // JoinTeam adds a Membership. Idempotent on (agent, team) — if already
 // joined, updates the role + brief override. Auto-creates the team if it
 // doesn't exist (with default topology=hub).
 func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, briefOverride string) (*Membership, error) {
+	if err := CheckName(teamName); err != nil {
+		return nil, fmt.Errorf("runtime.JoinTeam: team: %w", err)
+	}
+	if err := CheckRole(string(role)); err != nil {
+		return nil, fmt.Errorf("runtime.JoinTeam: role: %w", err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.byName[agentName]; !ok {
 		return nil, fmt.Errorf("runtime.JoinTeam: unknown agent %q", agentName)
 	}
 	if _, ok := r.teams[teamName]; !ok {
-		canonPath := filepath.Join(r.stateDir, "teams", teamName, "CLAUDE.md")
 		r.teams[teamName] = &Team{
 			Name:      teamName,
-			CanonPath: canonPath,
+			CanonPath: r.teamTextPath(teamName),
 			Topology:  TopologyHub,
 			CreatedAt: time.Now().UTC(),
 		}
@@ -4128,6 +4190,11 @@ func (r *Runtime) DeleteTeam(name string) error {
 // UpdateTeam renames a team and/or changes its topology. newName == ""
 // keeps the existing name; topology == "" keeps the existing topology.
 func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
+	if newName != "" && newName != name {
+		if err := CheckName(newName); err != nil {
+			return fmt.Errorf("runtime.UpdateTeam: %w", err)
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.teams[name]

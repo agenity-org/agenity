@@ -42,7 +42,7 @@ type ContainerRuntime interface {
 	// The secrets directory is materialized by the runtime (which has
 	// access to the token vault); the container runtime just bind-mounts
 	// it at /run/secrets.
-	SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, argv []string, env []string) ([]string, []string)
+	SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string)
 	// StopContainer terminates + removes the named sibling container.
 	// #258 — Runtime.Stop only closed the PTY which left containers
 	// leaking on operator's `podman ps` (19 zombies counted).
@@ -263,7 +263,7 @@ func agentSecretsDirPath(agentName, stateDir string) (string, error) {
 	return dir, nil
 }
 
-func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, argv []string, env []string) ([]string, []string) {
+func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	// v0.8/v0.9 architecture: ONE chepherd container + N SIBLING agent
 	// containers on the host podman. Each agent appears in the operator's
 	// `podman ps` like any other container.
@@ -278,7 +278,6 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// so the host podman daemon can resolve the bind-mount sources.
 	hostHome := toHostPath(agentHomeDir)
 	hostSecrets := toHostPath(agentSecretsDir)
-	hostCwd := toHostPath(cwd)
 
 	// --replace: if a previous container with this name still exists
 	// (running OR exited but not cleaned up), stop + remove it before
@@ -319,14 +318,20 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		// for slirp4netns gateway).
 		// Per-agent persistent home (claude session files, config).
 		"-v", hostHome+":/home/agent:rw,U",
-		// Working repo — read/write. ,U flag is conditional: SAFE on
-		// chepherd-managed workspace clones (under state-dir), FATAL
-		// on operator-owned host bind mounts (recursive chown fails
-		// on foreign-owned files like iogrid/.git/index → container
-		// stuck in Created). Operator-hit 2026-06-02.
-		"-v", hostCwd+":"+cwd+workspaceMountFlags(cwd, r.stateDir),
 		"--workdir", cwd,
 	)
+	for i, m := range mounts {
+		from, flags := toHostPath(m.From), ":"+m.Mode
+		if i == 0 {
+			// Working repo — read/write. ,U flag is conditional: SAFE on
+			// chepherd-managed workspace clones (under state-dir), FATAL
+			// on operator-owned host bind mounts (recursive chown fails
+			// on foreign-owned files like iogrid/.git/index → container
+			// stuck in Created). Operator-hit 2026-06-02.
+			flags = workspaceMountFlags(m.From, r.stateDir)
+		}
+		podArgs = append(podArgs, "-v", from+":"+m.At+flags)
+	}
 
 	// #172 — per-agent PVC. Lives on the HOST podman (sibling to the
 	// agent container), visible via `podman volume ls` on the host.
@@ -569,7 +574,7 @@ func (r *DockerRuntime) ListAgentContainers() ([]string, error) {
 	}
 	return names, nil
 }
-func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, argv []string, env []string) ([]string, []string) {
+func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	// Docker variant — same flags as Podman except no :U mount option
 	// (Docker handles UID remapping differently).
 	dockerArgs := []string{
@@ -577,7 +582,6 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		"--name", containerNamePrefix(r.instanceUUID) + agentName,
 		"--network", agentNetworkMode(),
 		"-v", agentHomeDir + ":/home/agent:rw",
-		"-v", cwd + ":" + cwd + ":rw",
 		"--workdir", cwd,
 		"-e", "HOME=/home/agent",
 		"-e", "TERM=xterm-256color",
@@ -585,6 +589,9 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		"-e", "DISABLE_AUTOUPDATER=1",
 		"-e", "COPILOT_AUTO_UPDATE=false", // #copilot self-update EACCES-derails the agent; disable it
 		"-e", "COPILOT_ALLOW_ALL=true",    // #copilot folder-trust modal swallows the knock; this skips it (A/B-verified)
+	}
+	for _, m := range mounts {
+		dockerArgs = append(dockerArgs, "-v", m.From+":"+m.At+":"+m.Mode)
 	}
 	// #172 — same per-agent PVC mount as PodmanRuntime above. Docker
 	// has no equivalent of podman's --root scoping; create the named
@@ -641,7 +648,7 @@ func (r *BareExecRuntime) AgentHomeDir(agentName, stateDir string) (string, erro
 	// On bare exec, use the real host home — no isolation.
 	return os.UserHomeDir()
 }
-func (r *BareExecRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, argv []string, env []string) ([]string, []string) {
+func (r *BareExecRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	return argv, env
 }
 

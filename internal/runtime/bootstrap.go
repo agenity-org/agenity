@@ -236,10 +236,17 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 func (r *Runtime) ReplaceShepherd(spec SpawnSpec, old *session.Session) (*SessionInfo, *session.Session, error) {
 	var release func()
 	for said := false; ; said = true {
-		if live, _ := r.Get(spec.Name); live != old {
+		live, info := r.Get(spec.Name)
+		if live != old {
 			return nil, nil, fmt.Errorf("somebody else stopped or replaced %q", spec.Name)
 		}
-		err := r.chooseSignIn(&spec)
+		if info != nil && info.Cwd == spec.Cwd {
+			spec.folder = info.folder
+		}
+		err := r.settleFolder(&spec)
+		if err == nil {
+			err = r.chooseSignIn(&spec)
+		}
 		if err == nil {
 			// Claimed only now: a person may restart it during the wait.
 			if _, release, err = r.claim(spec.Name); err == nil {

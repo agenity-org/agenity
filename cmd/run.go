@@ -91,7 +91,7 @@ one process per docs/V0.9.2-ARCHITECTURE.md.`,
 
 func init() {
 	runCmd.Flags().StringVar(&runFlagAgent, "agent", "claude-code", "default agent CLI slug (claude-code, qwen-code, aider, ...)")
-	runCmd.Flags().StringVar(&runFlagCwd, "cwd", "", "fallback working directory (default: current)")
+	runCmd.Flags().StringVar(&runFlagCwd, "cwd", "", "folder of the default shepherd (default: current); when it is named, agents may start others in it")
 	runCmd.Flags().BoolVar(&runFlagNoShepherd, "no-shepherd", true, "skip the default shepherd (4-eyes off); use --no-shepherd=false to enable")
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().BoolVar(&runFlagHeadless, "headless", false, "skip TUI; print runtime status + sleep (for testing / systemd)")
@@ -207,6 +207,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt, err := runtime.NewWithStore(stateDir, store)
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
+	}
+	if runFlagCwd != "" {
+		if err := rt.AllowFolder(runFlagCwd); err != nil {
+			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
+		}
 	}
 	// #270 — surface the instance UUID in the boot banner so operators
 	// can confirm two chepherd binaries have distinct fingerprints +
@@ -650,6 +655,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			Team:         "default",
 			Role:         runtime.RoleShepherd,
 			Cwd:          cwd,
+			ByPerson:     runFlagCwd != "", // else nobody has named the folder
 			SystemPrompt: prompts.ScrumMaster,
 		})
 		if err != nil {

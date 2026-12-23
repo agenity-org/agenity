@@ -21,7 +21,7 @@ import (
 // auto-prepends to its system prompt.
 //
 // #396 — generates /home/agent/.claude/skills/{team-orientation,
-// peer-message, operator-escalation, role-<role>}.md so the
+// peer-message, operator-escalation, role}.md so the
 // in-agent /skills command surfaces chepherd-specific recipes the
 // agent can follow when shepherding work, not just claude-code's
 // generic Explore/Plan agent types.
@@ -478,9 +478,10 @@ Use this skill SPARINGLY. The operator is the ultimate authority, but you're exp
 	if roleName == "" {
 		roleName = "worker"
 	}
-	out["role-"+roleName] = fmt.Sprintf(`---
-name: role-%s
-description: Your role-specific operating mode for the %s team
+	// Its name is a file name, so the role is not in it.
+	out["role"] = fmt.Sprintf(`---
+name: role
+description: Your operating mode as %s of the %s team
 ---
 
 # role-%s

@@ -143,7 +143,7 @@ func namedAfterPassword(dir string) (address, end string) {
 	}
 	defer root.Close()
 	config, _, _ := readSettings(root, ".git/config")
-	_, addresses := urlsIn(config)
+	addresses := urlsIn(config)
 	for _, address := range addresses {
 		if clean, _, password := CutUserPart(address); password != "" {
 			address = clean

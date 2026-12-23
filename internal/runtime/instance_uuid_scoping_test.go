@@ -63,7 +63,7 @@ func (f *instanceScopedContainerRuntime) Available() error { return nil }
 func (f *instanceScopedContainerRuntime) AgentHomeDir(name, stateDir string) (string, error) {
 	return stateDir + "/" + name, nil
 }
-func (f *instanceScopedContainerRuntime) SpawnArgs(name, home, secrets, cwd string, argv, env []string) ([]string, []string) {
+func (f *instanceScopedContainerRuntime) SpawnArgs(name, home, secrets, cwd string, mounts []Mount, argv, env []string) ([]string, []string) {
 	return argv, env
 }
 func (f *instanceScopedContainerRuntime) SetInstanceUUID(uuid string) {

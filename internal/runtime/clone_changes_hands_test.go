@@ -102,7 +102,7 @@ func TestOnlyTheDaemonsClonesChangeHands(t *testing.T) {
 		home + "/repos/demo":                     ":rw",
 		home + "/state/chepherd/workspaces/demo": ":rw", // not of this daemon
 	} {
-		args, _ := r.containerRuntime.SpawnArgs("worker", state+"/agents/worker/home", "", cwd, []string{"sh"}, nil)
+		args, _ := r.containerRuntime.SpawnArgs("worker", state+"/agents/worker/home", "", cwd, []Mount{{cwd, cwd, "rw"}}, []string{"sh"}, nil)
 		if mount := cwd + ":" + cwd + want; !slices.Contains(args, mount) {
 			t.Errorf("no mount %s in %q", mount, args)
 		}
@@ -128,8 +128,8 @@ func TestCleanStateOpensTheClonesForTheDaemonOnly(t *testing.T) {
 	}
 }
 
-// Where the daemon cannot read the settings of a clone, its name tells which
-// login its agents get.
+// Where the daemon cannot read the settings of a clone, its own list tells which
+// login its agents get, and never the name of the folder.
 func TestPushRightInACloneThatCannotBeRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")
@@ -144,9 +144,13 @@ func TestPushRightInACloneThatCannotBeRead(t *testing.T) {
 	if err := SaveGitProviders(state, []*GitProvider{server}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := cloneServers(state, "listed", nil, "https://git.example.org"); err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string][]string{
 		"embedded-demo":                {"AGENITY_GIT_BUILTIN=chepherd-admin:made-up"},
-		"https---git-example-org-o-r":  {server.login().env()},
+		"listed":                       {server.login().env()},
+		"https---git-example-org-o-r":  nil,
 		"https---git-example-org2-o-r": nil,
 		"http---10-0-0-3-3000-o-r":     nil,
 	} {

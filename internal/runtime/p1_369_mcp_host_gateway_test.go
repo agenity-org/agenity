@@ -18,7 +18,7 @@ import (
 func TestP0_372_SpawnArgs_NoAddHostHostGateway(t *testing.T) {
 	t.Parallel()
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-372", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-372", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	for i, a := range argv {
 		if a == "--add-host" {

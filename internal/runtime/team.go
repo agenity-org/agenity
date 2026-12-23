@@ -24,6 +24,7 @@ const (
 type Team struct {
 	Name      string    `json:"name"`
 	CanonPath string    `json:"canon_path,omitempty"` // path to team's CLAUDE.md (re-read per shepherd tick)
+	ownText   string    // the file that a person chose, without any link, as it was then
 	Topology  Topology  `json:"topology"`
 	CreatedAt time.Time `json:"created_at"`
 }

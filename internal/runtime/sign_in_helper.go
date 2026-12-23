@@ -31,7 +31,7 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		return nil, nil, fmt.Errorf("sign-in helper: secrets: %w", err)
 	}
 	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{
-		Name: name, AgentHomeDir: home, SecretsDir: secrets, Cwd: cwd, Argv: argv, Env: env,
+		Name: name, AgentHomeDir: home, SecretsDir: secrets, Cwd: cwd, Mounts: []Mount{{cwd, cwd, "rw"}}, Argv: argv, Env: env,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)

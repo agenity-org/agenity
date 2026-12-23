@@ -277,7 +277,7 @@ func TestTheTokenIsReplacedByDeletingItsFileAndRestarting(t *testing.T) {
 	if !strings.Contains(out, first) || !strings.Contains(out, "does not expire") || !strings.Contains(out, "delete "+file) {
 		t.Errorf("the first start does not print the token and how to replace it:\n%s", out)
 	}
-	if strings.Contains(out, "30d") {
+	if strings.Contains(out, "operator, 30d") { // "30d" alone also stands in some instance ids
 		t.Errorf("the start names an expiry that nothing checks:\n%s", out)
 	}
 	d.stop()

@@ -493,8 +493,8 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 
 	// T2.B1 — exact set of skill subdirectories. claude-code v2.1+
 	// expects subdir-per-skill with SKILL.md inside (#396 reopened).
-	wantSkills := []string{"team-orientation", "peer-message", "operator-escalation", "role-worker"}
-	for _, sk := range wantSkills {
+	// The last one is a folder, so the name of the role is not in it.
+	for _, sk := range []string{"team-orientation", "peer-message", "operator-escalation", "role"} {
 		dir := filepath.Join(skillsRoot, sk)
 		info, err := os.Stat(dir)
 		if err != nil {
@@ -523,7 +523,8 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 		}
 	}
 
-	// T2.B4 — agent-card endpoint reflects the same skills set.
+	// T2.B4 — agent-card endpoint reflects the same skills set, and names
+	// the role.
 	// This is the surface the dashboard 🎮 Skills tab consumes
 	// (#404 P0.1) and the agenity.get_peer_card MCP tool returns.
 	req, _ := http.NewRequest(http.MethodGet, h.base()+"/sessions/"+agent+"/agent-card", nil)
@@ -548,7 +549,7 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 	for _, s := range card.Skills {
 		cardSet[s] = true
 	}
-	for _, sk := range wantSkills {
+	for _, sk := range []string{"team-orientation", "peer-message", "operator-escalation", "role-worker"} {
 		if !cardSet[sk] {
 			t.Errorf("T2.B4 FAIL: agent-card.skills missing %q (matched on-disk subdir but card doesn't surface it; dashboard 🎮 Skills tab will diverge from filesystem)", sk)
 		}

@@ -40,7 +40,7 @@ func hasEnvKV(argv []string, kv string) bool {
 
 func TestCopilotStartupGateEnv_Podman(t *testing.T) {
 	r := &PodmanRuntime{}
-	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"copilot"}, nil)
 	for _, kv := range []string{"COPILOT_AUTO_UPDATE=false", "COPILOT_ALLOW_ALL=true"} {
 		if !hasEnvKV(argv, kv) {
@@ -51,7 +51,7 @@ func TestCopilotStartupGateEnv_Podman(t *testing.T) {
 
 func TestCopilotStartupGateEnv_Docker(t *testing.T) {
 	r := &DockerRuntime{}
-	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd",
+	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"copilot"}, nil)
 	for _, kv := range []string{"COPILOT_AUTO_UPDATE=false", "COPILOT_ALLOW_ALL=true"} {
 		if !hasEnvKV(argv, kv) {

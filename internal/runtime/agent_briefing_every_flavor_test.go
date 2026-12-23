@@ -34,7 +34,7 @@ func TestEveryCatalogFlavorGetsABriefing(t *testing.T) {
 				}
 			}
 			if claudeLayout {
-				skill := filepath.Join(home, ".claude", "skills", "role-worker", "SKILL.md")
+				skill := filepath.Join(home, ".claude", "skills", "role", "SKILL.md")
 				if _, err := os.Stat(skill); err != nil {
 					t.Errorf("%s has no role skill: %v", a.Slug, err)
 				}

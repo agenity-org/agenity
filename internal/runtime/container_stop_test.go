@@ -57,7 +57,7 @@ func (f *fakeContainerRuntime) Available() error     { return nil }
 func (f *fakeContainerRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
 	return stateDir + "/" + agentName, nil
 }
-func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, argv []string, env []string) ([]string, []string) {
+func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	return argv, env
 }
 // #270 — interface compliance; existing tests don't assert on UUID.

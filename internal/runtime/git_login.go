@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -175,19 +176,73 @@ func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool
 			return fmt.Errorf("git clone failed: %w\n%s", err, out)
 		}
 	}
-	if password == "" || !keep {
-		return nil
-	}
 	r.workspaceMu.Lock()
 	defer r.workspaceMu.Unlock()
-	l, err := keepGitLogin(r.stateDir, address, user, password)
-	if err == nil {
-		_, err = prepareClone(r.stateDir, dir, l)
+	_, err := cloneServers(r.stateDir, filepath.Base(dir), nil, GitServer(address))
+	if err == nil && password != "" && keep {
+		var l gitLogin
+		if l, err = keepGitLogin(r.stateDir, address, user, password); err == nil {
+			_, err = prepareClone(r.stateDir, dir, l)
+		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrPermission) { // see prepareWorkspace
 		fmt.Fprintf(os.Stderr, "runtime: the agents in the clone of %s may not be able to fetch and push: %v\n", address, err)
 	}
 	return nil
+}
+
+// cloneServers returns the git servers whose logins the agents of a clone get. An
+// agent can write any address into the settings of its clone, and the next one there
+// would get the login of that server too. So the daemon keeps the list where no agent
+// writes: the server that it cloned from, given in add, and for a clone of an earlier
+// version those that it finds there when it sees it for the first time.
+func cloneServers(stateDir, clone string, found []string, add ...string) ([]string, error) {
+	all, err := readCloneServers(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	servers, known := all[clone]
+	if !known {
+		if len(found) > mostPasswords {
+			return nil, fmt.Errorf("the settings of a clone name %d git servers, so its agents get no login", len(found))
+		}
+		servers = found
+	}
+	n := len(servers)
+	for _, s := range add {
+		if s != "" && !slices.Contains(servers, s) {
+			servers = append(servers, s)
+		}
+	}
+	if known && len(servers) == n {
+		return servers, nil
+	}
+	all[clone] = servers
+	b, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	path := cloneServersPath(stateDir)
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return nil, err
+	}
+	return servers, os.Rename(path+".tmp", path)
+}
+
+func cloneServersPath(stateDir string) string {
+	return filepath.Join(stateDir, "clone-servers.json")
+}
+
+func readCloneServers(stateDir string) (all map[string][]string, err error) {
+	all = map[string][]string{}
+	b, err := os.ReadFile(cloneServersPath(stateDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return all, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return all, json.Unmarshal(b, &all)
 }
 
 // notToCommit are the files that Agenity puts into the folder of an agent.
@@ -198,14 +253,18 @@ var (
 	unquoted = strings.NewReplacer(`\\`, `\`, `\"`, `"`, `"`, ``)
 )
 
-// urlsIn are the addresses in the settings of a repository, and their lines.
-func urlsIn(config string) (lines, addresses []string) {
-	lines = urlLine.FindAllString(config, -1)
-	for _, line := range lines {
-		_, address, _ := strings.Cut(line, "=")
-		addresses = append(addresses, unquoted.Replace(strings.TrimSpace(address)))
+// addressIn is the address in a line of the settings of a repository.
+func addressIn(line string) string {
+	_, address, _ := strings.Cut(line, "=")
+	return unquoted.Replace(strings.TrimSpace(address))
+}
+
+// urlsIn are the addresses in the settings of a repository.
+func urlsIn(config string) (addresses []string) {
+	for _, line := range urlLine.FindAllString(config, -1) {
+		addresses = append(addresses, addressIn(line))
 	}
-	return lines, addresses
+	return addresses
 }
 
 // prepareClone makes a repository in the state folder ready for an agent: no
@@ -216,47 +275,72 @@ func urlsIn(config string) (lines, addresses []string) {
 // `given` goes before those that are stored.
 //
 // An agent can write in the folder, so a link that leads out of it is not
-// followed, and its name, which may hold a password, is in no error.
+// followed, and its name, which may hold a password, is in no error. An address at
+// a server that is not one of the clone's own (cloneServers) stays as it is.
 func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, withoutPath(err)
 	}
 	defer root.Close()
+	clone := filepath.Base(dir)
 	before, fi, err := readSettings(root, ".git/config")
+	if noRepository(err) {
+		_, _ = cloneServers(stateDir, clone, nil) // what an agent makes there later is no clone of ours
+	}
 	if err != nil {
 		return nil, err
 	}
-	config := before
-	lines, addresses := urlsIn(before)
-	passwords := 0
+	addresses := urlsIn(before)
+	var servers []string
 	for _, address := range addresses {
-		if clean, _, password := CutUserPart(address); password != "" {
-			if passwords++; passwords > mostPasswords {
-				return nil, fmt.Errorf("the settings of a clone of %s hold more than %d passwords, so none is stored and they stay there", clean, mostPasswords)
-			}
+		if server := GitServer(address); server != "" {
+			servers = append(servers, server)
 		}
 	}
-	for i, address := range addresses {
+	slices.Sort(servers)
+	if servers, err = cloneServers(stateDir, clone, slices.Compact(servers)); err != nil {
+		return nil, err
+	}
+	foreign := func(address string) bool {
+		server := GitServer(address)
+		return server != "" && !slices.Contains(servers, server)
+	}
+	// Git writes the password of a clone into the addresses of its submodules too,
+	// so the same one can stand there often. The first one of a server counts.
+	type login struct{ server, user, password string }
+	var typed []login
+	var at []string // the address that each of them stands in
+	for _, address := range addresses {
 		clean, user, password := CutUserPart(address)
-		if password != "" {
-			l, err := keepGitLogin(stateDir, clean, user, password)
-			if err != nil {
-				return nil, fmt.Errorf("the password in the settings of a clone of %s cannot be stored, so it stays there: %w", clean, err)
-			}
-			given = append(given, l)
-		} else if user != "" {
-			continue // https://name@host: only a name, and git needs it
+		l := login{GitServer(clean), user, password}
+		if password == "" || foreign(clean) || slices.Contains(typed, l) {
+			continue
 		}
-		if line := WithoutUser(lines[i]); line != lines[i] {
-			config = strings.ReplaceAll(config, lines[i], line)
+		if len(typed) == mostPasswords {
+			return nil, fmt.Errorf("the settings of a clone of %s hold more than %d passwords, so none is stored and they stay there", clean, mostPasswords)
 		}
+		typed, at = append(typed, l), append(at, clean)
 	}
+	for i, l := range typed {
+		kept, err := keepGitLogin(stateDir, at[i], l.user, l.password)
+		if err != nil {
+			return nil, fmt.Errorf("the password in the settings of a clone of %s cannot be stored, so it stays there: %w", at[i], err)
+		}
+		given = append(given, kept)
+	}
+	config := urlLine.ReplaceAllStringFunc(before, func(line string) string {
+		// https://name@host stays: that is only a name, and git needs it.
+		if clean, _, password := CutUserPart(addressIn(line)); password == "" || foreign(clean) {
+			return line
+		}
+		return WithoutUser(line)
+	})
 	stored := gitLogins(stateDir)
 	for _, address := range addresses {
 		address, user, _ := CutUserPart(address)
 		server := GitServer(address)
-		if server == "" || slices.ContainsFunc(used, func(l gitLogin) bool { return GitServer(l.address) == server }) {
+		if !slices.Contains(servers, server) || slices.ContainsFunc(used, func(l gitLogin) bool { return GitServer(l.address) == server }) {
 			continue
 		}
 		l, found := chooseLogin(given, address, "")
@@ -366,25 +450,35 @@ func replaceSettings(root *os.Root, name, before, after string, was fs.FileInfo)
 // prepareWorkspace makes the folder ready that an agent is about to start in, if
 // the daemon made it, never a folder of the person's own. Every start goes
 // through it (Spawn). It returns what the agent needs in its environment to fetch
-// and to push.
-func (r *Runtime) prepareWorkspace(cwd string) (env []string) {
-	rel, err := filepath.Rel(filepath.Join(r.stateDir, "workspaces"), cwd)
+// and to push. The path is the one without any link: an agent that another one
+// starts gets only that one.
+func (r *Runtime) prepareWorkspace(real string) (env []string) {
+	state, err := r.stateFolder()
+	if err != nil {
+		return nil
+	}
+	rel, err := filepath.Rel(filepath.Join(state, "workspaces"), real)
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return nil
 	}
 	name, _, _ := strings.Cut(rel, string(filepath.Separator))
 	r.workspaceMu.Lock() // the agents of a team start at the same moment
 	defer r.workspaceMu.Unlock()
-	used, err := prepareClone(r.stateDir, filepath.Join(r.stateDir, "workspaces", name))
+	used, err := prepareClone(r.stateDir, filepath.Join(state, "workspaces", name))
 	switch {
 	case err == nil || noRepository(err):
 	case errors.Is(err, fs.ErrPermission):
 		// With podman the folder belongs to the agents' user after the first start.
 		// It was prepared then, or by CleanState. If its settings cannot be read
-		// either, its name tells the server (WorkspaceDir, sandboxDir).
+		// either, the daemon's own list tells the servers. An agent can close its
+		// .git, so what the list does not name gets nothing.
 		if used == nil {
+			all, err := readCloneServers(r.stateDir)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "runtime: the list of the servers of the clones cannot be read: %v\n", err)
+			}
 			for _, l := range gitLogins(r.stateDir) {
-				if strings.HasPrefix(name, SanitizeID(GitServer(l.address))+"-") || l == giteaLogin(r.stateDir) && strings.HasPrefix(name, "embedded-") {
+				if slices.Contains(all[name], GitServer(l.address)) || l == giteaLogin(r.stateDir) && strings.HasPrefix(name, "embedded-") {
 					used = append(used, l)
 				}
 			}

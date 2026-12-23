@@ -124,7 +124,9 @@ func TestP0_404_P03_MaterializeTeamCanon_WritesToCanonPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	rt.CreateTeam("p03-test", "", TopologyHub)
+	if _, _, err := rt.CreateTeam("p03-test", "", TopologyHub); err != nil {
+		t.Fatal(err)
+	}
 	rt.materializeTeamCanon("p03-test")
 
 	canonPath := filepath.Join(stateDir, "teams", "p03-test", "CLAUDE.md")

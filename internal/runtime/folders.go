@@ -1,0 +1,343 @@
+package runtime
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
+)
+
+// What an agent gets of the machine's files.
+//
+// A person starts an agent in any folder. An agent starts another one only in
+// its own folder, in a repository that the daemon cloned, and in what a person
+// allowed: the folder they named when they started the daemon, and each one where
+// they have started an agent. Their home is never allowed in this way. The state
+// folder holds the token, the vault and its key, and no container shows them,
+// whoever starts it.
+//
+// An agent may write in its folder, so a path below it can become a link at any
+// moment, also between a look at it and the mount. Therefore an agent that is
+// started below the folder of the one that asks, or below an allowed one, gets
+// the whole folder and begins further down.
+//
+// Without containers all agents are one user and reach the same files. The rules
+// then keep an agent from a mistake, not from what it wants to do.
+
+// ErrFolder is wrapped by the error of a start in a folder that cannot be used.
+var ErrFolder = errors.New("this folder cannot be used")
+
+// folder is what an agent works in. The zero value is none.
+type folder struct {
+	at   string // where the agent sees it
+	real string // where it lies, without any link, as it was at the agent's first start
+}
+
+// Mount is a place of the machine that a container shows.
+type Mount struct {
+	From, At string
+	Mode     string // "rw" or "ro"
+}
+
+// still returns an error when the folder is gone or somebody put a link on the
+// way to it.
+func (f folder) still() error {
+	if f.real == "" {
+		return nil
+	}
+	now, err := filepath.EvalSymlinks(f.real)
+	if err != nil {
+		return fmt.Errorf("its folder: %w", err)
+	}
+	if now != f.real {
+		return fmt.Errorf("its folder %s was replaced by a link to %s", f.real, now)
+	}
+	return nil
+}
+
+// inside says whether path is dir or below it, by their names alone.
+func inside(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// holds says whether path is dir or below it, and where. It compares the folders
+// themselves: a second name for one of them, by a bind mount or by other letters
+// where case does not count, makes no difference.
+func holds(dir, path string) (rel string, ok bool) {
+	want, err := os.Stat(dir)
+	if err != nil {
+		return "", false
+	}
+	for {
+		if is, err := os.Stat(path); err == nil && os.SameFile(is, want) {
+			return rel, true
+		}
+		up := filepath.Dir(path)
+		if up == path {
+			return "", false
+		}
+		rel, path = filepath.Join(filepath.Base(path), rel), up
+	}
+}
+
+// stateFolder is where the state folder lies, without any link.
+func (r *Runtime) stateFolder() (string, error) {
+	abs, err := filepath.Abs(r.stateDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// SpawnFor starts an agent for another agent, the caller. It refuses a folder
+// that an agent may not choose.
+func (r *Runtime) SpawnFor(caller string, spec SpawnSpec) (*SessionInfo, *session.Session, error) {
+	var own folder
+	r.mu.Lock()
+	if info, err := r.agentLocked(caller); err == nil {
+		own = info.folder
+	}
+	r.mu.Unlock()
+	var err error
+	if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
+		return nil, nil, err
+	}
+	spec.ByPerson = false
+	return r.Spawn(spec)
+}
+
+// folderForAgent is what a new agent gets when an agent with the folder own asks
+// for one in asked, and where in it the new one begins.
+func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string, err error) {
+	if asked == "" && own.at == "" {
+		return folder{}, "", nil // the caller has none to share
+	}
+	const where = "An agent can start another one in its own folder, in a repository that Agenity cloned, or in a folder that a person allowed"
+	refuse := func(why string) (folder, string, error) {
+		name := asked
+		if name == "" {
+			name = own.at
+		}
+		return folder{}, "", fmt.Errorf("no agent is started in %s: %s", name, why)
+	}
+	cwd = asked
+	if !filepath.IsAbs(cwd) {
+		cwd = own.at + string(filepath.Separator) + cwd
+	}
+	cwd = filepath.Clean(cwd)
+	path, mine := cwd, own.at != "" && inside(cwd, own.at)
+	if mine {
+		rel, _ := filepath.Rel(own.at, cwd)
+		path = filepath.Join(own.real, rel)
+	}
+	state, err := r.stateFolder()
+	if err != nil {
+		return folder{}, "", err
+	}
+	// Neither tells what is there.
+	const (
+		notMine    = "there is no such folder, or a link leads out of the folder of the agent that asks. " + where
+		notAllowed = "it is not allowed. " + where + ". Ask the person who runs Agenity: starting it with this folder as --cwd allows it"
+	)
+	real, err := filepath.EvalSymlinks(path)
+	is, statErr := os.Stat(path)
+	if err != nil || statErr != nil || !is.IsDir() {
+		if mine {
+			return refuse(notMine)
+		}
+		return refuse(notAllowed)
+	}
+	if clones := filepath.Join(state, "workspaces"); real != clones && inside(real, clones) {
+		rel, _ := filepath.Rel(clones, real)
+		first, _, _ := strings.Cut(rel, string(filepath.Separator))
+		clone := filepath.Join(clones, first)
+		return folder{at: clone, real: clone}, real, nil
+	}
+	if mine && (own.still() != nil || !inside(real, own.real)) {
+		return refuse(notMine)
+	}
+	// When the state folder lies in the caller's own folder, it is covered there.
+	_, inState := holds(state, real)
+	if _, around := holds(real, state); inState || around && !mine {
+		return refuse("Agenity's own data lies there. " + where + ", but never in this one")
+	}
+	if mine {
+		return own, cwd, nil
+	}
+	if allowed := r.allowedFolder(real, state); allowed != "" {
+		return folder{at: allowed, real: allowed}, real, nil
+	}
+	if holdsHome(real) {
+		return refuse("the home of the person who runs Agenity lies there. " + where + ", but never in this one")
+	}
+	return refuse(notAllowed)
+}
+
+// allowedFolder is the widest folder that a person allowed and that path is in, or
+// "". Agents work in the widest one, and could put a link in the place of one in
+// it. One that holds the state folder or the person's home allows nothing: it would
+// come with it.
+func (r *Runtime) allowedFolder(path, state string) string {
+	found := ""
+	for _, dir := range append(r.personsFolders(), r.namedFolder) {
+		if dir == "" || !inside(path, dir) || found != "" && len(dir) >= len(found) {
+			continue
+		}
+		if _, around := holds(dir, state); !around && !holdsHome(dir) {
+			found = dir
+		}
+	}
+	return found
+}
+
+// holdsHome says whether dir is the home of the person who runs the daemon, or
+// holds it. A service can run with another HOME than the one in the list of users.
+func holdsHome(dir string) bool {
+	home, _ := os.UserHomeDir()
+	homes := []string{home}
+	if u, err := user.Current(); err == nil {
+		homes = append(homes, u.HomeDir)
+	}
+	return slices.ContainsFunc(homes, func(home string) bool {
+		if home == "" {
+			return false
+		}
+		if real, err := filepath.EvalSymlinks(home); err == nil {
+			home = real // the folders above a link do not hold what it leads to
+		}
+		_, ok := holds(dir, home)
+		return ok
+	})
+}
+
+// AllowFolder lets agents start others in dir, which the person named when they
+// started the daemon, until the daemon ends. It is called before any agent starts.
+func (r *Runtime) AllowFolder(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	r.namedFolder, err = filepath.EvalSymlinks(abs)
+	return err
+}
+
+// settleFolder decides what the agent of spec gets, before anything is written or
+// started. A restart keeps the folder of the first start.
+func (r *Runtime) settleFolder(spec *SpawnSpec) error {
+	if spec.folder.real != "" || spec.Cwd == "" {
+		return spec.folder.still()
+	}
+	abs, err := filepath.Abs(spec.Cwd)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return fmt.Errorf("its folder: %w", err)
+	}
+	state, err := r.stateFolder()
+	if err != nil {
+		return err
+	}
+	if _, in := holds(state, real); in && !inside(real, filepath.Join(state, "workspaces")) {
+		return fmt.Errorf("no agent is started in %s: Agenity keeps its own data there", spec.Cwd)
+	}
+	spec.folder = folder{at: spec.Cwd, real: real}
+	return nil
+}
+
+// mounts is what the container of the agent shows of the machine: its folder,
+// and over the state folder, when that lies in it, an empty one with only what
+// the agent needs from there.
+func (r *Runtime) mounts(agent string, f folder) ([]Mount, error) {
+	if f.real == "" {
+		return nil, nil
+	}
+	if err := f.still(); err != nil {
+		return nil, err
+	}
+	state, err := r.stateFolder()
+	if err != nil {
+		return nil, err
+	}
+	all := []Mount{{f.real, f.at, "rw"}}
+	rel, ok := holds(f.real, state)
+	if !ok {
+		return all, nil
+	}
+	// Each folder on the way is a mount of its own. The agent cannot rename those,
+	// and so cannot move the state folder to where a later start does not cover it.
+	for i, c := range rel {
+		if c == filepath.Separator {
+			all = append(all, Mount{filepath.Join(f.real, rel[:i]), filepath.Join(f.at, rel[:i]), "rw"})
+		}
+	}
+	// The places for the mounts in it have to be there, because it is read-only.
+	// The session folder gets its own mount, see mcpMounts.
+	cover := filepath.Join(state, "agents", agent, "cover")
+	all = append(all, Mount{cover, filepath.Join(f.at, rel), "ro"})
+	places := []string{filepath.Join("sessions", agent), "workspaces"}
+	clones, err := os.ReadDir(filepath.Join(state, "workspaces"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, clone := range clones {
+		if clone.IsDir() {
+			place := filepath.Join("workspaces", clone.Name())
+			places = append(places, place)
+			all = append(all, Mount{filepath.Join(state, place), filepath.Join(f.at, rel, place), "rw"})
+		}
+	}
+	for _, place := range places {
+		if err := os.MkdirAll(filepath.Join(cover, place), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	return all, nil
+}
+
+// personsFolders are the folders in which a person has started an agent, each
+// without any link, as it was then.
+func (r *Runtime) personsFolders() []string {
+	r.personsFoldersMu.Lock()
+	defer r.personsFoldersMu.Unlock()
+	return r.readPersonsFolders()
+}
+
+func (r *Runtime) readPersonsFolders() []string {
+	var all []string
+	b, err := os.ReadFile(filepath.Join(r.stateDir, "persons-folders.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &all)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(os.Stderr, "[chepherd-folders] where a person has started an agent is not known: %v\n", err)
+	}
+	return all
+}
+
+// addPersonsFolder allows agents to start others in it from now on.
+func (r *Runtime) addPersonsFolder(real string) error {
+	r.personsFoldersMu.Lock()
+	defer r.personsFoldersMu.Unlock()
+	all := r.readPersonsFolders()
+	if slices.Contains(all, real) {
+		return nil
+	}
+	b, err := json.MarshalIndent(append(all, real), "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(r.stateDir, "persons-folders.json")
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
