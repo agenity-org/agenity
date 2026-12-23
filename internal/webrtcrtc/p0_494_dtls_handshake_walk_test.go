@@ -35,7 +35,7 @@ func TestV094Walk_F4_MatchingPin_HandshakeSucceedsBytesFlow(t *testing.T) {
 		t.Fatalf("caller NewPeerConnection: %v", err)
 	}
 	defer caller.Close()
-	offer, err := caller.CreateOffer()
+	offer, err := caller.CreateOfferGathered()
 	if err != nil {
 		t.Fatalf("CreateOffer: %v", err)
 	}
@@ -54,19 +54,10 @@ func TestV094Walk_F4_MatchingPin_HandshakeSucceedsBytesFlow(t *testing.T) {
 	}
 	defer answerer.Close()
 
-	// Trickle ICE bidirectionally.
-	caller.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c != nil {
-			_ = answerer.AddICECandidate(c.ToJSON())
-		}
-	})
-	answerer.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c != nil {
-			_ = caller.AddICECandidate(c.ToJSON())
-		}
-	})
-
-	answer, err := answerer.SetRemoteOffer(offer)
+	// The candidates travel inside the offer and the answer, as on the hub
+	// path. Sent one by one, those that arrived before the other side had
+	// its remote description were lost, and the pair never connected.
+	answer, err := answerer.SetRemoteOfferGathered(offer)
 	if err != nil {
 		t.Fatalf("SetRemoteOffer with matching pin: %v", err)
 	}
