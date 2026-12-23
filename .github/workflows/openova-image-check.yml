@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 10
     permissions: {contents: read, packages: read}
     env:
-      REF: ghcr.io/agenity-org/agenity:openova-0.9.16-688837dd@sha256:0c149b075404aa5e0b68179208e8278b3cae35ca1e00788047b88efb0f4d8f7c
+      REF: ghcr.io/agenity-org/agenity:openova-0.9.6-cf6b1ab3@sha256:81bdb68df518a792ea33b88856ea9674705cc4a5a8312fc38ffc01af6996fa55
     steps:
       - env: {TOKEN: "${{ github.token }}"}
         run: |
@@ -16,9 +16,9 @@ jobs:
           docker pull -q "$REF"
           docker buildx imagetools inspect "$REF" | head -12
           docker buildx imagetools inspect "${REF%@*}" --format 'RESULT the tag leads to {{.Manifest.Digest}}'
-          mkdir -m 777 state
-          docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
-            "$REF" run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --no-shepherd --agent claude-code
+          mkdir -m 777 state repo
+          docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -v "$PWD/repo:/var/chepherd/repo" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
+            "$REF" run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --cwd /var/chepherd/repo --no-shepherd --agent claude-code
           for i in $(seq 40); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
           echo; echo "RESULT healthz from inside: $(docker exec work curl -s http://127.0.0.1:8080/healthz)"
           docker logout ghcr.io; docker rm -f work > /dev/null; docker rmi -f "$REF" > /dev/null || true
