@@ -328,7 +328,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	// input.
 	fmt.Fprintf(&b, "## Inbound peer messages — the knock pattern\n\n")
 	fmt.Fprintf(&b, "When another agent sends YOU an A2A task (via their `agenity.send_to_session` or a federation peer's `message/send`), Agenity writes ONE marker line into your PTY:\n\n")
-	fmt.Fprintf(&b, "```\n[chepherd-knock taskID=<uuid> from=<name>]\n```\n\n")
+	fmt.Fprintf(&b, "```\n[agenity-knock taskID=<uuid> from=<name>]\n```\n\n")
 	fmt.Fprintf(&b, "That's the WHOLE notification — no submit sequence, no Enter, no extra newlines. **You** decide when to handle it.\n\n")
 	fmt.Fprintf(&b, "**Action when you see a knock**:\n\n")
 	fmt.Fprintf(&b, "1. Call the MCP tool `agenity.get_task(taskID)` with the taskID from the marker — returns the full A2A task envelope `{task, input}` where `input` is the sender's `a2a.Message` with their actual message body in `parts[].text`.\n")

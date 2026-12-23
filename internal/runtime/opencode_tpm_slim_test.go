@@ -102,7 +102,7 @@ func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
 		t.Fatal("opencode.json missing agent.build")
 	}
 	prompt, _ := build["prompt"].(string)
-	for _, want := range []string{"oc-test", "agenity_agenity_get_task", "agenity_agenity_send_to_session", "[chepherd-knock"} {
+	for _, want := range []string{"oc-test", "agenity_agenity_get_task", "agenity_agenity_send_to_session", "[agenity-knock"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("agent.build.prompt missing %q", want)
 		}

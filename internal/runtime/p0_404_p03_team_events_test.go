@@ -34,7 +34,7 @@ func TestP0_404_P03_RenderTeamEventNotification_Shape(t *testing.T) {
 		{
 			ev: teamEvent{Kind: TeamEventJoin, Agent: "beta", Team: "dev", NewRole: "reviewer"},
 			contains: []string{
-				"[chepherd team-event]",
+				"[agenity team-event]",
 				"`beta` joined team `dev` as `reviewer`",
 				"agenity.get_peer_card(\"beta\")",
 			},
@@ -42,7 +42,7 @@ func TestP0_404_P03_RenderTeamEventNotification_Shape(t *testing.T) {
 		{
 			ev: teamEvent{Kind: TeamEventLeave, Agent: "gamma", Team: "dev", OldRole: "qa"},
 			contains: []string{
-				"[chepherd team-event]",
+				"[agenity team-event]",
 				"`gamma` left team `dev`",
 				"(was `qa`)",
 			},
@@ -50,7 +50,7 @@ func TestP0_404_P03_RenderTeamEventNotification_Shape(t *testing.T) {
 		{
 			ev: teamEvent{Kind: TeamEventRoleChange, Agent: "alpha", Team: "dev", OldRole: "worker", NewRole: "lead"},
 			contains: []string{
-				"[chepherd team-event]",
+				"[agenity team-event]",
 				"`alpha` role in team `dev`",
 				"`worker` → `lead`",
 			},

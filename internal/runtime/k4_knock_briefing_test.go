@@ -6,7 +6,7 @@
 // Named assertions K4.B1-B6:
 //
 //	B1 — Section header "Inbound peer messages — the knock pattern"
-//	B2 — Marker format shown verbatim: [chepherd-knock taskID=<uuid>
+//	B2 — Marker format shown verbatim: [agenity-knock taskID=<uuid>
 //	     from=<name>]
 //	B3 — Action #1 mentions agenity.get_task by exact tool name
 //	B4 — Recipient-scoping warning present (mentions -32004 forbidden)
@@ -47,7 +47,7 @@ func TestK4_KnockSection_AllLandmarksPresent(t *testing.T) {
 		t.Errorf("B1 FAIL: section header missing")
 	}
 	// B2 — exact marker format
-	if !strings.Contains(s, "[chepherd-knock taskID=<uuid> from=<name>]") {
+	if !strings.Contains(s, "[agenity-knock taskID=<uuid> from=<name>]") {
 		t.Errorf("B2 FAIL: knock marker format missing or wrong")
 	}
 	// B3 — get_task tool by exact name

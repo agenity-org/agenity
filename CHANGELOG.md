@@ -6,7 +6,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
-- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The markers `[chepherd-knock …]` and the folders keep their names for now.
+- The agents' tools are called `agenity.<tool>`, and their server is `agenity` in every agent's settings. `chepherd.<tool>` still works. The folders keep their names for now.
+- The line that tells an agent about a message is `[agenity-knock …]`. `lean-coder` and `tool-coder` still get `[chepherd-knock …]`, so an agent image of 0.9.5 keeps working; see `docs/adr/0001`.
+- The program's own help and messages say Agenity and name the command `agenity`. `chepherd` still works.
 
 ### Added
 
@@ -14,6 +16,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- The agent cards linked to `chepherd.org`, which answers nothing.
+- A program built without a version said 0.2.0-rc3. It now says the version Go recorded, or `dev`.
+- Hints named things that do not exist: `run --unmonitored`, `init --labels-only`, `shadow`. The help of `run` said that a supervising agent starts by default.
 - Agents were told to call `list_sessions`, `spawn_session` and `list_reviews`, and none of them existed. The first two now name the real tools.
 
 ## [0.9.5] — 2026-12-23

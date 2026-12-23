@@ -12,8 +12,8 @@ import (
 
 var rcCmd = &cobra.Command{
 	Use:   "rc",
-	Short: "chepherd remote-control — drive the dashboard from web/mobile",
-	Long: `chepherd rc enables the remote-control subsystem: the local daemon
+	Short: "Agenity remote-control — drive the dashboard from web/mobile",
+	Long: `agenity rc enables the remote-control subsystem: the local daemon
 registers with a relay (default: relay.chepherd.org) and accepts incoming peer
 connections from authorized web/iOS/Android clients.
 
@@ -30,9 +30,9 @@ Two transport modes:
                        you accept that trade-off.
 
 Subcommands:
-  chepherd rc enable    register this bastion with the relay + start listening
-  chepherd rc disable   remove registration + stop listening
-  chepherd rc status    show current rc connection state + peer count
+  agenity rc enable    register this bastion with the relay + start listening
+  agenity rc disable   remove registration + stop listening
+  agenity rc status    show current rc connection state + peer count
 `,
 }
 
@@ -92,7 +92,7 @@ func runRCEnable(cmd *cobra.Command, args []string) error {
 
 	fmt.Println()
 	fmt.Printf("  %s\n",
-		stylepkg.SprintBold(stylepkg.Title, "chepherd rc enable"))
+		stylepkg.SprintBold(stylepkg.Title, "agenity rc enable"))
 	fmt.Printf("  %s\n",
 		stylepkg.Sprint(stylepkg.TitleRule, "──────────────────"))
 	fmt.Println()
@@ -118,8 +118,8 @@ func runRCEnable(cmd *cobra.Command, args []string) error {
 	// up correctly. The daemon-side rc client is being built incrementally;
 	// see github.com/agenity-org/agenity/issues/31.
 	intentFile := filepath.Join(configDir, "rc.toml")
-	intent := fmt.Sprintf(`# Written by 'chepherd rc enable' — do not edit by hand.
-# Driven by chepherd's daemon rc client (see #31).
+	intent := fmt.Sprintf(`# Written by 'agenity rc enable' — do not edit by hand.
+# Driven by Agenity's daemon rc client (see #31).
 
 relay       = %q
 mode        = %q
@@ -146,7 +146,7 @@ func runRCDisable(cmd *cobra.Command, args []string) error {
 	if err := os.Remove(intentFile); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	fmt.Println(stylepkg.Sprint(stylepkg.BandTrusted, "  ✓ chepherd rc disabled"))
+	fmt.Println(stylepkg.Sprint(stylepkg.BandTrusted, "  ✓ agenity rc disabled"))
 	return nil
 }
 
@@ -157,7 +157,7 @@ func runRCStatus(cmd *cobra.Command, args []string) error {
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
 			"  rc is disabled (no ~/.config/chepherd/rc.toml found)"))
 		fmt.Println(stylepkg.Sprint(stylepkg.Ambient,
-			"  enable with: chepherd rc enable"))
+			"  enable with: agenity rc enable"))
 		return nil
 	}
 	body, _ := os.ReadFile(intentFile)

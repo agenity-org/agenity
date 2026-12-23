@@ -117,10 +117,10 @@ func TestR4_RunnerDeliverer_S2_PTYWritesPassThrough(t *testing.T) {
 	// K1 #472 — PTY now receives the knock marker (NOT user text).
 	// Per §10 step 12 the agent's pattern detector sees the marker +
 	// calls agenity.get_task to fetch the message body. Format:
-	//   [chepherd-knock taskID=<uuid> from=<sub>]\n
+	//   [agenity-knock taskID=<uuid> from=<sub>]\n
 	// No JWT in this test → from="anonymous".
 	got := string(pty.writes[0])
-	const prefix = "[chepherd-knock taskID="
+	const prefix = "[agenity-knock taskID="
 	const suffix = " from=anonymous]\n"
 	if !strings.HasPrefix(got, prefix) {
 		t.Errorf("S2 FAIL: PTY write = %q, want prefix %q (K1 knock format)", got, prefix)

@@ -41,7 +41,7 @@ To install only the command-line program on Linux or macOS, without the dashboar
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
-chepherd run
+agenity run
 ```
 
 Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.

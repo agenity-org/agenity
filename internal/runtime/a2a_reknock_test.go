@@ -36,14 +36,14 @@ func (s *injectSink) Inject(p []byte) (int, error) {
 }
 
 // count returns the number of distinct knock RE-injections — i.e. how
-// many times the marker line ("[chepherd-knock") was written. This is the
+// many times the marker line ("[agenity-knock") was written. This is the
 // reKnock-attempt count (the bare CR submit writes carry no marker).
 func (s *injectSink) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for _, c := range s.calls {
-		if strings.Contains(string(c), "[chepherd-knock ") {
+		if strings.Contains(string(c), "[agenity-knock ") {
 			n++
 		}
 	}
@@ -110,7 +110,7 @@ func TestReKnock_FiresWhenGetTaskNeverCalled(t *testing.T) {
 	// Each re-knock must carry the marker + the ACTION-REQUIRED directive
 	// for a non-claude flavor.
 	body := sink.joined()
-	if !strings.Contains(body, "[chepherd-knock taskID=task-stuck") {
+	if !strings.Contains(body, "[agenity-knock taskID=task-stuck") {
 		t.Errorf("re-knock body missing marker: %q", body)
 	}
 	if !strings.Contains(body, "ACTION REQUIRED") {
@@ -208,5 +208,24 @@ func TestReKnock_StopsMidLoopWhenFetched(t *testing.T) {
 
 	if got := sink.count(); got == 0 || got >= 3 {
 		t.Fatalf("re-knock count = %d, want 1 or 2 (stopped after fetch, not full max)", got)
+	}
+}
+
+// The scripts of lean-coder and tool-coder are in the agent image; one of 0.9.5
+// or older reads only the old marker.
+func TestKnock_TheLineEachAgentCanRead(t *testing.T) {
+	for slug, want := range map[string]string{
+		"claude-code": "[agenity-knock taskID=t-1 from=operator]",
+		"opencode":    "[agenity-knock taskID=t-1 from=operator]",
+		"lean-coder":  "[chepherd-knock taskID=t-1 from=operator]",
+		"tool-coder":  "[chepherd-knock taskID=t-1 from=operator]",
+	} {
+		sink := &injectSink{}
+		if err := newReknockDeliverer(&captureTaskRepo{}).injectKnock(sink, slug, "t-1", "operator"); err != nil {
+			t.Fatal(err)
+		}
+		if got := sink.joined(); !strings.HasPrefix(got, want) {
+			t.Errorf("%s gets %q, want %q", slug, got, want)
+		}
 	}
 }

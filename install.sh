@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Agenity one-command install. The command it installs is `chepherd`.
+# Agenity one-command install. The command it installs is `agenity`; `chepherd` works too.
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/install.sh | bash
 #   -- or --

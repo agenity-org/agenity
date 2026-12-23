@@ -21,7 +21,7 @@ const backendPortV08 = process.env.CHEPHERD_PORT_V08 || '8083';
 export default defineConfig({
   integrations: [svelte()],
   output: 'static',
-  site: 'https://chepherd.io',
+  site: 'https://agenity.org',
   devToolbar: { enabled: false },
   vite: {
     server: {
