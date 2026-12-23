@@ -78,11 +78,15 @@ jobs:
 
       - name: Build for iPhone Simulator
         run: |
+          # ENABLE_DEBUG_DYLIB=NO: the debug and the preview library are linked
+          # at the same time and write one dependency file; now and then it is
+          # corrupt and the build fails. CI needs neither library.
           xcodebuild build \
             -project chepherd-rc.xcodeproj \
             -scheme chepherd-rc \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
+            ENABLE_DEBUG_DYLIB=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
