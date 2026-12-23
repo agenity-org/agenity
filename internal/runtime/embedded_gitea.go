@@ -16,8 +16,6 @@ package runtime
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -168,19 +166,12 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 	//    --config flag. We pass --config explicitly so install-mode
 	//    settings are picked up.
 	//
-	// IMPORTANT: if credentials.json from a prior boot exists, REUSE
-	// the persisted password. Otherwise we'd regenerate a random pass,
-	// fail to update the existing admin row (admin create silently
-	// errors with "already exists"), then write the NEW pass to the
-	// state file — Gitea's DB still has the OLD pass and every future
-	// repo-create / clone fails with 401. Persist-first, generate-only-
-	// when-missing.
-	var pass string
-	if existing, err := loadGiteaCredsFromState(stateDir); err == nil && existing.AdminPass != "" {
-		pass = existing.AdminPass
-	} else {
-		pass = randPassword(24)
-	}
+	// Gitea makes the password up and prints it, so that it stands on no
+	// command line. The output therefore goes into no error or log line.
+	//
+	// IMPORTANT: when the account is there from a prior boot, its password
+	// is the one in credentials.json. The one Gitea just printed is not used.
+	//
 	// Gitea writes the runtime config at /data/gitea/conf/app.ini (not
 	// /etc/gitea/app.ini as one might guess). Pass --config explicitly
 	// so `admin user create` finds the right DB config.
@@ -188,15 +179,20 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 		"exec", "--user", "git", giteaContainerName,
 		"gitea", "--config", "/data/gitea/conf/app.ini", "admin", "user", "create",
 		"--username", giteaAdminUser,
-		"--password", pass,
+		"--random-password", "--random-password-length", "24",
 		"--email", giteaAdminUser+"@chepherd.local",
 		"--admin",
 		"--must-change-password=false")
-	if out, err := exec.Command("podman", adminCmd...).CombinedOutput(); err != nil {
-		// If admin already exists, swallow.
-		if !bytes.Contains(out, []byte("already exists")) && !bytes.Contains(out, []byte("user already exists")) {
-			return nil, fmt.Errorf("gitea admin user create: %w (%s)", err, strings.TrimSpace(string(out)))
+	out, err := exec.Command("podman", adminCmd...).CombinedOutput()
+	pass, rest := splitGiteaPassword(string(out))
+	if err != nil {
+		existing, lerr := loadGiteaCredsFromState(stateDir)
+		if !strings.Contains(rest, "already exists") || lerr != nil || existing.AdminPass == "" {
+			return nil, fmt.Errorf("gitea admin user create: %w (%s)", err, rest)
 		}
+		pass = existing.AdminPass
+	} else if pass == "" {
+		return nil, fmt.Errorf("gitea admin user create: no password in its output")
 	}
 
 	info := &EmbeddedGiteaInfo{
@@ -305,10 +301,19 @@ func (g *EmbeddedGiteaInfo) CloneURLForRepo(repoName string) string {
 	return fmt.Sprintf("http://%s:%s@%s/%s/%s.git", g.AdminUser, g.AdminPass, base, g.AdminUser, repoName)
 }
 
-func randPassword(n int) string {
-	b := make([]byte, n/2)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+// splitGiteaPassword takes the password out of what `gitea admin user create
+// --random-password` prints, and returns the rest for an error text.
+func splitGiteaPassword(out string) (pass, rest string) {
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if _, p, found := strings.Cut(line, "generated random password is '"); found {
+			pass = strings.TrimSuffix(p, "'")
+		} else if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return pass, strings.Join(lines, "\n")
 }
 
 // ─── persistent credential store ────────────────────────────────────────────

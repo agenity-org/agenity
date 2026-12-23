@@ -74,14 +74,6 @@ type Server struct {
 	// disables auth (CHEPHERD_AUTH_REQUIRE=false) — only safe on
 	// 127.0.0.1 deployments.
 	authToken string
-	// lastCaller is the most-recently-identified agent name. Set per
-	// dispatch in dispatchWithAgent — handlers read it to attribute
-	// events. NOT thread-safe across concurrent dispatches; serveConn
-	// is per-connection sequential (one agent per conn), which makes
-	// this safe under the current invariant. The v0.9.2 runner-split
-	// (#208) makes this per-runner-process and passes through
-	// context.Context.
-	lastCaller string
 
 	// a2aBaseURL is the daemon's externally-reachable base URL
 	// (scheme://host[:port]) used by agenity.list_peers to template
@@ -154,16 +146,6 @@ func constantTimeEq(a, b string) bool {
 	return diff == 0
 }
 
-// CurrentCaller returns the name of the agent that made the most-recent
-// MCP call on the current serveConn goroutine. Handlers in toolCallDirect
-// use this to set actor= on emitted events.
-func (s *Server) CurrentCaller() string {
-	if s.lastCaller == "" {
-		return "shepherd"
-	}
-	return s.lastCaller
-}
-
 // taskIDOrEmpty returns task.ID or empty string when task is nil.
 // Used by the agenity.send_to_session shim to surface the auto-
 // generated A2A task ID back to legacy MCP callers.
@@ -213,15 +195,15 @@ func (s *Server) Stop() {
 	s.stopHTTP()
 }
 
-// dispatchWithAgent wraps dispatch with caller identity context.
-// Tools that record actor in events (e.g. SetScorecard, RecordVerdict,
-// HumanInbox) now have a real caller name instead of hardcoded "shepherd".
+// dispatchWithAgent dispatches one request under the name of the agent that
+// made it. Every way into the server comes through here. The name goes with the
+// call down to the handler and is never kept on the Server: one Server serves
+// all agents at the same time, and a handler may wait before it uses the name.
 func (s *Server) dispatchWithAgent(req *rpcReq, agent string) rpcResp {
 	if agent == "" {
 		agent = "anonymous"
 	}
-	s.lastCaller = agent
-	return s.dispatch(req)
+	return s.dispatch(req, agent)
 }
 
 // dispatch routes one request to its handler.
@@ -233,8 +215,7 @@ func (s *Server) dispatchWithAgent(req *rpcReq, agent string) rpcResp {
 // failure point. Pre-#414 the only signal was the agent-side
 // error, with no server-side visibility into auth/dispatch/error
 // emission.
-func (s *Server) dispatch(req *rpcReq) rpcResp {
-	caller := s.CurrentCaller()
+func (s *Server) dispatch(req *rpcReq, caller string) rpcResp {
 	if req.Method == "" {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: empty method → -32600\n", caller)
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32600, Message: "invalid request"}}
@@ -255,7 +236,7 @@ func (s *Server) dispatch(req *rpcReq) rpcResp {
 	}
 	if req.Method == "tools/call" {
 		summary := toolCallSummary(req.Params) // #741 — log tool name + peer target for comms visibility
-		resp := s.toolCall(req)
+		resp := s.toolCall(req, caller)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → ERROR %d: %s\n", caller, summary, resp.Error.Code, resp.Error.Message)
 		} else {
@@ -266,7 +247,7 @@ func (s *Server) dispatch(req *rpcReq) rpcResp {
 
 	// Direct agenity.* method calls (non-MCP test path)
 	if tool, ok := toolName(req.Method); ok {
-		resp := s.toolCallDirect(req.ID, tool, req.Params)
+		resp := s.toolCallDirect(req.ID, tool, req.Params, caller)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: %s → ERROR %d: %s\n", caller, req.Method, resp.Error.Code, resp.Error.Message)
 		}
@@ -576,7 +557,7 @@ func toolCallSummary(params json.RawMessage) string {
 // not the raw tool-output JSON — Claude's MCP client silently drops
 // non-conformant responses, which is why shepherd reported "no sessions"
 // even though the backend list was correct (issue: tools/call shape).
-func (s *Server) toolCall(req *rpcReq) rpcResp {
+func (s *Server) toolCall(req *rpcReq, caller string) rpcResp {
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -588,7 +569,7 @@ func (s *Server) toolCall(req *rpcReq) rpcResp {
 	if !ok {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32601, Message: "unknown tool: " + p.Name}}
 	}
-	inner := s.toolCallDirect(req.ID, tool, p.Arguments)
+	inner := s.toolCallDirect(req.ID, tool, p.Arguments, caller)
 	// Wrap the raw result in the MCP content envelope.
 	if inner.Error != nil {
 		txt, _ := json.Marshal(map[string]any{"error": inner.Error.Message})
@@ -607,7 +588,7 @@ func (s *Server) toolCall(req *rpcReq) rpcResp {
 	}}
 }
 
-func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcResp {
+func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, caller string) rpcResp {
 	resp := rpcResp{JSONRPC: "2.0", ID: id}
 	switch name {
 	case "spawn":
@@ -689,7 +670,6 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			Team string `json:"team"`
 		}
 		_ = json.Unmarshal(args, &a)
-		caller := s.CurrentCaller()
 		teamFilter := a.Team
 		if teamFilter == "" {
 			// Resolve caller's own team from the runtime registry.
@@ -724,7 +704,6 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			resp.Error = &rpcErr{Code: -32000, Message: "agenity.get_task: task store not wired (runner SetTaskStore missing)"}
 			break
 		}
-		callerName := s.CurrentCaller()
 		rec, err := s.taskStore.Get(context.Background(), a.TaskID)
 		if err != nil || rec == nil {
 			resp.Error = &rpcErr{Code: -32603, Message: fmt.Sprintf("agenity.get_task: task %q not found", a.TaskID)}
@@ -732,11 +711,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		// Decode InputBlob to recover the original Message (which
 		// carries ContextID = recipient runner's sid). RecipientCheck:
-		// callerName must equal that ContextID.
+		// caller must equal that ContextID.
 		var inputMsg a2a.Message
 		_ = json.Unmarshal(rec.InputBlob, &inputMsg)
-		if callerName != "" && inputMsg.ContextID != "" && callerName != inputMsg.ContextID {
-			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.get_task: forbidden (caller %q is not task recipient %q)", callerName, inputMsg.ContextID)}
+		if inputMsg.ContextID != "" && caller != inputMsg.ContextID {
+			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.get_task: forbidden (caller %q is not task recipient %q)", caller, inputMsg.ContextID)}
 			break
 		}
 		// #79 — tell the re-knock watchdog the recipient actually fetched
@@ -766,7 +745,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		if err := s.rt.SetScorecard(s.CurrentCaller(), a.Name, runtime.Scorecard{
+		if err := s.rt.SetScorecard(caller, a.Name, runtime.Scorecard{
 			Goal: a.G, Velocity: a.V, Focus: a.F, EndState: a.E, Discipline: a.D, Note: a.Note,
 		}); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -778,7 +757,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			Name, Verdict, Message string
 		}
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.RecordVerdict(s.CurrentCaller(), a.Name, a.Verdict, a.Message); err != nil {
+		if err := s.rt.RecordVerdict(caller, a.Name, a.Verdict, a.Message); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
@@ -889,7 +868,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		// surface in the Talk transcript (collectTranscriptRows section 3) AND
 		// the dashboard inbox. No Deliverer/PTY session needed for this path.
 		if name := strings.ToLower(strings.TrimSpace(a.Name)); name == "operator" || name == "human" {
-			s.rt.HumanInbox(s.CurrentCaller(), strings.TrimRight(a.Body, "\r\n"))
+			s.rt.HumanInbox(caller, strings.TrimRight(a.Body, "\r\n"))
 			resp.Result = map[string]any{"ok": true, "routed": "operator-inbox"}
 			return resp
 		}
@@ -915,7 +894,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			Kind:      "message",
 			ContextID: a.Name,
 			Parts:     []a2a.Part{{Kind: "text", Text: body}},
-			From:      s.CurrentCaller(),
+			From:      caller,
 		})
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -941,7 +920,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		_ = json.Unmarshal(args, &a)
 		from := a.From
 		if from == "" {
-			from = s.CurrentCaller()
+			from = caller
 		}
 		// v0.6: include kind in the inbox body so dashboard can render
 		// per-kind treatment. Default kind = "alert" for legacy callers
@@ -997,7 +976,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		// identity (#89). Callers can still override by passing reviewer:
 		// explicitly (e.g., orchestrator forwarding on behalf of another).
 		if a.Reviewer == "" {
-			a.Reviewer = s.CurrentCaller()
+			a.Reviewer = caller
 		}
 		if err := s.rt.SetReviewAxis(a.Reviewer, a.Target, a.Axis, a.Score, a.Note); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -1053,7 +1032,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		resp.Result = map[string]any{"team": a.Team, "canon": canon}
 	case "spawn_worker":
 		// Orchestrator-only: spawn a worker in the caller's team.
-		if !s.callerHasAuthority() {
+		if !s.callerHasAuthority(caller) {
 			resp.Error = &rpcErr{Code: -32000, Message: "authority denied: caller role must be orchestrator or shepherd to spawn workers"}
 			return resp
 		}
@@ -1074,7 +1053,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		// Inherit team from caller's first membership, or "default"
 		callerTeam := "default"
-		for _, m := range s.rt.ListMemberships(s.CurrentCaller(), "") {
+		for _, m := range s.rt.ListMemberships(caller, "") {
 			callerTeam = m.TeamName
 			break
 		}
@@ -1094,7 +1073,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam}
 	case "stop_session":
 		// Orchestrator-only: terminate a session.
-		if !s.callerHasAuthority() {
+		if !s.callerHasAuthority(caller) {
 			resp.Error = &rpcErr{Code: -32000, Message: "authority denied: caller role must be orchestrator or shepherd to stop sessions"}
 			return resp
 		}
@@ -1106,8 +1085,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 		}
 		s.rt.RecordEvent(runtime.Event{
 			Kind:  "session_stopped",
-			Actor: s.CurrentCaller(),
-			Body:  fmt.Sprintf("orchestrator %q stopped session %q", s.CurrentCaller(), a.Name),
+			Actor: caller,
+			Body:  fmt.Sprintf("orchestrator %q stopped session %q", caller, a.Name),
 		})
 		resp.Result = map[string]any{"ok": true, "stopped": a.Name}
 	case "graph_explain":
@@ -1118,7 +1097,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_explain: 'node' required"}
 			return resp
 		}
-		gp, gerr := s.graphPathForCaller()
+		gp, gerr := s.graphPathForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
@@ -1140,7 +1119,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_path: 'from' and 'to' required"}
 			return resp
 		}
-		gp, gerr := s.graphPathForCaller()
+		gp, gerr := s.graphPathForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
@@ -1165,8 +1144,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage) rpcRe
 // assigned, because the path is derived from its own session — never an
 // arbitrary one. Errors when there is no caller identity, no workspace, or
 // the graph has not been built yet (it builds asynchronously on spawn).
-func (s *Server) graphPathForCaller() (string, error) {
-	caller := s.CurrentCaller()
+func (s *Server) graphPathForCaller(caller string) (string, error) {
 	if caller == "" {
 		return "", fmt.Errorf("graph query: no caller identity")
 	}
@@ -1181,10 +1159,9 @@ func (s *Server) graphPathForCaller() (string, error) {
 	return gp, nil
 }
 
-// callerHasAuthority returns true if the current MCP caller has orchestration
+// callerHasAuthority returns true if the caller has orchestration
 // authority — i.e., their role in any team is "orchestrator" or "shepherd".
-func (s *Server) callerHasAuthority() bool {
-	caller := s.CurrentCaller()
+func (s *Server) callerHasAuthority(caller string) bool {
 	if caller == "" || caller == "anonymous" {
 		return false
 	}
