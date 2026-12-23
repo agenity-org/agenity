@@ -31,6 +31,9 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: mobile/android
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,6 +53,9 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The default also names "tools", which the SDK no longer has.
+          packages: platform-tools
 
       - name: Install gradle-wrapper.jar (direct fetch)
         run: |
@@ -78,6 +84,7 @@ jobs:
       - name: Boot Android emulator + take screenshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          working-directory: mobile/android
           api-level: 34
           arch: x86_64
           target: default
@@ -95,5 +102,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-signin-screenshot
-          path: screenshots/
+          path: mobile/android/screenshots/
           if-no-files-found: warn

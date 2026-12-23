@@ -34,11 +34,13 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     permissions:
       contents: read
-      issues: write    # for the cross-repo evidence comment on #28
+    defaults:
+      run:
+        working-directory: mobile/ios
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -80,15 +82,18 @@ jobs:
             -project chepherd-rc.xcodeproj \
             -scheme chepherd-rc \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 15,OS=17.5' \
+            -destination 'generic/platform=iOS Simulator' \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Boot iPhone 15 simulator
+      - name: Boot an iPhone simulator
         run: |
-          xcrun simctl boot 'iPhone 15' || true
-          xcrun simctl bootstatus 'iPhone 15' -b
+          # The first iPhone the runner image has; the models change with it.
+          SIM=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
 
       - name: Install + launch on simulator
         run: |
@@ -96,28 +101,28 @@ jobs:
             -name 'chepherd-rc.app' -type d -path '*Debug-iphonesimulator*' \
             | head -1)
           echo "App bundle: $APP_PATH"
-          xcrun simctl install 'iPhone 15' "$APP_PATH"
-          xcrun simctl launch 'iPhone 15' io.chepherd.rc
+          xcrun simctl install "$SIM" "$APP_PATH"
+          xcrun simctl launch "$SIM" io.chepherd.rc
 
       - name: Screenshot sequence (launch + render + interaction)
         run: |
           mkdir -p screenshots
           # 01: immediately after launch — catches the launch image if
           # the SwiftUI scene hasn't drawn yet.
-          xcrun simctl io 'iPhone 15' screenshot screenshots/01-launch.png
+          xcrun simctl io "$SIM" screenshot screenshots/01-launch.png
           sleep 4
           # 02: after the SwiftUI scene has time to render. This is the
           # canonical 'sign-in screen' shot — what the operator first
           # sees when they tap the app.
-          xcrun simctl io 'iPhone 15' screenshot screenshots/02-signin-rendered.png
+          xcrun simctl io "$SIM" screenshot screenshots/02-signin-rendered.png
           sleep 4
           # 03: same screen, longer settle window — covers slow first-
           # render on cold simulator boots.
-          xcrun simctl io 'iPhone 15' screenshot screenshots/03-signin-settled.png
+          xcrun simctl io "$SIM" screenshot screenshots/03-signin-settled.png
           ls -la screenshots/
 
       - name: Upload screenshot artifact
         uses: actions/upload-artifact@v4
         with:
           name: ios-signin-screenshot
-          path: screenshots/
+          path: mobile/ios/screenshots/
