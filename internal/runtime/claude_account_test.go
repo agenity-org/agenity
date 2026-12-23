@@ -54,6 +54,17 @@ func says(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, http.StatusText(status), status) }
 }
 
+// refuses is what the service answers about a token that is spent or revoked.
+var refuses = replies(http.StatusUnauthorized, `{"error":"invalid_grant","error_description":"Refresh token not found or invalid"}`)
+
+// replies is an answer with a body.
+func replies(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}
+}
+
 // newTokenEndpoint takes the refresh token of each of these accounts.
 func newTokenEndpoint(t *testing.T, accounts ...string) *tokenEndpoint {
 	t.Helper()
@@ -89,7 +100,7 @@ func (e *tokenEndpoint) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		e.during()
 	}
 	if !e.live[body.RefreshToken] {
-		http.Error(w, "refused", http.StatusUnauthorized)
+		refuses(w, req)
 		return
 	}
 	delete(e.live, body.RefreshToken)

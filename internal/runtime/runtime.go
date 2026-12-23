@@ -272,6 +272,10 @@ type Runtime struct {
 	sessions map[string]*session.Session // by ID
 	byName   map[string]string           // name → ID
 
+	// restarting are the names of the agents that are being restarted, replaced
+	// or handed off; see claim.
+	restarting map[string]bool
+
 	// persistent metadata
 	info   map[string]*SessionInfo // by ID
 	grants []Grant
@@ -1094,6 +1098,10 @@ type SpawnSpec struct {
 	DisableGraphify bool
 }
 
+// spawnPendingSentinel stands in byName for the ID of an agent that is still being
+// started. There is no info for it; see agentLocked.
+const spawnPendingSentinel = "__pending__"
+
 // Spawn creates a new session, registers it, persists metadata, and starts
 // the underlying PTY child process.
 func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) {
@@ -1115,7 +1123,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// any container-start work. (#647 TOCTOU fix — the old code released
 	// the lock between check and registration, allowing concurrent callers
 	// to both pass the "taken" test and then race to overwrite byName.)
-	const spawnPendingSentinel = "__pending__"
 	r.mu.Lock()
 	if existing, taken := r.byName[spec.Name]; taken && existing != spawnPendingSentinel {
 		r.mu.Unlock()
@@ -1600,11 +1607,10 @@ func (r *Runtime) markExited(id string) {
 func (r *Runtime) Assign(name string, team string, role Role) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.Assign: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.Assign: %w", err)
 	}
-	info := r.info[id]
 	info.Team = team
 	info.Role = role
 	if role == RoleShepherd {
@@ -1874,14 +1880,14 @@ func (r *Runtime) TeamWorstBand(teams []string) TrustBand {
 // event actor for audit attribution — see #89).
 func (r *Runtime) SetScorecard(caller, name string, sc Scorecard) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.SetScorecard: unknown session %q", name)
+		return fmt.Errorf("runtime.SetScorecard: %w", err)
 	}
 	sc.At = time.Now().UTC()
-	r.info[id].Scorecard = &sc
-	r.info[id].TrustBand = BandFromScorecard(&sc)
+	info.Scorecard = &sc
+	info.TrustBand = BandFromScorecard(&sc)
 	r.cond.Broadcast()
 	r.mu.Unlock()
 	if caller == "" {
@@ -1900,12 +1906,11 @@ func (r *Runtime) SetScorecard(caller, name string, sc Scorecard) error {
 // surfaced for "last_verdict" but don't bump InterventionCount.
 func (r *Runtime) RecordVerdict(caller, name, verdict, msg string) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.RecordVerdict: unknown session %q", name)
+		return fmt.Errorf("runtime.RecordVerdict: %w", err)
 	}
-	info := r.info[id]
 	info.LastVerdict = verdict
 	info.LastVerdictAt = time.Now().UTC()
 	info.LastVerdictMsg = msg
@@ -1977,11 +1982,11 @@ func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionIn
 func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.UpdateStatSheet: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.UpdateStatSheet: %w", err)
 	}
-	cur := r.info[id].StatSheet
+	cur := info.StatSheet
 	if patch.ContextBudget != 0 {
 		cur.ContextBudget = patch.ContextBudget
 	}
@@ -2000,8 +2005,8 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	if patch.ToolAllowlist != nil {
 		cur.ToolAllowlist = patch.ToolAllowlist
 	}
-	r.info[id].StatSheet = cur
-	_ = r.persistInfoLocked(r.info[id])
+	info.StatSheet = cur
+	_ = r.persistInfoLocked(info)
 	return nil
 }
 
@@ -2012,14 +2017,14 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 // two-write pattern as the shepherd bootstrap.
 func (r *Runtime) PokePrompt(name string, body string) error {
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
-		return fmt.Errorf("runtime.PokePrompt: unknown session %q", name)
+		return fmt.Errorf("runtime.PokePrompt: %w", err)
 	}
-	sess := r.sessions[id]
-	r.info[id].SystemPrompt = body
-	_ = r.persistInfoLocked(r.info[id])
+	sess := r.sessions[r.byName[name]]
+	info.SystemPrompt = body
+	_ = r.persistInfoLocked(info)
 	r.mu.Unlock()
 	if sess == nil {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
@@ -2042,12 +2047,12 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 func (r *Runtime) Pause(name string, paused bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.Pause: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.Pause: %w", err)
 	}
-	r.info[id].Paused = paused
-	_ = r.persistInfoLocked(r.info[id])
+	info.Paused = paused
+	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
 }
@@ -2059,17 +2064,84 @@ func (r *Runtime) Pause(name string, paused bool) error {
 func (r *Runtime) SetIcon(name, icon string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[name]
-	if !ok {
-		return fmt.Errorf("runtime.SetIcon: unknown session %q", name)
+	info, err := r.agentLocked(name)
+	if err != nil {
+		return fmt.Errorf("runtime.SetIcon: %w", err)
 	}
-	r.info[id].Icon = icon
-	_ = r.persistInfoLocked(r.info[id])
+	info.Icon = icon
+	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
 }
 
-// Stop closes the named session's PTY and removes it from the registry.
+// ErrBusy is the error for an agent that has no session because it is being
+// started, restarted or handed off. The same call works once that is done.
+var ErrBusy = errors.New("try again when that is done")
+
+// agentLocked is what is known of the agent called name. The caller holds mu. A
+// name is reserved before its agent is there: whoever reads info by name asks
+// here, because there is none until then.
+func (r *Runtime) agentLocked(name string) (*SessionInfo, error) {
+	id, reserved := r.byName[name]
+	switch info := r.info[id]; {
+	case info != nil:
+		return info, nil
+	case r.restarting[name]:
+		return nil, errRestarting(name)
+	case reserved:
+		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
+	}
+	return nil, fmt.Errorf("unknown session %q", name)
+}
+
+func errRestarting(name string) error {
+	return fmt.Errorf("%q is being restarted or handed off; %w", name, ErrBusy)
+}
+
+// Busy is ErrBusy with the reason while the agent has no session yet, else nil.
+func (r *Runtime) Busy(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, err := r.agentLocked(name); errors.Is(err, ErrBusy) {
+		return err
+	}
+	return nil
+}
+
+// claim is for whoever stops agents to start one of them again. It returns what is
+// known of each, and release, to be called at the end. Until then nobody else can
+// claim them: two restarts at once stop each other's start, and leave two agents
+// with one name or none.
+func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range names {
+		if r.restarting[name] {
+			return nil, nil, errRestarting(name)
+		}
+		info, err := r.agentLocked(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		agents = append(agents, *info)
+	}
+	if r.restarting == nil {
+		r.restarting = map[string]bool{}
+	}
+	for _, name := range names {
+		r.restarting[name] = true
+	}
+	return agents, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, name := range names {
+			delete(r.restarting, name)
+		}
+	}, nil
+}
+
+// Stop closes the named session's PTY and removes it from the registry. While the
+// agent is only being started there is nothing to stop yet: the error is ErrBusy.
 //
 // #258 — also calls containerRuntime.StopContainer so the sibling
 // podman/docker container is actually terminated. Pre-#258 this
@@ -2078,7 +2150,11 @@ func (r *Runtime) SetIcon(name, icon string) error {
 // counted 19 zombie chepherd-agent-* containers on `podman ps -a`).
 // StopContainer is best-effort — a container that's already gone is
 // not an error.
-func (r *Runtime) Stop(name string) error {
+func (r *Runtime) Stop(name string) error { return r.stop(name, "") }
+
+// stop is Stop. With an ID it stops only that session of the agent: a restart must
+// not bring back an agent that somebody else stopped or replaced since its claim.
+func (r *Runtime) stop(name, only string) error {
 	// #272 — log every Stop entry/exit so silent-Stop bugs are traceable.
 	// Walker on #258 (round 2) found zero log lines for a Stop click;
 	// either Runtime.Stop's name lookup returned "unknown session" + early-
@@ -2087,23 +2163,22 @@ func (r *Runtime) Stop(name string) error {
 	// stderr.
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: enter Runtime.Stop\n", name)
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	id := r.byName[name]
+	info, err := r.agentLocked(name)
+	if only != "" && id != only {
+		err = fmt.Errorf("somebody else stopped, renamed or replaced %q", name)
+	}
+	if err != nil {
 		r.mu.Unlock()
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: not in byName registry — returning unknown-session error (no container teardown attempted)\n", name)
-		return fmt.Errorf("runtime.Stop: unknown session %q", name)
+		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: %v (no container teardown attempted)\n", name, err)
+		return fmt.Errorf("runtime.Stop: %w", err)
 	}
 	s := r.sessions[id]
 	// #404 P0.3 — snapshot team + role BEFORE we delete info so we can
 	// emit a leave event with the right fields after the mutex
 	// unlock. The event must fire AFTER the registry mutation so peer
 	// fan-out + briefing regen reflect post-leave state.
-	var leaveTeam string
-	var leaveRole string
-	if info := r.info[id]; info != nil {
-		leaveTeam = info.Team
-		leaveRole = string(info.Role)
-	}
+	leaveTeam, leaveRole := info.Team, string(info.Role)
 	delete(r.sessions, id)
 	delete(r.byName, name)
 	delete(r.info, id)
@@ -2493,16 +2568,16 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	id, ok := r.byName[oldName]
-	if !ok {
-		return fmt.Errorf("runtime.Rename: unknown session %q", oldName)
+	info, err := r.agentLocked(oldName)
+	if err != nil {
+		return fmt.Errorf("runtime.Rename: %w", err)
 	}
 	if _, taken := r.byName[newName]; taken {
 		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
 	}
-	r.info[id].Name = newName
+	info.Name = newName
+	r.byName[newName] = r.byName[oldName]
 	delete(r.byName, oldName)
-	r.byName[newName] = id
 	// Cascade through memberships keyed by agent name
 	for key, m := range r.memberships {
 		if m.AgentName == oldName {
@@ -2523,15 +2598,15 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // AgentSlug, Cwd, Role, Team, SystemPrompt, and StatSheet. Used for
 // re-priming an agent after editing its prompt/skills (when poke-prompt
 // isn't strong enough). Returns the new SessionInfo on success. When no
-// account works for the start, the agent is not stopped.
+// account works for the start, the agent is not stopped. While the agent is
+// already being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Restart(name string) (*SessionInfo, error) {
-	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Restart: unknown session %q", name)
+	agents, release, err := r.claim(name)
+	if err != nil {
+		return nil, fmt.Errorf("runtime.Restart: %w", err)
 	}
-	info := r.info[id]
+	defer release()
+	info := agents[0]
 	spec := SpawnSpec{
 		Name:         info.Name,
 		AgentSlug:    info.AgentSlug,
@@ -2544,11 +2619,10 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 
 		ClaudeTokenID: info.ClaudeTokenID,
 	}
-	r.mu.Unlock()
 	if err := r.chooseSignIn(&spec); err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
 	}
-	if err := r.Stop(name); err != nil {
+	if err := r.stop(name, info.ID); err != nil {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
@@ -2571,24 +2645,17 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 //
 // The source agent is stopped after the copy completes, and neither agent is
 // when no account works for the start.
-// Returns the new target SessionInfo on success.
+// Returns the new target SessionInfo on success. While either agent is already
+// being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
-	r.mu.Lock()
-	srcID, ok := r.byName[source]
-	if !ok {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Handoff: unknown source session %q", source)
+	agents, release, err := r.claim(source, target)
+	if err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: %w", err)
 	}
-	srcInfo := r.info[srcID]
+	defer release()
+	srcInfo, dstInfo := agents[0], agents[1]
 	uuid := srcInfo.ClaudeUUID
 	srcHome := srcInfo.AgentHomeDir
-
-	dstID, ok2 := r.byName[target]
-	if !ok2 {
-		r.mu.Unlock()
-		return nil, fmt.Errorf("runtime.Handoff: unknown target session %q", target)
-	}
-	dstInfo := r.info[dstID]
 	dstHome := dstInfo.AgentHomeDir
 	dstSpec := SpawnSpec{
 		Name:         dstInfo.Name,
@@ -2601,7 +2668,6 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 
 		ClaudeTokenID: dstInfo.ClaudeTokenID,
 	}
-	r.mu.Unlock()
 
 	if uuid == "" {
 		return nil, fmt.Errorf("runtime.Handoff: source %q has no active Claude session UUID", source)
@@ -2629,10 +2695,13 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		return nil, fmt.Errorf("runtime.Handoff: write target JSONL: %w", err)
 	}
 
-	// Stop source, then restart target with --resume.
-	_ = r.Stop(source)
+	// Restart target with --resume. It is stopped first: when somebody else stopped
+	// it meanwhile, it stays stopped and the source runs on.
+	if err := r.stop(target, dstInfo.ID); err != nil {
+		return nil, fmt.Errorf("runtime.Handoff: %q was not stopped: %w", source, err)
+	}
 	time.Sleep(500 * time.Millisecond)
-	_ = r.Stop(target)
+	_ = r.stop(source, srcInfo.ID)
 	time.Sleep(500 * time.Millisecond)
 
 	dstSpec.AgentArgs = append(dstSpec.AgentArgs, "--resume", uuid)
@@ -4257,7 +4326,7 @@ var claudeOAuthTimeout = 10 * time.Second
 // fresh access+refresh pair back into the same JSON shape, and returns
 // it. ok is false when the input comes back as it was: the token is still
 // comfortably valid, there is nothing to renew it with, or the service
-// refused. err is errNoAnswer when the service did not say either way.
+// refused the token. err is errNoAnswer when it said nothing about the token.
 //
 // This is the permanent fix for the "agent shows OAuth login screen
 // even though credentials are present" bug (operator walk 2026-05-28,
@@ -4317,13 +4386,6 @@ func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err er
 		return noAnswer(err)
 	}
 	defer resp.Body.Close()
-	switch code := resp.StatusCode; {
-	case code >= 200 && code < 300:
-	case code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests:
-		return payload, false, nil // refused
-	default:
-		return noAnswer(resp.Status)
-	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 	if err != nil {
 		return noAnswer(err)
@@ -4332,8 +4394,18 @@ func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err er
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"` // seconds
+		Error        string `json:"error"`
 	}
-	if json.Unmarshal(raw, &tokRes) != nil || tokRes.AccessToken == "" {
+	readable := json.Unmarshal(raw, &tokRes) == nil
+	switch code := resp.StatusCode; {
+	case code >= 200 && code < 300:
+	case (code == http.StatusBadRequest || code == http.StatusUnauthorized) && readable && tokRes.Error == "invalid_grant":
+		return payload, false, nil // refused: the token is spent, revoked or expired
+	default:
+		// Also a 400 or 401 without a readable error: its meaning is not known, and a wrong "refused" costs the account, a wrong "no answer" a retry.
+		return noAnswer(resp.Status)
+	}
+	if !readable || tokRes.AccessToken == "" {
 		return noAnswer("an answer without a token") // the login page of a network, for one
 	}
 

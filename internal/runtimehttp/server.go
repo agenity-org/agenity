@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -1610,6 +1611,14 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		sess, info = s.rt.Get(name)
 	}
 	if sess == nil {
+		// An agent that is just being started has no session either. It is not gone,
+		// and deleting its row would not stop it.
+		if s.rt != nil && (sub == "" && r.Method == http.MethodDelete || sub == "restart" || sub == "handoff") {
+			if err := s.rt.Busy(name); err != nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+				return
+			}
+		}
 		// #357 P0: distinguish persisted-but-not-live (410 Gone, can
 		// resume) from never-existed (404, definitive). The dashboard
 		// uses the distinction to stop the 5s WebSocket attach loop on
@@ -1667,7 +1676,10 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		_ = s.rt.Stop(name)
+		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+			return
+		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
 		// next chepherd restart doesn't auto-resume a stopped container
 		// and re-create the orphan. Without this, every live DELETE

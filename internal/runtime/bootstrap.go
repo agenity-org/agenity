@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -110,11 +111,11 @@ For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 
 	shepherdTeams := func() []string {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		id, ok := r.byName[name]
-		if !ok {
+		info, err := r.agentLocked(name)
+		if err != nil {
 			return nil
 		}
-		return r.info[id].Shepherding
+		return info.Shepherding
 	}
 
 	nextInterval := func() time.Duration {
@@ -189,12 +190,11 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 	// Get the old shepherd's spawn context so the replacement gets the
 	// same team + cwd + system prompt.
 	r.mu.Lock()
-	id, ok := r.byName[name]
-	if !ok {
+	info, err := r.agentLocked(name)
+	if err != nil {
 		r.mu.Unlock()
 		return
 	}
-	info := r.info[id]
 	team := info.Team
 	cwd := info.Cwd
 	agentSlug := info.AgentSlug
@@ -234,13 +234,21 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 // that works, the old one stays, and it is tried again every few minutes, as
 // often as the background looks at the accounts: nobody else would replace it.
 func (r *Runtime) ReplaceShepherd(spec SpawnSpec, old *session.Session) (*SessionInfo, *session.Session, error) {
+	var release func()
 	for said := false; ; said = true {
 		if live, _ := r.Get(spec.Name); live != old {
 			return nil, nil, fmt.Errorf("somebody else stopped or replaced %q", spec.Name)
 		}
 		err := r.chooseSignIn(&spec)
 		if err == nil {
-			break
+			// Claimed only now: a person may restart it during the wait.
+			if _, release, err = r.claim(spec.Name); err == nil {
+				break
+			}
+			if !errors.Is(err, ErrBusy) {
+				return nil, nil, err // stopped meanwhile
+			}
+			spec.signIn = nil // too old by the next time
 		}
 		if !said {
 			r.RecordEvent(Event{
@@ -250,8 +258,11 @@ func (r *Runtime) ReplaceShepherd(spec SpawnSpec, old *session.Session) (*Sessio
 		}
 		time.Sleep(r.credRefreshInterval)
 	}
-	// The stop also unmaps the name, so that the new one can claim it.
-	_ = r.Stop(spec.Name)
+	defer release()
+	// The stop also unmaps the name, so that the new one can take it.
+	if err := r.stop(spec.Name, old.ID); err != nil {
+		return nil, nil, err
+	}
 	time.Sleep(2 * time.Second)
 	return r.Spawn(spec)
 }

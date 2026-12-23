@@ -68,11 +68,11 @@ func TestARefusedStartStopsNobody(t *testing.T) {
 		"restart": func(r *Runtime) (*SessionInfo, error) { return r.Restart("b") },
 		"handoff": func(r *Runtime) (*SessionInfo, error) { return r.Handoff("a", "b") },
 	} {
-		for why, status := range map[string]int{"refused": http.StatusUnauthorized, "no answer": http.StatusServiceUnavailable} {
+		for why, answer := range map[string]http.HandlerFunc{"refused": refuses, "no answer": says(http.StatusServiceUnavailable)} {
 			t.Run(name+"/"+why, func(t *testing.T) {
 				r, store, vault := crew(t, map[string]Role{"a": RoleWorker, "b": RoleShepherd})
 				e := newTokenEndpoint(t, "work")
-				e.answers(says(status))
+				e.answers(answer)
 				_ = vault.UpdateValue("work", signIn("work", -time.Minute))
 				before := map[string]string{"a": known(t, r, store, "a"), "b": known(t, r, store, "b")}
 				_, target := r.Get("b")
@@ -93,7 +93,7 @@ func TestARefusedStartStopsNobody(t *testing.T) {
 				}
 
 				want := "work"
-				if status == http.StatusUnauthorized {
+				if why == "refused" {
 					want = "private" // the person signs in again
 					_ = vault.UpdateValue(want, signIn(want, time.Hour))
 				} else {
@@ -132,18 +132,26 @@ func TestAnOutageMovesNoAgentToAnotherAccount(t *testing.T) {
 	}
 }
 
-// Only a clear refusal says that an account is dead.
+// An account is dead when the service says so about its token, and only then. An
+// answer about this program, or one of a proxy on the way, says nothing about it.
 func TestOnlyARefusalMakesAnAccountDead(t *testing.T) {
+	const page, grant, client, question = "<!DOCTYPE html><title>Just a moment...</title>",
+		`{"error":"invalid_grant"}`, `{"error":"invalid_client"}`, `{"error":"invalid_request"}`
 	hangs := func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() }
-	loginPage := func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>Welcome to our network</html>") }
 	for name, c := range map[string]struct {
 		answer http.HandlerFunc // nil: nobody listens
 		dead   bool
 	}{
-		"400": {says(http.StatusBadRequest), true}, "401": {says(http.StatusUnauthorized), true}, "403": {says(http.StatusForbidden), true},
-		"408": {says(http.StatusRequestTimeout), false}, "429": {says(http.StatusTooManyRequests), false},
-		"500": {says(http.StatusInternalServerError), false}, "503": {says(http.StatusServiceUnavailable), false},
-		"never answers": {hangs, false}, "nobody listens": {nil, false}, "another page": {loginPage, false},
+		"400 invalid_grant": {replies(400, grant), true}, "401 invalid_grant": {replies(401, grant), true},
+		"400 invalid_client": {replies(400, client), false}, "401 invalid_client": {replies(401, client), false},
+		"400 invalid_request":  {replies(400, question), false},
+		"400 without an error": {replies(400, `{}`), false}, "401 without an error": {replies(401, `{}`), false},
+		"401 with nested error": {replies(401, `{"type":"error","error":{"type":"authentication_error"}}`), false},
+		"400 page":              {replies(400, page), false}, "401 page": {replies(401, page), false}, "401 empty": {replies(401, ""), false},
+		"403": {says(403), false}, "403 page": {replies(403, page), false}, "403 invalid_grant": {replies(403, grant), false},
+		"404": {says(404), false}, "407": {says(407), false}, "408": {says(408), false}, "429": {says(429), false},
+		"500": {says(500), false}, "503": {says(503), false}, "200 page": {replies(200, page), false}, "200 invalid_grant": {replies(200, grant), false},
+		"never answers": {hangs, false}, "nobody listens": {nil, false},
 	} {
 		for _, stored := range []string{"work", hostAccount} {
 			t.Run(name+"/"+stored, func(t *testing.T) {
@@ -199,7 +207,7 @@ func TestOneStartAsksASilentServiceOnce(t *testing.T) {
 			calls := 0
 			e.answers(func(w http.ResponseWriter, req *http.Request) {
 				if calls++; calls == 1 && c.refuses != "" {
-					says(http.StatusUnauthorized)(w, req)
+					refuses(w, req)
 					return
 				}
 				<-req.Context().Done()
@@ -223,15 +231,12 @@ func TestOneStartAsksASilentServiceOnce(t *testing.T) {
 	}
 }
 
-// stopHook does something while an agent is being stopped.
-type stopHook struct {
-	*fakeContainerRuntime
-	during func()
-}
-
-func (s stopHook) StopContainer(name string) error {
-	s.during()
-	return s.fakeContainerRuntime.StopContainer(name)
+// whileStopping does something while an agent of r is being stopped.
+func whileStopping(r *Runtime, during func()) {
+	f := r.containerRuntime.(*fakeContainerRuntime)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.during = during
 }
 
 // The account is chosen before the stop, and the start uses that one: it does not
@@ -241,7 +246,7 @@ func TestAStartUsesTheAccountChosenBeforeTheStop(t *testing.T) {
 	_ = vault.UpdateValue("private", signIn("private", 8*time.Hour))
 	e := newTokenEndpoint(t, "work")
 	_ = vault.UpdateValue("work", signIn("work", -time.Minute))
-	r.containerRuntime = stopHook{&fakeContainerRuntime{}, func() { _ = vault.UpdateValue("work", signIn("work", -time.Hour)) }}
+	whileStopping(r, func() { _ = vault.UpdateValue("work", signIn("work", -time.Hour)) })
 	info, err := r.Restart("a")
 	if err != nil {
 		t.Fatal(err)
@@ -262,14 +267,14 @@ func TestAStartUsesTheAccountChosenBeforeTheStop(t *testing.T) {
 // one. It is tried again until there is, and the new one has the same pick.
 func TestTheShepherdIsReplacedOnceAnAccountWorks(t *testing.T) {
 	for why, c := range map[string]struct {
-		status  int
+		answer  http.HandlerFunc
 		private bool // a newer account works all the time
 		then    func(*tokenEndpoint, listedVault)
 		account string
 		pick    string
 	}{
-		"no answer": {http.StatusServiceUnavailable, true, func(e *tokenEndpoint, _ listedVault) { e.answers(nil) }, "work", "work"},
-		"refused": {http.StatusUnauthorized, false, func(_ *tokenEndpoint, v listedVault) {
+		"no answer": {says(http.StatusServiceUnavailable), true, func(e *tokenEndpoint, _ listedVault) { e.answers(nil) }, "work", "work"},
+		"refused": {refuses, false, func(_ *tokenEndpoint, v listedVault) {
 			_ = v.UpdateValue("private", signIn("private", time.Hour)) // the person signs in again
 		}, "private", ""},
 	} {
@@ -280,7 +285,7 @@ func TestTheShepherdIsReplacedOnceAnAccountWorks(t *testing.T) {
 			}
 			r.shepherdHandoffTime, r.credRefreshInterval = 0, 20*time.Millisecond
 			e := newTokenEndpoint(t, "work")
-			e.answers(says(c.status))
+			e.answers(c.answer)
 			_ = vault.UpdateValue("work", signIn("work", -time.Minute))
 			before := known(t, r, store, "boss")
 			sess, old := r.Get("boss")
