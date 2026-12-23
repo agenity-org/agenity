@@ -1,0 +1,45 @@
+# The workspace image for OpenOva, built by hand order: a push to this branch.
+# The recipe is the platform's own (products/agenity/Containerfile). The image is
+# published only after a browser has walked through the wizard on it.
+name: openova-image
+on: {push: {branches: [image/openova-workspace]}}
+permissions: {contents: read}
+env:
+  AGENITY: 688837dd73f09cf0aca1c99121af6457701eb913
+  OPENOVA: f23cde7bf10dd51bf1f05ba9fe1a9b430aac7062
+  IMAGE: ghcr.io/agenity-org/agenity-workspace
+  TAG: 0.9.16-688837dd
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: openova-io/openova, ref: "${{ env.OPENOVA }}", path: openova}
+      - name: Build
+        run: >
+          docker build -q -f openova/products/agenity/Containerfile
+          --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=$TAG --build-arg COMMIT=$AGENITY
+          --label org.opencontainers.image.source=https://github.com/agenity-org/agenity
+          --label org.opencontainers.image.revision=$AGENITY
+          -t img -t $IMAGE:$TAG openova
+      - name: The programs are in it
+        run: docker run --rm --entrypoint sh img -c 'set -e; node --version; /usr/bin/claude --version; test -x /usr/local/bin/openova-mcp; grep -qE "_astro/Dashboardws\.[A-Za-z0-9_-]+\.js" /app/web/dist/app/index.html'
+      - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null
+      - name: A browser walks through the wizard
+        shell: bash
+        run: |
+          python3 .github/try/walk.py | tee walk.txt
+          ! grep -q FAILED walk.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: shots, path: shots}
+      - name: Publish
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$IMAGE:$TAG"
+          echo "RESULT $(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
+          docker image inspect "$IMAGE:$TAG" --format 'RESULT {{.Architecture}} {{.Size}} bytes'
