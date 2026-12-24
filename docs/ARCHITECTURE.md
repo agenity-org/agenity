@@ -1,6 +1,6 @@
 # Architecture of Agenity
 
-This is what the code of version 0.10.0 does (December 2026), written for a developer or operator who is new to it. The older
+This is what the code of version 0.11.0 does (December 2026), written for a developer or operator who is new to it. The older
 [V0.9.2-ARCHITECTURE.md](V0.9.2-ARCHITECTURE.md) is the design of June 2026, and parts of it were never built. Where the two disagree, this
 document describes the code. Its sections 2, 5, 22 and 23 (ideas), 6 (A2A methods) and 19 (hub) still help.
 
@@ -86,7 +86,8 @@ without the image no agent starts, and the answer says how to build it.
   `tools/mounted/tools.sock` in its state folder, which is mounted into the container. A small process there (`cmd/with_tools_port.go`)
   opens port 9090 inside the container and hands everything on to the socket. No port of the machine need be open to containers.
 - `scripts/start.sh`: the daemon is in a container named `chepherd` and starts the agents beside it through the machine's podman. They share
-  its network and find the tools at `127.0.0.1:9090`.
+  its network and find the tools at `127.0.0.1:9090`. On the machine the script opens the same port, on `127.0.0.1` only, for your own
+  programs; the agents do not need it.
 - On a Mac and with Docker Desktop, containers run in a virtual machine. An agent looks for the tools there under the name that containers
   have for your machine. Not tried with real containers yet.
 
@@ -123,8 +124,12 @@ sequenceDiagram
 More about messages:
 - An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
-- The person writes in the team transcript: `@<agent>` reaches that agent, `@everyone` the team, and a message without a name goes to the
-  lead of the team. What an agent sends to `operator` or `human` lands in the person's inbox.
+- The person writes in the team transcript: `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
+  leads the team (`internal/runtimehttp/team_transcript.go`): a Scrum Master, a Tech Lead, an orchestrator, an architect or a shepherd, in
+  this order; when there is none, to the agent that the person started first. Only agents that run count, as long as there is one, and one
+  that was moved to another team comes last in its old one. What an agent sends to `operator` or `human` lands in the person's inbox.
+- With each message the daemon stores who is in the team at that moment, so the page still shows what agents wrote when they have ended. It
+  reads the newest 200 messages to agents, of all teams together.
 - Text only. A task stays `working`: nothing in the daemon marks it as done. Grants can be stored, but no message needs one: private
   channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 
@@ -161,6 +166,7 @@ agent at `/workspace`; without containers, sign-ins and conversations in the per
 start until somebody stops it or it ends by itself without an error. The table `desired_agents` holds its name, folder, briefing, model,
 teams, roles and the ID of its Claude conversation; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
 killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
+Which agent started another one is kept too, because it may stop that one (section 6).
 Claude Code goes on with its conversation, other programs begin a new one. What an agent was working on stops, and Agenity sends it no
 message before somebody writes to it. Only a schedule inside Claude Code, as with `/loop`, goes on by itself.
 
@@ -172,17 +178,18 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 | there is no working Claude account | It waits until there is one |
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
 
-**A restart loses** what is only in memory: the person's inbox, events, reviews, scores and notes, connected peers, and grants made with the
-tool `agenity.grant_channel`. **One copy only:** SQLite is one file with one connection, and the live state (terminals, the lock for
-renewing an account) is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`), where the
-file system has locks.
+**A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
+notes, connected peers, and grants made with the tool `agenity.grant_channel`. **The end** ends the agents too and waits for them, up to 15
+seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and the live state (terminals, the
+lock for renewing an account) is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`),
+where the file system has locks.
 
 ## 6. Who may reach what
 
 | Who | Shows | Reaches |
 |---|---|---|
 | A person, and their own programs | The sign-in token | The API with all terminals, and the tools |
-| An agent | Its own credential | The tools, in its own name. The API does not take it |
+| An agent | Its own credential | The tools that its role has, in its own name. The API does not take it |
 | A page of another website in the person's browser | | It does not have the token. In front of the dashboard's port a check also looks at which page asks (below) |
 | Another host on the hub | | It can send messages. The hub does not carry the API |
 
@@ -190,12 +197,31 @@ file system has locks.
   roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
   `/healthz`, the agent cards under `/a2a/` and the public signing keys need none.
 - **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
-  gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory. With the tools (`internal/mcpserver/server.go`) agents send and
-  read messages, ask for a person, see their peers, start and stop agents, and work with teams, reviews and the code graph.
+  gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory.
+- **What it opens follows from the role** that the agent has at the moment of the call (`internal/runtime/standing.go`). One table,
+  `internal/mcpserver/rights.go`, says who may use which tool; a tool without a line there is unknown.
+
+  | Who | May |
+  |---|---|
+  | Every agent | send and read messages, ask for a person, see its peers, use the code graph, start workers in its own teams, pause and stop those that it started |
+  | A reviewer, a tester, an architect | also review others |
+  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams |
+  | A shepherd | what an orchestrator may, but for arranging teams; also write scores and verdicts |
+  | A person | everything. Nobody else makes, changes or stops a shepherd or an orchestrator |
+
+  A Tech Lead and a Scrum Master are orchestrators; a role with a name that the daemon does not know is a worker. A refusal says who can help
+  and stands in the events. This is a rule of the tools, not a wall: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
   address in the browser, in `Host` or `X-Forwarded-Host`.
+- **A GET stores nothing and starts nothing,** whoever makes a browser send it. `internal/runtimehttp/gets_test.go` asks the routes one by
+  one and finds new ones by itself; it leaves out the board, which asks GitHub. One exception: a list of git providers in the form of an old
+  version is written anew by whoever reads it first. That is the start of the daemon, or a GET when the start could not write it.
+- **An open terminal ends after 15 minutes, at most a minute more** (`internal/runtimehttp/attach.go`), and so does each live stream of the
+  dashboard. A sign-in gate in front is asked only when a connection opens; this way it is asked again. The dashboard connects again by
+  itself and goes on at the same byte of the output. In the last minute no new output follows; it is for what was typed and is still on its
+  way. `--reconnect-after` sets another time.
 
 | `CHEPHERD_AUTH_MODE` | What happens |
 |---|---|
@@ -204,7 +230,10 @@ file system has locks.
 | `oidc` (also the preset `enterprise`), or an unknown word | The daemon does not start and says what to do. `oidc` is not built |
 
 With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the
-gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then.
+gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then. Two rules
+hold only with `none`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
+cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host or Claude with a stored key, or reads many files, is open to
+programs ten times a minute.
 
 ### The vault file
 
@@ -239,7 +268,7 @@ old refresh token is dead. So each account needs exactly one renewer.
 | Port | What | Default |
 |---|---|---|
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
-| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`). Not metrics | `127.0.0.1` with `agenity run` |
+| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic | Only in that program |
 | 9889 | The relay | Only in that program |
@@ -276,7 +305,7 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | Still called chepherd, the name until June 2026 | Why it still works |
 |---|---|
 | Command `chepherd` | `agenity` is a link to the same program |
-| Settings `CHEPHERD_*` | `AGENITY_*` is copied to the old name when a program starts (`internal/envalias/envalias.go`). When both are set, the old one wins. `scripts/start.sh` itself reads only the old names, except `AGENITY_AGENTS_COME_BACK` |
+| Settings `CHEPHERD_*` | `AGENITY_*` is copied to the old name when a program starts (`internal/envalias/envalias.go`). When both are set, the old one wins. `scripts/start.sh` itself reads only the old names, except `AGENITY_AGENTS_COME_BACK` and `AGENITY_RECONNECT_AFTER` |
 | Tools `chepherd.<tool>` | The tools are `agenity.<tool>`; the old name is still accepted (`internal/mcpserver/tool_name.go`) |
 | State folder, containers `chepherd-agent-...`, image `chepherd-agent:latest`, header `X-Chepherd-Token` | Not renamed: these are the only names that work |
 
