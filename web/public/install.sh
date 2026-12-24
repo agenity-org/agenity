@@ -96,7 +96,7 @@ curl -fsSL "${URL}" -o "${TMP_DIR}/chepherd.tar.gz"
 mkdir -p "${BIN_DIR}"
 tar -xzf "${TMP_DIR}/chepherd.tar.gz" -C "${TMP_DIR}"
 mv "${TMP_DIR}/chepherd" "${BIN_DIR}/chepherd"
-chmod +x "${BIN_DIR}/chepherd"
+chmod 755 "${BIN_DIR}/chepherd" # whatever the umask is: an agent in a container can be another user
 ln -sf chepherd "${BIN_DIR}/agenity"
 color ok "installed: ${BIN_DIR}/chepherd"
 

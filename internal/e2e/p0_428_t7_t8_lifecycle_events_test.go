@@ -53,28 +53,14 @@ import (
 //
 // Named assertions:
 //
-//	T7.G1 — pre-stop: B's CLAUDE.md lists A as peer (the initial
-//	        spawn briefing fires SYNCHRONOUSLY in the spawn handler,
-//	        so the host can still write it before the container's
-//	        :U bind-mount chowns the home dir)
+//	T7.G1 — pre-stop: B's CLAUDE.md lists A as peer
 //	T7.G2 — DELETE /api/v1/sessions/A returns 200
 //	T7.G3 — chepherd stderr emits the [chepherd-stop] log line
-//	T7.G4 — chepherd stderr emits a regen-attempt log line for B
-//	        (the SURVIVING peer) AFTER the stop, proving the event
-//	        chain (Stop → emit Leave → teamEventLoop → fanOut →
-//	        scheduleBriefingRegen → materializeAgentBriefing(B))
-//	        actually fired
-//	T7.G5 — DEFERRED: post-stop file-content check on B's CLAUDE.md.
-//	        Stub-shell containers run as a non-root user; the
-//	        :U bind-mount chowns the home dir at container start →
-//	        host's materializeAgentBriefing hits "permission denied"
-//	        on the post-stop regen write. The CHAIN runs (G4 proves
-//	        it); the WRITE fails because of this test-environment
-//	        ownership quirk. Real claude-code containers run as
-//	        root-in-namespace which maps back to the host UID, so
-//	        production regen writes succeed. T7.G5 lifts to a
-//	        real-claude follow-up test when #436 unfreezes the
-//	        live-claude path (where the :U remap is benign).
+//	T7.G4 — AFTER the stop the briefing of B, the SURVIVING peer, is
+//	        written once more, all files of it: the event chain (Stop →
+//	        emit Leave → teamEventLoop → fanOut → scheduleBriefingRegen
+//	        → materializeAgentBriefing(B)) fired
+//	T7.G5 — post-stop: B's CLAUDE.md does not list A any more
 func TestT7_StopSessionRegeneratesPeerBriefings(t *testing.T) {
 	h := bootE2EHarness(t)
 	const team = "t7-leave-team"
@@ -132,38 +118,27 @@ func TestT7_StopSessionRegeneratesPeerBriefings(t *testing.T) {
 		t.Errorf("T7.G3 FAIL: %v", err)
 	}
 
-	// T7.G4 — chepherd stderr emits a regen-attempt log line for B
-	// (the SURVIVING peer) AFTER the stop log. This proves the
-	// event chain:
-	//   Runtime.Stop → emit TeamEventLeave → teamEventLoop →
-	//   fanOutTeamEvent → scheduleBriefingRegen (1s debounce) →
-	//   timer fires → materializeAgentBriefing(B)
-	// fired. The materialize function ALWAYS logs (either the
-	// success line or the per-error line), so its presence in
-	// stderr after the stop boundary is the load-bearing signal.
-	if err := pollAssert(t, 5*time.Second, func() error {
-		stderr := h.ReadStderr()
-		stopIdx := strings.Index(stderr,
-			"[chepherd-stop] "+agentA+": enter Runtime.Stop")
-		if stopIdx < 0 {
+	// T7.G4 + T7.G5 — B's briefing is written once more, as a whole, and
+	// without A (1s debounce).
+	if err := pollAssert(t, 10*time.Second, func() error {
+		_, afterStop, stopped := strings.Cut(h.ReadStderr(), "[chepherd-stop] "+agentA+": enter Runtime.Stop")
+		if !stopped {
 			return fmt.Errorf("no stop log yet")
 		}
-		afterStop := stderr[stopIdx:]
-		// Look for ANY materializeAgentBriefing call targeting B
-		// (success "wrote CLAUDE.md" OR error "write CLAUDE.md:").
-		// Both indicate the chain fired.
-		if !strings.Contains(afterStop, "[chepherd-spawn-briefing] "+agentB+":") {
-			return fmt.Errorf("no regen attempt for B (%q) seen in stderr after Stop", agentB)
+		if err := briefed(afterStop, agentB, 1); err != nil {
+			return fmt.Errorf("T7.G4 FAIL: after the stop %w", err)
+		}
+		body, err := h.ReadCLAUDEMD(agentB)
+		if err != nil {
+			return fmt.Errorf("T7.G5 FAIL: B's CLAUDE.md: %w", err)
+		}
+		if strings.Contains(body, "`"+agentA+"`") {
+			return fmt.Errorf("T7.G5 FAIL: B's CLAUDE.md still lists A")
 		}
 		return nil
 	}); err != nil {
-		t.Errorf("T7.G4 FAIL: %v\n\n--- last 4KB stderr ---\n%s", err, tail(h.ReadStderr(), 4096))
+		t.Errorf("%v\n\n--- last 4KB stderr ---\n%s", err, tail(h.ReadStderr(), 4096))
 	}
-	// T7.G5 — see docstring: deferred to a real-claude follow-up
-	// once #436 unfreezes the live-claude harness path. The :U
-	// bind-mount chown'ing the sovereign-shell home dir prevents
-	// the host's post-stop materialize-briefing WRITE from
-	// succeeding; the CHAIN ran (G4 proved it).
 }
 
 // tail returns the last n bytes of s for compact log dumps in

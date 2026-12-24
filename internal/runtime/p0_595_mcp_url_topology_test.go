@@ -7,9 +7,8 @@
 // Broke every host-direct deploy (no `chepherd` container to resolve)
 // AND every deploy that bound MCP on a non-9090 port.
 //
-// Post-#595: deriveAgentMCPURL picks port from r.mcpListenAddr +
-// hostname from os.Getenv("HOSTNAME") — `chepherd` → container-pod
-// (chepherd-net DNS); anything else → host.containers.internal.
+// Post-#595: deriveAgentMCPURL picks the port from r.mcpListenAddr. Where the
+// tools are for an agent in a container is in agent_network_test.go.
 //
 // Refs #595 #398 #414.
 package runtime
@@ -17,60 +16,6 @@ package runtime
 import (
 	"testing"
 )
-
-func TestP0_595_DeriveAgentMCPURL_HostDirectDeploy(t *testing.T) {
-	// Operator boot: `chepherd run --mcp-listen 127.0.0.1:9095`. The
-	// process is host-direct (no `chepherd` HOSTNAME). Pre-#595 the
-	// spawn flow would write `ws://chepherd:9090/mcp/ws` which agents
-	// cannot resolve. Post-#595 it should pick the actual port +
-	// host.containers.internal hostname.
-	r := &Runtime{mcpListenAddr: "127.0.0.1:9095"}
-	t.Setenv("HOSTNAME", "openova-laptop") // simulate host-direct
-	got := r.deriveAgentMCPURL()
-	want := "ws://host.containers.internal:9095/mcp/ws"
-	if got != want {
-		t.Errorf("host-direct deploy: got %q want %q", got, want)
-	}
-}
-
-func TestP0_595_DeriveAgentMCPURL_ContainerPodDeploy(t *testing.T) {
-	// Canonical deploy: scripts/start.sh boots chepherd as the
-	// 'chepherd' container in chepherd-net. HOSTNAME==chepherd inside
-	// the container. Agents in chepherd-net resolve `chepherd` by name.
-	r := &Runtime{mcpListenAddr: "0.0.0.0:9090"}
-	t.Setenv("HOSTNAME", "chepherd")
-	got := r.deriveAgentMCPURL()
-	want := "ws://chepherd:9090/mcp/ws"
-	if got != want {
-		t.Errorf("container-pod deploy: got %q want %q", got, want)
-	}
-}
-
-func TestP0_595_DeriveAgentMCPURL_ContainerPodCustomPort(t *testing.T) {
-	// Container-pod deploy but operator bound MCP on a non-default
-	// port. The chepherd-net hostname is correct but the port must
-	// be the actual bound port, not the legacy 9090.
-	r := &Runtime{mcpListenAddr: "0.0.0.0:9099"}
-	t.Setenv("HOSTNAME", "chepherd")
-	got := r.deriveAgentMCPURL()
-	want := "ws://chepherd:9099/mcp/ws"
-	if got != want {
-		t.Errorf("container-pod custom port: got %q want %q", got, want)
-	}
-}
-
-func TestP0_595_DeriveAgentMCPURL_LegacyFallback_NoListenAddrSet(t *testing.T) {
-	// Pre-SetMCPListenAddr code paths (unit tests, legacy boots that
-	// don't yet call SetMCPListenAddr) fall back to ":9090" so they
-	// keep working unchanged. Hostname still resolves correctly.
-	r := &Runtime{mcpListenAddr: ""}
-	t.Setenv("HOSTNAME", "chepherd")
-	got := r.deriveAgentMCPURL()
-	want := "ws://chepherd:9090/mcp/ws"
-	if got != want {
-		t.Errorf("legacy fallback: got %q want %q", got, want)
-	}
-}
 
 // An agent beside the daemon got ws://host.containers.internal, a name that
 // only podman and docker give to containers, so it had none of Agenity's tools.

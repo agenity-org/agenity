@@ -326,6 +326,11 @@ type Runtime struct {
 	// explicit override is set — replaces the hardcoded :9090 fallback.
 	mcpListenAddr string
 
+	// How agents in containers reach the tool server, see agent_network.go.
+	inVM     string   // nameInVM
+	toolsDir *os.File // the folder of the socket that is mounted into them
+	toolsErr error
+
 	// #270 — instanceUUID is the 8-char SHA256 fingerprint of the
 	// absolute state-dir path. Two chepherd binaries with distinct
 	// --state-dir flags get distinct UUIDs → distinct container-name
@@ -364,6 +369,8 @@ type Runtime struct {
 	credRefreshInterval  time.Duration
 	credRefreshThreshold time.Duration
 
+	ports sync.Map // the start of a container → the session; see hearPorts
+
 	// shepherdHandoffTime is how long a shepherd that is to be replaced gets to
 	// write its handoff. Tests shorten it.
 	shepherdHandoffTime time.Duration
@@ -373,13 +380,8 @@ type Runtime struct {
 	shepherdStartTime, otherStartTime time.Duration
 
 	// credPusher writes the given credentials.json bytes into the named agent's
-	// running container at ~/.claude/.credentials.json (UID-translated via the
-	// container runtime). The daemon runs as host UID 1000 but the bind-mounted
-	// host file is chowned to the container's remapped UID (100999) by the `:U`
-	// mount option, so a host-side os.WriteFile gets EACCES every tick and the
-	// refresher silently never refreshes anything. Routing the write through
-	// `podman cp` (which translates UIDs) is the only path that lands. Default
-	// is r.pushCredToContainer (set in NewWithStore); overridable in tests so
+	// running container at ~/.claude/.credentials.json. Default is
+	// r.pushCredToContainer (set in NewWithStore); overridable in tests so
 	// the unit test doesn't require a live podman. #744.
 	credPusher func(agentName, containerName, payload string) error
 
@@ -596,38 +598,25 @@ func (r *Runtime) SetMCPListenAddr(addr string) {
 //
 // Detection:
 //   - Agents without containers are child processes of the daemon, on a
-//     machine, in a container or in a Kubernetes Pod: use the address the
-//     daemon listens on, or 127.0.0.1 when it listens on all of them. The
-//     two names below exist only for agents in containers.
-//   - HOSTNAME == "chepherd": running inside the canonical 'chepherd'
-//     container (per scripts/start.sh + chepherd-net). Agents in
-//     chepherd-net resolve "chepherd" by container name → use
-//     "ws://chepherd:<port>/mcp/ws".
-//   - Otherwise (the daemon on the machine, its agents in containers): use
-//     "ws://host.containers.internal:<port>/mcp/ws" so agents
-//     (typically slirp4netns or bridge-net) reach the host backend
-//     via Podman/Docker's host-loopback DNS.
+//     machine, in a container or in a Kubernetes Pod, and agents beside the
+//     daemon's own container share its network: use the address the daemon
+//     listens on, or 127.0.0.1 when it listens on all of them.
+//   - The containers run in a virtual machine: use their name for this machine.
+//   - Otherwise 127.0.0.1 of the container, which WithToolsPort hands on.
 //
 // Port comes from r.mcpListenAddr (set via SetMCPListenAddr after
 // MCP boot). Falls back to 9090 only when mcpListenAddr is unset
 // (legacy / test-mode pre-SetMCPListenAddr).
 func (r *Runtime) deriveAgentMCPURL() string {
 	port := mcpPortFromListenAddr(r.mcpListenAddr)
-	if r.containerRuntime != nil && r.containerRuntime.Name() == "bare" {
+	if r.sharedHome() || besideAgents() {
 		host, _, _ := net.SplitHostPort(r.mcpListenAddr)
 		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
 			host = "127.0.0.1"
 		}
 		return "ws://" + net.JoinHostPort(host, port) + "/mcp/ws"
 	}
-	hostname := os.Getenv("HOSTNAME")
-	if hostname == "chepherd" {
-		// In-container deploy: agents resolve via chepherd-net DNS.
-		return fmt.Sprintf("ws://chepherd:%s/mcp/ws", port)
-	}
-	// Host-direct (or any non-canonical hostname): route through
-	// host-loopback DNS that Podman/Docker exposes to containers.
-	return fmt.Sprintf("ws://host.containers.internal:%s/mcp/ws", port)
+	return fmt.Sprintf("ws://%s:%s/mcp/ws", cmp.Or(r.inVM, "127.0.0.1"), port)
 }
 
 // mcpPortFromListenAddr extracts the port from a host:port string.
@@ -1080,6 +1069,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		agentRegistry:    agentStore,
 		sessionToAgent:   make(map[string]uuid.UUID),
 		instanceUUID:     instUUID,
+		inVM:             nameInVM(cr),
 		peers:            NewPeerRegistry(),
 		// #744 — daemon cred-refresher cadence. Production defaults; tests
 		// overwrite directly (same package) for fast ticks.
@@ -1093,7 +1083,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		wake:    make(chan struct{}, 1),
 		pace:    usualPace,
 	}
-	// #744 — default the container-write seam to the real podman-cp impl.
+	// #744 — default the container-write seam to the real implementation.
 	// Tests inject a fake credPusher to capture (containerName, payload)
 	// without requiring a live container runtime.
 	r.credPusher = r.pushCredToContainer
@@ -1106,6 +1096,9 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		r.desiredRepo = store.DesiredAgents()
 	}
 	r.cond = sync.NewCond(&r.mu)
+	if podman, ok := cr.(*PodmanRuntime); ok {
+		podman.tell = func(what string) { r.tell("agent-image", what) }
+	}
 	// #404 P0.3 — team-event bus + fan-out goroutine. After this
 	// emitTeamEvent is safe to call; pre-this calls are no-ops (the
 	// channel is nil, emitTeamEvent's nil-check drops the event).
@@ -1120,6 +1113,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if r.sessionsRepo != nil {
 		go r.orphanReaperLoop()
 	}
+	r.takeBack()
 	r.cleanOldState()
 	return r, nil
 }
@@ -1255,6 +1249,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if err := r.settleFolder(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
+	}
+	if err := r.canStart(); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 
 	d, err := r.reserve(spec)
@@ -1404,7 +1401,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	set := envSliceToMap(envWithMCP)
-	argv, env := agent.Resolve(extraArgs, set)
+	argv, env := r.resolve(agent, extraArgs, set)
 	env = withoutPersonsTerminal(env, set)
 
 	// Resolve the per-agent secrets dir, then wrap argv in container.
@@ -1449,6 +1446,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
+	id := newSessionID(spec.Name)
+	mounts, argv = r.withTools(r.withName(mounts), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.Name,
 		AgentHomeDir: agentHomeDir,
@@ -1469,7 +1468,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	spawnArgv, spawnEnv := artifact.LocalArgv, artifact.LocalEnv
 
 	// Spawn the PTY child via ptyhost
-	id := newSessionID(spec.Name)
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New ENTER (cmd=%v cwd=%s)\n", spec.Name, forLog(spawnArgv), spec.Cwd)
 	dir, err := r.startIn(spec.Cwd)
 	if err != nil {
@@ -1653,8 +1651,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 // startIn is the folder in which the daemon starts the process of an agent.
 // Without containers it is the agent's own. With them the process is the client
 // of podman or docker, and --workdir takes the agent to its folder. The daemon
-// may not go there: with podman a clone belongs to the agents' user after the
-// first start. It only sees to it that there is such a folder.
+// may not go there when the folder is another user's. It only sees to it that
+// there is such a folder.
 func (r *Runtime) startIn(cwd string) (string, error) {
 	if cwd == "" || r.sharedHome() {
 		return cwd, nil
@@ -3029,7 +3027,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	if src.Cwd == dst.Cwd {
 		to = filepath.Join(dst.AgentHomeDir, ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
 	}
-	copySession := func() error { return r.copyTalk(src.AgentHomeDir, from, dst.AgentHomeDir, to) }
+	copySession := func() error { return r.copyTalk(from, to) }
 	if err := copySession(); err != nil { // shows it while both still run
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: copy of the conversation: %w", source, target, err)
 	}
@@ -3177,10 +3175,7 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 	// Use the absolute path of the currently-running chepherd binary so
 	// the MCP-bridge subprocess matches the running runtime regardless
 	// of PATH or install name.
-	chepBin, _ := os.Executable()
-	if chepBin == "" {
-		chepBin = "chepherd"
-	}
+	chepBin := r.agentsProgram()
 	// Pass CHEPHERD_TOKEN + CHEPHERD_AGENT_NAME explicitly in the env
 	// block so claude-code's MCP spawner doesn't drop them. Empty env: {}
 	// caused "1 MCP server failed" because the bridge couldn't auth.
@@ -3367,10 +3362,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	if mcpURL == "" {
 		mcpURL = r.deriveAgentMCPURL()
 	}
-	chepBin, _ := os.Executable()
-	if chepBin == "" {
-		chepBin = "chepherd"
-	}
+	chepBin := r.agentsProgram()
 	stdioArgs := []string{"mcp", "--url", mcpURL}
 	token := r.chepherdMCPToken()
 	headers := map[string]any{"X-Chepherd-Agent": spec.Name}
@@ -3745,12 +3737,8 @@ func opencodeModelFromEnv(spec SpawnSpec) string {
 //
 // account is the Claude account the agent got, as in SessionInfo.ClaudeAccount.
 func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, err error) {
-	// Per-spawn UNIQUE secrets dir. The previous spawn's :U mount option
-	// chowns the host-side directory into the container's user namespace
-	// (~UID 100999), which means the host chepherd process can no longer
-	// write to it. Solution: each spawn gets a fresh timestamped dir
-	// under agents/<name>/secrets-*. Old dirs are cleaned up by container
-	// teardown via `podman unshare` (see #208 cleanup tracker).
+	// Per-spawn UNIQUE secrets dir under agents/<name>/secrets: a container of the
+	// agent that is still ending keeps its own. The older ones are removed below.
 	parent, err := agentSecretsDirPath(spec.Name, r.stateDir)
 	if err != nil {
 		return "", "", err
@@ -3795,9 +3783,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 	if account, err = r.materializeClaudeSecrets(spec, dir, *flavorSpec); err != nil {
 		return "", "", err
 	}
-	// Best-effort GC: nuke prior per-spawn dirs whose contents are now
-	// owned by a container-namespace UID. `podman unshare` enters the
-	// rootless user-namespace where the container-UID maps to UID 0.
+	// Best-effort GC of prior per-spawn dirs.
 	go cleanupStaleSecretsDirs(parent, dir)
 	return dir, account, nil
 }
@@ -3991,12 +3977,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		}
 
 		// Blank the refreshToken in the container copy (#744) and push it
-		// INTO the running container via the container runtime. We cannot
-		// os.WriteFile the bind-mounted host file: the `:U` mount option
-		// chowns it to the container's remapped UID (100999) but the daemon
-		// runs as host UID 1000, so a host write gets EACCES every tick. The
-		// credPusher (podman cp + chmod, UID-translated) is the only path
-		// that lands. #744.
+		// INTO the running container.
 		out := blankClaudeRefreshToken(payload)
 		containerName := containerNamePrefix(r.instanceUUID) + ref.container
 		if err := r.credPusher(ref.name, containerName, out); err != nil {
@@ -4009,51 +3990,27 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 	}
 }
 
-// pushCredToContainer is the real (production) credPusher: it writes the
-// given credentials.json bytes into the named agent's RUNNING container at
-// ~/.claude/.credentials.json via `podman cp` so the container runtime
-// translates UIDs (the daemon runs as host UID 1000; the bind-mounted file
-// is owned by the container's remapped UID 100999 thanks to the `:U` mount,
-// so a direct host write fails with EACCES). Sequence:
-//
-//  1. write the payload to a host temp file the daemon CAN write (0600),
-//  2. `podman cp <tmp> <container>:/home/agent/.claude/.credentials.json`,
-//  3. `podman exec <container> chmod 600 <dest>` (claude-code requires 600),
-//  4. remove the temp file.
-//
-// Reuses podmanArgs() so rootless --remote/--url flags stay consistent with
-// the rest of the runtime's container exec convention. #744.
-func (r *Runtime) pushCredToContainer(agentName, containerName, payload string) error {
-	const dest = "/home/agent/.claude/.credentials.json"
-
-	tmp, err := os.CreateTemp("", "chepherd-cred-*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
+// pushCredToContainer is the real (production) credPusher. A process in the RUNNING
+// container writes the file, in one step, so it belongs to the agent there, whoever
+// runs the daemon: root too. The payload goes through its standard input, not
+// through a file or a command line. #744.
+func (r *Runtime) pushCredToContainer(_, containerName, payload string) error {
+	command := podmanArgs()
+	if r.containerRuntime.Name() == "docker" {
+		command = []string{"docker"}
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmp.WriteString(payload); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	if err := os.Chmod(tmpPath, 0o600); err != nil {
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-
-	base := podmanArgs()
-	cpArgs := append(append([]string{}, base[1:]...), "cp", tmpPath, containerName+":"+dest)
-	if out, err := exec.Command(base[0], cpArgs...).CombinedOutput(); err != nil {
-		return fmt.Errorf("podman cp: %w (%s)", err, strings.TrimSpace(string(out)))
-	}
-	execArgs := append(append([]string{}, base[1:]...), "exec", containerName, "chmod", "600", dest)
-	if out, err := exec.Command(base[0], execArgs...).CombinedOutput(); err != nil {
-		return fmt.Errorf("podman exec chmod: %w (%s)", err, strings.TrimSpace(string(out)))
+	command = append(command, "exec", "-i", containerName, "/bin/sh", "-c", writeSignInScript, "sh", "/home/agent/.claude/.credentials.json")
+	ctx, cancel := context.WithTimeout(context.Background(), replyTime)
+	defer cancel()
+	write := exec.CommandContext(ctx, command[0], command[1:]...)
+	write.Stdin, write.WaitDelay = strings.NewReader(payload), time.Second
+	if out, err := write.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s exec: %w (%s)", command[0], err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
+
+const writeSignInScript = `umask 077 && cat > "$1.new" && mv -f "$1.new" "$1"`
 
 // buildClaudeOnboardingStub returns the bytes that should go to
 // /run/secrets/claude-onboarding (→ into ~/.claude.json inside the agent
@@ -4119,9 +4076,8 @@ func (r *Runtime) buildClaudeOnboardingStub(cwd string) string {
 
 // cleanupStaleSecretsDirs removes the spawn-* subdirectories of parent that
 // are older than keep, the one we just wrote. It runs in the background, so a
-// newer one is a later start of the same agent and still in use. Uses `podman unshare rm -rf` so files
-// chowned into the container's user namespace by a previous :U mount
-// are reachable. Failures are swallowed — this is best-effort cleanup.
+// newer one is a later start of the same agent and still in use.
+// Failures are swallowed — this is best-effort cleanup.
 func cleanupStaleSecretsDirs(parent, keep string) {
 	entries, err := os.ReadDir(parent)
 	if err != nil {
@@ -4135,11 +4091,7 @@ func cleanupStaleSecretsDirs(parent, keep string) {
 		if full >= keep { // the names end in the time in nanoseconds
 			continue
 		}
-		// Try host first; if EACCES, fall back to podman unshare.
-		if err := os.RemoveAll(full); err == nil {
-			continue
-		}
-		_ = exec.Command("podman", "unshare", "rm", "-rf", full).Run()
+		_ = os.RemoveAll(full)
 	}
 }
 

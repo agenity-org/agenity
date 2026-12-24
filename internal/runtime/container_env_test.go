@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 )
 
 // These tests start an agent the way the program does, in a process of its
@@ -22,6 +24,7 @@ import (
 //
 // The test binary plays all three parts; the first argument says which one.
 func init() {
+	programInContainer = func(_ agentcatalog.Agent, here string) string { return here }
 	if len(os.Args) < 3 {
 		return
 	}
@@ -114,7 +117,7 @@ func standInClient(dir string, argv []string) {
 	i := run + 1
 	for ; i < len(argv) && strings.HasPrefix(argv[i], "-"); i++ {
 		switch argv[i] {
-		case "-v", "--name", "--network", "--workdir":
+		case "-v", "--name", "--network", "--workdir", "--user", "--security-opt":
 			i++
 		case "-e":
 			i++

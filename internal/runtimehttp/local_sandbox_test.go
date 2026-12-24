@@ -86,6 +86,38 @@ func TestSandboxWithoutContainers(t *testing.T) {
 	}
 }
 
+// With podman, but without scripts/start.sh, the daemon would not reach Gitea, whatever
+// network the person chose for the agents.
+func TestSandboxOfADaemonOnTheMachineWithContainers(t *testing.T) {
+	for _, network := range []string{"", "host", "container:chepherd"} {
+		t.Run("network "+network, func(t *testing.T) { sandboxWithContainers(t, network) })
+	}
+}
+
+func sandboxWithContainers(t *testing.T, network string) {
+	s, _, state := bareServer(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "")
+	t.Setenv("CHEPHERD_CONTAINER_NETWORK", network)
+	rt, err := runtime.New(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	if n := rt.ContainerRuntime().Name(); n != "podman" {
+		t.Fatalf("container runtime %q, want podman", n)
+	}
+	s.rt = rt
+	dir, err := s.resolveProviderCwd(t.Context(), "embedded", wizardCwd+"my-sandbox", "")
+	if err != nil || !isGitRepo(dir) {
+		t.Errorf("the built-in choice: %s, %v", dir, err)
+	}
+}
+
 func TestSandboxNameStaysInItsFolder(t *testing.T) {
 	s, _, state := bareServer(t)
 	for _, cwd := range []string{"", "/", "..", "/x/..", "/x/../..", wizardCwd + "..", wizardCwd + ".git", wizardCwd + "a b;c", "../../../../etc"} {

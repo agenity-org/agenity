@@ -115,7 +115,7 @@ info "Build ok"
 # --- Install binary ---
 mkdir -p "$INSTALL_DIR"
 mv "$NEW" "$INSTALL_DIR/$BIN_NAME"
-chmod +x "$INSTALL_DIR/$BIN_NAME"
+chmod 755 "$INSTALL_DIR/$BIN_NAME" # whatever the umask is: an agent in a container can be another user
 ln -sf "$BIN_NAME" "$INSTALL_DIR/agenity"
 info "Installed → $INSTALL_DIR/$BIN_NAME"
 

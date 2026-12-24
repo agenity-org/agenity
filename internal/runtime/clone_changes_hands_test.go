@@ -9,10 +9,7 @@ import (
 	"time"
 )
 
-// With podman and a daemon directly on the machine, a clone belongs to the
-// agents' user after the first start. The daemon is another user from then on.
-
-// The next agent starts there all the same: the container goes into the folder,
+// A folder can be closed for the daemon and open for an agent, whose container goes there,
 // not the program that starts the container.
 func TestAgentStartsWhereTheDaemonCannotGo(t *testing.T) {
 	if os.Getuid() == 0 {
@@ -65,7 +62,7 @@ func TestAgentStartsWhereTheDaemonCannotGo(t *testing.T) {
 	}
 }
 
-// Podman gives a folder to the agents' user when the daemon made it, whatever
+// Podman hands a folder over to the agent when the daemon made it, whatever
 // the state folder is called, and never one of the person's own. An agent can
 // put a link to one into its clone.
 func TestOnlyTheDaemonsClonesChangeHands(t *testing.T) {

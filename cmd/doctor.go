@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	agentruntime "github.com/agenity-org/agenity/internal/runtime"
 	stylepkg "github.com/agenity-org/agenity/internal/style"
 )
 
@@ -30,7 +31,8 @@ var doctorCmd = &cobra.Command{
 
   - git  (for the repositories that agents work in)
   - claude (Claude Code CLI + subscription credentials at ~/.claude/.credentials.json)
-  - the agent image, with podman or docker: whether it is of this version
+  - the agent image, with podman or docker: whether it is of this version, and
+    whether agents in containers reach Agenity's tools
 
 It also finds the service that 'agenity init' of an older version left behind.
 
@@ -68,6 +70,11 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	}
 	if c, ok := checkAgentImage(); ok {
 		checks = append(checks, c)
+	}
+	if engine, err := agentruntime.CheckTools(defaultStateDir()); err != nil {
+		checks = append(checks, checkResult{name: "Agenity's tools for agents", hint: "a container of " + engine + " does not reach them: " + err.Error()})
+	} else if engine != "" {
+		checks = append(checks, checkResult{name: "Agenity's tools for agents", ok: true, version: "a container of " + engine + " reaches them"})
 	}
 	if c, found := checkOldService(); found {
 		checks = append(checks, c)
@@ -282,7 +289,6 @@ func runDoctorMCP() error {
 		fmt.Printf("  ✗ DNS resolve %s FAILED: %v\n", host, err)
 		fmt.Println()
 		fmt.Println("    HINT: host name doesn't resolve. Check that the container 'chepherd' is on the agent's podman network.")
-		fmt.Println("    HINT: if CHEPHERD_MCP_URL uses the host 'chepherd' but you're on slirp4netns, switch to 'host.containers.internal'.")
 		return fmt.Errorf("DNS lookup failed")
 	}
 	fmt.Printf("  ✓ DNS %s → %v\n", host, addrs)
@@ -295,7 +301,7 @@ func runDoctorMCP() error {
 		fmt.Printf("  ✗ TCP dial %s FAILED: %v\n", addr, err)
 		fmt.Println()
 		fmt.Println("    HINT: Agenity MCP server isn't listening on that port from the agent's network namespace.")
-		fmt.Println("    HINT: on slirp4netns + Podman 3.x, kernel-isolation blocks back-connect to host loopback — switch to chepherd-net (Podman 4.x netavark or CNI plugins).")
+		fmt.Println("    HINT: unset CHEPHERD_MCP_URL and CHEPHERD_CONTAINER_NETWORK where Agenity starts: it finds the way itself then.")
 		return fmt.Errorf("TCP dial failed")
 	}
 	conn.Close()

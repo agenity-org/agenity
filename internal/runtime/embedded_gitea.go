@@ -56,6 +56,11 @@ var (
 	giteaStateDir string
 )
 
+// ReachesEmbeddedGitea says whether the daemon could reach that container. It shares
+// the network of the agents, so the daemon has to be there too. A network that the person
+// chose for the agents (CHEPHERD_CONTAINER_NETWORK) says nothing about that.
+func (r *Runtime) ReachesEmbeddedGitea() bool { return !r.sharedHome() && besideAgents() }
+
 // EnsureEmbeddedGitea returns a running embedded Gitea, booting it if
 // necessary. Thread-safe (sync.Mutex) — concurrent spawn requests share
 // a single boot.
@@ -119,11 +124,10 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 	}
 
 	// Run.
-	runArgs := append(append([]string{}, podArgs...),
-		"run", "-d",
+	runArgs := append(append(append([]string{}, podArgs...), "run", "-d"), agentNetwork()...)
+	runArgs = append(runArgs,
 		"--name", giteaContainerName,
 		"--restart", "unless-stopped",
-		"--network", agentNetworkMode(),
 		// #682 — gitea runs as a SIBLING container spawned via the host
 		// podman socket, so the bind-mount SOURCE must be the host path,
 		// not chepherd's in-container path. Without toHostPath the host

@@ -112,6 +112,11 @@ type LocalRuntimeSpawner struct {
 func (s *LocalRuntimeSpawner) Mode() string { return "podman-sidecar" }
 
 func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*SpawnArtifact, error) {
+	if podman, ok := s.cr.(*PodmanRuntime); ok {
+		if err := podman.copyImage(); err != nil {
+			return nil, err
+		}
+	}
 	argv, env := s.cr.SpawnArgs(req.Name, req.AgentHomeDir, req.SecretsDir, req.Cwd, req.Mounts, req.Argv, req.Env)
 	return &SpawnArtifact{LocalArgv: argv, LocalEnv: env}, nil
 }

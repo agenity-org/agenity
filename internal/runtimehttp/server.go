@@ -1242,6 +1242,9 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 // #682 routing regression is pinned this way — see the embedded-spawn test).
 var ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
 
+// reachesEmbeddedGiteaFn too, because no test runs in the container of scripts/start.sh.
+var reachesEmbeddedGiteaFn = (*runtime.Runtime).ReachesEmbeddedGitea
+
 // resolveEmbeddedCwd ensures the embedded Gitea sidecar is up, clones the
 // named repo into the state dir, and returns the clone path. Shared by the
 // virtual built-in-sandbox path (#682) and the persisted embedded-provider
@@ -1250,7 +1253,7 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	if repoName == "" {
 		repoName = "workspace"
 	}
-	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
+	if !reachesEmbeddedGiteaFn(s.rt) {
 		return localSandbox(s.rt.StateDir(), repoName)
 	}
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
@@ -3664,19 +3667,13 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(150 * time.Millisecond)
 	_, _ = sess.Inject([]byte("\r"))
 
-	// Poll for the credentials. The agent home dir is bind-mounted with
-	// :U into a UID-remapped namespace, so chepherd (UID 1000 on host)
-	// can't read files claude-code (UID 1000 in container = host UID
-	// ~100999) writes inside that namespace. Use `podman exec` so the
-	// read runs INSIDE the container's namespace where the file is
-	// readable. The host path covers bare-exec, where no container exists,
-	// and :U remapping that didn't kick in.
+	// Poll for the credentials, with podman in the container too: elsewhere than on
+	// Linux its files can be closed for the person here.
 	containerName := agentContainerName(s.rt.InstanceUUID(), name)
 	deadline := time.Now().Add(40 * time.Second)
 	var data []byte
 	var lastErr string
 	for time.Now().Before(deadline) {
-		// First try `podman exec` — works regardless of UID remapping.
 		if !bare {
 			out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
 			if err == nil && accessToken(out) != "" {

@@ -31,12 +31,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -339,6 +341,22 @@ func pollAssert(t *testing.T, timeout time.Duration, check func() error) error {
 	return lastErr
 }
 
+// briefed is nil when the log says that the agent got its briefing at least so many
+// times, and each time all files of it. The daemon logs a line also when it could write
+// none.
+func briefed(log, agent string, times int) error {
+	lines := regexp.MustCompile(`(?m)^\[chepherd-spawn-briefing\] `+regexp.QuoteMeta(agent)+`: wrote (\d+) of (\d+) files$`).FindAllStringSubmatch(log, -1)
+	if len(lines) < times {
+		return fmt.Errorf("the briefing of %s was written %d times, want %d", agent, len(lines), times)
+	}
+	for _, line := range lines {
+		if line[1] != line[2] || line[1] == "0" {
+			return errors.New(line[0])
+		}
+	}
+	return nil
+}
+
 // ─── T1 — Two agents introduce themselves on spawn ─────────────────
 
 // TestT1_TwoAgentsKnowEachOtherOnSpawn pins:
@@ -402,27 +420,26 @@ func TestT1_TwoAgentsKnowEachOtherOnSpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// T1.A3 — DEFERRED. A's CLAUDE.md should regenerate with B in
-	// peer list, but the fanOutTeamEvent fan-out filters by
-	// info.Exited. sovereign-shell exits when chepherd's PTY does
-	// EOF I/O cleanup (markExited fires); real claude-code stays
-	// alive indefinitely so the filter doesn't drop it. To test
-	// A3 meaningfully we need a long-running test agent — follow-up
-	// PR will add a "/bin/sleep infinity"-style harness or use the
-	// real claude-code container with stubbed creds. For now T1.A2
-	// (B sees A on spawn) covers the briefing peer-list correctness
-	// half of the contract.
-
-	// T1.A5 — chepherd stderr captured team-event emissions for
-	// both A and B. The exact log line shape comes from
-	// runtime/team_events.go emitTeamEvent path + the
-	// scheduleBriefingRegen + materializeAgentBriefing call sites.
-	stderr := h.ReadStderr()
-	if !strings.Contains(stderr, "[chepherd-spawn-briefing] "+agentA) {
-		t.Errorf("T1.A5 FAIL: stderr missing briefing-write log for agent A. Briefing pipeline didn't run.")
+	// T1.A3 — A, which runs already, learns of B: its briefing is written
+	// once more.
+	if err := pollAssert(t, 10*time.Second, func() error {
+		body, err := h.ReadCLAUDEMD(agentA)
+		if err != nil {
+			return fmt.Errorf("T1.A3 FAIL: A's CLAUDE.md: %w", err)
+		}
+		if !strings.Contains(body, "`"+agentB+"`") {
+			return fmt.Errorf("T1.A3 FAIL: A's CLAUDE.md doesn't list B as peer\n---A's CLAUDE.md---\n%s", body)
+		}
+		return nil
+	}); err != nil {
+		t.Errorf("%v\n--- last 4KB stderr ---\n%s", err, tail(h.ReadStderr(), 4096))
 	}
-	if !strings.Contains(stderr, "[chepherd-spawn-briefing] "+agentB) {
-		t.Errorf("T1.A5 FAIL: stderr missing briefing-write log for agent B.")
+
+	// T1.A5 — each briefing of both agents was written as a whole.
+	for agent, times := range map[string]int{agentA: 2, agentB: 1} {
+		if err := briefed(h.ReadStderr(), agent, times); err != nil {
+			t.Errorf("T1.A5 FAIL: %v", err)
+		}
 	}
 
 	// T1.A6 — GET /api/v1/memberships returns A + B with their
