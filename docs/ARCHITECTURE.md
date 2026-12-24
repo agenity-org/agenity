@@ -95,8 +95,8 @@ without the image no agent starts, and the answer says how to build it.
 - `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`,
 - an image that also holds the agents' programs. The daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
 
-So the chart in `deploy/chart/` starts no agent with its settings. `compose.yaml` and `deploy/chepherd-pod.yaml` give the daemon neither the
-machine's podman nor the agents' programs.
+So the chart in `deploy/chart/` starts no agent with its settings. `compose.yaml` gives the daemon neither the machine's podman nor the
+agents' programs.
 
 ## 4. How a message travels
 
