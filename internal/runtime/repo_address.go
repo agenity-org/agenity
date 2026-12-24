@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // CutUserPart takes the user part out of the address of a repository:
@@ -97,6 +98,10 @@ func WorkspaceDir(stateDir, address string) string {
 // TakeBackCommand runs TakeBack as a program of its own. `run` sets it.
 var TakeBackCommand []string
 
+// takeBackTime is how long the start waits for that. A million files take about a quarter
+// of a minute on a fast disk, and much longer on a slow one. Tests shorten it.
+var takeBackTime = 15 * time.Minute
+
 // takeBack gives the person what agents of an earlier version left in the state folder.
 // With podman they had a number then that nobody else has (see asDaemon), so the daemon
 // could not write there, nor read what claude-code closes.
@@ -117,9 +122,13 @@ func (r *Runtime) takeBack() {
 	if len(theirs) == 0 {
 		return
 	}
+	fmt.Fprintf(os.Stderr, "runtime: Agenity makes you the owner of the files that agents of an earlier version left in %s. With millions of files that takes minutes, and Agenity starts after it\n", r.stateDir)
 	// In podman's namespace the person is root, and the agents' numbers are there too.
 	command := append(append([]string{"podman", "unshare"}, TakeBackCommand...), r.stateDir)
-	if _, err := inTime(append(command, theirs...)...); err != nil {
+	_, err := runFor(takeBackTime, append(command, theirs...)...)
+	if errors.Is(err, errNoReply) {
+		fmt.Fprintf(os.Stderr, "runtime: that is not done after %s, and Agenity starts without it. An agent whose files are not yours yet may not work. The next start of Agenity goes on with those that are left\n", takeBackTime)
+	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: files that agents left in %s belong to another user, and Agenity could not change that, so these agents may not work: %v\n", r.stateDir, err)
 	}
 }

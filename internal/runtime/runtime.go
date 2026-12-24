@@ -447,6 +447,7 @@ type Runtime struct {
 	teamEvents  chan teamEvent
 	regenTimers map[string]*time.Timer
 	regenMu     sync.Mutex
+	regenWG     sync.WaitGroup // the briefings that are due or being written; Close waits for it
 	// #684 — lifecycle for the team-event fan-out goroutine so tests
 	// using a t.TempDir() state dir can stop it (and wait for in-flight
 	// team-canon writes) before the dir is removed. eventsClosed +
@@ -1505,6 +1506,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s cannot be used any more.", note, r.accountName(claudeAccount), r.accountName(had)))
 	}
 
+	note = strings.TrimSpace(note + " " + r.closedFolder(spec.Cwd))
+
 	info := &SessionInfo{
 		ID:               id,
 		Name:             spec.Name,
@@ -1699,27 +1702,39 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // causes the OCI runtime to silently fail to start the container while
 // podman run itself exits 0 — the session is "spawned" but the PTY is
 // forever silent. Loud stderr + HumanInbox on failure; no-op on BareExec.
-// A busy machine can take longer than grace to start a container, so it asks up to
-// ten times while podman's client is there and names no error. The name is the
-// container's: the agent may have another one by now.
+// A busy machine can take longer than grace to start a container, so it asks again while
+// podman's client is there and names no error. Nobody can tell then whether it will run. So
+// after ten times the person hears that it takes long, not that it failed, and later how
+// it went. The name is the container's: the agent may have another one by now.
 func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
-	for n := 1; n <= 10; n++ {
+	begin := time.Now()
+	after := func() time.Duration { return time.Since(begin).Round(time.Second) }
+	for n := 1; ; n++ {
 		time.Sleep(grace)
-		if r.checkContainer(info, name, n == 10) {
+		done, runs := r.checkContainer(info, name, n == 10)
+		if runs && n > 10 {
+			r.tell("container-start-slow", fmt.Sprintf("agent %q: its container runs now, %s after the start.", name, after()))
+		}
+		if done {
 			return
+		}
+		if n == 10 {
+			r.tell("container-start-slow", fmt.Sprintf("agent %q: its container does not run yet, %s after the start. On a busy machine, or with very many files, that can take minutes. "+
+				"Agenity goes on looking and says when it runs. If you do not want to wait, stop the agent.", name, after()))
+			grace *= 5
 		}
 	}
 }
 
-// checkContainer asks once and returns whether that is enough. It says nothing when
-// somebody stopped the agent or the daemon ends meanwhile, and when one that came
-// back has ended: then no container is right.
-func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (done bool) {
+// checkContainer asks once and returns whether that is enough, and whether the container
+// runs. It says nothing when somebody stopped the agent or the daemon ends meanwhile, and
+// when one that came back has ended: then no container is right.
+func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (done, runs bool) {
 	r.mu.Lock()
 	gone := func() bool { return info.stopped || r.stopping || r.eventsClosed }
 	if gone() {
 		r.mu.Unlock()
-		return true
+		return true, false
 	}
 	r.eventWG.Add(1) // Close waits for it
 	defer r.eventWG.Done()
@@ -1729,16 +1744,16 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (don
 	over, ended := gone(), info.Exited
 	r.mu.Unlock()
 	if over || running && err == nil {
-		return true
+		return true, !over
 	}
-	if !late && !ended && ociErr == "" {
-		return false
+	if !ended && ociErr == "" && !(late && err != nil) {
+		return false, false
 	}
 	if err != nil {
 		// inspect failure — either the container doesn't exist any more
 		// or podman/docker is broken. Emit a warning but don't fire failure.
 		fmt.Fprintf(os.Stderr, "[chepherd-probe] %s: inspect error: %v\n", name, err)
-		return true
+		return true, false
 	}
 	msg := fmt.Sprintf("[failure] agent %q container failed to start", name)
 	if ociErr != "" {
@@ -1752,7 +1767,7 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (don
 		Body:  msg,
 		Meta:  map[string]any{"name": name, "oci_error": ociErr},
 	})
-	return true
+	return true, false
 }
 
 // markExited flips the session's Exited flag + records its exit code.
@@ -1773,6 +1788,12 @@ func (r *Runtime) markExited(id string) {
 	}
 	info.Exited = true
 	r.endCredentialLocked(id)
+	if r.eventsClosed { // nothing is written after Close
+		r.mu.Unlock()
+		return
+	}
+	r.eventWG.Add(1) // Close waits for it
+	defer r.eventWG.Done()
 	d := r.desired[info.AgentID]
 	sess := r.sessions[id]
 	if sess != nil {

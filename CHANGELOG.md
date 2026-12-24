@@ -8,6 +8,13 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
 - `chepherd-hub` could answer before its TURN relay was there, and then said that it has none. It answers after that now.
+- **A start that takes long is no longer called a failed one.**
+  - With podman, the first start after an update from a version before 0.10.0 makes you the owner of the files that your agents left. With very many files that took longer than a minute. The start said nothing meanwhile, and then that Agenity could not do it, although it went on. Now the terminal says first what Agenity waits for, and Agenity waits up to 15 minutes. When that is not enough, it says so, and the next start goes on with the files that are left.
+  - With podman or docker, an agent whose container did not run 20 seconds after its start was reported as failed, also when it only took longer. Now Agenity says that the container does not run yet, goes on looking, and says when it runs or when the start has failed.
+- When you end Agenity and its agents need longer than a second, the terminal says that it waits for them, and for how long at most. An agent that does not end by itself takes five to six seconds.
+- With podman, when it could not make the image of the agents ready for your user, the error always spoke of room on the disk. Now it does so only when the disk is full. When your user has no entry in `/etc/subuid` or `/etc/subgid`, it says that, and how to make one.
+- With docker and `userns-remap` no agent starts, because it cannot write into its own home. Agenity says so now, and what to do.
+- When Agenity runs as root with podman, an agent sees nothing of a folder in `/root`. That stands at the agent in the dashboard now.
 
 ## [0.10.0] — 2026-12-24
 

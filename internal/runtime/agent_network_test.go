@@ -238,8 +238,12 @@ func TestWithoutASocketAnAgentDoesNotStartWithoutTools(t *testing.T) {
 }
 
 func TestWithoutRootDockerSaysWhatToDo(t *testing.T) {
-	engines(t, "", "[name=seccomp,profile=builtin name=rootless name=cgroupns]")
+	engines(t, "", "[name=seccomp,profile=builtin name=userns]")
 	r := &Runtime{containerRuntime: &DockerRuntime{}}
+	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "use podman, or a docker without userns-remap") {
+		t.Errorf("with other numbers in the containers it says %v", err)
+	}
+	engines(t, "", "[name=seccomp,profile=builtin name=rootless name=cgroupns]")
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "use podman, or the docker service of the system") {
 		t.Errorf("it says %v", err)
 	}
@@ -299,6 +303,51 @@ func TestAsRootNothingOfAnAgentLiesInTheHomeOfRoot(t *testing.T) {
 	inTheContainer(t)
 	if err := r.canStart(); err != nil {
 		t.Error(err)
+	}
+}
+
+// With its project in /root an agent of root runs and sees nothing of it. It is told, and not
+// refused: an agent that only talks to others needs no folder.
+func TestAsRootAnAgentSeesNoFolderOfRoot(t *testing.T) {
+	for _, c := range []struct {
+		name, folder string
+		engine       ContainerRuntime
+		uid          int
+		beside, says bool
+	}{
+		{name: "a project of root", folder: "/root/project", engine: &PodmanRuntime{}, says: true},
+		{name: "the home of root", folder: "/root", engine: &PodmanRuntime{}, says: true},
+		{name: "another folder", folder: "/rooted", engine: &PodmanRuntime{}},
+		{name: "a person", folder: "/root/project", engine: &PodmanRuntime{}, uid: 1001},
+		{name: "beside the agents", folder: "/root/project", engine: &PodmanRuntime{}, beside: true},
+		{name: "without containers", folder: "/root/project", engine: &BareExecRuntime{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			asPerson(t, c.uid, 0)
+			if c.beside {
+				inTheContainer(t)
+			}
+			r := &Runtime{containerRuntime: c.engine}
+			if says := r.closedFolder(c.folder); (says != "") != c.says || c.says && !strings.Contains(says, "nothing of its folder "+c.folder+",") {
+				t.Errorf("it says %q", says)
+			}
+		})
+	}
+	// It stands at the agent in the dashboard.
+	engines(t, "yes", "yes")
+	othersMayRun(t, true)
+	asPerson(t, 0, 0)
+	r, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	info, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: "/root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(info.Note, "It sees nothing of its folder /root,") {
+		t.Errorf("at the agent stands %q", info.Note)
 	}
 }
 
@@ -460,9 +509,9 @@ func (c oneContainer) ProbeContainerRunning(string) (bool, string, error) { retu
 // When the process that leads to the tools ends and the agent goes on, the person hears of
 // it once. Nobody hears of a process that ends with its container.
 func TestThePersonHearsWhenAnAgentHasNoToolsAnyMore(t *testing.T) {
-	was := endTime
-	endTime = 50 * time.Millisecond
-	t.Cleanup(func() { endTime = was })
+	was, toSay := endTime, startTime
+	endTime, startTime = 50*time.Millisecond, time.Second
+	t.Cleanup(func() { endTime, startTime = was, toSay })
 	dir, err := os.MkdirTemp("", "s") // the path of a socket is short
 	if err != nil {
 		t.Fatal(err)
@@ -529,6 +578,9 @@ func TestThePersonHearsWhenAnAgentHasNoToolsAnyMore(t *testing.T) {
 				}
 			}
 			sentAway(start)
+			if c.hears { // it lives longer than it may take to say its start, and that is no end
+				time.Sleep(startTime)
+			}
 			time.Sleep(3 * endTime)
 			if e := r.Events(0); len(e) != 0 {
 				t.Errorf("it lives, and the person hears %v", e)
