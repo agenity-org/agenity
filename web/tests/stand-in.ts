@@ -48,7 +48,7 @@ export async function standIn() {
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
     launchTakes: 0, // milliseconds
-    beginTakes: 0, // milliseconds until login-begin answers
+    beginWaits: undefined as Promise<void> | undefined, // login-begin answers after that
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
     /** Ends every connection, the streams too. */
@@ -74,7 +74,7 @@ export async function standIn() {
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(\/start)?$/) ?? [];
     if (one && call) { s.sessions = s.sessions.map((x) => (x.name === one ? agent(one) : x)); return json(agent(one)); }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
-    if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await later(s.beginTakes); return json({ name }, 202); }
+    if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await s.beginWaits; return json({ name }, 202); }
     if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
     if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
       if (body.code === 'late') return text('this sign-in has ended; start it again', 404);

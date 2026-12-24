@@ -148,10 +148,14 @@ test.describe('the sign-in helper ends when the person leaves', () => {
     await cancelled('helper-1');
   });
   test('before the daemon answered', async ({ page }) => {
-    api.beginTakes = 500;
+    let answer = () => {};
+    api.beginWaits = new Promise((done) => { answer = done; });
     await connect(page);
+    await expect.poll(() => api.calls).toContain('POST /api/v1/claude-tokens/login-begin');
     await page.getByLabel('close', { exact: true }).click();
+    await expect(page.getByLabel('close', { exact: true })).toHaveCount(0);
     expect(cancels()).toEqual([]);
+    answer();
     await cancelled('helper-1');
   });
   test('but a finished sign-in is left alone', async ({ page }) => {
