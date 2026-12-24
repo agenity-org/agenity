@@ -1387,6 +1387,23 @@ func infoToMap(info *runtime.SessionInfo, live bool) map[string]any {
 	return out
 }
 
+// wizardRole is what an agent of the wizard is in its team. The wizard sends the role
+// "worker" for all of them and the ID of the real one beside it: a role of ours goes by
+// its ID, one that a person made by its name. It is "" for an ID that is not known.
+func (s *Server) wizardRole(id string) runtime.Role {
+	if s.roles == nil || runtime.CheckName(id) != nil {
+		return ""
+	}
+	role, err := s.roles.Get(id)
+	if err != nil || role == nil {
+		return ""
+	}
+	if role.ReadOnly || runtime.CheckName(role.Name) != nil {
+		return runtime.Role(id)
+	}
+	return runtime.Role(role.Name)
+}
+
 func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -1403,6 +1420,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			StatSheet        runtime.AgentStatSheet `json:"stat_sheet"`
 			ClaudeTokenID    string                 `json:"claude_token_id"`
 			DisableGraphify  bool                   `json:"disable_graphify"`
+			RoleID           string                 `json:"role_id"` // see wizardRole
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1425,8 +1443,8 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		role := runtime.Role(req.Role)
-		if role == "" {
-			role = runtime.RoleWorker
+		if role == "" || role == runtime.RoleWorker {
+			role = cmp.Or(s.wizardRole(req.RoleID), runtime.RoleWorker)
 		}
 		args := req.AgentArgs
 		if req.ResumeUUID != "" {

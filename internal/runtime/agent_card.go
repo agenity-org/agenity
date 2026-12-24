@@ -95,25 +95,25 @@ func capabilitiesForRole(role string) []string {
 			"peer-pane-observation",
 			"operator-escalation",
 		}
-	case "architect", "lead":
+	case "architect", "lead", "tech-lead":
 		return []string{
 			"spec-design",
 			"work-dispatch",
 			"output-verification",
 		}
-	case "worker":
+	case "worker", "generalist", "full-stack-developer", "frontend-developer", "backend-developer":
 		return []string{
 			"code-changes",
 			"test-execution",
 			"pr-shipping",
 		}
-	case "qa", "tester":
+	case "qa", "tester", "qa-engineer":
 		return []string{
 			"surface-walk",
 			"defect-filing",
 			"verdict-retraction",
 		}
-	case "reviewer", "reviewer-discipline", "reviewer-architect", "reviewer-economics":
+	case "reviewer", "reviewer-discipline", "reviewer-architect", "reviewer-economics", "code-reviewer":
 		return []string{
 			"code-review",
 			"gap-analysis",
@@ -131,13 +131,13 @@ func capabilitiesForRole(role string) []string {
 			"acceptance-criteria",
 			"stakeholder-translation",
 		}
-	case "security", "security-reviewer":
+	case "security", "security-reviewer", "security-engineer":
 		return []string{
 			"threat-modeling",
 			"vuln-triage",
 			"secret-hygiene",
 		}
-	case "devops", "sre":
+	case "devops", "sre", "devops-sre":
 		return []string{
 			"deploy-pipeline",
 			"observability",

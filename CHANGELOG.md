@@ -19,6 +19,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - With podman, when it could not make the image of the agents ready for your user, the error always spoke of room on the disk. Now it does so only when the disk is full. When your user has no entry in `/etc/subuid` or `/etc/subgid`, it says that, and how to make one.
 - With docker and `userns-remap` no agent starts, because it cannot write into its own home. Agenity says so now, and what to do.
 - When Agenity runs as root with podman, an agent sees nothing of a folder in `/root`. That stands at the agent in the dashboard now.
+- **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. Agents that you already have stay workers, because Agenity did not store what you had chosen.
 
 ## [0.10.0] — 2026-12-24
 
