@@ -23,7 +23,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.27'
       - run: npm ci --ignore-scripts
         working-directory: web
       - run: npm run build
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.27'
           cache: false  # the job above could have written into it
       # Before the files of the job above are here: go test would run a Go file among them.
       # -count=1 as in CI: without it go writes a log of its own beside each test,

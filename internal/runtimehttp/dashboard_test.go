@@ -70,7 +70,7 @@ func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 			"/app/%2e%2e/%2e%2e/passwd":  {400, "", "", ""},
 			"/app/..%2f..%2fetc/passwd":  {400, "", "", ""},
 			"/app/%5c..%5c..%5cpasswd":   {400, "", "", ""},
-			"//etc/passwd":               {301, "", "", "/etc/passwd"},
+			"//etc/passwd":               {307, "", "", "/etc/passwd"},
 			"/%2fetc/passwd":             {200, "the first page", page, ""},
 			"/api/v1/no-such-thing":      {404, `{"error":"unknown API path"`, "", ""},
 			"/api-v08/v1/no-such-thing/": {404, `{"error":"unknown API path"`, "", ""},

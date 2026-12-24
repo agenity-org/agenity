@@ -4,7 +4,7 @@
 # having to bind-mount its own executable from the host (which doesn't
 # work in the sibling-container architecture — the host podman daemon
 # can't see paths inside the chepherd container).
-FROM golang:1.25-alpine AS chepherd-builder
+FROM golang:1.27-alpine AS chepherd-builder
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download

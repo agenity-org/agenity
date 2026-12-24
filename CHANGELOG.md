@@ -4,6 +4,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Security
+
+- **Libraries with known faults are replaced.** The program reached eleven such faults in code of others, the relay thirteen. Six of the eleven lie in the encryption of the link between machines that a hub connects (`--hub-url`): with one of them the other side can pretend to be somebody else. Two are rated critical. If you connect machines through a hub, update all of them.
+- Agenity is built with Go 1.27. Go 1.25, which built 0.9.8, gets no repairs any more, and faults in its web server are known that let others slow Agenity down.
+- Every morning a check now asks whether a new fault is known in what the programs and the dashboard use. The note of each published image said that the scan had found nothing, also when it had found something. It says now what was found.
+
+### Changed
+
+- To build Agenity yourself you need Go 1.26 or newer. It fetches 1.27.5 by itself unless you forbid it (`GOTOOLCHAIN=local`).
+
 ## [0.9.8] — 2026-12-24
 
 **What to do:** update Agenity; a new agent image alone does not help. Then build the agent image again (`make agent-image`): agents start with the old one too, but only with a new one they keep their settings. `agenity doctor` says whether your image is an old one.
