@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -60,7 +61,7 @@ func TestOpencodeModelFromEnv_PerAgentPickWins(t *testing.T) {
 	spec.StatSheet.ModelTier = "groq/llama-3.3-70b-versatile"
 	// Even with a conflicting per-spawn OPENCODE_MODEL, the pick wins.
 	spec.Env = []string{"OPENCODE_MODEL=google/gemini-2.5-flash"}
-	if got := opencodeModelFromEnv(spec); got != "groq/llama-3.3-70b-versatile" {
+	if got := opencodeModelFromEnv(spec, false); got != "groq/llama-3.3-70b-versatile" {
 		t.Fatalf("opencode.json model = %q, want the per-agent pick groq/llama-3.3-70b-versatile", got)
 	}
 }
@@ -68,8 +69,27 @@ func TestOpencodeModelFromEnv_PerAgentPickWins(t *testing.T) {
 func TestOpencodeModelFromEnv_NoPick_UsesEnv(t *testing.T) {
 	spec := SpawnSpec{AgentSlug: "opencode"}
 	spec.Env = []string{"OPENCODE_MODEL=cerebras/gpt-oss-120b"}
-	if got := opencodeModelFromEnv(spec); got != "cerebras/gpt-oss-120b" {
+	if got := opencodeModelFromEnv(spec, false); got != "cerebras/gpt-oss-120b" {
 		t.Fatalf("no-pick: opencode.json model = %q, want the env OPENCODE_MODEL", got)
+	}
+}
+
+// The model must be one that the agent has the key for: a key that only the daemon
+// has does not go into a container.
+func TestOpencodeModelFromEnv_OnlyAKeyThatTheAgentGets(t *testing.T) {
+	t.Setenv("OPENCODE_MODEL", "")
+	t.Setenv("GROQ_API_KEY", "made-up")
+	t.Setenv("CHEPHERD_AGENT_ENV", "")
+	spec := SpawnSpec{AgentSlug: "opencode"}
+	if got := opencodeModelFromEnv(spec, true); got != "" {
+		t.Errorf("in a container: %q, want none", got)
+	}
+	if got := opencodeModelFromEnv(spec, false); !strings.HasPrefix(got, "groq/") {
+		t.Errorf("without containers: %q, want one of groq", got)
+	}
+	t.Setenv("CHEPHERD_AGENT_ENV", "GROQ_API_KEY")
+	if got := opencodeModelFromEnv(spec, true); !strings.HasPrefix(got, "groq/") {
+		t.Errorf("in a container that gets the key: %q, want one of groq", got)
 	}
 }
 
@@ -105,7 +125,7 @@ func TestOpencodeModelFromEnv_WhitespaceModelTier_TrimmedToVaultFallback(t *test
 	spec := SpawnSpec{AgentSlug: "opencode"}
 	spec.StatSheet.ModelTier = "  "
 	spec.Env = []string{"OPENCODE_MODEL=cerebras/gpt-oss-120b"} // a valid vault default present
-	got := opencodeModelFromEnv(spec)
+	got := opencodeModelFromEnv(spec, false)
 	// Whitespace ModelTier trims to empty → falls back to the env vault default.
 	if got != "cerebras/gpt-oss-120b" {
 		t.Fatalf("whitespace model_tier should fall back to the vault default: "+

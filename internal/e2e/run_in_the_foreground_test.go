@@ -81,14 +81,15 @@ func (d *startedDaemon) shows(want string) {
 	}
 }
 
-func TestARunEndsWithItsAgents(t *testing.T) {
-	bin, dir := buildDaemon(t), t.TempDir()
+// inPlaceOfClaude makes dir a home with a sign-in, and gives the settings for a
+// daemon that starts this script there in place of claude-code.
+func inPlaceOfClaude(t *testing.T, dir, script string) (env []string) {
+	t.Helper()
 	agent, agents, signIn := filepath.Join(dir, "agent"), filepath.Join(dir, "agents.json"), filepath.Join(dir, ".claude/.credentials.json")
 	rows, _ := json.Marshal([]map[string]string{{"slug": "claude-code", "binary": agent}})
 	mkdir(t, filepath.Dir(signIn))
 	for file, content := range map[string]string{
-		// It outlives its terminal, so only whoever stops it ends it.
-		agent:  "#!/bin/sh\ntrap '' HUP\necho $$ > \"" + dir + "/pid\"\necho 'bypass permissions on'\nexec sleep 600\n",
+		agent:  "#!/bin/sh\n" + script,
 		agents: string(rows),
 		signIn: `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`,
 	} {
@@ -96,6 +97,28 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return []string{"HOME=" + dir, "CHEPHERD_AGENTS_PATH=" + agents}
+}
+
+// The person reads it before the first agent has the address, and reads no address:
+// that can have a password in it.
+func TestTheStartSaysWhereTheSignInGoes(t *testing.T) {
+	env := inPlaceOfClaude(t, t.TempDir(), "echo 'bypass permissions on'\nexec sleep 600\n")
+	d := newDaemon(t, buildDaemon(t), t.TempDir(), append(env, "ANTHROPIC_BASE_URL=http://ann:secret@gateway.example", "ANTHROPIC_AUTH_TOKEN=", "ANTHROPIC_API_KEY="),
+		"--no-shepherd=false", "--cwd", t.TempDir())
+	d.start()
+	d.shows("Default shepherd spawned")
+	out := d.output()
+	says, starts := strings.Index(out, "note: Claude Code agents send your sign-in for Claude to the server in ANTHROPIC_BASE_URL"), strings.Index(out, "shepherd: spawner.Spawn")
+	if says < 0 || starts < says || strings.Contains(out, "secret@") {
+		t.Errorf("it says it at %d, and starts the first agent at %d:\n%s", says, starts, out)
+	}
+}
+
+func TestARunEndsWithItsAgents(t *testing.T) {
+	bin, dir := buildDaemon(t), t.TempDir()
+	// It outlives its terminal, so only whoever stops it ends it.
+	env := inPlaceOfClaude(t, dir, "trap '' HUP\necho $$ > \""+dir+"/pid\"\necho 'bypass permissions on'\nexec sleep 600\n")
 	for name, c := range map[string]struct {
 		start func(d *startedDaemon) (other *os.File) // the other end of its output
 		end   func(d *startedDaemon, other *os.File)
@@ -114,7 +137,7 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 		"nobody reads": {(*startedDaemon).intoAPipe, func(_ *startedDaemon, reads *os.File) { _ = reads.Close() }, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			state, env := t.TempDir(), []string{"HOME=" + dir, "CHEPHERD_AGENTS_PATH=" + agents}
+			state := t.TempDir()
 			d := newDaemon(t, bin, state, env)
 			other := c.start(d)
 			d.shows("Press Ctrl-C to stop")
@@ -204,14 +227,16 @@ func pidIn(t *testing.T, file string) int {
 }
 
 func TestTheStartNamesTheDashboardOnlyWhenItIsThere(t *testing.T) {
+	const token = "the-token-of-the-start-before"
 	bin, web, state := buildDaemon(t), t.TempDir(), t.TempDir()
 	mkdir(t, filepath.Join(web, "app"))
 	if err := os.WriteFile(filepath.Join(web, "app/index.html"), []byte("<title>the dashboard</title>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const token = "the-token-of-the-start-before"
-	if err := os.WriteFile(filepath.Join(state, "auth.printed"), []byte(token), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"auth.printed", "auth.renewed"} {
+		if err := os.WriteFile(filepath.Join(state, name), []byte(token), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dashboard := regexp.MustCompile(`http://\S+/app/`)
 

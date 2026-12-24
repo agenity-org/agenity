@@ -189,9 +189,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// for handshake failures / auth rejections / agent identity. The
 	// agent's `/mcp` only sees "-32000" or "disconnected"; the
 	// server-side log shows exactly which gate the request hit.
-	if code, msg := s.requireAuth(r); code != 0 {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS auth REJECTED from %s: %s\n", r.RemoteAddr, msg)
-		http.Error(w, msg, code)
+	//
+	// Agent name can be passed as ?agent=<name> query param OR via the
+	// initial $/chepherd/identify frame. Both are supported so existing
+	// bridge code works.
+	sent := r.URL.Query().Get("agent")
+	connAgent, ok := s.caller(r, sent)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS auth REJECTED from %s: %s\n", r.RemoteAddr, errNoCaller)
+		http.Error(w, errNoCaller, http.StatusUnauthorized)
 		return
 	}
 	c, err := upgrader.Upgrade(w, r, nil)
@@ -202,16 +208,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer c.Close()
 
-	// Agent name can be passed as ?agent=<name> query param OR via the
-	// initial $/chepherd/identify frame. Both are supported so existing
-	// bridge code works.
-	connAgent := r.URL.Query().Get("agent")
-	fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS connected from %s (agent=%q)\n", r.RemoteAddr, connAgent)
+	fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS connected from %s (agent=%q)\n", r.RemoteAddr, connAgent.name)
 
 	c.SetReadLimit(4 * 1024 * 1024)
 	for {
 		_, frame, err := c.ReadMessage()
 		if err != nil {
+			return
+		}
+		// Each time: the agent can have ended, or have another name by now.
+		if connAgent, ok = s.caller(r, sent); !ok {
+			fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS closed for %s: %s\n", r.RemoteAddr, errNoCaller)
+			_ = c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, errNoCaller), time.Now().Add(time.Second))
 			return
 		}
 		var req rpcReq
@@ -225,12 +233,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			if p.Agent != "" {
-				connAgent = p.Agent
+				sent = p.Agent
+				connAgent, _ = s.caller(r, sent)
 			}
-			_ = c.WriteJSON(rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"ok": true, "agent": connAgent}})
+			_ = c.WriteJSON(rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"ok": true, "agent": connAgent.name}})
 			continue
 		}
-		resp := s.dispatchWithAgent(&req, connAgent)
+		resp := s.dispatch(&req, connAgent)
 		// JSON-RPC 2.0 §4.1 — a notification (no "id") MUST NOT be
 		// answered. Replying produces an id-less {"result":…} frame that
 		// fails client-side schema validation and tears down the whole
@@ -246,17 +255,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 // handleRPC accepts a single JSON-RPC request via POST and returns its
 // response. Useful for ad-hoc testing with curl + for Streamable-HTTP MCP
-// clients that don't open a long-lived connection. The agent identity
-// comes from the X-Chepherd-Agent header (Authorization carries the
-// bearer token, not the agent name).
+// clients that don't open a long-lived connection. The credential comes in
+// the Authorization header, a name in X-Chepherd-Agent.
 func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	if code, msg := s.requireAuth(r); code != 0 {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp] RPC auth REJECTED from %s: %s\n", r.RemoteAddr, msg)
-		http.Error(w, msg, code)
+	agent, ok := s.caller(r, r.Header.Get("X-Chepherd-Agent"))
+	if !ok {
+		fmt.Fprintf(os.Stderr, "[chepherd-mcp] RPC auth REJECTED from %s: %s\n", r.RemoteAddr, errNoCaller)
+		http.Error(w, errNoCaller, http.StatusUnauthorized)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
@@ -269,8 +278,7 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "parse: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	agent := r.Header.Get("X-Chepherd-Agent")
-	resp := s.dispatchWithAgent(&req, agent)
+	resp := s.dispatch(&req, agent)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 }
@@ -289,9 +297,8 @@ func BridgeStdioToHTTP(url string) error {
 		ReadBufferSize:   64 * 1024,
 		WriteBufferSize:  64 * 1024,
 	}
-	// Bearer-token auth (#139). The chepherd daemon injects CHEPHERD_TOKEN
-	// into every agent's env at spawn time; the bridge subprocess inherits
-	// it and presents it on the WS upgrade.
+	// The daemon gives every agent a credential of its own in CHEPHERD_TOKEN;
+	// the bridge subprocess inherits it and presents it on the WS upgrade.
 	hdr := http.Header{}
 	if tok := os.Getenv("CHEPHERD_TOKEN"); tok != "" {
 		hdr.Set("Authorization", "Bearer "+tok)

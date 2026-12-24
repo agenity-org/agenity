@@ -12,7 +12,7 @@ import (
 // StartSignInHelper starts claude-code without a sign-in, so that it prints the
 // address where a person signs in. It is a process of the daemon and not an
 // agent: it enters no registry, so no list, pane, team, hook or tool can see it
-// or type to it, and it gets neither a briefing nor the daemon's token.
+// or type to it, and it gets neither a briefing nor a credential.
 //
 // The caller ends it with stop.
 func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, stop func(), err error) {
@@ -24,7 +24,7 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
 	argv, env := r.resolve(agent, nil, nil)
-	env = withoutPersonsTerminal(env, nil)
+	env = r.inherited(env, nil)
 	home, err := r.containerRuntime.AgentHomeDir(name, r.stateDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: home: %w", err)

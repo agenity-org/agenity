@@ -372,12 +372,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	daemonDeliverer.SetTaskStore(store.Tasks(), "daemon")
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	if authToken != "" {
-		// Agents inherit CHEPHERD_TOKEN and present it on every request to
-		// the tool server (#139). The dashboard requires the same token.
-		mcpSrv.SetAuthToken(authToken)
-		rt.SetAgentEnv("CHEPHERD_TOKEN", authToken)
-	}
+	mcpSrv.SetAuthToken(authToken) // of the person; each agent has a credential of its own
 	if err := mcpSrv.StartHTTP(mcpListen); err != nil {
 		return fmt.Errorf("mcp server: %w", err)
 	}
@@ -670,6 +665,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		ends = append(ends, syscall.SIGHUP)
 	}
 	signal.Notify(stop, ends...)
+	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
+		fmt.Fprintln(os.Stderr, "note: "+note)
+	}
 
 	// Zero workers by default — the operator opens the dashboard and
 	// spawns what they want. ONE shepherd is auto-spawned to watch the
@@ -758,17 +756,19 @@ func defaultStateDir() string {
 // must end the start: a daemon that cannot check its callers does not serve.
 // The token is empty only in the mode "none".
 func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
+	_, err := os.Stat(filepath.Join(stateDir, "auth.secret"))
+	first := errors.Is(err, os.ErrNotExist) // each version writes it at its first start
 	ap, err := auth.New(mode, stateDir)
 	if err != nil {
 		return nil, "", err
 	}
 	switch p := ap.(type) {
 	case auth.NoneProvider:
-		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody. Whoever reaches the port of the dashboard or of the "+
-			"tool server controls the agents and everything they can reach. Keep both behind a sign-in gate.")
+		fmt.Fprintln(os.Stderr, "warning: CHEPHERD_AUTH_MODE=none: Agenity checks nobody who comes to the dashboard. Whoever reaches its port "+
+			"controls the agents and everything they can reach. Keep it behind a sign-in gate. An agent can reach that port behind the gate.")
 		return p, "", nil
 	case *auth.LocalProvider:
-		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"))
+		token, err := operatorToken(p, filepath.Join(stateDir, "auth.printed"), first)
 		if err != nil {
 			return nil, "", fmt.Errorf("auth: sign-in token: %w", err)
 		}
@@ -779,24 +779,72 @@ func setUpAuth(mode, stateDir string) (auth.AuthProvider, string, error) {
 	}
 }
 
-// operatorToken reads the token that the person and every agent present, and
-// issues one when the file holds none. The same token is used at every start,
-// so agents spawned across restarts keep working. It does not expire: it is
-// replaced by deleting the file and starting again.
-func operatorToken(lp *auth.LocalProvider, path string) (string, error) {
+// operatorToken reads the person's token, and issues one when the file holds none.
+// The same token is used at every start. It does not expire: it is replaced by
+// deleting the file and starting again.
+//
+// Versions before the agents had credentials of their own gave this token to every
+// agent and wrote it into their settings. So the first start of a version that does
+// not replaces it, once. The file auth.renewed says that no agent has had the token.
+// Whoever went back to an earlier version in between has the file and agents that
+// have the token, so the settings of the agents are looked at too.
+// first is the first start of any version on this folder: a token that is there
+// then was put there by a person, and stays.
+func operatorToken(lp *auth.LocalProvider, path string, first bool) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
-	if token := strings.TrimSpace(string(b)); token != "" {
-		return token, nil
+	old, renewed := strings.TrimSpace(string(b)), filepath.Join(filepath.Dir(path), "auth.renewed")
+	stays := old != "" && !runtime.AnAgentHas(old, filepath.Dir(path))
+	if _, err := os.Stat(renewed); err == nil && stays {
+		return old, nil
+	} else if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	noted := func(err error) {
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "\nwarning: %v. Without the empty file %s the next start replaces the sign-in token once more.\n\n", err, renewed)
+		}
+	}
+	if first && stays {
+		noted(os.WriteFile(renewed, nil, 0o600))
+		fmt.Printf("\n  The sign-in token is the one that was in %s before this first start.\n"+
+			"  If agents of an earlier version have had it somewhere else, put another one there.\n\n", path)
+		return old, nil
 	}
 	token, err := lp.IssueBootstrapToken(context.Background(), "operator", 0)
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+	// Both files are written beside their places first: a full disk must not take the
+	// old token away. The one that says it was done comes last: a start that ends in
+	// between replaces the token once more.
+	file := path
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		file = target // a person who has it elsewhere, with a link here, finds the new one there
+	}
+	err = os.WriteFile(file+".new", []byte(token), 0o600)
+	if err == nil {
+		err = os.WriteFile(renewed+".new", nil, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(file+".new", file)
+	}
+	if err != nil && old != "" {
+		fmt.Fprintf(os.Stderr, "\nwarning: the sign-in token in %s must be replaced, because earlier versions gave it to every agent, and Agenity cannot do it: %v.\n"+
+			"It goes on opening everything until you do one of these and start Agenity again:\n"+
+			"  - Let Agenity write the file and its folder, or delete the file. The start then makes a new token.\n"+
+			"  - Put a token there that no agent has had, and create the empty file %s.\n\n", path, err, renewed)
+		return old, nil
+	} else if err != nil {
 		return "", err
+	}
+	noted(os.Rename(renewed+".new", renewed))
+	if old != "" {
+		fmt.Printf("\n  The sign-in token is a new one: earlier versions gave the old one to every agent.\n"+
+			"  Sign in once more with the one in %s, and give it to your own tools that use Agenity.\n\n", path)
+		return token, nil
 	}
 	fmt.Printf("\n  Bootstrap token (operator):\n  %s\n\n"+
 		"  It does not expire. To replace it, delete %s and restart Agenity.\n\n", token, path)

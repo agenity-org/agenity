@@ -688,7 +688,7 @@
   let loginError = $state('');
   // installFetchAuth moved to module top-level (#157 timing fix).
   async function saveLoginToken() {
-    if (!loginTokenInput.trim()) { loginError = 'paste the bootstrap token'; return; }
+    if (!loginTokenInput.trim()) { loginError = 'paste the sign-in token'; return; }
     try { localStorage.setItem('chepherd-token', loginTokenInput.trim()); } catch {}
     // Test the token via /healthz (public) + then /api/v1/sessions (gated).
     try {
@@ -869,12 +869,12 @@
 
 {#if needLogin}
   <!-- #157 — bootstrap-token login modal. Operator pastes the JWT
-       printed at chepherd startup; stored in localStorage so subsequent
+       of auth.printed; stored in localStorage so subsequent
        page loads skip this screen. -->
   <div class="backdrop">
     <div class="modal-login">
       <h2>🔑 Agenity login</h2>
-      <p class="prose">Paste the bootstrap token Agenity printed at startup.</p>
+      <p class="prose">Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
       <p class="prose tiny">Find it with: <code>podman exec chepherd cat /home/chepherd/.local/state/chepherd/auth.printed</code></p>
       <textarea bind:value={loginTokenInput} placeholder="eyJhbGc…" rows="4"></textarea>
       {#if loginError}<div class="error">{loginError}</div>{/if}

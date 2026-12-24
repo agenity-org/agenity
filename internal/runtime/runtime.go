@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -387,10 +388,8 @@ type Runtime struct {
 	// the unit test doesn't require a live podman. #744.
 	credPusher func(agentName, containerName, payload string) error
 
-	// extraAgentEnv is appended to every agent's spawn env. Used to
-	// inject the operator's MCP bearer token (CHEPHERD_TOKEN) so the
-	// agent's bridge subprocess can authenticate (#139).
-	extraAgentEnv map[string]string
+	// credentials are those of the running agents, by their hash; see credentials.go.
+	credentials map[[sha256.Size]byte]*credential
 
 	// agentRegistry is the first-class Agent entity store (#172). Every
 	// successful Spawn mints / re-binds an Agent record here, keyed by
@@ -402,7 +401,6 @@ type Runtime struct {
 	// sessionToAgent maps live session ID → Agent UUID so DetachSession
 	// can find the right record without a registry scan.
 	sessionToAgent map[string]uuid.UUID
-	extraEnvMu     sync.RWMutex
 
 	// human-inbox sink
 	humanInbox []HumanInboxEntry
@@ -633,30 +631,6 @@ func mcpPortFromListenAddr(addr string) string {
 		return port
 	}
 	return "9090"
-}
-
-// SetAgentEnv registers a key=value pair that will be appended to
-// every subsequent agent spawn's environment. Used to propagate the
-// MCP bearer token from cmd/run.go into the runtime spawn path (#139).
-func (r *Runtime) SetAgentEnv(key, value string) {
-	r.extraEnvMu.Lock()
-	defer r.extraEnvMu.Unlock()
-	if r.extraAgentEnv == nil {
-		r.extraAgentEnv = map[string]string{}
-	}
-	r.extraAgentEnv[key] = value
-}
-
-// agentEnvOverlay returns the registered key=value strings ready to
-// concat onto a spawn's env slice. Snapshot — safe across mutations.
-func (r *Runtime) agentEnvOverlay() []string {
-	r.extraEnvMu.RLock()
-	defer r.extraEnvMu.RUnlock()
-	out := make([]string, 0, len(r.extraAgentEnv))
-	for k, v := range r.extraAgentEnv {
-		out = append(out, k+"="+v)
-	}
-	return out
 }
 
 // agentAuthEnv returns the per-flavor Anthropic-auth env-var slice for
@@ -1070,6 +1044,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		spawner:          spawner,
 		agentRegistry:    agentStore,
 		sessionToAgent:   make(map[string]uuid.UUID),
+		credentials:      make(map[[sha256.Size]byte]*credential),
 		instanceUUID:     instUUID,
 		inVM:             nameInVM(cr),
 		peers:            NewPeerRegistry(),
@@ -1215,6 +1190,7 @@ type SpawnSpec struct {
 
 	// signIn is set once the account for this start is chosen. See chooseSignIn.
 	signIn *claudeSignIn
+	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -1263,10 +1239,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	defer r.starts.Done()
+	id := newSessionID(spec.Name)
 	registered := false
 	defer func() {
 		if !registered {
-			r.giveBack(spec.Name, d, spec.desired == nil)
+			r.giveBack(spec.Name, id, d, spec.desired == nil)
 		}
 	}()
 
@@ -1358,10 +1335,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
-	// Append the operator's registered agent-env overlay (CHEPHERD_TOKEN
-	// for MCP auth, #139). Inserted before AGENT_NAME so per-spawn
-	// overrides win.
-	envWithMCP = append(envWithMCP, r.agentEnvOverlay()...)
 	// #218: append per-flavor Anthropic-auth env. For claude-code this
 	// surfaces vault.claude-oauth.accessToken as CLAUDE_CODE_OAUTH_TOKEN
 	// so the spawned worker has a valid token from process-start —
@@ -1374,7 +1347,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// forward it as actor identity on every JSON-RPC call. Without this
 	// the server can't tell which shepherd / worker made which call
 	// (#89). Read by the bridge in BridgeStdioToHTTP via os.Getenv.
-	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name)
+	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, spec.Name))
 
 	// opencode — honor the wizard's per-agent model pick. opencode reads its
 	// model from the OPENCODE_MODEL env var (a "provider/model" string like
@@ -1410,7 +1383,13 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
-	env = withoutPersonsTerminal(env, set)
+	env = r.inherited(env, set)
+	if spec.AgentSlug == "claude-code" {
+		var says string
+		if env, spec.key, says = r.keepSignIn(env, set); says != "" {
+			log.Printf("[chepherd-spawn-env] %s: %s", spec.Name, says)
+		}
+	}
 
 	// Resolve the per-agent secrets dir, then wrap argv in container.
 	// The secrets dir is bind-mounted at /run/secrets inside the container
@@ -1454,7 +1433,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
-	id := newSessionID(spec.Name)
 	mounts, argv = r.withTools(r.withName(mounts), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.Name,
@@ -1495,7 +1473,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if spec.AgentSlug == "claude-code" {
-		answering.Store(s, new(sync.Mutex))
+		answering.Store(s, &underWay{gateway: spec.key.use})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -1794,6 +1772,7 @@ func (r *Runtime) markExited(id string) {
 		return
 	}
 	info.Exited = true
+	r.endCredentialLocked(id)
 	d := r.desired[info.AgentID]
 	sess := r.sessions[id]
 	if sess != nil {
@@ -2225,6 +2204,23 @@ func (r *Runtime) SetScorecard(caller, name string, sc Scorecard) error {
 	return nil
 }
 
+// AddNote appends a note to the scorecard of an agent and leaves the scores as they
+// are. Without a scorecard it is only an event.
+func (r *Runtime) AddNote(caller, name, body string) {
+	r.mu.Lock()
+	if info, err := r.agentLocked(name); err == nil && info.Scorecard != nil {
+		sc := *info.Scorecard // a new one: others read the old one without the lock
+		sc.Note += "\n" + body
+		info.Scorecard = &sc
+	}
+	r.mu.Unlock()
+	r.RecordEvent(Event{
+		Kind: "note", Actor: caller,
+		Body: name + ": " + body,
+		Meta: map[string]any{"target": name, "body": body},
+	})
+}
+
 // RecordVerdict appends to a session's intervention history. Only
 // coach/intervene verdicts increment the count; silent/praise are
 // surfaced for "last_verdict" but don't bump InterventionCount.
@@ -2505,7 +2501,10 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // not be stopped, and the person is told. It is ErrNotSaved when the agent is
 // stopped and the next daemon starts it again: it stays in the list, so that
 // somebody can stop it once more.
-func (r *Runtime) Stop(name string) error {
+func (r *Runtime) Stop(name string) error { return r.StopFor("operator", name) }
+
+// StopFor is Stop for the caller, an agent or the person.
+func (r *Runtime) StopFor(caller, name string) error {
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
@@ -2522,7 +2521,7 @@ func (r *Runtime) Stop(name string) error {
 	if !waits {
 		err = r.stop(name, "")
 	} else if err = nil; notSaved == nil {
-		r.RecordEvent(Event{Kind: "exit", Actor: "operator", Body: fmt.Sprintf("agent %q was removed and does not come back", name), Meta: map[string]any{"name": name}})
+		r.RecordEvent(Event{Kind: "exit", Actor: caller, Body: fmt.Sprintf("agent %q was removed and does not come back", name), Meta: map[string]any{"name": name}})
 	}
 	if notSaved != nil {
 		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)
@@ -2587,6 +2586,7 @@ func (r *Runtime) stop(name, only string) error {
 	delete(r.activity, id)
 	delete(r.byName, name)
 	delete(r.info, id)
+	r.endCredentialLocked(id)
 	// Emit BEFORE unlock so the event ordering is deterministic with
 	// respect to peers' subsequent rt.Get() calls — they'd see the
 	// session already gone.
@@ -3219,9 +3219,9 @@ func (r *Runtime) persistInfoLocked(info *SessionInfo) error {
 // child process for tools that prefer env-pointing over file discovery.
 func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, error) {
 	cfgDir := filepath.Join(r.stateDir, "sessions", sessionName)
-	// The file holds the daemon's token. In a container another user reads it
-	// (a different UID in the user namespace); the other users of the machine
-	// are kept out by the folder above, which is 0700.
+	// A tool server of CHEPHERD_EXTRA_MCP_JSON can bring a key into the file. In a
+	// container another user reads it (a different UID in the user namespace); the
+	// other users of the machine are kept out by the folder above, which is 0700.
 	dirMode, fileMode := os.FileMode(0o755), os.FileMode(0o644)
 	if r.sharedHome() {
 		dirMode, fileMode = 0o700, 0o600
@@ -3256,16 +3256,14 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 	// Pass CHEPHERD_TOKEN + CHEPHERD_AGENT_NAME explicitly in the env
 	// block so claude-code's MCP spawner doesn't drop them. Empty env: {}
 	// caused "1 MCP server failed" because the bridge couldn't auth.
+	//
+	// Each agent reads its own credential from its environment. The value itself
+	// would be wrong for whoever shares the file, and stay in it after the agent.
+	const own = "${CHEPHERD_TOKEN}"
 	mcpEnv := map[string]string{
 		"CHEPHERD_AGENT_NAME": sessionName,
+		"CHEPHERD_TOKEN":      own,
 	}
-	r.extraEnvMu.RLock()
-	if r.extraAgentEnv != nil {
-		if tok, ok := r.extraAgentEnv["CHEPHERD_TOKEN"]; ok && tok != "" {
-			mcpEnv["CHEPHERD_TOKEN"] = tok
-		}
-	}
-	r.extraEnvMu.RUnlock()
 	// #478 Wave M2 — Anthropic MCP Streamable HTTP transport. When
 	// CHEPHERD_AGENT_MCP_URL is set (the runner injects this after
 	// it binds the TCP loopback listener via AddHTTPListener with
@@ -3285,12 +3283,10 @@ func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, err
 		entry := map[string]any{
 			"type": "http",
 			"url":  httpURL,
-		}
-		if tok := mcpEnv["CHEPHERD_TOKEN"]; tok != "" {
-			entry["headers"] = map[string]any{
-				"Authorization":    "Bearer " + tok,
+			"headers": map[string]any{
+				"Authorization":    "Bearer " + own,
 				"X-Chepherd-Agent": sessionName,
-			}
+			},
 		}
 		cfg = map[string]any{"mcpServers": map[string]any{"agenity": entry}}
 	} else {
@@ -3382,24 +3378,10 @@ func mergeExtraMCPServers(cfg map[string]any, blob string) {
 	}
 }
 
-// chepherdMCPToken returns the bearer token the agent uses to authenticate
-// to chepherd's MCP HTTP transport, sourced from the same operator-registered
-// agent-env overlay writeMCPConfig reads. "" when no token is registered.
-func (r *Runtime) chepherdMCPToken() string {
-	r.extraEnvMu.RLock()
-	defer r.extraEnvMu.RUnlock()
-	if r.extraAgentEnv != nil {
-		if tok, ok := r.extraAgentEnv["CHEPHERD_TOKEN"]; ok {
-			return tok
-		}
-	}
-	return ""
-}
-
 // writeFlavorMCPConfig registers the chepherd MCP server in a non-claude
 // flavor's NATIVE config file, reusing the SAME server details
 // writeMCPConfig computes for claude-code (the HTTP transport URL +
-// bearer token + X-Chepherd-Agent header). Each CLI reads a different
+// credential + X-Chepherd-Agent header). Each CLI reads a different
 // config file with a different schema (docs fetched 2026-06-16):
 //
 //   - gemini-cli → ~/.gemini/settings.json — mcpServers.chepherd with
@@ -3441,13 +3423,13 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	}
 	chepBin := r.agentsProgram()
 	stdioArgs := []string{"mcp", "--url", mcpURL}
-	token := r.chepherdMCPToken()
-	headers := map[string]any{"X-Chepherd-Agent": spec.Name}
-	stdioEnv := map[string]any{"CHEPHERD_AGENT_NAME": spec.Name}
-	if token != "" {
-		headers["Authorization"] = "Bearer " + token
-		stdioEnv["CHEPHERD_TOKEN"] = token
+	// The agent's own credential, as each program writes a variable; see writeMCPConfig.
+	own := "${CHEPHERD_TOKEN}"
+	if flavor == "opencode" {
+		own = "{env:CHEPHERD_TOKEN}"
 	}
+	headers := map[string]any{"X-Chepherd-Agent": spec.Name, "Authorization": "Bearer " + own}
+	stdioEnv := map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}
 
 	var rel string
 	var cfg map[string]any
@@ -3575,7 +3557,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		// write was already removed (#741). Model selection logic:
 		// per-agent pick > OPENCODE_MODEL > GROQ → groq/llama-3.3-70b-versatile
 		// > CEREBRAS → cerebras/gpt-oss-120b (opencodeModelFromEnv).
-		if model := opencodeModelFromEnv(spec); model != "" {
+		if model := opencodeModelFromEnv(spec, !r.sharedHome()); model != "" {
 			cfg["model"] = model
 			// small_model drives the per-session title-generation request
 			// (a separate ~595-token call). Point it at the SAME model so
@@ -3735,10 +3717,10 @@ const (
 //	OPENCODE_MODEL (operator override) > GROQ_API_KEY → groq/llama-3.3-70b-versatile
 //	> CEREBRAS_API_KEY → cerebras/llama-3.3-70b
 //
-// Reads from spec.Env first (per-spawn), then the agent-env overlay +
-// process env (operator-registered keys). Returns "" when none apply —
+// Reads from spec.Env first (per-spawn), then what the agent inherits of the
+// daemon's environment. Returns "" when none apply —
 // opencode then auto-resolves from any provider key present at runtime.
-func opencodeModelFromEnv(spec SpawnSpec) string {
+func opencodeModelFromEnv(spec SpawnSpec, inContainer bool) string {
 	// The operator's PER-AGENT pick in the spawn wizard (stat_sheet.model_tier,
 	// a "provider/model" string) wins over everything. opencode reads its model
 	// from opencode.json (this value), and that config file takes precedence
@@ -3761,6 +3743,9 @@ func opencodeModelFromEnv(spec SpawnSpec) string {
 			if strings.HasPrefix(spec.Env[i], prefix) {
 				return strings.TrimPrefix(spec.Env[i], prefix)
 			}
+		}
+		if !inherits(key, nil, inContainer) {
+			return ""
 		}
 		return os.Getenv(key)
 	}
@@ -3953,7 +3938,7 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
 	// Without the note claude-code asks for another sign-in, and in each new
 	// folder whether it may work there.
-	if err := os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(r.buildClaudeOnboardingStub(spec.Cwd)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(r.buildClaudeOnboardingStub(spec.Cwd, spec.key)), 0o644); err != nil {
 		return "", err
 	}
 	return spec.signIn.account, nil
@@ -4095,13 +4080,13 @@ const writeSignInScript = `umask 077 && cat > "$1.new" && mv -f "$1.new" "$1"`
 // start, for the person who started the agent with this folder and with
 // --dangerously-skip-permissions: the first run is done, the mode without
 // permissions is accepted, and cwd, the agent's folder as the agent sees it, is
-// trusted. No other folder is.
+// trusted. No other folder is. It also says whether claude-code may use the key.
 //
 // To that comes what the list below allows of the operator's own ~/.claude.json,
 // if there is one. Everything else (project-history, per-cwd state, MCP server
 // registry for the host machine, etc.) is NOT propagated — it'd leak operator
 // project state into every agent and bloat the file.
-func (r *Runtime) buildClaudeOnboardingStub(cwd string) string {
+func (r *Runtime) buildClaudeOnboardingStub(cwd string, key apiKey) string {
 	var host map[string]any
 	if home, err := os.UserHomeDir(); err == nil {
 		path := filepath.Join(home, ".claude.json")
@@ -4144,11 +4129,25 @@ func (r *Runtime) buildClaudeOnboardingStub(cwd string) string {
 			stub[k] = v
 		}
 	}
+	if key.value != "" {
+		stub["customApiKeyResponses"] = key.answer()
+	}
 	b, err := json.Marshal(stub)
 	if err != nil {
 		return ""
 	}
 	return string(b)
+}
+
+// answer is how claude-code keeps the answer to its question whether it may use an
+// ANTHROPIC_API_KEY. It asks once, and the home of an agent stays: without this, an
+// agent would go on with the answer from another start.
+func (k apiKey) answer() map[string][]string {
+	end := []string{k.value[max(0, len(k.value)-20):]}
+	if k.use {
+		return map[string][]string{"approved": end, "rejected": {}}
+	}
+	return map[string][]string{"approved": {}, "rejected": end}
 }
 
 // cleanupStaleSecretsDirs removes the spawn-* subdirectories of parent that

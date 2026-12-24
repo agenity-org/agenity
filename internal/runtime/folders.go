@@ -99,6 +99,9 @@ func (r *Runtime) stateFolder() (string, error) {
 // SpawnFor starts an agent for another agent, the caller. It refuses a folder
 // that an agent may not choose.
 func (r *Runtime) SpawnFor(caller string, spec SpawnSpec) (*SessionInfo, *session.Session, error) {
+	if looksLikePerson(spec.Name) {
+		return nil, nil, fmt.Errorf("no agent is started under the name %q: it stands for the person", spec.Name)
+	}
 	var own folder
 	r.mu.Lock()
 	if info, err := r.agentLocked(caller); err == nil {

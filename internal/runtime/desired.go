@@ -514,9 +514,10 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 // giveBack ends a start that failed. Whoever started an agent for the first time
 // is told so at once, and it is not wanted. One that it was to replace is listed
 // again.
-func (r *Runtime) giveBack(name string, d *desired, first bool) {
+func (r *Runtime) giveBack(name, session string, d *desired, first bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.endCredentialLocked(session)
 	if r.byName[name] == spawnPendingSentinel {
 		delete(r.byName, name)
 	}

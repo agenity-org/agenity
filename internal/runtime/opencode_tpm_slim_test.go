@@ -189,12 +189,12 @@ func buildOpencodeConfigForTest(t *testing.T, model, name string) map[string]any
 func TestOpencodeModelFromEnv_PrefersGroqOverCerebras(t *testing.T) {
 	spec := SpawnSpec{AgentSlug: "opencode"}
 	spec.Env = []string{"CEREBRAS_API_KEY=x", "GROQ_API_KEY=y"}
-	if got := opencodeModelFromEnv(spec); got != "groq/llama-3.3-70b-versatile" {
+	if got := opencodeModelFromEnv(spec, false); got != "groq/llama-3.3-70b-versatile" {
 		t.Fatalf("with both keys, default = %q, want groq/llama-3.3-70b-versatile", got)
 	}
 	// Cerebras-only → cerebras (still the fallback when no Groq key).
 	spec.Env = []string{"CEREBRAS_API_KEY=x"}
-	if got := opencodeModelFromEnv(spec); got != "cerebras/gpt-oss-120b" {
+	if got := opencodeModelFromEnv(spec, false); got != "cerebras/gpt-oss-120b" {
 		t.Fatalf("cerebras-only default = %q, want cerebras/gpt-oss-120b", got)
 	}
 }
