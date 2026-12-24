@@ -55,6 +55,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Asking for the messages of a team stores nothing.** Whoever asked for the messages of a team that does not exist made Agenity store a channel for it. Now the answer is an empty list. The folders for the texts of teams and for saved views are made only when something is saved.
 - **Ctrl+V in a terminal pastes once.** The text arrived twice, also with Ctrl+Shift+V and Shift+Insert.
 
+### Removed
+
+- `deploy/chepherd-pod.yaml`, a file for `podman play kube` from version 0.8. It named an image that only existed for a trial, and no agent could start with it. Use `scripts/start.sh`.
+
 ## [0.10.0] — 2026-12-24
 
 **What to do:** update Agenity, and then start your agents anew, once. Those that run now do not come back by themselves; from this version on they do.

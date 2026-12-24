@@ -10,7 +10,7 @@
 #    spawn agents.
 #
 # 2. Permission-fix /home/chepherd/.local/state/chepherd when a fresh
-#    named volume is mounted — podman play kube creates it as
+#    named volume is mounted — podman creates it as
 #    root-owned; we chown to the chepherd user before the daemon writes.
 
 set -euo pipefail
