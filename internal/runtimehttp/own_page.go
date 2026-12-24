@@ -32,6 +32,9 @@ func ownPageOnly(next http.Handler, asksNobody bool, terminal io.Writer) http.Ha
 		w.Header().Set("X-Frame-Options", "DENY") // for browsers that do not know the first
 		why := refusal(r, asksNobody)
 		if why == "" {
+			if asksNobody && r.Header.Get("X-Agenity-Page") != "" && !hasHTTPSCookie(r) {
+				http.SetCookie(w, &http.Cookie{Name: httpsCookie, Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -65,6 +68,9 @@ func refusal(r *http.Request, asksNobody bool) string {
 			"If that page is Agenity's own, the proxy in front of Agenity must pass on the address in the browser, in the header Host or X-Forwarded-Host. "+
 			"If you do not know that page, another website tried to use this Agenity.",
 			page, r.Host, r.Header.Get("X-Forwarded-Host"))
+	case asksNobody && nameProvesNothing(r) && strings.HasPrefix(origin, "https:"):
+		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Nothing shows that this request came over https too, and here nobody has to sign in (AGENITY_AUTH_MODE=none). "+
+			"If that page is Agenity's own, load it again, and let the browser keep its cookies.", origin)
 	case asksNobody && nameProvesNothing(r):
 		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Over plain http that name does not show that the page is Agenity's own, and here nobody has to sign in (AGENITY_AUTH_MODE=none). "+
 			"Open the dashboard over https, or at the IP address, or use the sign-in token: start Agenity without that setting.", origin)
@@ -107,6 +113,18 @@ func withoutUsualPort(host, origin string) string {
 	return strings.TrimSuffix(host, ":80")
 }
 
+// httpsCookie shows that a WebSocket came over https. Not all browsers say
+// Sec-Fetch-Site there, a page cannot add a header, and a page that came over https can
+// get a connection over plain http, to its own name but to another machine. A browser
+// sends a cookie whose name begins with __Host- over https only, and lets nobody set it
+// in another way. So it says nothing about who somebody is, and is no secret.
+const httpsCookie = "__Host-agenity-https"
+
+func hasHTTPSCookie(r *http.Request) bool {
+	_, err := r.Cookie(httpsCookie)
+	return err == nil
+}
+
 // nameProvesNothing is true for what a browser asks over plain http at a name that
 // anybody can register. With https a certificate belongs to the name. Nobody registers
 // an IP address, a name without a dot, or one with the endings here.
@@ -118,13 +136,12 @@ func nameProvesNothing(r *http.Request) bool {
 	switch page.Scheme {
 	case "http":
 	case "https":
-		// So the page came. The request did too when it has Sec-Fetch-Site or is a
-		// WebSocket, which a browser allows such a page over https only. An older Safari
-		// sends no Sec-Fetch-Site, but the dashboard sends X-Agenity-Page with every
-		// request. From https to plain http a page needs a permission for that header,
-		// and gets none here. Authorization does not count: a browser adds a password
-		// by itself.
-		if r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Upgrade") != "" || r.Header.Get("X-Agenity-Page") != "" {
+		// So the page came. The request did too when it has Sec-Fetch-Site or the cookie.
+		// An older Safari sends no Sec-Fetch-Site, but the dashboard sends X-Agenity-Page
+		// with every request. From https to plain http a page needs a permission for that
+		// header, and gets none here. Authorization does not count: a browser adds a
+		// password by itself.
+		if r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("X-Agenity-Page") != "" || hasHTTPSCookie(r) {
 			return false
 		}
 	default:

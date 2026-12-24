@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,13 +32,12 @@ type asker struct {
 }
 
 const (
-	both       = "in both modes"
-	none       = "none" // only in this mode
-	noneNoSock = "none, but not a WebSocket"
+	both = "in both modes"
+	none = "none" // only in this mode
 )
 
-func (a asker) refusedIn(mode string, socket bool) bool {
-	return a.refused == both || mode == none && (a.refused == none || a.refused == noneNoSock && !socket)
+func (a asker) refusedIn(mode string) bool {
+	return a.refused == both || mode == none && a.refused == none
 }
 
 func at(host, origin string) map[string]string {
@@ -74,9 +75,12 @@ var askers = []asker{
 	{"the own page at .test", "", at("agenity.test:8080", "http://agenity.test:8080")},
 	{"the own page at a full name over https", "", map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Sec-Fetch-Site": "same-origin"}},
 	{"the own page at a full name over https, an older Safari", "", map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "X-Agenity-Page": "1"}},
-	{"a full name over https, without Sec-Fetch-Site", noneNoSock, at("agenity.example", "https://agenity.example")},
-	{"a full name over https, with a password that the browser adds", noneNoSock, map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Authorization": "Basic eDp4"}},
-	{"a full name over https, with a token", noneNoSock, map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Authorization": "Bearer x"}},
+	{"the own page at a full name over https, a WebSocket", "", map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Cookie": "other=1; __Host-agenity-https=1"}},
+	{"a full name over https, with a cookie that every page can set", none, map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Cookie": "agenity-https=1; other=__Host-agenity-https=1"}},
+	{"a full name over plain http, with the cookie", none, map[string]string{"Host": "agenity.example", "Origin": "http://agenity.example", "Cookie": "__Host-agenity-https=1"}},
+	{"a full name over https, without Sec-Fetch-Site", none, at("agenity.example", "https://agenity.example")},
+	{"a full name over https, with a password that the browser adds", none, map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Authorization": "Basic eDp4"}},
+	{"a full name over https, with a token", none, map[string]string{"Host": "agenity.example", "Origin": "https://agenity.example", "Authorization": "Bearer x"}},
 	{"a full name over plain http", none, at("agenity.example:8080", "http://agenity.example:8080")},
 	{"a full name over plain http, with the header of the dashboard", none, map[string]string{"Host": "agenity.example:8080", "Origin": "http://agenity.example:8080", "X-Agenity-Page": "1"}},
 	{"a full name over plain http, with the dot at its end", none, at("workshop.lan.example.:8080", "http://workshop.lan.example.:8080")},
@@ -143,7 +147,7 @@ func TestOnlyTheOwnPageUsesTheAPI(t *testing.T) {
 					if local && sent == "" && strings.Contains(c.ask, " /api") {
 						want = http.StatusUnauthorized
 					}
-					if who.refusedIn(mode, strings.HasSuffix(c.ask, " WebSocket")) && !c.open {
+					if who.refusedIn(mode) && !c.open {
 						want = http.StatusForbidden
 					}
 					code, header, body := ask(t, server.URL, c.ask, sent, who.header)
@@ -167,6 +171,33 @@ func TestOnlyTheOwnPageUsesTheAPI(t *testing.T) {
 	}
 }
 
+// The page gets the cookie with its first answer, before it opens a terminal, and once.
+func TestThePageGetsTheCookieThatShowsHTTPS(t *testing.T) {
+	s, _, _ := bareServer(t)
+	page := map[string]string{"Host": "agenity.example", "Sec-Fetch-Site": "same-origin", "X-Agenity-Page": "1"}
+	later := maps.Clone(page)
+	later["Cookie"] = "__Host-agenity-https=1"
+	for _, c := range []struct {
+		name, token string
+		header      map[string]string
+		want        []string
+	}{
+		{"the page", "", page, []string{"__Host-agenity-https=1; Path=/; HttpOnly; Secure; SameSite=Strict"}},
+		{"the page that has it", "", later, nil},
+		{"the page where one signs in with the token", "the-token", page, nil},
+		{"a program", "", nil, nil},
+		{"another website", "", map[string]string{"Sec-Fetch-Site": "cross-site", "X-Agenity-Page": "1"}, nil},
+	} {
+		s.AuthToken = c.token
+		server := httptest.NewServer(s.Handler())
+		_, header, _ := ask(t, server.URL, "GET /api/v1/sessions", c.token, c.header)
+		if got := header.Values("Set-Cookie"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		server.Close()
+	}
+}
+
 // saysWhatToDo looks at the answer to a person whose own page is refused.
 func saysWhatToDo(t *testing.T, body string, who asker, host string) {
 	t.Helper()
@@ -176,6 +207,9 @@ func saysWhatToDo(t *testing.T, body string, who asker, host string) {
 	wants := []string{host, "in the header Host or X-Forwarded-Host"}
 	if who.refused != both {
 		wants = []string{who.header["Origin"], "over https,", "IP address", "sign-in token"}
+		if strings.HasPrefix(who.header["Origin"], "https:") {
+			wants = []string{who.header["Origin"], "load it again", "cookies"}
+		}
 	} else if who.header["Origin"] == "" {
 		wants = append(wants, "asked for another page, and")
 	}
@@ -254,7 +288,7 @@ func TestAForeignPageGetsNoShell(t *testing.T) {
 			for name, value := range who.header {
 				header.Set(name, strings.ReplaceAll(value, "%s", host))
 			}
-			name, want, refused := fmt.Sprintf("agent-%d", i), http.StatusCreated, who.refusedIn(none, false)
+			name, want, refused := fmt.Sprintf("agent-%d", i), http.StatusCreated, who.refusedIn(none)
 			if refused {
 				want = http.StatusForbidden
 			}
@@ -264,7 +298,7 @@ func TestAForeignPageGetsNoShell(t *testing.T) {
 			}
 
 			conn, resp, err := websocket.DefaultDialer.Dial("ws://"+host+"/api/v1/sessions/the-persons/attach", header)
-			if who.refusedIn(none, true) {
+			if who.refusedIn(none) {
 				if err == nil {
 					_ = conn.Close()
 					t.Fatal("the terminal is open")
