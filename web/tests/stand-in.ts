@@ -31,9 +31,17 @@ export async function standIn() {
   const s = {
     url: '',
     calls: [] as string[], // "METHOD /path" of every call to the API
+    asked: [] as string[], // the full address of every request, terminals too
+    tokens: [] as string[], // what came with them as a token, in a header or in the address
+    auth: 'local', // CHEPHERD_AUTH_MODE: "local" takes the token below, "none" checks nobody
+    token: 'x',
+    referers: [] as string[], // the page that a call named as its own
+    healthTakes: 0, // milliseconds until /healthz answers
+    instead: null as ((res: ServerResponse<IncomingMessage>) => unknown) | null, // answers all but the files in the daemon's place, unless it returns false
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
+    views: {} as Record<string, unknown>, // the saved ones, by name
     providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }],
     runtime: 'bare',
     version: '1.2.3',
@@ -43,6 +51,8 @@ export async function standIn() {
     beginTakes: 0, // milliseconds until login-begin answers
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
+    /** Ends every connection, the streams too. */
+    cut: () => server.closeAllConnections(),
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
   };
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +62,8 @@ export async function standIn() {
   async function api(path: string, method: string, body: any, res: ServerResponse) {
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
-    if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version });
+    if (path === '/healthz') await later(s.healthTakes);
+    if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version, profile: { auth: s.auth } });
     if (path === '/api/v1/sessions' && method === 'POST') {
       s.launched.push(body);
       await later(s.launchTakes);
@@ -73,7 +84,7 @@ export async function standIn() {
     }
     if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
     if (path === '/api/v1/git-providers' && method === 'POST') {
-      if (body.token !== 'good') return json({ error: 'the token was refused' }, 400);
+      if (body.token !== 'good') return json({ error: 'the token was refused' }, 401);
       const saved = { id: body.kind + '-2', kind: body.kind, display_name: 'other', registered_at: '2026-01-02T00:00:00Z' };
       s.providers = [...s.providers.filter((p) => p.kind !== body.kind), saved]; // one token for each kind, as the daemon keeps them
       return json(saved, 201);
@@ -83,7 +94,8 @@ export async function standIn() {
       s.vault.push({ id: 'key-' + body.provider, label: body.provider, provider: body.provider });
       return json({ id: 'key-' + body.provider }, 201);
     }
-    if (path.startsWith('/api/v1/workspaces/')) return json({ error: 'not found' }, 404);
+    const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
+    if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions },
@@ -118,10 +130,20 @@ export async function standIn() {
     } catch { res.writeHead(404); res.end(); }
   }
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const path = new URL(req.url!, 'http://x').pathname;
+  const server = createServer(async (req, res) => {
+    const { pathname: path, searchParams } = new URL(req.url!, 'http://x');
+    const token = req.headers.authorization?.replace('Bearer ', '') || searchParams.get('token');
+    s.asked.push(req.url!);
+    if (token) s.tokens.push(token);
+    if (path === '/') { res.writeHead(302, { location: '/app/?token=word' }); return res.end(); } // as some installations do
     if (!path.startsWith('/api') && path !== '/healthz') return file(path, res);
     s.calls.push(req.method + ' ' + path);
+    s.referers.push(req.headers.referer || '');
+    if (s.instead && s.instead(res) !== false) return;
+    if (s.auth === 'local' && path !== '/healthz' && token !== s.token) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: (token ? 'invalid' : 'missing') + ' Bearer token' }));
+    }
     let raw = '';
     for await (const part of req) raw += part;
     return api(path, req.method!, raw ? JSON.parse(raw) : {}, res);

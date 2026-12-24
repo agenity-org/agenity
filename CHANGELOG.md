@@ -22,6 +22,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - With podman or docker, an agent whose container needed more than two seconds to start was reported as failed, for example on a busy machine. Agenity looks for up to 20 seconds now while podman or docker is still at it.
 - An open terminal in the dashboard could stay on the old screen after a restart of its agent, and what you typed there went nowhere until you loaded the page again. It connects to the restarted agent now, and to one that came back.
 - `agenity rc enable` keeps what a person wrote into the settings: the `bastion_id`, with `--signaling-self` the relay, and the `auth_token` as long as the relay stays the same. A comment behind a value in quotes no longer becomes part of the value.
+- With `AGENITY_AUTH_MODE=none` the dashboard asked for a token although there is none, and sent what you typed there in its addresses. Now it asks for none there, keeps and sends none, and does not offer "Sign out". When the gate ends the session, the page says so. The dashboard asks `/healthz` first now: a proxy in front has to pass that path on, besides `/app/`, `/_astro/` and `/api`.
 
 ### Added
 

@@ -45,6 +45,8 @@ export default defineConfig({
     plugins: [listPackages],
     server: {
       proxy: {
+        // The page asks this first, of the runtime that also answers /api.
+        '/healthz': { target: `http://127.0.0.1:${backendPort}` },
         // --- v0.8 (always :8083) ---
         '/api-v08/v1/sessions': {
           target: `ws://127.0.0.1:${backendPortV08}`,
