@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
+
 ## [0.10.0] — 2026-12-24
 
 **What to do:** update Agenity, and then start your agents anew, once. Those that run now do not come back by themselves; from this version on they do.

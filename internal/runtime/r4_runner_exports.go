@@ -37,7 +37,7 @@ type SubscriberSource = subscriberSource
 
 // PumpSendMark exports pumpSendMark for cmd/runner. Cmd/runner's
 // runnerDeliverer creates one per Deliver call, hands it to
-// PumpPTYToBroker, then calls MarkSendNow after writing the user
+// PumpPTYToBroker, then calls Sending right before it writes the
 // message to the PTY (so silence-finalize only considers post-send
 // bytes per #387 P0).
 type PumpSendMark = pumpSendMark
