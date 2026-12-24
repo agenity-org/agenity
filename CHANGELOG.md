@@ -4,9 +4,27 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-25
+
+**What to do:** update Agenity and start it again. Agents that ran with 0.10.0 come back by themselves, Claude Code with its conversation. If you come from an older version, read "What to do" under 0.10.0 first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+- **One of your agents arranges teams, scores others, or stops agents that it did not start.** It needs a role for that now; the first entry under "Security" says which one. An agent that you started with the wizard before this version is a `worker`, whatever you chose there. Give it the role `orchestrator` or `shepherd`, in its settings under "membership".
+- **A sign-in gate stands in front of Agenity.** Nothing has to be set. When the gate answers 401 or 403 below `/api` to somebody who may no longer come in, or sends them to its page to sign in, the dashboard closes the terminals after a few seconds and says why. With `AGENITY_AUTH_MODE=none` the browser has to keep cookies for the dashboard.
+- **A program of your own uses Agenity.** One that keeps a terminal open has to connect again after 15 minutes. With `AGENITY_AUTH_MODE=none` it gets some answers only ten times in a minute, see "Changed".
+
 ### Security
 
-- **With `scripts/start.sh`, only your own machine reaches the port for the agents' tools (9090) now.** When podman had neither netavark nor the CNI plugins, other machines in your network could reach it too. Whoever uses the tools there needs a credential, but before 0.10.0 not in every setting, for example not with the sign-in mode `none`. Start Agenity again with the new script.
 - **What an agent may do with Agenity's tools follows from its role now.** Until now any agent could give itself or another one every role, move others between teams, pause them, and write scores and verdicts about them. Now Agenity looks at the role of the caller at every call:
 
   | Role | What it may do |
@@ -20,15 +38,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   - Only you make a shepherd or an orchestrator, and only you change, pause or stop one. An agent cannot change its own role.
   - An agent has the rights of each role that it has in one of its teams. A role with another name counts as a worker, except that `qa` counts as a tester, and every name that begins with `reviewer-` as a reviewer.
   - A refused agent reads which tool it was, which role it has, and who can do it. The refusal is in the events. So is every agent started, every team made, every agent put into a team, moved, taken out of it, paused or stopped with these tools, with the name of who did it.
-  - Your teams go on working after the update. The texts that Agenity gives to its agents name only tools that their role has. If your own texts tell a worker to arrange teams or to score others, give that agent the role for it, in its settings under "membership".
+  - The texts that Agenity gives to its agents name only tools that their role has. Look at your own texts: they may tell a worker to arrange teams or to score others.
   - Agenity does not know who started the agents that already run. Only an orchestrator, a shepherd or you can pause or stop them.
   - These are rules of the tools. They do not hold for whoever has your sign-in token, or reaches the dashboard's port with `AGENITY_AUTH_MODE=none`; see the README on agents without containers and on that mode.
-- An agent that ended while it was still sending a call to a tool can no longer do anything with that call. The body of a call has to arrive within 30 seconds after its head now, in a POST request and over a WebSocket. A connection may be silent between two calls for as long as before.
 - **An open terminal does not go on for ever after the sign-in is over.** A sign-in gate in front of Agenity is asked only when a connection opens. A terminal that was open stayed open and took what was typed, also when the gate would have let nobody in any more. Now Agenity ends every terminal and every live stream of the dashboard after 15 minutes, at most a minute more, and the dashboard connects again by itself, so the gate is asked again. If you are signed in, you notice nothing: the screen stays as it is, and what you type meanwhile arrives. Only when the network is gone at that moment, and for about half a minute or longer, can typing be lost. If the gate refuses with 401 or 403, or sends the browser to a page to sign in, the dashboard closes its terminals after a few seconds, says that you have to sign in again or have no access any more, and stops trying. If it refuses in another way, the terminals end when their time is over, and say that you have to load the page again.
   - `agenity run --reconnect-after=5m`, or `AGENITY_RECONNECT_AFTER=5m`, sets another time. `scripts/start.sh` passes the variable on; in `compose.yaml` you have to add it.
   - How long an ended sign-in is still good also depends on your gate: on how often it looks whether somebody may still come in.
-  - A program of your own that keeps a terminal open is told after that time that the connection ends. It has to connect again, and gets the last output again, as with every new connection.
+  - A program of your own that keeps a terminal open is told after that time that the connection ends. When it connects again it gets the last output again, as with every new connection.
 - **With `AGENITY_AUTH_MODE=none`, a terminal at an https address opens only when the connection itself comes over https.** Until now Agenity relied on browsers to allow nothing else. A Chromium with its experimental functions switched on does allow it. Now the dashboard gets a cookie, `__Host-agenity-https`, which a browser sends over https only. It says nothing about you. In a Chromium or an older Safari that keeps no cookies for the dashboard, the terminals stay closed, and the output of `agenity run` says why. At `localhost`, at an IP address and at the names that also work over plain http nothing changes.
+- **With `scripts/start.sh`, only your own machine reaches the port for the agents' tools (9090) now.** When podman had neither netavark nor the CNI plugins, other machines in your network could reach it too. Whoever uses the tools there needs a credential, but before 0.10.0 not in every setting, for example not with the sign-in mode `none`.
+- An agent that ended while it was still sending a call to a tool can no longer do anything with that call. The body of a call has to arrive within 30 seconds after its head now, in a POST request and over a WebSocket. A connection may be silent between two calls for as long as before.
 
 ### Changed
 
@@ -36,24 +55,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
-- A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
-- `chepherd-hub` could answer before its TURN relay was there, and then said that it has none. It answers after that now.
+- **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. When nobody leads it, as in the templates Solo and Pair, it goes to the one of your agents there that you started first. An agent that another one started gets it only when none of yours runs there. Agents that you already have stay workers, because Agenity did not store what you had chosen.
 - **A start that takes long is no longer called a failed one.**
   - With podman, the first start after an update from a version before 0.10.0 makes you the owner of the files that your agents left. With very many files that took longer than a minute. The start said nothing meanwhile, and then that Agenity could not do it, although it went on. Now the terminal says first what Agenity waits for, and Agenity waits up to 15 minutes. When that is not enough, it says so, and the next start goes on with the files that are left.
-  - With podman or docker, an agent whose container did not run 20 seconds after its start was reported as failed, also when it only took longer. Now Agenity says that the container does not run yet, goes on looking, and says when it runs or when the start has failed.
+  - With podman or docker, an agent whose container did not run 20 seconds after its start was reported as failed, also when it only took longer. Now Agenity says that the container does not run yet, goes on looking, and says when it runs or when the start has failed. When podman or docker does not even know the container after 20 seconds, Agenity says nothing, as before.
+- **A terminal that loses its connection goes on where it was.** It showed the last output a second time. What you type while the dashboard connects again is sent afterwards. After about half a minute without one, the terminal says so; before, it stayed silent.
+- **A terminal on a slow line misses nothing in the middle.** When an agent wrote faster than the line could carry, parts of the output were left out and the screen could be wrong. Now the terminal gets all of it, or begins anew with the last part when it is too far behind.
+- **Talk also shows what agents wrote to each other when they have ended meanwhile and no dashboard was open.** Before, such messages were missing there. As before, Talk reads the newest 200 messages to agents, of all teams together.
+- An agent that another one starts without naming a team comes into the team of that one, also when you have moved that one to another team. When that one is in several teams, a team that it leads counts first. Until now it came into the team `default`, and with `spawn_worker` into any one of the teams of the one that started it.
+- **Asking for the messages of a team stores nothing.** Whoever asked for the messages of a team that does not exist made Agenity store a channel for it. Now the answer is an empty list. The folders for the texts of teams and for saved views are made only when something is saved.
+- **Ctrl+V in a terminal pastes once.** The text arrived twice, also with Ctrl+Shift+V and Shift+Insert.
 - When you end Agenity and its agents need longer than a second, the terminal says that it waits for them, and for how long at most. An agent that does not end by itself takes five to six seconds.
+- A terminal that you closed stayed open inside Agenity until its agent wrote something. Now it ends at once.
 - With podman, when it could not make the image of the agents ready for your user, the error always spoke of room on the disk. Now it does so only when the disk is full. When your user has no entry in `/etc/subuid` or `/etc/subgid`, it says that, and how to make one.
 - With docker and `userns-remap` no agent starts, because it cannot write into its own home. Agenity says so now, and what to do.
 - When Agenity runs as root with podman, an agent sees nothing of a folder in `/root`. That stands at the agent in the dashboard now.
-- **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. When nobody leads it, as in the templates Solo and Pair, it goes to the one of your agents there that you started first. An agent that another one started gets it only when none of yours runs there. Agents that you already have stay workers, because Agenity did not store what you had chosen. If one of them is to arrange teams, give it the role `orchestrator`, in its settings under "membership".
-- An agent that another one starts without naming a team comes into the team of that one, also when you have moved that one to another team. When that one is in several teams, a team that it leads counts first. Until now it came into the team `default`, and with `spawn_worker` into any one of the teams of the one that started it.
 - `grant_channel` notes which teams it is about. Until now both names were lost.
-- **A terminal that loses its connection goes on where it was.** It showed the last output a second time. What you type while the dashboard connects again is sent afterwards. After about half a minute without one, the terminal says so; before, it stayed silent.
-- **A terminal on a slow line misses nothing in the middle.** When an agent wrote faster than the line could carry, parts of the output were left out and the screen could be wrong. Now the terminal gets all of it, or begins anew with the last part when it is too far behind.
-- A terminal that you closed stayed open inside Agenity until its agent wrote something. Now it ends at once.
-- **Talk also shows what agents wrote to each other when they have ended meanwhile and no dashboard was open.** Before, such messages were missing there. As before, Talk reads the newest 200 messages to agents, of all teams together.
-- **Asking for the messages of a team stores nothing.** Whoever asked for the messages of a team that does not exist made Agenity store a channel for it. Now the answer is an empty list. The folders for the texts of teams and for saved views are made only when something is saved.
-- **Ctrl+V in a terminal pastes once.** The text arrived twice, also with Ctrl+Shift+V and Shift+Insert.
+- A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
+- `chepherd-hub` could answer before its TURN relay was there, and then said that it has none. It answers after that now.
 
 ### Removed
 
