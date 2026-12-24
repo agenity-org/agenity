@@ -230,8 +230,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	// #769 — before anything listens: nobody can take the name of an agent that
 	// comes back.
-	if err := rt.LoadAgents(context.Background(), runFlagComeBack); err != nil {
-		fmt.Fprintf(os.Stderr, "warn: which agents ran is not known, none comes back: %v\n", err)
+	loadErr := rt.LoadAgents(context.Background(), runFlagComeBack)
+	if loadErr != nil {
+		msg := fmt.Sprintf("the agents and teams of before cannot be read: %v. Agenity starts none, also no shepherd, and changes nothing of what is saved. "+
+			"What you start or change now is lost at the next start. Start Agenity again when it can be read", loadErr)
+		fmt.Fprintf(os.Stderr, "warn: %s\n", msg)
+		rt.RecordEvent(runtime.Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
 	}
 	// #270 — surface the instance UUID in the boot banner so operators
 	// can confirm two chepherd binaries have distinct fingerprints +
@@ -675,7 +679,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if !runFlagNoShepherd {
 		rt.ShepherdLoop(runFlagScrumMasterName, func(sess *session.Session) { watchAgents(rt, sess) })
 	}
-	if !runFlagNoShepherd && !rt.ComesBack(runFlagScrumMasterName) {
+	if !runFlagNoShepherd && loadErr == nil && !rt.ComesBack(runFlagScrumMasterName) {
 		_, shepSess, err := rt.Spawn(runtime.SpawnSpec{
 			Name:         runFlagScrumMasterName,
 			AgentSlug:    runFlagAgent,

@@ -461,7 +461,7 @@ func TestTheRenewalKeepsEachAgentOnItsAccount(t *testing.T) {
 		_ = vault.UpdateValue("other", signIn("other", -time.Minute))
 		e := newTokenEndpoint(t, "machine", "newest", "other")
 		for name := range picks {
-			write(t, filepath.Join(state, name, ".claude", ".credentials.json"), signIn("ending", time.Minute))
+			write(t, filepath.Join(agentHome(name, state), ".claude", ".credentials.json"), signIn("ending", time.Minute))
 		}
 		r.refreshClaudeCredsOnce()
 		for name, token := range want {
@@ -572,7 +572,7 @@ func TestANewSignInReachesTheAgentAtItsNextStart(t *testing.T) {
 	store := openTestStore(t)
 	r, pushed := withFakeClaude(t, state, store, vault)
 	inContainer := func(name string) string {
-		return filepath.Join(state, name, ".claude", ".credentials.json")
+		return filepath.Join(agentHome(name, state), ".claude", ".credentials.json")
 	}
 	for _, name := range []string{"a", "b"} {
 		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Team: name, ClaudeTokenID: "old"}); err != nil {

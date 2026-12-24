@@ -1448,6 +1448,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			AgentSlug:       req.Agent,
 			Team:            req.Team,
 			Role:            role,
+			Member:          req.Team != "",
 			Cwd:             cwd,
 			ByPerson:        true,
 			SystemPrompt:    systemPrompt,
@@ -1462,9 +1463,6 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			// from the cwd-encoded path).
 			RepoURL: req.CloneURL,
 		})
-		if err == nil && req.Team != "" {
-			_, _ = s.rt.JoinTeam(req.Name, req.Team, runtime.MembershipRole(req.Role), "")
-		}
 		if errors.Is(err, runtime.ErrFolder) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -2293,12 +2291,13 @@ func (s *Server) membershipsHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var req struct {
 			Agent, Team, Role, BriefOverride string
+			Brief                            string `json:"brief_override"` // as in the answer
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		m, err := s.rt.JoinTeam(req.Agent, req.Team, runtime.MembershipRole(req.Role), req.BriefOverride)
+		m, err := s.rt.JoinTeam(req.Agent, req.Team, runtime.MembershipRole(req.Role), cmp.Or(req.Brief, req.BriefOverride))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -2552,7 +2551,13 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such template: " + templateName})
+		why := "no such template: " + templateName
+		for _, d := range s.catalogDirs() { // it may be there, with a fault
+			if _, err := catalog.Load(filepath.Join(d, templateName+".yaml")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				why += ". " + err.Error()
+			}
+		}
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": why})
 		return
 	}
 	team := req.Team
@@ -2657,7 +2662,9 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			Name:          m.Name,
 			AgentSlug:     firstNonEmpty(ov.Agent, m.Agent),
 			Team:          team,
-			Role:          role,
+			Role:          runtime.Role(m.Role),
+			Member:        true,
+			MemberBrief:   m.BriefOverride,
 			Cwd:           memberCwd,
 			ByPerson:      true,
 			SystemPrompt:  sysPrompt,
@@ -2670,7 +2677,6 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			res.Err = err.Error()
 		} else {
-			_, _ = s.rt.JoinTeam(m.Name, team, m.Role, m.BriefOverride)
 			// If the spawned member is a shepherd, kick off its watch
 			// loop so it actually starts ticking (otherwise it'd sit at
 			// the trust prompt indefinitely).
@@ -2833,14 +2839,13 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 			sysPrompt = prompts.Worker
 		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
-			Name: name, AgentSlug: agent, Team: team, Role: role0, Cwd: mcwd, ByPerson: true,
+			Name: name, AgentSlug: agent, Team: team, Role: runtime.Role(role), Member: true, Cwd: mcwd, ByPerson: true,
 			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
 		if err != nil {
 			r.Err = err.Error()
 		} else {
-			_, _ = s.rt.JoinTeam(name, team, runtime.MembershipRole(role), "")
 			if role0 == runtime.RoleShepherd && newSess != nil {
 				s.rt.BootstrapShepherd(newSess, name)
 			}

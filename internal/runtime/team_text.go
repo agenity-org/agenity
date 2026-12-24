@@ -2,8 +2,13 @@ package runtime
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // The text of a team, its CLAUDE.md, lies in the daemon's folder for these
@@ -12,9 +17,58 @@ import (
 // it. Agents may be able to write around the second, so it is opened as every file
 // of theirs; see links.go.
 
-// teamTextPath is where the text of a team lies unless a person chose a file.
-func (r *Runtime) teamTextPath(team string) string {
-	return filepath.Join(r.stateDir, "teams", team, "CLAUDE.md")
+// teamTextPathLocked is where the text of a team lies unless a person chose a file.
+// When a team gets a new name, its text stays where it lies. So for another team with
+// the old name there is a second place.
+func (r *Runtime) teamTextPathLocked(team string) string {
+	dir := filepath.Join(r.stateDir, "teams", team)
+	path := filepath.Join(dir, "CLAUDE.md")
+	for n := 2; r.textOfATeamLocked(path); n++ {
+		path = filepath.Join(dir, strconv.Itoa(n), "CLAUDE.md")
+	}
+	return path
+}
+
+// textOfATeamLocked says whether the text of a team lies there.
+func (r *Runtime) textOfATeamLocked(path string) bool {
+	for _, t := range r.teams {
+		if t.CanonPath == path {
+			return true
+		}
+	}
+	return false
+}
+
+// usualTeamText are the places that teamTextPathLocked gives.
+var usualTeamText = regexp.MustCompile(`^[^/]+(/[0-9]+)?/CLAUDE\.md$`)
+
+// putAside takes the text of a team that is deleted out of the way, so that the next
+// team of this name does not get it. One that a person wrote stays beside it, and a
+// file that a person chose is not touched. The caller holds teamTexts.
+func (r *Runtime) putAside(path string) error {
+	name, err := filepath.Rel(filepath.Join(r.stateDir, "teams"), path)
+	if err != nil || !filepath.IsLocal(name) || !usualTeamText.MatchString(name) {
+		return nil
+	}
+	t := Team{CanonPath: path}
+	text, err := r.readTeamText(t)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	in, name, wrong := r.openTeamText(t)
+	if wrong != nil {
+		return wrong
+	}
+	defer in.Close()
+	if err == nil && ownTeamText(text) {
+		return in.Remove(name)
+	}
+	return in.Rename(name, name+".until-"+time.Now().UTC().Format("20060102-150405.000"))
+}
+
+// ownTeamText says whether Agenity wrote a text, or nobody did.
+func ownTeamText(text string) bool {
+	return text == "" || strings.HasSuffix(strings.TrimSpace(text), teamTextEnd)
 }
 
 func (r *Runtime) openTeamText(t Team) (in tree, name string, err error) {
@@ -74,11 +128,13 @@ func (r *Runtime) teamForText(team string) (Team, error) {
 	if t, ok := r.teams[team]; ok {
 		return *t, nil
 	}
-	return Team{Name: team, CanonPath: r.teamTextPath(team)}, CheckName(team)
+	return Team{Name: team, CanonPath: r.teamTextPathLocked(team)}, CheckName(team)
 }
 
 // TeamText returns the text of a team and its path.
 func (r *Runtime) TeamText(team string) (path, text string, err error) {
+	r.teamTexts.Lock() // a text that is being written is empty for a moment
+	defer r.teamTexts.Unlock()
 	t, err := r.teamForText(team)
 	if err != nil {
 		return "", "", err
@@ -87,11 +143,21 @@ func (r *Runtime) TeamText(team string) (path, text string, err error) {
 	return t.CanonPath, text, err
 }
 
-// SetTeamText replaces the text of a team.
+// SetTeamText replaces the text of a team by one that a person wrote. That may be
+// Agenity's own with a change, and is not replaced any more.
 func (r *Runtime) SetTeamText(team, text string) error {
+	r.teamTexts.Lock()
+	defer r.teamTexts.Unlock()
 	t, err := r.teamForText(team)
 	if err != nil {
 		return err
 	}
-	return r.writeTeamText(t, text, 0o700, 0o600)
+	if own, ok := strings.CutSuffix(strings.TrimSpace(text), teamTextEnd); ok {
+		text = own
+	}
+	err = r.writeTeamText(t, text, 0o700, 0o600)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.arrangedLocked(r.teams[team])
+	return err
 }

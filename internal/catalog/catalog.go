@@ -9,7 +9,9 @@
 package catalog
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,7 +187,9 @@ func Parse(text string) (*TeamProfile, error) {
 			}
 			if indent == 6 && inMemberStatSheet {
 				k, v := splitKV(line)
-				setStatSheetKV(&cur.StatSheet, k, v)
+				if err := setStatSheetKV(&cur.StatSheet, k, v); err != nil {
+					return nil, fmt.Errorf("catalog: the %s of %q %w", k, cur.Name, err)
+				}
 				continue
 			}
 		}
@@ -242,17 +246,30 @@ func setMemberKV(m *MemberSpec, k, v string, inBriefOverride *bool, foldedKey *s
 	}
 }
 
-func setStatSheetKV(s *runtime.AgentStatSheet, k, v string) {
+func setStatSheetKV(s *runtime.AgentStatSheet, k, v string) (err error) {
 	switch k {
 	case "model_tier":
 		s.ModelTier = v
 	case "context_budget":
 		fmt.Sscanf(v, "%d", &s.ContextBudget)
 	case "discipline_weight":
-		fmt.Sscanf(v, "%f", &s.DisciplineWeight)
+		s.DisciplineWeight, err = number(v)
 	case "velocity_expect":
 		s.VelocityExpect = v
 	case "token_budget_usd":
-		fmt.Sscanf(v, "%f", &s.TokenBudgetUSD)
+		s.TokenBudgetUSD, err = number(v)
 	}
+	return err
+}
+
+// number is the one that v begins with, 0 when it is empty. JSON knows no infinite one,
+// so an agent with that could not be saved.
+func number(v string) (n float64, err error) {
+	if v == "" {
+		return 0, nil
+	}
+	if _, err := fmt.Sscanf(v, "%f", &n); err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
+		return 0, errors.New("is not a number that Agenity can use: write one like 2.5, or leave the line out")
+	}
+	return n, nil
 }

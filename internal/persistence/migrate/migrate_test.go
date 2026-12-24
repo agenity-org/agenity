@@ -84,7 +84,7 @@ func TestRun_UnsupportedDialect(t *testing.T) {
 	}
 }
 
-// A state folder of the version before opens and gets the new table. The version
+// A state folder of the version before opens and gets the new tables. The version
 // before then opens it again: it skips what it knows, and does not mind a
 // migration that it does not know.
 func TestTheVersionBeforeAndThisOneShareADatabase(t *testing.T) {
@@ -95,7 +95,7 @@ func TestTheVersionBeforeAndThisOneShareADatabase(t *testing.T) {
 	}
 	defer db.Close()
 	tables := func() (n int) {
-		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'desired_agents'`).Scan(&n); err != nil {
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('desired_agents', 'teams')`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -108,12 +108,14 @@ func TestTheVersionBeforeAndThisOneShareADatabase(t *testing.T) {
 	if err := Run(ctx, db, "sqlite"); err != nil {
 		t.Fatal(err)
 	}
-	// As the version before left it.
-	exec(`DROP TABLE desired_agents`)
-	exec(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '007%'`)
 	exec(`INSERT INTO sessions (session_id, state_json, updated_at) VALUES ('a-1', '{"name":"a"}', '2026-12-01')`)
-	if err := Run(ctx, db, "sqlite"); err != nil || tables() != 1 {
-		t.Fatalf("the old database: %v, %d tables", err, tables())
+	// As earlier versions left it: one knew the agents and no teams, 0.9.9 neither.
+	for _, before := range [][2]string{{"teams", "008"}, {"desired_agents", "007"}} {
+		exec(`DROP TABLE ` + before[0])
+		exec(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '` + before[1] + `%'`)
+		if err := Run(ctx, db, "sqlite"); err != nil || tables() != 2 {
+			t.Fatalf("the database before %s: %v, %d tables", before[1], err, tables())
+		}
 	}
 	// The other way round: this database has a migration that nobody here knows.
 	exec(`INSERT INTO chepherd_schema_migrations (filename) VALUES ('999_later.sqlite.sql')`)

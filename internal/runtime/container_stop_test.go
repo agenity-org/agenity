@@ -59,7 +59,8 @@ type fakeContainerRuntime struct {
 func (f *fakeContainerRuntime) Name() string         { return "fake" }
 func (f *fakeContainerRuntime) Available() error     { return nil }
 func (f *fakeContainerRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
-	return stateDir + "/" + agentName, nil
+	dir := agentHome(agentName, stateDir)
+	return dir, os.MkdirAll(dir, 0o755)
 }
 func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	return argv, env

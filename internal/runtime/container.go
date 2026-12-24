@@ -360,7 +360,7 @@ func (r *PodmanRuntime) Available() error {
 // The home dir is just persistent storage (projects/, session files,
 // claude-code's auto-save state). Whose it is: see asDaemon.
 func (r *PodmanRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
-	dir := filepath.Join(stateDir, "agents", agentName, "home")
+	dir := agentHome(agentName, stateDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

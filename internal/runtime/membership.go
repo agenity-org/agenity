@@ -33,3 +33,6 @@ type Membership struct {
 	BriefOverride string         `json:"brief_override,omitempty"`
 	JoinedAt      time.Time      `json:"joined_at"`
 }
+
+// key is its place in Runtime.memberships.
+func (m *Membership) key() string { return m.AgentName + "|" + m.TeamName }

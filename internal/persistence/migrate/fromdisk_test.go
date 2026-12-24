@@ -216,7 +216,8 @@ type stubDesiredAgents struct{}
 func (stubDesiredAgents) List(_ context.Context) ([]*persistence.DesiredAgent, error) {
 	return nil, nil
 }
-func (stubDesiredAgents) Change(_ context.Context, _ *persistence.DesiredAgent, _ ...string) error {
+func (stubDesiredAgents) Teams(_ context.Context) ([]*persistence.Team, error) { return nil, nil }
+func (stubDesiredAgents) Change(_ context.Context, _ persistence.DesiredChange) error {
 	return nil
 }
 

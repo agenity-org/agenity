@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,15 +29,21 @@ import (
 // sessions table follow the processes, desired and its table follow what people
 // and agents asked for. When the daemon ends, crashes or is killed it changes
 // nothing here, and the next one starts what is wanted (come_back.go).
+//
+// The same tables hold the teams. A team has a row of its own. Who is in it, as
+// what, belongs to the agent and stands in the agent's row, so both go together.
+// teams and memberships are the copy of that in memory: whoever changes them saves
+// the change before mu is free again (changeLocked). What could not be saved is
+// saved with the next change, so the tables hold what once was, as a whole.
 
 // desired is one agent that is wanted. mu guards all of it.
 type desired struct {
 	id           string // of the Agent; it stays when the session changes
 	spec         SpawnSpec
-	member       *MembershipRole // its role as a member of its own team, nil while it is none
-	conversation string          // claude-code's ID of it, "" when none is known
-	tookFrom     string          // the ID of the agent that handed it over
-	rounds       bool            // it looks after its team by itself; see BootstrapShepherd
+	conversation string // claude-code's ID of it, "" when none is known
+	start        string // names the last start of claude-code; see followTalks
+	tookFrom     string // the ID of the agent that handed it over
+	rounds       bool   // it looks after its team by itself; see BootstrapShepherd
 	icon         string
 	paused       bool
 	home         string // the name whose home it has: a rename does not move the home
@@ -52,7 +60,11 @@ type desired struct {
 	tries  int       // since it last ran for a while, also the ones that did not get as far as a start
 	output string    // the last line it printed. Not saved: nobody knows what is in it
 
-	instead *desired // until its first start worked: the one that was listed under its name
+	// Until its first start worked.
+	instead  *desired // the one that was listed under its name, and is again when the start fails
+	madeTeam *Team    // the team that it made
+
+	memberships []*Membership // only while Runtime.memberships does not have them
 }
 
 // savedSpec is the JSON of a row. The tokens for git are looked up at each start,
@@ -62,7 +74,10 @@ type savedSpec struct {
 	Agent         string          `json:"agent"`
 	Team          string          `json:"team"`
 	Role          Role            `json:"role"`
-	Member        *MembershipRole `json:"member,omitempty"`
+	Member        *MembershipRole `json:"member,omitempty"` // Role once more, none while it is no member of Team; see desiredOf
+	MemberBrief   string          `json:"member_brief,omitempty"`
+	MemberSince   time.Time       `json:"member_since,omitzero"`
+	OtherTeams    []savedMember   `json:"other_teams,omitempty"`
 	Cwd           string          `json:"cwd,omitempty"`
 	FolderAt      string          `json:"folder_at,omitempty"`
 	FolderReal    string          `json:"folder_real,omitempty"`
@@ -80,8 +95,17 @@ type savedSpec struct {
 	Paused        bool            `json:"paused,omitempty"`
 	Rounds        bool            `json:"rounds,omitempty"`
 	Stops         int             `json:"stops,omitempty"`
+	Start         string          `json:"start,omitempty"`
 	TookFrom      string          `json:"took_from,omitempty"`
 	Home          string          `json:"home"`
+}
+
+// savedMember is a membership in a team that is not the agent's own.
+type savedMember struct {
+	Team  string         `json:"team"`
+	Role  MembershipRole `json:"role"`
+	Brief string         `json:"brief,omitempty"`
+	Since time.Time      `json:"since"`
 }
 
 // keptFlags are the arguments of claude-code that are kept for the next start, and
@@ -121,18 +145,30 @@ func kept(agent string, args []string) bool {
 	return open <= 0
 }
 
-func (d *desired) row() (*persistence.DesiredAgent, error) {
+// rowLocked is the row of d. The caller holds mu.
+func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	s := savedSpec{
-		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role, Member: d.member,
+		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
 		SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Rounds: d.rounds, Stops: d.stops, TookFrom: d.tookFrom, Home: d.home,
+		Icon: d.icon, Paused: d.paused, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, Home: d.home,
 	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
+	}
+	in := d.memberships
+	if r.desired[d.id] == d {
+		in = r.membershipsLocked(d.spec.Name)
+	}
+	for _, m := range in {
+		if m.TeamName == s.Team {
+			s.Member, s.MemberBrief, s.MemberSince = &m.Role, m.BriefOverride, m.JoinedAt
+		} else {
+			s.OtherTeams = append(s.OtherTeams, savedMember{Team: m.TeamName, Role: m.Role, Brief: m.BriefOverride, Since: m.JoinedAt})
+		}
 	}
 	b, err := json.Marshal(s)
 	return &persistence.DesiredAgent{
@@ -146,8 +182,22 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if err := json.Unmarshal(row.Spec, &s); err != nil {
 		return nil, err
 	}
+	var in []*Membership
+	if s.Member != nil {
+		// A row can name two roles. The one of the member counts. One of before has no
+		// date.
+		s.Role = cmp.Or(Role(*s.Member), RoleWorker)
+		if s.MemberSince.IsZero() {
+			s.MemberSince = row.CreatedAt
+		}
+		in = append(in, &Membership{AgentName: row.Name, TeamName: s.Team, Role: MembershipRole(s.Role), BriefOverride: s.MemberBrief, JoinedAt: s.MemberSince})
+	}
+	for _, m := range s.OtherTeams {
+		in = append(in, &Membership{AgentName: row.Name, TeamName: m.Team, Role: m.Role, BriefOverride: m.Brief, JoinedAt: m.Since})
+	}
 	return &desired{
-		id: row.AgentID, conversation: row.ConversationID, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError, member: s.Member,
+		memberships: in,
+		id:          row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -175,37 +225,138 @@ func withoutPassword(address string) string {
 var ErrNotSaved = errors.New("Agenity could not save this")
 
 // saveLocked writes the row of d and removes the ones of others, in one step.
-// The caller holds mu, so of two changes the later one stays. Without a row the
-// next daemon does what it did before the change: an event says that, and
-// whoever stopped an agent gets the error.
+// The caller holds mu, so of two changes the later one stays. While that does not
+// work, the next daemon would do what it did before the change: an event says so,
+// and whoever stopped an agent gets the error.
 func (r *Runtime) saveLocked(d *desired, remove ...*desired) error {
-	var row *persistence.DesiredAgent
-	var err error
-	var ids, names []string
-	if d != nil && r.desired[d.id] == d { // else somebody stopped it meanwhile
-		row, err = d.row()
-		names = append(names, d.spec.Name)
+	c := changed{gone: remove}
+	if d != nil {
+		c.agents = []*desired{d}
 	}
-	for _, gone := range remove {
+	return r.changeLocked(c)
+}
+
+// changed is what somebody changed in one step.
+type changed struct {
+	agents, gone []*desired
+	teams        []*Team
+	goneTeams    []string
+}
+
+// unsaved names the rows that are not as they are here, because a change of them
+// could not be written.
+type unsaved struct {
+	agents, teams map[string]bool // by ID, by name
+}
+
+// changeLocked is saveLocked for a change of several agents or of teams. An agent
+// that is gone is in no team any more.
+func (r *Runtime) changeLocked(c changed) error {
+	if r.unsaved.agents == nil {
+		r.unsaved = unsaved{agents: map[string]bool{}, teams: map[string]bool{}}
+	}
+	for _, d := range c.agents {
+		r.unsaved.agents[d.id] = true
+	}
+	for _, gone := range c.gone {
 		delete(r.desired, gone.id)
-		ids = append(ids, gone.id)
-		names = append(names, gone.spec.Name)
+		if r.wantedLocked(gone.spec.Name) == nil {
+			gone.memberships = r.takeMembershipsLocked(gone.spec.Name)
+		}
+		r.unsaved.agents[gone.id] = true
 	}
-	if r.desiredRepo == nil || row == nil && ids == nil {
-		return nil
+	for _, t := range c.teams {
+		r.unsaved.teams[t.Name] = true
+		c.goneTeams = append(c.goneTeams, t.Name)
 	}
-	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		err = r.desiredRepo.Change(ctx, row, ids...)
+	for _, name := range c.goneTeams {
+		r.unsaved.teams[name] = true
 	}
-	if err == nil {
-		return nil
+	err := r.saveUnsavedLocked()
+	var names []string
+	for _, d := range append(c.agents, c.gone...) {
+		if r.unsaved.agents[d.id] {
+			names = append(names, d.spec.Name)
+		}
 	}
-	msg := fmt.Sprintf("a change of %s could not be saved, so the next start of Agenity does not know it: %v", strings.Join(names, " and "), err)
+	for _, name := range c.goneTeams {
+		if r.unsaved.teams[name] {
+			names = append(names, "the team "+name)
+		}
+	}
+	if len(names) == 0 {
+		return nil // or a row of somebody else, and that was told when it changed
+	}
+	msg := fmt.Sprintf("a change of %s could not be saved: %v. The next change saves what is so then; when Agenity ends before that, its next start does not know it",
+		strings.Join(names, " and "), err)
 	fmt.Fprintf(os.Stderr, "[chepherd-desired] %s\n", msg)
 	r.RecordEvent(Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
 	return fmt.Errorf("%w: %v", ErrNotSaved, err)
+}
+
+// saveUnsavedLocked writes what is not saved, in one step and as it is now: the row
+// of one that is not here any more goes. A row that cannot be made stays unsaved, and
+// the others are written.
+func (r *Runtime) saveUnsavedLocked() error {
+	if r.desiredRepo == nil { // this daemon saves nothing
+		r.unsaved = unsaved{}
+	}
+	if len(r.unsaved.agents)+len(r.unsaved.teams) == 0 {
+		return nil
+	}
+	rows := map[string]*desired{}
+	for _, d := range r.desired {
+		if d.instead != nil && d.attempts == 0 { // until it starts, the other one has the row
+			d = d.instead
+		}
+		rows[d.id] = d
+	}
+	var change persistence.DesiredChange
+	var wrong error
+	left := unsaved{agents: map[string]bool{}, teams: map[string]bool{}}
+	for id := range r.unsaved.agents {
+		if rows[id] == nil {
+			change.RemoveAgents = append(change.RemoveAgents, id)
+			continue
+		}
+		row, err := r.rowLocked(rows[id])
+		if err != nil {
+			wrong, left.agents[id] = errors.Join(wrong, err), true
+			continue
+		}
+		change.SaveAgents = append(change.SaveAgents, row)
+	}
+	for name := range r.unsaved.teams {
+		if t := r.teams[name]; t != nil {
+			change.SaveTeams = append(change.SaveTeams, r.teamRow(t))
+		} else {
+			change.RemoveTeams = append(change.RemoveTeams, name)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.desiredRepo.Change(ctx, change); err != nil {
+		return errors.Join(wrong, err)
+	}
+	r.unsaved = left
+	if r.sharedHome() { // else the note goes with the home
+		for _, id := range change.RemoveAgents {
+			go func() { _ = os.Remove(filepath.Join(r.stateDir, "talks", id)) }() // everybody waits for the lock
+		}
+	}
+	return wrong
+}
+
+// everybodyLocked are the wanted agents, and the ones that are listed again when the
+// start of another one with their name fails. The caller holds mu.
+func (r *Runtime) everybodyLocked() []*desired {
+	all := slices.Collect(maps.Values(r.desired))
+	for _, d := range all {
+		if d.instead != nil {
+			all = append(all, d.instead)
+		}
+	}
+	return all
 }
 
 // wantedLocked is the wanted agent called name, or nil. The caller holds mu.
@@ -224,27 +375,84 @@ func (r *Runtime) keepLocked(info *SessionInfo) {
 	if d == nil {
 		return
 	}
-	if d.spec.Team != info.Team {
-		d.member = nil
-		if m := r.memberships[info.Name+"|"+info.Team]; m != nil {
-			role := m.Role
-			d.member = &role
-		}
-	}
 	d.spec.Name, d.spec.Team, d.spec.Role = info.Name, info.Team, info.Role
 	d.spec.SystemPrompt, d.icon, d.paused = info.SystemPrompt, info.Icon, info.Paused
 	_ = r.saveLocked(d)
 }
 
-// keepMemberLocked saves the role that an agent has as a member of its own team,
-// nil when it left. The caller holds mu.
-func (r *Runtime) keepMemberLocked(name, team string, role *MembershipRole) {
-	d := r.wantedLocked(name)
-	if d == nil || d.spec.Team != team || d.member != nil && role != nil && *d.member == *role {
-		return
+// membershipsLocked are the ones of the agent called name, by team.
+func (r *Runtime) membershipsLocked(name string) (all []*Membership) {
+	for _, m := range r.memberships {
+		if m.AgentName == name {
+			all = append(all, m)
+		}
 	}
-	d.member = role
-	_ = r.saveLocked(d)
+	slices.SortFunc(all, func(a, b *Membership) int { return strings.Compare(a.TeamName, b.TeamName) })
+	return all
+}
+
+// takeMembershipsLocked takes the agent called name out of its teams, and returns
+// what it was there.
+func (r *Runtime) takeMembershipsLocked(name string) []*Membership {
+	all := r.membershipsLocked(name)
+	for _, m := range all {
+		delete(r.memberships, m.key())
+	}
+	return all
+}
+
+// giveMembershipsLocked puts d in the teams that it was in.
+func (r *Runtime) giveMembershipsLocked(d *desired) {
+	for _, m := range d.memberships {
+		r.memberships[m.key()] = m
+	}
+	d.memberships = nil
+}
+
+// loadTeamsLocked takes over the teams that were saved, and puts the wanted agents in
+// theirs. A team without a row is from a version that saved none, or from one that
+// did not know this table.
+func (r *Runtime) loadTeamsLocked(rows []*persistence.Team) {
+	for _, row := range rows {
+		t := &Team{Name: row.Name, CanonPath: row.CanonPath, Topology: Topology(row.Topology), CreatedAt: row.CreatedAt}
+		if !filepath.IsAbs(t.CanonPath) {
+			t.CanonPath = filepath.Join(r.stateDir, t.CanonPath)
+		}
+		r.teams[t.Name] = t
+	}
+	var c changed
+	for _, d := range r.desired {
+		r.giveMembershipsLocked(d)
+	}
+	for _, m := range r.memberships {
+		if r.teams[m.TeamName] == nil {
+			c.teams = append(c.teams, r.newTeamLocked(m.TeamName, "", ""))
+		}
+	}
+	_ = r.changeLocked(c)
+}
+
+// newTeamLocked makes a team. The caller saves it.
+func (r *Runtime) newTeamLocked(name, canonPath string, topology Topology) *Team {
+	t := &Team{Name: name, CanonPath: canonPath, Topology: topology, CreatedAt: time.Now().UTC()}
+	if t.CanonPath == "" {
+		t.CanonPath = r.teamTextPathLocked(name)
+	}
+	if t.Topology == "" {
+		t.Topology = TopologyHub
+	}
+	r.teams[name] = t
+	return t
+}
+
+// teamRow is the row of a team. The state folder can be moved, so a path in it is
+// saved as one in it.
+func (r *Runtime) teamRow(t *Team) *persistence.Team {
+	path := t.CanonPath
+	if in, err := filepath.Rel(r.stateDir, path); err == nil && filepath.IsLocal(in) {
+		path = in
+	}
+	return &persistence.Team{Name: t.Name, Topology: string(t.Topology), CanonPath: path, CreatedAt: t.CreatedAt}
 }
 
 // errStopping is the error of a start while the daemon ends.
@@ -278,6 +486,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 				old = nil
 			default:
 				delete(r.desired, old.id) // its row goes when the new one has its own
+				old.memberships = r.takeMembershipsLocked(old.spec.Name)
 			}
 			instead = old
 		}
@@ -287,6 +496,13 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			r.desired = map[string]*desired{}
 		}
 		r.desired[d.id] = d
+		if spec.Member {
+			m := &Membership{AgentName: spec.Name, TeamName: spec.Team, Role: MembershipRole(spec.Role), BriefOverride: spec.MemberBrief, JoinedAt: d.created}
+			r.memberships[m.key()] = m
+			if r.teams[spec.Team] == nil {
+				d.madeTeam = r.newTeamLocked(spec.Team, "", "")
+			}
+		}
 	} else if r.desired[d.id] != d {
 		return nil, fmt.Errorf("somebody stopped %q", spec.Name)
 	}
@@ -304,12 +520,43 @@ func (r *Runtime) giveBack(name string, d *desired, first bool) {
 	if r.byName[name] == spawnPendingSentinel {
 		delete(r.byName, name)
 	}
-	if first && r.desired[d.id] == d {
-		if d.instead != nil {
-			r.desired[d.instead.id] = d.instead
-		}
-		_ = r.saveLocked(d.instead, d)
+	if !first || r.desired[d.id] != d {
+		return
 	}
+	c := changed{gone: []*desired{d}}
+	delete(r.desired, d.id)
+	r.takeMembershipsLocked(name)
+	if d.instead != nil {
+		r.desired[d.instead.id] = d.instead
+		r.giveMembershipsLocked(d.instead)
+		c.agents = []*desired{d.instead}
+	}
+	if t := d.madeTeam; t != nil && !r.usedLocked(t.Name) {
+		delete(r.teams, t.Name)
+		c.goneTeams = []string{t.Name}
+	}
+	_ = r.changeLocked(c)
+}
+
+// arrangedLocked is told that somebody asks for a team or changes it. Then it stays,
+// also when the start fails that made it.
+func (r *Runtime) arrangedLocked(t *Team) {
+	for _, d := range r.desired {
+		if t != nil && d.madeTeam == t {
+			d.madeTeam = nil
+			_ = r.changeLocked(changed{teams: []*Team{t}})
+		}
+	}
+}
+
+// usedLocked says whether anybody is in a team, or belongs to it.
+func (r *Runtime) usedLocked(team string) bool {
+	for _, m := range r.memberships {
+		if m.TeamName == team {
+			return true
+		}
+	}
+	return slices.ContainsFunc(r.everybodyLocked(), func(d *desired) bool { return d.spec.Team == team })
 }
 
 var errTwoOnOne = errors.New("another agent has this conversation")
@@ -317,10 +564,10 @@ var errTwoOnOne = errors.New("another agent has this conversation")
 // willStart counts a start and saves what it begins with, before the process is
 // there: when the start takes the daemon with it, the next one knows. No two
 // agents go on with one conversation.
-func (r *Runtime) willStart(d *desired, conversation string, args []string) error {
+func (r *Runtime) willStart(d *desired, t talk) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if other := r.talksLocked(conversation, d); other != nil {
+	if other := r.talksLocked(t.id, d); other != nil {
 		what := "Hand it over, or stop or remove that agent first"
 		switch { // a handoff that was not saved
 		case d.tookFrom == other.id:
@@ -331,12 +578,15 @@ func (r *Runtime) willStart(d *desired, conversation string, args []string) erro
 		return fmt.Errorf("%w: %q. %s", errTwoOnOne, other.spec.Name, what)
 	}
 	d.attempts++
-	d.conversation, d.spec.AgentArgs = conversation, args
+	d.conversation, d.start, d.spec.AgentArgs = t.id, t.start, t.keep
+	c := changed{agents: []*desired{d}}
 	if d.instead != nil {
-		_ = r.saveLocked(d, d.instead)
-	} else {
-		_ = r.saveLocked(d)
+		c.gone = []*desired{d.instead}
 	}
+	if d.madeTeam != nil {
+		c.teams = []*Team{d.madeTeam}
+	}
+	_ = r.changeLocked(c)
 	return nil
 }
 
@@ -353,6 +603,7 @@ func (r *Runtime) talksLocked(conversation string, but *desired) *desired {
 
 // InConversation says whether an agent that runs or is to run has a conversation.
 func (r *Runtime) InConversation(id string) bool {
+	r.followTalks()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.talksLocked(id, nil) != nil
@@ -361,7 +612,7 @@ func (r *Runtime) InConversation(id string) bool {
 // startedLocked notes that d runs in the session, and forgets its earlier starts once
 // it has run for a while. The caller holds mu.
 func (r *Runtime) startedLocked(d *desired, info *SessionInfo) {
-	d.state, d.lastError, d.output, d.instead = stateRuns, "", "", nil
+	d.state, d.lastError, d.output, d.instead, d.madeTeam = stateRuns, "", "", nil, nil
 	d.spec.ClaudeTokenID, d.spec.ClaudeAccount = info.ClaudeTokenID, info.ClaudeAccount
 	_ = r.saveLocked(d)
 	id := info.ID
@@ -397,11 +648,12 @@ func (r *Runtime) agentRecord(d *desired, spec SpawnSpec) *agententity.Agent {
 
 // talk is what a start does about the conversation.
 type talk struct {
-	id   string   // "" when none is known
-	args []string // the arguments of the agent, with the ones for the conversation
-	keep []string // the same without them, for the next start
-	goes bool     // it goes on with an earlier one
-	note string   // why not, for the person
+	id    string   // "" when none is known
+	start string   // names this start; see followTalks
+	args  []string // the arguments of the agent, with the ones for the conversation
+	keep  []string // the same without them, for the next start
+	goes  bool     // it goes on with an earlier one
+	note  string   // why not, for the person
 }
 
 // conversation is what the next start of d does about it. again says that the
@@ -417,11 +669,12 @@ func (r *Runtime) conversation(d *desired, home string, again bool) (talk, error
 		}
 		return t, nil
 	}
+	start := uuid.NewString()
 	asked, keep, own := conversationIn(args)
 	if own {
-		return talk{id: asked, args: args, keep: keep, goes: true}, nil
+		return talk{id: asked, start: start, args: args, keep: keep, goes: true}, nil
 	}
-	t := talk{id: d.conversation, keep: args}
+	t := talk{id: d.conversation, start: start, keep: args}
 	flag, path := "--session-id", ""
 	if again && t.id != "" {
 		var err error
@@ -445,6 +698,105 @@ func (r *Runtime) conversation(d *desired, home string, again bool) (talk, error
 	}
 	t.args = append(slices.Clone(t.keep), flag, t.id)
 	return t, nil
+}
+
+// agentHome is where the home of an agent in a container lies.
+func agentHome(name, stateDir string) string {
+	return filepath.Join(stateDir, "agents", name, "home")
+}
+
+// talkNotes is the folder in which the agent with this home notes its conversation,
+// and the same folder as the agent sees it.
+func (r *Runtime) talkNotes(home string) (dir, seen string, err error) {
+	if r.sharedHome() { // the home is the person's own
+		dir, err = filepath.Abs(filepath.Join(r.stateDir, "talks"))
+		return dir, dir, err
+	}
+	return filepath.Join(home, ".agenity"), "/home/agent/.agenity", nil
+}
+
+// notesTalk are the arguments with which claude-code notes its conversation, at the
+// start and whenever it goes on in another one, as after /clear. The note is a link
+// that leads nowhere, "start/conversation", so nobody has to open a file of an
+// agent. No settings file changes, and a claude that the agent starts by itself does
+// not get them.
+func (r *Runtime) notesTalk(d *desired, t talk, home string) []string {
+	if slices.ContainsFunc(t.args, func(arg string) bool { return arg == "--settings" || strings.HasPrefix(arg, "--settings=") }) {
+		return nil // it takes one
+	}
+	_, dir, err := r.talkNotes(home)
+	if err != nil {
+		return nil
+	}
+	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	command := `id=$(sed -n 's/.*"session_id" *: *"\([0-9a-fA-F-]*\)".*/\1/p'); umask 022; ` +
+		`[ -n "$id" ] && mkdir -p ` + quoted(dir) + ` && ln -sfn ` + t.start + `/"$id" ` + quoted(filepath.Join(dir, d.id)) + `; exit 0`
+	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{
+		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 5}}},
+	}}})
+	return []string{"--settings", string(settings)}
+}
+
+// followTalks reads the notes. An agent can write anything there. So a note counts
+// only when it is from the last start of this agent, and not when another agent has
+// the conversation; and it only names one, which is looked for where the
+// conversations of this agent are.
+func (r *Runtime) followTalks() { r.takeTalks(r.readTalks()) }
+
+type talkNote struct {
+	d                 *desired
+	home, start, talk string
+}
+
+func (r *Runtime) readTalks() (notes []*talkNote) {
+	r.mu.Lock()
+	for _, d := range r.desired {
+		if d.start != "" {
+			notes = append(notes, &talkNote{d: d, home: d.home, start: d.start})
+		}
+	}
+	r.mu.Unlock()
+	for _, n := range notes {
+		dir, _, err := r.talkNotes(agentHome(n.home, r.stateDir)) // that makes no folder
+		if err != nil {
+			continue
+		}
+		at, err := r.follow(filepath.Join(dir, n.d.id))
+		if err != nil || filepath.Base(filepath.Dir(at)) != n.start {
+			continue
+		}
+		if id, err := uuid.Parse(filepath.Base(at)); err == nil {
+			n.talk = id.String()
+		}
+	}
+	return notes
+}
+
+func (r *Runtime) takeTalks(notes []*talkNote) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var c changed
+	for range notes { // a conversation may be free only once the note of its last agent counted
+		before := len(c.agents)
+		for _, n := range notes {
+			if n.talk == "" || r.desired[n.d.id] != n.d || n.d.start != n.start || r.talksLocked(n.talk, n.d) != nil {
+				continue
+			}
+			if info := r.info[r.byName[n.d.spec.Name]]; info != nil {
+				info.ClaudeUUID = n.talk
+			}
+			if n.d.conversation != n.talk {
+				n.d.conversation = n.talk
+				c.agents = append(c.agents, n.d)
+			}
+		}
+		if len(c.agents) == before {
+			break
+		}
+	}
+	if c.agents != nil {
+		_ = r.changeLocked(c)
+	}
 }
 
 // refused says whether claude-code printed that it cannot go on with the

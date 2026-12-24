@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
@@ -79,7 +80,8 @@ var usualPace = pace{
 
 // LoadAgents reads which agents should run. With comeBack they are queued for
 // BringBack, else a person starts them. It is called before anything listens, so
-// that nobody takes the name of one.
+// that nobody takes the name of one. When it cannot read all of it, there are none,
+// and this daemon saves nothing: that would take the place of what nobody has read.
 func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -88,7 +90,12 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		return nil
 	}
 	rows, err := r.desiredRepo.List(ctx)
+	var teams []*persistence.Team
+	if err == nil {
+		teams, err = r.desiredRepo.Teams(ctx)
+	}
 	if err != nil {
+		r.desiredRepo = nil
 		return err
 	}
 	for _, row := range rows {
@@ -113,6 +120,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		}
 		r.desired[d.id] = d
 	}
+	r.loadTeamsLocked(teams) // before the first one starts: the text of its team names the others
 	// Their sessions of the last run are over. The agents are shown instead.
 	ids, _ := r.sessionsRepo.List(ctx)
 	for _, id := range ids {
@@ -258,7 +266,7 @@ func (r *Runtime) Start(name string) (*SessionInfo, error) {
 // startAgain starts an agent that did not run. Its state is stateStarting.
 func (r *Runtime) startAgain(d *desired) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
-	spec, lost, member := d.spec, d.argsLost, d.member
+	spec, lost := d.spec, d.argsLost
 	r.mu.Unlock()
 	spec.desired, spec.goesOn, spec.cameBack = d, true, true
 	var info *SessionInfo
@@ -270,9 +278,6 @@ func (r *Runtime) startAgain(d *desired) (*SessionInfo, *session.Session, error)
 	if err != nil {
 		r.notStarted(d, err)
 		return nil, nil, err
-	}
-	if member != nil {
-		_, _ = r.JoinTeam(spec.Name, spec.Team, *member, "")
 	}
 	r.RecordEvent(Event{
 		Kind: "agent_came_back", Actor: "runtime",
@@ -398,11 +403,12 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	r.mu.Lock()
 	r.stopping = true
 	var all sync.WaitGroup
+	var c changed
 	for id, info := range r.info {
 		if d := r.desired[info.AgentID]; d != nil && !info.Exited && d.attempts != 0 {
 			d.attempts = 0 // it did not end the daemon
 			d.stops++
-			_ = r.saveLocked(d)
+			c.agents = append(c.agents, d)
 		}
 		name := info.Name
 		all.Add(1)
@@ -413,6 +419,7 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	}
 	all.Add(1)
 	go func() { defer all.Done(); r.starts.Wait() }()
+	_ = r.changeLocked(c) // also what could not be saved before
 	r.mu.Unlock()
 	done := make(chan struct{})
 	go func() { all.Wait(); close(done) }()

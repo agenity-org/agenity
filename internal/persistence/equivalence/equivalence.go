@@ -406,9 +406,16 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 			t.Errorf("List = %q, want %q", got, want)
 		}
 	}
+	changeOf := func(save *persistence.DesiredAgent, remove ...string) persistence.DesiredChange {
+		c := persistence.DesiredChange{RemoveAgents: remove}
+		if save != nil {
+			c.SaveAgents = append(c.SaveAgents, save)
+		}
+		return c
+	}
 	change := func(save *persistence.DesiredAgent, remove ...string) {
 		t.Helper()
-		if err := r.Change(ctx, save, remove...); err != nil {
+		if err := r.Change(ctx, changeOf(save, remove...)); err != nil {
 			t.Fatalf("Change: %v", err)
 		}
 	}
@@ -424,17 +431,74 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 	is("1 a claude-code  0 ;2 c qwen-code talk 2 why;3 d claude-code  0 ;")
 
 	// A name is free once its agent is gone, in one step.
-	if err := r.Change(ctx, agent("4", "a", 4*time.Hour)); err == nil {
+	if err := r.Change(ctx, changeOf(agent("4", "a", 4*time.Hour))); err == nil {
 		t.Error("two agents have one name")
 	}
 	change(agent("4", "a", 4*time.Hour), "1", "3", "nobody")
 	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
 
+	// Two take each other's names.
+	swapped := agent("4", "c", 4*time.Hour)
+	c := *b
+	c.Name = "a"
+	if err := r.Change(ctx, persistence.DesiredChange{SaveAgents: []*persistence.DesiredAgent{&c, swapped}}); err != nil {
+		t.Fatal(err)
+	}
+	is("2 a qwen-code talk 2 why;4 c claude-code  0 ;")
+	swapped.Name = "a"
+	if err := r.Change(ctx, persistence.DesiredChange{SaveAgents: []*persistence.DesiredAgent{swapped, b}}); err != nil {
+		t.Fatal(err)
+	}
+
 	// All of a change happens or nothing.
-	if err := r.Change(ctx, agent("5", "c", 5*time.Hour), "4"); err == nil {
+	if err := r.Change(ctx, changeOf(agent("5", "c", 5*time.Hour), "4")); err == nil {
 		t.Error("two agents have one name")
 	}
 	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
-	change(nil, "2", "4")
+
+	// Teams, and in one step with their agents.
+	teams := func(want string) {
+		t.Helper()
+		all, err := r.Teams(ctx)
+		if err != nil {
+			t.Fatalf("Teams: %v", err)
+		}
+		got := ""
+		for _, team := range all {
+			got += fmt.Sprintf("%s %s %s %s;", team.Name, team.Topology, team.CanonPath, team.CreatedAt.UTC().Format("15:04"))
+		}
+		if got != want {
+			t.Errorf("Teams = %q, want %q", got, want)
+		}
+	}
+	teams("")
+	crew := persistence.Team{Name: "crew", Topology: "mesh", CanonPath: "teams/crew/CLAUDE.md", CreatedAt: at}
+	other := persistence.Team{Name: "a team", Topology: "hub", CanonPath: "/else/where.md", CreatedAt: at.Add(time.Hour)}
+	if err := r.Change(ctx, persistence.DesiredChange{SaveTeams: []*persistence.Team{&crew, &other}}); err != nil {
+		t.Fatal(err)
+	}
+	teams("a team hub /else/where.md 11:00;crew mesh teams/crew/CLAUDE.md 10:00;")
+	crew.Topology, crew.CreatedAt = "custom", at.Add(9*time.Hour) // when it was created does not change
+	renamed := other
+	renamed.Name = "b team"
+	two := persistence.DesiredChange{
+		SaveTeams: []*persistence.Team{&crew, &renamed}, RemoveTeams: []string{"a team", "nobody"},
+		SaveAgents: []*persistence.DesiredAgent{agent("6", "e", 6*time.Hour), agent("7", "c", 7*time.Hour)},
+	}
+	if err := r.Change(ctx, two); err == nil {
+		t.Error("two agents have one name")
+	}
+	teams("a team hub /else/where.md 11:00;crew mesh teams/crew/CLAUDE.md 10:00;")
+	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
+	two.RemoveAgents = []string{"2", "4"}
+	if err := r.Change(ctx, two); err != nil {
+		t.Fatal(err)
+	}
+	teams("b team hub /else/where.md 11:00;crew custom teams/crew/CLAUDE.md 10:00;")
+	is("6 e claude-code  0 ;7 c claude-code  0 ;")
+	if err := r.Change(ctx, persistence.DesiredChange{RemoveAgents: []string{"6", "7"}, RemoveTeams: []string{"b team", "crew"}}); err != nil {
+		t.Fatal(err)
+	}
+	teams("")
 	is("")
 }

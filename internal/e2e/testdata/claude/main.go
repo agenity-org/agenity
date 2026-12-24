@@ -1,6 +1,7 @@
 // This is a stand-in for claude-code in the tests: it takes the arguments for a
 // conversation as 2.1.185 and 2.1.357 were measured to, keeps the conversation in
-// the same file, and asks the model at ANTHROPIC_BASE_URL about each line.
+// the same file, begins a new one at /clear, runs the SessionStart hooks of
+// --settings, and asks the model at ANTHROPIC_BASE_URL about each line.
 package main
 
 import (
@@ -11,11 +12,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
+
+	"github.com/google/uuid"
 )
 
 func main() {
@@ -30,16 +34,18 @@ func main() {
 	cwd, _ := os.Getwd()
 	project := filepath.Join(os.Getenv("HOME"), ".claude/projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	file := func(id string) string { return filepath.Join(project, id+".jsonl") }
-	id := set["--session-id"]
+	id, source := set["--session-id"], "startup"
 	var said []string
 	if again := set["--resume"]; again != "" {
-		id = again
+		id, source = again, "resume"
 		b, err := os.ReadFile(file(id))
 		if err != nil {
 			fmt.Println("No conversation found with session ID: " + id)
 			os.Exit(1)
 		}
-		said = strings.Split(strings.TrimSpace(string(b)), "\n")
+		if text := strings.TrimSpace(string(b)); text != "" {
+			said = strings.Split(text, "\n")
+		}
 	} else if _, err := os.Stat(file(id)); err == nil {
 		fmt.Println("Error: Session ID " + id + " is already in use.")
 		os.Exit(1)
@@ -54,6 +60,33 @@ func main() {
 		b, err := io.ReadAll(resp.Body)
 		return string(b), err
 	}
+	save := func() {
+		if err := os.MkdirAll(project, 0o700); err != nil {
+			fmt.Println(err)
+		}
+		if err := os.WriteFile(file(id), []byte(strings.Join(said, "\n")+"\n"), 0o600); err != nil {
+			fmt.Println(err)
+		}
+	}
+	hooks := func(source string) {
+		var settings struct {
+			Hooks struct {
+				SessionStart []struct{ Hooks []struct{ Command string } }
+			}
+		}
+		_ = json.Unmarshal([]byte(set["--settings"]), &settings)
+		input, _ := json.Marshal(map[string]string{"session_id": id, "transcript_path": file(id), "cwd": cwd, "hook_event_name": "SessionStart", "source": source})
+		for _, some := range settings.Hooks.SessionStart {
+			for _, hook := range some.Hooks {
+				cmd := exec.Command("sh", "-c", hook.Command)
+				cmd.Stdin = bytes.NewReader(input)
+				if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+					fmt.Printf("a hook: %v %s\n", err, out)
+				}
+			}
+		}
+	}
+	hooks(source)
 	_, _ = ask(1, "quota") // it does so at each start
 	for _, line := range said {
 		fmt.Println(line)
@@ -68,20 +101,22 @@ func main() {
 			continue
 		case "/exit":
 			os.Exit(0)
+		case "/clear":
+			id, said = uuid.NewString(), nil
+			save() // the real one has a few lines of its own in there
+			hooks("clear")
+			fmt.Println("(no content)")
+			continue
 		}
 		said = append(said, word)
+		save() // also when it ends before the answer
 		answer, err := ask(32000, said...)
 		if err != nil {
 			fmt.Println(err)
 			continue
 		}
 		said = append(said, answer)
-		if err := os.MkdirAll(project, 0o700); err != nil {
-			fmt.Println(err)
-		}
-		if err := os.WriteFile(file(id), []byte(strings.Join(said, "\n")+"\n"), 0o600); err != nil {
-			fmt.Println(err)
-		}
+		save()
 		fmt.Println(answer)
 	}
 }
