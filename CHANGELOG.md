@@ -7,6 +7,23 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Security
 
 - **With `scripts/start.sh`, only your own machine reaches the port for the agents' tools (9090) now.** When podman had neither netavark nor the CNI plugins, other machines in your network could reach it too. Whoever uses the tools there needs a credential, but before 0.10.0 not in every setting, for example not with the sign-in mode `none`. Start Agenity again with the new script.
+- **What an agent may do with Agenity's tools follows from its role now.** Until now any agent could give itself or another one every role, move others between teams, pause them, and write scores and verdicts about them. Now Agenity looks at the role of the caller at every call:
+
+  | Role | What it may do |
+  |---|---|
+  | every agent | send messages, ask for you, read the lists, texts and terminals, write notes; start workers in its own teams; pause and stop the agents that it started itself |
+  | `reviewer`, `code-reviewer`, `security-engineer`, `tester`, `qa-engineer`, `architect` | review others too (`set_review_axis`) |
+  | `orchestrator`, `tech-lead`, `scrum-master` | review others too; start workers, reviewers, testers and architects in every team; pause and stop agents that it did not start; make teams, and say who is in them with which role |
+  | `shepherd` | review others too; start, pause and stop agents as an orchestrator; write scores and verdicts |
+  | you | everything |
+
+  - Only you make a shepherd or an orchestrator, and only you change, pause or stop one. An agent cannot change its own role.
+  - An agent has the rights of each role that it has in one of its teams. A role with another name counts as a worker, except that `qa` counts as a tester, and every name that begins with `reviewer-` as a reviewer.
+  - A refused agent reads which tool it was, which role it has, and who can do it. The refusal is in the events. So is every agent started, every team made, every agent put into a team, moved, taken out of it, paused or stopped with these tools, with the name of who did it.
+  - Your teams go on working after the update. The texts that Agenity gives to its agents name only tools that their role has. If your own texts tell a worker to arrange teams or to score others, give that agent the role for it, in its settings under "membership".
+  - Agenity does not know who started the agents that already run. Only an orchestrator, a shepherd or you can pause or stop them.
+  - These are rules of the tools. They do not hold for whoever has your sign-in token, or reaches the dashboard's port with `AGENITY_AUTH_MODE=none`; see the README on agents without containers and on that mode.
+- An agent that ended while it was still sending a call to a tool can no longer do anything with that call. The body of a call has to arrive within 30 seconds after its head now, in a POST request and over a WebSocket. A connection may be silent between two calls for as long as before.
 
 ### Fixed
 
@@ -19,7 +36,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - With podman, when it could not make the image of the agents ready for your user, the error always spoke of room on the disk. Now it does so only when the disk is full. When your user has no entry in `/etc/subuid` or `/etc/subgid`, it says that, and how to make one.
 - With docker and `userns-remap` no agent starts, because it cannot write into its own home. Agenity says so now, and what to do.
 - When Agenity runs as root with podman, an agent sees nothing of a folder in `/root`. That stands at the agent in the dashboard now.
-- **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. Agents that you already have stay workers, because Agenity did not store what you had chosen.
+- **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. When nobody leads it, as in the templates Solo and Pair, it goes to the one of your agents there that you started first. An agent that another one started gets it only when none of yours runs there. Agents that you already have stay workers, because Agenity did not store what you had chosen. If one of them is to arrange teams, give it the role `orchestrator`, in its settings under "membership".
+- An agent that another one starts without naming a team comes into the team of that one, also when you have moved that one to another team. When that one is in several teams, a team that it leads counts first. Until now it came into the team `default`, and with `spawn_worker` into any one of the teams of the one that started it.
+- `grant_channel` notes which teams it is about. Until now both names were lost.
 
 ## [0.10.0] — 2026-12-24
 

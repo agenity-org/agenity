@@ -1193,6 +1193,8 @@ type SpawnSpec struct {
 	signIn *claudeSignIn
 	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
 
+	startedBy string // the ID of the agent that asked for it, "" when a person did
+
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
 	cameBack bool     // then: nobody asked for it

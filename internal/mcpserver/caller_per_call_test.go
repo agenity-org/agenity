@@ -139,15 +139,15 @@ func overStdio(t *testing.T, url, credential, says string) agent {
 }
 
 // everyWay starts one agent for each way into the server and connects it. Each
-// says that it is bob.
+// says that it is bob. They are shepherds, who may write every record.
 func everyWay(t *testing.T, rt *runtime.Runtime, base string) map[string]agent {
 	t.Helper()
 	ws := "ws" + strings.TrimPrefix(base, "http") + "/mcp/ws"
 	return map[string]agent{
-		"by-websocket":  overWS(t, ws, start(t, rt, "by-websocket", runtime.RoleWorker), "bob"),
-		"by-streamable": overPOST(base+"/mcp", start(t, rt, "by-streamable", runtime.RoleWorker), "bob"),
-		"by-rpc":        overPOST(base+"/mcp/rpc", start(t, rt, "by-rpc", runtime.RoleWorker), "bob"),
-		"by-stdio":      overStdio(t, ws, start(t, rt, "by-stdio", runtime.RoleWorker), "bob"),
+		"by-websocket":  overWS(t, ws, start(t, rt, "by-websocket", runtime.RoleShepherd), "bob"),
+		"by-streamable": overPOST(base+"/mcp", start(t, rt, "by-streamable", runtime.RoleShepherd), "bob"),
+		"by-rpc":        overPOST(base+"/mcp/rpc", start(t, rt, "by-rpc", runtime.RoleShepherd), "bob"),
+		"by-stdio":      overStdio(t, ws, start(t, rt, "by-stdio", runtime.RoleShepherd), "bob"),
 	}
 }
 
@@ -463,7 +463,7 @@ func TestWhoStopsAnAgentThatWaits(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(rt.Close)
-		credential := start(t, rt, n, runtime.RoleShepherd)
+		credential := start(t, rt, n, map[string]runtime.Role{"bob": runtime.RoleWorker, "boss": runtime.RoleShepherd}[n])
 		if n != "boss" {
 			continue
 		}
@@ -499,7 +499,7 @@ func TestAnAgentActsWithItsOwnRole(t *testing.T) {
 	keepCalling(t, overPOST(base+"/mcp/rpc", asBoss, "hand"), "boss", 0)
 	hand := overPOST(base+"/mcp", asHand, "boss")
 	for range 100 {
-		if got, err := hand("stop_session", map[string]any{"name": "bob"}); err != nil || !strings.Contains(got.Text, "authority denied") {
+		if got, err := hand("stop_session", map[string]any{"name": "bob"}); err != nil || !refused(got) {
 			t.Fatalf("a worker stops a session: %+v, %v", got, err)
 		}
 		if got, err := hand("list_peers", map[string]any{}); err != nil || !strings.Contains(got.Text, `"team":"hand-team"`) {
@@ -514,7 +514,7 @@ func TestAnAgentActsWithItsOwnRole(t *testing.T) {
 	}
 	for _, e := range rt.Events(0) {
 		if e.Kind == "session_stopped" {
-			if e.Actor != "boss" || !strings.Contains(e.Body, `orchestrator "boss"`) {
+			if e.Actor != "boss" || !strings.Contains(e.Body, `"boss" stopped "bob"`) {
 				t.Errorf("the stop is under the name of %q: %s", e.Actor, e.Body)
 			}
 			return
@@ -530,9 +530,9 @@ func TestAChangedRole(t *testing.T) {
 	base := serve(t, New(rt))
 	may := func(name string, want bool) {
 		t.Helper()
-		got, err := overPOST(base+"/mcp", has[name], name)("stop_session", map[string]any{"name": "nobody"})
-		if err != nil || strings.Contains(got.Text, "authority denied") == want {
-			t.Errorf("%s may stop a session: %v, want %v (%s, %v)", name, !want, want, got.Text, err)
+		got, err := overPOST(base+"/mcp", has[name], name)("create_team", map[string]any{"name": "crew"})
+		if err != nil || refused(got) == want {
+			t.Errorf("%s may create a team: %v, want %v (%s, %v)", name, !want, want, got.Text, err)
 		}
 	}
 	is := func(name string, role runtime.MembershipRole) {
@@ -550,8 +550,9 @@ func TestAChangedRole(t *testing.T) {
 	is("hand", "tester")
 	may("hand", false)
 
+	is("boss", "orchestrator")
 	args := map[string]any{"agent": "hand", "team": "hand-team", "role": "tester", "brief_override": "look twice"}
-	if got, err := overPOST(base+"/mcp", has["hand"], "hand")("join_team", args); err != nil || got.IsError {
+	if got, err := overPOST(base+"/mcp", has["boss"], "boss")("join_team", args); err != nil || got.IsError {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	if m := rt.ListMemberships("hand", "hand-team"); len(m) != 1 || m[0].Role != "tester" || m[0].BriefOverride != "look twice" {

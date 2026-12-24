@@ -1,0 +1,173 @@
+package mcpserver
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// Who may use which tool. This table alone says so: toolCallDirect asks refusal before
+// it does anything, and every way into the server ends there. A tool without a line
+// is unknown, to everybody.
+//
+// What an agent may do follows from what it is at that moment, in any of its teams
+// (runtime.Standing). It gives nobody more than it has, and nobody but a person makes,
+// changes or stops a shepherd or an orchestrator. A person may do everything.
+var rights = map[string]right{
+	"get_task": {}, "send_to_session": {}, "alert_human": {},
+	"list": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
+	"note": {}, "record_event": {},
+	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
+	"graph_explain": {}, "graph_path": {},
+
+	"spawn":        {also: mayStart},
+	"spawn_worker": {only: leading, also: mayStart},
+	"pause":        {also: mayStop},
+	"stop_session": {also: mayStop},
+
+	"set_review_axis": {only: []runtime.MembershipRole{runtime.RoleMemberReviewer, runtime.RoleMemberTester, runtime.RoleMemberArchitect, runtime.RoleMemberOrchestrator, runtime.RoleMemberShepherd}},
+	"set_scorecard":   {only: []runtime.MembershipRole{runtime.RoleMemberShepherd}},
+	"record_verdict":  {only: []runtime.MembershipRole{runtime.RoleMemberShepherd}},
+
+	"create_team": {only: arranging},
+	"join_team":   {only: arranging, also: func(s *Server, me runtime.Standing, a asked) no { return mayArrange(s, me, a.Agent, a.Role) }},
+	"leave_team":  {only: arranging, also: func(s *Server, me runtime.Standing, a asked) no { return mayArrange(s, me, a.Agent, "") }},
+	"assign":      {only: arranging, also: func(s *Server, me runtime.Standing, a asked) no { return mayArrange(s, me, a.Name, a.Role) }},
+
+	"grant_channel": {person: true},
+}
+
+var (
+	leading   = []runtime.MembershipRole{runtime.RoleMemberOrchestrator, runtime.RoleMemberShepherd}
+	arranging = []runtime.MembershipRole{runtime.RoleMemberOrchestrator}
+)
+
+// right is who may use one tool: every agent, or only those with one of the roles, or
+// only a person. also looks at what the call asks for.
+type right struct {
+	only   []runtime.MembershipRole
+	person bool
+	also   func(s *Server, me runtime.Standing, a asked) no
+}
+
+// asked are the arguments that also looks at. The tools read them in the same way.
+type asked struct{ Name, Agent, Team, Role string }
+
+// no is why an agent may not do something, "" when it may, and whether nobody but a
+// person can.
+type no struct {
+	why    string
+	person bool
+}
+
+const onlyAPerson = "only a person makes, changes or stops a shepherd or an orchestrator"
+
+// refusal is the error for a call that its caller may not make, or nil. It says what
+// is missing and who can help, and it stands in the events.
+func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
+	right, is := rights[tool]
+	if !is {
+		return &rpcErr{Code: -32601, Message: "unknown tool: " + tool}
+	}
+	if !w.agent || right.only == nil && right.also == nil && !right.person {
+		return nil
+	}
+	me, runs := s.rt.Standing(w.name)
+	not := no{}
+	switch {
+	case !runs:
+		return &rpcErr{Code: -32004, Message: fmt.Sprintf("there is no agent %q any more", w.name)}
+	case right.person:
+		not = no{"it is for a person", true}
+	case right.only != nil && !me.Is(right.only...):
+		not = no{why: "it is for " + names(right.only)}
+	case right.also != nil:
+		var a asked
+		if err := json.Unmarshal(args, &a); err != nil {
+			return &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
+		}
+		not = right.also(s, me, a)
+	}
+	if not.why == "" {
+		return nil
+	}
+	help := "Ask one of them with agenity.send_to_session, or a person with agenity.alert_human"
+	if not.person {
+		help = "Ask a person with agenity.alert_human"
+	}
+	var roles []string
+	for _, role := range me.Roles {
+		roles = append(roles, string(role))
+	}
+	msg := fmt.Sprintf("%q (%s) may not use agenity.%s: %s. %s", w.name, strings.Join(roles, ", "), tool, not.why, help)
+	s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
+	return &rpcErr{Code: -32004, Message: msg}
+}
+
+// mayStart is for the tools that start an agent.
+func mayStart(s *Server, me runtime.Standing, a asked) no {
+	role := cmp.Or(runtime.Role(a.Role), runtime.RoleWorker)
+	switch {
+	case runtime.Leads(role):
+		return no{fmt.Sprintf("%s, and %q is one", onlyAPerson, role), true}
+	case me.Leads():
+	case runtime.KindOf(role) != runtime.RoleMemberWorker:
+		return no{why: fmt.Sprintf("it starts only workers, and %q is none. %s can start one", role, capital(names(leading)))}
+	case a.Team != "" && !slices.Contains(me.Teams, a.Team):
+		return no{why: fmt.Sprintf("it starts agents only in a team of its own, and it is not in %q. Leave the team out, and the new one comes into yours. %s can start one there", a.Team, capital(names(leading)))}
+	}
+	if old, is := s.rt.Standing(a.Name); is && old.Off { // the new one takes its place
+		if not := mayStop(s, me, a); not.why != "" {
+			return no{fmt.Sprintf("that would take the listed %q off the list: %s", a.Name, not.why), not.person}
+		}
+	}
+	return no{}
+}
+
+// mayStop is for the tools that pause or stop an agent. Of one that does not exist the
+// tool itself says so.
+func mayStop(s *Server, me runtime.Standing, a asked) no {
+	it, is := s.rt.Standing(a.Name)
+	switch {
+	case is && it.Leads():
+		return no{fmt.Sprintf("%s, and %q is one", onlyAPerson, a.Name), true}
+	case is && !me.Leads() && !me.Started(it):
+		return no{why: fmt.Sprintf("it did not start %q. The agent that did can, and so can %s", a.Name, names(leading))}
+	}
+	return no{}
+}
+
+// mayArrange is for the tools that change the teams and the role of an agent.
+func mayArrange(s *Server, me runtime.Standing, name, role string) no {
+	it, is := s.rt.Standing(name)
+	switch {
+	case is && it.Leads(): // the caller too
+		return no{fmt.Sprintf("%s, and %q is one", onlyAPerson, name), true}
+	case runtime.Leads(runtime.Role(role)):
+		return no{fmt.Sprintf("%s, and %q is one", onlyAPerson, role), true}
+	}
+	return no{}
+}
+
+// names are the kinds in a sentence: "a reviewer, a tester or an architect".
+func names(kinds []runtime.MembershipRole) string {
+	var all []string
+	for _, kind := range kinds {
+		article := "a "
+		if strings.ContainsRune("aeiou", rune(kind[0])) {
+			article = "an "
+		}
+		all = append(all, article+string(kind))
+	}
+	last := len(all) - 1
+	if last == 0 {
+		return all[0]
+	}
+	return strings.Join(all[:last], ", ") + " or " + all[last]
+}
+
+func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

@@ -96,20 +96,8 @@ func (s *Server) handleStreamableHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStreamablePOST(w http.ResponseWriter, r *http.Request) {
-	agent, ok := s.caller(r, r.Header.Get("X-Chepherd-Agent"))
+	req, agent, ok := s.receive(w, r)
 	if !ok {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp] streamable POST auth REJECTED from %s: %s\n", r.RemoteAddr, errNoCaller)
-		http.Error(w, errNoCaller, http.StatusUnauthorized)
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
-	if err != nil {
-		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	var req rpcReq
-	if err := json.Unmarshal(body, &req); err != nil {
-		http.Error(w, "parse: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	// Session-id: echo the client's if present, otherwise issue a

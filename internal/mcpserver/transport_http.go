@@ -14,7 +14,9 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -212,10 +214,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	c.SetReadLimit(4 * 1024 * 1024)
 	for {
-		_, frame, err := c.ReadMessage()
+		// An agent may be silent for long, but a call that has begun has to arrive.
+		_, call, err := c.NextReader()
 		if err != nil {
 			return
 		}
+		_ = c.SetReadDeadline(time.Now().Add(cmp.Or(s.bodyTime, bodyTime)))
+		frame, err := io.ReadAll(call)
+		if err != nil {
+			return
+		}
+		_ = c.SetReadDeadline(time.Time{})
 		// Each time: the agent can have ended, or have another name by now.
 		if connAgent, ok = s.caller(r, sent); !ok {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS closed for %s: %s\n", r.RemoteAddr, errNoCaller)
@@ -262,25 +271,49 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	agent, ok := s.caller(r, r.Header.Get("X-Chepherd-Agent"))
+	req, agent, ok := s.receive(w, r)
 	if !ok {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp] RPC auth REJECTED from %s: %s\n", r.RemoteAddr, errNoCaller)
-		http.Error(w, errNoCaller, http.StatusUnauthorized)
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
-	if err != nil {
-		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	var req rpcReq
-	if err := json.Unmarshal(body, &req); err != nil {
-		http.Error(w, "parse: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	resp := s.dispatch(&req, agent)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// bodyTime is how long a call may take to arrive after its head.
+const bodyTime = 30 * time.Second
+
+// receive reads a call and says who makes it. When it returns false it has answered.
+// It asks twice who calls: a stranger gets its answer at once, and an agent that ended
+// while it still sent the call does nothing any more.
+func (s *Server) receive(w http.ResponseWriter, r *http.Request) (req rpcReq, by who, ok bool) {
+	conn, sent := http.NewResponseController(w), r.Header.Get("X-Chepherd-Agent")
+	// Also for a stranger: the server reads what is left of a body before it answers.
+	_ = conn.SetReadDeadline(time.Now().Add(cmp.Or(s.bodyTime, bodyTime)))
+	var body []byte
+	if by, ok = s.caller(r, sent); ok {
+		var err error
+		if body, err = io.ReadAll(io.LimitReader(r.Body, 4*1024*1024)); err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				code = http.StatusRequestTimeout
+			}
+			http.Error(w, "read body: "+err.Error(), code)
+			return req, by, false
+		}
+		_ = conn.SetReadDeadline(time.Time{}) // a tool may take longer
+		by, ok = s.caller(r, sent)
+	}
+	if !ok {
+		fmt.Fprintf(os.Stderr, "[chepherd-mcp] POST %s auth REJECTED from %s: %s\n", r.URL.Path, r.RemoteAddr, errNoCaller)
+		http.Error(w, errNoCaller, http.StatusUnauthorized)
+		return req, by, false
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "parse: "+err.Error(), http.StatusBadRequest)
+		return req, by, false
+	}
+	return req, by, true
 }
 
 // BridgeStdioToHTTP is the new HTTP/WS bridge: replaces BridgeStdioToSocket.
