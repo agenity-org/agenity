@@ -1,0 +1,256 @@
+package e2e
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// installation is a home of its own in which install.sh runs. The program and the
+// dashboard that it would fetch and build are ready.
+type installation struct {
+	t         *testing.T
+	home      string
+	work      string
+	env       []string
+	http      string
+	dashboard string
+	opened    string // what the browser got to open
+}
+
+func newInstallation(t *testing.T, node bool) *installation {
+	t.Helper()
+	bin, dir := buildDaemon(t), t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil { // macOS
+		dir = real
+	}
+	i := &installation{t: t, home: filepath.Join(dir, "my home"), work: filepath.Join(dir, "100% mine"), opened: filepath.Join(dir, "opened")}
+	port, tools := freeTCPPort(t), filepath.Join(dir, "tools")
+	i.http = fmt.Sprintf("127.0.0.1:%d", port)
+	i.dashboard = "http://" + i.http + "/app/"
+	for _, d := range []string{i.home, i.work, tools} {
+		mkdir(t, d)
+	}
+	for _, tool := range strings.Fields("bash cat chmod curl cut env grep ln mkdir mv nohup ps sed sh sleep tail touch") {
+		file, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("the installer needs %s", tool)
+		}
+		if err := os.Symlink(file, filepath.Join(tools, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	standIns := map[string]string{
+		"git":       `[ "$1" != clone ] || mkdir -p "$3/.git" "$3/web"`,
+		"go":        `case "$1" in version) echo go version go1.25.0;; build) while [ "$1" != -o ]; do shift; done; cat "` + bin + `" > "$2";; esac`,
+		"systemctl": "true",
+		"xdg-open":  `echo "$1" >> "` + i.opened + `"`,
+		"open":      `echo "$1" >> "` + i.opened + `"`,
+	}
+	if node {
+		standIns["node"] = "echo v22.0.0"
+		standIns["npm"] = `[ "$1" != run ] || { mkdir -p dist/app && echo "the dashboard" > dist/app/index.html; }`
+	}
+	for name, does := range standIns {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+does+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	i.env = []string{"HOME=" + i.home, "PATH=" + tools, "TMPDIR=" + dir, "CHEPHERD_FORCE_BAREEXEC=1",
+		fmt.Sprintf("CHEPHERD_MCP_LISTEN=127.0.0.1:%d", freeTCPPort(t)), fmt.Sprintf("CHEPHERD_PORT=%d", port), "CHEPHERD_CWD=" + i.work}
+	return i
+}
+
+func (i *installation) run(name string, args ...string) (code int, out string) {
+	i.t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Env, cmd.Dir, cmd.WaitDelay = i.env, i.home, 5*time.Second
+	b, _ := cmd.CombinedOutput()
+	return cmd.ProcessState.ExitCode(), string(b)
+}
+
+func (i *installation) install() (code int, out string) {
+	i.t.Helper()
+	return i.run("bash", filepath.Join(repository(i.t), "install.sh"))
+}
+
+func (i *installation) start() (code int, out string) {
+	i.t.Helper()
+	return i.run(filepath.Join(i.home, ".local/bin/chepherd-start"))
+}
+
+func (i *installation) state(file string) string {
+	return filepath.Join(i.home, ".local/state/chepherd", file)
+}
+
+// started finds the process that the text names, and ends it with the test.
+func (i *installation) started(out string) (pid int) {
+	i.t.Helper()
+	found := regexp.MustCompile(`Agenity started, as process (\d+)`).FindStringSubmatch(out)
+	if found == nil {
+		i.t.Fatalf("nothing was started: %s", out)
+	}
+	pid, _ = strconv.Atoi(found[1])
+	i.t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	return pid
+}
+
+func (i *installation) asks(url string) (code int) {
+	resp, err := http.Get(url)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// namedLike starts a process with this command line, which does nothing.
+func namedLike(t *testing.T, line string) (ended chan struct{}) {
+	t.Helper()
+	cmd := exec.Command("sh")
+	cmd.Args = []string{line, "-c", "read _"}
+	if _, err := cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended = make(chan struct{})
+	go func() { _ = cmd.Wait(); close(ended) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
+	return ended
+}
+
+func mode(t *testing.T, file string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
+func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
+	i := newInstallation(t, true)
+	// An installation of an older version: everybody may read it.
+	if err := os.MkdirAll(i.state(""), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(i.state("runtime.log"), []byte("a line of before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := i.install()
+	first := i.started(out)
+	if code != 0 || !strings.Contains(out, "Dashboard at "+i.dashboard) || i.asks(i.dashboard) != http.StatusOK {
+		t.Errorf("exit code %d, the dashboard answers %d: %s", code, i.asks(i.dashboard), out)
+	}
+	if opened, _ := os.ReadFile(i.opened); string(opened) != i.dashboard+"\n" {
+		t.Errorf("the browser opens %q", opened)
+	}
+	if folder, log := mode(t, i.state("")), mode(t, i.state("runtime.log")); folder != 0o700 || log != 0o600 {
+		t.Errorf("the sign-in token is in a log with mode %o in a folder with mode %o", log, folder)
+	}
+	unit, _ := os.ReadFile(filepath.Join(i.home, ".config/systemd/user/chepherd.service"))
+	for _, want := range []string{
+		`ExecStart="` + i.home + `/.local/bin/chepherd" run --cwd "` + strings.Replace(i.work, "%", "%%", 1) + `" `,
+		` --state-dir "` + i.state("") + `" `,
+		` --web-dir "` + i.home + `/src/chepherd/web/dist"` + "\n",
+	} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("the service does not have %s: %s", want, unit)
+		}
+	}
+
+	// The start script, while Agenity runs.
+	code, out = i.start()
+	if code == 0 || strings.Contains(out, "started, as") || !strings.Contains(out, "is taken") {
+		t.Errorf("a second start: exit code %d: %s", code, out)
+	}
+	if log, _ := os.ReadFile(i.state("runtime.log")); !strings.HasPrefix(string(log), "a line of before\n") || !strings.Contains(string(log), "Agenity is up.") {
+		t.Errorf("the second start has emptied the log: %q", log)
+	}
+	if i.asks(i.dashboard) != http.StatusOK {
+		t.Error("the second start has ended Agenity")
+	}
+
+	// The same installer again, as for an update.
+	server := namedLike(t, "node "+i.home+"/src/chepherd/web/node_modules/.bin/astro dev --port 4321")
+	program := i.home + "/.local/bin/chepherd run"
+	others := map[string]chan struct{}{}
+	for _, line := range []string{
+		"tmux new " + program + " --cwd x --state-dir " + i.state(""),
+		program,
+		program + " --state-dir " + i.state(""),
+		program + " --state-dir " + i.home + "/other-state",
+		program + " --cwd x --state-dir " + i.state("") + "-two",
+	} {
+		others[line] = namedLike(t, line)
+	}
+	code, out = i.install()
+	if second := i.started(out); code != 0 || second == first || syscall.Kill(first, 0) == nil {
+		t.Errorf("exit code %d, process %d after %d: %s", code, second, first, out)
+	}
+	select {
+	case <-server:
+	case <-time.After(5 * time.Second):
+		t.Error("the development server of the older installer still runs")
+	}
+	for line, ended := range others {
+		select {
+		case <-ended:
+			t.Errorf("the installer has ended what it did not start: %s", line)
+		default:
+		}
+	}
+}
+
+// An older Agenity that somebody started in a terminal does not end when it is asked to.
+func TestTheInstallerDoesNotTakeAnotherAgenityForItsOwn(t *testing.T) {
+	i := newInstallation(t, true)
+	other := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+		}
+	}))
+	port, err := net.Listen("tcp", i.http)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Listener = port
+	other.Start()
+	t.Cleanup(other.Close)
+
+	code, out := i.install()
+	if code == 0 || strings.Contains(out, "Dashboard at") || strings.Contains(out, "started, as") {
+		t.Errorf("exit code %d: %s", code, out)
+	}
+	if !strings.Contains(out, "is taken") || !strings.Contains(out, "Close that terminal") {
+		t.Errorf("it does not say what to do: %s", out)
+	}
+	if _, err := os.Stat(i.opened); err == nil {
+		t.Error("the browser opens the page of the other program")
+	}
+}
+
+func TestTheInstallerNamesNoDashboardWithoutNode(t *testing.T) {
+	i := newInstallation(t, false)
+	code, out := i.install()
+	i.started(out)
+	if code != 0 || strings.Contains(out, "Dashboard at") || !strings.Contains(out, "Node.js is missing") {
+		t.Errorf("exit code %d: %s", code, out)
+	}
+	if _, err := os.Stat(i.opened); err == nil {
+		t.Error("the browser opens a page that is not there")
+	}
+}

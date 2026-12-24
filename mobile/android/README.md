@@ -88,7 +88,7 @@ in `app/src/main/AndroidManifest.xml`.
 
 ## Privacy contract
 
-Same as the web client + the TUI: WebRTC DataChannel is the default; the user can opt into relayed mode for low-trust networks. Tokens stored in `EncryptedSharedPreferences` (AES-256-GCM backed by Android Keystore).
+Same as the web client: WebRTC DataChannel is the default; the user can opt into relayed mode for low-trust networks. Tokens stored in `EncryptedSharedPreferences` (AES-256-GCM backed by Android Keystore).
 
 ## Design system
 

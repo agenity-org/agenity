@@ -41,8 +41,8 @@ Walks you through:
 
 Writes ~/.config/chepherd/providers.json. Run 'agenity run' afterward.
 
-The browser-based version of this wizard (#58) ships with the web client
-in a later release. The CLI wizard remains as the headless / SSH path.`,
+Agents do not use what it writes: their accounts and keys are added in the
+dashboard, under Settings ▸ Accounts.`,
 	RunE: runSetupCmd,
 }
 

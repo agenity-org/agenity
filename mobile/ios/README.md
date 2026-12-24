@@ -82,7 +82,7 @@ completes cleanly on first launch.
 
 ## Privacy contract
 
-Same as the web client + the TUI: WebRTC DataChannel is the default; the user can opt into relayed mode for low-trust networks. No content is ever logged to disk in plain text.
+Same as the web client: WebRTC DataChannel is the default; the user can opt into relayed mode for low-trust networks. No content is ever logged to disk in plain text.
 
 ## Design system
 
