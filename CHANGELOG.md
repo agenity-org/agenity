@@ -4,6 +4,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-24
+
 **What to do:** update Agenity, and then start your agents anew, once. Those that run now do not come back by themselves; from this version on they do.
 
 - **You start Agenity with `scripts/start.sh`.** Look at `podman --version` first: it has to be 4.0 or newer now. With an older one, as on Ubuntu 22.04, go on without the image; the entry about podman 4.0 under "Changed" says how. Else, in your clone:
