@@ -99,16 +99,19 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 	for name, c := range map[string]struct {
 		start func(d *startedDaemon) (other *os.File) // the other end of its output
 		end   func(d *startedDaemon, other *os.File)
+		code  int
 	}{
-		"Ctrl-C":                 {(*startedDaemon).onTerminal, func(_ *startedDaemon, keys *os.File) { _, _ = keys.WriteString("\x03") }},
-		"SIGINT":                 {(*startedDaemon).onTerminal, func(d *startedDaemon, _ *os.File) { _ = d.cmd.Process.Signal(syscall.SIGINT) }},
-		"SIGTERM":                {(*startedDaemon).onTerminal, func(d *startedDaemon, _ *os.File) { _ = d.cmd.Process.Signal(syscall.SIGTERM) }},
-		"the terminal is closed": {(*startedDaemon).onTerminal, func(_ *startedDaemon, keys *os.File) { _ = keys.Close() }},
+		"Ctrl-C":                 {(*startedDaemon).onTerminal, func(_ *startedDaemon, keys *os.File) { _, _ = keys.WriteString("\x03") }, 0},
+		"SIGINT":                 {(*startedDaemon).onTerminal, func(d *startedDaemon, _ *os.File) { _ = d.cmd.Process.Signal(syscall.SIGINT) }, 0},
+		"SIGTERM":                {(*startedDaemon).onTerminal, func(d *startedDaemon, _ *os.File) { _ = d.cmd.Process.Signal(syscall.SIGTERM) }, 0},
+		"the terminal is closed": {(*startedDaemon).onTerminal, func(_ *startedDaemon, keys *os.File) { _ = keys.Close() }, 0},
 		// Ctrl-C reaches both programs of `agenity run | tee log`, and tee ends first.
 		"Ctrl-C, nobody reads": {(*startedDaemon).intoAPipe, func(d *startedDaemon, reads *os.File) {
 			_ = reads.Close()
 			_ = d.cmd.Process.Signal(syscall.SIGINT)
-		}},
+		}, 0},
+		// As after the end of `ssh machine agenity run`. It notices at its next line.
+		"nobody reads": {(*startedDaemon).intoAPipe, func(_ *startedDaemon, reads *os.File) { _ = reads.Close() }, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDaemon(t, bin, t.TempDir(), []string{"HOME=" + dir, "CHEPHERD_AGENTS_PATH=" + agents})
@@ -139,12 +142,12 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 			c.end(d, other)
 			select {
 			case <-d.ended:
-			case <-time.After(20 * time.Second):
-				t.Fatal("it still runs after 20 seconds")
+			case <-time.After(50 * time.Second):
+				t.Fatal("it still runs after 50 seconds")
 			}
 			t.Logf("it ended after %v", time.Since(start).Round(time.Millisecond))
-			if code := d.cmd.ProcessState.ExitCode(); code != 0 {
-				t.Errorf("exit code %d", code)
+			if code := d.cmd.ProcessState.ExitCode(); code != c.code {
+				t.Errorf("exit code %d, not %d", code, c.code)
 			}
 			for n, pid := range pids {
 				if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {

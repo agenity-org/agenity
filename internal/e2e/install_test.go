@@ -186,7 +186,17 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 
 	// The same installer again, as for an update.
 	server := namedLike(t, "node "+i.home+"/src/chepherd/web/node_modules/.bin/astro dev --port 4321")
-	window := namedLike(t, "tmux new "+i.home+"/.local/bin/chepherd run")
+	program := i.home + "/.local/bin/chepherd run"
+	others := map[string]chan struct{}{}
+	for _, line := range []string{
+		"tmux new " + program + " --cwd x --state-dir " + i.state(""),
+		program,
+		program + " --state-dir " + i.state(""),
+		program + " --state-dir " + i.home + "/other-state",
+		program + " --cwd x --state-dir " + i.state("") + "-two",
+	} {
+		others[line] = namedLike(t, line)
+	}
 	code, out = i.install()
 	if second := i.started(out); code != 0 || second == first || syscall.Kill(first, 0) == nil {
 		t.Errorf("exit code %d, process %d after %d: %s", code, second, first, out)
@@ -196,10 +206,12 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the development server of the older installer still runs")
 	}
-	select {
-	case <-window:
-		t.Error("the installer has ended a program that only has the words in its command line")
-	default:
+	for line, ended := range others {
+		select {
+		case <-ended:
+			t.Errorf("the installer has ended what it did not start: %s", line)
+		default:
+		}
 	}
 }
 

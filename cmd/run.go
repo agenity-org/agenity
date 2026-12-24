@@ -20,6 +20,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -144,8 +145,8 @@ func init() {
 
 func runRunCmd(cmd *cobra.Command, args []string) error {
 	// Whoever reads the output may go first, as tee does at Ctrl-C. Then a write
-	// fails, but it does not end the program and leave the agents behind. Agents
-	// would inherit signal.Ignore.
+	// fails, but it does not end the program and leave the agents behind: the loop
+	// at the end does that in order. Agents would inherit signal.Ignore.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 
 	// #322 H6.1 — explicit keychain backend selection. When the
@@ -713,7 +714,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			shutdown()
 			return nil
 		case <-heartbeat.C:
-			fmt.Printf("[%s] alive sessions: %d\n", time.Now().UTC().Format("15:04:05"), len(rt.List()))
+			// Nobody reads the output any more, as after the end of `ssh machine agenity
+			// run`. Agents must not go on where nobody sees them.
+			if _, err := fmt.Printf("[%s] alive sessions: %d\n", time.Now().UTC().Format("15:04:05"), len(rt.List())); errors.Is(err, syscall.EPIPE) {
+				shutdown()
+				return errors.New("nobody reads the output any more")
+			}
 		}
 	}
 }

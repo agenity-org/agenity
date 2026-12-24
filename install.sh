@@ -39,26 +39,26 @@ info()  { echo -e "\033[32m[chepherd]\033[0m $*"; }
 warn()  { echo -e "\033[33m[chepherd]\033[0m $*"; }
 error() { echo -e "\033[31m[chepherd]\033[0m $*" >&2; exit 1; }
 
-# ours prints the processes of this person whose command line begins with $1, and no
-# others: `pkill -f` also hits an editor or a container with the words in it.
+# ours prints the processes of this person whose command line begins with $1 and has the
+# words $2 in it, and no others: `pkill -f` also hits an editor or a container.
 ours() {
   ps -Aww -o pid= -o uid= -o args= | while read -r pid uid command; do
-    if [[ "$uid" == "$UID" && "$command " == "$1 "* ]]; then printf '%s ' "$pid"; fi
+    if [[ "$uid" == "$UID" && "$command " == "$1 "* && "$command " == *"$2 "* ]]; then printf '%s ' "$pid"; fi
   done
 }
 
-# end asks them to end and waits: Agenity stops its agents first.
+# end asks these processes to end and waits: Agenity stops its agents first.
 end() {
   local pids
-  read -ra pids <<< "$(ours "$1")"
+  read -ra pids <<< "$(ours "$1" "$2")"
   [[ ${#pids[@]} -gt 0 ]] || return 0
   kill "${pids[@]}" 2>/dev/null || true
   for _ in {1..60}; do
     sleep 1
-    read -ra pids <<< "$(ours "$1")"
+    read -ra pids <<< "$(ours "$1" "$2")"
     [[ ${#pids[@]} -gt 0 ]] || return 0
   done
-  error "This does not end: $1 (process ${pids[*]}). Close the terminal in which it runs, or end it with: kill -9 ${pids[*]}. Then run this installer again."
+  error "Process ${pids[*]} does not end: $1 ... End it with: kill -9 ${pids[*]}. Then run this installer again."
 }
 
 # --- Check Go ---
@@ -192,11 +192,12 @@ chmod +x "$START_SCRIPT"
 
 # --- Start ---
 if [[ "$NO_START" -eq 0 ]]; then
-  # What this installer or its start script started before.
-  end "$INSTALL_DIR/$BIN_NAME run"
+  # What this installer or its start script started before. An Agenity that the person
+  # started, with other words or another state folder, goes on.
+  end "$INSTALL_DIR/$BIN_NAME run --cwd" " --state-dir $STATE_DIR"
   if [[ -n "$WEB_DIR" ]]; then
     # Older versions of this installer started a development server for the dashboard.
-    end "node $(cd "$SRC_DIR/web" && pwd -P)/node_modules/.bin/astro dev --port 4321"
+    end "node $(cd "$SRC_DIR/web" && pwd -P)/node_modules/.bin/astro dev --port 4321" ""
   fi
   "$START_SCRIPT" </dev/null || error "The new version is installed, but it does not run."
   DASHBOARD="http://127.0.0.1:$PORT/app/"
