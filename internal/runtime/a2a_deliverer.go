@@ -57,6 +57,7 @@ type A2ADeliverer struct {
 	broker    brokerPublisher            // #225 row A3 — set via SetBroker; nil disables publishing
 	taskStore persistence.TaskRepository // #225 row A4 — set via SetTaskStore; nil disables persistence
 	runnerSID string                     // #225 row A4 — chepherd-instance ID stamped on persisted Task rows
+	onMessage func(ctx context.Context, names ...string)
 
 	// #484 Wave A5 — pre-execution RBAC grant check. When non-nil,
 	// every Deliver call invokes this before persisting/working;
@@ -108,6 +109,12 @@ func NewA2ADeliverer(rt *Runtime) *A2ADeliverer {
 func (d *A2ADeliverer) SetTaskStore(store persistence.TaskRepository, runnerSID string) {
 	d.taskStore = store
 	d.runnerSID = runnerSID
+}
+
+// OnMessage says what to call when a message was stored, with the names of who wrote it
+// and who gets it.
+func (d *A2ADeliverer) OnMessage(call func(ctx context.Context, names ...string)) {
+	d.onMessage = call
 }
 
 // Deliver routes msg into the target session's PTY and returns the
@@ -373,6 +380,9 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		UpdatedAt:  now,
 	}
 	_ = d.taskStore.Save(ctx, rec)
+	if d.onMessage != nil {
+		d.onMessage(ctx, msg.From, msg.ContextID)
+	}
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

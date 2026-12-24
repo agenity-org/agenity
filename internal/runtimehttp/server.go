@@ -271,6 +271,7 @@ func New(rt *runtime.Runtime) *Server {
 // Handler returns the HTTP mux ready to be served.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	few := fewFromPrograms(s.AuthToken == "")
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/api/v1/sessions", s.sessionsRoot)
 	mux.HandleFunc("/api/v1/sessions/", s.sessionByName)
@@ -288,8 +289,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/inbox", s.inbox)
 	mux.HandleFunc("/api/v1/inbox/", s.inboxByID)
 	mux.HandleFunc("/api/v1/inbox/read-all", s.inboxReadAll)
-	mux.HandleFunc("/api/v1/claude-sessions", s.claudeSessions)
-	mux.HandleFunc("/api/v1/folders/recent", s.recentFolders)
+	mux.HandleFunc("/api/v1/claude-sessions", few(s.claudeSessions))
+	mux.HandleFunc("/api/v1/folders/recent", few(s.recentFolders))
 
 	// v0.6 unified-model endpoints
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
@@ -308,14 +309,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/templates/", s.templateApply)
 	mux.HandleFunc("/api/v1/prompts/", s.promptsHandler) // /api/v1/prompts/{role}
 	mux.HandleFunc("/api/v1/runtime/claude-status", s.claudeStatusHandler)
-	mux.HandleFunc("/api/v1/runtime/claude-profile", s.claudeProfileHandler)
+	mux.HandleFunc("/api/v1/runtime/claude-profile", few(s.claudeProfileHandler))
 	mux.HandleFunc("/api/v1/runtime/global-md", s.globalMDHandler)
-	mux.HandleFunc("/api/v1/folders/git-info", s.gitInfoHandler)
+	mux.HandleFunc("/api/v1/folders/git-info", few(s.gitInfoHandler))
 	mux.HandleFunc("/api/v1/folders/git-setup", s.gitSetupHandler)
 	mux.HandleFunc("/api/v1/git-providers", s.gitProvidersHandler)
 	mux.HandleFunc("/api/v1/git-providers/", s.gitProviderByID)
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
-	mux.HandleFunc("/api/v1/kanban", s.kanbanIssues)
+	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 
 	// Credential vault
@@ -373,7 +374,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/team-templates", s.teamTemplatesRoot)
 	mux.HandleFunc("/api/v1/team-templates/", s.teamTemplateByID)
 	// #174 — discovery layer (auto-enumerate orgs + repos from saved tokens)
-	mux.HandleFunc("/api/v1/discovery/", s.discoveryRouter)
+	mux.HandleFunc("/api/v1/discovery/", few(s.discoveryRouter))
 
 	// #650 — per-runner /a2a/<sid>/ agent card endpoint. The D1 directory
 	// (/api/v1/agents/) advertises agent card URLs of this form. Runners
@@ -2285,7 +2286,6 @@ func (s *Server) workspaceByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Join(s.rt.StateDir(), "workspaces")
-	_ = os.MkdirAll(dir, 0o700)
 	path := filepath.Join(dir, name+".json")
 	switch r.Method {
 	case http.MethodGet:
@@ -2308,6 +2308,7 @@ func (s *Server) workspaceByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON: " + err.Error()})
 			return
 		}
+		_ = os.MkdirAll(dir, 0o700)
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return

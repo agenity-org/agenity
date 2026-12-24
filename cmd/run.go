@@ -387,6 +387,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// to in-session MCP tool calls. TaskStore enables task persistence.
 	daemonDeliverer := runtime.NewA2ADeliverer(rt)
 	daemonDeliverer.SetTaskStore(store.Tasks(), "daemon")
+	daemonDeliverer.OnMessage(runtimehttp.RememberMembers(rt, store.Channels()))
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
 	mcpSrv.SetAuthToken(authToken) // of the person; each agent has a credential of its own

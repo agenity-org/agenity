@@ -30,6 +30,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   - A program of your own that keeps a terminal open is told after that time that the connection ends. It has to connect again, and gets the last output again, as with every new connection.
 - **With `AGENITY_AUTH_MODE=none`, a terminal at an https address opens only when the connection itself comes over https.** Until now Agenity relied on browsers to allow nothing else. A Chromium with its experimental functions switched on does allow it. Now the dashboard gets a cookie, `__Host-agenity-https`, which a browser sends over https only. It says nothing about you. In a Chromium or an older Safari that keeps no cookies for the dashboard, the terminals stay closed, and the output of `agenity run` says why. At `localhost`, at an IP address and at the names that also work over plain http nothing changes.
 
+### Changed
+
+- **With `AGENITY_AUTH_MODE=none`, a program may ask for a few things only ten times in a minute,** all programs together: for the board of a repository, for the repositories at a provider, for the account of Claude, for the conversations of Claude Code and for folders (`/api/v1/kanban`, `/api/v1/discovery/`, `/api/v1/runtime/claude-profile`, `/api/v1/claude-sessions` and `/api/v1/folders/`). After that it gets the answer 429 and has to wait. Another website can make a browser ask for these without seeing the answer, and could use up what your account at the provider allows. The dashboard may ask as often as before, and with the sign-in token nothing changes.
+
 ### Fixed
 
 - A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
@@ -47,6 +51,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **A terminal that loses its connection goes on where it was.** It showed the last output a second time. What you type while the dashboard connects again is sent afterwards. After about half a minute without one, the terminal says so; before, it stayed silent.
 - **A terminal on a slow line misses nothing in the middle.** When an agent wrote faster than the line could carry, parts of the output were left out and the screen could be wrong. Now the terminal gets all of it, or begins anew with the last part when it is too far behind.
 - A terminal that you closed stayed open inside Agenity until its agent wrote something. Now it ends at once.
+- **Talk also shows what agents wrote to each other when they have ended meanwhile and no dashboard was open.** Before, such messages were missing there. As before, Talk reads the newest 200 messages to agents, of all teams together.
+- **Asking for the messages of a team stores nothing.** Whoever asked for the messages of a team that does not exist made Agenity store a channel for it. Now the answer is an empty list. The folders for the texts of teams and for saved views are made only when something is saved.
 
 ## [0.10.0] — 2026-12-24
 
