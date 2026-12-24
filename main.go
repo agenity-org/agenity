@@ -1,8 +1,5 @@
-// chepherd — a TUI supervisor for parallel AI coding agents.
-//
-// Watches every Claude Code session running in tmux on this host, scores each
-// on goal/velocity/focus/end-state-proximity, and coaches them when they drift
-// using the operator's own ~/.claude/CLAUDE.md as the rubric.
+// Agenity, called chepherd until June 2026: a runtime and dashboard for teams of
+// AI coding agents. `agenity run` starts it.
 //
 // See https://github.com/agenity-org/agenity for documentation.
 package main

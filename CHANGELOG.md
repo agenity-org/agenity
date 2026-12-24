@@ -4,6 +4,28 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** nothing, unless a script of yours calls one of the removed commands, or you once used `agenity init`, `agenity setup` or the service file in `docs/systemd`. Agenity deletes nothing of what they left behind. This is how you remove it:
+
+- **The service of `init`.** Look at the line `ExecStart=` in `~/.config/systemd/user/chepherd.service`.
+  - When it ends with `shadow`, it is for a command that is gone since 0.9.2. If you enabled it, it fails and starts again every five seconds. Run `systemctl --user disable --now chepherd`, then delete the file and its log, `~/.local/state/chepherd/chepherd.log`. On a Mac nothing starts it: delete the file only.
+  - If you had installed Agenity with the `install.sh` in the root of the repository, `init` replaced the service of that installer. Run `install.sh` again after these steps; it writes the right one.
+  - When the line has the word `run`, the service is right. Leave it.
+- **The section of `init` in `~/.claude/CLAUDE.md`**, about a supervisor that no longer exists. Delete it, from the mark `<!-- chepherd:integration:start -->` to the mark `<!-- chepherd:integration:end -->`. The copy of your file from before, `~/.claude/CLAUDE.md.chepherd-bak`, can go too.
+- **The keys that you gave to `setup`,** one for each provider. They may still be valid, and Agenity does not use them. In the Keychain of macOS (account `chepherd`) or the Secret Service of Linux (attribute `service` = `chepherd`) delete every entry whose name begins with `chepherd.` and ends with `.secret`. Without these two the keys are in `~/.config/chepherd/credentials.json`. Delete that file, and `~/.config/chepherd/providers.json`.
+- **The service `chepherd-daemon`,** if you copied it from `docs/systemd`. It starts the old background program. Run `systemctl --user disable --now chepherd-daemon`, then delete `~/.config/systemd/user/chepherd-daemon.service`.
+- Files that nothing reads any more: `~/.config/chepherd/state.json` and the folder `~/.local/state/chepherd-shadow`.
+
+### Changed
+
+- `agenity` without a word prints the help. It opened a terminal page that said NOT RUNNING, also while Agenity was running.
+- `agenity doctor` no longer asks for `tmux` and `gh`; Agenity runs neither. It finds the service that `agenity init` left behind and says how to remove it.
+
+### Removed
+
+- The commands `dashboard`, `new`, `init`, `live` and `status`. They belonged to the first Agenity, which watched Claude Code sessions in tmux and is gone since 0.9.2. Use `agenity run`: it starts Agenity and says where the dashboard is, and there you start agents and see what they do. For a service like the one `init` wrote, take `scripts/systemd/chepherd.service`; its first lines say how to install it.
+- The command `setup`. It asked for a key that no agent got. Add accounts and keys in the dashboard, under Settings ▸ Accounts.
+- `docs/systemd/chepherd-daemon.service`, the service of the old background program.
+
 ## [0.9.9] — 2026-12-24
 
 **What to do:** update Agenity. If you connect machines through a hub (`--hub-url`), update all of them, and the hub; an old and a new one still work together. On a Mac you need macOS 13 now.

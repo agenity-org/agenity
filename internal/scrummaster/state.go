@@ -7,9 +7,8 @@ import (
 	"path/filepath"
 )
 
-// LoadState reads ~/.local/state/chepherd/sessions/<uuid>.json (or the
-// chepherd-shadow subdir during dual-daemon period). Returns empty map
-// if the file doesn't exist.
+// LoadState reads <dir>/<uuid>.json. Returns empty map if the file doesn't
+// exist.
 func LoadState(dir, uuid string) (map[string]any, error) {
 	p := filepath.Join(dir, uuid+".json")
 	b, err := os.ReadFile(p)
@@ -43,11 +42,4 @@ func SaveState(dir, uuid string, state map[string]any) error {
 		return err
 	}
 	return os.Rename(tmp, filepath.Join(dir, uuid+".json"))
-}
-
-// DefaultStateDir is where the Go daemon writes session state during
-// shadow mode (separate from Python supervisor's ~/.local/state/workflow).
-func DefaultStateDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "chepherd-shadow", "sessions")
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -25,13 +26,13 @@ var (
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: "Verify prerequisites and surface install hints (or auto-install with --install)",
-	Long: `Checks that the binaries Agenity depends on are present and working:
+	Long: `Checks what Agenity depends on:
 
-  - tmux (terminal multiplexer — session backbone)
-  - git  (version control + repo discovery)
-  - gh   (GitHub CLI — issue + label operations)
+  - git  (for the repositories that agents work in)
   - claude (Claude Code CLI + subscription credentials at ~/.claude/.credentials.json)
   - the agent image, with podman or docker: whether it is of this version
+
+It also finds the service that 'agenity init' of an older version left behind.
 
 Without --install: shows missing tools + the platform-appropriate install command.
 With --install: prompts for confirmation per missing tool, then runs the install.
@@ -62,12 +63,13 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		return runDoctorMCP()
 	}
 	checks := []checkResult{
-		checkBinary("tmux", "--version", installCmdFor("tmux")),
 		checkBinary("git", "--version", installCmdFor("git")),
-		checkBinary("gh", "--version", installCmdFor("gh")),
 		checkClaudeAndCreds(),
 	}
 	if c, ok := checkAgentImage(); ok {
+		checks = append(checks, c)
+	}
+	if c, found := checkOldService(); found {
 		checks = append(checks, c)
 	}
 
@@ -100,20 +102,24 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 
 	// Count + summary.
-	missing := 0
+	failed, canInstall := 0, false
 	for _, c := range checks {
 		if !c.ok {
-			missing++
+			failed++
+			canInstall = canInstall || c.install != ""
 		}
 	}
-	if missing == 0 {
+	if failed == 0 {
 		fmt.Println(stylepkg.Sprint(stylepkg.BandTrusted, "  all checks passed."))
 		return nil
 	}
 	fmt.Printf("  %s\n",
 		stylepkg.Sprint(stylepkg.BandCrisis,
-			fmt.Sprintf("%d missing dependencies.", missing)))
+			fmt.Sprintf("%d of %d checks failed.", failed, len(checks))))
 
+	if !canInstall {
+		return nil
+	}
 	if !doctorInstall {
 		fmt.Printf("\n  %s  %s\n\n",
 			stylepkg.Sprint(stylepkg.Primary, "run with --install to auto-install (with per-tool confirmation):"),
@@ -162,6 +168,27 @@ func checkAgentImage() (c checkResult, ok bool) {
 	return c, false
 }
 
+// oldService matches the service that `agenity init` wrote up to 0.9.9. It starts
+// `shadow`, which is gone since 0.9.2. install.sh writes one of the same name,
+// which starts `chepherd run` and is right.
+var oldService = regexp.MustCompile(`(?m)^ExecStart=.*chepherd shadow$`)
+
+// checkOldService finds that service and says how to remove it. It changes nothing.
+func checkOldService() (c checkResult, found bool) {
+	home, _ := os.UserHomeDir()
+	file := filepath.Join(home, ".config", "systemd", "user", "chepherd.service")
+	unit, err := os.ReadFile(file)
+	if err != nil || !oldService.Match(unit) {
+		return c, false
+	}
+	// `init` wrote it on a Mac too, where nothing ever starts it.
+	hint := "its command is gone. Delete " + file
+	if _, err := exec.LookPath("systemctl"); err == nil {
+		hint = "its command is gone; if you enabled it, it fails and starts again every five seconds. Run `systemctl --user disable --now chepherd`, then delete " + file
+	}
+	return checkResult{name: "service of an older version", hint: hint}, true
+}
+
 func checkBinary(name, versionArg, install string) checkResult {
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -199,17 +226,15 @@ func installCmdFor(name string) string {
 	switch runtime.GOOS {
 	case "darwin":
 		switch name {
-		case "tmux", "git", "gh":
-			return fmt.Sprintf("brew install %s", name)
+		case "git":
+			return "brew install git"
 		case "claude":
 			return "curl -fsSL https://claude.ai/install.sh | sh"
 		}
 	case "linux":
 		switch name {
-		case "tmux", "git":
-			return fmt.Sprintf("sudo apt-get install -y %s  # or dnf/pacman per distro", name)
-		case "gh":
-			return "see https://github.com/cli/cli#installation"
+		case "git":
+			return "sudo apt-get install -y git  # or dnf/pacman per distro"
 		case "claude":
 			return "npm install -g @anthropic-ai/claude-code  # or `curl -fsSL https://claude.ai/install.sh | sh`"
 		}

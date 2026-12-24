@@ -29,14 +29,11 @@ agent-image: ## Rebuild the chepherd-agent:latest container image (#273 — requ
 
 all-images: build agent-image ## Build both chepherd binary and chepherd-agent image (#273)
 
-run: build ## Build + run with no args (opens TUI when wired up)
-	./chepherd
+run: build ## Build + start Agenity in the foreground
+	./chepherd run
 
 version: build ## Print build info from the freshly-built binary
 	./chepherd version
-
-status: build ## Run the status snapshot against live state
-	./chepherd status
 
 test: ## Run unit tests
 	go test ./... -race -count=1

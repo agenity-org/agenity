@@ -1,8 +1,8 @@
-// Package cmd implements the chepherd CLI surface.
+// Package cmd implements the command line of Agenity.
 //
-// The root command (no subcommand) opens the interactive TUI dashboard.
-// Subcommands provide non-interactive operations: status snapshot,
-// daemon lifecycle, per-session pause/unpause, and the init wizard.
+// `agenity run` starts the runtime with its dashboard. The root command (no
+// subcommand) prints the help. The other subcommands are for a check of the
+// machine, the remote control, templates and the agents' own tools.
 package cmd
 
 import (
@@ -16,16 +16,15 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "chepherd",
-	Short: "TUI supervisor for parallel AI coding agents",
-	Long: `Agenity watches every Claude Code session running in tmux on this host,
-scores each session on goal-clarity / velocity / focus / end-state-proximity,
-and coaches them when they drift using your own ~/.claude/CLAUDE.md as the rubric.
+	Short: "A runtime and dashboard for teams of AI coding agents",
+	Long: `Agenity is a runtime and dashboard for teams of AI coding agents. Start it with:
 
-Run with no arguments to open the interactive dashboard. Use subcommands for
-non-interactive operations.`,
+  agenity run
+
+It stays in the foreground and prints the address of the dashboard, where you
+start agents and steer them. 'agenity doctor' checks what it needs.`,
 	SilenceUsage: true,
-	// Run is intentionally left nil here — when a subcommand isn't given,
-	// cobra falls through to the dashboard command (wired in dashboard.go).
+	// No Run: without a subcommand cobra prints the help and ends with 0.
 }
 
 // commandName is the name the help shows: agenity when the program was
