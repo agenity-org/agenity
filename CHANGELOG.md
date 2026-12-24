@@ -6,6 +6,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- **Each new agent ended after a second or two with today's Claude Code.** In the newer versions (seen with 2.1.357) the question whether to trust the folder has "No, exit" marked at first, and Agenity pressed Enter there without looking. This concerns every way to run agents, and with podman or docker everybody whose agent image was built lately, because the image took the newest Claude Code of that day.
+  - With podman or docker the question no longer comes: each agent is told that its own folder is trusted, and no other one.
+  - Where Claude Code still asks something, Agenity reads the screen, marks the answer and presses Enter only when that answer is marked. It does so for every agent, also for one that another agent started or that was restarted; there a person had to answer before. When it does not know the answer it presses nothing, and the log says that you have to answer in the agent's terminal. One such question also comes with podman and docker: when a `CLAUDE.md` in the folder imports a file from outside it.
+  - A message from Agenity, from you or from another agent waits until the agent has started. Its Enter could answer the open question, for example when the start took more than 12 seconds.
+- With podman or docker, Claude Code asked every agent to sign in although it had a working account, when nobody had used Claude Code on that machine before. Agenity took the note that the first run is done from your own `~/.claude.json`, and without that file the agents got none.
+- With podman or docker, an agent lost its own Claude Code settings at each start, for example a tool server that it had added with `claude mcp add --scope user`. They stay now.
+- Connecting a Claude account in the dashboard gave an address that did not work with Claude Code 2.1.357.
+- Connecting an account from a daemon that was started in the terminal of VS Code, without podman or docker, answered "Yes" to Claude Code's offer to change the settings of your editor. It says "No, maybe later" now.
 - Agents that run without containers had none of Agenity's tools: they could not see or message each other, hand work over or start another agent. Their settings named an address that exists only inside a container of podman or docker. This was so on a machine without both. Such agents now get the address on which the daemon listens.
 - With a Claude Code that shows the long address to sign in, 2.1.185 for example, one in three sign-ins from the dashboard got an address that was cut in the middle. The address is whole now.
 - Whoever stopped or restarted an agent within two seconds of its start could be told that its container had failed to start. That no longer happens.
@@ -28,6 +36,13 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Removed
 
 - The terminal page of `agenity run`, which never appeared. The dashboard does what it was meant for. `--headless` switched it off; it is still accepted and changes nothing.
+
+### Changed
+
+- The agent image has a fixed version of Claude Code, 2.1.357. It took the newest one before, whatever `CLAUDE_VERSION` said.
+- Every agent has the same terminal, the one of the dashboard (`TERM=xterm-256color`), wherever you start Agenity. The variables that name your own terminal, such as `TERM_PROGRAM` and `TMUX`, no longer reach the agents.
+
+**What to do:** update Agenity; a new agent image alone does not help. Then build the agent image again (`make agent-image`): agents start with the old one too, but only with a new one they keep their settings. `agenity doctor` says whether your image is an old one.
 
 ## [0.9.7] — 2026-12-24
 

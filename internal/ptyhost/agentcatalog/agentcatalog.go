@@ -103,7 +103,7 @@ var Builtin = []Agent{
 		DefaultArgs: []string{"--dangerously-skip-permissions"},
 		DefaultCwd:  "/workspace",
 		RequiredEnv: []string{"LLM_GATEWAY_URL"},
-		Notes:       "Anthropic Claude Code CLI. The Bypass-permissions confirmation dialog is suppressed via autoPermissionsNotificationCount=99 written into the agent's ~/.claude.json by chepherd's secrets materializer.",
+		Notes:       "Anthropic Claude Code CLI. In a container the note in the agent's ~/.claude.json answers what it asks at its first start; else Agenity reads its screen and answers there.",
 	},
 	{
 		Slug:        "copilot",

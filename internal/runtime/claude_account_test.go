@@ -663,3 +663,49 @@ func TestWithoutContainersNoSessionShowsAPick(t *testing.T) {
 		}
 	}
 }
+
+// An agent that gets a sign-in also gets the note that answers claude-code's first
+// questions, whatever the machine has. Of the folders it trusts only its own.
+func TestAnAgentWithASignInIsNotAskedToSignIn(t *testing.T) {
+	const note = `{"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"/work/shop":{"hasTrustDialogAccepted":true}}`
+	for name, c := range map[string]struct{ machine, want string }{
+		"nobody used claude-code here": {"", note + `}`},
+		"the file is broken":           {`{"theme":`, note + `}`},
+		"the file is too long":         {strings.Repeat(" ", 16*mostOfAFile) + `{"theme":"dark"}`, note + `}`},
+		"the first run is not done":    {`{"hasCompletedOnboarding":false,"theme":"dark"}`, note + `,"theme":"dark"}`},
+		"only what an agent may know":  {`{"theme":"dark","userID":"u","projects":{"/secret":{"hasTrustDialogAccepted":true}},"mcpServers":{"x":{}}}`, note + `,"theme":"dark","userID":"u"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := string(mustRead(t, filepath.Join(startFiles(t, c.machine, "test-token"), "claude-onboarding"))); got != c.want {
+				t.Errorf("the note for the agent's ~/.claude.json is %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// The start that is made to sign in gets nothing of all that: with the note
+// claude-code would say "Not logged in" and show no address.
+func TestTheStartThatSignsInGetsNoNote(t *testing.T) {
+	files, err := os.ReadDir(startFiles(t, `{"hasCompletedOnboarding":true,"theme":"dark"}`, noAccount))
+	if err != nil || len(files) != 0 {
+		t.Errorf("it gets %v (%v), want nothing", files, err)
+	}
+}
+
+// startFiles returns the folder with what a claude-code agent in /work/shop gets at
+// its start, on a machine with that ~/.claude.json.
+func startFiles(t *testing.T, machine, account string) (dir string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if machine != "" {
+		write(t, filepath.Join(home, ".claude.json"), machine)
+	}
+	vault := &inMemoryVault{data: map[string]string{"test-token": signIn("mine", time.Hour)}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
+	dir, _, err := r.materializeAgentSecrets(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: account, Cwd: "/work/shop/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}

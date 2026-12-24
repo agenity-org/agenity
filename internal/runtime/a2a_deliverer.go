@@ -177,7 +177,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if from == "" {
 		from = "daemon"
 	}
-	if err := d.injectKnock(sess, info.AgentSlug, task.ID, from); err != nil {
+	if err := afterStart(sess, task.ID, func() error { return d.injectKnock(sess, info.AgentSlug, task.ID, from) }); err != nil {
 		failed := d.failedTask(msg, err.Error())
 		d.persistTask(ctx, msg, failed, "message/send")
 		return failed, err

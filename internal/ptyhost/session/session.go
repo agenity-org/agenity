@@ -116,6 +116,7 @@ type Session struct {
 	// returning and the readLoop scheduler waking up.
 	readDone chan struct{}
 	exitErr  error
+	rows     uint16 // height of the terminal, under mu
 
 	// writeMu serializes all PTY stdin writes so operator keystrokes and
 	// shepherd/MCP injections never interleave at the byte level.
@@ -181,6 +182,7 @@ func New(id string, spec Spec) (*Session, error) {
 	}
 
 	s := &Session{
+		rows:        spec.Rows,
 		ID:          id,
 		CreatedAt:   time.Now().UTC(),
 		cmd:         cmd,
@@ -366,7 +368,20 @@ func (s *Session) Resize(rows, cols uint16) error {
 	}
 	f := s.ptyFile
 	s.mu.Unlock()
-	return pty.Setsize(f, &pty.Winsize{Rows: rows, Cols: cols})
+	if err := pty.Setsize(f, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.rows = rows
+	s.mu.Unlock()
+	return nil
+}
+
+// Rows is the height of the terminal, in lines.
+func (s *Session) Rows() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int(s.rows)
 }
 
 // PID returns the spawned child process's PID, or 0 if the session

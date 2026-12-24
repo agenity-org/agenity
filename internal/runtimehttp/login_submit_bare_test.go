@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,9 +17,29 @@ import (
 // is stopped, and keep no copy.
 // It used to answer "credentials never appeared" after a sign-in that worked.
 func TestLoginSubmitWithoutContainers(t *testing.T) {
-	// Stands in for claude-code: takes the code, then writes the sign-in.
-	s, home := signInServer(t, `read -r code; printf '{"mcpOAuth":{"x":1}}' > "$HOME/.claude/.credentials.json"; sleep 1
+	// Stands in for claude-code: takes the code, writes the sign-in, notes a key that
+	// comes unasked, and shows the pages after it as 2.1.185 printed them: one that
+	// asks for Enter, and "terminal setup?", where "Yes" is marked and would change the
+	// settings of the person's editor.
+	t.Setenv("TERM", "linux")
+	t.Setenv("TERM_PROGRAM", "vscode")
+	var recorded map[string][][2]string
+	b, err := os.ReadFile("../runtime/testdata/claude_first_questions.json")
+	if err != nil || json.Unmarshal(b, &recorded) != nil || len(recorded["2.1.185 first-run"]) < 4 {
+		t.Fatalf("no recording: %v", err)
+	}
+	pages := t.TempDir()
+	for n, step := range recorded["2.1.185 first-run"] {
+		if err := os.WriteFile(filepath.Join(pages, strconv.Itoa(n)), []byte(step[1]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, home := signInServer(t, `printf '%s %s' "$TERM" "$TERM_PROGRAM" > "$HOME/terminal"
+read -r code; printf '{"mcpOAuth":{"x":1}}' > "$HOME/.claude/.credentials.json"; sleep 1
 printf '{"claudeAiOauth":{"accessToken":"%s"}}' "$code" > "$HOME/.claude/.credentials.json"; sleep 1
+stty raw -echo min 0 time 10; dd bs=1 count=1 > "$HOME/unasked" 2>/dev/null; stty min 1
+key() { dd bs=1 count=$1 2>/dev/null >> "$HOME/keys"; }
+cat `+pages+`/0 `+pages+`/1; key 1; cat `+pages+`/2; key 3; cat `+pages+`/3; key 1
 printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"; sleep 60`)
 	cred := filepath.Join(home, ".claude", ".credentials.json")
 	if err := os.MkdirAll(filepath.Dir(cred), 0o700); err != nil {
@@ -45,6 +66,15 @@ printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude.json")); err != nil {
 		t.Error("claude-code was stopped before it noted who signed in")
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "unasked")); err != nil || len(b) != 0 {
+		t.Errorf("claude-code got %q before it asked for a key (%v)", b, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "keys")); string(b) != "\r\x1b[B\r" {
+		t.Errorf("after the code claude-code got %q, want Enter, and Down and Enter for \"No, maybe later\"", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "terminal")); string(b) != "xterm-256color " {
+		t.Errorf("TERM and TERM_PROGRAM of claude-code are %q", b)
 	}
 	if n := len(s.Vault.ListByProvider("claude-oauth")); n != 0 {
 		t.Errorf("%d copies of the sign-in in the vault, want none", n)

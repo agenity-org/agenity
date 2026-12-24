@@ -39,7 +39,8 @@ jobs:
         run: bash scripts/check-stage4-model-ids.sh
       - name: Agent entrypoint refresh-on-spawn guard (#254)
         # Asserts agent-entrypoint.sh ALWAYS overwrites
-        # ~/.claude/.credentials.json + ~/.claude.json from /run/secrets/.
+        # ~/.claude/.credentials.json from /run/secrets/ and puts the
+        # daemon's note into the agent's own ~/.claude.json.
         # The prior `[ ! -e ]` skip-if-exists guard pinned a first-spawn
         # snapshot across subsequent spawns; the per-agent HOME volume
         # persists across spawns so the existing-file check fires every

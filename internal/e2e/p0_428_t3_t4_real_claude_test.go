@@ -176,28 +176,25 @@ func (h *e2eHarness) attachKeepAlive(name string) {
 // waitClaudeReady polls chepherd stderr for the per-session
 // auto-dismiss steady-state marker. Real claude-code first-run goes
 // through several prompts (trust-folder, bypass-permissions, MCP
-// approval). autoDismissClaudeFirstRunPrompts handles them
-// programmatically and prints "[chepherd-auto-dismiss] reached
-// steady state (24 idle ticks); exiting" once it's done. After
-// steady-state, claude-code sits at its conversation prompt
-// awaiting input — i.e. ready for A2A SendMessage delivery.
+// approval). runtime.AnswerFirstQuestions handles them and
+// prints "[agenity-first-questions] <session>: nothing is asked
+// any more" once it's done. After that, claude-code sits at its
+// conversation prompt awaiting input — i.e. ready for A2A
+// SendMessage delivery.
 //
 // Pre-fix the wait used a "briefing log emitted" marker which fires
 // SYNCHRONOUSLY during the spawn handler, way before claude-code
 // has even started — that's why the architect's host walk saw
 // "session: closed" on the first send: the test was racing claude's
-// boot. 180s budget matches autoDismissClaudeFirstRunPrompts'
-// deadline.
+// boot.
 //
-// NOTE: the steady-state log line isn't per-session-tagged, so this
-// helper waits for an OCCURRENCE count to advance. The caller must
-// pass the count of "steady state" lines observed BEFORE the spawn
-// for accurate disambiguation — there's no good alternative until
-// the auto-dismiss log gets a per-session tag (follow-up TBD).
+// The line names the session, not the agent, so this helper waits for
+// their COUNT to advance: the caller passes the count from BEFORE the
+// spawn.
 func (h *e2eHarness) waitClaudeReady(name string, baseSteadyCount int) error {
 	h.t.Helper()
 	deadline := time.Now().Add(180 * time.Second)
-	const marker = "[chepherd-auto-dismiss] reached steady state"
+	const marker = firstQuestionsDone
 	for time.Now().Before(deadline) {
 		stderr := h.ReadStderr()
 		// Detect session-already-exited early with a diagnostic so
@@ -221,9 +218,11 @@ func (h *e2eHarness) waitClaudeReady(name string, baseSteadyCount int) error {
 // waitClaudeReady to disambiguate per-session boots in the
 // no-per-session-tag world.
 func (h *e2eHarness) countAutoDismissSteadyState() int {
-	return strings.Count(h.ReadStderr(),
-		"[chepherd-auto-dismiss] reached steady state")
+	return strings.Count(h.ReadStderr(), firstQuestionsDone)
 }
+
+// firstQuestionsDone is what runtime.AnswerFirstQuestions logs at its end.
+const firstQuestionsDone = ": nothing is asked any more"
 
 // a2aSend POSTs message/send to chepherd's A2A /jsonrpc endpoint
 // with the bootstrap bearer token. The body is wrapped in an A2A
