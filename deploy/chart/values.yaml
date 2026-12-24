@@ -2,9 +2,9 @@
 #
 # This chart deploys the chepherd control plane as a single replica
 # StatefulSet (single SQLite-backed instance; HA backed by postgres is
-# a future v0.9.4 chart variant). Agent spawning uses chepherd's
-# PodRunner against the cluster's own k8s API, so the chart's
-# ServiceAccount gets per-namespace Pod create/exec/delete RBAC.
+# a future v0.9.4 chart variant). With these settings no agent starts:
+# templates/NOTES.txt says what works. Agents in pods of their own are not
+# built yet.
 #
 # Refs #225 row D2 #225 row D7 (SeaweedFS) #225 row D5 (Observability).
 
@@ -58,18 +58,20 @@ ingress:
           pathType: Prefix
   tls: []
 
-# ServiceAccount + RBAC scoped to the chart's namespace so chepherd's
-# PodRunner can spawn agent pods. Disable when running ProcessRunner
-# (rootless podman sibling) — that mode doesn't need cluster RBAC.
+# The account of the daemon's Pod, and its rights in the chart's namespace.
 serviceAccount:
   create: true
   name: ""
 rbac:
-  # Pod create/exec/delete inside the chart namespace for agent spawning.
-  agentSpawn: true
+  # With true the account may read, change and delete the Secrets and
+  # ConfigMaps of the namespace, and create, enter and delete Pods there. That
+  # is meant for agents in pods of their own, which are not built yet, so
+  # chepherd does not need it. Leave it false when agents run beside the
+  # daemon in its Pod: they can use all that the account may do.
+  agentSpawn: false
 
-# Resource requests/limits — chepherd itself is small; agent pods get
-# their own resource sizing per their CRD spec.
+# Resource requests/limits — chepherd itself is small. Agents beside the
+# daemon in its Pod share these, so give more when you run them there.
 resources:
   requests:
     cpu: 100m

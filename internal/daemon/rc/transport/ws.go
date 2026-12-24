@@ -187,7 +187,7 @@ func isClosed(err error) bool {
 // Bearer auth token.
 //
 // Wire (chepherd-relay@ace425c):
-//   URL          wss://relay.chepherd.org/v1/signaling/ws
+//   URL          wss://relay.example.com/v1/signaling/ws
 //                   ?role=client|daemon
 //                   &bastion_id=<id>
 //                   [&client_id=<id>]

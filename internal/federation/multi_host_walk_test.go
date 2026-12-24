@@ -36,7 +36,7 @@ import (
 )
 
 // fakeRegistry serves /announce + /peers backed by an in-memory map,
-// modeling the chepherd.org canonical registry contract.
+// modeling the contract of a hosted registry.
 type fakeRegistry struct {
 	mu    sync.Mutex
 	peers map[string]registryPeer

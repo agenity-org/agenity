@@ -21,6 +21,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A handoff did not work from the dashboard: Agenity did not know which conversation the agent had, unless somebody set its ID by hand. It also looked for it in the wrong folder when the agents run in containers. Now the target goes on with the conversation of the source, and keeps its own model and briefing. The source is stopped before the target starts, neither can be renamed in between, and when the container of the source cannot be stopped, the answer, the target and the list of events say so.
 - With podman or docker, an agent whose container needed more than two seconds to start was reported as failed, for example on a busy machine. Agenity looks for up to 20 seconds now while podman or docker is still at it.
 - An open terminal in the dashboard could stay on the old screen after a restart of its agent, and what you typed there went nowhere until you loaded the page again. It connects to the restarted agent now, and to one that came back.
+- `agenity rc enable` keeps what a person wrote into the settings: the `bastion_id`, with `--signaling-self` the relay, and the `auth_token` as long as the relay stays the same. A comment behind a value in quotes no longer becomes part of the value.
 
 ### Added
 
@@ -44,12 +45,17 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A team cannot be deleted while an agent of it may still come back. Remove the agent first.
 - `agenity` without a word prints the help. It opened a terminal page that said NOT RUNNING, also while Agenity was running.
 - `agenity doctor` no longer asks for `tmux` and `gh`; Agenity runs neither. It finds the service that `agenity init` left behind and says how to remove it.
+- `agenity rc enable` needs `--relay`: there is no default relay any more. Run one of your own and give its address; [`relay/README.md`](relay/README.md) says how, and which tokens it takes. Settings that an earlier version wrote with the default count as settings without a relay: `agenity rc status` then says what to give and ends with 1. With `--signaling-self` no relay is needed. The daemon does not connect to a relay yet, and `agenity rc` now says so.
+- The help and the documents name today's addresses: [agenity.org](https://agenity.org) and [github.com/agenity-org](https://github.com/agenity-org).
+- README and the notes of the Helm chart say that on Kubernetes no agent starts by default, and what works there.
+- The Helm chart gives the daemon's Pod no rights in the cluster any more: `rbac.agentSpawn` is `false` by default. With `true` the Pod may read, change and delete the Secrets of its namespace and create Pods there. Nothing in Agenity needs that, and agents that run in the same Pod could use it. An upgrade with `--reuse-values` keeps the old `true`; add `--set rbac.agentSpawn=false`.
 
 ### Removed
 
 - The commands `dashboard`, `new`, `init`, `live` and `status`. They belonged to the first Agenity, which watched Claude Code sessions in tmux and is gone since 0.9.2. Use `agenity run`: it starts Agenity and says where the dashboard is, and there you start agents and see what they do. For a service like the one `init` wrote, take `scripts/systemd/chepherd.service`; its first lines say how to install it.
 - The command `setup`. It asked for a key that no agent got. Add accounts and keys in the dashboard, under Settings ▸ Accounts.
 - `docs/systemd/chepherd-daemon.service`, the service of the old background program.
+- The code for agents in pods of their own on Kubernetes. Nothing in Agenity used it ([#653](https://github.com/agenity-org/agenity/issues/653)), and the texts of the Helm chart no longer promise it.
 
 ## [0.9.9] — 2026-12-24
 

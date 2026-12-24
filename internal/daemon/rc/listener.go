@@ -13,8 +13,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,13 +37,36 @@ type Config struct {
 	STUNServers []string
 }
 
+// oldDomain is in the address that `agenity rc enable` filled in by itself up to
+// 0.9.7. There is no default relay any more, so such an address counts as none.
+const oldDomain = "chepherd.org"
+
+// Relay returns the address as given, or "" when it names no relay.
+func Relay(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		if host := strings.TrimSuffix(strings.ToLower(u.Hostname()), "."); host == oldDomain || strings.HasSuffix(host, "."+oldDomain) {
+			return ""
+		}
+	}
+	return address
+}
+
+// ErrNoRelay tells a person what to give, wherever a relay is missing.
+var ErrNoRelay = errors.New(`the address of a relay is missing. There is no default relay any more. Run one of your own and give its address:
+
+  agenity rc enable --relay https://relay.example.com
+
+How to build and start one: https://github.com/agenity-org/agenity/tree/main/relay
+This version only stores the address: the daemon does not connect to a relay yet.`)
+
 // DefaultConfigPath returns ~/.config/chepherd/rc.toml.
 func DefaultConfigPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".config", "chepherd", "rc.toml")
 }
 
-// LoadConfig reads rc.toml if present. Returns Enabled=false when missing.
+// LoadConfig reads rc.toml if present. Returns Enabled=false when missing, and
+// no RelayURL when the file names none.
 // The file is small + simple (key=value); we parse it manually to avoid
 // pulling in a TOML library for one config file.
 func LoadConfig(path string) (*Config, error) {
@@ -52,7 +77,7 @@ func LoadConfig(path string) (*Config, error) {
 		}
 		return nil, err
 	}
-	cfg := &Config{Enabled: true, Mode: "privacy", RelayURL: "https://relay.chepherd.org"}
+	cfg := &Config{Enabled: true, Mode: "privacy"}
 	for _, line := range splitLines(string(b)) {
 		k, v, ok := splitKV(line)
 		if !ok {
@@ -60,7 +85,7 @@ func LoadConfig(path string) (*Config, error) {
 		}
 		switch k {
 		case "relay":
-			cfg.RelayURL = trimQuotes(v)
+			cfg.RelayURL = Relay(trimQuotes(v))
 		case "mode":
 			cfg.Mode = trimQuotes(v)
 		case "self_signal":
@@ -84,18 +109,18 @@ type Listener struct {
 	cfg     *Config
 	factory transport.Factory
 
-	mu          sync.Mutex
-	peers       map[*peerSession]struct{}
-	stateSnap   atomic.Pointer[envelope.StatePayload] // most recent state snapshot
-	startedAt   time.Time
-	totalPeers  atomic.Int64 // cumulative count across the listener's lifetime
-	handler     CommandHandler
+	mu         sync.Mutex
+	peers      map[*peerSession]struct{}
+	stateSnap  atomic.Pointer[envelope.StatePayload] // most recent state snapshot
+	startedAt  time.Time
+	totalPeers atomic.Int64 // cumulative count across the listener's lifetime
+	handler    CommandHandler
 }
 
 type peerSession struct {
-	tr       transport.Transport
-	sendSeq  envelope.SequenceCounter
-	closed   chan struct{}
+	tr      transport.Transport
+	sendSeq envelope.SequenceCounter
+	closed  chan struct{}
 }
 
 // New constructs a Listener from config. Returns (nil, nil) when rc is disabled.
@@ -105,6 +130,9 @@ func New(cfg *Config) (*Listener, error) {
 	}
 	if cfg.BastionID == "" {
 		return nil, errors.New("rc: BastionID required (set bastion_id in rc.toml)")
+	}
+	if cfg.RelayURL == "" {
+		return nil, ErrNoRelay // also with SelfSignal: nothing here signals without a relay
 	}
 
 	l := &Listener{
@@ -464,9 +492,10 @@ func contains(cs string, c byte) bool {
 	return false
 }
 
+// trimQuotes returns what stands in the quotes, without a comment behind them.
 func trimQuotes(s string) string {
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+	if inside, ok := strings.CutPrefix(s, `"`); ok {
+		s, _, _ = strings.Cut(inside, `"`)
 	}
 	return s
 }

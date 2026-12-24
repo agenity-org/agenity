@@ -164,7 +164,7 @@ type runnerConfig struct {
 	// accumulate (comma-separated via env or --stun-server / --turn-
 	// server flags). Empty falls through to F1's DefaultICEServers
 	// (public Google STUN) — fine for LAN dev; production deployments
-	// MUST populate via the F5 chepherd.org-relay templating.
+	// MUST name servers of their own.
 	//
 	// Wire formats:
 	//   STUN: addr:port           (scheme auto-prefixed)
@@ -432,7 +432,7 @@ func parseFlags() (*runnerConfig, error) {
 	// accumulate; env vars carry comma-separated lists.
 	var stunCSV, turnCSV string
 	fs.StringVar(&stunCSV, "stun-server", envOr("CHEPHERD_STUN_SERVERS", ""),
-		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty falls through to F1 DefaultICEServers (public Google STUN). Production deploys MUST populate via F5 chepherd.org-relay.")
+		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty falls through to F1 DefaultICEServers (public Google STUN). Production deploys MUST name servers of their own.")
 	fs.StringVar(&turnCSV, "turn-server", envOr("CHEPHERD_TURN_SERVERS", ""),
 		"#493 Wave F3 — TURN servers for ICE relay candidate gathering. Repeat or comma-separate (addr:port:user:pass). Credentials required — TURN without auth is a security hole.")
 	fs.StringVar(&cfg.hubRelayURL, "hub-relay-url", envOr("CHEPHERD_HUB_RELAY_URL", ""),

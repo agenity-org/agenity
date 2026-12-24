@@ -1,7 +1,6 @@
 // Package iogrid implements the chepherd v0.9.3 iogrid marketplace
 // integration: agent-card extensions advertising the iogrid endpoint,
-// a YAML+JWS recipe format consumed by chepherd's PodRunner /
-// ProcessRunner to spawn agents from third-party "recipes", and a
+// a YAML+JWS recipe format for agents from third-party "recipes", and a
 // HeadlessIOgridDeliverer routing A2A messages onto the iogrid task
 // queue (E3 — separate file).
 //
@@ -37,10 +36,10 @@ import (
 )
 
 // Recipe is the wire-shape of a single iogrid catalogue entry. v0.9.3
-// scope is the minimum that lets PodRunner / ProcessRunner spawn an
-// agent from a third-party recipe without trusting the publisher;
-// v0.9.4 extends with pricing tiers, Stripe Connect integration, and
-// reputation signals.
+// scope is the minimum that lets the runtime spawn an agent from a
+// third-party recipe without trusting the publisher; v0.9.4 extends
+// with pricing tiers, Stripe Connect integration, and reputation
+// signals.
 type Recipe struct {
 	// ID is the catalogue-unique identifier. Stable across versions of
 	// the same logical recipe (versioned via Version).

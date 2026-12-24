@@ -52,6 +52,8 @@ jobs:
         # applied to a <table>. See scripts/check-grid-class-collision.sh
         # + issue #228 for the rename pattern.
         run: bash scripts/check-grid-class-collision.sh
+      - name: The Helm chart gives no rights in the cluster by default
+        run: bash scripts/check-chart-rights.sh
       - name: lean-coder config-parsing + knock/amnesia tests
         # scripts/test_lean_coder.py guards lean-coder.py's gotchas: ws->http MCP
         # URL normalization, provider self-config from a provider/model prefix,

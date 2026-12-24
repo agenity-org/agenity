@@ -6,11 +6,11 @@ metadata:
   labels:
     {{- include "chepherd.labels" . | nindent 4 }}
 rules:
-  # PodRunner: spawn / exec / delete agent pods in this namespace
+  # Agents in pods of their own (not built yet): spawn / exec / delete in this namespace
   - apiGroups: [""]
     resources: ["pods", "pods/exec", "pods/log", "pods/attach"]
     verbs: ["create", "get", "list", "watch", "delete", "patch", "update"]
-  # PodRunner attaches a PVC per agent for /workspace
+  # A PVC per agent for /workspace
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["create", "get", "list", "delete"]

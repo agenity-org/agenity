@@ -72,16 +72,5 @@ release:
 
     Or download a binary directly from the assets below.
 
-# brews: ─── disabled until a cross-repo PAT is configured in this repo's
-# Actions secrets (`HOMEBREW_TAP_TOKEN` or similar). The default GITHUB_TOKEN
-# can only write to the current repo. Until then, the homebrew-chepherd tap
-# stays unpopulated and users install via the universal installer
+# brews: there is no Homebrew package. Users install via the universal installer
 # (web/public/install.sh) or `go install`.
-#
-# brews:
-#   - name: chepherd
-#     repository:
-#       owner: chepherd
-#       name: homebrew-chepherd
-#       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-#     ...

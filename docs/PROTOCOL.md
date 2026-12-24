@@ -13,8 +13,8 @@ label per semver (see §9). Backwards-incompatible envelope changes are a
 new major (`v2`); new optional fields are not breaking.
 
 **Repo:** `github.com/agenity-org/agenity`
-**Schema:** `https://chepherd.org/schema/v1.json` (JSON Schema, served as
-static asset from the website repo once DNS lands)
+**Schema:** no JSON Schema is published. The Go structs in
+`internal/daemon/rc/envelope/payloads.go` are the source of the payloads.
 
 ---
 
@@ -385,20 +385,24 @@ network changes mid-session.
 
 ## §6. Authentication
 
-OAuth2 PKCE flow against `https://rc.openova.io/v1/auth/*` (proxied to
-identity-svc / Keycloak). The auth flow is BROKER-style:
+OAuth2 PKCE flow against the sign-in service that the relay is started
+with (`--jwks`, `--issuer`), for example a Keycloak realm. The relay has no
+sign-in endpoints of its own. The auth flow is BROKER-style:
 
-1. Client requests authorization → identity-svc → user signs in
+1. Client requests authorization → sign-in service → user signs in
 2. Authorization code returned to client → exchanged for tokens
 3. Bearer token used on:
    - WSS connection handshake (`Authorization: Bearer …`)
    - Signaling endpoint REST calls (`Authorization: Bearer …`)
 4. Token contains claims:
    - `sub` (user identity)
-   - `chepherd:user_id` (mapped to bastion ownership)
-   - `chepherd:permitted_bastions` (list of bastion IDs the user can drive)
+   - `chepherd:user_id` (mapped to bastion ownership; a bastion cannot be
+     registered without it)
+   - `chepherd:permitted_bastions` (list of bastion IDs; not used yet)
    - `exp` (1 hour default)
-   - `iss` (`https://identity.openova.io`)
+   - `iss` (the sign-in service; the relay's `--issuer`)
+   - `aud` (one word, `chepherd-rc` or the relay's `--audience`; a list is
+     refused)
 
 Refresh tokens (30-day default) handle silent re-auth. On `AUTH_REVOKED`,
 client MUST re-prompt the user.
@@ -434,7 +438,7 @@ Relay MUST:
 
 ## §8. Privacy guarantees
 
-These are CONTRACTUAL and verified by audit:
+These are part of the contract:
 
 1. In WebRTC mode, the relay sees ONLY:
    - identity (bearer token → user_id)
@@ -445,8 +449,6 @@ These are CONTRACTUAL and verified by audit:
    - any `state`, `log`, `verdict`, `command`, `ack` payloads
 3. In WS-relay mode, the relay sees ALL frames in plaintext (over TLS to
    the relay). This is OPT-IN and disclosed at `chepherd rc enable`.
-4. Audit: every quarter, a 3rd-party penetration test confirms the relay
-   has no method (operational or technical) to read DataChannel contents.
 
 ---
 
@@ -466,12 +468,8 @@ new major. New optional fields are NOT a breaking change.
 
 ## §10. Reference implementations
 
-- Daemon (Go): `internal/daemon/rc/` + `internal/daemon/rc/webrtc/` + `internal/daemon/rc/ws/`
-- Web client (TypeScript): https://github.com/agenity-org/agenity-rc-web/tree/main/src/protocol
-- iOS client (Swift): https://github.com/agenity-org/agenity-rc-ios/tree/main/Sources/Protocol
-- Android client (Kotlin): https://github.com/agenity-org/agenity-rc-android/tree/main/protocol/src
-
-Each implementation references this doc's commit SHA in its package header.
+- Daemon (Go): `internal/daemon/rc/`, with the transports in `internal/daemon/rc/transport/`
+- Relay (Go): `relay/`
 
 ---
 
