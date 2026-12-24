@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.9.8] — 2026-12-24
+
+**What to do:** update Agenity; a new agent image alone does not help. Then build the agent image again (`make agent-image`): agents start with the old one too, but only with a new one they keep their settings. `agenity doctor` says whether your image is an old one.
+
+### Security
+
+- With `install.sh` in the root of the repository the log could be read by other people on the machine, unless your home is closed to them, and the first start writes the sign-in token into it. The log and its folder are now for you only; run the installer again. If others could read it, replace the token: delete `~/.local/state/chepherd/auth.printed` and restart Agenity.
+
 ### Fixed
 
 - **Each new agent ended after a second or two with today's Claude Code.** In the newer versions (seen with 2.1.357) the question whether to trust the folder has "No, exit" marked at first, and Agenity pressed Enter there without looking. This concerns every way to run agents, and with podman or docker everybody whose agent image was built lately, because the image took the newest Claude Code of that day.
@@ -29,20 +37,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - `agenity version` says whether the program contains the dashboard.
 - The archives and the image hold `THIRD_PARTY_NOTICES`, the licences of the Go modules and npm packages that Agenity contains.
 
-### Security
-
-- With that installer the log could be read by other people on the machine, unless your home is closed to them, and the first start writes the sign-in token into it. The log and its folder are now for you only; run the installer again. If others could read it, replace the token: delete `~/.local/state/chepherd/auth.printed` and restart Agenity.
-
-### Removed
-
-- The terminal page of `agenity run`, which never appeared. The dashboard does what it was meant for. `--headless` switched it off; it is still accepted and changes nothing.
-
 ### Changed
 
 - The agent image has a fixed version of Claude Code, 2.1.357. It took the newest one before, whatever `CLAUDE_VERSION` said.
 - Every agent has the same terminal, the one of the dashboard (`TERM=xterm-256color`), wherever you start Agenity. The variables that name your own terminal, such as `TERM_PROGRAM` and `TMUX`, no longer reach the agents.
 
-**What to do:** update Agenity; a new agent image alone does not help. Then build the agent image again (`make agent-image`): agents start with the old one too, but only with a new one they keep their settings. `agenity doctor` says whether your image is an old one.
+### Removed
+
+- The terminal page of `agenity run`, which never appeared. The dashboard does what it was meant for. `--headless` switched it off; it is still accepted and changes nothing.
 
 ## [0.9.7] — 2026-12-24
 
