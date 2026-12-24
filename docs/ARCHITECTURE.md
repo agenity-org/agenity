@@ -1,0 +1,283 @@
+# Architecture of Agenity
+
+This is what the code of version 0.10.0 does (December 2026), written for a developer or operator who is new to it. The older
+[V0.9.2-ARCHITECTURE.md](V0.9.2-ARCHITECTURE.md) is the design of June 2026, and parts of it were never built. Where the two disagree, this
+document describes the code. Its sections 2, 5, 22 and 23 (ideas), 6 (A2A methods) and 19 (hub) still help.
+
+## 1. What it is
+
+Agenity runs a team of AI coding agents and shows them on one screen. Each agent is an ordinary command-line program (Claude Code, Gemini
+CLI, opencode and others) in its own terminal. One Go program, the *daemon*, starts the agents, holds their terminals, passes messages
+between them and serves the dashboard. Everything one daemon runs is one workspace.
+
+```mermaid
+flowchart LR
+  person([Person]) --> dash[Dashboard in the browser]
+  dash -- "HTTP, WebSocket :8080" --> daemon
+  subgraph host[One machine or one Pod]
+    daemon[Daemon]
+    agents[Agents]
+    daemon -- "a terminal for each" --> agents
+    agents -- "tools (MCP)" --> daemon
+    daemon --> files[(SQLite, vault, agent homes)]
+  end
+  agents --> models[Model vendors]
+  daemon --> login[Claude sign-in service]
+  daemon --> git[Git hosts]
+  daemon -. "optional" .-> hub[Hub]
+  other[Daemon on another host] -.-> hub
+```
+
+**Words.** *MCP*: the protocol by which an agent's program calls tools. *A2A*: an open protocol for messages between agents; a message is a
+*task* there, and a *card* describes an agent. *Knock*: the line that tells an agent that a message waits. *Canon*: the text that all agents
+of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN also carries the traffic.
+
+## 2. The parts
+
+| Part | Where | State |
+|---|---|---|
+| Daemon | `cmd/run.go` | Built and used: `agenity run` |
+| Runtime: agents, teams, secrets | `internal/runtime/` | Built and used |
+| Terminals; the agent types and their commands | `internal/ptyhost/session/`, `internal/ptyhost/agentcatalog/` | Built and used. The daemon holds the terminal of every agent |
+| Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
+| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
+| A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
+| Messages between hosts | `internal/federation/`, `internal/webrtcrtc/` | Built, off by default (`--hub-url`) |
+| Hub that connects hosts | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
+| Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed |
+| Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts from a template or with `--no-shepherd=false` |
+| Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
+| Runner: one process per agent with its own A2A address. The iogrid adapter on top of it; signed recipes | `cmd/runner/`, `cmd/iogrid/`, `internal/iogrid/` | Built, not used. No release or image contains the runner, the daemon never starts it, and no program uses the signed recipes |
+| Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
+| Phone apps | `mobile/ios/`, `mobile/android/` | Pre-release. They need that relay |
+| PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
+| Agents in Kubernetes Pods of their own | `internal/runtime/spawner.go` | Not built: the spawners `operator` and `direct` only return an error ([#653](https://github.com/agenity-org/agenity/issues/653)) |
+
+## 3. How an agent starts
+
+A start comes from the dashboard, from the tool `agenity.spawn`, from a template or a saved team, or from the daemon after a restart.
+`Spawn` in `internal/runtime/runtime.go` checks the names and the folder, picks the Claude account, writes the tool settings (`.mcp.json`),
+the secret files and the briefing (role, peers, skills, canon), makes a credential, starts the program in a new terminal and saves the
+agent.
+
+The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
+`chepherd-agent:latest`, else Docker when it runs, else no containers. `CHEPHERD_FORCE_BAREEXEC=1` forces the last one. With Docker but
+without the image no agent starts, and the answer says how to build it.
+
+| | A container for each agent | Without containers | One Pod on Kubernetes |
+|---|---|---|---|
+| When | podman has the agent image, or Docker runs | Neither | Daemon and agents in one container |
+| Home | Its own, `agents/<name>/home` | The person's real home, shared by all agents | One home, shared by all agents |
+| Files it sees | Its home, its secrets, its work folder, a volume at `/workspace` | Everything the person can read | Everything in the container |
+| User | `agenity run` on Linux: your own user number. `scripts/start.sh`: a user of the image | The daemon's | The daemon's |
+| Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
+| What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
+
+- Agenity sets no limits on CPU, memory or outgoing traffic. The [README](../README.md) says what an agent in a container reaches.
+- Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
+- A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
+  own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
+  (`internal/runtime/folders.go`).
+- Without containers, Agenity adds its settings to the person's own files and keeps a copy of a file it must replace
+  (`internal/runtime/shared_home.go`).
+
+**How the tools reach a container** (`internal/runtime/agent_network.go`). Nothing has to be set; `agenity doctor` tries it once.
+- `agenity run` on Linux: the agent has the usual network of podman or Docker. The daemon also listens on a socket file,
+  `tools/mounted/tools.sock` in its state folder, which is mounted into the container. A small process there (`cmd/with_tools_port.go`)
+  opens port 9090 inside the container and hands everything on to the socket. No port of the machine need be open to containers.
+- `scripts/start.sh`: the daemon is in a container named `chepherd` and starts the agents beside it through the machine's podman. They share
+  its network and find the tools at `127.0.0.1:9090`.
+- On a Mac and with Docker Desktop, containers run in a virtual machine. An agent looks for the tools there under the name that containers
+  have for your machine. Not tried with real containers yet.
+
+**On Kubernetes** no agent starts by default: the daemon chooses the spawner `operator`, which is not built. The presets
+`CHEPHERD_PROFILE=standard` and `enterprise` choose it too. What works is one Pod, as in the table. It needs
+- `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`,
+- an image that also holds the agents' programs. The daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
+
+So the chart in `deploy/chart/` starts no agent with its settings. `compose.yaml` and `deploy/chepherd-pod.yaml` give the daemon neither the
+machine's podman nor the agents' programs.
+
+## 4. How a message travels
+
+```mermaid
+sequenceDiagram
+  participant A as Agent A
+  participant D as Daemon
+  participant B as Agent B
+  A->>D: agenity.send_to_session(name: B, body)
+  D->>D: save the task in SQLite
+  D->>B: types the knock into B's terminal, then Enter
+  B->>D: agenity.get_task(taskID)
+  D-->>B: the message
+  B->>D: agenity.send_to_session(name: A, body)
+```
+
+1. The agent's program reaches the tool server through a small helper, `agenity mcp` (`cmd/mcp.go`), or over HTTP at `/mcp` when
+   `CHEPHERD_AGENT_MCP_URL` is set, as `scripts/start.sh` does. The helper warns that it is deprecated; it is still the usual way.
+2. If a person typed in B's terminal in the last 15 seconds, the tool waits. Then the daemon saves the message as an A2A task.
+3. It types one line into B's terminal (`internal/runtime/knock/knock.go`): `[agenity-knock taskID=<uuid> from=<name>]`. The two agents
+   `lean-coder` and `tool-coder` still get the old name, see [ADR 0001](adr/0001-the-knock-marker-is-agenity.md).
+4. B reads the message with `agenity.get_task`, which gives it only to the agent it was sent to. An answer is a new message back.
+
+More about messages:
+- An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
+- Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
+- The person writes in the team transcript: `@<agent>` reaches that agent, `@everyone` the team, and a message without a name goes to the
+  lead of the team. What an agent sends to `operator` or `human` lands in the person's inbox.
+- Text only. A task stays `working`: nothing in the daemon marks it as done. Grants can be stored, but no message needs one: private
+  channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
+
+**Between hosts** (`--hub-url`, off by default)
+- The daemon announces itself at the hub and asks it twice a second whether another one wants to connect. The two then talk over WebRTC.
+- The other hosts become members of the team `default`. A person writes to one in the transcript with `@<host>`; `@everyone` there reaches
+  them too. The tool `send_to_session` reaches agents of the same daemon only.
+- On the other host the message goes to the agent named `inbox`, and fails when there is none. An answer comes only when a person there
+  writes back.
+- A hub is for hosts that trust each other: run your own, or join one whose people you trust.
+
+**Other programs** with an A2A address can join a team through `/api/v1/peers/register`. They drop out after 90 seconds without a sign of
+life. Another Agenity cannot join this way, because its `/jsonrpc` answers 410.
+
+## 5. State
+
+The daemon keeps its state in one folder. The default is `~/.local/state/chepherd-v05`; the image and `scripts/start.sh` use
+`~/.local/state/chepherd`; `--state-dir` changes it. Outside it lie a link `.mcp.json` in the work folder; with containers, a volume for each
+agent at `/workspace`; without containers, sign-ins and conversations in the person's own home. The main things in the folder:
+
+| What | Where in the folder | In clear? |
+|---|---|---|
+| Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
+| Keys and accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
+| Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it |
+| The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
+| Tool settings of each agent, without its credential | `sessions/<name>/.mcp.json` | Yes |
+| Homes and secret files of agents | `agents/<name>/home`, `agents/<name>/secrets` | Yes |
+| Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
+| Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
+
+**After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
+start until somebody stops it or it ends by itself without an error. The table `desired_agents` holds its name, folder, briefing, model,
+teams, roles and the ID of its Claude conversation; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
+killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
+Claude Code goes on with its conversation, other programs begin a new one. What an agent was working on stops, and Agenity sends it no
+message before somebody writes to it. Only a schedule inside Claude Code, as with `/loop`, goes on by itself.
+
+| An agent is not started again when | Then |
+|---|---|
+| somebody stopped it, or it ended by itself without an error, as with `/exit` | It is gone |
+| it failed three times in a row; Agenity was told to stop soon after its start ten times in a row; or its folder is gone | It is listed with the reason, and a person can start or remove it |
+| it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
+| there is no working Claude account | It waits until there is one |
+| Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
+
+**A restart loses** what is only in memory: the person's inbox, events, reviews, scores and notes, connected peers, and grants made with the
+tool `agenity.grant_channel`. **One copy only:** SQLite is one file with one connection, and the live state (terminals, the lock for
+renewing an account) is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`), where the
+file system has locks.
+
+## 6. Who may reach what
+
+| Who | Shows | Reaches |
+|---|---|---|
+| A person, and their own programs | The sign-in token | The API with all terminals, and the tools |
+| An agent | Its own credential | The tools, in its own name. The API does not take it |
+| A page of another website in the person's browser | | It does not have the token. In front of the dashboard's port a check also looks at which page asks (below) |
+| Another host on the hub | | It can send messages. The hub does not carry the API |
+
+- **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. There is one for all people, without users or
+  roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
+  `/healthz`, the agent cards under `/a2a/` and the public signing keys need none.
+- **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
+  gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory. With the tools (`internal/mcpserver/server.go`) agents send and
+  read messages, ask for a person, see their peers, start and stop agents, and work with teams, reviews and the code graph.
+- **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
+- **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
+  API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
+  address in the browser, in `Host` or `X-Forwarded-Host`.
+
+| `CHEPHERD_AUTH_MODE` | What happens |
+|---|---|
+| `local` (default) | The API asks for the sign-in token |
+| `none` | The API asks nobody. Only behind a sign-in gate of your own |
+| `oidc` (also the preset `enterprise`), or an unknown word | The daemon does not start and says what to do. `oidc` is not built |
+
+With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the
+gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then.
+
+### The vault file
+
+`internal/vault/vault.go`. It holds what a person adds in the dashboard: Claude sign-ins with their refresh token, API keys of model
+vendors, git tokens and free entries.
+- Provider, label, variable name and dates are in clear. The value is encrypted with AES-256-GCM and a new random nonce each time. The key
+  is 32 random bytes in `vault.key`, **in the same folder** as `vault.json`. Both files have mode 0600.
+- So whoever can read the state folder can read every value: the user the daemon runs as, root, anyone with the volume or a backup of it,
+  and an agent without a container of its own. The encryption helps only when `vault.json` leaks without `vault.key`.
+- When values are stored and `vault.key` is missing or opens none of them, the vault stays closed, no file is changed, and the output says
+  how to go on. Back up both files.
+- The API never returns a value. Of the stored keys an agent gets
+  - every one that has a variable name, when a person starts it alone;
+  - those of its own type, when it comes from a template, a saved team or another agent.
+- The Anthropic API key goes to `opencode` and `aider` only.
+- With containers, these keys stand neither on podman's or Docker's command line nor in the log. `agents/<name>/secrets` is in clear.
+
+### Claude accounts
+
+A Claude sign-in is an access token that lives for hours and a refresh token that works **once**: whoever renews gets a new pair, and the
+old refresh token is dead. So each account needs exactly one renewer.
+- **With containers** it is the daemon. The agent gets a copy without the refresh token. The daemon looks every five minutes, renews the
+  account that the agent runs on, under one lock, puts the new pair back where it came from, and writes the access token into the container.
+- `scripts/start.sh` mounts the person's `~/.claude` read-only and can use its sign-in, unless `CHEPHERD_NO_HOST_CLAUDE=1` is set. The
+  daemon does not renew a file it cannot write: start `claude` once on the machine, or add an account in the dashboard.
+- **Without containers** Claude Code renews the file in the home itself, and the daemon never does. All agents use that one sign-in; an
+  account chosen from the vault has no effect.
+- The daemon renews no sign-in of Gemini, Qwen or Copilot.
+
+## 7. Ports, outside connections, settings
+
+| Port | What | Default |
+|---|---|---|
+| 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
+| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`). Not metrics | `127.0.0.1` with `agenity run` |
+| `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
+| 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic | Only in that program |
+| 9889 | The relay | Only in that program |
+
+| Goes out to | Who | Why |
+|---|---|---|
+| The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents | Model calls |
+| `console.anthropic.com`, `api.anthropic.com` | The daemon | Renewing a Claude sign-in; the name of the account |
+| `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the board |
+| `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
+| The hub, and public STUN servers | The daemon | With `--hub-url` |
+| A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
+
+`agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
+agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent) and `CHEPHERD_CLAUDE_CREDS_PATH` (where the machine's Claude sign-in is).
+
+## 8. Departures from the engineering standards
+
+Agenity is measured against the standards of the [OpenOva platform](https://github.com/openova-io/openova/tree/main/docs).
+
+| Departure | Why it is so | What limits it |
+|---|---|---|
+| SQLite, not PostgreSQL | It needs no server on a laptop | One replica, no failover |
+| Vault file, not OpenBao | It works without a platform | Whoever reads the state folder reads the secrets |
+| Model calls go straight to the vendor | Claude Code signs in with a person's own plan | Every agent holds a sign-in or a key; nobody counts the use |
+| Agents in one Pod are not separated | It is the only way that works on Kubernetes | **All agents of a workspace share one trust level**, also with the daemon |
+| The daemon has no company sign-in | `oidc` was started and not finished | One token, or a gate in front |
+| Python: `graphify`, `scripts/lean-coder.py`, `scripts/tool-coder.py` | They are older than the rule | The rule is about new code |
+| Logs are plain text; no metrics, no traces | Not done yet. `internal/ptyhost/server/metrics.go` exists and is not called | A prefix in brackets in the logs. `/healthz`: the version, the number of sessions, how the daemon is set up |
+
+## 9. Names
+
+| Still called chepherd, the name until June 2026 | Why it still works |
+|---|---|
+| Command `chepherd` | `agenity` is a link to the same program |
+| Settings `CHEPHERD_*` | `AGENITY_*` is copied to the old name when a program starts (`internal/envalias/envalias.go`). When both are set, the old one wins. `scripts/start.sh` itself reads only the old names, except `AGENITY_AGENTS_COME_BACK` |
+| Tools `chepherd.<tool>` | The tools are `agenity.<tool>`; the old name is still accepted (`internal/mcpserver/tool_name.go`) |
+| State folder, containers `chepherd-agent-...`, image `chepherd-agent:latest`, header `X-Chepherd-Token` | Not renamed: these are the only names that work |
+
+The protocol of the phone apps is in [PROTOCOL.md](PROTOCOL.md). Decisions from December 2026 on are in `docs/adr/`.
