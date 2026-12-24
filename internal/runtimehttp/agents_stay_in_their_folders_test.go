@@ -494,7 +494,7 @@ func TestALinkPutThereLaterMovesNobody(t *testing.T) {
 	stay("handoff", "other", "narrow")
 	sess, _ := h.rt.Get("narrow")
 	go func() { // it tries again until the shepherd is gone
-		_, _, _ = h.rt.ReplaceShepherd(runtime.SpawnSpec{Name: "narrow", AgentSlug: "sovereign-shell", Team: "crew", Role: runtime.RoleShepherd, Cwd: a}, sess)
+		_, _, _ = h.rt.ReplaceShepherd("narrow", sess)
 	}()
 	waits := func(e runtime.Event) bool { return e.Kind == "shepherd_respawn_failed" }
 	for limit := time.Now().Add(4 * time.Second); !slices.ContainsFunc(h.rt.Events(0), waits); time.Sleep(5 * time.Millisecond) {

@@ -42,9 +42,6 @@ func (r *miniSessionRepo) Save(ctx context.Context, id string, state map[string]
 }
 func (r *miniSessionRepo) Delete(ctx context.Context, id string) error { return nil }
 func (r *miniSessionRepo) List(ctx context.Context) ([]string, error)  { return nil, nil }
-func (r *miniSessionRepo) ResumableSessions(_ context.Context) ([]persistence.ResumableSession, error) {
-	return nil, nil
-}
 
 type miniSkillRepo struct{ saved map[string]*persistence.Skill }
 
@@ -209,7 +206,19 @@ func (s *minimalStore) AgentCards() persistence.AgentCardRepository { return stu
 func (s *minimalStore) Accounts() persistence.AccountRepository     { return stubAccounts{} }
 func (s *minimalStore) Artifacts() persistence.ArtifactRepository   { return stubArtifacts{} }
 func (s *minimalStore) Channels() persistence.ChannelRepository     { return stubChannels{} }
+func (s *minimalStore) DesiredAgents() persistence.DesiredAgentRepository {
+	return stubDesiredAgents{}
+}
 func (s *minimalStore) Close() error                                { return nil }
+
+type stubDesiredAgents struct{}
+
+func (stubDesiredAgents) List(_ context.Context) ([]*persistence.DesiredAgent, error) {
+	return nil, nil
+}
+func (stubDesiredAgents) Change(_ context.Context, _ *persistence.DesiredAgent, _ ...string) error {
+	return nil
+}
 
 type stubChannels struct{}
 

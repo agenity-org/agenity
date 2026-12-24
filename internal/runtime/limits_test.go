@@ -57,7 +57,7 @@ func TestALongFileOfAnAgentTakesNoMemory(t *testing.T) {
 	}
 	takes("the renewal of the sign-ins", r.refreshClaudeCredsOnce)
 	takes("the list of agents", func() { r.List() })
-	if got := r.claudeRuntimeExtras("claude-code", "/x", time.Time{}); got.Model != "the-model" || got.ContextTokens != 7 {
+	if got := r.claudeRuntimeExtras(&SessionInfo{AgentSlug: "claude-code", Cwd: "/x"}); got.Model != "the-model" || got.ContextTokens != 7 {
 		t.Errorf("the end of the conversation was not read: %+v", got)
 	}
 	text := filepath.Join(home, "TEAM.md")

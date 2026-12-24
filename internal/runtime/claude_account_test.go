@@ -445,7 +445,6 @@ func withFakeClaude(t *testing.T, state string, store persistence.Store, vault V
 // The daemon renews for each agent the account it started with and no other,
 // also after a restart of the daemon, when another account lives longer.
 func TestTheRenewalKeepsEachAgentOnItsAccount(t *testing.T) {
-	ctx := context.Background()
 	machine := machineSignIn(t, signIn("machine", 8*time.Hour))
 	vault := &inMemoryVault{data: map[string]string{ // "test-token" is the newest entry
 		"test-token": signIn("newest", time.Hour),
@@ -462,7 +461,7 @@ func TestTheRenewalKeepsEachAgentOnItsAccount(t *testing.T) {
 		_ = vault.UpdateValue("other", signIn("other", -time.Minute))
 		e := newTokenEndpoint(t, "machine", "newest", "other")
 		for name := range picks {
-			write(t, filepath.Join(state, "agents", name, "home", ".claude", ".credentials.json"), signIn("ending", time.Minute))
+			write(t, filepath.Join(state, name, ".claude", ".credentials.json"), signIn("ending", time.Minute))
 		}
 		r.refreshClaudeCredsOnce()
 		for name, token := range want {
@@ -483,37 +482,18 @@ func TestTheRenewalKeepsEachAgentOnItsAccount(t *testing.T) {
 	}
 	t.Run("started", func(t *testing.T) { renews(t, first, pushed) })
 
-	// The daemon ends: the agents go with it, and their rows stay.
-	ids, err := store.Sessions().List(ctx)
-	if err != nil || len(ids) != len(picks) {
-		t.Fatalf("%d rows, %v", len(ids), err)
-	}
-	for _, id := range ids {
-		row, err := store.Sessions().Get(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		row["claude_uuid"] = "conversation-" + id
-		if err := store.Sessions().Save(ctx, id, row); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// The daemon ends, and the agents with it.
+	first.Shutdown(10 * time.Second)
 	write(t, machine, signIn("machine", time.Hour))
 	_ = vault.UpdateValue("test-token", signIn("newest", 8*time.Hour))
 	_ = vault.UpdateValue("other", signIn("other", time.Hour))
 
 	second, pushed := withFakeClaude(t, state, store, vault)
-	specs, err := second.ResumableSessions(ctx)
-	if err != nil || len(specs) != len(picks) {
-		t.Fatalf("%d sessions to restore, %v", len(specs), err)
-	}
-	for _, spec := range specs {
-		info, _, err := second.Spawn(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.ClaudeTokenID != picks[info.Name] {
-			t.Errorf("%s: picked is now %q, was %q", info.Name, info.ClaudeTokenID, picks[info.Name])
+	second.pace = quickPace
+	comeBack(t, second, len(picks))
+	for name, pick := range picks {
+		if _, info := second.Get(name); info.ClaudeTokenID != pick {
+			t.Errorf("%s: picked is now %q, was %q", name, info.ClaudeTokenID, pick)
 		}
 	}
 	t.Run("restored", func(t *testing.T) { renews(t, second, pushed) })
@@ -592,7 +572,7 @@ func TestANewSignInReachesTheAgentAtItsNextStart(t *testing.T) {
 	store := openTestStore(t)
 	r, pushed := withFakeClaude(t, state, store, vault)
 	inContainer := func(name string) string {
-		return filepath.Join(state, "agents", name, "home", ".claude", ".credentials.json")
+		return filepath.Join(state, name, ".claude", ".credentials.json")
 	}
 	for _, name := range []string{"a", "b"} {
 		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Team: name, ClaudeTokenID: "old"}); err != nil {

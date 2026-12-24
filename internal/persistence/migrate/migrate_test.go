@@ -83,3 +83,45 @@ func TestRun_UnsupportedDialect(t *testing.T) {
 		t.Fatal("Run(mysql): want error, got nil")
 	}
 }
+
+// A state folder of the version before opens and gets the new table. The version
+// before then opens it again: it skips what it knows, and does not mind a
+// migration that it does not know.
+func TestTheVersionBeforeAndThisOneShareADatabase(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tables := func() (n int) {
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'desired_agents'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	exec := func(q string) {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	// As the version before left it.
+	exec(`DROP TABLE desired_agents`)
+	exec(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '007%'`)
+	exec(`INSERT INTO sessions (session_id, state_json, updated_at) VALUES ('a-1', '{"name":"a"}', '2026-12-01')`)
+	if err := Run(ctx, db, "sqlite"); err != nil || tables() != 1 {
+		t.Fatalf("the old database: %v, %d tables", err, tables())
+	}
+	// The other way round: this database has a migration that nobody here knows.
+	exec(`INSERT INTO chepherd_schema_migrations (filename) VALUES ('999_later.sqlite.sql')`)
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Errorf("a database of a later version: %v", err)
+	}
+	var kept int
+	if err := db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&kept); err != nil || kept != 1 {
+		t.Errorf("%d sessions are left, %v", kept, err)
+	}
+}

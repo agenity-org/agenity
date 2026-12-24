@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,13 +49,7 @@ func TestAllowedNamesAreAllowedAndDifferent(t *testing.T) {
 // An agent that was saved under a name that is refused today comes back after a
 // restart of the daemon, with the home that holds its conversations.
 func TestAnAgentWithAnOldNameComesBack(t *testing.T) {
-	ctx, state := context.Background(), t.TempDir()
-	store := openTestStore(t)
-	for id, name := range map[string]string{"1": "web/api", "2": "web-api", "3": "../../out"} {
-		if err := store.Sessions().Save(ctx, id, map[string]any{"name": name, "agent": "claude-code", "team": "-crew", "claude_uuid": "uuid-" + id}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	state := t.TempDir()
 	talk := filepath.Join(state, "agents/web/api/home/talk")
 	if err := os.MkdirAll(filepath.Dir(talk), 0o700); err != nil {
 		t.Fatal(err)
@@ -64,17 +57,10 @@ func TestAnAgentWithAnOldNameComesBack(t *testing.T) {
 	if err := os.WriteFile(talk, []byte("so far"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	specs, err := (&Runtime{sessionsRepo: store.Sessions(), stateDir: state}).ResumableSessions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, spec := range specs {
-		got[spec.AgentArgs[1]] = spec.Team + ": " + spec.Name
-	}
-	for id, want := range map[string]string{"uuid-1": "crew: web-api-2", "uuid-2": "crew: web-api", "uuid-3": "crew: out"} {
-		if got[id] != want {
-			t.Errorf("%s comes back as %q, want %q", id, got[id], want)
+	now := (&Runtime{stateDir: state}).AgentsComeBack([]string{"web/api", "web-api", "../../out"})
+	for old, want := range map[string]string{"web/api": "web-api-2", "web-api": "web-api", "../../out": "out"} {
+		if now[old] != want {
+			t.Errorf("%s comes back as %q, want %q", old, now[old], want)
 		}
 	}
 	if b, err := os.ReadFile(filepath.Join(state, "agents/web-api-2/home/talk")); string(b) != "so far" {
@@ -84,13 +70,7 @@ func TestAnAgentWithAnOldNameComesBack(t *testing.T) {
 
 // Its new name may be the one of somebody else who has a home already.
 func TestAnAgentWithAnOldNameGetsNobodyElsesHome(t *testing.T) {
-	ctx, state := context.Background(), t.TempDir()
-	store := openTestStore(t)
-	for id, name := range map[string]string{"1": "-web", "2": "../../api", "3": "web/home", "4": "x/../api"} {
-		if err := store.Sessions().Save(ctx, id, map[string]any{"name": name, "agent": "claude-code", "claude_uuid": "uuid-" + id}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	state := t.TempDir()
 	for name, body := range map[string]string{"web": "somebody else", "api": "somebody else", "-web": "so far"} {
 		talk := filepath.Join(state, "agents", name, "home/talk")
 		if err := os.MkdirAll(filepath.Dir(talk), 0o700); err != nil {
@@ -101,15 +81,8 @@ func TestAnAgentWithAnOldNameGetsNobodyElsesHome(t *testing.T) {
 		}
 	}
 	for _, when := range []string{"at first", "again, when the daemon ended before it saved the new name"} {
-		specs, err := (&Runtime{sessionsRepo: store.Sessions(), stateDir: state}).ResumableSessions(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := map[string]string{}
-		for _, spec := range specs {
-			got[spec.AgentArgs[1]] = spec.Name
-		}
-		if got["uuid-1"] != "web-2" || got["uuid-2"] != "api-2" || got["uuid-3"] != "web-home" || got["uuid-4"] != "x-.-api" {
+		got := (&Runtime{stateDir: state}).AgentsComeBack([]string{"-web", "../../api", "web/home", "x/../api"})
+		if got["-web"] != "web-2" || got["../../api"] != "api-2" || got["web/home"] != "web-home" || got["x/../api"] != "x-.-api" {
 			t.Errorf("%s: they come back as %q", when, got)
 		}
 		if b, err := os.ReadFile(filepath.Join(state, "agents/web-2/home/talk")); string(b) != "so far" {

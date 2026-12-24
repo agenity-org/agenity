@@ -145,10 +145,13 @@ func TestV094Walk_F2_DataChannel_BeatsHTTPBaseline(t *testing.T) {
 	// blew the mean criterion ~weekly on loaded CI runners while the
 	// median sat stably at ~1.76× faster (B.6 replay analysis). The
 	// 2x margin stays: median-DC worse than double median-HTTP still
-	// means the transport is genuinely broken, not noisy.
-	if dcMedian > 2*httpMedian {
-		t.Errorf("F2 dispatch criterion violated: DC median (%v) > 2x HTTP median (%v)",
-			dcMedian, httpMedian)
+	// means the transport is genuinely broken, not noisy. The race detector
+	// slows the DataChannel more than HTTP, to about 1.7x, and on a busy
+	// machine to 2x, so there the margin is as wide as the deadlines.
+	margin := walkTimeout(2)
+	if dcMedian > margin*httpMedian {
+		t.Errorf("F2 dispatch criterion violated: DC median (%v) > %dx HTTP median (%v)",
+			dcMedian, margin, httpMedian)
 	}
 }
 

@@ -219,6 +219,7 @@ exec podman run \
   `# bridge framing ("Unexpected end of JSON input"); HTTP gives it clean responses.` \
   `# Verified: POST /mcp initialize+tools/list return valid JSON from inside agents.` \
   -e CHEPHERD_CLEANUP_ORPHANS_ON_START=${CHEPHERD_CLEANUP_ORPHANS_ON_START:-true} \
+  ${AGENITY_AGENTS_COME_BACK:+-e AGENITY_AGENTS_COME_BACK="${AGENITY_AGENTS_COME_BACK}"} \
   ${CHEPHERD_FEDERATION_REGISTRY_URL:+-e CHEPHERD_FEDERATION_REGISTRY_URL="${CHEPHERD_FEDERATION_REGISTRY_URL}"} \
   `# #676 — join the hub-relayed federation mesh so the dashboard's Federation/Multi-host` \
   `# panes show hub-discovered peers. Set CHEPHERD_HUB_URL + CHEPHERD_ORG_ID to enable.` \

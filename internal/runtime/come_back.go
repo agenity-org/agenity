@@ -1,0 +1,494 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
+)
+
+// How the agents come back after a restart of the daemon (#769).
+//
+// BringBack compares what is wanted (desired.go) with what runs, and starts what
+// is missing: one at a time, the next one when the last has settled, and beside
+// others only while there is memory. An agent that ends early or cannot be started
+// is tried again with growing pauses. After maxAttempts it stays down, is shown
+// with the reason, and a person can start it. Each start is counted in the row
+// before the process is there, so that an agent that takes the daemon with it does
+// so three times at most.
+
+type comingBack string
+
+const (
+	stateRuns     comingBack = ""         // or somebody is about to start it
+	stateQueued   comingBack = "queued"   // its turn comes
+	stateWaiting  comingBack = "waiting"  // tried again at a time that is known
+	stateStarting comingBack = "starting" // now
+	stateFailed   comingBack = "failed"   // a person has to start or remove it
+	stateOff      comingBack = "off"      // agents do not come back by themselves
+	stateStopped  comingBack = "stopped"  // that could not be saved; see Stop
+)
+
+const (
+	maxAttempts = 3
+	// maxStops is how often an agent comes back when Agenity is told to stop soon
+	// after each start. That is mostly a person or an update. But a service manager
+	// also does it when Agenity gives no answer, and the agent may be why.
+	maxStops = 10
+	// memoryForOne is what must be free for one more agent: a claude-code that
+	// goes on with its conversation takes about 250 MiB.
+	memoryForOne = 350 << 20
+)
+
+// ComingBack says what an agent waits for that should run and does not.
+type ComingBack struct {
+	State    comingBack `json:"state"`
+	Reason   string     `json:"reason,omitempty"`
+	NextTry  *time.Time `json:"next_try,omitempty"`
+	Attempts int        `json:"attempts,omitempty"`
+}
+
+// pace is how long the daemon waits where it brings agents back.
+type pace struct {
+	steady time.Duration   // an agent that ran this long is back
+	quiet  time.Duration   // a new one that prints nothing for this long has settled, once its start is over
+	settle time.Duration   // the longest wait for that: a first question may wait for a person
+	pauses []time.Duration // before the next try; the last one is repeated
+	memory time.Duration   // before the memory is looked at again
+	grace  time.Duration   // see markExited
+}
+
+var usualPace = pace{
+	steady: 2 * time.Minute,
+	quiet:  3 * time.Second,
+	settle: 20 * time.Second,
+	pauses: []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute},
+	memory: 30 * time.Second,
+	grace:  time.Second,
+}
+
+// LoadAgents reads which agents should run. With comeBack they are queued for
+// BringBack, else a person starts them. It is called before anything listens, so
+// that nobody takes the name of one.
+func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.comeBack = comeBack
+	if r.desiredRepo == nil {
+		return nil
+	}
+	rows, err := r.desiredRepo.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		d, err := desiredOf(row)
+		if err != nil {
+			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt,
+				attempts: maxAttempts, lastError: "what was saved of it cannot be read: " + err.Error()}
+		}
+		switch {
+		case !comeBack:
+			d.state = stateOff
+		case d.attempts >= maxAttempts:
+			d.state = stateFailed
+			if d.lastError == "" {
+				d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity ended soon after", d.attempts)
+			}
+		case d.stops >= maxStops:
+			d.state = stateFailed
+			d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity was told to stop soon after", d.stops)
+		default:
+			d.state, d.lastError = stateQueued, ""
+		}
+		r.desired[d.id] = d
+	}
+	// Their sessions of the last run are over. The agents are shown instead.
+	ids, _ := r.sessionsRepo.List(ctx)
+	for _, id := range ids {
+		if state, err := r.sessionsRepo.Get(ctx, id); err == nil {
+			if of, _ := state["agent_id"].(string); r.desired[of] != nil {
+				_ = r.sessionsRepo.Delete(ctx, id)
+			}
+		}
+	}
+	return nil
+}
+
+// GitAccess sets how the tokens for git are looked up, at every start of an agent
+// with SpawnSpec.GitAccess. provider is its GitProvider.
+func (r *Runtime) GitAccess(lookUp func(provider string) []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gitAccess = lookUp
+}
+
+// ComesBack says whether name belongs to an agent that BringBack starts, or gave
+// up and shows.
+func (r *Runtime) ComesBack(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.wantedLocked(name)
+	return d != nil && d.state != stateOff
+}
+
+// Waiting are the agents that should run and do not, and what they wait for.
+func (r *Runtime) Waiting() []*SessionInfo {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.waitingLocked()
+}
+
+func (r *Runtime) waitingLocked() (all []*SessionInfo) {
+	for _, d := range r.desired {
+		if d.state != stateRuns {
+			all = append(all, d.infoLocked())
+		}
+	}
+	return all
+}
+
+func (d *desired) infoLocked() *SessionInfo {
+	why := &ComingBack{State: d.state, Reason: d.lastError, Attempts: d.attempts}
+	if d.output != "" {
+		why.Reason += ": " + d.output
+	}
+	if d.state == stateWaiting {
+		next := d.next
+		why.NextTry = &next
+	}
+	return &SessionInfo{
+		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
+		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created,
+		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
+		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
+		ComingBack: why,
+	}
+}
+
+// BringBack starts the agents that should run and do not, until ctx ends.
+func (r *Runtime) BringBack(ctx context.Context) {
+	for ctx.Err() == nil {
+		d, pause := r.nextBack()
+		if d == nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			case <-r.wake:
+			}
+			continue
+		}
+		if info, s, err := r.startAgain(d); err == nil {
+			r.settle(ctx, info.ID, s, d)
+		}
+	}
+}
+
+// nextBack is the agent to start now, or how long there is nothing to do. The one
+// with the fewest attempts comes first: one that takes the daemon down does so
+// when most of the others are back.
+func (r *Runtime) nextBack() (*desired, time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pause := time.Minute
+	var due []*desired
+	for _, d := range r.desired {
+		if d.state != stateQueued && d.state != stateWaiting || r.restarting[d.spec.Name] { // a handoff may take its conversation
+			continue
+		}
+		if wait := time.Until(d.next); wait > 0 {
+			pause = min(pause, wait)
+			continue
+		}
+		due = append(due, d)
+	}
+	if len(due) == 0 || r.stopping {
+		return nil, pause
+	}
+	runs := false
+	for _, info := range r.info {
+		runs = runs || !info.Exited
+	}
+	// When none runs, waiting would free nothing.
+	if free, known := r.freeMemory(); known && free < memoryForOne && runs {
+		for _, d := range due {
+			d.state, d.next, d.output = stateWaiting, time.Now().Add(r.pace.memory), ""
+			d.lastError = fmt.Sprintf("not enough memory: %d MiB are free, one more agent needs %d", free>>20, memoryForOne>>20)
+		}
+		return nil, r.pace.memory
+	}
+	first := due[0]
+	for _, d := range due[1:] {
+		if cmp.Or(cmp.Compare(d.attempts+d.stops, first.attempts+first.stops), d.created.Compare(first.created)) < 0 {
+			first = d
+		}
+	}
+	first.state = stateStarting
+	return first, 0
+}
+
+// Start starts an agent that waits, now and without a look at the memory, because
+// a person asks for it.
+func (r *Runtime) Start(name string) (*SessionInfo, error) {
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	if _, err := r.agentLocked(name); err == nil {
+		r.mu.Unlock()
+		return nil, fmt.Errorf("runtime.Start: %q runs already", name)
+	} else if d == nil || errors.Is(err, ErrBusy) {
+		r.mu.Unlock()
+		return nil, fmt.Errorf("runtime.Start: %w", err)
+	}
+	d.state, d.attempts, d.stops, d.tries = stateStarting, 0, 0, 0
+	r.mu.Unlock()
+	info, _, err := r.startAgain(d)
+	return info, err
+}
+
+// startAgain starts an agent that did not run. Its state is stateStarting.
+func (r *Runtime) startAgain(d *desired) (*SessionInfo, *session.Session, error) {
+	r.mu.Lock()
+	spec, lost, member := d.spec, d.argsLost, d.member
+	r.mu.Unlock()
+	spec.desired, spec.goesOn, spec.cameBack = d, true, true
+	var info *SessionInfo
+	var s *session.Session
+	err := errArgsLost
+	if !lost {
+		info, s, err = r.Spawn(spec)
+	}
+	if err != nil {
+		r.notStarted(d, err)
+		return nil, nil, err
+	}
+	if member != nil {
+		_, _ = r.JoinTeam(spec.Name, spec.Team, *member, "")
+	}
+	r.RecordEvent(Event{
+		Kind: "agent_came_back", Actor: "runtime",
+		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
+		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
+	})
+	r.mu.Lock()
+	loop := r.shepherdLoops[spec.Name]
+	if loop == nil && d.rounds {
+		loop = func(s *session.Session) { r.watchTeam(s, spec.Name) }
+	}
+	r.mu.Unlock()
+	if spec.Role == RoleShepherd && loop != nil {
+		// Nothing is typed into a returned agent. claude-code itself asks its model
+		// one word at every start, "quota", for an answer of one token.
+		go func() {
+			select {
+			case <-s.Told():
+				loop(s)
+			case <-s.Done():
+			}
+		}()
+	}
+	return info, s, nil
+}
+
+// ShepherdLoop names the loop that goes on when the shepherd called name comes
+// back and somebody has written to it, in place of the usual one.
+func (r *Runtime) ShepherdLoop(name string, loop func(*session.Session)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.shepherdLoops == nil {
+		r.shepherdLoops = map[string]func(*session.Session){}
+	}
+	r.shepherdLoops[name] = loop
+}
+
+var (
+	errArgsLost     = errors.New("it was started with arguments that Agenity does not keep, because they may hold a key or a task. Remove it and start it anew")
+	errUnknownAgent = errors.New("unknown agent")
+)
+
+// notStarted says when an agent that is wanted and could not be started is tried
+// again. Without an account, or while the service that renews it gives no answer,
+// the start was not counted, and it is tried until there is one.
+func (r *Runtime) notStarted(d *desired, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notStartedLocked(d, err, "")
+}
+
+func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
+	if r.desired[d.id] != d {
+		return // somebody stopped it
+	}
+	if !errors.Is(err, errStopping) {
+		d.lastError, d.output = strings.TrimPrefix(err.Error(), "runtime.Spawn: "), output
+	}
+	pause := r.pace.pause(d.tries)
+	d.tries++
+	d.next = time.Now().Add(pause)
+	switch {
+	case !r.comeBack:
+		d.state = stateOff
+	case d.attempts >= maxAttempts, errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne):
+		d.state = stateFailed
+	default:
+		d.state = stateWaiting
+	}
+	fmt.Fprintf(os.Stderr, "[chepherd-come-back] %s does not run (%s): %s\n", d.spec.Name, d.state, d.lastError)
+	_ = r.saveLocked(d)
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// pause is the one before the next try after n that came to nothing, up to a
+// fifth shorter or longer, so that many do not ask for an account together.
+func (p pace) pause(n int) time.Duration {
+	if len(p.pauses) == 0 {
+		return 0
+	}
+	usual := p.pauses[min(n, len(p.pauses)-1)]
+	return time.Duration(float64(usual) * (0.8 + 0.4*rand.Float64()))
+}
+
+// settle waits until a new agent has started up, so that the next one does not
+// start on top of it. One on its last attempt is watched alone the whole time: if
+// the daemon ends now, it is known who did it.
+func (r *Runtime) settle(ctx context.Context, id string, s *session.Session, d *desired) {
+	r.mu.Lock()
+	act, last := r.activity[id], d.attempts >= maxAttempts
+	r.mu.Unlock()
+	limit := r.pace.settle
+	if last {
+		limit = r.pace.steady
+	}
+	for from := time.Now(); time.Since(from) < limit; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.Done():
+			return
+		case <-time.After(r.pace.quiet / 4):
+		}
+		// A slow claude-code can print nothing for a while and still load.
+		if _, starting := answering.Load(s); last || starting || act == nil {
+			continue
+		}
+		act.mu.Lock()
+		printed := act.last
+		act.mu.Unlock()
+		if !printed.IsZero() && time.Since(printed) >= r.pace.quiet {
+			return
+		}
+	}
+}
+
+// Shutdown stops all agents together because the daemon ends, and waits for them
+// and for a start that is under way, but no longer than limit. They stay wanted.
+func (r *Runtime) Shutdown(limit time.Duration) {
+	r.mu.Lock()
+	r.stopping = true
+	var all sync.WaitGroup
+	for id, info := range r.info {
+		if d := r.desired[info.AgentID]; d != nil && !info.Exited && d.attempts != 0 {
+			d.attempts = 0 // it did not end the daemon
+			d.stops++
+			_ = r.saveLocked(d)
+		}
+		name := info.Name
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			_ = r.stop(name, id)
+		}()
+	}
+	all.Add(1)
+	go func() { defer all.Done(); r.starts.Wait() }()
+	r.mu.Unlock()
+	done := make(chan struct{})
+	go func() { all.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		fmt.Fprintln(os.Stderr, "[chepherd-stop] not every agent ended in time")
+	}
+}
+
+var (
+	cursorMoves   = regexp.MustCompile("\x1b\\[[0-9]*[CG]")
+	terminalCodes = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\)|[()].|[^\\[\\]()])|[\x00-\x09\x0b-\x1f]")
+)
+
+// printed is the text of what a program printed. claude-code moves the cursor to the
+// next word and prints no space.
+func printed(output string) string {
+	return terminalCodes.ReplaceAllString(cursorMoves.ReplaceAllString(output, " "), "")
+}
+
+// lastLine is the last line with text that a program printed.
+func lastLine(output string) string {
+	lines := strings.Split(printed(output), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return fmt.Sprintf("%.200s", line)
+		}
+	}
+	return ""
+}
+
+// freeMemory is what a new agent can take, in bytes: what the machine has left
+// and, when agents run beside the daemon, what its container or service may still
+// take.
+func (r *Runtime) freeMemory() (free int64, known bool) {
+	if r.memory != nil {
+		return r.memory()
+	}
+	return freeMemory("/", r.sharedHome())
+}
+
+func freeMemory(root string, beside bool) (free int64, known bool) {
+	b, _ := os.ReadFile(filepath.Join(root, "proc/meminfo"))
+	if _, after, ok := strings.Cut(string(b), "MemAvailable:"); ok {
+		if f := strings.Fields(after); len(f) > 0 {
+			kib, err := strconv.ParseInt(f[0], 10, 64)
+			free, known = kib<<10, err == nil
+		}
+	}
+	if !beside {
+		return free, known
+	}
+	// Version 2 of the control groups; each one on the way up may have a limit.
+	b, _ = os.ReadFile(filepath.Join(root, "proc/self/cgroup"))
+	_, group, _ := strings.Cut(strings.TrimSpace(string(b)), "0::")
+	for group = filepath.Clean("/" + group); ; group = filepath.Dir(group) {
+		dir := filepath.Join(root, "sys/fs/cgroup", group)
+		number := func(file, key string) (int64, bool) {
+			b, err := os.ReadFile(filepath.Join(dir, file))
+			_, after, found := strings.Cut("\n"+string(b), "\n"+key)
+			f := strings.Fields(after)
+			if err != nil || !found || len(f) == 0 {
+				return 0, false
+			}
+			n, err := strconv.ParseInt(f[0], 10, 64) // "max" is no limit
+			return n, err == nil
+		}
+		limit, limited := number("memory.max", "")
+		used, _ := number("memory.current", "")
+		cache, _ := number("memory.stat", "inactive_file ") // given back when needed
+		if left := limit - used + cache; limited && (!known || left < free) {
+			free, known = left, true
+		}
+		if group == "/" {
+			return free, known
+		}
+	}
+}

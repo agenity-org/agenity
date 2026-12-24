@@ -876,7 +876,7 @@
     agentBusy = name;
     let url, method = 'POST', body = null;
     if (kind === 'pause') { url = `${API}/sessions/${name}/pause`; body = JSON.stringify({ paused }); }
-    else if (kind === 'restart') { url = `${API}/sessions/${name}/restart`; }
+    else if (kind === 'restart' || kind === 'start') { url = `${API}/sessions/${name}/${kind}`; }
     else if (kind === 'stop') { url = `${API}/sessions/${name}`; method = 'DELETE'; }
     else { agentBusy = ''; return; }
     try {
@@ -884,7 +884,7 @@
       // 404s (or 4xx/5xx); flashing "Stopped X" then would be a FALSE success.
       const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body });
       if (r.ok) {
-        flash(kind === 'pause' ? (paused ? `Paused ${name}` : `Resumed ${name}`) : kind === 'restart' ? `Restarting ${name}` : `Stopped ${name}`);
+        flash(kind === 'pause' ? (paused ? `Paused ${name}` : `Resumed ${name}`) : kind === 'restart' ? `Restarting ${name}` : kind === 'start' ? `Started ${name}` : `Stopped ${name}`);
       } else {
         const verb = kind === 'pause' ? (paused ? 'pause' : 'resume') : kind;
         flash(`Could not ${verb} ${name} (${r.status})`);
@@ -910,15 +910,16 @@
     // its lifecycle endpoints 404. Disable those verbs so the operator can't
     // trigger a guaranteed-failing action (Agent settings stays enabled).
     const noLifecycle = !s || s.exited || s.agent === 'external-a2a' || s.external;
+    const waits = !!s?.coming_back;   // it should run and does not: start or remove it
     ctxMenu = {
       x, y,
       items: [
-        paused
+        ...(waits ? [{ label: 'Start', disabled: agentBusy === name, onpick: () => agentLifecycle(name, 'start') }] : [paused
           ? { label: 'Resume', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'pause', false) }
           : { label: 'Pause', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'pause', true) },
-        { label: 'Restart', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'restart') },
+        { label: 'Restart', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'restart') }]),
         {
-          label: stopConfirming ? 'Click again to stop' : 'Stop',
+          label: stopConfirming ? `Click again to ${waits ? 'remove' : 'stop'}` : waits ? 'Remove' : 'Stop',
           danger: true,
           disabled: noLifecycle || agentBusy === name,
           keepOpen: !stopConfirming,   // first click re-opens the menu to confirm

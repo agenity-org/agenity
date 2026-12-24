@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -314,7 +315,12 @@ func TestAHandoffFollowsNoLinkThatComesMeanwhile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write(t, podman, "#!/bin/sh\ncase \"$1\" in\nrun) exec sleep 60 ;;\nrm) "+does+" ;;\ninspect) printf 'running\\t\\n' ;;\nesac\n")
+			// In one step: an agent of a moment ago may not have read its script yet.
+			next := podman + "-next"
+			write(t, next, "#!/bin/sh\ncase \"$1\" in\nrun) exec sleep 60 ;;\nrm) "+does+" ;;\ninspect) printf 'running\\t\\n' ;;\nesac\n")
+			if err := errors.Join(os.Chmod(next, 0o755), os.Rename(next, podman)); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := r.Handoff("from", "to"); err != nil {
 				t.Errorf("the target does not go on: %v", err)
 			}

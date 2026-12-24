@@ -75,6 +75,7 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 	one.(*sync.Mutex).Lock()
 	defer one.(*sync.Mutex).Unlock()
 	defer answering.Delete(sess)
+	defer sess.Starting(false)
 	if !answerFirstQuestions(sess, sess.ID) {
 		return false
 	}

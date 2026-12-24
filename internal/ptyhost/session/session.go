@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -125,7 +127,30 @@ type Session struct {
 	// Used by callers (e.g. send_to_session) to implement a typing-skip
 	// delay (FOUNDER_TYPING_SKIP_SECONDS) before injecting coach messages.
 	lastOperatorWrite time.Time
+
+	// told is closed when somebody has given the agent something to do.
+	told     chan struct{}
+	tellOnce sync.Once
+	starting atomic.Bool // see Starting
+	heard    atomic.Bool // see Heard
 }
+
+// Tell says that somebody has given the agent something to do. A person who
+// presses Enter does so by Write; whoever injects the words of somebody calls it.
+func (s *Session) Tell() {
+	s.heard.Store(true)
+	s.tellOnce.Do(func() { close(s.told) })
+}
+
+// Told is closed once that has happened.
+func (s *Session) Told() <-chan struct{} { return s.told }
+
+// Starting says whether the program is still asking its first questions. Then the
+// Enter of a person answers one of them, and gives the agent nothing to do.
+func (s *Session) Starting(yes bool) { s.starting.Store(yes) }
+
+// Heard says whether anything came from outside, be it a key or a message.
+func (s *Session) Heard() bool { return s.heard.Load() }
 
 // Spec describes how to spawn the agent process inside the PTY.
 type Spec struct {
@@ -191,6 +216,7 @@ func New(id string, spec Spec) (*Session, error) {
 		subscribers: make(map[*Subscriber]struct{}),
 		done:        make(chan struct{}),
 		readDone:    make(chan struct{}),
+		told:        make(chan struct{}),
 	}
 
 	go s.readLoop()
@@ -329,6 +355,10 @@ func (s *Session) Write(p []byte) (int, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	s.lastOperatorWrite = time.Now()
+	s.heard.Store(true)
+	if bytes.ContainsRune(p, '\r') && !s.starting.Load() {
+		s.Tell()
+	}
 	return f.Write(p)
 }
 

@@ -23,6 +23,7 @@ func bareServer(t *testing.T) (s *Server, home, state string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(rt.Close)
 	orig := ensureEmbeddedGiteaFn
 	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
 		t.Error("asked for the Gitea container, which cannot start here")
