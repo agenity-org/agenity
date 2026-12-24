@@ -1,5 +1,5 @@
 // Package shepherd is chepherd's worker-observation tier: bands /
-// judge / signals / engagement / typing-pattern / discovery — the
+// judge / signals / engagement / typing-pattern — the
 // intelligence that watches what worker agents are doing and emits
 // verdicts (accomplishment / drift / stuck / failure) the operator
 // dashboard surfaces.
@@ -149,7 +149,7 @@ func (s *shepherdImpl) Observe(ctx context.Context, evt any) {
 
 // Judge inspects a session's recent output + emits a Verdict via
 // CallJudge. Returns (nil, nil) when the bound JudgeConfig lacks an
-// endpoint (test mode / fresh install before chepherd setup).
+// endpoint (test mode).
 func (s *shepherdImpl) Judge(ctx context.Context, sessionID string, recentOutput []byte) (*Verdict, error) {
 	if s.cfg.JudgeCfg.SystemPromptPath == "" {
 		return nil, nil
@@ -181,7 +181,7 @@ func (s *shepherdImpl) Alert(ctx context.Context, verdict *Verdict) error {
 // iterations; respects ctx.Done() for clean shutdown. Each iteration:
 //
 //  1. discovers known sessions (via SessionRepository when bound;
-//     otherwise via the legacy DiscoverSessions tmux/ps walk)
+//     otherwise from the state files in StateDir)
 //  2. loads each session's state map (via SessionRepository or
 //     file-on-disk per the construction mode)
 //  3. honors the adaptive cadence (next_tick_at) + pause sentinel

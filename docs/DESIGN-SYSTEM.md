@@ -1,8 +1,8 @@
 # chepherd Design System
 
-**Status:** Canon. Source of truth for every chepherd surface — TUI, web, iOS, Android, landing page. When a client implementation drifts from this doc, the client is wrong.
+**Status:** Canon. Source of truth for every chepherd surface — command line, web, iOS, Android, landing page. When a client implementation drifts from this doc, the client is wrong.
 
-**Why one doc:** three client teams (web/iOS/Android) plus the TUI must produce the SAME visual language. Operators recognise chepherd in any surface within 100ms. Drift between platforms makes the product feel cheap. This doc is the contract.
+**Why one doc:** three client teams (web/iOS/Android) must produce the SAME visual language. Operators recognise chepherd in any surface within 100ms. Drift between platforms makes the product feel cheap. This doc is the contract.
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|
 | Name | `chepherd` (lowercase, never capitalised) |
 | Pronunciation | /ʃep·hɜrd/ — "shepherd" |
-| Tagline | "TUI supervisor for parallel AI coding agents" |
+| Tagline | "A runtime and dashboard for teams of AI coding agents" |
 | Voice | direct, peer-to-peer, no flattery, no hedging. Tone matches `prompts/judge.md`. |
 
 The intentional-typo brand (sh→ch) is part of the identity. Don't "correct" it.
@@ -148,7 +148,7 @@ age (minutes)            cost (USD)
 
 | Platform | Primary | Fallback |
 |---|---|---|
-| TUI | terminal monospace (inherits user's setting) | n/a |
+| Command line | terminal monospace (inherits user's setting) | n/a |
 | Web | `ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace` | system monospace |
 | iOS | SF Mono (system) | SF Pro Text on non-mono surfaces |
 | Android | Roboto Mono (system) | Roboto on non-mono surfaces |
@@ -196,7 +196,6 @@ Single scale, doubling progression. Every layout aligns to this grid.
 No `5`, `7`, `9`, `10`, `11` etc. Use the scale.
 
 Per-component padding rules:
-- TUI pane: 2 col on each side
 - Web card: `--space-4` all sides
 - Web button: `--space-2` vertical, `--space-3` horizontal
 - Mobile card: `--space-4` all sides, `--space-6` between cards on small screens
@@ -323,7 +322,7 @@ When `prefers-reduced-motion: reduce` is set:
 | Daemon down | Three short beeps, ~50ms each |
 | Connection lost | Single low tone, ~300ms, 110Hz |
 
-Defaults to OFF. Operator enables via `/config sound on` in TUI or settings in web/mobile.
+Defaults to OFF. Operator enables it in the settings of web/mobile.
 
 Web uses Web Audio API with synthesised tones (no asset downloads). Mobile uses native system sounds.
 
@@ -331,7 +330,7 @@ Web uses Web Audio API with synthesised tones (no asset downloads). Mobile uses 
 
 ## 8. Iconography
 
-chepherd uses single-character glyphs over icon fonts. They render in every monospace context (TUI, web, mobile, even SSH sessions).
+chepherd uses single-character glyphs over icon fonts. They render in every monospace context (web, mobile, a terminal, even SSH sessions).
 
 | Glyph | Meaning |
 |---|---|
@@ -348,8 +347,6 @@ chepherd uses single-character glyphs over icon fonts. They render in every mono
 | `✓` `✗` | done / not-done in checklists |
 | `⚠` | daemon-down warning |
 | `◴` | daemon-stale warning |
-
-Non-ASCII fallback: when the terminal has `LANG=C` or `LC_CTYPE=POSIX`, all unicode glyphs degrade to ASCII letters per the chepherd palette package's fallback table.
 
 ---
 
@@ -384,19 +381,6 @@ E  end-state:   0 / 10   ▱▱▱▱▱▱▱▱▱▱
 
 Separator: 4 spaces between pairs. Key letters in `--c-key-letter` (dodgerblue), descriptions in `--c-key-desc` (white).
 
-### 9.4 Coach injection (when received in a tmux pane)
-
-```
-[SUPERVISOR — P21, D14 | G/V/F/E=4/5/3/3] Last assistant msg ended with text-not-tool-call. P21 HARD-STOP. See ~/.claude/CLAUDE.md §4 P21.
-
-Before your next tool call, ack in 2-4 sentences:
-1) State the SPECIFIC divergence I caught.
-2) State your immediate 1-2 concrete next actions.
-3) Then ship the first tool call.
-```
-
-`[SUPERVISOR ...]` prefix in `--c-injected` (mediumpurple), bold. Body in `--c-primary` (white).
-
 ---
 
 ## 10. Accessibility (WCAG 2.2 AA)
@@ -411,7 +395,7 @@ Every chepherd surface MUST pass:
 - Text resizable to 200% without horizontal scroll
 - Time-based content (sparklines, gauges) has text-equivalent alt info
 
-The TUI inherits the terminal's accessibility behaviour. Web/mobile clients must pass axe-core/lighthouse in CI as a gate.
+Web/mobile clients must pass axe-core/lighthouse in CI as a gate.
 
 ---
 
@@ -419,7 +403,7 @@ The TUI inherits the terminal's accessibility behaviour. Web/mobile clients must
 
 | Surface | Repo | Token file |
 |---|---|---|
-| TUI (Go) | github.com/agenity-org/agenity | internal/style/palette.go |
+| Command line (Go) | github.com/agenity-org/agenity | internal/style/palette.go (the colours it prints) |
 | Web (TS) | github.com/agenity-org/agenity-rc-web | src/styles/tokens.css |
 | iOS (Swift) | github.com/agenity-org/agenity-rc-ios | Sources/Style/Tokens.swift |
 | Android (Kotlin) | github.com/agenity-org/agenity-rc-android | core/style/src/main/kotlin/Tokens.kt |

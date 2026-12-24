@@ -12,6 +12,17 @@ import (
 	"time"
 )
 
+// Session is a Claude Code session: its folder, its transcript and its repository.
+type Session struct {
+	TmuxName  string
+	Repo      string
+	ClaudePID int
+	CWD       string
+	UUID      string
+	JSONLPath string
+	GHRepo    string // "" if not GitHub
+}
+
 // Signals is the bundle the judge sees. Field names + JSON shape match
 // the Python supervisor's _fmt_signals_for_prompt() output so the same
 // judge.md prompt works unchanged.
