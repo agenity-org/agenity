@@ -143,13 +143,27 @@ func main() {
 }
 
 func run() error {
-	cfg := parseFlags(os.Args[1:])
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	return serve(parseFlags(os.Args[1:]), sigs)
+}
+
+// serve runs the hub until a signal comes.
+func serve(cfg *config, until <-chan os.Signal) error {
 	srv := newServer(cfg)
 	httpSrv := &http.Server{
 		Addr:              cfg.listen,
 		Handler:           srv.mux(),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
+
+	// STUN and TURN come first: /healthz says whether they are there, and whoever
+	// has its first answer may use them at once.
+	// STUN pseudo-listener (F1 stub — F3 wires real pion behind it).
+	stunStop := startSTUNStub(cfg)
+	// #496 Wave F6 — real pion/turn server replaces F1's log-only stub.
+	turn, turnStop := startTURN(cfg)
+	srv.turn = turn
 
 	// HTTP listener (TLS conditionally).
 	go func() {
@@ -170,16 +184,8 @@ func run() error {
 	fmt.Printf("✓ chepherd-hub HTTP listening on %s://%s (version=%s, allowed-orgs=%q)\n",
 		scheme, cfg.listen, hubVersion, cfg.allowedOrgs)
 
-	// STUN pseudo-listener (F1 stub — F3 wires real pion behind it).
-	stunStop := startSTUNStub(cfg)
-	// #496 Wave F6 — real pion/turn server replaces F1's log-only stub.
-	turn, turnStop := startTURN(cfg)
-	srv.turn = turn
-
 	// Graceful shutdown.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	<-sigs
+	<-until
 	fmt.Println("chepherd-hub: shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
