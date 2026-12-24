@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { defineConfig } from 'astro/config';
 import svelte from '@astrojs/svelte';
 
@@ -18,12 +19,30 @@ const backendPortV06 = process.env.CHEPHERD_PORT_V06 || '8081';
 const backendPortV07 = process.env.CHEPHERD_PORT_V07 || '8082';
 const backendPortV08 = process.env.CHEPHERD_PORT_V08 || '8083';
 
+// During the build of the browser's part this lists the packages of node_modules whose
+// code goes into the page. scripts/third-party-notices collects their licences.
+const packages = new Set();
+const listPackages = {
+  name: 'packages-in-the-page',
+  apply: (_, { command, isSsrBuild }) => command === 'build' && !isSsrBuild,
+  writeBundle(_, bundle) {
+    for (const file of Object.values(bundle)) {
+      for (const id of Object.keys(file.modules ?? {})) {
+        const found = id.match(/\/node_modules\/((.*\/node_modules\/)?(@[^/]+\/)?[^/]+)\//);
+        if (found) packages.add(found[1]);
+      }
+    }
+    writeFileSync(new URL('node_modules/packages-in-the-page.json', import.meta.url), JSON.stringify([...packages].sort()));
+  },
+};
+
 export default defineConfig({
   integrations: [svelte()],
   output: 'static',
   site: 'https://agenity.org',
   devToolbar: { enabled: false },
   vite: {
+    plugins: [listPackages],
     server: {
       proxy: {
         // --- v0.8 (always :8083) ---

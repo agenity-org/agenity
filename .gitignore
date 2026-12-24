@@ -4,6 +4,7 @@
 chepherd-v0?
 *.tar
 /build/
+/THIRD_PARTY_NOTICES
 
 # Walk evidence screenshots
 *.png

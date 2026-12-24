@@ -8,9 +8,9 @@
 # What it does:
 #   1. Checks for Go 1.22+
 #   2. Clones / updates the repo into ~/src/chepherd
-#   3. Builds the binary
-#   4. Installs it to ~/.local/bin/chepherd
-#   5. Installs the Astro web UI (npm install + build)
+#   3. Builds the dashboard, if Node is there
+#   4. Builds the program, with the dashboard in it
+#   5. Installs it to ~/.local/bin/chepherd
 #   6. Creates a systemd user service (if available) or a start script
 #   7. Starts chepherd and opens the browser
 
@@ -92,11 +92,23 @@ else
   git clone "$REPO_URL" "$SRC_DIR"
 fi
 
+# --- Build the dashboard ---
+TAGS=""
+if [[ "$HAS_NODE" -eq 1 ]]; then
+  info "Building the dashboard..."
+  cd "$SRC_DIR/web"
+  # Not npm ci: it deletes node_modules, and the development server that older versions
+  # of this installer started still writes there.
+  npm install --no-audit --no-fund --loglevel=error
+  npm run build --silent
+  TAGS="dashboard"
+fi
+
 # --- Build binary ---
 info "Building chepherd..."
 cd "$SRC_DIR"
 NEW="${TMPDIR:-/tmp}/chepherd-install-$$"
-go build -ldflags="-s -w" -o "$NEW" .
+go build -tags "$TAGS" -ldflags="-s -w" -o "$NEW" .
 info "Build ok"
 
 # --- Install binary ---
@@ -111,17 +123,6 @@ if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
   warn "$INSTALL_DIR is not in your PATH."
   warn "Add this to your ~/.bashrc or ~/.zshrc:"
   warn "  export PATH=\"\$HOME/.local/bin:\$PATH\""
-fi
-
-# --- Build web UI ---
-WEB_DIR=""  # empty: Agenity runs without the dashboard
-if [[ "$HAS_NODE" -eq 1 ]]; then
-  info "Installing web UI dependencies..."
-  cd "$SRC_DIR/web"
-  npm install --no-audit --no-fund --loglevel=error
-  npm run build --silent
-  WEB_DIR="$SRC_DIR/web/dist"
-  info "Web UI built"
 fi
 
 # --- Create state dir (it holds the sign-in token: for this person only) ---
@@ -140,7 +141,7 @@ Description=chepherd multi-agent runtime
 After=network.target
 
 [Service]
-ExecStart=$(word "$INSTALL_DIR/$BIN_NAME") run --cwd $(word "$CWD") --headless --listen 127.0.0.1:$PORT --state-dir $(word "$STATE_DIR") --web-dir $(word "$WEB_DIR")
+ExecStart=$(word "$INSTALL_DIR/$BIN_NAME") run --cwd $(word "$CWD") --headless --listen 127.0.0.1:$PORT --state-dir $(word "$STATE_DIR")
 Restart=on-failure
 RestartSec=5
 
@@ -157,7 +158,7 @@ START_SCRIPT="$HOME/.local/bin/chepherd-start"
 {
   echo '#!/usr/bin/env bash'
   echo '# Starts Agenity in the background. install.sh has written this file.'
-  printf '%s=%q\n' PROGRAM "$INSTALL_DIR/$BIN_NAME" CWD "$CWD" PORT "$PORT" STATE_DIR "$STATE_DIR" WEB_DIR "$WEB_DIR"
+  printf '%s=%q\n' PROGRAM "$INSTALL_DIR/$BIN_NAME" CWD "$CWD" PORT "$PORT" STATE_DIR "$STATE_DIR"
   cat <<'SCRIPT'
 LOG="$STATE_DIR/runtime.log"
 
@@ -171,7 +172,7 @@ fi
 # The first start writes the sign-in token into the log. It is added to the log, in
 # case an Agenity on another port still uses it.
 (umask 077 && touch "$LOG") && chmod 600 "$LOG" || exit 1
-nohup "$PROGRAM" run --cwd "$CWD" --headless --listen "127.0.0.1:$PORT" --state-dir "$STATE_DIR" --web-dir "$WEB_DIR" >> "$LOG" 2>&1 &
+nohup "$PROGRAM" run --cwd "$CWD" --headless --listen "127.0.0.1:$PORT" --state-dir "$STATE_DIR" >> "$LOG" 2>&1 &
 pid=$!
 for _ in {1..60}; do
   sleep 0.5
@@ -195,7 +196,7 @@ if [[ "$NO_START" -eq 0 ]]; then
   # What this installer or its start script started before. An Agenity that the person
   # started, with other words or another state folder, goes on.
   end "$INSTALL_DIR/$BIN_NAME run --cwd" " --state-dir $STATE_DIR"
-  if [[ -n "$WEB_DIR" ]]; then
+  if [[ "$HAS_NODE" -eq 1 ]]; then
     # Older versions of this installer started a development server for the dashboard.
     end "node $(cd "$SRC_DIR/web" && pwd -P)/node_modules/.bin/astro dev --port 4321" ""
   fi

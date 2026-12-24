@@ -93,7 +93,7 @@ func TestRedirect_V091NoLongerRedirected(t *testing.T) {
 		t.Fatalf("GET: %v", err)
 	}
 	defer resp.Body.Close()
-	// No mux handler for /v0.9.1/ → 404 (or SPA fallback when WebDir is
+	// No mux handler for /v0.9.1/ → 404 (or SPA fallback when Dashboard is
 	// set, but in this test it's empty → 404).
 	if resp.StatusCode == http.StatusMovedPermanently {
 		loc := resp.Header.Get("Location")

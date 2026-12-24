@@ -1,12 +1,10 @@
 version: 2
 project_name: chepherd
 
-before:
-  hooks:
-    - go mod tidy
-    # -count=1 as in CI: without it go writes a log of its own beside each test,
-    # and that write fails while a test acts as if the disk were full.
-    - go test -count=1 ./...
+# web/dist and THIRD_PARTY_NOTICES have to be there before this starts. release.yml
+# makes them in a job of its own, so that npm never runs beside the token of a release.
+# For the same reason nothing here may run or read Go files below web/dist, as `go test
+# ./...` and `go mod tidy` do. release.yml runs the tests before it fetches web/dist.
 
 builds:
   - id: chepherd
@@ -14,6 +12,12 @@ builds:
     binary: chepherd
     env:
       - CGO_ENABLED=0
+    # With this tag nothing builds when web/dist lacks the dashboard's page.
+    tags:
+      - dashboard
+    hooks:
+      # No release without the tag, or with a module that the notices do not name.
+      post: go run ./scripts/third-party-notices -check "{{ .Path }}"
     ldflags:
       - -s -w
       - -X github.com/agenity-org/agenity/cmd.Version={{.Version}}
@@ -33,6 +37,7 @@ archives:
     formats: [tar.gz]
     files:
       - LICENSE
+      - THIRD_PARTY_NOTICES
       - README.md
 
 checksum:

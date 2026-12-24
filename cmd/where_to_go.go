@@ -14,22 +14,26 @@ import (
 var release = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
 
 // whereToGo tells the person who started Agenity where the dashboard is, or why
-// there is none and how to get it.
-func whereToGo(listen, webDir string) string {
+// there is none and how to get it. inside says that the program contains one.
+func whereToGo(listen, webDir string, inside bool) string {
 	if listen == "" {
 		return "Agenity is up, without the dashboard: --listen is empty."
 	}
-	why := "this program does not contain it"
+	served, why := inside, "this program does not contain it"
 	if webDir != "" {
 		page := filepath.Join(webDir, "app", "index.html")
-		if _, err := os.Stat(page); err == nil {
-			host, port, _ := net.SplitHostPort(listen)
-			if host == "" || net.ParseIP(host).IsUnspecified() { // it listens on every address
-				host = "127.0.0.1"
-			}
-			return "Agenity is up.\nDashboard: http://" + net.JoinHostPort(host, port) + "/app/"
+		_, err := os.Stat(page)
+		served, why = err == nil, "there is no "+page
+	}
+	if served {
+		host, port, _ := net.SplitHostPort(listen)
+		if host == "" || net.ParseIP(host).IsUnspecified() { // it listens on every address
+			host = "127.0.0.1"
 		}
-		why = "there is no " + page
+		return "Agenity is up.\nDashboard: http://" + net.JoinHostPort(host, port) + "/app/"
+	}
+	if inside {
+		return "Agenity is up, but without the dashboard: " + why + ".\nThis program contains one. To get it, start Agenity without --web-dir."
 	}
 	branch := ""
 	if v := release.FindStringSubmatch(Version); v != nil {

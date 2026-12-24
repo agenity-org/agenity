@@ -10,9 +10,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - With a Claude Code that shows the long address to sign in, 2.1.185 for example, one in three sign-ins from the dashboard got an address that was cut in the middle. The address is whole now.
 - Whoever stopped or restarted an agent within two seconds of its start could be told that its container had failed to start. That no longer happens.
 - `agenity run` in a terminal showed nothing after its first lines, and neither Ctrl-C nor SIGTERM ended it. It now says where the dashboard is, which file holds the sign-in token and how to stop it, and stays in the foreground. Ctrl-C ends it and its agents, and so does closing the terminal. When the output goes to another program and that one ends, as in `agenity run | tee log`, Agenity ends within 30 seconds, and no agent stays behind.
-- The program of a release does not contain the dashboard, but the start sent you to an address that answered 404. It now says that the dashboard is missing and prints the commands that build it for your version. With `--web-dir` it names the page of the dashboard itself, `/app/`.
-- `install.sh` in the root of the repository built the dashboard and did not give it to the service and the start script, so their address answered 404 too. It now names the dashboard only when it answers, and stops with a message when another Agenity or another program holds the port. It ends only what it started itself: an Agenity, and the development server of older versions on port 4321. An Agenity with another data folder goes on. Paths with a space work in the service too.
+- **The dashboard is part of the program.** After an installation with Homebrew, the install script or an archive of a release, `agenity run` sent you to an address that answered 404, because the dashboard was not there. Now you open the address and see it, with nothing to build. `--web-dir` still serves the one in a folder instead. A program without a dashboard, for example from `go install`, says so and prints the commands that build it.
+- `install.sh` in the root of the repository built the dashboard and did not give it to the service and the start script, so their address answered 404 too. Now it builds a program that contains it. It names the dashboard only when it answers, and stops with a message when another Agenity or another program holds the port. It ends only what it started itself: an Agenity, and the development server of older versions on port 4321. An Agenity with another data folder goes on. Paths with a space work in the service too.
 - `chepherd-start`, the start script of that installer, emptied the log of an Agenity that was running and said that it had started one. It now starts nothing then, and says so.
+- The browser asks for new pages after an update. Before, it could show old ones, above all after a step back to an older version. It still does so once, after the update to this version: reload the page then.
+- A folder of the dashboard without a page, for example `/_astro/`, showed a list of its files. It no longer does, and a missing file in `/_astro/` answers 404 instead of the first page.
+
+### Added
+
+- `agenity version` says whether the program contains the dashboard.
+- The archives and the image hold `THIRD_PARTY_NOTICES`, the licences of the Go modules and npm packages that Agenity contains.
 
 ### Security
 

@@ -6,18 +6,64 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  goreleaser:
+  dashboard:
+    # npm runs code of many packages. It does so here, where no token may write.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25'
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: go run ./scripts/third-party-notices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard
+          path: |
+            web/dist
+            THIRD_PARTY_NOTICES
+          if-no-files-found: error
+          retention-days: 1
+
+  goreleaser:
+    needs: dashboard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: false  # the job above could have written into it
+      # Before the files of the job above are here: go test would run a Go file among them.
+      # -count=1 as in CI: without it go writes a log of its own beside each test,
+      # and that write fails while a test acts as if the disk were full.
+      - run: go test -count=1 ./...
+      # What comes from there can hold any path. Only these two go into the repository.
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashboard
+          path: ${{ runner.temp }}/dashboard
+      - run: |
+          cp -R "$RUNNER_TEMP/dashboard/web/dist" web/dist
+          cp "$RUNNER_TEMP/dashboard/THIRD_PARTY_NOTICES" .
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: latest
