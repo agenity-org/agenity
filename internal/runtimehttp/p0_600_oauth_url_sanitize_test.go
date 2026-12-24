@@ -24,6 +24,8 @@
 package runtimehttp
 
 import (
+	"encoding/base64"
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -53,6 +55,21 @@ func TestP0_600_TrimHelperSuffix_CleanValuePassthrough(t *testing.T) {
 	got := trimTUIHelperSuffix(clean)
 	if got != clean {
 		t.Errorf("clean value should pass through: got %q, want %q", got, clean)
+	}
+}
+
+// Of the addresses to sign in, one in three lost the end of a good random value.
+func TestTheRandomValuesOfASignInStayWhole(t *testing.T) {
+	random := rand.New(rand.NewSource(1))
+	b := make([]byte, 32)
+	for range 20000 {
+		random.Read(b)
+		v := base64.RawURLEncoding.EncodeToString(b)
+		for _, in := range []string{v, v + "Pastecodehereifprompted", v + "UnknownHelperText"} {
+			if got := trimTUIHelperSuffix(in); got != v {
+				t.Fatalf("trimTUIHelperSuffix(%q) = %q, want %q", in, got, v)
+			}
+		}
 	}
 }
 

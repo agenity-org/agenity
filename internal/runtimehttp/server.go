@@ -3511,14 +3511,14 @@ func trimTUIHelperSuffix(v string) string {
 			return v[:idx]
 		}
 	}
-	// CamelCase boundary defense: scan from offset 32 (covers PKCE
-	// 32-byte entropy ≈ 43 base64url chars) for an uppercase letter
+	// CamelCase boundary defense: scan for an uppercase letter
 	// followed by 3+ lowercase — a strong CamelCase signal of
 	// human-readable TUI text glued onto the base64url payload.
-	// Runs regardless of total length (so it catches concat
-	// patterns even on shorter-than-cap values).
-	if len(v) > 32+4 {
-		for i := 32; i < len(v)-4; i++ {
+	// It begins behind the payload: 32 random bytes are 43 base64url
+	// chars, and one in five of them has such letters by chance.
+	const payload = 43
+	if len(v) > payload+4 {
+		for i := payload; i < len(v)-4; i++ {
 			if v[i] >= 'A' && v[i] <= 'Z' &&
 				v[i+1] >= 'a' && v[i+1] <= 'z' &&
 				v[i+2] >= 'a' && v[i+2] <= 'z' &&
