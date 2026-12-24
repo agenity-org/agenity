@@ -260,3 +260,42 @@ func TestTheInstallerNamesNoDashboardWithoutNode(t *testing.T) {
 		t.Error("the browser opens a page that is not there")
 	}
 }
+
+// The program does not start on macOS 12, so the installer that downloads it must not
+// put it in the place of one that does.
+func TestTheDownloadingInstallerLeavesAnOldMacAlone(t *testing.T) {
+	for version, stops := range map[string]bool{"12.7.6": true, "13.0": false, "26.1": false, "": false} {
+		t.Run("macOS "+version, func(t *testing.T) {
+			home, tools := t.TempDir(), t.TempDir()
+			for _, tool := range strings.Fields("sh basename cat chmod ln mkdir mktemp mv rm tar tr grep head sed") {
+				file, err := exec.LookPath(tool)
+				if err != nil {
+					t.Skipf("the installer needs %s", tool)
+				}
+				if err := os.Symlink(file, filepath.Join(tools, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			asked := filepath.Join(home, "asked")
+			for name, does := range map[string]string{
+				"uname":   `[ "$1" = -s ] && echo Darwin || echo arm64`,
+				"sw_vers": `echo "` + version + `"`,
+				"curl":    `echo "$@" >> "` + asked + `"; exit 22`,
+			} {
+				if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+does+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("sh", filepath.Join(repository(t), "web/public/install.sh"))
+			cmd.Env = []string{"HOME=" + home, "PATH=" + tools}
+			out, _ := cmd.CombinedOutput()
+			_, err := os.Stat(asked)
+			if went := err == nil; went == stops {
+				t.Errorf("it went on to the download: %v\n%s", went, out)
+			}
+			if said := strings.Contains(string(out), "needs macOS 13"); said != stops || cmd.ProcessState.ExitCode() != 1 {
+				t.Errorf("code %d\n%s", cmd.ProcessState.ExitCode(), out)
+			}
+		})
+	}
+}

@@ -38,8 +38,9 @@ jobs:
         working-directory: ${{ matrix.module }}
 
   web:
-    # Red from "high" on, in what reaches the browser. The dashboard is a set of
-    # finished files; what only builds them (astro, vite) is not asked about here.
+    # Red from "high" on, in Svelte and the terminal, which run in the browser. The
+    # dashboard is a set of finished files; astro and vite, which build them and add
+    # the few lines that start a page, are not asked about.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

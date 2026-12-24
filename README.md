@@ -44,7 +44,7 @@ podman exec chepherd rm /home/chepherd/.local/state/chepherd/auth.printed
 scripts/stop.sh && scripts/start.sh
 ```
 
-To install Agenity on Linux or macOS without the images:
+To install Agenity on Linux or macOS (13 or newer) without the images:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh

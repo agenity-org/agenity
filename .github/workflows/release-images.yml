@@ -148,6 +148,7 @@ jobs:
           severity-cutoff: high
           fail-build: true
           only-fixed: true
+          output-format: table  # in the log; any other goes to a file that nobody sees
 
       # The steps above may fail without a red run, so this says what each one did.
       - name: Print release summary
@@ -160,11 +161,15 @@ jobs:
           GRYPE: ${{ steps.grype.outcome }}
         run: |
           scan() {
-            if [ "$2" = success ]; then echo "- $1: no known HIGH or CRITICAL fault with a repair"
-            else echo "- $1: **NOT CLEAN** ($2). Its step in this run names the faults"; echo "::warning::$1: known faults in the image, or the scan did not run" >&2; fi
+            case "$2" in
+              success) echo "- $1: no known HIGH or CRITICAL fault with a repair" ;;
+              failure) echo "- $1: **NOT CLEAN**, or the scan itself failed: see its step in this run"
+                echo "::warning::$1: the image has known faults, or the scan failed" >&2 ;;
+              *) echo "- $1: **did not run** ($2)"; echo "::warning::$1 did not run" >&2 ;;
+            esac
           }
           {
-            echo "## Image $IMAGE:${{ steps.tag.outputs.tag }}"
+            echo "## Image $IMAGE"
             echo
             echo "- Digest: \`$DIGEST\`"
             if [ "$SIGNED" = success ]; then

@@ -99,7 +99,8 @@ if [[ "$HAS_NODE" -eq 1 ]]; then
   cd "$SRC_DIR/web"
   # Not npm ci: it deletes node_modules, and the development server that older versions
   # of this installer started still writes there.
-  npm install --no-audit --no-fund --loglevel=error
+  # With --include=dev: astro, which builds it, is needed also under NODE_ENV=production.
+  npm install --include=dev --no-audit --no-fund --loglevel=error
   npm run build --silent
   TAGS="dashboard"
 fi

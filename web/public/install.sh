@@ -51,6 +51,16 @@ OS="$(uname_os)"
 ARCH="$(uname_arch)"
 color info "Agenity installer — detected ${OS}/${ARCH}"
 
+# On an older macOS the program does not start. What is installed there stays.
+if [ "${OS}" = darwin ]; then
+  MACOS="$(sw_vers -productVersion 2>/dev/null || true)"
+  if [ "${MACOS%%.*}" -lt 13 ] 2>/dev/null; then
+    color err "Agenity needs macOS 13 or newer, and this is macOS ${MACOS}. Nothing was changed." >&2
+    color err "The last version for macOS 12: https://github.com/${REPO}/releases/tag/v0.9.8" >&2
+    exit 1
+  fi
+fi
+
 # Resolve the most recent release tag — handles prereleases too.
 # 1. Try the stable /releases/latest redirect.
 # 2. If that yields a literal "latest" (no stable release), query the API

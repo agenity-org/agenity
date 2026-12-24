@@ -4,15 +4,18 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** update Agenity. If you connect machines through a hub (`--hub-url`), update all of them, and the hub; an old and a new one still work together. On a Mac you need macOS 13 now.
+
 ### Security
 
-- **Libraries with known faults are replaced.** The program reached eleven such faults in code of others, the relay thirteen. Six of the eleven lie in the encryption of the link between machines that a hub connects (`--hub-url`): with one of them the other side can pretend to be somebody else. Two are rated critical. If you connect machines through a hub, update all of them.
-- Agenity is built with Go 1.27. Go 1.25, which built 0.9.8, gets no repairs any more, and faults in its web server are known that let others slow Agenity down.
-- Every morning a check now asks whether a new fault is known in what the programs and the dashboard use. The note of each published image said that the scan had found nothing, also when it had found something. It says now what was found.
+- **Libraries with known faults are replaced.** The scan of the published image named 32 faults, high or critical, in libraries of the program and in Go itself. It names none now. Most of those that the program can reach lie in the encryption of the link between machines that a hub connects. One of them is critical there: whoever can redirect the connection and knows the certificate of the other machine could pose as that machine.
+- Agenity is built with Go 1.27. Go 1.25, which built 0.9.8, gets no repairs any more. Among its known faults are some with which others can slow down a web server.
+- The note of each published image said that the scan had found nothing, also when it had found something. It says now what was found, and a check asks every morning whether a new fault is known.
 
 ### Changed
 
-- To build Agenity yourself you need Go 1.26 or newer. It fetches 1.27.5 by itself unless you forbid it (`GOTOOLCHAIN=local`).
+- **Agenity needs macOS 13 or newer**, because Go 1.27 does. On an older one the installer stops before it replaces anything; 0.9.8 is the last version for macOS 12.
+- To build Agenity yourself, an older Go still does: it fetches 1.27.5 by itself. Only when you forbid that (`GOTOOLCHAIN=local`) it has to be 1.26 or newer.
 
 ## [0.9.8] — 2026-12-24
 
