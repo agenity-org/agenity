@@ -306,7 +306,9 @@
       // Ctrl+V OR Ctrl+Shift+V OR Shift+Insert → paste.
       if ((ctrl && (k === 'v' || k === 'V')) || (shift && k === 'Insert')) {
         console.log('[chepherd-term-handler] matched Ctrl+V / Ctrl+Shift+V / Shift+Insert');
-        pasteFromClipboard();
+        // The browser pastes by itself, and xterm sends that: on a Mac with Cmd, elsewhere
+        // with the others. For the rest the page does it.
+        if (/^(Mac|iP)/.test(navigator.platform) !== ev.metaKey) { ev.preventDefault(); pasteFromClipboard(); }
         return false;
       }
       return true;
