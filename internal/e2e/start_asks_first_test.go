@@ -110,6 +110,34 @@ func TestStartOpensThePortsToThisMachineOnly(t *testing.T) {
 	}
 }
 
+// Agenity does not start with a time that it cannot read, and its container goes with the
+// reason. So start.sh looks at it before it stops the one that runs.
+func TestStartLooksAtTheTimeOfATerminalFirst(t *testing.T) {
+	clone := cloneWithDashboard(t)
+	for after, good := range map[string]bool{
+		"": true, "5m": true, "1h30m": true, "90s": true, "1s": true, "10m0s": true,
+		"15": false, "0s": false, "0h0m": false, "-5m": false, "5 m": false, "m": false, "500ms": false, "never": false, "5m\n": false,
+	} {
+		cmd, calls := startWithStandIns(t, clone, 60, "QUESTION=:", "AGENITY_RECONNECT_AFTER="+after)
+		out, _ := cmd.CombinedOutput()
+		did, _ := os.ReadFile(calls)
+		started, _ := os.ReadFile(calls + ".start")
+		if good {
+			passed := strings.Contains(string(started), "-e\nAGENITY_RECONNECT_AFTER="+after+"\n")
+			if cmd.ProcessState.ExitCode() != 0 || len(started) == 0 || passed != (after != "") {
+				t.Errorf("%q: exit %d, passed on: %v\n%s", after, cmd.ProcessState.ExitCode(), passed, out)
+			}
+			if d, err := time.ParseDuration(after); after != "" && (err != nil || d < time.Second) {
+				t.Errorf("%q is let through, and Agenity refuses it", after)
+			}
+			continue
+		}
+		if cmd.ProcessState.ExitCode() != 1 || len(did) != 0 || !strings.Contains(string(out), "AGENITY_RECONNECT_AFTER is "+after+".") || !strings.Contains(string(out), "An Agenity that is running was not touched.") {
+			t.Errorf("%q: exit %d, it did %q\n%s", after, cmd.ProcessState.ExitCode(), did, out)
+		}
+	}
+}
+
 // Ctrl-C during the question ends start.sh at once, and the question too.
 func TestStartEndsAtCtrlC(t *testing.T) {
 	if signal.Ignored(syscall.SIGINT) {

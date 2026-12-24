@@ -211,6 +211,10 @@ type Server struct {
 
 	upgrader websocket.Upgrader
 
+	// ReconnectAfter ends the terminals and streams of the page, which then opens them
+	// again. 0 is DefaultReconnectAfter.
+	ReconnectAfter time.Duration
+
 	// #504 Wave R1 — registry of chepherd-runner processes that have
 	// dialed in via /api/v1/runners/register. In-memory for R1; Wave
 	// R5 cutover may persist via the agent registry. Lazily-init via
@@ -1727,7 +1731,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		_ = s.rt.Pause(name, req.Paused)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "paused": req.Paused})
 	case sub == "attach" && r.Method == http.MethodGet:
-		s.handleAttach(w, r, sess, name)
+		s.handleAttach(w, r, sess)
 	case sub == "stat-sheet" && r.Method == http.MethodPatch:
 		var patch runtime.AgentStatSheet
 		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -1828,90 +1832,6 @@ func (s *Server) inboxReadAll(w http.ResponseWriter, r *http.Request) {
 	}
 	n := s.rt.MarkAllInboxRead()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "marked": n})
-}
-
-// handleAttach upgrades to WebSocket + attaches the connection to the
-// session's PTY: ring-buffer replay first, then live fan-out. Client
-// sends binary frames → PTY stdin via session.Write.
-func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *session.Session, name string) {
-	conn, err := s.upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-
-	sub, replay, err := sess.Subscribe(256)
-	if err != nil {
-		_ = conn.WriteMessage(websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseInternalServerErr, err.Error()))
-		return
-	}
-	defer sess.Unsubscribe(sub)
-
-	if len(replay) > 0 {
-		_ = conn.WriteMessage(websocket.BinaryMessage, replay)
-	}
-
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	// Outbound: PTY → WebSocket
-	go func() {
-		defer wg.Done()
-		defer close(stop)
-		for {
-			select {
-			case <-sub.Done:
-				return
-			case chunk, ok := <-sub.Ch:
-				if !ok {
-					return
-				}
-				if err := conn.WriteMessage(websocket.BinaryMessage, chunk); err != nil {
-					return
-				}
-			}
-		}
-	}()
-
-	// Inbound: WebSocket → PTY stdin (+ resize control frames).
-	// Binary frames are raw stdin bytes. Text frames carry a tiny JSON
-	// control protocol; today only {"type":"resize","rows":N,"cols":N}
-	// is honored — the client sends one on fit() so the PTY child gets
-	// a SIGWINCH that matches xterm's actual dimensions.
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			mt, msg, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-			if mt == websocket.TextMessage {
-				var ctrl struct {
-					Type       string `json:"type"`
-					Rows, Cols uint16
-				}
-				if json.Unmarshal(msg, &ctrl) == nil && ctrl.Type == "resize" && ctrl.Rows > 0 && ctrl.Cols > 0 {
-					_ = sess.Resize(ctrl.Rows, ctrl.Cols)
-					continue
-				}
-				// Unknown text frame — fall through to PTY stdin so legacy
-				// clients sending plain text still work.
-			}
-			if _, err := sess.Write(msg); err != nil {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
-	_ = name // reserved for future audit log
 }
 
 // latestClaudeSessionUUID returns the UUID of the most-recently-modified
@@ -2884,7 +2804,7 @@ func (s *Server) eventsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // eventsStream — server-sent events of every runtime event. Stays open
-// for the dashboard's live events strip. Each line:
+// for the dashboard's live events strip, until ReconnectAfter. Each line:
 //
 //	data: {"id":"...","at":"...","kind":"...","actor":"...","body":"...","meta":{...}}
 func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
@@ -2893,6 +2813,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	over := s.endOf(w)
+	defer over.Stop()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -2912,6 +2834,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-over.C:
 			return
 		case e, ok := <-ch:
 			if !ok {

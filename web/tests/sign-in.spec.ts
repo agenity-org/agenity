@@ -50,13 +50,14 @@ async function remember(page: Page, what: Record<string, string>) {
   await page.evaluate((w) => { for (const [k, v] of Object.entries(w)) localStorage.setItem(k, v); }, what);
 }
 
-/** Uses everything that has a connection of its own, and returns their addresses. */
+/** Uses everything that has a connection of its own, and returns their addresses, without
+ *  how much of the terminal is on the screen. */
 async function connections(page: Page) {
   const those = () => api.asked.filter((a) => /\/(attach|stream)\b/.test(a));
   await expect.poll(those).toHaveLength(2); // the terminal and the events
   await page.getByRole('tablist').getByText('Talk').click();
   await expect.poll(() => new Set(those()).size).toBe(3); // the transcript of the team
-  return [...new Set(those())].sort();
+  return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }
 const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/teams/default/stream'];
 

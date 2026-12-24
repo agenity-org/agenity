@@ -18,6 +18,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,6 +72,7 @@ var (
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // #672 — central chepherd-hub URL for hub-relayed WebRTC A2A (empty = disabled)
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
+	runFlagReconnectAfter           string // how long a terminal of the page stays open
 	runFlagOrgID                    string // #672 — this daemon's org identity on the hub (X-Chepherd-Org)
 )
 
@@ -99,6 +101,8 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
 		"start the agents again that ran when Agenity ended, with their conversation; with =false they are shown and a person starts them (default from $AGENITY_AGENTS_COME_BACK)")
+	runCmd.Flags().StringVar(&runFlagReconnectAfter, "reconnect-after", cmp.Or(os.Getenv("CHEPHERD_RECONNECT_AFTER"), "15m"),
+		"how long a terminal or a stream of the dashboard stays open, for example 5m; then the dashboard connects again, and a sign-in gate in front of Agenity is asked again (default from $AGENITY_RECONNECT_AFTER)")
 	runCmd.Flags().Bool("headless", false, "changes nothing: Agenity always runs like this (accepted because services and images pass it)")
 	runCmd.Flags().StringVar(&runFlagListen, "listen", "127.0.0.1:8080", "HTTP/WS listen addr (set to '' to disable; for web/mobile clients)")
 	runCmd.Flags().StringVar(&runFlagWebDir, "web-dir", "", "folder with a built dashboard, to serve instead of the one in the program")
@@ -148,6 +152,14 @@ func init() {
 	rootCmd.AddCommand(runCmd)
 }
 
+// aTime reads a time such as 15m, of one second at least.
+func aTime(text string) (time.Duration, error) {
+	if d, err := time.ParseDuration(text); err == nil && d >= time.Second {
+		return d, nil
+	}
+	return 0, fmt.Errorf("%q is no time of a second or more; one is for example 15m", text)
+}
+
 func runRunCmd(cmd *cobra.Command, args []string) error {
 	// Whoever reads the output may go first, as tee does at Ctrl-C. Then a write
 	// fails, but it does not end the program and leave the agents behind: the loop
@@ -165,6 +177,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("--keychain-backend=openbao: %w", err)
 		}
 		keychain.Install(bao)
+	}
+
+	reconnectAfter, err := aTime(runFlagReconnectAfter)
+	if err != nil {
+		return fmt.Errorf("--reconnect-after or AGENITY_RECONNECT_AFTER: %w", err)
 	}
 
 	stateDir := runFlagStateDir
@@ -422,6 +439,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Dashboard = os.DirFS(runFlagWebDir)
 		}
 		rs.Profile = &prof
+		rs.ReconnectAfter = reconnectAfter
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()

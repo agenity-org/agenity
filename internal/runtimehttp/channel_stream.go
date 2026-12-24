@@ -102,6 +102,8 @@ func (s *Server) teamTranscriptStream(w http.ResponseWriter, r *http.Request, te
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	over := s.endOf(w) // the browser opens the stream again
+	defer over.Stop()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -130,6 +132,8 @@ func (s *Server) teamTranscriptStream(w http.ResponseWriter, r *http.Request, te
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-over.C:
 			return
 		case <-teamTick:
 			fmt.Fprintf(w, "event: tick\ndata: message\n\n")

@@ -60,6 +60,9 @@ fi
 [ -f web/dist/app/index.html ] || refuse "the dashboard is not built. In $(pwd): (cd web && npm ci && npm run build)"
 [[ "${PORT}" =~ ^[1-9][0-9]{0,4}$ && "${PORT}" -le 65535 && "${PORT}" -ne 9090 ]] ||
   refuse "CHEPHERD_PORT is ${PORT}. It has to be a number up to 65535, and not 9090, which the tools of the agents have."
+AFTER="${AGENITY_RECONNECT_AFTER:-15m}"
+[[ "${AFTER}" =~ ^([0-9]{1,6}[hms])+$ && "${AFTER}" =~ [1-9] ]] ||
+  refuse "AGENITY_RECONNECT_AFTER is ${AFTER}. It has to be whole hours, minutes or seconds, for example 5m or 1h30m."
 HELD="$(podman port chepherd 2>/dev/null || true)" # by the Agenity that this one replaces
 taken() { (: < "/dev/tcp/127.0.0.1/$1") 2>/dev/null && ! grep ":$1$" <<< "${HELD}" >/dev/null; }
 if taken 9090; then refuse "another program has port 9090 of this machine, which the agents need to reach Agenity's tools. If that is an \`agenity run\`, end it first."; fi
@@ -240,6 +243,7 @@ podman run \
   `# Verified: POST /mcp initialize+tools/list return valid JSON from inside agents.` \
   -e CHEPHERD_CLEANUP_ORPHANS_ON_START=${CHEPHERD_CLEANUP_ORPHANS_ON_START:-true} \
   ${AGENITY_AGENTS_COME_BACK:+-e AGENITY_AGENTS_COME_BACK="${AGENITY_AGENTS_COME_BACK}"} \
+  ${AGENITY_RECONNECT_AFTER:+-e AGENITY_RECONNECT_AFTER="${AGENITY_RECONNECT_AFTER}"} \
   ${CHEPHERD_FEDERATION_REGISTRY_URL:+-e CHEPHERD_FEDERATION_REGISTRY_URL="${CHEPHERD_FEDERATION_REGISTRY_URL}"} \
   `# #676 — join the hub-relayed federation mesh so the dashboard's Federation/Multi-host` \
   `# panes show hub-discovered peers. Set CHEPHERD_HUB_URL + CHEPHERD_ORG_ID to enable.` \

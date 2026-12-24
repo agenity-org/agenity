@@ -24,6 +24,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   - Agenity does not know who started the agents that already run. Only an orchestrator, a shepherd or you can pause or stop them.
   - These are rules of the tools. They do not hold for whoever has your sign-in token, or reaches the dashboard's port with `AGENITY_AUTH_MODE=none`; see the README on agents without containers and on that mode.
 - An agent that ended while it was still sending a call to a tool can no longer do anything with that call. The body of a call has to arrive within 30 seconds after its head now, in a POST request and over a WebSocket. A connection may be silent between two calls for as long as before.
+- **An open terminal does not go on for ever after the sign-in is over.** A sign-in gate in front of Agenity is asked only when a connection opens. A terminal that was open stayed open and took what was typed, also when the gate would have let nobody in any more. Now Agenity ends every terminal and every live stream of the dashboard after 15 minutes, at most a minute more, and the dashboard connects again by itself, so the gate is asked again. If you are signed in, you notice nothing: the screen stays as it is, and what you type meanwhile arrives. Only when the network is gone at that moment, and for about half a minute or longer, can typing be lost. If the gate refuses with 401 or 403, or sends the browser to a page to sign in, the dashboard closes its terminals after a few seconds, says that you have to sign in again or have no access any more, and stops trying. If it refuses in another way, the terminals end when their time is over, and say that you have to load the page again.
+  - `agenity run --reconnect-after=5m`, or `AGENITY_RECONNECT_AFTER=5m`, sets another time. `scripts/start.sh` passes the variable on; in `compose.yaml` you have to add it.
+  - How long an ended sign-in is still good also depends on your gate: on how often it looks whether somebody may still come in.
+  - A program of your own that keeps a terminal open is told after that time that the connection ends. It has to connect again, and gets the last output again, as with every new connection.
 
 ### Fixed
 
@@ -39,6 +43,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **An agent that you start with the wizard has the role that you chose there.** Until now Agenity noted each of them as a `worker`, a Tech Lead too. Now the others in the team see the real role, and what you write to the team without naming anybody goes to the one who leads it, for example its Tech Lead. When nobody leads it, as in the templates Solo and Pair, it goes to the one of your agents there that you started first. An agent that another one started gets it only when none of yours runs there. Agents that you already have stay workers, because Agenity did not store what you had chosen. If one of them is to arrange teams, give it the role `orchestrator`, in its settings under "membership".
 - An agent that another one starts without naming a team comes into the team of that one, also when you have moved that one to another team. When that one is in several teams, a team that it leads counts first. Until now it came into the team `default`, and with `spawn_worker` into any one of the teams of the one that started it.
 - `grant_channel` notes which teams it is about. Until now both names were lost.
+- **A terminal that loses its connection goes on where it was.** It showed the last output a second time. What you type while the dashboard connects again is sent afterwards. After about half a minute without one, the terminal says so; before, it stayed silent.
+- **A terminal on a slow line misses nothing in the middle.** When an agent wrote faster than the line could carry, parts of the output were left out and the screen could be wrong. Now the terminal gets all of it, or begins anew with the last part when it is too far behind.
+- A terminal that you closed stayed open inside Agenity until its agent wrote something. Now it ends at once.
 
 ## [0.10.0] — 2026-12-24
 

@@ -175,7 +175,9 @@ test.describe('terminals', () => {
       if (away) return void ws.close();
       const name = ws.url().split('/').at(-2)!;
       connected.set(ws, name);
-      ws.send(`I am ${name}\r\n`);
+      // As the daemon does it: where the output begins, and the output.
+      ws.send(JSON.stringify({ type: 'from', run: new URL(ws.url()).searchParams.get('run'), at: 0 }));
+      ws.send(Buffer.from(`I am ${name}\r\n`));
       ws.onClose(() => { connected.delete(ws); ws.close(); }); // the page hears of the end only from here
     });
   });

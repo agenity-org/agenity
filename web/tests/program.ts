@@ -1,10 +1,11 @@
 // The real program for a test of the page, with an agent that is a shell. It needs the
 // one with the dashboard in it, as the job "web" of ci.yml builds it:
 // `npm run build && (cd .. && go build -tags dashboard -o chepherd .)`.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { type AddressInfo } from 'node:net';
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +29,50 @@ export async function listening(server: Server) {
 /** The port of a page that is not Agenity's. */
 export const anotherPage = () => listening(createServer((_, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>another page</p>'); }));
 
+/** What stands in front of the program and decides who comes in, as a sign-in gate does. */
+export class Gate {
+  asked: string[] = [];
+  refuses: (path: string) => number = () => 0; // the code of the answer
+  sendsOn = ''; // to its sign-in page, in place of a code
+  open = new Set<Socket>(); // the WebSockets
+  count = (what: string) => this.asked.filter((path) => path.includes(what)).length;
+}
+/** A proxy that asks the program under another Host, as nginx does without a line about it. */
+export async function proxy(to: number, more: (req: IncomingMessage) => Record<string, string>, gate = new Gate(), tls?: { key: Buffer; cert: Buffer }) {
+  const headers = (req: IncomingMessage) => ({ ...req.headers, host: `127.0.0.1:${to}`, ...more(req) });
+  const refused = (req: IncomingMessage) => { gate.asked.push(req.url!); return gate.refuses(req.url!); };
+  const answer = (req: IncomingMessage, res: ServerResponse) => {
+    const code = refused(req);
+    if (gate.sendsOn) { res.writeHead(302, { location: gate.sendsOn }).end(); return; }
+    if (code) { res.writeHead(code, { 'content-type': 'application/json' }).end('{"error":"no session"}'); return; }
+    req.pipe(request({ host: '127.0.0.1', port: to, method: req.method, path: req.url, headers: headers(req) }, (r) => {
+      res.writeHead(r.statusCode!, r.headers);
+      r.pipe(res);
+    }).on('error', () => res.destroy()));
+  };
+  const server = (tls ? createSecureServer(tls, answer) : createServer(answer)) as Server;
+  server.on('upgrade', (req, socket: Socket) => {
+    const code = refused(req);
+    if (code) { socket.end(`HTTP/1.1 ${code} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`); return; }
+    const other = connect(to, '127.0.0.1');
+    gate.open.add(socket);
+    socket.on('close', () => gate.open.delete(socket));
+    other.write(`GET ${req.url} HTTP/1.1\r\n` + Object.entries(headers(req)).map(([k, v]) => `${k}: ${v}\r\n`).join('') + '\r\n');
+    for (const [one, two] of [[socket, other], [other, socket]]) one.on('error', () => two.destroy()).on('close', () => two.destroy()).pipe(two);
+  });
+  return listening(server);
+}
+
+/** A key and a certificate for these names, as Go's own tool makes them. */
+export function certificate(...names: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'agenity-tls-'));
+  const go = (args: string[], cwd?: string) => execFileSync('go', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    go(['run', join(go(['env', 'GOROOT']).trim(), 'src/crypto/tls/generate_cert.go'), '--host', names.join(','), '--ecdsa-curve', 'P256'], dir);
+    return { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 async function freePort() {
   const server = createServer();
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
@@ -37,12 +82,12 @@ async function freePort() {
 }
 
 /** The program with one agent, "mine": a shell. */
-export async function agenity(mode: 'none' | 'local') {
+export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'agenity-')), work = join(home, 'work'), state = join(home, 'state');
   mkdirSync(work);
   const port = await freePort(), tools = await freePort();
   const program = spawn(PROGRAM, ['run', '--headless', '--no-shepherd', '--state-dir', state, '--listen', `127.0.0.1:${port}`, '--mcp-listen', `127.0.0.1:${tools}`], {
-    env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AUTH_MODE: mode }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AUTH_MODE: mode, ...settings }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const a = {
     port, tools, work, token: '', said: '', names: async () => [] as string[],

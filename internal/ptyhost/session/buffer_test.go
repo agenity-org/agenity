@@ -135,3 +135,26 @@ func TestMaxRingBytes_SixteenMiB(t *testing.T) {
 		t.Fatalf("MaxRingBytes: got %d want %d (16 MiB)", MaxRingBytes, 16<<20)
 	}
 }
+
+// Whoever knows how much it has gets the rest, and no byte twice; or it gets all that
+// is here and sees by the place that something is missing.
+func TestRingBuffer_Since(t *testing.T) {
+	t.Parallel()
+	const ring = 7
+	r := NewRingBuffer(ring)
+	var all []byte
+	for i := range 40 {
+		for from := int64(-1); from <= int64(len(all))+1; from++ {
+			want := max(0, int64(len(all))-ring)
+			if from >= want && from <= int64(len(all)) {
+				want = from
+			}
+			if got, at := r.Since(from); at != want || !bytes.Equal(got, all[want:]) {
+				t.Fatalf("after %d bytes, from %d: %q at %d, want %q at %d", len(all), from, got, at, all[want:], want)
+			}
+		}
+		chunk := bytes.Repeat([]byte{byte('a' + i%26)}, i%4)
+		all = append(all, chunk...)
+		_, _ = r.Write(chunk)
+	}
+}
