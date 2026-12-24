@@ -4,7 +4,7 @@ name: release-images
 # container images per docs/V0.9.2-ARCHITECTURE.md §security:
 #   - cosign signs the image with GitHub OIDC (keyless)
 #   - syft generates SPDX SBOM
-#   - trivy scans for CVEs (fail on HIGH/CRITICAL)
+#   - trivy scans for CVEs (HIGH/CRITICAL; the summary says what it found)
 #   - grype double-scans for vulnerabilities
 #   - cosign attaches SBOM as in-toto attestation
 #
@@ -82,7 +82,8 @@ jobs:
       # bp-chepherd's CHEPHERD_BASE depends on the tag existing). cosign/syft/
       # trivy/grype are advisory: continue-on-error keeps a yanked scanner
       # action version or a transient HIGH/CRITICAL CVE from blocking the
-      # publish the e2e journey needs. They still surface in the run summary.
+      # publish the e2e journey needs. The summary at the end says what they found,
+      # and known-vulnerabilities.yml asks every morning about the libraries.
       - name: Install cosign
         continue-on-error: true
         uses: sigstore/cosign-installer@v3
@@ -90,6 +91,7 @@ jobs:
           cosign-release: 'v2.4.1'
 
       - name: Sign image with cosign (keyless via GitHub OIDC)
+        id: sign
         continue-on-error: true
         env:
           COSIGN_EXPERIMENTAL: '1'
@@ -108,6 +110,7 @@ jobs:
             > chepherd-sbom.spdx.json
 
       - name: Attach SBOM as cosign attestation
+        id: attest
         continue-on-error: true
         env:
           COSIGN_EXPERIMENTAL: '1'
@@ -125,7 +128,8 @@ jobs:
           path: chepherd-sbom.spdx.json
           retention-days: 90
 
-      - name: Trivy vulnerability scan (HIGH/CRITICAL gate)
+      - name: Trivy vulnerability scan (HIGH/CRITICAL)
+        id: trivy
         continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -135,7 +139,7 @@ jobs:
           ignore-unfixed: true
           format: 'table'
 
-      - name: Grype vulnerability scan (HIGH/CRITICAL gate)
+      - name: Grype vulnerability scan (HIGH/CRITICAL)
         continue-on-error: true
         uses: anchore/scan-action@v5
         id: grype
@@ -144,15 +148,38 @@ jobs:
           severity-cutoff: high
           fail-build: true
           only-fixed: true
+          output-format: table  # in the log; any other goes to a file that nobody sees
 
+      # The steps above may fail without a red run, so this says what each one did.
       - name: Print release summary
+        env:
+          IMAGE: ${{ steps.push.outputs.registry-path }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          SIGNED: ${{ steps.sign.outcome }}
+          ATTESTED: ${{ steps.attest.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
+          GRYPE: ${{ steps.grype.outcome }}
         run: |
-          echo "## Release: chepherd:${{ steps.tag.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Image: \`${{ steps.push.outputs.registry-path }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Digest: \`${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Signed with cosign (keyless via GitHub OIDC) — verify:" >> "$GITHUB_STEP_SUMMARY"
-          echo "  \`cosign verify --certificate-identity-regexp='^https://github.com/${{ github.repository }}/.*' --certificate-oidc-issuer='https://token.actions.githubusercontent.com' ${{ steps.push.outputs.registry-path }}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- SBOM attached as in-toto SPDX attestation — pull:" >> "$GITHUB_STEP_SUMMARY"
-          echo "  \`cosign download attestation ${{ steps.push.outputs.registry-path }}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Trivy + Grype CVE scan: PASS (no HIGH/CRITICAL with fix available)" >> "$GITHUB_STEP_SUMMARY"
+          scan() {
+            case "$2" in
+              success) echo "- $1: no known HIGH or CRITICAL fault with a repair" ;;
+              failure) echo "- $1: **NOT CLEAN**, or the scan itself failed: see its step in this run"
+                echo "::warning::$1: the image has known faults, or the scan failed" >&2 ;;
+              *) echo "- $1: **did not run** ($2)"; echo "::warning::$1 did not run" >&2 ;;
+            esac
+          }
+          {
+            echo "## Image $IMAGE"
+            echo
+            echo "- Digest: \`$DIGEST\`"
+            if [ "$SIGNED" = success ]; then
+              echo "- Signed with cosign (keyless, GitHub OIDC). Verify:"
+              echo "  \`cosign verify --certificate-identity-regexp='^https://github.com/$GITHUB_REPOSITORY/.*' --certificate-oidc-issuer='https://token.actions.githubusercontent.com' $IMAGE@$DIGEST\`"
+            else echo "- **NOT SIGNED** ($SIGNED)"; fi
+            if [ "$ATTESTED" = success ]; then
+              echo "- The list of its parts (SPDX) is attached:"
+              echo "  \`cosign download attestation $IMAGE@$DIGEST\`"
+            else echo "- **No list of its parts attached** ($ATTESTED)"; fi
+            scan Trivy "$TRIVY"
+            scan Grype "$GRYPE"
+          } >> "$GITHUB_STEP_SUMMARY"

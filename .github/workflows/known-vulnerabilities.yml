@@ -1,0 +1,51 @@
+name: known-vulnerabilities
+
+# Is a fault known in a library that the programs or the dashboard use? A new
+# one is published on any day, without a change here, so this asks every morning.
+# It is not among the checks a pull request must pass: someone else's news must
+# not stop a repair.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  pull_request:
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - 'web/package-lock.json'
+      - '.github/workflows/known-vulnerabilities.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    # Red when the code calls a function with a known fault, in the libraries or
+    # in Go itself.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ['.', 'relay']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: ${{ matrix.module }}
+
+  web:
+    # Red from "high" on, in Svelte and the terminal, which run in the browser. The
+    # dashboard is a set of finished files; astro and vite, which build them and add
+    # the few lines that start a page, are not asked about.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: web
