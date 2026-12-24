@@ -32,6 +32,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
       -X 'github.com/agenity-org/agenity/cmd.Commit=${COMMIT}' \
       -X 'github.com/agenity-org/agenity/cmd.BuildDate=${BUILDDATE}'" \
     -o /usr/local/bin/chepherd .
+# The licences of what is in the program and in the dashboard.
+COPY --from=web-builder /build/web ./web
+RUN go run ./scripts/third-party-notices
 
 # ─── Stage 3: runtime image ───────────────────────────────────────────────────
 FROM ubuntu:22.04
@@ -66,6 +69,7 @@ RUN useradd -m -u 1000 -s /bin/bash chepherd \
 COPY --from=go-builder  /usr/local/bin/chepherd /usr/local/bin/chepherd
 COPY --from=web-builder /build/web/dist          /app/web/dist
 COPY --from=go-builder  /build/catalog            /app/catalog
+COPY --from=go-builder  /build/LICENSE /build/THIRD_PARTY_NOTICES /app/
 COPY scripts/chepherd-entrypoint.sh             /usr/local/bin/chepherd-entrypoint
 RUN chmod +x /usr/local/bin/chepherd-entrypoint \
  && ln -s chepherd /usr/local/bin/agenity

@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -64,7 +65,7 @@ import (
 // listening on a port + calling http.Serve(listener, server.Handler()).
 type Server struct {
 	rt        *runtime.Runtime
-	WebDir    string            // optional: serve Astro static build from this dir
+	Dashboard fs.FS             // optional: the built web part
 	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
 	// tokenBefore: sign-in session without a container → the access token that
 	// was in the shared home when the sign-in began.
@@ -445,27 +446,8 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, target, http.StatusMovedPermanently)
 	})
 
-	// Static file serving — only active when --web-dir is set.
-	// SPA fallback: any path not matching a real file returns index.html.
-	if s.WebDir != "" {
-		fs := http.FileServer(http.Dir(s.WebDir))
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			// #143 — unknown API paths return JSON 404, not the SPA's
-			// index.html. The "API silently returns marketing HTML"
-			// antipattern was a debugging nightmare.
-			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api-v08/") {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`{"error":"unknown API path","path":"` + r.URL.Path + `"}`))
-				return
-			}
-			p := filepath.Join(s.WebDir, filepath.Clean("/"+r.URL.Path))
-			if _, err := os.Stat(p); os.IsNotExist(err) {
-				http.ServeFile(w, r, filepath.Join(s.WebDir, "index.html"))
-				return
-			}
-			fs.ServeHTTP(w, r)
-		})
+	if s.Dashboard != nil {
+		mux.HandleFunc("/", dashboardHandler(s.Dashboard))
 	}
 
 	return logMiddleware(s.authMiddleware(noWayUp(mux)))
@@ -515,7 +497,7 @@ func (s *Server) FederationHandler() http.Handler {
 //     token the operator pastes into the page; the bundle
 //     itself is just static HTML/JS)
 //   - /_astro/...    (static assets)
-//   - everything else served from WebDir (logo, fonts, etc.)
+//   - everything else of the dashboard (logo, fonts, etc.)
 //
 // When s.AuthToken is empty, this middleware is a no-op — useful for
 // dev mode (operator builds chepherd locally + runs without `auth`).

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agenity-org/agenity/internal/runtimehttp"
+	"github.com/agenity-org/agenity/web"
 )
 
 // Set at build time via -ldflags. See the Makefile.
@@ -27,6 +28,11 @@ var versionCmd = &cobra.Command{
 		fmt.Printf("  built:      %s\n", BuildDate)
 		fmt.Printf("  go:         %s\n", runtime.Version())
 		fmt.Printf("  os/arch:    %s/%s\n", runtime.GOOS, runtime.GOARCH)
+		dashboard := "not in this program"
+		if web.Dashboard() != nil {
+			dashboard = "in this program"
+		}
+		fmt.Printf("  dashboard:  %s\n", dashboard)
 	},
 }
 

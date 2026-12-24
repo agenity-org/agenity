@@ -44,14 +44,14 @@ podman exec chepherd rm /home/chepherd/.local/state/chepherd/auth.printed
 scripts/stop.sh && scripts/start.sh
 ```
 
-To install only the command-line program on Linux or macOS, without the dashboard:
+To install Agenity on Linux or macOS without the images:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public/install.sh | sh
 agenity run
 ```
 
-It stays in the foreground, and Ctrl-C ends it and its agents. Agents are started in the dashboard: `agenity run` prints the commands that build it for your version, with git and Node 22. Started with `--web-dir` it prints the address of the dashboard. The sign-in token is in the file that it names.
+It prints the address of the dashboard and the file with the sign-in token. It stays in the foreground, and Ctrl-C ends it and its agents. A program that you build yourself contains the dashboard only with `go build -tags dashboard .`, after `npm ci && npm run build` in `web`; `agenity version` says whether it does.
 
 Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.
 

@@ -77,8 +77,19 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      # As release.yml does it, so that a mistake shows before a release: the dashboard,
+      # the licences of what is in it, and the program that contains it.
+      - run: npm ci --ignore-scripts
       - run: npm run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - run: go run ./scripts/third-party-notices
+        working-directory: .
+      - run: go build -tags dashboard -o chepherd .
+        working-directory: .
+      - run: go run ./scripts/third-party-notices -check chepherd
+        working-directory: .
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium

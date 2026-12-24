@@ -46,6 +46,7 @@ import (
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
+	"github.com/agenity-org/agenity/web"
 )
 
 var (
@@ -96,7 +97,7 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().Bool("headless", false, "changes nothing: Agenity always runs like this (accepted because services and images pass it)")
 	runCmd.Flags().StringVar(&runFlagListen, "listen", "127.0.0.1:8080", "HTTP/WS listen addr (set to '' to disable; for web/mobile clients)")
-	runCmd.Flags().StringVar(&runFlagWebDir, "web-dir", "", "folder with the built dashboard, web/dist in the repository (empty = no dashboard)")
+	runCmd.Flags().StringVar(&runFlagWebDir, "web-dir", "", "folder with a built dashboard, to serve instead of the one in the program")
 	runCmd.Flags().StringVar(&runFlagMCPListen, "mcp-listen", "", "MCP HTTP/WS listen addr (default: $CHEPHERD_MCP_LISTEN or "+mcpserver.DefaultListenAddr+")")
 	// #225 row C1 — federation peer registry. Empty string disables;
 	// when set, this chepherd announces itself + polls for peers + caches
@@ -401,7 +402,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
 		endSignIns = rs.EndSignIns
-		rs.WebDir = runFlagWebDir
+		rs.Dashboard = web.Dashboard()
+		if runFlagWebDir != "" {
+			rs.Dashboard = os.DirFS(runFlagWebDir)
+		}
 		rs.Profile = &prof
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
@@ -687,7 +691,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			go bootstrapShepherd(rt, shepSess)
 		}
 	}
-	fmt.Println("\n" + whereToGo(runFlagListen, runFlagWebDir))
+	fmt.Println("\n" + whereToGo(runFlagListen, runFlagWebDir, web.Dashboard() != nil))
 	if authToken != "" {
 		fmt.Printf("Sign-in token: in the file %s\n", filepath.Join(stateDir, "auth.printed"))
 	}

@@ -57,7 +57,6 @@ func TestP0_562_Handler_RequiresBearerForFedPath(t *testing.T) {
 	srv := &Server{
 		OrgID:     "bob.example",
 		AuthToken: "secret-bearer-token",
-		WebDir:    "",
 	}
 
 	h := srv.Handler()

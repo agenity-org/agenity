@@ -30,7 +30,11 @@ type installation struct {
 
 func newInstallation(t *testing.T, node bool) *installation {
 	t.Helper()
-	bin, dir := buildDaemon(t), t.TempDir()
+	without, dir := buildDaemon(t), t.TempDir()
+	with, err := build(t, withDashboard(t, map[string]string{"index.html": "the first page", "app/index.html": "the dashboard"})...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if real, err := filepath.EvalSymlinks(dir); err == nil { // macOS
 		dir = real
 	}
@@ -50,16 +54,19 @@ func newInstallation(t *testing.T, node bool) *installation {
 			t.Fatal(err)
 		}
 	}
+	goStandIn := `case "$1 $3" in version*) echo go version go1.25.0; exit;; "build dashboard") bin="` + with + `";; *) bin="` + without + `";; esac
+		while [ "$1" != -o ]; do shift; done; cat "$bin" > "$2"`
 	standIns := map[string]string{
 		"git":       `[ "$1" != clone ] || mkdir -p "$3/.git" "$3/web"`,
-		"go":        `case "$1" in version) echo go version go1.25.0;; build) while [ "$1" != -o ]; do shift; done; cat "` + bin + `" > "$2";; esac`,
+		"go":        goStandIn,
 		"systemctl": "true",
 		"xdg-open":  `echo "$1" >> "` + i.opened + `"`,
 		"open":      `echo "$1" >> "` + i.opened + `"`,
 	}
 	if node {
 		standIns["node"] = "echo v22.0.0"
-		standIns["npm"] = `[ "$1" != run ] || { mkdir -p dist/app && echo "the dashboard" > dist/app/index.html; }`
+		// In an update npm ci fails: the old development server still uses node_modules.
+		standIns["npm"] = `[ "$1" != ci ]`
 	}
 	for name, does := range standIns {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+does+"\n"), 0o700); err != nil {
@@ -164,8 +171,7 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	unit, _ := os.ReadFile(filepath.Join(i.home, ".config/systemd/user/chepherd.service"))
 	for _, want := range []string{
 		`ExecStart="` + i.home + `/.local/bin/chepherd" run --cwd "` + strings.Replace(i.work, "%", "%%", 1) + `" `,
-		` --state-dir "` + i.state("") + `" `,
-		` --web-dir "` + i.home + `/src/chepherd/web/dist"` + "\n",
+		` --state-dir "` + i.state("") + `"` + "\n",
 	} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("the service does not have %s: %s", want, unit)
