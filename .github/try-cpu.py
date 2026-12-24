@@ -6,7 +6,8 @@ def api(method, path, body=None):
     r = urllib.request.Request('http://127.0.0.1:8080' + path, json.dumps(body).encode() if body else None, {'Content-Type': 'application/json'}, method=method)
     return urllib.request.urlopen(r, timeout=60).read()
 cpu = lambda: int(sh('docker exec work cat /sys/fs/cgroup/cpu.stat').split()[1]) / 1e6
-sh('docker exec work sh -c "mkdir -p ~/files && cp -r /usr/local/lib/node_modules ~/files/"')
+# Go's own source, a home with real code in it.
+sh('cp -rL "$(go env GOROOT)/src" files && find files -type f ! -name "*.go" -delete; chmod -R a+rX files; docker cp files work:/home/chepherd/files')
 print('RESULT files in the home:', sh('docker exec work sh -c "find ~ -type f | wc -l"'), flush=True)
 time.sleep(10)
 for what in ('nobody works', 'three agents just started'):
