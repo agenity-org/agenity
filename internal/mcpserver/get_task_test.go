@@ -63,7 +63,7 @@ func (f *fakeTaskStore) Delete(_ context.Context, _ string) error { return nil }
 // raw rpcErr code.
 func dispatchGetTask(s *Server, caller, taskID string) (int, map[string]any) {
 	args := json.RawMessage(`{"taskID":"` + taskID + `"}`)
-	inner := s.toolCallDirect(nil, "get_task", args, caller)
+	inner := s.toolCallDirect(nil, "get_task", args, who{caller, true})
 	if inner.Error != nil {
 		return inner.Error.Code, nil
 	}

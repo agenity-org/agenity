@@ -842,7 +842,7 @@
   }
   async function doLogin() {
     const t = loginInput.trim();
-    if (!t) { loginError = 'paste the bootstrap token'; return; }
+    if (!t) { loginError = 'paste the sign-in token'; return; }
     try {
       takesToken = (await askAuth(30_000)) !== 'none'; // it can run in the other mode by now
       loginError = takesToken ? await keepIfTaken(30_000, t) : '';
@@ -1260,7 +1260,7 @@
       <div class="login-card">
         <div class="login-mark">workspaces</div>
         <h1>Welcome back</h1>
-        <p>Paste the bootstrap token Agenity printed at startup.</p>
+        <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
         {#if loginError}<div class="login-err">{loginError}</div>{/if}
         <button class="login-btn" onclick={doLogin}>Enter</button>

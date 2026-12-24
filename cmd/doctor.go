@@ -324,8 +324,8 @@ func runDoctorMCP() error {
 		fmt.Printf("  ✗ WS handshake FAILED: HTTP %d %v\n", code, err)
 		fmt.Println()
 		if code == http.StatusUnauthorized {
-			fmt.Println("    HINT: HTTP 401 — Agenity MCP server rejected CHEPHERD_TOKEN.")
-			fmt.Println("    HINT: token may be stale (Agenity container regenerated since agent spawn) OR token wasn't injected into agent env.")
+			fmt.Println("    HINT: HTTP 401 — Agenity does not know the CHEPHERD_TOKEN that this command has.")
+			fmt.Println("    HINT: run it in an agent, which has a credential of its own until it ends, or set CHEPHERD_TOKEN to your sign-in token.")
 		} else {
 			fmt.Println("    HINT: WS upgrade rejected. Check Agenity MCP server logs for [chepherd-mcp] auth REJECTED entries.")
 		}

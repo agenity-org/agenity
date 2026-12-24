@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/agenity-org/agenity/internal/envalias" // the program has it
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 )
 
@@ -48,7 +50,6 @@ type process struct {
 
 type daemonSetup struct {
 	Runtime string
-	Token   string
 	Env     []string
 }
 
@@ -86,7 +87,6 @@ func standInDaemon(dir string) {
 		rt.containerRuntime = &DockerRuntime{}
 	}
 	rt.spawner = &LocalRuntimeSpawner{cr: rt.containerRuntime}
-	rt.SetAgentEnv("CHEPHERD_TOKEN", setup.Token)
 	_, s, err := rt.Spawn(SpawnSpec{
 		Name:      "worker",
 		AgentSlug: "recorder",
@@ -168,7 +168,6 @@ func writeStandIn(t *testing.T, bin, name, dir string) {
 
 func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 	// Every value that must stay out of sight holds the word "marker".
-	const token = "marker-daemon-token"
 	given := map[string]string{
 		"GITHUB_TOKEN":      "marker-git-token",
 		"ANTHROPIC_API_KEY": "marker-api-key",
@@ -217,18 +216,36 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 			saveJSON(filepath.Join(dir, "agents.json"), []map[string]any{{
 				"slug": "recorder", "binary": exe, "defaultArgs": []string{"-standin-agent", dir},
 			}})
-			saveJSON(filepath.Join(dir, "daemon.json"), daemonSetup{Runtime: runtimeName, Token: token, Env: env})
+			saveJSON(filepath.Join(dir, "daemon.json"), daemonSetup{Runtime: runtimeName, Env: env})
 
 			own := map[string]string{
-				"PATH":            bin + ":" + os.Getenv("PATH"),
-				"HOME":            filepath.Join(dir, "home"),
-				"TERM":            "dumb",
-				"DOCKER_HOST":     "unix:///the/daemon/uses/docker.sock",
-				"CONTAINER_HOST":  "unix:///the/daemon/uses/podman.sock",
-				"XDG_RUNTIME_DIR": dir,
-				"DAEMON_KEY":      "marker-of-the-daemon's-environment",
-				"LEADING":         "from the daemon",
-				"COLORTERM":       "from the daemon",
+				"PATH":              bin + ":" + os.Getenv("PATH"),
+				"HOME":              filepath.Join(dir, "home"),
+				"TERM":              "dumb",
+				"DOCKER_HOST":       "unix:///the/daemon/uses/docker.sock",
+				"CONTAINER_HOST":    "unix:///the/daemon/uses/podman.sock",
+				"XDG_RUNTIME_DIR":   dir,
+				"DAEMON_KEY":        "marker-of-the-daemon's-environment",
+				"ASKED_FOR":         "marker-of-a-name-in-the-setting",
+				"AGENITY_AGENT_ENV": "ASKED_FOR, CHEPHERD_TOKEN",
+				"LC_ALL":            "C.UTF-8",
+				"TZ":                "Asia/Muscat",
+				"no_proxy":          "localhost",
+				"LLM_BASE_URL":      "http://model.example",
+				"LLM_API_KEY":       "marker-key-for-that-address",
+				// The agent has an ANTHROPIC_API_KEY for another place.
+				"ANTHROPIC_BASE_URL":   "http://gateway.example",
+				"ANTHROPIC_AUTH_TOKEN": "marker-of-the-gateway",
+				"LC_TERMINAL":          "of the person",
+				// The daemon's own.
+				"CHEPHERD_TOKEN":           "marker-token-of-the-person",
+				"AGENITY_TOKEN":            "marker-token-of-the-person",
+				"CHEPHERD_HUB_TURN_SECRET": "marker-relay",
+				"AGENITY_TURN_SERVERS":     "relay:3478:user:marker-relay",
+				"IOGRID_AUTH_TOKEN":        "marker-iogrid",
+				"CHEPHERD_AUTH_MODE":       "local",
+				"LEADING":                  "from the daemon",
+				"COLORTERM":                "from the daemon",
 			}
 			for _, name := range personsTerminal {
 				own[name] = "of the person"
@@ -252,19 +269,35 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 			if !strings.Contains(printed, "worker: session.New OK") {
 				t.Fatalf("the start is not in the log:\n%s", printed)
 			}
+			var agent process
+			loadJSON(filepath.Join(dir, "agent.json"), &agent)
+			credential := envSliceToMap(agent.Env)["CHEPHERD_TOKEN"]
 			for _, line := range strings.Split(printed, "\n") {
-				if strings.Contains(line, "marker") {
+				if strings.Contains(line, "marker") || strings.Contains(line, credential) {
 					t.Errorf("a value is in the log: %s", line)
 				}
 			}
-
-			var agent process
-			loadJSON(filepath.Join(dir, "agent.json"), &agent)
 			if got := strings.Join(agent.Argv, "|"); got != "an argument|$HOME 'and' \"quotes\"" {
 				t.Errorf("arguments of the agent = %s", got)
 			}
 			got := envSliceToMap(agent.Env)
-			want := map[string]string{"CHEPHERD_TOKEN": token, "CHEPHERD_AGENT_NAME": "worker", "DAEMON_KEY": own["DAEMON_KEY"]}
+			want := map[string]string{"CHEPHERD_AGENT_NAME": "worker"}
+			for _, name := range []string{"ASKED_FOR", "LC_ALL", "TZ", "no_proxy", "LLM_BASE_URL", "LLM_API_KEY"} {
+				want[name] = own[name]
+			}
+			if b, err := base64.RawURLEncoding.DecodeString(credential); err != nil || len(b) != 32 {
+				t.Errorf("CHEPHERD_TOKEN is %q, no credential of the agent's own", credential)
+			}
+			for name, value := range got {
+				if strings.Contains(value, "marker-relay") || strings.Contains(value, "marker-iogrid") || strings.Contains(value, "marker-token") {
+					t.Errorf("the agent got the daemon's %s", name)
+				}
+			}
+			for _, name := range []string{"DAEMON_KEY", "CHEPHERD_AUTH_MODE", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"} { // the rest of the daemon's environment
+				if _, set := got[name]; set != (runtimeName == "bare") {
+					t.Errorf("the agent got %s: %v", name, set)
+				}
+			}
 			for name, value := range given {
 				want[name] = value
 			}
@@ -280,7 +313,9 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 					t.Errorf("the agent got %s = %q, which is about the terminal of the person", name, v)
 				}
 			}
-			want["LEADING"] = own["LEADING"]
+			if runtimeName == "bare" {
+				want["LEADING"] = own["LEADING"]
+			}
 			if runtimeName == "podman" {
 				// podman cuts what stands in front of a name; the stored one comes last.
 				delete(want, " LEADING")
@@ -312,13 +347,17 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				t.Errorf("%d variables are left out, want %d:\n%s", n, len(leftOut), printed)
 			}
 
+			if !strings.Contains(printed, "worker: it does not get the ANTHROPIC_BASE_URL of the daemon") {
+				t.Errorf("the log does not say what it does not get:\n%s", printed)
+			}
+
 			var client process
 			loadJSON(filepath.Join(dir, "client.json"), &client)
 			if client.Argv[0] != runtimeName {
 				t.Fatalf("started %s, want %s", client.Argv[0], runtimeName)
 			}
 			for _, a := range client.Argv {
-				if strings.Contains(a, "marker") {
+				if strings.Contains(a, "marker") || strings.Contains(a, credential) {
 					t.Errorf("a value is on the command line: %q", a)
 				}
 			}

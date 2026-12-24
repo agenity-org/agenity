@@ -526,7 +526,7 @@ func TestATeamChangesWhileAStartFails(t *testing.T) {
 			if now := p.next(); in(now, "boss", "") != in2(c.want) {
 				t.Errorf("killed before the start, boss is %q", in(now, "boss", ""))
 			}
-			r.giveBack("boss", d, true)
+			r.giveBack("boss", "", d, true)
 			r.starts.Done()
 			sees("after the first one")
 

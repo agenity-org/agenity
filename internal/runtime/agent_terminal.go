@@ -1,7 +1,5 @@
 package runtime
 
-import "slices"
-
 // The terminal of an agent is the one in the dashboard, also when the daemon was
 // started in another one. claude-code draws other marks on a text console, does
 // not take Enter in screen, and asks about the terminal's settings in an editor.
@@ -21,13 +19,4 @@ var personsTerminal = []string{
 	"ALACRITTY_LOG", "CURSOR_TRACE_ID", "GNOME_TERMINAL_SERVICE", "ITERM_SESSION_ID", "KITTY_WINDOW_ID", "KONSOLE_VERSION", "LC_TERMINAL",
 	"TERMINATOR_UUID", "TILIX_ID", "VTE_VERSION", "WT_SESSION", "XTERM_VERSION", "ZED_TERM",
 	"COLORFGBG", "COLUMNS", "LINES",
-}
-
-// withoutPersonsTerminal returns env without them. What was set for this agent
-// stays.
-func withoutPersonsTerminal(env []string, set map[string]string) []string {
-	return stripEnv(env, slices.DeleteFunc(slices.Clone(personsTerminal), func(name string) bool {
-		_, ours := set[name]
-		return ours
-	})...)
 }

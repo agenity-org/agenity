@@ -102,7 +102,7 @@
 
   async function attemptLogin() {
     const t = tokenInput.trim();
-    if (!t) { loginError = 'paste the bootstrap token'; return; }
+    if (!t) { loginError = 'paste the sign-in token'; return; }
     probing = true; loginError = '';
     storeToken(t);
     const ok = await probeAuth(t);
@@ -164,13 +164,12 @@
   <div class="login-page" role="dialog" aria-labelledby="login-heading">
     <div class="login-card">
       <h2 id="login-heading">🔑 Agenity login</h2>
-      <p class="prose">Paste the bootstrap token Agenity printed at startup.</p>
-      <p class="prose tiny">Find it in Agenity's stdout (right after the “Bootstrap token (operator):” banner), or read it from <code>$STATE_DIR/auth.printed</code> where <code>$STATE_DIR</code> is the path you passed to <code>--state-dir</code> at boot.</p>
+      <p class="prose">Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
       <textarea
         bind:value={tokenInput}
         placeholder="eyJhbGc…"
         rows="4"
-        aria-label="Agenity bootstrap token"
+        aria-label="Agenity sign-in token"
         autocomplete="off"
         spellcheck="false"
       ></textarea>
@@ -212,7 +211,6 @@
   }
   h2 { font-size: 1.1rem; margin: 0; }
   .prose { color: var(--fg-muted, #aaa); margin: 0; font-size: 0.88rem; line-height: 1.5; }
-  .prose.tiny { font-size: 0.78rem; }
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     background: var(--bg, #0a0a0a); padding: 0.1rem 0.3rem; border-radius: 3px;

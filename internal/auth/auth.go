@@ -153,6 +153,7 @@ func (p *LocalProvider) IssueBootstrapToken(_ context.Context, subject string, t
 		"sub": subject,
 		"iat": now.Unix(),
 		"exp": now.Add(ttl).Unix(),
+		"jti": rand.Text(), // else two of the same second are one and the same
 	}
 	h, _ := json.Marshal(header)
 	c, _ := json.Marshal(claims)

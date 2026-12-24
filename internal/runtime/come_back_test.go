@@ -919,6 +919,12 @@ func TestAStopWhileTheStartEnds(t *testing.T) {
 		if rows, err := p.store.DesiredAgents().List(context.Background()); err != nil || len(rows) != 0 || len(running(r)) != 0 {
 			t.Fatalf("round %d: %d rows, %v, %v run", n, len(rows), err, running(r))
 		}
+		r.mu.Lock()
+		left := len(r.credentials)
+		r.mu.Unlock()
+		if left != 0 {
+			t.Fatalf("round %d: its credential still works", n)
+		}
 	}
 }
 

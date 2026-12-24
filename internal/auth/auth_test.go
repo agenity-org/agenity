@@ -34,6 +34,19 @@ func TestOnlyLocalAndNoneAreModes(t *testing.T) {
 	}
 }
 
+// Who replaces a token wants another one, however soon.
+func TestNoTwoTokensAreTheSame(t *testing.T) {
+	p, err := NewLocalProvider(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err1 := p.IssueBootstrapToken(t.Context(), "operator", 0)
+	two, err2 := p.IssueBootstrapToken(t.Context(), "operator", 0)
+	if err1 != nil || err2 != nil || one == two {
+		t.Errorf("the second token is the first one: %v (%v, %v)", one == two, err1, err2)
+	}
+}
+
 // Anyone can guess a short secret and sign with it.
 func TestAShortSecretIsReplaced(t *testing.T) {
 	for _, size := range []int{0, 1, 31, 32, 40} {

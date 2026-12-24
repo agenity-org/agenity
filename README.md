@@ -39,7 +39,7 @@ Open <http://127.0.0.1:8083/app/> and paste the sign-in token:
 podman exec chepherd cat /home/chepherd/.local/state/chepherd/auth.printed
 ```
 
-The token does not expire. To replace it, delete that file and restart; the old token stops working:
+The token is for you and your own programs. Agents do not get it: each has a credential of its own, a new one at every start, that opens only the tools for agents. The token does not expire. To replace it, delete that file and restart; the old token stops working:
 
 ```bash
 podman exec chepherd rm /home/chepherd/.local/state/chepherd/auth.printed
@@ -70,7 +70,11 @@ For agents in containers, build the image they run in, in a clone of this reposi
 
 An agent in a container works with your user number, so that it can write in the folder that you start it in. What it leaves there runs with your rights when you use it on your machine, for example a script, a Git hook, or a setting in `.git/config` that git obeys already at `git status`. If you do not trust what an agent works on, give it a clone of its own. If it broke out of its container, it could reach your files, and SELinux would not stop it, because its labels are switched off for these containers. An agent in a container reaches the internet, your local network, and what listens on all addresses of your machine.
 
-Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
+In its container an agent gets only a few variables of the environment in which you start `agenity run`: the language, the time zone, the proxy (with its password, if the address holds one), the names of the models, and the address of a model server together with its key, such as `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`. When it needs others, name them: `AGENITY_AGENT_ENV=NAME,NAME agenity run`. What you name there goes to the agents as it is, an address without its key too, and a program sends to that address whatever it can sign in with. With `scripts/start.sh` and `compose.yaml` Agenity runs in a container itself and does not have the variables of your shell. There, store what your agents need in the dashboard, or add the variable and `AGENITY_AGENT_ENV` to the container's environment.
+
+Without podman or Docker, agents run directly on your machine, with your files, your sign-in and all variables of your shell, and are not separated from each other. An agent there can read all that you can read, also your sign-in token for Agenity, the keys that you stored in it, and the files and credentials of the other agents. When `ANTHROPIC_BASE_URL` is set without a key for it, Claude Code agents send your sign-in for Claude to that server, as Claude Code does when you start it yourself. Use podman or Docker when agents work on something that you do not trust. As with Claude Code itself, the settings in a repository act on the agents that work there: start agents only on repositories that you trust.
+
+Without podman or Docker, Gemini, Qwen, opencode and Copilot agents get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
 
 A proxy in front of Agenity must pass on the address that is in the browser, in the header `Host` or `X-Forwarded-Host`; for nginx that is `proxy_set_header Host $http_host;`. By it Agenity knows its own page: other pages in your browser can start nothing, open no terminal and not show the dashboard in a frame. Without the sign-in token (`AGENITY_AUTH_MODE=none`, for a sign-in gate of your own) open the dashboard over https. Over plain http it then works at `localhost`, at an IP address, and at a name without a dot or one that ends in `.local`, `.lan`, `.internal`, `.home.arpa` or `.test`; at another name, such as the full name of a machine in a tailnet, it opens no terminal and starts no agent.
 
@@ -78,7 +82,7 @@ A proxy in front of Agenity must pass on the address that is in the browser, in 
 
 Good for demos and internal use. Known limits:
 
-- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. The gate has to pass `/healthz` on too. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody, so its ports must be reachable only through the gate.
+- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. The gate has to pass `/healthz` on too. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody who comes to the dashboard, so its port must be reachable only through the gate. An agent can reach that port behind the gate, and there it can do all that you can do.
 - On Kubernetes no agent starts by default: Agenity then looks for an operator that is not built, and agents in pods of their own are not built either ([#653](https://github.com/agenity-org/agenity/issues/653)). What works is one Pod with the agents beside the daemon, not separated from it. Give that Pod's account no rights in the cluster, because the agents could use them too. Set `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, and use an image that also holds the agents' programs; ours does not.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Messages between agents carry text only.

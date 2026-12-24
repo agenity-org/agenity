@@ -16,7 +16,8 @@ import (
 type house struct {
 	t                *testing.T
 	bin, home, state string
-	*startedDaemon   // the one that runs now
+	*startedDaemon          // the one that runs now
+	token            string // of the person; with it, a call counts for the agent that it names
 	asked            int
 }
 
@@ -27,8 +28,13 @@ func (h *house) starts(args ...string) {
 	if h.startedDaemon != nil {
 		h.stop()
 	}
-	h.startedDaemon = startDaemon(h.t, h.bin, h.state, []string{"HOME=" + h.home, "CHEPHERD_AUTH_MODE=none"}, append([]string{"--no-shepherd", "--agents-come-back=false"}, args...)...)
+	h.startedDaemon = startDaemon(h.t, h.bin, h.state, []string{"HOME=" + h.home}, append([]string{"--no-shepherd", "--agents-come-back=false"}, args...)...)
 	h.serves(h.http, "/healthz")
+	token, err := os.ReadFile(filepath.Join(h.state, "auth.printed"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.token = string(token)
 	clone := filepath.Join(h.state, "workspaces/clone")
 	if err := os.MkdirAll(clone, 0o700); err != nil {
 		h.t.Fatal(err)
@@ -56,6 +62,7 @@ func (h *house) post(address, agent string, body any) (int, string) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Chepherd-Agent", agent)
+	req.Header.Set("Authorization", "Bearer "+h.token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)

@@ -96,9 +96,10 @@ func (s *Server) handleStreamableHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStreamablePOST(w http.ResponseWriter, r *http.Request) {
-	if code, msg := s.requireAuth(r); code != 0 {
-		fmt.Fprintf(os.Stderr, "[chepherd-mcp] streamable POST auth REJECTED from %s: %s\n", r.RemoteAddr, msg)
-		http.Error(w, msg, code)
+	agent, ok := s.caller(r, r.Header.Get("X-Chepherd-Agent"))
+	if !ok {
+		fmt.Fprintf(os.Stderr, "[chepherd-mcp] streamable POST auth REJECTED from %s: %s\n", r.RemoteAddr, errNoCaller)
+		http.Error(w, errNoCaller, http.StatusUnauthorized)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
@@ -130,8 +131,7 @@ func (s *Server) handleStreamablePOST(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agent := r.Header.Get("X-Chepherd-Agent")
-	resp := s.dispatchWithAgent(&req, agent)
+	resp := s.dispatch(&req, agent)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 }
@@ -145,8 +145,9 @@ func (s *Server) handleStreamablePOST(w http.ResponseWriter, r *http.Request) {
 // sseKeepAliveInterval for the #copilot ~11-min disconnect RCA). Future
 // Waves push task-progress / log events through this same channel.
 func (s *Server) handleStreamableGET(w http.ResponseWriter, r *http.Request) {
-	if code, msg := s.requireAuth(r); code != 0 {
-		http.Error(w, msg, code)
+	sent := r.Header.Get("X-Chepherd-Agent")
+	if _, ok := s.caller(r, sent); !ok {
+		http.Error(w, errNoCaller, http.StatusUnauthorized)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -178,6 +179,9 @@ func (s *Server) handleStreamableGET(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			if _, ok := s.caller(r, sent); !ok {
+				return // the agent has ended
+			}
 			// SSE comment frame (line starts with ":") — ignored by
 			// conformant SSE clients, but keeps the stream from going
 			// idle so the client transport doesn't reap it. A write

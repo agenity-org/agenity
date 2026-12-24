@@ -72,13 +72,14 @@ func (h *household) startDaemon() {
 		h.t.Fatal(err)
 	}
 	tools := mcpserver.New(rt)
+	tools.SetAuthToken("person") // with it, a call counts for the agent that it names
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
 	if err := tools.AddHTTPListener("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
-	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp"
+	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp?token=person"
 	h.t.Cleanup(func() {
 		tools.Stop()
 		for _, info := range rt.List() {

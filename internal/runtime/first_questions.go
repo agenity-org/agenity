@@ -41,6 +41,12 @@ var firstQuestions = []firstQuestion{
 	{"terminal setup?", regexp.MustCompile(`^No, maybe later`)},        // "Yes" changes the settings of the person's editor
 }
 
+// gatewayKey is the answer when the key is for a keylessGateway: after "No"
+// claude-code sends the person's sign-in there. In all other cases it stays "No":
+// Anthropic takes money for each use of such a key, and a server for which there is
+// a token must not get another key beside it.
+var gatewayKey = firstQuestion{"Do you want to use this API key", regexp.MustCompile(`^Yes`)}
+
 // terminal is what the code here needs of a session.
 type terminal interface {
 	RingSnapshot() []byte
@@ -62,21 +68,26 @@ const (
 	enterLooks = 20
 )
 
-// answering has the sessions whose start is under way, each with a lock: two that
-// answer at a time would press keys for each other.
+// answering has the sessions whose start is under way.
 var answering sync.Map
+
+type underWay struct {
+	sync.Mutex      // two that answer at a time would press keys for each other
+	gateway    bool // the agent may use its ANTHROPIC_API_KEY
+}
 
 // AnswerFirstQuestions answers what claude-code asks at its start. It returns true
 // when claude-code takes messages, and false when the session has ended before. No
 // clock ends it: a start can be slow, and a question that Agenity cannot answer
 // is left to a person.
 func AnswerFirstQuestions(sess *session.Session) bool {
-	one, _ := answering.LoadOrStore(sess, new(sync.Mutex))
-	one.(*sync.Mutex).Lock()
-	defer one.(*sync.Mutex).Unlock()
+	v, _ := answering.LoadOrStore(sess, new(underWay))
+	one := v.(*underWay)
+	one.Lock()
+	defer one.Unlock()
 	defer answering.Delete(sess)
 	defer sess.Starting(false)
-	if !answerFirstQuestions(sess, sess.ID) {
+	if !answerFirstQuestions(sess, sess.ID, one.gateway) {
 		return false
 	}
 	fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: nothing is asked any more\n", sess.ID)
@@ -130,7 +141,7 @@ func enterAgain(t terminal, text string, since time.Time) (stays bool) {
 	}
 }
 
-func answerFirstQuestions(t terminal, name string) (ready bool) {
+func answerFirstQuestions(t terminal, name string, gateway bool) (ready bool) {
 	before, handled, changed, said := "", "", time.Now(), false
 	for every := lookEvery; ; {
 		select {
@@ -141,6 +152,9 @@ func answerFirstQuestions(t terminal, name string) (ready bool) {
 		q, options, marked, ready := look(t)
 		if ready {
 			return true
+		}
+		if gateway && q != nil && q.asks == gatewayKey.asks {
+			q = &gatewayKey
 		}
 		now := ""
 		if q != nil {

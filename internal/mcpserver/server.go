@@ -70,10 +70,7 @@ type Server struct {
 	// since claude-code's HTTP transport requires a TCP URL).
 	extraListeners []net.Listener
 	extraServers   []*http.Server
-	// AuthToken (#139/#153) is the shared-secret bearer token clients
-	// must present. Set via SetAuthToken before StartHTTP. Empty string
-	// disables the check; the daemon leaves it empty only in the mode
-	// CHEPHERD_AUTH_MODE=none, behind a sign-in gate.
+	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 
 	// a2aBaseURL is the daemon's externally-reachable base URL
@@ -105,21 +102,38 @@ func (s *Server) sseKeepAlive() time.Duration {
 	return sseKeepAliveInterval
 }
 
-// SetAuthToken configures the bearer token required on every WS upgrade
-// and /mcp/rpc request. Empty string disables enforcement.
+// SetAuthToken sets the person's token. The daemon has none in the mode
+// CHEPHERD_AUTH_MODE=none; then only its agents can call.
 func (s *Server) SetAuthToken(tok string) { s.authToken = tok }
 
-// requireAuth returns nil if the request carries the right bearer token
-// or auth is disabled. Otherwise returns the http status + error string
-// the caller should write back. Accepts the token via:
+// who makes a call.
+type who struct {
+	name  string
+	agent bool // it has shown the credential of an agent
+}
+
+// as is the name for what the call asks to write down under the name given. An
+// agent writes only as itself. A person's own tools may write for another.
+func (w who) as(given string) string {
+	if w.agent || given == "" {
+		return w.name
+	}
+	return given
+}
+
+// caller says who makes a call, and is false for whoever may not make one. An
+// agent is the one whose credential it shows, whatever name it sends. A person's
+// own tools show the person's token and are who they say they are.
+//
+// The runner has no runtime and so no agents to know: there one token is for all,
+// and without one everybody may call.
+//
+// The credential or token comes in one of:
 //
 //   - Authorization: Bearer <tok>
 //   - ?token=<tok> query param  (WS clients that can't set headers)
 //   - X-Chepherd-Token: <tok>   (older clients)
-func (s *Server) requireAuth(r *http.Request) (int, string) {
-	if s.authToken == "" {
-		return 0, ""
-	}
+func (s *Server) caller(r *http.Request, sent string) (w who, ok bool) {
 	got := ""
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		got = strings.TrimPrefix(h, "Bearer ")
@@ -130,11 +144,21 @@ func (s *Server) requireAuth(r *http.Request) (int, string) {
 	if got == "" {
 		got = r.URL.Query().Get("token")
 	}
-	if got == "" || !constantTimeEq(got, s.authToken) {
-		return http.StatusUnauthorized, "missing or invalid Bearer token"
+	if s.rt != nil {
+		if name, ok := s.rt.AgentWith(got, sent); ok {
+			return who{name, true}, true
+		}
 	}
-	return 0, ""
+	if sent == "" {
+		sent = "anonymous"
+	}
+	if s.authToken == "" {
+		return who{name: sent}, s.rt == nil
+	}
+	return who{name: sent}, constantTimeEq(got, s.authToken)
 }
+
+const errNoCaller = "missing or invalid Bearer token"
 
 func constantTimeEq(a, b string) bool {
 	if len(a) != len(b) {
@@ -196,18 +220,10 @@ func (s *Server) Stop() {
 	s.stopHTTP()
 }
 
-// dispatchWithAgent dispatches one request under the name of the agent that
-// made it. Every way into the server comes through here. The name goes with the
-// call down to the handler and is never kept on the Server: one Server serves
-// all agents at the same time, and a handler may wait before it uses the name.
-func (s *Server) dispatchWithAgent(req *rpcReq, agent string) rpcResp {
-	if agent == "" {
-		agent = "anonymous"
-	}
-	return s.dispatch(req, agent)
-}
-
-// dispatch routes one request to its handler.
+// dispatch routes one request to its handler. Every way into the server comes
+// through here. Who calls goes with the call down to the handler and is never kept
+// on the Server: one Server serves all agents at the same time, and a handler may
+// wait before it uses the name.
 //
 // #414 P0 — every dispatch logs a one-line audit entry to stderr
 // (caller + method + outcome) so when the agent's `/mcp` shows
@@ -216,7 +232,8 @@ func (s *Server) dispatchWithAgent(req *rpcReq, agent string) rpcResp {
 // failure point. Pre-#414 the only signal was the agent-side
 // error, with no server-side visibility into auth/dispatch/error
 // emission.
-func (s *Server) dispatch(req *rpcReq, caller string) rpcResp {
+func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
+	caller := w.name
 	if req.Method == "" {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: empty method → -32600\n", caller)
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32600, Message: "invalid request"}}
@@ -237,7 +254,7 @@ func (s *Server) dispatch(req *rpcReq, caller string) rpcResp {
 	}
 	if req.Method == "tools/call" {
 		summary := toolCallSummary(req.Params) // #741 — log tool name + peer target for comms visibility
-		resp := s.toolCall(req, caller)
+		resp := s.toolCall(req, w)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → ERROR %d: %s\n", caller, summary, resp.Error.Code, resp.Error.Message)
 		} else {
@@ -248,7 +265,7 @@ func (s *Server) dispatch(req *rpcReq, caller string) rpcResp {
 
 	// Direct agenity.* method calls (non-MCP test path)
 	if tool, ok := toolName(req.Method); ok {
-		resp := s.toolCallDirect(req.ID, tool, req.Params, caller)
+		resp := s.toolCallDirect(req.ID, tool, req.Params, w)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: %s → ERROR %d: %s\n", caller, req.Method, resp.Error.Code, resp.Error.Message)
 		}
@@ -471,13 +488,12 @@ func (s *Server) toolList() []map[string]any {
 				"body":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.record_event", "description": "Append an event to the runtime audit log (events strip). Use for any structured observation that doesn't warrant the inbox. Args: kind (free-form, e.g. 'observation'|'milestone'|'warning'), body, actor (optional, defaults to caller agent).", "inputSchema": map[string]any{
+		{"name": "agenity.record_event", "description": "Append an event to the runtime audit log (events strip). Use for any structured observation that doesn't warrant the inbox. Args: kind (free-form, e.g. 'observation'|'milestone'|'warning'), body. It stands under your own name.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"kind", "body"},
 			"properties": map[string]any{
-				"kind":  map[string]any{"type": "string"},
-				"body":  map[string]any{"type": "string"},
-				"actor": map[string]any{"type": "string"},
+				"kind": map[string]any{"type": "string"},
+				"body": map[string]any{"type": "string"},
 			},
 		}},
 		{"name": "agenity.read_canon", "description": "Read the current canon (CLAUDE.md / team-specific rules) for a team. Returns the canon text. Scrum Masters should call this every tick to re-ground their judgment against the live canon (which can be edited mid-run via the dashboard's canon-viewer widget). Args: team.", "inputSchema": map[string]any{
@@ -557,7 +573,7 @@ func toolCallSummary(params json.RawMessage) string {
 // not the raw tool-output JSON — Claude's MCP client silently drops
 // non-conformant responses, which is why shepherd reported "no sessions"
 // even though the backend list was correct (issue: tools/call shape).
-func (s *Server) toolCall(req *rpcReq, caller string) rpcResp {
+func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -569,7 +585,7 @@ func (s *Server) toolCall(req *rpcReq, caller string) rpcResp {
 	if !ok {
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32601, Message: "unknown tool: " + p.Name}}
 	}
-	inner := s.toolCallDirect(req.ID, tool, p.Arguments, caller)
+	inner := s.toolCallDirect(req.ID, tool, p.Arguments, w)
 	// Wrap the raw result in the MCP content envelope.
 	if inner.Error != nil {
 		txt, _ := json.Marshal(map[string]any{"error": inner.Error.Message})
@@ -588,7 +604,8 @@ func (s *Server) toolCall(req *rpcReq, caller string) rpcResp {
 	}}
 }
 
-func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, caller string) rpcResp {
+func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who) rpcResp {
+	caller := w.name
 	resp := rpcResp{JSONRPC: "2.0", ID: id}
 	switch name {
 	case "spawn":
@@ -867,7 +884,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		// into the HumanInbox — the same sink alert_human uses — so they
 		// surface in the Talk transcript (collectTranscriptRows section 3) AND
 		// the dashboard inbox. No Deliverer/PTY session needed for this path.
-		if name := strings.ToLower(strings.TrimSpace(a.Name)); name == "operator" || name == "human" {
+		if runtime.IsPerson(a.Name) {
 			s.rt.HumanInbox(caller, strings.TrimRight(a.Body, "\r\n"))
 			resp.Result = map[string]any{"ok": true, "routed": "operator-inbox"}
 			return resp
@@ -918,10 +935,6 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }
 		_ = json.Unmarshal(args, &a)
-		from := a.From
-		if from == "" {
-			from = caller
-		}
 		// v0.6: include kind in the inbox body so dashboard can render
 		// per-kind treatment. Default kind = "alert" for legacy callers
 		// that don't pass it.
@@ -929,7 +942,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		if a.Kind != "" {
 			body = "[" + a.Kind + "] " + body
 		}
-		s.rt.HumanInbox(from, body)
+		s.rt.HumanInbox(w.as(a.From), body)
 		resp.Result = map[string]any{"ok": true}
 	case "create_team":
 		var a struct{ Name, Topology string }
@@ -984,13 +997,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 			Score                        float64
 		}
 		_ = json.Unmarshal(args, &a)
-		// Default reviewer to the caller's name from MCP connection
-		// identity (#89). Callers can still override by passing reviewer:
-		// explicitly (e.g., orchestrator forwarding on behalf of another).
-		if a.Reviewer == "" {
-			a.Reviewer = caller
-		}
-		if err := s.rt.SetReviewAxis(a.Reviewer, a.Target, a.Axis, a.Score, a.Note); err != nil {
+		if err := s.rt.SetReviewAxis(w.as(a.Reviewer), a.Target, a.Axis, a.Score, a.Note); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
@@ -1005,27 +1012,13 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 	case "note":
 		var a struct{ Target, Body string }
 		_ = json.Unmarshal(args, &a)
-		// Lightweight observation — append to the target's scorecard note
-		// without disturbing the scores. If no scorecard exists yet, write
-		// to events log only.
-		_, info := s.rt.Get(a.Target)
-		if info != nil && info.Scorecard != nil {
-			info.Scorecard.Note = info.Scorecard.Note + "\n" + a.Body
-		}
-		s.rt.RecordEvent(runtime.Event{
-			Kind: "note", Actor: "shepherd",
-			Body: a.Target + ": " + a.Body,
-			Meta: map[string]any{"target": a.Target, "body": a.Body},
-		})
+		s.rt.AddNote(caller, a.Target, a.Body)
 		resp.Result = map[string]any{"ok": true}
 	case "record_event":
 		var a struct{ Kind, Body, Actor string }
 		_ = json.Unmarshal(args, &a)
-		if a.Actor == "" {
-			a.Actor = "mcp"
-		}
 		s.rt.RecordEvent(runtime.Event{
-			Kind: a.Kind, Actor: a.Actor, Body: a.Body,
+			Kind: a.Kind, Actor: w.as(a.Actor), Body: a.Body,
 		})
 		resp.Result = map[string]any{"ok": true}
 	case "read_canon":
@@ -1086,7 +1079,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		}
 		var a struct{ Name string }
 		_ = json.Unmarshal(args, &a)
-		if err := s.rt.Stop(a.Name); err != nil {
+		if err := s.rt.StopFor(caller, a.Name); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}

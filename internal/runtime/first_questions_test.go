@@ -53,6 +53,7 @@ type replay struct {
 	due     time.Time     // when the next screen is drawn
 	hears   time.Time     // from when on it hears keys
 	typed   time.Duration // when a person types something, counted from the start
+	gateway bool          // the agent has the address of one
 	done    chan struct{}
 }
 
@@ -167,12 +168,24 @@ func TestFirstQuestionsAreReadBeforeTheyAreAnswered(t *testing.T) {
 	}
 }
 
+// With "No" claude-code sends the person's sign-in to the gateway: the key is for
+// that address.
+func TestTheKeyForAGatewayIsTaken(t *testing.T) {
+	for _, version := range []string{"2.1.357", "2.1.185"} {
+		r := &replay{steps: recorded(t, version, "api-key"), rows: 24, gateway: true}
+		r.next()
+		if _, ready := answer(t, r); !ready || !slices.Equal(r.pressed, []string{down, enter}) {
+			t.Errorf("%s: pressed %q, ready %v", version, r.pressed, ready)
+		}
+	}
+}
+
 // answer runs answerFirstQuestions on r, in a time of its own.
 func answer(t *testing.T, r *replay) (took time.Duration, ready bool) {
 	synctest.Test(t, func(t *testing.T) {
 		r.start, r.done = time.Now(), make(chan struct{})
 		time.AfterFunc(r.slow+2*time.Minute, func() { close(r.done) })
-		ready = answerFirstQuestions(r, t.Name())
+		ready = answerFirstQuestions(r, t.Name(), r.gateway)
 		took = time.Since(r.start)
 	})
 	return took, ready

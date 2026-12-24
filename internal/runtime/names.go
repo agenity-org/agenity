@@ -39,6 +39,29 @@ func CheckName(name string) error {
 	return fmt.Errorf("%.40q cannot be the name of an agent, a team or a role: %s", name, why)
 }
 
+// IsPerson says whether the name stands for the person: what is sent to it lies in
+// the person's inbox, and a message from it counts as the person's.
+func IsPerson(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	return name == "operator" || name == "human"
+}
+
+// lookAlikes are the letters that look like a Latin one of "operator" or "human".
+var lookAlikes = strings.NewReplacer("а", "a", "α", "a", "е", "e", "ε", "e", "һ", "h", "н", "h", "η", "h", "м", "m", "μ", "m",
+	"ν", "n", "о", "o", "ο", "o", "р", "p", "ρ", "p", "т", "t", "τ", "t")
+
+// looksLikePerson says whether somebody who reads the name can take it for one of
+// those above, apart from the case, from signs around it, and from what is not seen.
+func looksLikePerson(name string) bool {
+	name = strings.Map(func(c rune) rune {
+		if unicode.In(c, unicode.Cf, unicode.Mn, unicode.Other_Default_Ignorable_Code_Point) {
+			return -1
+		}
+		return unicode.ToLower(c)
+	}, name)
+	return IsPerson(strings.TrimFunc(lookAlikes.Replace(name), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) }))
+}
+
 // CheckRole is CheckName for a role, which may be missing.
 func CheckRole(role string) error {
 	if role == "" {

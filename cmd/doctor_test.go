@@ -4,6 +4,8 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -105,6 +107,28 @@ func TestDoctorAsksOnlyForWhatAgenityUses(t *testing.T) {
 		if strings.Contains(out, old) {
 			t.Errorf("%q in:\n%s", old, out)
 		}
+	}
+}
+
+// The token of a person is in no environment, so whoever runs this in a shell of his
+// own reads what is missing.
+func TestDoctorSaysWhoMayUseTheTools(t *testing.T) {
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer refuses.Close()
+	t.Setenv("CHEPHERD_MCP_URL", "ws"+strings.TrimPrefix(refuses.URL, "http"))
+	t.Setenv("CHEPHERD_TOKEN", "")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	err = runDoctorMCP()
+	os.Stdout = stdout
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if err == nil || !strings.Contains(string(out), "run it in an agent") || !strings.Contains(string(out), "set CHEPHERD_TOKEN to your sign-in token") {
+		t.Errorf("%v, and it says:\n%s", err, out)
 	}
 }
 

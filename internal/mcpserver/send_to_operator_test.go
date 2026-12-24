@@ -31,7 +31,7 @@ func newServerWithRuntime(t *testing.T) (*Server, *runtime.Runtime) {
 
 func sendToSession(s *Server, caller, name, body string) rpcResp {
 	args, _ := json.Marshal(map[string]string{"name": name, "body": body})
-	return s.toolCallDirect(nil, "send_to_session", json.RawMessage(args), caller)
+	return s.toolCallDirect(nil, "send_to_session", json.RawMessage(args), who{caller, true})
 }
 
 // Core regression: send_to_session→operator must succeed AND land in the

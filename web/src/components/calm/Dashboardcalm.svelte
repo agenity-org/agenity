@@ -316,7 +316,7 @@
   let loginError = $state('');
   async function doLogin() {
     const t = loginInput.trim();
-    if (!t) { loginError = 'paste the bootstrap token'; return; }
+    if (!t) { loginError = 'paste the sign-in token'; return; }
     try { localStorage.setItem('chepherd-token', t); } catch {}
     try {
       const r = await fetch(`${API}/sessions`);
@@ -431,7 +431,7 @@
       <div class="login-card">
         <div class="login-mark">calm</div>
         <h1>Welcome back</h1>
-        <p>Paste the bootstrap token Agenity printed at startup.</p>
+        <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
         {#if loginError}<div class="login-err">{loginError}</div>{/if}
         <button class="login-btn" onclick={doLogin}>Enter</button>

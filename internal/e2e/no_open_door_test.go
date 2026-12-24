@@ -212,12 +212,8 @@ func TestAStartWithoutAWorkingSignInEndsBeforeAnythingListens(t *testing.T) {
 			says:  []string{"auth.printed"},
 		},
 		"the token cannot be saved": {
-			state: func(t *testing.T, dir string) {
-				if err := os.Symlink(filepath.Join(dir, "no-such-folder", "token"), filepath.Join(dir, "auth.printed")); err != nil {
-					t.Fatal(err)
-				}
-			},
-			says: []string{"auth.printed"},
+			state: func(t *testing.T, dir string) { mkdir(t, filepath.Join(dir, "auth.printed.new")) },
+			says:  []string{"auth.printed"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -281,8 +277,8 @@ func TestTheModeNoneServesWithoutATokenAndSaysSo(t *testing.T) {
 			if got := d.api(""); got != http.StatusOK {
 				t.Errorf("the API answers %d without a token, want 200", got)
 			}
-			if got := d.tools(""); got != http.StatusOK {
-				t.Errorf("the tool server answers %d without a token, want 200", got)
+			if got := d.tools(""); got != http.StatusUnauthorized {
+				t.Errorf("the tool server answers %d to nobody's call, want 401", got)
 			}
 			d.shows("Press Ctrl-C to stop")
 			if out := d.output(); !strings.Contains(out, "warning: CHEPHERD_AUTH_MODE=none") || strings.Contains(out, "Sign-in token") {
@@ -357,7 +353,6 @@ func TestTheTokenIsReplacedByDeletingItsFileAndRestarting(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond) // a token is dated to the second
 	d = startDaemon(t, bin, dir, nil)
 	d.serves(d.http, "/healthz")
 	second := read()
@@ -443,48 +438,142 @@ func TestAStartThatEndsAtTheDatabaseWritesNoToken(t *testing.T) {
 	}
 }
 
-// Without the token no agent can use its tools.
-func TestAgentsGetTheToken(t *testing.T) {
-	bin, dir, stub, work := buildDaemon(t), t.TempDir(), t.TempDir(), t.TempDir()
-	seen, creds := filepath.Join(stub, "seen"), filepath.Join(stub, "credentials.json")
-	claude := "#!/bin/sh\nprintf %s \"$CHEPHERD_TOKEN\" > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n"
-	if err := os.WriteFile(filepath.Join(stub, "claude"), []byte(claude), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(creds, []byte(`{"claudeAiOauth":{"accessToken":"placeholder","expiresAt":4102444800000}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d := startDaemon(t, bin, dir, []string{"PATH=" + stub + ":" + os.Getenv("PATH"), "CHEPHERD_CLAUDE_CREDS_PATH=" + creds})
-	d.serves(d.http, "/healthz")
-	token, err := os.ReadFile(filepath.Join(dir, "auth.printed"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	spawn := fmt.Sprintf(`{"name":"one","agent":"claude-code","cwd":%q}`, work)
-	if got := d.ask(http.MethodPost, "http://"+d.http+"/api/v1/sessions", spawn, string(token)); got/100 != 2 {
-		t.Fatalf("starting an agent answers %d\n%s", got, d.output())
-	}
-	var got []byte
-	for limit := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if got, err = os.ReadFile(seen); err == nil {
-			break
-		}
-		if time.Now().After(limit) {
-			t.Fatalf("the agent never ran\n%s", d.output())
-		}
-	}
-	if len(got) == 0 {
-		t.Fatal("the agent has no token")
-	}
-	if code := d.tools(string(got)); code != http.StatusOK {
-		t.Errorf("the tool server answers %d to the agent's token, want 200", code)
-	}
-	settings, err := os.ReadFile(filepath.Join(work, ".mcp.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(settings), string(got)) {
-		t.Error("the agent's tool settings do not hold the token")
+// The person's token opens everything, so no agent has it: neither the one that a
+// version before gave to every agent, nor today's. What an agent has instead opens
+// the tool server only, and for one start.
+func TestAnAgentHasItsOwnCredentialAndNotThePersonsToken(t *testing.T) {
+	bin := buildDaemon(t)
+	for what, env := range map[string][]string{"local": nil, "none": {"CHEPHERD_AUTH_MODE=none"}} {
+		t.Run(what, func(t *testing.T) {
+			const old = "the-token-that-a-version-before-gave-to-every-agent"
+			dir, stub, work, home := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+			seen, creds, printed := filepath.Join(stub, "seen"), filepath.Join(stub, "credentials.json"), filepath.Join(dir, "auth.printed")
+			before := filepath.Join(dir, "sessions/another/.mcp.json")
+			if err := os.MkdirAll(filepath.Dir(before), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for file, body := range map[string]string{
+				filepath.Join(stub, "claude"):     "#!/bin/sh\n{ printf '%s\\n' \"$CHEPHERD_TOKEN\" \"$@\"; env; } > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n",
+				creds:                             `{"claudeAiOauth":{"accessToken":"placeholder","expiresAt":4102444800000}}`,
+				printed:                           old,
+				filepath.Join(dir, "auth.secret"): strings.Repeat("x", 32),
+				before:                            `{"mcpServers":{"agenity":{"headers":{"Authorization":"Bearer ` + old + `"}}}}`,
+			} {
+				if err := os.WriteFile(file, []byte(body), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var persons string
+			var d *startedDaemon
+			start := func() {
+				t.Helper()
+				d = startDaemon(t, bin, dir, append([]string{"HOME=" + home, "PATH=" + stub + ":" + os.Getenv("PATH"), "CHEPHERD_CLAUDE_CREDS_PATH=" + creds, "AGENITY_TOKEN=" + old}, env...))
+				d.serves(d.http, "/healthz")
+				b, err := os.ReadFile(printed)
+				if err != nil {
+					t.Fatal(err)
+				}
+				persons = string(b)
+			}
+			// agent waits for the start of the agent and checks what it has.
+			agent := func() (credential string) {
+				t.Helper()
+				var got []byte
+				for limit := time.Now().Add(30 * time.Second); got == nil; time.Sleep(50 * time.Millisecond) {
+					got, _ = os.ReadFile(seen)
+					if time.Now().After(limit) {
+						t.Fatalf("the agent never ran\n%s", d.output())
+					}
+				}
+				_ = os.Remove(seen)
+				credential, _, _ = strings.Cut(string(got), "\n")
+				if len(credential) < 40 {
+					t.Fatalf("the agent has no credential: %q", credential)
+				}
+				if strings.Contains(string(got), persons) || strings.Contains(string(got), old) {
+					t.Errorf("the agent has a token of the person:\n%s", got)
+				}
+				if n := strings.Count(string(got), credential); n != 2 { // the first line, and the variable
+					t.Errorf("the agent has its credential in %d places: on its command line?\n%s", n, got)
+				}
+				if code := d.tools(credential); code != http.StatusOK {
+					t.Errorf("the tool server answers %d to the agent, want 200", code)
+				}
+				if what == "local" {
+					for _, c := range []struct{ method, path, body string }{
+						{http.MethodGet, "/api/v1/sessions", ""},
+						{http.MethodPost, "/api/v1/sessions", `{"name":"two","agent":"claude-code"}`},
+						{http.MethodGet, "/api/v1/vault", ""},
+						{http.MethodPost, "/api/v1/runners/register", "{}"},
+					} {
+						if code := d.ask(c.method, "http://"+d.http+c.path, c.body, credential); code != http.StatusUnauthorized {
+							t.Errorf("%s %s answers %d to the agent, want 401", c.method, c.path, code)
+						}
+					}
+				}
+				settings, err := os.ReadFile(filepath.Join(work, ".mcp.json"))
+				if err != nil || !strings.Contains(string(settings), `"${CHEPHERD_TOKEN}"`) {
+					t.Errorf("its settings do not point to its credential (%v): %s", err, settings)
+				}
+				for _, root := range []string{dir, work, home} {
+					err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
+						if err != nil || !e.Type().IsRegular() || path == printed || path == before {
+							return err
+						}
+						b, err := os.ReadFile(path)
+						for _, secret := range []string{credential, persons, old} {
+							if strings.Contains(string(b), secret) {
+								t.Errorf("%s holds a secret", path)
+							}
+						}
+						return err
+					})
+					if err != nil {
+						t.Error(err)
+					}
+				}
+				if out := d.output(); strings.Contains(out, credential) || strings.Contains(out, persons) {
+					t.Errorf("a secret is in the log:\n%s", out)
+				}
+				return credential
+			}
+			refused := func(what, token string) {
+				t.Helper()
+				if got := d.tools(token); got != http.StatusUnauthorized {
+					t.Errorf("the tool server answers %d to %s, want 401", got, what)
+				}
+				if got := d.api(token); env == nil && got != http.StatusUnauthorized {
+					t.Errorf("the API answers %d to %s, want 401", got, what)
+				}
+			}
+
+			start()
+			renewed := persons
+			if what == "local" {
+				if persons == old || d.api(persons) != http.StatusOK || d.tools(persons) != http.StatusOK {
+					t.Errorf("the token is not a new one that works: %q", persons)
+				}
+				if out := d.output(); !strings.Contains(out, "sign-in token is a new one") || !strings.Contains(out, printed) {
+					t.Errorf("the start does not say that the token is a new one, and where it is:\n%s", out)
+				}
+			}
+			refused("the old token", old)
+			body := fmt.Sprintf(`{"name":"one","agent":"claude-code","cwd":%q}`, work)
+			if got := d.ask(http.MethodPost, "http://"+d.http+"/api/v1/sessions", body, persons); got/100 != 2 {
+				t.Fatalf("starting an agent answers %d\n%s", got, d.output())
+			}
+			first := agent()
+			d.stop()
+
+			start()
+			if persons != renewed {
+				t.Error("the second start replaced the token once more")
+			}
+			if second := agent(); second == first {
+				t.Error("the agent that came back has the credential of the start before")
+			}
+			refused("the agent of the start before", first)
+		})
 	}
 }
 
