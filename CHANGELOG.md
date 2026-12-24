@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- Agents that run without containers had none of Agenity's tools: they could not see or message each other, hand work over or start another agent. Their settings named an address that exists only inside a container of podman or docker. This was so on a machine without both. Such agents now get the address on which the daemon listens.
+
 ## [0.9.7] — 2026-12-24
 
 ### Fixed
