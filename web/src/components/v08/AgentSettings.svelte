@@ -485,7 +485,7 @@
                 <td>{m.team_name}</td>
                 <td>
                   <select value={m.role} on:change={(e) => changeRole(m.team_name, e.target.value)}>
-                    {#each ['worker', 'orchestrator', 'shepherd', 'reviewer', 'tester', 'architect'] as r}<option value={r}>{r}</option>{/each}
+                    {#each [...new Set([m.role || 'worker', 'worker', 'orchestrator', 'shepherd', 'reviewer', 'tester', 'architect'])] as r}<option value={r}>{r}</option>{/each}
                   </select>
                 </td>
                 <td><button class="danger" on:click={() => removeMembership(m.team_name)}>✕ Remove</button></td>

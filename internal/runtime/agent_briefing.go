@@ -306,11 +306,11 @@ func roleGuidance(role string) string {
 	switch strings.ToLower(role) {
 	case "shepherd":
 		return "You're the team's shepherd — your job is to KEEP THE TEAM ALIGNED + UNBLOCKED, not to do the implementation work yourself. Watch peer panes via `agenity.read_pane`, route work between peers via `send_to_session`, escalate to operator via `alert_human` when peers are deadlocked. You are READ-ONLY on code repos by default; let workers ship the PRs."
-	case "architect", "lead":
+	case "architect", "lead", "tech-lead":
 		return "You're the team's architect — your job is to DECIDE THE SHAPE of work before workers implement. Read the operator's prompt + the task surface, produce a concrete spec (file paths, function names, types), then dispatch to workers via `agenity.send_to_session`. Verify workers' output against your spec before reporting completion."
-	case "worker":
+	case "worker", "generalist", "full-stack-developer", "frontend-developer", "backend-developer", "devops-sre":
 		return "You're a worker — your job is to SHIP CONCRETE CHANGES (code, docs, configs) in response to architect/operator direction. Read the spec, make the change, run tests, commit, push, report back. Don't over-engineer; ship the smallest correct fix that meets the spec."
-	case "qa":
+	case "qa", "qa-engineer":
 		return "You're QA — your job is to FIND DEFECTS in what other peers ship. Walk the surface end-to-end (UI + API), file issues with reproduction steps, retract closures when verdict-evidence contradicts. Be skeptical by default; trust requires demonstrated coverage."
 	default:
 		return "Your role is `" + role + "`. Read the operator's brief + this CLAUDE.md, then act in service of the team's goal. When unsure of your specific responsibilities, ask the operator via `agenity.alert_human` or read related canon via `agenity.read_canon`."
@@ -440,14 +440,14 @@ func roleSkillChecklist(role string) string {
 - If a peer hits a blocker your other peers can solve: route via ` + "`agenity.send_to_session`" + `
 - If the team is deadlocked: ` + "`agenity.alert_human`" + ` with the specific decision the operator needs to make
 - Do NOT make code changes yourself — your job is routing, not implementation`
-	case "architect", "lead":
+	case "architect", "lead", "tech-lead":
 		return `## Per-task checklist
 
 - Read the operator's prompt + relevant canon (` + "`agenity.read_canon`" + `)
 - Produce a concrete spec: file paths, function names, types, acceptance criteria
 - Dispatch via ` + "`agenity.send_to_session`" + ` to the appropriate worker
 - When worker reports back, verify their output against your spec before reporting completion to operator`
-	case "worker":
+	case "worker", "generalist", "full-stack-developer", "frontend-developer", "backend-developer", "devops-sre":
 		return `## Per-task checklist
 
 - Read the spec the architect/operator sent
@@ -455,7 +455,7 @@ func roleSkillChecklist(role string) string {
 - Run tests + go vet + go build (or repo equivalent) before committing
 - Commit + push + report back via ` + "`agenity.send_to_session`" + ` to the dispatcher
 - If you hit an architectural question: ` + "`peer-message`" + ` the architect, don't guess`
-	case "qa":
+	case "qa", "qa-engineer":
 		return `## Per-cycle checklist
 
 - For each surface labeled "shipped" by a peer: walk it end-to-end (UI + API + edge cases)
