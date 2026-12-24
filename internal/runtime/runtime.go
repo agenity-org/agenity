@@ -564,11 +564,15 @@ func (r *Runtime) SetMCPListenAddr(addr string) {
 // instead of hardcoding ":9090" (#595).
 //
 // Detection:
+//   - Agents without containers are child processes of the daemon, on a
+//     machine, in a container or in a Kubernetes Pod: use the address the
+//     daemon listens on, or 127.0.0.1 when it listens on all of them. The
+//     two names below exist only for agents in containers.
 //   - HOSTNAME == "chepherd": running inside the canonical 'chepherd'
 //     container (per scripts/start.sh + chepherd-net). Agents in
 //     chepherd-net resolve "chepherd" by container name → use
 //     "ws://chepherd:<port>/mcp/ws".
-//   - Otherwise (host-direct, k8s service, any other deploy): use
+//   - Otherwise (the daemon on the machine, its agents in containers): use
 //     "ws://host.containers.internal:<port>/mcp/ws" so agents
 //     (typically slirp4netns or bridge-net) reach the host backend
 //     via Podman/Docker's host-loopback DNS.
@@ -578,6 +582,13 @@ func (r *Runtime) SetMCPListenAddr(addr string) {
 // (legacy / test-mode pre-SetMCPListenAddr).
 func (r *Runtime) deriveAgentMCPURL() string {
 	port := mcpPortFromListenAddr(r.mcpListenAddr)
+	if r.containerRuntime != nil && r.containerRuntime.Name() == "bare" {
+		host, _, _ := net.SplitHostPort(r.mcpListenAddr)
+		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+			host = "127.0.0.1"
+		}
+		return "ws://" + net.JoinHostPort(host, port) + "/mcp/ws"
+	}
 	hostname := os.Getenv("HOSTNAME")
 	if hostname == "chepherd" {
 		// In-container deploy: agents resolve via chepherd-net DNS.

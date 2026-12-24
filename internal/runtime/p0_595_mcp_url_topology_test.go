@@ -72,6 +72,29 @@ func TestP0_595_DeriveAgentMCPURL_LegacyFallback_NoListenAddrSet(t *testing.T) {
 	}
 }
 
+// An agent beside the daemon got ws://host.containers.internal, a name that
+// only podman and docker give to containers, so it had none of Agenity's tools.
+func TestAnAgentBesideTheDaemonGetsAnAddressThatExists(t *testing.T) {
+	for listen, want := range map[string]string{
+		"0.0.0.0:9090":   "ws://127.0.0.1:9090/mcp/ws",
+		":9095":          "ws://127.0.0.1:9095/mcp/ws",
+		"[::]:9090":      "ws://127.0.0.1:9090/mcp/ws",
+		"127.0.0.1:9095": "ws://127.0.0.1:9095/mcp/ws",
+		"[::1]:9090":     "ws://[::1]:9090/mcp/ws",
+		"192.0.2.7:9090": "ws://192.0.2.7:9090/mcp/ws",
+		"localhost:9090": "ws://localhost:9090/mcp/ws",
+		"":               "ws://127.0.0.1:9090/mcp/ws",
+	} {
+		for _, hostname := range []string{"a-laptop", "chepherd", "workspace-0"} {
+			t.Setenv("HOSTNAME", hostname)
+			r := &Runtime{mcpListenAddr: listen, containerRuntime: &BareExecRuntime{}}
+			if got := r.deriveAgentMCPURL(); got != want {
+				t.Errorf("listening on %q as %s: got %q, want %q", listen, hostname, got, want)
+			}
+		}
+	}
+}
+
 func TestP0_595_MCPPortFromListenAddr(t *testing.T) {
 	cases := []struct {
 		addr string
