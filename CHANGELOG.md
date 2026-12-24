@@ -53,6 +53,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A terminal that you closed stayed open inside Agenity until its agent wrote something. Now it ends at once.
 - **Talk also shows what agents wrote to each other when they have ended meanwhile and no dashboard was open.** Before, such messages were missing there. As before, Talk reads the newest 200 messages to agents, of all teams together.
 - **Asking for the messages of a team stores nothing.** Whoever asked for the messages of a team that does not exist made Agenity store a channel for it. Now the answer is an empty list. The folders for the texts of teams and for saved views are made only when something is saved.
+- **Ctrl+V in a terminal pastes once.** The text arrived twice, also with Ctrl+Shift+V and Shift+Insert.
 
 ## [0.10.0] — 2026-12-24
 
