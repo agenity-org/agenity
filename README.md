@@ -19,15 +19,17 @@ Agents that completed a full message round trip in the last test (June 2026): Cl
 
 ## Quick start
 
-You need Linux with rootless [podman](https://podman.io), Node 22 to build the dashboard, and a signed-in Claude Code (`~/.claude`) or a key for another agent.
+You need Linux with rootless [podman](https://podman.io) 4.0 or newer (`podman --version`; with an older one, as on Ubuntu 22.04, start Agenity without its image, see below), Node 22 to build the dashboard, and a signed-in Claude Code (`~/.claude`) or a key for another agent.
 
 ```bash
 git clone https://github.com/agenity-org/agenity && cd agenity
-(cd web && npm ci && npm run build)                    # the dashboard
-podman build -t chepherd:latest -f Containerfile .     # the runtime
-make agent-image                                       # the image agents run in; again after each update
+(cd web && npm ci && npm run build) &&                 # the dashboard
+podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&   # the runtime
+make agent-image &&                                    # the image agents run in; again after each update
 scripts/start.sh
 ```
+
+To update, run `git pull` and then the same lines from the dashboard on. `scripts/start.sh` first asks whether the new image works on your machine, the dashboard is built and the ports are free, and then replaces the Agenity that runs. `--pull --no-cache` brings the repairs of podman and the other programs in the image; without it a second build takes them from the first one.
 
 Agents work in `~/repos`. They can read and change there what every user of your machine can. To let them change a repository of yours, open it to all: `chmod -R o+rwX ~/repos/<repository>`. Git then asks the agent once to confirm the folder, because it belongs to somebody else. An agent that `agenity run` starts (below) does not need that.
 
@@ -54,6 +56,15 @@ agenity run
 ```
 
 It prints the address of the dashboard and the file with the sign-in token. It stays in the foreground, and Ctrl-C ends it and its agents. A program that you build yourself contains the dashboard only with `go build -tags dashboard .`, after `npm ci && npm run build` in `web`; `agenity version` says whether it does.
+
+To go on without the images where you used `scripts/start.sh` before, install Agenity like this. It has to be a version after 0.9.9, which `agenity version` says. Then:
+
+```bash
+scripts/stop.sh
+agenity run --listen 127.0.0.1:8083 --state-dir ~/.local/state/chepherd --cwd ~/repos
+```
+
+Your sign-in token, accounts and settings are in that folder; without `--state-dir` you begin with an empty one. With `nohup` in front, Agenity goes on when you close the terminal.
 
 For agents in containers, build the image they run in, in a clone of this repository: with podman `make agent-image`, with Docker `docker build -t chepherd-agent:latest -f Dockerfile.agent .`. Then start Agenity again. Nothing has to be set for the agents to have Agenity's tools; `agenity doctor` checks whether they do. With podman the first agent takes about half a minute longer to start: podman makes a copy of the image for your user, which needs about 4 GB on the disk. Where Docker is running and podman is not used, agents do not start without the image. Where Docker runs without root (rootless) they do not start at all: use podman there. Start Agenity as a user who is not root. On a Mac and with Docker Desktop agents in containers have not been tried yet.
 

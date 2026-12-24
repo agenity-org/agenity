@@ -1579,8 +1579,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		d.attempts--
 		_ = r.saveLocked(d)
 		r.mu.Unlock()
-		_ = s.Close()
-		_ = r.containerRuntime.StopContainer(spec.Name)
+		_ = r.stopContainer(spec.Name, closeClient(s))
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errStopping)
 	}
 	info.Icon, info.Paused = d.icon, d.paused
@@ -2560,8 +2559,9 @@ func (r *Runtime) stop(name, only string) error {
 	})
 	r.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: removed from registry (session id %s)\n", name, id)
+	stayed := false
 	if s != nil {
-		_ = s.Close()
+		stayed = closeClient(s)
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: PTY closed\n", name)
 	}
 	_ = os.Remove(filepath.Join(r.stateDir, "sessions", id+".json"))
@@ -2582,7 +2582,7 @@ func (r *Runtime) stop(name, only string) error {
 	var still error
 	if r.containerRuntime != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: calling containerRuntime.StopContainer\n", name)
-		if err := r.containerRuntime.StopContainer(cmp.Or(info.container, name)); err != nil {
+		if err := r.stopContainer(cmp.Or(info.container, name), stayed); err != nil {
 			still = fmt.Errorf("%q: %w: %v", name, errStillRuns, err)
 			r.tell("container-stop-failure", "[failure] "+still.Error())
 		}
@@ -2592,6 +2592,25 @@ func (r *Runtime) stop(name, only string) error {
 	r.broadcast()
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: exit Runtime.Stop ok\n", name)
 	return still
+}
+
+// closeClient ends the client of an agent's container. It says whether the client stayed
+// as long as Close waits.
+func closeClient(s *session.Session) (stayed bool) {
+	began := time.Now()
+	_ = s.Close()
+	return time.Since(began) >= session.CloseWait
+}
+
+// stopContainer ends the container after closeClient. An agent has 5 seconds between
+// SIGTERM and SIGKILL. The client of podman ends at once, so they begin here. That of docker
+// hands the signal on, and most versions then stay: the agent has had the 5 seconds by now,
+// and 5 more would only make everybody wait. 27.0 hands it on and ends, so they begin here.
+func (r *Runtime) stopContainer(name string, stayed bool) error {
+	if docker, ok := r.containerRuntime.(*DockerRuntime); ok && stayed {
+		return docker.stopWithin(name, 1)
+	}
+	return r.containerRuntime.StopContainer(name)
 }
 
 // #273 — expectedAgentEntrypointSHA is set at build time via Makefile's

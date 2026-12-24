@@ -2,7 +2,7 @@
 #
 # Stage 1: build Astro web UI
 # Stage 2: build Go binary
-# Stage 3: minimal runtime image (ubuntu 22.04 + podman for ContainerRuntime)
+# Stage 3: minimal runtime image (AlmaLinux 9 + podman for ContainerRuntime)
 #
 # Usage:
 #   podman build -t chepherd:latest .
@@ -37,34 +37,33 @@ COPY --from=web-builder /build/web ./web
 RUN go run ./scripts/third-party-notices
 
 # ─── Stage 3: runtime image ───────────────────────────────────────────────────
-FROM ubuntu:22.04
+# AlmaLinux 9 is the free build of Red Hat Enterprise Linux 9. Until May 2032 its makers
+# repair podman, and build it again when Go is repaired. The image of AlmaLinux 10 on
+# Docker Hub does not run on processors without AVX2.
+FROM almalinux:9-minimal
 
-ARG DEBIAN_FRONTEND=noninteractive
-
-# Base tooling: git + curl (needed by agents); podman for ContainerRuntime.
-# uidmap provides newuidmap/newgidmap required for rootless podman-in-podman.
-# gosu lets the entrypoint drop privileges after image-load (runs as root
-# briefly to chown the named-volume state dir + load the agent image).
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git curl ca-certificates gosu \
-    podman fuse-overlayfs slirp4netns uidmap \
-    python3 python3-pip \
-    && rm -rf /var/lib/apt/lists/*
+# git for the daemon, podman to start the agents; crun, netavark and newuidmap come with
+# podman. tar is for `kubectl cp`; ps, diff and hostname are for a shell in the container.
+# The upgrade brings the repairs that are newer than the image of AlmaLinux.
+RUN microdnf -y upgrade \
+    && microdnf -y install --setopt=install_weak_deps=0 --nodocs \
+       git-core podman fuse-overlayfs python3.12-pip \
+       tar procps-ng diffutils hostname \
+    && microdnf clean all
 
 # Graphify (#725) — daemon-central codebase knowledge-graph plugin. Pinned.
 # Code-only builds are local tree-sitter (no LLM / no tokens); the daemon
-# shells out to `graphify update <repo> --no-cluster` and serves the graph
-# to agents via `python -m graphify.serve --transport http`. Default-on;
-# opt-out at provisioning (the Plugins step).
-RUN pip3 install --no-cache-dir graphifyy==0.8.35
+# shells out to `graphify update <repo> --no-cluster`, and to `graphify explain` and
+# `graphify path` for the agents' questions. Default-on; opt-out at provisioning
+# (the Plugins step).
+RUN pip3.12 install --no-cache-dir graphifyy==0.8.35 \
+    && ln -s /usr/bin/python3.12 /usr/local/bin/python3
 
-# Non-root user for the chepherd process itself
+# The user for whoever starts the image without root, as the Helm chart does (uid 1000).
+# useradd gives it the numbers in /etc/subuid and /etc/subgid that podman needs then.
 RUN useradd -m -u 1000 -s /bin/bash chepherd \
     && mkdir -p /app/web /home/chepherd/.local/state/chepherd /home/chepherd/.local/share \
-    && chown -R chepherd:chepherd /home/chepherd/.local \
-    # subuid/subgid ranges required for rootless podman user-namespace mapping.
-    && echo "chepherd:100000:65536" >> /etc/subuid \
-    && echo "chepherd:100000:65536" >> /etc/subgid
+    && chown -R chepherd:chepherd /home/chepherd/.local
 
 COPY --from=go-builder  /usr/local/bin/chepherd /usr/local/bin/chepherd
 COPY --from=web-builder /build/web/dist          /app/web/dist
@@ -73,6 +72,12 @@ COPY --from=go-builder  /build/LICENSE /build/THIRD_PARTY_NOTICES /app/
 COPY scripts/chepherd-entrypoint.sh             /usr/local/bin/chepherd-entrypoint
 RUN chmod +x /usr/local/bin/chepherd-entrypoint \
  && ln -s chepherd /usr/local/bin/agenity
+
+# When its storage folder already holds containers, this podman takes the network of
+# older versions (CNI), whose programs are not in the image. Name the one that is.
+RUN mkdir -p /etc/containers/containers.conf.d && \
+    printf '[network]\nnetwork_backend = "netavark"\n' \
+      > /etc/containers/containers.conf.d/agenity.conf
 
 # Podman storage config for rootless inside container
 RUN mkdir -p /home/chepherd/.config/containers && \
@@ -90,7 +95,6 @@ VOLUME ["/home/chepherd/.local/state/chepherd"]
 
 EXPOSE 8080 9090
 
-# Run as root inside the container — chepherd-entrypoint chowns the state
-# volume, loads the agent image into the in-pod podman storage, then
-# `exec gosu chepherd:chepherd ...` drops privileges before the daemon starts.
+# The daemon runs as the user of the container, root unless it is started with another:
+# podman inside needs root (see chepherd-entrypoint).
 ENTRYPOINT ["/usr/local/bin/chepherd-entrypoint"]

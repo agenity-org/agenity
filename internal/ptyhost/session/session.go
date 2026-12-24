@@ -443,7 +443,10 @@ func (s *Session) Signal(sig syscall.Signal) error {
 	return syscall.Kill(-pid, sig)
 }
 
-// Close gracefully stops the child: SIGTERM, wait up to 5 s, SIGKILL.
+// CloseWait is how long Close waits for the child after SIGTERM.
+const CloseWait = 5 * time.Second
+
+// Close gracefully stops the child: SIGTERM, wait up to CloseWait, SIGKILL.
 // Idempotent.
 func (s *Session) Close() error {
 	s.mu.Lock()
@@ -456,7 +459,7 @@ func (s *Session) Close() error {
 	select {
 	case <-s.done:
 		return nil
-	case <-time.After(5 * time.Second):
+	case <-time.After(CloseWait):
 	}
 	_ = s.Signal(syscall.SIGKILL)
 	<-s.done

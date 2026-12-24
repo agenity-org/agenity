@@ -16,6 +16,54 @@ set -euo pipefail
 IMAGE="${CHEPHERD_IMAGE:-chepherd:latest}"
 AGENT_IMAGE="${CHEPHERD_AGENT_IMAGE:-chepherd-agent:latest}"
 PORT="${CHEPHERD_PORT:-8083}"
+cd "$(dirname "$0")/.." # the clone, from wherever this is called
+
+# Path to the operator's rootless podman socket. systemd-managed:
+# `systemctl --user enable --now podman.socket` if missing.
+HOST_PODMAN_SOCK="/run/user/$(id -u)/podman/podman.sock"
+if [ ! -S "${HOST_PODMAN_SOCK}" ]; then
+  echo "→ Enabling rootless podman socket (systemctl --user enable --now podman.socket)" >&2
+  systemctl --user enable --now podman.socket >/dev/null 2>&1 || {
+    echo "WARN: rootless podman socket not active at ${HOST_PODMAN_SOCK}" >&2
+    echo "      Run: systemctl --user enable --now podman.socket" >&2
+  }
+fi
+
+# Everything that can be asked is asked before anything is built or stopped. First: do the
+# programs in the image run here, and does its podman talk to the one of this machine?
+# Without that no agent starts.
+refuse() {
+  printf 'FATAL: %s\n       An Agenity that is running was not touched.\n' "$1" >&2
+  exit 1
+}
+podman image exists "${IMAGE}" || podman pull "${IMAGE}" >&2 || refuse "there is no image ${IMAGE}. The README says how to build it."
+ASKED=0
+ANSWER="$(mktemp)"
+timeout -k 5 60 podman run --rm --network none --entrypoint sh -v "${HOST_PODMAN_SOCK}:/s" "${IMAGE}" \
+  -c 'chepherd version && podman --remote --url unix:///s version' > "${ANSWER}" 2>&1 &
+trap 'rm -f "${ANSWER}"; kill "$!" || true; exit 130' INT # so that Ctrl-C does not wait for the answer
+wait "$!" || ASKED=$?
+trap - INT
+SAID="$(cat "${ANSWER}")"
+rm -f "${ANSWER}"
+if [ "${ASKED}" -ne 0 ]; then
+  case "${ASKED} ${SAID}" in
+    *"API version is too old"*) refuse "${IMAGE} needs podman 4.0 or newer on this machine, which has $(podman --version).
+       Ubuntu has a newer one from 24.04 on. On this machine Agenity runs without its image,
+       with a version after 0.9.9 (README, \"without the images\"): scripts/stop.sh, then
+       agenity run --listen 127.0.0.1:${PORT} --state-dir ~/.local/state/chepherd --cwd ~/repos" ;;
+    124* | 137*) refuse "the podman of this machine gave ${IMAGE} no answer within 60 seconds." ;;
+    *) refuse "${IMAGE} does not work on this machine (exit ${ASKED}):
+$(tail -n 5 <<< "${SAID}" | sed 's/^/       /')" ;;
+  esac
+fi
+[ -f web/dist/app/index.html ] || refuse "the dashboard is not built. In $(pwd): (cd web && npm ci && npm run build)"
+[[ "${PORT}" =~ ^[1-9][0-9]{0,4}$ && "${PORT}" -le 65535 && "${PORT}" -ne 9090 ]] ||
+  refuse "CHEPHERD_PORT is ${PORT}. It has to be a number up to 65535, and not 9090, which the tools of the agents have."
+HELD="$(podman port chepherd 2>/dev/null || true)" # by the Agenity that this one replaces
+taken() { (: < "/dev/tcp/127.0.0.1/$1") 2>/dev/null && ! grep ":$1$" <<< "${HELD}" >/dev/null; }
+if taken 9090; then refuse "another program has port 9090 of this machine, which the agents need to reach Agenity's tools. If that is an \`agenity run\`, end it first."; fi
+if taken "${PORT}"; then refuse "another program has port ${PORT} of this machine. Take another one for the dashboard: CHEPHERD_PORT=8084 scripts/start.sh"; fi
 
 # Agent-image dependency check — the chepherd daemon spawns sibling
 # containers from ${AGENT_IMAGE}. Without it every spawn dies with
@@ -26,8 +74,8 @@ PORT="${CHEPHERD_PORT:-8083}"
 if [ -z "${CHEPHERD_SKIP_AGENT_IMAGE_CHECK:-}" ]; then
   if ! podman image exists "${AGENT_IMAGE}" 2>/dev/null; then
     echo "→ ${AGENT_IMAGE} missing — building (was wiped by image prune, or never built)..." >&2
-    if [ -f "$(dirname "$0")/../Dockerfile.agent" ]; then
-      ( cd "$(dirname "$0")/.." && podman build -f Dockerfile.agent -t "${AGENT_IMAGE}" . ) >&2 || {
+    if [ -f Dockerfile.agent ]; then
+      podman build -f Dockerfile.agent -t "${AGENT_IMAGE}" . >&2 || {
         echo "FATAL: ${AGENT_IMAGE} build failed; spawns will fail with fork/exec errors. See above." >&2
         exit 1
       }
@@ -64,21 +112,10 @@ if [ -z "${NO_HOST_CLAUDE}" ]; then
   fi
 fi
 
-# Path to the operator's rootless podman socket. systemd-managed:
-# `systemctl --user enable --now podman.socket` if missing.
-HOST_PODMAN_SOCK="/run/user/$(id -u)/podman/podman.sock"
-if [ ! -S "${HOST_PODMAN_SOCK}" ]; then
-  echo "→ Enabling rootless podman socket (systemctl --user enable --now podman.socket)" >&2
-  systemctl --user enable --now podman.socket >/dev/null 2>&1 || {
-    echo "WARN: rootless podman socket not active at ${HOST_PODMAN_SOCK}" >&2
-    echo "      Run: systemctl --user enable --now podman.socket" >&2
-  }
-fi
-
 mkdir -p "${STATE_DIR}" "${REPOS_DIR}"
 
 # Stop any existing instance, with its agents
-"$(dirname "$0")/stop.sh" >/dev/null
+scripts/stop.sh >/dev/null
 
 # #398 P0 v2 — chepherd-net podman network. Option A (bind 0.0.0.0:9090)
 # fixed the host side of the port-mapping but slirp4netns isolates
@@ -181,7 +218,7 @@ fi
 # /home/chepherd/... view) must be rewritten to HOST paths before they
 # reach the host podman daemon. We pass the host paths as env vars so
 # the runtime can substitute the prefix.
-exec podman run \
+podman run \
   --name chepherd \
   --rm \
   --detach \
@@ -231,4 +268,8 @@ exec podman run \
     --listen 0.0.0.0:8080 \
     --web-dir /app/web/dist \
     --state-dir /home/chepherd/.local/state/chepherd \
-    --cwd /home/chepherd/repos
+    --cwd /home/chepherd/repos || {
+  code=$?
+  echo "FATAL: podman could not start Agenity, see above. An Agenity that ran before has ended. Its data is in ${STATE_DIR}; start this again when the reason is gone." >&2
+  exit "${code}"
+}

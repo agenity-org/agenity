@@ -51,7 +51,6 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
 	return sess, func() {
-		_ = sess.Close()
-		_ = r.containerRuntime.StopContainer(name)
+		_ = r.stopContainer(name, closeClient(sess))
 	}, nil
 }

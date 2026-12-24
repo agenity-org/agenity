@@ -62,6 +62,15 @@ jobs:
             COMMIT=${{ github.sha }}
             BUILDDATE=${{ github.event.head_commit.timestamp }}
 
+      # The build takes the podman of the day from the distribution. scripts/start.sh asks the
+      # same before it starts an image. When this fails, nothing is published.
+      - name: Ask whether the podman in the image talks to the one of a machine
+        run: |
+          systemctl --user start podman.socket
+          timeout 120 podman run --rm --network none --entrypoint sh \
+            -v "/run/user/$(id -u)/podman/podman.sock:/s" "localhost/${{ steps.build.outputs.image-with-tag }}" \
+            -c 'chepherd version && podman --remote --url unix:///s version'
+
       - name: Login to GHCR
         uses: redhat-actions/podman-login@v1
         with:
