@@ -14,7 +14,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags '-s -w' -o /chepherd .
 # ─── stage 2: agent runtime ────────────────────────────────────────────────
 FROM ubuntu:22.04
 
-ARG CLAUDE_VERSION=latest
+# The version that the start of the agents was tried with. The questions that
+# claude-code asks at its start change between versions: try a new one first.
+ARG CLAUDE_VERSION=2.1.357
 # node 22: @qwen-code/qwen-code requires node>=22 (EBADENGINE on 20). gemini-cli,
 # copilot, claude-code, opencode all support 22 (LTS). (#741)
 ARG NODE_VERSION=22
@@ -37,7 +39,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
     && rm -rf /var/lib/apt/lists/*
 
 # claude-code
-RUN npm install -g @anthropic-ai/claude-code
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_VERSION}
 
 # qwen-code — npm pkg @qwen-code/qwen-code ships binary `qwen`, but the
 # agentcatalog slug expects /usr/local/bin/qwen-code. Pin + symlink to
@@ -120,4 +122,6 @@ RUN chmod +x /usr/local/bin/agent-entrypoint \
 
 USER agent
 WORKDIR /home/agent
+# `agenity doctor` reads this. An image without it is from before 0.9.8.
+LABEL org.agenity.claude-code=$CLAUDE_VERSION
 ENTRYPOINT ["/usr/local/bin/agent-entrypoint"]

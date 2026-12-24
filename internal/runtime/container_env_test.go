@@ -227,6 +227,9 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				"LEADING":         "from the daemon",
 				"COLORTERM":       "from the daemon",
 			}
+			for _, name := range personsTerminal {
+				own[name] = "of the person"
+			}
 			daemon := exec.Command(exe, "-standin-daemon", dir)
 			for name, value := range envSliceToMap(os.Environ()) {
 				if _, ours := given[name]; !ours {
@@ -266,7 +269,13 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				for _, name := range leftOut {
 					delete(want, name)
 				}
-				want["HOME"], want["TERM"], want["COLORTERM"] = "/home/agent", "xterm-256color", "truecolor"
+				want["HOME"] = "/home/agent"
+			}
+			want["TERM"], want["COLORTERM"] = "xterm-256color", "truecolor"
+			for _, name := range personsTerminal {
+				if v, set := got[name]; set {
+					t.Errorf("the agent got %s = %q, which is about the terminal of the person", name, v)
+				}
 			}
 			want["LEADING"] = own["LEADING"]
 			if runtimeName == "podman" {

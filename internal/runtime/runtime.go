@@ -341,6 +341,10 @@ type Runtime struct {
 	// shepherdHandoffTime is how long a shepherd that is to be replaced gets to
 	// write its handoff. Tests shorten it.
 	shepherdHandoffTime time.Duration
+	// shepherdStartTime is how long a shepherd that takes messages gets for its
+	// settings and tool servers, before its first message. otherStartTime is the
+	// whole start of an agent that is no claude-code. Tests shorten both.
+	shepherdStartTime, otherStartTime time.Duration
 
 	// credPusher writes the given credentials.json bytes into the named agent's
 	// running container at ~/.claude/.credentials.json (UID-translated via the
@@ -1036,6 +1040,8 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		credRefreshInterval:  5 * time.Minute,
 		credRefreshThreshold: 15 * time.Minute,
 		shepherdHandoffTime:  15 * time.Second,
+		shepherdStartTime:    15 * time.Second,
+		otherStartTime:       8 * time.Second,
 	}
 	// #744 — default the container-write seam to the real podman-cp impl.
 	// Tests inject a fake credPusher to capture (containerName, payload)
@@ -1328,16 +1334,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		extraArgs = append(extraArgs, "--mcp-config", mcpCfgPath)
 	}
 
-	argv, env := agent.Resolve(extraArgs, envSliceToMap(envWithMCP))
-
-	// Strip TMUX env vars so spawned agents don't falsely detect tmux.
-	// chepherd's ptyhost allocates a real PTY for each child — they're not
-	// inside tmux. But if chepherd-v05 itself was started from a tmux
-	// session, $TMUX leaks through to children and Claude Code emits
-	// tmux-specific warnings + writes "copied to tmux buffer" messages
-	// when text is selected. The fake context is the source of the
-	// operator's confusion in the dashboard.
-	env = stripEnv(env, "TMUX", "TMUX_PANE", "TMUX_PLUGIN_MANAGER_PATH")
+	set := envSliceToMap(envWithMCP)
+	argv, env := agent.Resolve(extraArgs, set)
+	env = withoutPersonsTerminal(env, set)
 
 	// Resolve per-agent home dir + secrets dir, then wrap argv in container.
 	// The secrets dir is bind-mounted at /run/secrets inside the container
@@ -1425,6 +1424,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: ptyhost: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New OK (id=%s pid=%d)\n", spec.Name, id, s.PID())
+	// Whoever starts it: else it waits for ever where claude-code asks something.
+	// Noted here and not in the goroutine: a message can come before that runs.
+	if spec.AgentSlug == "claude-code" {
+		answering.Store(s, new(sync.Mutex))
+		go AnswerFirstQuestions(s)
+	}
 
 	// Resolve the effective stat sheet — operator override falls back to
 	// the per-role default when fields are zero-valued.
@@ -2168,9 +2173,7 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_, _ = sess.Inject([]byte(wrapped))
-	time.Sleep(120 * time.Millisecond)
-	_, _ = sess.Inject([]byte("\r"))
+	_ = afterStart(sess, wrapped, func() error { r.pokeAgent(sess, wrapped); return nil })
 	r.RecordEvent(Event{
 		Kind:  "prompt_poke",
 		Actor: "operator",
@@ -2422,7 +2425,7 @@ func VerifyAgentEntrypointSHA(containerRuntime ContainerRuntime) bool {
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   actual   agent-entrypoint SHA: %s (in chepherd-agent:latest)\n", actualSHA)
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   every Spawn from this chepherd uses the STALE entrypoint\n")
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   → rebuild the agent image:  make agent-image  (or: podman build -f Dockerfile.agent -t chepherd-agent:latest .)\n")
-	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   spawned agents will inherit pre-#254 stale credentials behaviour until rebuild lands.\n\n")
+	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   until then agents run with what the old image brings, for example another version of claude-code, and may lose their own settings at each start.\n\n")
 	return false
 }
 
@@ -3654,14 +3657,10 @@ func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentO
 		return "", err
 	}
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
-	// Also write the onboarding stub claude-code v2.1.150 requires
-	// in ~/.claude.json. Without hasCompletedOnboarding: true +
-	// userID + oauthAccount, claude-code re-runs the welcome /
-	// login-method flow even with a valid credentials.json — that
-	// was the "4× Enter" bug operators kept hitting.
-	onboarding := r.buildClaudeOnboardingStub()
-	if onboarding != "" {
-		_ = os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(onboarding), 0o644)
+	// Without the note claude-code asks for another sign-in, and in each new
+	// folder whether it may work there.
+	if err := os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(r.buildClaudeOnboardingStub(spec.Cwd)), 0o644); err != nil {
+		return "", err
 	}
 	return spec.signIn.account, nil
 }
@@ -3819,36 +3818,30 @@ func (r *Runtime) pushCredToContainer(agentName, containerName, payload string) 
 }
 
 // buildClaudeOnboardingStub returns the bytes that should go to
-// /run/secrets/claude-onboarding (→ ~/.claude.json inside the agent
-// container). Sourced from the operator's host ~/.claude.json, filtered
-// to just the identity + first-run-suppression keys claude-code needs:
+// /run/secrets/claude-onboarding (→ into ~/.claude.json inside the agent
+// container, see MergeClaudeNote). It answers what claude-code would ask at its
+// start, for the person who started the agent with this folder and with
+// --dangerously-skip-permissions: the first run is done, the mode without
+// permissions is accepted, and cwd, the agent's folder as the agent sees it, is
+// trusted. No other folder is.
 //
-//	hasCompletedOnboarding, userID, oauthAccount, firstStartTime,
-//	changelogLastFetched, migrationVersion, opusProMigrationComplete,
-//	sonnet1m45MigrationComplete, tipsHistory, theme
-//
-// Everything else (project-history, per-cwd state, MCP server registry
-// for the host machine, etc.) is NOT propagated — it'd leak operator
+// To that comes what the list below allows of the operator's own ~/.claude.json,
+// if there is one. Everything else (project-history, per-cwd state, MCP server
+// registry for the host machine, etc.) is NOT propagated — it'd leak operator
 // project state into every agent and bloat the file.
-//
-// Returns "" if no host file exists; callers skip writing the stub and
-// the agent runs through the onboarding flow as before (only useful for
-// the very-first OAuth-capture, which is acceptable).
-func (r *Runtime) buildClaudeOnboardingStub() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	raw, err := r.readUpTo(filepath.Join(home, ".claude.json"), 16*mostOfAFile) // it grows with each project
-	if err != nil {
-		return ""
-	}
+func (r *Runtime) buildClaudeOnboardingStub(cwd string) string {
 	var host map[string]any
-	if err := json.Unmarshal(raw, &host); err != nil {
-		return ""
+	if home, err := os.UserHomeDir(); err == nil {
+		path := filepath.Join(home, ".claude.json")
+		raw, err := r.readUpTo(path, 16*mostOfAFile) // it grows with each project
+		if err == nil {
+			err = json.Unmarshal(raw, &host)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] the settings in %s do not reach the agents: %v\n", path, err)
+		}
 	}
 	allow := []string{
-		"hasCompletedOnboarding",
 		"userID",
 		"oauthAccount",
 		"firstStartTime",
@@ -3860,7 +3853,7 @@ func (r *Runtime) buildClaudeOnboardingStub() string {
 		"theme",
 		"installMethod",
 		"isQualifiedForDataSharing",
-		"autoPermissionsNotificationCount", // suppresses Bypass-permissions warning prompt
+		"autoPermissionsNotificationCount",
 		"lastOnboardingVersion",
 		"numStartups",
 		"claudeCodeFirstTokenDate",
@@ -3870,15 +3863,14 @@ func (r *Runtime) buildClaudeOnboardingStub() string {
 		"officialMarketplaceAutoInstallAttempted",
 		"officialMarketplaceAutoInstalled",
 	}
-	stub := map[string]any{}
+	stub := map[string]any{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}
+	if cwd != "" {
+		stub["projects"] = map[string]any{filepath.Clean(cwd): map[string]any{"hasTrustDialogAccepted": true}}
+	}
 	for _, k := range allow {
 		if v, ok := host[k]; ok {
 			stub[k] = v
 		}
-	}
-	// Sane defaults if host lacked anything load-bearing.
-	if _, ok := stub["hasCompletedOnboarding"]; !ok {
-		stub["hasCompletedOnboarding"] = true
 	}
 	b, err := json.Marshal(stub)
 	if err != nil {

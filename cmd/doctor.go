@@ -31,6 +31,7 @@ var doctorCmd = &cobra.Command{
   - git  (version control + repo discovery)
   - gh   (GitHub CLI — issue + label operations)
   - claude (Claude Code CLI + subscription credentials at ~/.claude/.credentials.json)
+  - the agent image, with podman or docker: whether it is of this version
 
 Without --install: shows missing tools + the platform-appropriate install command.
 With --install: prompts for confirmation per missing tool, then runs the install.
@@ -65,6 +66,9 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		checkBinary("git", "--version", installCmdFor("git")),
 		checkBinary("gh", "--version", installCmdFor("gh")),
 		checkClaudeAndCreds(),
+	}
+	if c, ok := checkAgentImage(); ok {
+		checks = append(checks, c)
 	}
 
 	// Print human-readable summary.
@@ -137,6 +141,25 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		}
 	}
 	return nil
+}
+
+// checkAgentImage says whether the agent image has to be built again. An image
+// that is not there is no fault here: agents can run without containers.
+func checkAgentImage() (c checkResult, ok bool) {
+	for _, w := range [][2]string{{"podman", "make agent-image"}, {"docker", "docker build -t chepherd-agent:latest -f Dockerfile.agent ."}} {
+		out, err := exec.Command(w[0], "image", "inspect", "--format",
+			`{{index .Config.Labels "org.agenity.claude-code"}}`, "chepherd-agent:latest").Output()
+		if err != nil {
+			continue
+		}
+		c := checkResult{name: "agent image", ok: true, version: "Claude Code " + strings.TrimSpace(string(out))}
+		if v := strings.TrimSpace(string(out)); v == "" || v == "<no value>" {
+			c.ok, c.version = false, ""
+			c.hint = "it is from before 0.9.8: build it again with `" + w[1] + "`, or agents lose their own Claude Code settings at each start"
+		}
+		return c, true
+	}
+	return c, false
 }
 
 func checkBinary(name, versionArg, install string) checkResult {

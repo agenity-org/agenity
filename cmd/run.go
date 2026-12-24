@@ -684,7 +684,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: default shepherd failed (continuing): %v\n", err)
 		} else {
 			fmt.Println("✓ Default shepherd spawned (4-eyes on; --no-shepherd to opt out)")
-			// Boot the shepherd: accept the trust prompt + kick off its
+			// Boot the shepherd: answer its first questions + kick off its
 			// watch loop with an initial mission prompt. Without this the
 			// shepherd just sits at "Yes, I trust this folder" forever
 			// because Claude TUI is reactive — no operator means no input.
@@ -810,7 +810,7 @@ func (a *runtimeVaultAdapter) UpdateValue(id, plaintext string) error {
 }
 
 // bootstrapShepherd brings a freshly-spawned shepherd session into its
-// watch cycle: accept the Claude-Code trust prompt + send a mission
+// watch cycle: answer the first questions of claude-code + send a mission
 // prompt + then poke it on every spawn event AND on a regular tick so
 // it actually runs list/read_pane periodically rather than going idle.
 //
@@ -818,11 +818,10 @@ func (a *runtimeVaultAdapter) UpdateValue(id, plaintext string) error {
 // at the trust prompt and then at an empty input line indefinitely,
 // which is exactly the symptom the operator reported on #79.
 func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
-	// Wait for the Claude TUI to render the trust prompt + welcome.
-	time.Sleep(6 * time.Second)
-	// Accept trust ("Yes, I trust this folder" — Enter).
-	_, _ = sess.Write([]byte("\r"))
-	time.Sleep(5 * time.Second)
+	if !rt.AwaitStart(sess, runFlagScrumMasterName) {
+		return
+	}
+	time.Sleep(5 * time.Second) // for its tool servers
 	// Kick off the watch cycle.
 	const kickoff = "Begin the tick loop from your system brief. For every non-paused worker, call agenity.list then agenity.read_pane(name, 60), then agenity.set_scorecard(name, G, V, F, E, D, note) with the 5-axis evaluation AND agenity.record_verdict(name, verdict, message). Use baseline scores of 5/5/5/5/5 with note 'first observation; baseline scores' for any worker you haven't observed before. Each tick poke means: re-list, re-read, re-score, re-verdict every worker."
 	pokeShepherd(sess, kickoff)

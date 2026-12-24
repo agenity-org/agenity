@@ -1443,7 +1443,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		// the agent would request via env later, not the auto flow).
 		spawnEnv := s.collectVCSTokenEnv(req.ProviderID)
 		spawnEnv = stripEnvKey(spawnEnv, "ANTHROPIC_API_KEY")
-		info, sess, err := s.rt.Spawn(runtime.SpawnSpec{
+		info, _, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name:            req.Name,
 			AgentSlug:       req.Agent,
 			Team:            req.Team,
@@ -1471,9 +1471,6 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
-		}
-		if sess != nil && (req.Agent == "" || req.Agent == "claude-code") {
-			go autoDismissClaudeFirstRunPrompts(sess)
 		}
 		writeJSON(w, http.StatusCreated, info)
 	default:
@@ -2635,15 +2632,6 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			res.Err = err.Error()
 		} else {
 			_, _ = s.rt.JoinTeam(m.Name, team, m.Role, m.BriefOverride)
-			// Fire the first-run-prompts auto-dismisser for every
-			// claude-code member — without this, template-spawned
-			// agents sit on the "Yes, I trust this folder" prompt
-			// forever (the per-session POST handler fires this for
-			// solo spawns, but templateApply was missing it).
-			agentSlug := firstNonEmpty(ov.Agent, m.Agent)
-			if newSess != nil && (agentSlug == "" || agentSlug == "claude-code") {
-				go autoDismissClaudeFirstRunPrompts(newSess)
-			}
 			// If the spawned member is a shepherd, kick off its watch
 			// loop so it actually starts ticking (otherwise it'd sit at
 			// the trust prompt indefinitely).
@@ -3408,7 +3396,15 @@ var claudeOAuthURLRegex = regexp.MustCompile(`https://claude\.(?:ai|com)/[^\s"'<
 // reassemble PTY-wrapped URLs into one matchable string.
 var ansiAndCRStrip = regexp.MustCompile(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))`)
 
+// claudeOAuthLink is the same address as the target of a terminal's link (OSC 8).
+// claude-code 2.1.357 prints it so, and it is whole there: beside it the address is
+// broken into lines and has the next text of the screen at its end.
+var claudeOAuthLink = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://claude\.(?:ai|com)/[^\x07\x1b]*oauth/[^\x07\x1b]+)(?:\x07|\x1b\\)`)
+
 func scanForClaudeOAuthURL(data []byte) string {
+	if link := claudeOAuthLink.FindSubmatch(data); link != nil {
+		return string(link[1])
+	}
 	// Strip ANSI escapes, then \r and \n, so wrapped URLs reassemble.
 	clean := ansiAndCRStrip.ReplaceAll(data, nil)
 	clean = []byte(strings.ReplaceAll(strings.ReplaceAll(string(clean), "\r", ""), "\n", ""))
@@ -3545,198 +3541,10 @@ func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.signIns.add(name, sess, func() { stop(); s.tokenBefore.Delete(name) })
-	// claude-code on first run shows a sequence of prompts before the
-	// OAuth URL: theme picker → "use API key?" (if env has one) → intro
-	// "Press Enter to continue" → "Bypass permissions" warning. Watch
-	// the ring buffer for marker text and inject the right reply only
-	// AFTER each marker appears — blind Enter-spam races the prompts.
-	go autoDismissClaudeFirstRunPrompts(sess)
+	// The questions before the address, and what comes after the code. It ends with
+	// the helper.
+	go runtime.AnswerFirstQuestions(sess)
 	writeJSON(w, http.StatusAccepted, map[string]string{"name": name})
-}
-
-// claudeAutoDismissStep is one prompt-matcher entry. Extracted to
-// package-level so the regression test (p0_411_*_test.go) can feed
-// canned fixtures through the matcher without spinning up a PTY.
-//
-// #411 P0.
-type claudeAutoDismissStep struct {
-	marker string
-	reply  []byte
-	pause  time.Duration
-}
-
-// claudeAutoDismissSteps is the full canonical sequence chepherd's
-// auto-dismiss watcher walks through. Order matters; we advance
-// strictly forward (no step fires twice; step N+1 only after step N).
-//
-// Package-level so p0_411 test can assert the MCP-approval step's
-// shape directly. #411 P0.
-var claudeAutoDismissSteps = []claudeAutoDismissStep{
-	// 1. Theme picker. Default highlight "Dark mode ✔" — Enter accepts.
-	{marker: "Choosethetextstyle", reply: []byte("\r"), pause: 1200 * time.Millisecond},
-	// 2. "Select login method" — default option 1 is "Claude account
-	//    with subscription". Enter accepts. (Only fires when there's
-	//    no usable .credentials.json + .claude.json in agent home.)
-	{marker: "Selectloginmethod", reply: []byte("\r"), pause: 1200 * time.Millisecond},
-	// 3. Legacy/alternate API-key conflict prompt (safety net — only
-	//    fires if ANTHROPIC_API_KEY somehow leaked into env).
-	{marker: "DoyouwanttousethisAPIkey", reply: []byte("2\r"), pause: 1000 * time.Millisecond},
-	// 4. "Do you trust the files in this folder?" — fires on every
-	//    fresh container the first time it cd's into the workspace.
-	//    Default is "Yes, I trust this folder" highlighted → Enter
-	//    accepts. We mount the repo and let claude-code at it.
-	{marker: "Yes,Itrustthisfolder", reply: []byte("\r"), pause: 1200 * time.Millisecond},
-	// 5. MCP server approval — chepherd injects its own MCP server
-	//    via .mcp.json into every workspace.
-	//
-	//    #411 P0 — pre-fix matched option 2's label + bare "\r" reply
-	//    selected option 1 ("Use this MCP server") which isn't
-	//    permanent. Worse, in operator's repro the function exited on
-	//    its 4s idle-tick timeout BEFORE the MCP prompt rendered
-	//    (chepherd-net DNS + WS handshake → 5-8s on first boot). Agent
-	//    wedged forever.
-	//
-	//    Fix: marker = HEADING text (fires as soon as prompt starts
-	//    rendering), reply = "2\r" (deterministic option 2 — permanent
-	//    across future spawns regardless of TUI default-highlight
-	//    position).
-	{marker: "NewMCPserverfoundinthisproject", reply: []byte("2\r"), pause: 2000 * time.Millisecond},
-	// 6. Bypass-permissions warning (because we pass --dangerously-skip-permissions).
-	//    Options are "1. No, exit" (default highlight) and "2. Yes, I accept".
-	//    Special-case sentinel — handled in the loop below with split
-	//    Down-arrow + 800ms wait + Enter so claude-code's Ink TUI
-	//    has time to process the selection-change before the confirm.
-	{marker: "BypassPermissionsmode", reply: []byte("__BYPASS_PROMPT__"), pause: 2000 * time.Millisecond},
-	// 7. Intro "Press Enter to continue" (some claude-code versions
-	//    show this between login-method pick and the welcome screen).
-	{marker: "PressEntertocontinue", reply: []byte("\r"), pause: 1000 * time.Millisecond},
-}
-
-// claudeAutoDismissNormalize returns the form the matcher compares
-// against — same scrubbing the live loop applies. Extracted for the
-// #411 regression test so fixtures + the matcher use the same
-// normalization rules.
-func claudeAutoDismissNormalize(raw []byte) string {
-	clean := ansiAndCRStrip.ReplaceAll(raw, nil)
-	text := strings.ReplaceAll(strings.ReplaceAll(string(clean), "\r", ""), "\n", "")
-	return strings.ReplaceAll(text, " ", "")
-}
-
-// claudeAutoDismissFirstUnfired returns the index of the first step
-// whose marker is present in `tail` AND hasn't already fired, or -1
-// if none match.
-func claudeAutoDismissFirstUnfired(tail string, fired []bool) int {
-	for i, st := range claudeAutoDismissSteps {
-		if fired[i] {
-			continue
-		}
-		if strings.Contains(tail, st.marker) {
-			return i
-		}
-	}
-	return -1
-}
-
-// autoDismissClaudeFirstRunPrompts watches sess's ring buffer for the
-// first-run prompts claude-code prints + injects the right reply per
-// prompt so the OAuth URL surfaces without operator interaction.
-// Returns once the canonical Claude OAuth URL is detected or after a
-// timeout — the polling URL endpoint handles the rest.
-func autoDismissClaudeFirstRunPrompts(sess *session.Session) {
-	// #411 P0 — steps moved to package-level claudeAutoDismissSteps so
-	// the regression test in p0_411_*_test.go can exercise the matcher
-	// without spinning up a real PTY.
-	// claude-code's TUI renders each word via cursor-position escape
-	// codes (e.g. "\x1b[9G text"), not real spaces, so stripping ANSI
-	// from the ring buffer leaves words concatenated. Markers below are
-	// the SPACE-LESS form ("ChoosethetextstylethatlooksbestwithyourTerminal"
-	// etc.) — they must match the post-strip text.
-	steps := claudeAutoDismissSteps
-
-	// Only look at the TAIL of the cleaned buffer — the cumulative buffer
-	// contains every screen claude-code has ever drawn, including the
-	// option labels of already-dismissed prompts. If we matched against
-	// the whole buffer, e.g. "Yes,Itrustthisfolder" (the option label of
-	// the trust prompt) would still appear minutes after it was
-	// dismissed, and step 6 ("BypassPermissionsmode" → "2\r") could fire
-	// during the trust screen with disastrous side effects (selecting
-	// "No, exit" on the trust prompt, killing the container).
-	const tailWindow = 2048
-	// #411 P0 — bumped deadline (60s → 180s) and idle tolerance (8 ticks
-	// → 24 ticks = 12s) so the MCP-server-approval prompt has time to
-	// render after trust-folder dismiss. MCP server init involves DNS
-	// resolution on chepherd-net + WS handshake to ws://chepherd:9090,
-	// which can take 5-8s on first boot. Pre-#411 the 4s idle window
-	// fired BEFORE the prompt rendered and the function returned,
-	// leaving the agent wedged forever.
-	fired := make([]bool, len(steps))
-	deadline := time.Now().Add(180 * time.Second)
-	idleTicks := 0
-	for time.Now().Before(deadline) {
-		sub, replay, err := sess.Subscribe(1)
-		if err != nil {
-			return
-		}
-		sess.Unsubscribe(sub)
-		clean := ansiAndCRStrip.ReplaceAll(replay, nil)
-		text := strings.ReplaceAll(strings.ReplaceAll(string(clean), "\r", ""), "\n", "")
-		text = strings.ReplaceAll(text, " ", "") // TUI strips real spaces
-		// Match only against the most recent window.
-		tail := text
-		if len(text) > tailWindow {
-			tail = text[len(text)-tailWindow:]
-		}
-
-		// Fire AT MOST ONE step per iteration so we don't pile inputs
-		// onto a screen that hasn't transitioned yet.
-		fireIdx := -1
-		for i, st := range steps {
-			if fired[i] {
-				continue
-			}
-			if strings.Contains(tail, st.marker) {
-				fireIdx = i
-				break
-			}
-		}
-		if fireIdx >= 0 {
-			reply := steps[fireIdx].reply
-			if string(reply) == "__BYPASS_PROMPT__" {
-				// Special-case: Bypass-permissions menu. Send Down,
-				// wait for the highlight to move, then Enter.
-				_, _ = sess.Inject([]byte("\x1b[B"))
-				time.Sleep(800 * time.Millisecond)
-				_, _ = sess.Inject([]byte("\r"))
-				fmt.Fprintf(os.Stderr, "[chepherd-auto-dismiss] step %d (bypass): sent Down+Enter\n", fireIdx)
-			} else {
-				_, _ = sess.Inject(reply)
-				fmt.Fprintf(os.Stderr, "[chepherd-auto-dismiss] step %d marker %q matched → sent %q\n",
-					fireIdx, steps[fireIdx].marker, string(reply))
-			}
-			fired[fireIdx] = true
-			time.Sleep(steps[fireIdx].pause)
-			idleTicks = 0
-			continue
-		}
-		// Exit early once OAuth URL is in tail and no remaining steps
-		// to fire — this is the OAuth-capture exit path.
-		if strings.Contains(tail, "claude.com/cai/oauth") || strings.Contains(tail, "claude.ai/oauth") {
-			return
-		}
-		idleTicks++
-		// #411 P0 — 24 idle ticks * 500ms = 12s with no marker hit + no
-		// OAuth URL → agent has reached steady state. Pre-#411 the
-		// tolerance was 8 ticks (4s) which was too aggressive: MCP
-		// server init (DNS + WS handshake to ws://chepherd:9090) can
-		// take 5-8s on first boot, so the function exited BEFORE the
-		// MCP approval prompt rendered + the agent wedged.
-		if idleTicks > 24 {
-			fmt.Fprintf(os.Stderr, "[chepherd-auto-dismiss] reached steady state (24 idle ticks); exiting\n")
-			return
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	fmt.Fprintf(os.Stderr, "[chepherd-auto-dismiss] DEADLINE reached (180s) — agent may be wedged on an unmatched prompt\n")
 }
 
 // claudeLoginURL polls the ephemeral agent's ring buffer for the OAuth URL.
@@ -3859,8 +3667,7 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// Every agent uses this same file, and claude-code renews it there.
 		// A copy in the vault would be renewed too, and each renewal ends the
 		// other copy's sign-in. "host" is the id claudeTokens lists for it.
-		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 10*time.Second,
-			func() { _, _ = sess.Inject([]byte("\r")) })
+		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 30*time.Second)
 		s.signIns.end(name)
 		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
 		return
@@ -3911,14 +3718,10 @@ func signInToken(path string) string {
 
 // waitForFirstRun gives claude-code time to note in ~/.claude.json who signed
 // in. It writes the sign-in first; stopped before the second step, it would ask
-// the next agent to sign in again. Between the two it waits for Enter.
-func waitForFirstRun(path string, limit time.Duration, enter func()) {
-	start := time.Now()
-	for n := 1; time.Since(start) < limit; time.Sleep(200 * time.Millisecond) {
-		if time.Since(start) > time.Duration(n)*time.Second {
-			enter()
-			n++
-		}
+// the next agent to sign in again. Between the two it asks a few things, which
+// AnswerFirstQuestions answers.
+func waitForFirstRun(path string, limit time.Duration) {
+	for start := time.Now(); time.Since(start) < limit; time.Sleep(200 * time.Millisecond) {
 		var c struct {
 			Account json.RawMessage `json:"oauthAccount"`
 			Done    bool            `json:"hasCompletedOnboarding"`

@@ -21,7 +21,7 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
 	argv, env := agent.Resolve(nil, nil)
-	env = stripEnv(env, "TMUX", "TMUX_PANE", "TMUX_PLUGIN_MANAGER_PATH")
+	env = withoutPersonsTerminal(env, nil)
 	home, err := r.containerRuntime.AgentHomeDir(name, r.stateDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: home: %w", err)

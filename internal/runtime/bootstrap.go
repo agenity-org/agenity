@@ -24,16 +24,10 @@ func (r *Runtime) BootstrapShepherd(sess *session.Session, agentName string) {
 }
 
 func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
-	// Wait for the Claude TUI to render the trust prompt + welcome.
-	// 8s gives the splash animation time to settle before we Enter.
-	time.Sleep(8 * time.Second)
-	// Accept trust ("Yes, I trust this folder" — Enter).
-	_, _ = sess.Inject([]byte("\r"))
-	// 15s post-trust gives Claude time to: read settings, discover MCP
-	// via --mcp-config, render the input box, and become ready to accept
-	// typed prompts. 5s (the previous value) was too short — kickoff text
-	// arrived mid-splash + got eaten by the renderer (issue #88).
-	time.Sleep(15 * time.Second)
+	if !r.AwaitStart(sess, name) {
+		return
+	}
+	time.Sleep(r.shepherdStartTime) // with 5 s its first message got lost (#88)
 
 	// Anti-rot context handoff: if a prior shepherd of the same name
 	// recorded a shepherd_handoff event before exiting, surface its
@@ -167,6 +161,22 @@ For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 
 
 		band := r.TeamWorstBand(shepherdTeams())
 		r.pokeAgent(sess, fmt.Sprintf("Tick (shepherd %q, band=%s): agenity.list_memberships(agent=%q) to find your teams, then for each worker in those teams call agenity.read_pane → agenity.set_scorecard → agenity.record_verdict. Update scores based on what changed since last tick. Stay quiet unless alert_human is needed.", name, band, name))
+	}
+}
+
+// AwaitStart waits until the agent takes messages, however long its start takes
+// or a question stays open. It returns false when the agent has ended before:
+// then nothing may be typed. claude-code shows when it is ready; the others get
+// the time that they need for their start.
+func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
+	if _, info := r.Get(name); info != nil && info.AgentSlug == "claude-code" {
+		return AnswerFirstQuestions(sess)
+	}
+	select {
+	case <-sess.Done():
+		return false
+	case <-time.After(r.otherStartTime):
+		return true
 	}
 }
 

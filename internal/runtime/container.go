@@ -375,12 +375,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 
 	// Override HOME so claude-code writes to the mounted home dir.
 	podArgs = append(podArgs, "-e", "HOME=/home/agent")
-	// TERM=xterm-256color so claude-code uses 256-color escapes (dusty-pink
-	// mascot, light-blue /usage bar). Default TERM=xterm forces the 16-color
-	// fallback path which renders the mascot as harsh ANSI red + bars as
-	// bright-white. xterm.js in the browser fully supports 256-color.
-	podArgs = append(podArgs, "-e", "TERM=xterm-256color")
-	podArgs = append(podArgs, "-e", "COLORTERM=truecolor")
+	podArgs = append(podArgs, "-e", agentTerm, "-e", agentColorTerm)
 	// claude-code ships an "auto-updater" that runs `npm i -g
 	// @anthropic-ai/claude-code` on every start. In chepherd's containerised
 	// agents this is wrong on three counts: (1) the agent user (UID 1000) has
@@ -588,11 +583,11 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 		"-v", agentHomeDir + ":/home/agent:rw",
 		"--workdir", cwd,
 		"-e", "HOME=/home/agent",
-		"-e", "TERM=xterm-256color",
-		"-e", "COLORTERM=truecolor",
+		"-e", agentTerm,
+		"-e", agentColorTerm,
 		"-e", "DISABLE_AUTOUPDATER=1",
 		"-e", "COPILOT_AUTO_UPDATE=false", // #copilot self-update EACCES-derails the agent; disable it
-		"-e", "COPILOT_ALLOW_ALL=true",    // #copilot folder-trust modal swallows the knock; this skips it (A/B-verified)
+		"-e", "COPILOT_ALLOW_ALL=true", // #copilot folder-trust modal swallows the knock; this skips it (A/B-verified)
 	}
 	for _, m := range mounts {
 		dockerArgs = append(dockerArgs, "-v", m.From+":"+m.At+":"+m.Mode)
@@ -653,7 +648,7 @@ func (r *BareExecRuntime) AgentHomeDir(agentName, stateDir string) (string, erro
 	return os.UserHomeDir()
 }
 func (r *BareExecRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
-	return argv, env
+	return argv, append(stripEnv(env, "TERM", "COLORTERM"), agentTerm, agentColorTerm)
 }
 
 // BareExec has no container — Runtime.Stop's PTY close is sufficient.

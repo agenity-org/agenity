@@ -1,0 +1,355 @@
+package runtime
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
+)
+
+// Before claude-code takes a message it may ask about the folder, the bypass
+// mode, tool servers and more. In a container the note of
+// buildClaudeOnboardingStub answers most of that. Where a question still comes, the code here reads the screen
+// first and presses Enter only when the option it wants is marked: the versions
+// differ in the order of the options, their words and which one is marked.
+
+// firstQuestion is one of the questions: words that stand on its screen, and the
+// option that Agenity chooses, or nil when it does not know the question.
+type firstQuestion struct {
+	asks string
+	want *regexp.Regexp
+}
+
+func (q *firstQuestion) wants(option string) bool {
+	return q.want != nil && q.want.MatchString(option)
+}
+
+var firstQuestions = []firstQuestion{
+	{"Yes, I trust this", regexp.MustCompile(`^Yes, I trust this (folder|repository)`)},
+	{"Bypass Permissions mode", regexp.MustCompile(`^Yes, I accept`)},
+	{"New MCP server found in this project", regexp.MustCompile(`^Use this and all future`)},
+	{"Do you want to use this API key", regexp.MustCompile(`^No \(recommended\)`)},
+	{"Select login method", regexp.MustCompile(`^Claude account with subscription`)},
+	{"Choose the text style", regexp.MustCompile(`^(Auto|Dark mode)`)}, // the one it has marked itself
+	{"terminal setup?", regexp.MustCompile(`^No, maybe later`)},        // "Yes" changes the settings of the person's editor
+}
+
+// terminal is what the code here needs of a session.
+type terminal interface {
+	RingSnapshot() []byte
+	Rows() int
+	Inject([]byte) (int, error)
+	LastOperatorWrite() time.Time
+	Done() <-chan struct{}
+}
+
+const (
+	lookEvery  = 500 * time.Millisecond
+	redrawTime = 3 * time.Second
+	// After longStart without a change on the way to the prompt it looks only every
+	// lookLater: a person may take hours to answer.
+	longStart = time.Minute
+	lookLater = 2 * time.Second
+	// After a message: how often it looks whether that still stands in the input.
+	enterPause = time.Second
+	enterLooks = 20
+)
+
+// answering has the sessions whose start is under way, each with a lock: two that
+// answer at a time would press keys for each other.
+var answering sync.Map
+
+// AnswerFirstQuestions answers what claude-code asks at its start. It returns true
+// when claude-code takes messages, and false when the session has ended before. No
+// clock ends it: a start can be slow, and a question that Agenity cannot answer
+// is left to a person.
+func AnswerFirstQuestions(sess *session.Session) bool {
+	one, _ := answering.LoadOrStore(sess, new(sync.Mutex))
+	one.(*sync.Mutex).Lock()
+	defer one.(*sync.Mutex).Unlock()
+	defer answering.Delete(sess)
+	if !answerFirstQuestions(sess, sess.ID) {
+		return false
+	}
+	fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: nothing is asked any more\n", sess.ID)
+	return true
+}
+
+// afterStart calls send at once, or while the start of claude-code is under way
+// when that is over: the Enter of a message would answer a question that nobody
+// read. Nothing is sent to an agent that ends before. Only what is sent at once
+// has an error to return. text is what send types, or a part that only it has.
+func afterStart(sess *session.Session, text string, send func() error) error {
+	if _, starting := answering.Load(sess); !starting {
+		return send()
+	}
+	go func() {
+		ready, since := AnswerFirstQuestions(sess), time.Now()
+		if !ready || send() != nil {
+			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
+			return
+		}
+		if enterAgain(sess, text, since) {
+			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: a message may still stand in the input of claude-code; look at the terminal of this agent, and press Enter there if it does\n", sess.ID)
+		}
+	}()
+	return nil
+}
+
+// enterAgain presses Enter while text still stands in the input of claude-code. As
+// long as it is busy with its start it takes a text and the Enter behind it for
+// one, and that Enter only makes a new line. It presses nothing when the input
+// has another text, or when a question is open, and stops when a person has typed
+// after since: what stands there may be theirs, or they stopped the agent. It says
+// whether the text may still stand there at the end.
+func enterAgain(t terminal, text string, since time.Time) (stays bool) {
+	for looks := 0; ; looks++ {
+		select {
+		case <-t.Done():
+			return false
+		case <-time.After(enterPause):
+		}
+		stands, seen := inInput(t, text)
+		if t.LastOperatorWrite().After(since) { // asked after the look, which takes time
+			return false
+		}
+		if looks == enterLooks {
+			return stands || !seen
+		}
+		if stands { // if not, it was sent, or is not drawn yet
+			_, _ = t.Inject([]byte("\r"))
+		}
+	}
+}
+
+func answerFirstQuestions(t terminal, name string) (ready bool) {
+	before, handled, changed, said := "", "", time.Now(), false
+	for every := lookEvery; ; {
+		select {
+		case <-t.Done():
+			return false
+		case <-time.After(every):
+		}
+		q, options, marked, ready := look(t)
+		if ready {
+			return true
+		}
+		now := ""
+		if q != nil {
+			now = fmt.Sprint(q.asks, options, marked)
+		}
+		drawn := now == before // else it may still be drawing
+		if !drawn {
+			before, changed = now, time.Now()
+		}
+		every = lookEvery
+		if time.Since(changed) > longStart {
+			every = lookLater
+			if q == nil && !said {
+				said = true
+				fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: claude-code has shown neither a question nor its prompt for a minute; Agenity goes on looking\n", name)
+			}
+		}
+		if q == nil {
+			handled = ""
+			continue
+		}
+		// Once for each question: while it is slow to go away, a second Enter would
+		// answer the next one unread.
+		if !drawn || handled == q.asks {
+			continue
+		}
+		handled = q.asks
+		if len(options) == 0 {
+			_, _ = t.Inject([]byte("\r")) // it asks for just that
+			continue
+		}
+		if answer, ok := choose(t, q); ok {
+			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: %q answered with %q\n", name, q.asks, answer)
+		} else {
+			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: claude-code asks something that Agenity could not answer. No option was chosen: open the terminal of this agent and answer there. The options are %q\n", name, options)
+		}
+	}
+}
+
+// choose marks the option that q wants and presses Enter when the screen shows
+// that it is marked. It presses Enter in no other case, and nothing at all when
+// there is no such option.
+func choose(t terminal, q *firstQuestion) (answer string, ok bool) {
+	open, options, marked, _ := look(t)
+	for range options {
+		if open == nil || open.asks != q.asks || !slices.ContainsFunc(options, q.wants) {
+			return "", false
+		}
+		if q.wants(options[marked]) {
+			_, err := t.Inject([]byte("\r"))
+			return options[marked], err == nil
+		}
+		if _, err := t.Inject([]byte("\x1b[B")); err != nil {
+			return "", false
+		}
+		was, end := marked, time.Now().Add(redrawTime)
+		for open == nil || marked == was {
+			if time.Now().After(end) {
+				return "", false
+			}
+			time.Sleep(lookEvery / 5)
+			open, options, marked, _ = look(t)
+		}
+	}
+	return "", false
+}
+
+// look returns the question that is open on the screen of t, its options and
+// which of them is marked, or whether claude-code takes messages. Without options
+// it is a page that asks for Enter only.
+func look(t terminal) (q *firstQuestion, options []string, marked int, ready bool) {
+	lines := screen(t.RingSnapshot(), t.Rows())
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	at := len(lines) - 1
+	for at >= 0 && !strings.HasPrefix(lines[at], "❯") {
+		at--
+	}
+	// Below the last mark: the end of the options, or the line that claude-code
+	// shows under its input. Then the question above it is one of the past, or a
+	// text of the conversation.
+	below := strings.Join(lines[max(at, 0):], " ")
+	if strings.Contains(below, "bypass permissions on") || at > 0 && isRule(lines[at-1]) && at+1 < len(lines) && isRule(lines[at+1]) {
+		return nil, nil, 0, true
+	}
+	if at < 0 {
+		if len(lines) > 0 && strings.Contains(strings.ToLower(lines[len(lines)-1]), "enter to continue") {
+			return &firstQuestion{asks: strings.Join(lines, "\n")}, nil, 0, false
+		}
+		return nil, nil, 0, false
+	}
+	from, to := at, at+1
+	for from > 0 && isText(lines[from-1]) {
+		from--
+	}
+	for to < len(lines) && isText(lines[to]) {
+		to++
+	}
+	if to-from < 2 {
+		return nil, nil, 0, false // an input line, not options
+	}
+	for _, line := range lines[from:to] {
+		options = append(options, optionStart.ReplaceAllString(line, ""))
+	}
+	text := strings.Join(lines[:to], " ")
+	for i := range firstQuestions {
+		if q := &firstQuestions[i]; strings.Contains(text, q.asks) && slices.ContainsFunc(options, q.wants) {
+			return q, options, at - from, false
+		}
+	}
+	return &firstQuestion{asks: strings.Join(options, "\n")}, options, at - from, false
+}
+
+// inInput says whether text stands in the input of claude-code, and whether that is
+// seen at all: a text of many lines scrolls in it. The input is what follows the
+// last mark, between two rules. It breaks lines where it likes, and a long text
+// stands there as "[Pasted text #1]".
+func inInput(t terminal, text string) (stands, seen bool) {
+	lines := screen(t.RingSnapshot(), t.Rows())
+	at := len(lines) - 1
+	for at > 0 && !strings.HasPrefix(lines[at], "❯") {
+		at--
+	}
+	if at < 1 || !isRule(lines[at-1]) {
+		return false, false
+	}
+	end := slices.IndexFunc(lines[at:], isRule)
+	if end < 0 {
+		return false, false
+	}
+	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	in, begin := squeeze(strings.Join(lines[at:at+end], " ")), squeeze(text)
+	return strings.Contains(in, begin[:min(len(begin), 40)]) || len(text) > 500 && strings.Contains(in, "[Pastedtext#"), true
+}
+
+func isRule(line string) bool { return strings.HasPrefix(line, "─") }
+func isText(line string) bool { return line != "" && !isRule(line) }
+
+// optionStart is what may stand before the words of an option: "❯", "1.", "✔".
+var optionStart = regexp.MustCompile(`^❯?\s*(\d+\.)?\s*(✔\s*)?`)
+
+// escape is one control code of a terminal at the beginning of a text.
+var escape = regexp.MustCompile(`^\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()].|[^\[\]()])`)
+
+// widest is more columns than any terminal has: an agent can print any number.
+const widest = 2000
+
+// screen returns the lines that a terminal with so many rows shows after raw,
+// without colours and without the spaces around them. claude-code draws only what
+// changes: a letter that is already in its place is not printed again. So the text
+// must be put where it belongs before anybody can read it. The codes are the ones
+// that claude-code uses.
+func screen(raw []byte, rows int) []string {
+	last := max(rows, 1) - 1
+	lines, row, col := make([][]rune, last+1), 0, 0
+	for text := string(raw); text != ""; {
+		if text[0] == 0x1b {
+			m := escape.FindStringSubmatch(text)
+			if m == nil {
+				break // the rest of the code is not there yet
+			}
+			text = text[len(m[0]):]
+			n, err := strconv.Atoi(m[1])
+			if err != nil && m[1] != "" {
+				continue // a mode, or a colour: nothing moves
+			}
+			by := min(max(n, 1), widest)
+			switch m[2] {
+			case "A":
+				row = max(row-by, 0)
+			case "B":
+				row = min(row+by, last)
+			case "C":
+				col = min(col+by, widest)
+			case "D":
+				col = max(col-by, 0)
+			case "G":
+				col = by - 1
+			case "H":
+				row, col = min(by-1, last), 0
+			case "K": // the line from here on, or all of it
+				if n == 0 {
+					lines[row] = lines[row][:min(col, len(lines[row]))]
+				} else if n == 2 {
+					lines[row] = nil
+				}
+			}
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(text)
+		text = text[size:]
+		switch {
+		case c == '\r':
+			col = 0
+		case c == '\n' && row < last:
+			row++
+		case c == '\n':
+			lines = append(lines[1:], nil)
+		case c >= ' ' && col < widest:
+			for len(lines[row]) <= col {
+				lines[row] = append(lines[row], ' ')
+			}
+			lines[row][col] = c
+			col++
+		}
+	}
+	shown := make([]string, len(lines))
+	for i, line := range lines {
+		shown[i] = strings.TrimSpace(string(line))
+	}
+	return shown
+}

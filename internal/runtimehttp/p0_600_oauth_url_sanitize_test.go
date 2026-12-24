@@ -25,7 +25,10 @@ package runtimehttp
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"math/rand"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
@@ -123,6 +126,47 @@ func TestP0_600_SanitizeOAuthCallbackURL_InvalidURLPassthrough(t *testing.T) {
 	if got != bad {
 		t.Errorf("invalid URL should passthrough; got %q", got)
 	}
+}
+
+// The address that a person opens to sign in, as both versions print it. The newer
+// one prints a link, with the same address again as its text.
+func TestTheSignInAddressOfRealScreens(t *testing.T) {
+	b, err := os.ReadFile("../runtime/testdata/claude_first_questions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded map[string][][2]string
+	if err := json.Unmarshal(b, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	x := strings.Repeat("x", 43) // in place of what was good for one sign-in
+	for version, want := range map[string]string{
+		"2.1.357": "https://claude.ai/oauth/authorize?z-" + x,
+		"2.1.185": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code" +
+			"&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile" +
+			"+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload" +
+			"&code_challenge=" + x + "&code_challenge_method=S256&state=" + x,
+	} {
+		shown := ""
+		for _, step := range recorded[version+" sign-in"] {
+			shown += step[1]
+		}
+		got := scanForClaudeOAuthURL([]byte(shown))
+		if g, w := sorted(t, got), sorted(t, want); g != w {
+			t.Errorf("%s: the address is\n%s, want\n%s", version, g, w)
+		}
+	}
+}
+
+// sorted is an address with its parameters in one order.
+func sorted(t *testing.T, address string) string {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.RawQuery = u.Query().Encode()
+	return u.String()
 }
 
 func TestP0_600_ScanForClaudeOAuthURL_E2E_StripsHelperTextSuffix(t *testing.T) {

@@ -25,7 +25,7 @@ You need Linux with rootless [podman](https://podman.io), Node 22 to build the d
 git clone https://github.com/agenity-org/agenity && cd agenity
 (cd web && npm ci && npm run build)                    # the dashboard
 podman build -t chepherd:latest -f Containerfile .     # the runtime
-make agent-image                                       # the image agents run in
+make agent-image                                       # the image agents run in; again after each update
 scripts/start.sh
 ```
 
