@@ -1,10 +1,8 @@
 // A page that is not Agenity's own, in a real browser, against the real program
 // (program.ts): it must start nothing, open no terminal and not show the dashboard
 // inside itself, and Agenity's own page must work.
-import { createServer, request, type IncomingMessage } from 'node:http';
-import { connect } from 'node:net';
 import { test, expect, type Page } from '@playwright/test';
-import { agenity, anotherPage, dashboard, endAll, listening, notBuilt, soon, types, type Agenity } from './program';
+import { agenity, anotherPage, certificate, dashboard, endAll, Gate, notBuilt, proxy, soon, types, type Agenity } from './program';
 
 test.skip(notBuilt, 'the program is not built');
 // *.localhost is this machine for every browser. The other names stand for one that is
@@ -91,23 +89,6 @@ test('at a full name over plain http, without the token, the person reads what t
   expect(a.said).toMatch(new RegExp('warning: refused: .*' + advice.source));
 });
 
-/** A proxy that asks the program under another Host, as nginx does without a line about it. */
-async function proxy(to: number, more: (req: IncomingMessage) => Record<string, string>) {
-  const headers = (req: IncomingMessage) => ({ ...req.headers, host: `127.0.0.1:${to}`, ...more(req) });
-  const server = createServer((req, res) => {
-    req.pipe(request({ host: '127.0.0.1', port: to, method: req.method, path: req.url, headers: headers(req) }, (r) => {
-      res.writeHead(r.statusCode!, r.headers);
-      r.pipe(res);
-    }).on('error', () => res.destroy()));
-  });
-  server.on('upgrade', (req, socket) => {
-    const other = connect(to, '127.0.0.1');
-    other.write(`GET ${req.url} HTTP/1.1\r\n` + Object.entries(headers(req)).map(([k, v]) => `${k}: ${v}\r\n`).join('') + '\r\n');
-    for (const [one, two] of [[socket, other], [other, socket]]) one.on('error', () => two.destroy()).on('close', () => two.destroy()).pipe(two);
-  });
-  return listening(server);
-}
-
 test('the own page works behind a proxy that names the address in X-Forwarded-Host', async ({ page }) => {
   const a = await agenity('none');
   const port = await proxy(a.port, (req) => ({ 'x-forwarded-host': req.headers.host! }));
@@ -122,4 +103,23 @@ test('behind a proxy that hides the address, the person reads what to do', async
   await dashboard(page, a, `http://localhost:${port}`);
   await expect(page.locator('.xterm-rows')).toContainText('no connection to this terminal', soon);
   expect(a.said).toMatch(new RegExp(`refused: .*"http://localhost:${port}".*"127.0.0.1:${a.port}".*Host or X-Forwarded-Host`));
+});
+
+test.describe('over https', () => {
+  test.use({ ignoreHTTPSErrors: true });
+
+  test('the own page works at a full name without the token', async ({ page }) => {
+    const a = await agenity('none');
+    const port = await proxy(a.port, (req) => ({ host: req.headers.host! }), new Gate(), certificate('agenity.example'));
+    await dashboard(page, a, `https://agenity.example:${port}`);
+    await types(page, a, 'own');
+    expect(await starts(page, a, 'another')).toMatchObject({ status: 201 });
+    // What shows that it came over https goes over https only, and a page cannot read it.
+    expect(await page.evaluate(() => {
+      for (const text of ['__Host-agenity-https=of the page', '=__Host-agenity-https=of the page']) document.cookie = text;
+      return document.cookie;
+    })).toBe('');
+    expect(await page.context().cookies()).toEqual([expect.objectContaining({ name: '__Host-agenity-https', value: '1', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })]);
+    expect(a.said).not.toContain('refused:');
+  });
 });

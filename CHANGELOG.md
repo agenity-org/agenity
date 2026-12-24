@@ -28,6 +28,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   - `agenity run --reconnect-after=5m`, or `AGENITY_RECONNECT_AFTER=5m`, sets another time. `scripts/start.sh` passes the variable on; in `compose.yaml` you have to add it.
   - How long an ended sign-in is still good also depends on your gate: on how often it looks whether somebody may still come in.
   - A program of your own that keeps a terminal open is told after that time that the connection ends. It has to connect again, and gets the last output again, as with every new connection.
+- **With `AGENITY_AUTH_MODE=none`, a terminal at an https address opens only when the connection itself comes over https.** Until now Agenity relied on browsers to allow nothing else. A Chromium with its experimental functions switched on does allow it. Now the dashboard gets a cookie, `__Host-agenity-https`, which a browser sends over https only. It says nothing about you. In a Chromium or an older Safari that keeps no cookies for the dashboard, the terminals stay closed, and the output of `agenity run` says why. At `localhost`, at an IP address and at the names that also work over plain http nothing changes.
 
 ### Fixed
 
