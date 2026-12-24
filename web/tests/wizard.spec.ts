@@ -1,6 +1,6 @@
 // The dashboard and its wizard in a real browser (#770). It needs only the built
 // page: `npm run build && npm run test:page`.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 
@@ -166,10 +166,13 @@ test.describe('the sign-in helper ends when the person leaves', () => {
 });
 
 test.describe('terminals', () => {
-  let connected: Map<object, string>; // open connection → name of its agent
+  let connected: Map<WebSocketRoute, string>; // open connection → name of its agent
+  let away: boolean; // no daemon answers
   test.beforeEach(async ({ page }) => {
     connected = new Map();
+    away = false;
     await page.routeWebSocket(/\/attach/, (ws) => {
+      if (away) return void ws.close();
       const name = ws.url().split('/').at(-2)!;
       connected.set(ws, name);
       ws.send(`I am ${name}\r\n`);
@@ -219,6 +222,85 @@ test.describe('terminals', () => {
     api.sessions = [agent('a'), agent('one')];
     await expect(page.locator('.srow')).toHaveCount(2, { timeout: 6000 });
     expect(connections()).toEqual({ one: 1 });
+  });
+
+  // The daemon ends and its agents with it, or a person restarts one: the connection
+  // ends, the agent is not among those that run for a while, and then it is a new run.
+  test.describe('of an agent that comes back', () => {
+    const waits = agent('one', { id: 'agent', live: false, coming_back: { state: 'queued' } });
+    const back = agent('one', { id: 'one-2', came_back: true });
+    const looks = () => api.calls.filter((c) => c === 'GET /api/v1/sessions').length;
+    /** The page has asked for the agents again, and has the answer. */
+    const seen = async () => { const n = looks(); await expect.poll(looks, { timeout: 15000 }).toBeGreaterThan(n + 1); };
+    const ends = (now: object[]) => {
+      away = true;
+      api.sessions = now;
+      for (const ws of connected.keys()) ws.close();
+      connected.clear();
+    };
+    const runsAgain = async () => { away = false; api.sessions = [back]; await seen(); };
+    /** One connection for each pane, to the new run, and it stays. */
+    const isBack = async (page: Page) => {
+      await expect.poll(connections, { timeout: 3000 }).toEqual({ one: 1 });
+      await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
+      await expect(page.locator('.term-pane')).toContainText('I am one');
+      await page.waitForTimeout(6000); // longer than the longest pause before it connects again
+      expect(connections()).toEqual({ one: 1 });
+    };
+    const ownWorkspace = async (page: Page) => {
+      api.sessions = [agent('one')];
+      await open(page);
+      await page.getByLabel('Add workspace').click();
+      await expect(page.locator('.term-pane')).toHaveCount(1);
+      await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
+    };
+    test.beforeEach(() => test.slow());
+
+    test('in a workspace of the person', async ({ page }) => {
+      await ownWorkspace(page);
+      ends([waits]);
+      await page.waitForTimeout(6000);
+      await runsAgain();
+      await isBack(page);
+    });
+    test('in a workspace that is opened while it waits', async ({ page }) => {
+      await ownWorkspace(page);
+      await page.waitForTimeout(700); // the layout is saved
+      ends([waits]);
+      await page.reload();
+      await expect(page.locator('.term-pane')).toContainText('It starts when it is its turn.');
+      await runsAgain();
+      await isBack(page);
+      await expect(page.locator('.term-pane')).not.toContainText('when it is its turn');
+    });
+    test('in the Work view when a person has closed a pane', async ({ page }) => {
+      api.sessions = [agent('one'), agent('three')];
+      await open(page);
+      await expect.poll(connections).toEqual({ one: 1, three: 1 });
+      await page.locator('.leaf', { has: page.locator('.agent-pill', { hasText: 'three' }) }).getByLabel('Close pane').click();
+      await expect.poll(connections).toEqual({ one: 1 });
+      ends([waits]);
+      await page.waitForTimeout(6000);
+      await runsAgain();
+      await isBack(page);
+    });
+    test('when a person restarts it, and the cursor stays in the terminal', async ({ page }) => {
+      await ownWorkspace(page);
+      await page.locator('.term-pane .xterm').click();
+      await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+      ends([]); // a container needs some seconds to stop
+      await page.waitForTimeout(6000);
+      await runsAgain();
+      await isBack(page);
+      await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+    });
+    test('so soon that the list never lacks it', async ({ page }) => {
+      await ownWorkspace(page);
+      ends([back]);
+      away = false;
+      await seen();
+      await isBack(page);
+    });
   });
 
   test('a pane that is gone opens no terminal', async ({ page }) => {
@@ -661,4 +743,43 @@ test('on a phone every pane is on the screen', async ({ page }, info) => {
     expect(box.height).toBeGreaterThan(100);
     expect(box.y + box.height).toBeLessThanOrEqual(844);
   }
+});
+
+test('an agent that did not come back is shown with the reason, and can be started or removed', async ({ page }) => {
+  const waits = (name: string, coming_back: object) => agent(name, { live: false, coming_back });
+  api.sessions = [
+    waits('failed', { state: 'failed', reason: 'the process ended with code 1: no such model', attempts: 3 }),
+    waits('low', { state: 'waiting', reason: 'not enough memory', next_try: new Date(Date.now() + 3600_000).toISOString() }),
+    waits('late', { state: 'waiting', reason: 'not enough memory', next_try: '2026-01-01T10:00:00Z' }),
+    waits('unsaved', { state: 'stopped', reason: 'it comes back at the next start' }),
+    waits('queued', { state: 'queued' }),
+    waits('off', { state: 'off' }),
+    agent('anew', { came_back: true, note: 'Its conversation was not found, so it began anew.' }),
+  ];
+  await open(page);
+  const inspector = page.locator('.inspector');
+  const pick = (name: string) => page.locator('.srow', { hasText: name }).click();
+  await pick('failed');
+  await expect(inspector).toContainText('It did not come back: the process ended with code 1: no such model');
+  for (const name of ['Pause', 'Restart', 'Handoff']) await expect(inspector.getByRole('button', { name })).toHaveCount(0);
+  await pick('late'); // another one is being started
+  await expect(inspector).toContainText('It is started again when it is its turn. Now it does not run: not enough memory');
+  await pick('unsaved');
+  await expect(inspector).toContainText('It is stopped: it comes back at the next start');
+  await pick('queued');
+  await expect(inspector).toContainText('It starts when it is its turn.');
+  await pick('off');
+  await expect(inspector).toContainText('It does not run. Agents do not come back by themselves here.');
+  await pick('low');
+  await expect(inspector).toContainText(/It is started again at .*\d\d.*not enough memory/);
+  await inspector.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('.srow', { hasText: 'low' })).toHaveCount(0);
+  await pick('failed');
+  await inspector.getByRole('button', { name: 'Start' }).click();
+  await expect(inspector.getByRole('button', { name: 'Restart' })).toBeVisible();
+  await expect(inspector).not.toContainText('It did not come back');
+  await pick('anew');
+  await expect(inspector).toContainText('so it began anew');
+  expect(api.calls).toContain('POST /api/v1/sessions/failed/start');
+  expect(api.calls).toContain('DELETE /api/v1/sessions/low');
 });

@@ -288,6 +288,51 @@ func TestNoEnterOnAnUnknownScreen(t *testing.T) {
 	}
 }
 
+// An agent that goes on with a conversation shows it above its prompt, with the
+// words of a question that was open once. That gets no key.
+func TestAnOldQuestionIsNotAnswered(t *testing.T) {
+	for _, version := range []string{"2.1.357", "2.1.185"} {
+		for _, name := range []string{"folder-yes", "bypass", "two-tool-servers"} {
+			old := screen([]byte(recorded(t, version, name)[0][1]), 24)
+			for len(old) > 0 && old[len(old)-1] == "" {
+				old = old[:len(old)-1]
+			}
+			rule := strings.Repeat("─", 80)
+			shown := strings.Join(old, "\r\n") + "\r\n\r\n" + rule + "\r\n❯ \r\n" + rule + "\r\n"
+			if q, _, _, ready := look(&replay{shown: strings.Join(old, "\r\n"), rows: 60}); q == nil || ready {
+				t.Fatalf("%s %s: without a prompt below it is no open question, so this test proves nothing", version, name)
+			}
+			for _, under := range []string{"  ⏵⏵ bypass permissions on (shift+tab to cycle)", "  ? for shortcuts"} {
+				r := &replay{steps: []step{{"", shown + under}}, rows: 60}
+				r.next()
+				if _, ready := answer(t, r); !ready || len(r.pressed) > 0 {
+					t.Errorf("%s %s above %q: ready %v, pressed %q", version, name, under, ready, r.pressed)
+				}
+			}
+		}
+	}
+}
+
+// Whether to go on from a summary, or at all, is for a person: the first answer to
+// the one sends the whole conversation to the model. The words are those of the
+// program; the frame around them is made up.
+func TestTheQuestionsAboutAConversationAreForAPerson(t *testing.T) {
+	above := "❯ New MCP server found in this project: x\r\n\r\n● Use this and all future ones? Yes, I trust this folder.\r\n\r\n"
+	for _, asks := range []string{
+		"This session is 1d 6h old and 180k tokens.\r\n\r\n❯ 1. Resume from summary (recommended)\r\n  2. Resume full session as-is\r\n  3. Don't ask me again\r\n",
+		"This session is 1d 6h old and 180k tokens.\r\n\r\n❯ 1. Resume from summary (instant, recommended)\r\n  2. Resume full session as-is\r\n  3. Don't ask me again\r\n",
+		"Resume this conversation?\r\n\r\n❯ 1. Yes\r\n  2. No\r\n",
+	} {
+		for _, below := range []string{"", "\r\nEnter to confirm · Esc to cancel\r\n"} {
+			r := &replay{steps: []step{{"", above + asks + below}}, rows: 24}
+			r.next()
+			if _, ready := answer(t, r); ready || len(r.pressed) > 0 {
+				t.Errorf("%q: ready %v, pressed %q", asks+below, ready, r.pressed)
+			}
+		}
+	}
+}
+
 // In another size claude-code draws everything again, from the top of the screen.
 func TestScreenTakesAnotherSize(t *testing.T) {
 	for _, version := range []string{"2.1.357", "2.1.185"} {

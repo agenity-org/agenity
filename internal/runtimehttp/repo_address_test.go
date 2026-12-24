@@ -150,6 +150,7 @@ exec env -i "${vars[@]}" "$@"
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(rt.Close)
 	if n := rt.ContainerRuntime().Name(); n != "podman" {
 		t.Fatalf("container runtime %q, want podman", n)
 	}

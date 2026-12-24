@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -85,6 +86,8 @@ func TestKeyringPreflight_ParseKeyUsers_ExactlyAtWarningThreshold(t *testing.T) 
 // test file (container_stop_test.go) — use a fresh stub here.
 type probeStubRuntime struct {
 	running  bool
+	slow     int32 // so many questions before it runs
+	asked    atomic.Int32
 	ociErr   string
 	probeErr error
 	probed   chan string
@@ -108,6 +111,9 @@ func (s *probeStubRuntime) ProbeContainerRunning(name string) (bool, string, err
 	}
 	if s.during != nil {
 		s.during()
+	}
+	if n := s.asked.Add(1); s.slow > 0 {
+		return n > s.slow, s.ociErr, s.probeErr
 	}
 	return s.running, s.ociErr, s.probeErr
 }
@@ -234,5 +240,33 @@ func TestPostSpawnContainerCheck_ClientEndedWithCodeZero(t *testing.T) {
 	rt.postSpawnContainerCheck(info, "worker", 0)
 	if inbox := rt.Inbox(); len(inbox) != 1 || !strings.Contains(inbox[0].Body, "failed to start") {
 		t.Errorf("the person reads %v, want one line that the container failed to start", inbox)
+	}
+}
+
+// On a busy machine a container starts later than the first question, also the one of
+// an agent that comes back. It is not reported while podman's client is there and
+// names no error, and it is when that goes on for ten questions.
+func TestPostSpawnContainerCheck_SlowStart(t *testing.T) {
+	for _, c := range []struct {
+		what     string
+		stub     *probeStubRuntime
+		ended    bool
+		asked    int32
+		reported bool
+	}{
+		{"it starts slowly", &probeStubRuntime{slow: 4}, false, 5, false},
+		{"podman does not know it yet", &probeStubRuntime{probeErr: errors.New("no such container")}, false, 10, false},
+		{"it never runs", &probeStubRuntime{}, false, 10, true},
+		{"podman names an error", &probeStubRuntime{ociErr: "Disk quota exceeded"}, false, 1, true},
+		{"the client has ended", &probeStubRuntime{}, true, 1, true},
+	} {
+		rt := newTestRuntime(t, c.stub)
+		rt.postSpawnContainerCheck(&SessionInfo{Exited: c.ended}, "worker", 5*time.Millisecond)
+		if asked := c.stub.asked.Load(); asked != c.asked {
+			t.Errorf("%s: podman was asked %d times, want %d", c.what, asked, c.asked)
+		}
+		if inbox := rt.Inbox(); (len(inbox) == 1) != c.reported || len(inbox) > 1 {
+			t.Errorf("%s: the person reads %v", c.what, inbox)
+		}
 	}
 }

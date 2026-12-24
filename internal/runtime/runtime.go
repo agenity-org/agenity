@@ -9,6 +9,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
@@ -162,6 +164,17 @@ type SessionInfo struct {
 	// renews for it: the id of a vault entry, or hostAccount. Empty when the
 	// daemon gave it none, or when claude-code renews its own (no containers).
 	ClaudeAccount string `json:"claude_account,omitempty"`
+
+	// CameBack: the daemon started it by itself. Resumed: it goes on with an
+	// earlier conversation. Note is what the person should know about that.
+	CameBack bool   `json:"came_back,omitempty"`
+	Resumed  bool   `json:"resumed,omitempty"`
+	Note     string `json:"note,omitempty"`
+	// ComingBack is set for an agent that should run and does not; see Waiting.
+	ComingBack *ComingBack `json:"coming_back,omitempty"`
+
+	container string // the name it was started with; a rename does not reach its container
+	goesOn    bool   // as in SpawnSpec
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -278,6 +291,19 @@ type Runtime struct {
 	// restarting are the names of the agents that are being restarted, replaced
 	// or handed off; see claim.
 	restarting map[string]bool
+
+	desired       map[string]*desired // by the ID of the Agent; see desired.go
+	desiredRepo   persistence.DesiredAgentRepository
+	comeBack      bool           // BringBack runs
+	stopping      bool           // the daemon ends
+	starts        sync.WaitGroup // the ones under way; none is added once stopping is set
+	wake          chan struct{}  // BringBack looks again
+	pace          pace
+	memory        func() (free int64, known bool) // for tests; see freeMemory
+	shepherdLoops map[string]func(*session.Session)
+
+	// gitAccess looks up what an agent with SpawnSpec.GitAccess gets.
+	gitAccess func(provider string) []string
 
 	foldersMu   sync.Mutex // guards the lists in folders.go and worked
 	worked      []string   // see workFolders
@@ -966,6 +992,26 @@ func StateFolder(named string) (name, real string, err error) {
 	return name, real, err
 }
 
+// LockState keeps the state folder for this daemon until unlock or its end, also
+// when it is killed. Two on one folder would start every agent twice. The kernel
+// holds the lock, so it also counts between containers that share the folder.
+func LockState(dir string) (unlock func(), err error) {
+	f, err := os.OpenFile(filepath.Join(dir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for err = syscall.EINTR; err == syscall.EINTR; {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err == syscall.EWOULDBLOCK {
+		_ = f.Close()
+		return nil, fmt.Errorf("another Agenity works with the folder %s. Stop that one first, or name another folder with --state-dir", dir)
+	} else if err != nil { // not every file system has locks
+		fmt.Fprintf(os.Stderr, "warn: nothing keeps a second Agenity away from %s: %v\n", dir, err)
+	}
+	return func() { _ = f.Close() }, nil
+}
+
 // NewIn is NewWithStore for a state folder that StateFolder has found.
 func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	var links []string
@@ -1042,6 +1088,10 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		shepherdHandoffTime:  15 * time.Second,
 		shepherdStartTime:    15 * time.Second,
 		otherStartTime:       8 * time.Second,
+
+		desired: make(map[string]*desired),
+		wake:    make(chan struct{}, 1),
+		pace:    usualPace,
 	}
 	// #744 — default the container-write seam to the real podman-cp impl.
 	// Tests inject a fake credPusher to capture (containerName, payload)
@@ -1053,6 +1103,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	// discoverSessions can see runtime-spawned sessions on every tick.
 	if store != nil {
 		r.sessionsRepo = store.Sessions()
+		r.desiredRepo = store.DesiredAgents()
 	}
 	r.cond = sync.NewCond(&r.mu)
 	// #404 P0.3 — team-event bus + fan-out goroutine. After this
@@ -1140,8 +1191,14 @@ type SpawnSpec struct {
 	// passing --resume <uuid> or similar.
 	AgentArgs []string
 
-	// Env adds to the spawned process's environment. nil = inherit only.
+	// Env adds to the spawned process's environment. nil = inherit only. It is
+	// never saved: an agent that comes back does not have it.
 	Env []string
+
+	// GitAccess gives the agent the tokens for git, GitProvider included when it
+	// is set. They are looked up at every start and never saved.
+	GitAccess   bool
+	GitProvider string
 
 	// RingBytes overrides ptyhost.Session default (1 MiB).
 	RingBytes int
@@ -1160,6 +1217,10 @@ type SpawnSpec struct {
 
 	// signIn is set once the account for this start is chosen. See chooseSignIn.
 	signIn *claudeSignIn
+
+	desired  *desired // set when an agent is started again
+	goesOn   bool     // then: with its conversation
+	cameBack bool     // then: nobody asked for it
 
 	// DisableGraphify opts this session out of the Graphify code-graph
 	// plugin (#725). Default false → graphify builds on spawn (default-on);
@@ -1196,43 +1257,44 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
 	}
 
-	// Reserve the name atomically: hold the lock and insert a sentinel so
-	// concurrent Spawn calls for the same name are rejected before they do
-	// any container-start work. (#647 TOCTOU fix — the old code released
-	// the lock between check and registration, allowing concurrent callers
-	// to both pass the "taken" test and then race to overwrite byName.)
-	r.mu.Lock()
-	if existing, taken := r.byName[spec.Name]; taken && existing != spawnPendingSentinel {
-		r.mu.Unlock()
-		return nil, nil, fmt.Errorf("runtime.Spawn: name %q already in use", spec.Name)
-	} else if taken {
-		r.mu.Unlock()
-		return nil, nil, fmt.Errorf("runtime.Spawn: name %q spawn already in progress", spec.Name)
+	d, err := r.reserve(spec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
-	r.byName[spec.Name] = spawnPendingSentinel
-	r.mu.Unlock()
-	// If we return early before the real ID is registered, remove sentinel.
-	reservationCleared := false
-	clearReservation := func() {
-		if !reservationCleared {
-			r.mu.Lock()
-			if r.byName[spec.Name] == spawnPendingSentinel {
-				delete(r.byName, spec.Name)
-			}
-			r.mu.Unlock()
-			reservationCleared = true
-		}
-	}
+	defer r.starts.Done()
+	registered := false
 	defer func() {
-		// Only fires on error paths (success path sets reservationCleared=true
-		// after writing the real ID).
-		clearReservation()
+		if !registered {
+			r.giveBack(spec.Name, d, spec.desired == nil)
+		}
 	}()
 
 	// Resolve the agent via agentcatalog
 	agent, err := agentcatalog.Lookup(spec.AgentSlug)
 	if err != nil {
-		return nil, nil, fmt.Errorf("runtime.Spawn: unknown agent %q: %w", spec.AgentSlug, err)
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w %q: %w", errUnknownAgent, spec.AgentSlug, err)
+	}
+
+	// Its home is where it was at its first start, also after a rename.
+	agentHomeDir, err := r.containerRuntime.AgentHomeDir(d.home, r.stateDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
+	}
+	if err := r.chooseSignIn(&spec); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
+	}
+	talk, err := r.conversation(d, agentHomeDir, spec.goesOn)
+	if err == nil {
+		err = r.willStart(d, talk.id, talk.keep)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+	}
+	r.mu.Lock()
+	gitAccess := r.gitAccess
+	r.mu.Unlock()
+	if spec.GitAccess && gitAccess != nil {
+		spec.Env = append(slices.Clone(spec.Env), gitAccess(spec.GitProvider)...)
 	}
 
 	// Inject system prompt via the agent CLI's append-prompt flag when
@@ -1240,7 +1302,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// qwen-code: --system-prompt (qwen takes it as-is). Other agents: skip
 	// silently — the prompt is still embedded in our per-agent MCP config
 	// payload for agents that read it from there.
-	extraArgs := append([]string(nil), spec.AgentArgs...)
+	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	if spec.AgentSlug == "claude-code" && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
@@ -1333,18 +1395,21 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.AgentSlug == "claude-code" && mcpCfgPath != "" {
 		extraArgs = append(extraArgs, "--mcp-config", mcpCfgPath)
 	}
+	if spec.AgentSlug == "claude-code" && spec.goesOn {
+		// It asks before it goes on with a conversation that is long and old. Nobody
+		// but a person can answer that, and until then the agent does nothing and all
+		// messages to it wait. A person who asked for a conversation (resume_uuid)
+		// gets the question.
+		envWithMCP = append(envWithMCP, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := agent.Resolve(extraArgs, set)
 	env = withoutPersonsTerminal(env, set)
 
-	// Resolve per-agent home dir + secrets dir, then wrap argv in container.
+	// Resolve the per-agent secrets dir, then wrap argv in container.
 	// The secrets dir is bind-mounted at /run/secrets inside the container
 	// and the agent image's entrypoint links claude-credentials into place.
-	agentHomeDir, err := r.containerRuntime.AgentHomeDir(spec.Name, r.stateDir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
-	}
 	agentSecretsDir, claudeAccount, err := r.materializeAgentSecrets(spec)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
@@ -1374,10 +1439,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// runtime sees CHEPHERD_PVC_HANDLE and provisions /workspace from
 	// a per-agent named volume. Record persistence happens here too;
 	// SessionRef gets appended after we know the session ID below.
-	ag := agententity.New(spec.AgentSlug, spec.Name, "")
-	if err := r.agentRegistry.Save(ag); err != nil {
-		fmt.Fprintf(os.Stderr, "runtime: agent registry save %s: %v\n", spec.Name, err)
-	}
+	ag := r.agentRecord(d, spec)
 	env = append(env, "CHEPHERD_PVC_HANDLE="+ag.PVCHandle)
 	// Delegate to the configured AgentSpawner (#127). The local path
 	// returns argv ready for ptyhost to exec; future K8s paths return a
@@ -1428,6 +1490,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if spec.AgentSlug == "claude-code" {
 		answering.Store(s, new(sync.Mutex))
+		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
 
@@ -1453,6 +1516,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		statSheet.ToolAllowlist = spec.StatSheet.ToolAllowlist
 	}
 
+	note := talk.note
+	if had := spec.storedAccount(); spec.desired != nil && had != "" && had != noAccount && claudeAccount != "" && claudeAccount != had {
+		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s cannot be used any more.", note, r.accountName(claudeAccount), r.accountName(had)))
+	}
+
 	info := &SessionInfo{
 		ID:               id,
 		Name:             spec.Name,
@@ -1470,6 +1538,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		AgentHomeDir:     agentHomeDir,
 		ClaudeTokenID:    r.pickToKeep(spec.ClaudeTokenID, claudeAccount),
 		ClaudeAccount:    claudeAccount,
+		ClaudeUUID:       talk.id,
+		CameBack:         spec.cameBack,
+		Resumed:          talk.goes,
+		Note:             note,
+		container:        spec.Name,
+		goesOn:           spec.goesOn,
 	}
 	// Extract GitHub URL once at spawn — cheap (single git config read),
 	// makes the right-pane "GitHub" link populate immediately. Branch is
@@ -1497,10 +1571,22 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err := r.agentRegistry.AttachSession(ag.ID, id); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: agent attach %s: %v\n", spec.Name, err)
 	}
-	info.AgentID = ag.ID.String()
+	info.AgentID = d.id
 	info.PVCHandle = ag.PVCHandle
 
 	r.mu.Lock()
+	if r.stopping {
+		// Shutdown knows nothing of it yet, and waits for this start. It did not end
+		// the daemon.
+		d.attempts--
+		_ = r.saveLocked(d)
+		r.mu.Unlock()
+		_ = s.Close()
+		_ = r.containerRuntime.StopContainer(spec.Name)
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errStopping)
+	}
+	info.Icon, info.Paused = d.icon, d.paused
+	r.startedLocked(d, info)
 	r.sessions[id] = s
 	r.byName[spec.Name] = id // replaces sentinel with real ID
 	kept := copyOf(info)     // the caller gets info itself
@@ -1509,7 +1595,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.sessionToAgent[id] = ag.ID
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
 	r.mu.Unlock()
-	reservationCleared = true // sentinel replaced; defer no-op from here
+	registered = true
 
 	if spec.ByPerson && spec.folder.real != "" {
 		if err := r.addPersonsFolder(spec.folder.real); err != nil {
@@ -1520,7 +1606,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		// Non-fatal: session is live, just won't survive restart.
 		fmt.Fprintf(os.Stderr, "runtime: persist %s failed: %v\n", id, err)
 	}
-	if err := r.persistInitialSessionState(context.Background(), id, spec, info, ag.ID.String()); err != nil {
+	if err := r.persistInitialSessionState(context.Background(), id, spec, info, info.AgentID); err != nil {
 		// Non-fatal: session is live, just won't be discovered by shepherd
 		// until the next Spawn happens to write through.
 		fmt.Fprintf(os.Stderr, "runtime: session repo save %s: %v\n", id, err)
@@ -1588,12 +1674,26 @@ func (r *Runtime) startIn(cwd string) (string, error) {
 // that close signal to flip SessionInfo.Exited so the dashboard sees
 // the agent exit immediately (Ctrl-C / clean exit / killed child).
 func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, id string) {
-	sub, _, err := s.Subscribe(256)
+	defer r.markExited(id) // PTY EOF → flip Exited immediately, no GC delay
+	sub, early, err := s.Subscribe(256)
 	if err != nil {
-		return
+		return // it has ended already
 	}
 	defer s.Unsubscribe(sub)
-	defer r.markExited(id) // PTY EOF → flip Exited immediately, no GC delay
+	printed := func(chunk []byte) {
+		act.mu.Lock()
+		defer act.mu.Unlock()
+		act.total += int64(len(chunk))
+		act.last = time.Now()
+		act.recent = append(act.recent, recentChunk{at: act.last, size: len(chunk)})
+		cutoff := time.Now().Add(-5 * time.Minute)
+		for len(act.recent) > 0 && act.recent[0].at.Before(cutoff) {
+			act.recent = act.recent[1:]
+		}
+	}
+	if len(early) > 0 {
+		printed(early)
+	}
 	for {
 		select {
 		case <-sub.Done:
@@ -1602,15 +1702,7 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 			if !ok {
 				return
 			}
-			act.mu.Lock()
-			act.total += int64(len(chunk))
-			act.last = time.Now()
-			act.recent = append(act.recent, recentChunk{at: act.last, size: len(chunk)})
-			cutoff := time.Now().Add(-5 * time.Minute)
-			for len(act.recent) > 0 && act.recent[0].at.Before(cutoff) {
-				act.recent = act.recent[1:]
-			}
-			act.mu.Unlock()
+			printed(chunk)
 		}
 	}
 }
@@ -1620,30 +1712,46 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // causes the OCI runtime to silently fail to start the container while
 // podman run itself exits 0 — the session is "spawned" but the PTY is
 // forever silent. Loud stderr + HumanInbox on failure; no-op on BareExec.
-// An agent that was stopped meanwhile has no container, and that is no failure.
-// The name is the container's: the agent may have another one by now.
+// A busy machine can take longer than grace to start a container, so it asks up to
+// ten times while podman's client is there and names no error. The name is the
+// container's: the agent may have another one by now.
 func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
-	stopped := func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return info.stopped
+	for n := 1; n <= 10; n++ {
+		time.Sleep(grace)
+		if r.checkContainer(info, name, n == 10) {
+			return
+		}
 	}
-	time.Sleep(grace)
-	if stopped() {
-		return
+}
+
+// checkContainer asks once and returns whether that is enough. It says nothing when
+// somebody stopped the agent or the daemon ends meanwhile, and when one that came
+// back has ended: then no container is right.
+func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (done bool) {
+	r.mu.Lock()
+	gone := func() bool { return info.stopped || r.stopping || r.eventsClosed }
+	if gone() {
+		r.mu.Unlock()
+		return true
 	}
+	r.eventWG.Add(1) // Close waits for it
+	defer r.eventWG.Done()
+	r.mu.Unlock()
 	running, ociErr, err := r.containerRuntime.ProbeContainerRunning(name)
-	if stopped() {
-		return
+	r.mu.Lock()
+	over, ended := gone(), info.Exited
+	r.mu.Unlock()
+	if over || running && err == nil {
+		return true
+	}
+	if !late && !ended && ociErr == "" {
+		return false
 	}
 	if err != nil {
-		// inspect failure — either the container doesn't exist yet (race)
+		// inspect failure — either the container doesn't exist any more
 		// or podman/docker is broken. Emit a warning but don't fire failure.
 		fmt.Fprintf(os.Stderr, "[chepherd-probe] %s: inspect error: %v\n", name, err)
-		return
-	}
-	if running {
-		return
+		return true
 	}
 	msg := fmt.Sprintf("[failure] agent %q container failed to start", name)
 	if ociErr != "" {
@@ -1657,6 +1765,7 @@ func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace 
 		Body:  msg,
 		Meta:  map[string]any{"name": name, "oci_error": ociErr},
 	})
+	return true
 }
 
 // markExited flips the session's Exited flag + records its exit code.
@@ -1676,6 +1785,7 @@ func (r *Runtime) markExited(id string) {
 		return
 	}
 	info.Exited = true
+	d := r.desired[info.AgentID]
 	sess := r.sessions[id]
 	if sess != nil {
 		info.ExitCode = sess.ExitCode()
@@ -1690,6 +1800,13 @@ func (r *Runtime) markExited(id string) {
 	}
 	name := info.Name
 	code := info.ExitCode
+	lived := time.Since(info.CreatedAt)
+	// Podman's client can end with code 0 although the container never ran. An agent
+	// that came back or took over in a handoff, and heard nothing, did not finish its
+	// work, and nobody else has its conversation.
+	again := d != nil && (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady && !r.stopping
+	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
+	output, container := info.LastOutput, info.container
 	agentID, hasAgent := r.sessionToAgent[id]
 	r.mu.Unlock()
 
@@ -1714,8 +1831,12 @@ func (r *Runtime) markExited(id string) {
 	// inbox message preserves the historical record and the operator's
 	// expectation is instant cleanup.
 	// Failed exits (non-zero) stay visible so the operator can see
-	// what went wrong and inspect the final pane content.
-	if code == 0 {
+	// what went wrong and inspect the final pane content. One that is started
+	// again after an early end is shown with the reason meanwhile.
+	if again && r.containerRuntime != nil {
+		_ = r.containerRuntime.StopContainer(container) // docker keeps its name else
+	}
+	if code == 0 || again {
 		r.mu.Lock()
 		cur, ok := r.info[id]
 		if ok && cur.Exited {
@@ -1723,8 +1844,32 @@ func (r *Runtime) markExited(id string) {
 			delete(r.sessions, id)
 			delete(r.activity, id)
 			delete(r.byName, cur.Name)
+			if r.sessionsRepo != nil { // else the dashboard lists it until the reaper comes
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // everybody waits for the lock
+				_ = r.sessionsRepo.Delete(ctx, id)
+				cancel()
+			}
+			if again {
+				said := lastLine(output)
+				if refused(output, d.conversation) {
+					d.conversation = "" // the next try begins a new one
+					said = "claude-code cannot go on with its conversation; the next start begins a new one"
+				}
+				r.notStartedLocked(d, fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code), said)
+			}
 		}
 		r.mu.Unlock()
+	}
+	if code == 0 && d != nil && !again {
+		// It ended by itself, so it is not wanted any more. But when the whole
+		// service is told to stop, an agent can hear of it before the daemon does.
+		time.AfterFunc(r.pace.grace, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if _, runs := r.byName[d.spec.Name]; !runs && d.state == stateRuns && !r.stopping {
+				_ = r.saveLocked(nil, d)
+			}
+		})
 	}
 	r.broadcast()
 }
@@ -1757,6 +1902,7 @@ func (r *Runtime) Assign(name string, team string, role Role) error {
 			info.Shepherding = append(info.Shepherding, team)
 		}
 	}
+	r.keepLocked(info)
 	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
@@ -1843,6 +1989,11 @@ func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
 			Team:      info.Team,
 		})
 	}
+	for _, d := range r.desired { // they come back in a moment
+		if d.state != stateRuns && d.state != stateOff && d.spec.Name != selfName && (team == "" || d.spec.Team == team) {
+			out = append(out, PeerBrief{Name: d.spec.Name, Role: string(d.spec.Role), AgentSlug: d.spec.AgentSlug, Team: d.spec.Team})
+		}
+	}
 	return out
 }
 
@@ -1877,7 +2028,15 @@ func (r *Runtime) UpsertSessionInfoForTest(info *SessionInfo) {
 }
 
 func (r *Runtime) List() []*SessionInfo {
+	runs, _ := r.Agents()
+	return runs
+}
+
+// Agents are the ones that run, as in List, and the ones that should and do not, as
+// in Waiting, at one moment: nobody who starts meanwhile is missing.
+func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 	r.mu.Lock()
+	waits = r.waitingLocked()
 	type pair struct {
 		info *SessionInfo
 		act  *sessionActivity
@@ -1908,7 +2067,7 @@ func (r *Runtime) List() []*SessionInfo {
 		}
 		// Refresh Claude extras (model + context tokens + sessionId UUID)
 		// from the JSONL transcript. Cheap: tail-reads last ~200 lines.
-		extras := r.claudeRuntimeExtras(c.AgentSlug, c.Cwd, c.CreatedAt)
+		extras := r.claudeRuntimeExtras(&c)
 		if extras.Model != "" {
 			c.Model = extras.Model
 		}
@@ -1926,14 +2085,15 @@ func (r *Runtime) List() []*SessionInfo {
 		}
 		out = append(out, &c)
 	}
-	return out
+	return out, waits
 }
 
 // maybeUpdateTeamApply patches the saved team apply record with the
-// latest observed claude_uuid for a member. Best-effort: silently
+// latest observed claude_uuid for a member, "" when it handed its
+// conversation over. Best-effort: silently
 // no-ops if the apply.json doesn't exist (solo spawns, manual joins).
 func (r *Runtime) maybeUpdateTeamApply(team, member, uuid string) {
-	if team == "" || team == "default" || member == "" || uuid == "" {
+	if team == "" || team == "default" || member == "" {
 		return
 	}
 	p := filepath.Join(r.stateDir, "teams", team, "apply.json")
@@ -2129,7 +2289,17 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	if err != nil {
 		return fmt.Errorf("runtime.UpdateStatSheet: %w", err)
 	}
-	cur := info.StatSheet
+	info.StatSheet = info.StatSheet.with(patch)
+	if d := r.desired[info.AgentID]; d != nil {
+		d.spec.StatSheet = d.spec.StatSheet.with(patch)
+		r.saveLocked(d)
+	}
+	_ = r.persistInfoLocked(info)
+	return nil
+}
+
+// with is the sheet with what patch sets.
+func (cur AgentStatSheet) with(patch AgentStatSheet) AgentStatSheet {
 	if patch.ContextBudget != 0 {
 		cur.ContextBudget = patch.ContextBudget
 	}
@@ -2148,9 +2318,7 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	if patch.ToolAllowlist != nil {
 		cur.ToolAllowlist = patch.ToolAllowlist
 	}
-	info.StatSheet = cur
-	_ = r.persistInfoLocked(info)
-	return nil
+	return cur
 }
 
 // PokePrompt writes a refined working-instructions message to a running
@@ -2167,13 +2335,14 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 	}
 	sess := r.sessions[r.byName[name]]
 	info.SystemPrompt = body
+	r.keepLocked(info)
 	_ = r.persistInfoLocked(info)
 	r.mu.Unlock()
 	if sess == nil {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_ = afterStart(sess, wrapped, func() error { r.pokeAgent(sess, wrapped); return nil })
+	_ = afterStart(sess, wrapped, func() error { sess.Tell(); r.pokeAgent(sess, wrapped); return nil })
 	r.RecordEvent(Event{
 		Kind:  "prompt_poke",
 		Actor: "operator",
@@ -2193,6 +2362,7 @@ func (r *Runtime) Pause(name string, paused bool) error {
 		return fmt.Errorf("runtime.Pause: %w", err)
 	}
 	info.Paused = paused
+	r.keepLocked(info)
 	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
@@ -2210,6 +2380,7 @@ func (r *Runtime) SetIcon(name, icon string) error {
 		return fmt.Errorf("runtime.SetIcon: %w", err)
 	}
 	info.Icon = icon
+	r.keepLocked(info)
 	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
@@ -2231,6 +2402,11 @@ func (r *Runtime) agentLocked(name string) (*SessionInfo, error) {
 		return nil, errRestarting(name)
 	case reserved:
 		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
+	}
+	if d := r.wantedLocked(name); d != nil && d.state == stateStarting {
+		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
+	} else if d != nil && d.state != stateRuns {
+		return nil, fmt.Errorf("%q does not run (%s)", name, d.state)
 	}
 	return nil, fmt.Errorf("unknown session %q", name)
 }
@@ -2291,10 +2467,59 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // counted 19 zombie chepherd-agent-* containers on `podman ps -a`).
 // StopContainer is best-effort — a container that's already gone is
 // not an error.
-func (r *Runtime) Stop(name string) error { return r.stop(name, "") }
+//
+// The agent is not wanted any more, and that is written first. One that waits to
+// come back is stopped with it. The error is errStillRuns when its container could
+// not be stopped, and the person is told. It is ErrNotSaved when the agent is
+// stopped and the next daemon starts it again: it stays in the list, so that
+// somebody can stop it once more.
+func (r *Runtime) Stop(name string) error {
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	_, err := r.agentLocked(name)
+	if errors.Is(err, ErrBusy) { // it may run a moment later, and would stay wanted
+		r.mu.Unlock()
+		return fmt.Errorf("runtime.Stop: %w", err)
+	}
+	waits := d != nil && d.state != stateRuns
+	var notSaved error
+	if d != nil && (err == nil || waits) {
+		notSaved = r.saveLocked(nil, d)
+	}
+	r.mu.Unlock()
+	if !waits {
+		err = r.stop(name, "")
+	} else if err = nil; notSaved == nil {
+		r.RecordEvent(Event{Kind: "exit", Actor: "operator", Body: fmt.Sprintf("agent %q was removed and does not come back", name), Meta: map[string]any{"name": name}})
+	}
+	if notSaved != nil {
+		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)
+		r.mu.Lock()
+		if _, taken := r.byName[name]; !taken {
+			d.state, d.lastError, d.output = stateStopped, notSaved.Error(), ""
+			r.desired[d.id] = d
+		}
+		r.mu.Unlock()
+		err = errors.Join(fmt.Errorf("%q is stopped now, but %w", name, notSaved), err)
+	}
+	r.broadcast()
+	return err
+}
 
-// stop is Stop. With an ID it stops only that session of the agent: a restart must
-// not bring back an agent that somebody else stopped or replaced since its claim.
+// errStillRuns is the error for an agent whose container could not be stopped.
+var errStillRuns = errors.New("its container could not be stopped and may still run")
+
+// tell says something to the person: in the inbox, and as an event for the
+// dashboard, which shows no inbox.
+func (r *Runtime) tell(kind, msg string) {
+	fmt.Fprintf(os.Stderr, "runtime: %s\n", msg)
+	r.HumanInbox("runtime", msg)
+	r.RecordEvent(Event{Kind: kind, Actor: "runtime", Body: msg})
+}
+
+// stop ends the process of the agent, which stays wanted. With an ID it stops only
+// that session of the agent: a restart must not bring back an agent that somebody
+// else stopped or replaced since its claim.
 func (r *Runtime) stop(name, only string) error {
 	// #272 — log every Stop entry/exit so silent-Stop bugs are traceable.
 	// Walker on #258 (round 2) found zero log lines for a Stop click;
@@ -2322,6 +2547,7 @@ func (r *Runtime) stop(name, only string) error {
 	leaveTeam, leaveRole := info.Team, string(info.Role)
 	info.stopped = true
 	delete(r.sessions, id)
+	delete(r.activity, id)
 	delete(r.byName, name)
 	delete(r.info, id)
 	// Emit BEFORE unlock so the event ordering is deterministic with
@@ -2355,17 +2581,19 @@ func (r *Runtime) stop(name, only string) error {
 	// doesn't reliably propagate to `podman run --rm`'s cleanup. Run
 	// before broadcast so the next List() doesn't include a row whose
 	// container is still up (small race avoided).
+	var still error
 	if r.containerRuntime != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: calling containerRuntime.StopContainer\n", name)
-		if err := r.containerRuntime.StopContainer(name); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: container teardown error: %v\n", name, err)
+		if err := r.containerRuntime.StopContainer(cmp.Or(info.container, name)); err != nil {
+			still = fmt.Errorf("%q: %w: %v", name, errStillRuns, err)
+			r.tell("container-stop-failure", "[failure] "+still.Error())
 		}
 	} else {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: containerRuntime nil — no container teardown (BareExec mode)\n", name)
 	}
 	r.broadcast()
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: exit Runtime.Stop ok\n", name)
-	return nil
+	return still
 }
 
 // #273 — expectedAgentEntrypointSHA is set at build time via Makefile's
@@ -2539,51 +2767,31 @@ type claudeExtras struct {
 	ClaudeUUID    string
 }
 
-func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.Time) claudeExtras {
-	if agentSlug != "claude-code" {
+func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
+	if info.AgentSlug != "claude-code" {
 		return claudeExtras{}
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return claudeExtras{}
-	}
-	projects := filepath.Join(home, ".claude", "projects")
-	entries, err := r.ReadDir(projects)
-	if err != nil {
-		return claudeExtras{}
-	}
-	// Find the project dir whose decoded path matches cwd
-	var projDir string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if decodeClaudeProjectDirSimple(e.Name()) == cwd {
-			projDir = filepath.Join(projects, e.Name())
-			break
-		}
-	}
-	if projDir == "" {
-		return claudeExtras{}
-	}
-	files, err := r.ReadDir(projDir)
-	if err != nil {
-		return claudeExtras{}
-	}
-	// Pick the most recent .jsonl modified after spawnedAfter (so we
-	// attach to THIS spawn's transcript, not a leftover from earlier).
 	var bestPath string
 	var bestMod time.Time
-	for _, f := range files {
-		if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
+	for _, dir := range talkDirs(info.AgentHomeDir, info.Cwd, info.folder) {
+		if info.ClaudeUUID != "" {
+			if path := filepath.Join(dir, info.ClaudeUUID+".jsonl"); r.isFile(path) == nil {
+				bestPath = path
+				break
+			}
 			continue
 		}
-		if !spawnedAfter.IsZero() && f.ModTime().Before(spawnedAfter) {
-			continue
-		}
-		if f.ModTime().After(bestMod) {
-			bestMod = f.ModTime()
-			bestPath = filepath.Join(projDir, f.Name())
+		// A person chose the conversation in a way that does not tell us which.
+		// Take the most recent one modified since the start.
+		files, _ := r.ReadDir(dir)
+		for _, f := range files {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") || f.ModTime().Before(info.CreatedAt) {
+				continue
+			}
+			if f.ModTime().After(bestMod) {
+				bestMod = f.ModTime()
+				bestPath = filepath.Join(dir, f.Name())
+			}
 		}
 	}
 	if bestPath == "" {
@@ -2646,17 +2854,6 @@ func (r *Runtime) claudeRuntimeExtras(agentSlug, cwd string, spawnedAfter time.T
 	}
 }
 
-func decodeClaudeProjectDirSimple(name string) string {
-	// Claude encodes /home/you/repos/project as -home-you-repos-project
-	// (replaces / with -). To decode, simply replace - back to /. This is the
-	// "simple" form — it can confuse hyphenated repo names, but is sufficient
-	// for matching since we're checking equality against an absolute path.
-	if !strings.HasPrefix(name, "-") {
-		return name
-	}
-	return "/" + strings.ReplaceAll(name[1:], "-", "/")
-}
-
 func sumIntField(m map[string]any, k string) int {
 	v, ok := m[k]
 	if !ok {
@@ -2713,10 +2910,14 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	if err != nil {
 		return fmt.Errorf("runtime.Rename: %w", err)
 	}
-	if _, taken := r.byName[newName]; taken {
+	if r.restarting[oldName] { // that works with the old name until it is done
+		return fmt.Errorf("runtime.Rename: %w", errRestarting(oldName))
+	}
+	if _, taken := r.byName[newName]; taken || r.wantedLocked(newName) != nil {
 		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
 	}
 	info.Name = newName
+	r.keepLocked(info)
 	r.byName[newName] = r.byName[oldName]
 	delete(r.byName, oldName)
 	// Cascade through memberships keyed by agent name
@@ -2735,12 +2936,13 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	return nil
 }
 
-// Restart stops the named session + spawns a replacement with the same
-// AgentSlug, Cwd, Role, Team, SystemPrompt, and StatSheet. Used for
-// re-priming an agent after editing its prompt/skills (when poke-prompt
-// isn't strong enough). Returns the new SessionInfo on success. When no
-// account works for the start, the agent is not stopped. While the agent is
-// already being restarted or handed off, the error is ErrBusy.
+// Restart stops the named session + starts it again as it was started, with what
+// was changed since: name, team, role, type, folder, briefing, model, account and
+// git access. The conversation begins anew. Used for re-priming an agent after
+// editing its prompt/skills (when poke-prompt isn't strong enough). Returns the
+// new SessionInfo on success. When no account works for the start, the agent is
+// not stopped. When the start fails, it is tried again like one that comes back.
+// While the agent is already being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
@@ -2748,31 +2950,23 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 	}
 	defer release()
 	info := agents[0]
-	spec := SpawnSpec{
-		Name:         info.Name,
-		AgentSlug:    info.AgentSlug,
-		Team:         info.Team,
-		Role:         info.Role,
-		Cwd:          info.Cwd,
-		folder:       info.folder,
-		SystemPrompt: info.SystemPrompt,
-		StatSheet:    info.StatSheet,
-		RepoURL:      info.RepoURL, // preserve the lossless repo URL across restart
-
-		ClaudeTokenID: info.ClaudeTokenID,
+	spec, err := r.specAgain(&info)
+	if err == nil {
+		err = r.settleFolder(&spec)
 	}
-	if err := r.settleFolder(&spec); err != nil {
+	if err == nil {
+		err = r.chooseSignIn(&spec)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
 	}
-	if err := r.chooseSignIn(&spec); err != nil {
-		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
-	}
-	if err := r.stop(name, info.ID); err != nil {
+	if err := r.stop(name, info.ID); err != nil && !errors.Is(err, errStillRuns) {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
 	newInfo, _, err := r.Spawn(spec)
 	if err != nil {
+		r.notStarted(spec.desired, err)
 		return nil, err
 	}
 	r.RecordEvent(Event{
@@ -2784,89 +2978,126 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 	return newInfo, nil
 }
 
-// Handoff copies the source agent's active Claude JSONL session to the target
-// agent's home directory and spawns the target with --resume <uuid> so it
-// picks up the conversation where the source left off.
+// Handoff copies the conversation of the source, an agent of the type claude-code,
+// into the home of the target, another one, and starts the target with it, so that
+// it goes on where the source left off.
 //
-// Neither agent is stopped when no account works for the start or the session
+// Neither agent is stopped when no account works for the start or the conversation
 // cannot be copied. The target is stopped before the source, and has all that the
-// source did until its end.
+// source did until its end. Then the source is not wanted any more and the target
+// has its conversation, in one step: whatever ends the daemon, one agent goes on
+// with it. A source whose container cannot be stopped is named in the Note.
+//
 // Returns the new target SessionInfo on success. While either agent is already
 // being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
+	if source == target {
+		return nil, fmt.Errorf("runtime.Handoff: %q cannot take over from itself", source)
+	}
 	agents, release, err := r.claim(source, target)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: %w", err)
 	}
 	defer release()
-	srcInfo, dstInfo := agents[0], agents[1]
-	uuid := srcInfo.ClaudeUUID
-	srcHome := srcInfo.AgentHomeDir
-	dstHome := dstInfo.AgentHomeDir
-	dstSpec := SpawnSpec{
-		Name:         dstInfo.Name,
-		AgentSlug:    dstInfo.AgentSlug,
-		Team:         dstInfo.Team,
-		Role:         dstInfo.Role,
-		Cwd:          dstInfo.Cwd,
-		folder:       dstInfo.folder,
-		SystemPrompt: dstInfo.SystemPrompt,
-		StatSheet:    dstInfo.StatSheet,
-
-		ClaudeTokenID: dstInfo.ClaudeTokenID,
+	src, dst := agents[0], agents[1]
+	from := ""
+	if src.ClaudeUUID != "" {
+		if from, err = r.transcript(src.AgentHomeDir, src.ClaudeUUID, src.Cwd, src.folder); err != nil {
+			return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
+		}
 	}
-
-	if uuid == "" {
-		return nil, fmt.Errorf("runtime.Handoff: source %q has no active Claude session UUID", source)
+	if from == "" {
+		return nil, fmt.Errorf("runtime.Handoff: %q has no conversation to hand over: it got no message yet, or it is not a claude-code whose conversation is known", source)
 	}
-	if srcHome == "" || dstHome == "" {
-		return nil, fmt.Errorf("runtime.Handoff: source or target has no agent home dir (bare exec?)")
+	if src.AgentSlug != dst.AgentSlug {
+		return nil, fmt.Errorf("runtime.Handoff: %q (%s) cannot read the conversation of %q (%s)", target, dst.AgentSlug, source, src.AgentSlug)
 	}
-	if err := r.settleFolder(&dstSpec); err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
+	spec, err := r.specAgain(&dst)
+	spec.goesOn = true
+	if err == nil {
+		err = r.settleFolder(&spec)
 	}
-	if err := r.chooseSignIn(&dstSpec); err != nil {
+	if err == nil {
+		err = r.chooseSignIn(&spec)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
 	}
 
-	// Copy the JSONL session file from source home to target home.
-	srcJSONL := filepath.Join(srcHome, ".claude", "projects", "-"+strings.ReplaceAll(filepath.ToSlash(dstSpec.Cwd), "/", "-"), uuid+".jsonl")
-	dstJSONL := filepath.Join(dstHome, ".claude", "projects", "-"+strings.ReplaceAll(filepath.ToSlash(dstSpec.Cwd), "/", "-"), uuid+".jsonl")
-
-	// In one step: an earlier copy stays whole when a later one fails.
-	copySession := func() error { return r.copyFile(srcJSONL, dstJSONL, mostOfATalk, 0o700, 0o600) }
+	// claude-code looks in the folder that is named after where it runs.
+	to := filepath.Join(talkDirs(dst.AgentHomeDir, dst.Cwd, dst.folder)[0], filepath.Base(from))
+	if src.Cwd == dst.Cwd {
+		to = filepath.Join(dst.AgentHomeDir, ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
+	}
+	copySession := func() error { return r.copyTalk(src.AgentHomeDir, from, dst.AgentHomeDir, to) }
 	if err := copySession(); err != nil { // shows it while both still run
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: copy of the conversation: %w", source, target, err)
 	}
 
-	// Restart target with --resume. It is stopped first: when somebody else stopped
-	// it meanwhile, it stays stopped and the source runs on.
-	if err := r.stop(target, dstInfo.ID); err != nil {
+	// The target is stopped first: when somebody else stopped it meanwhile, it
+	// stays stopped and the source runs on.
+	if err := r.stop(target, dst.ID); err != nil {
+		if errors.Is(err, errStillRuns) {
+			r.notStarted(spec.desired, err)
+		}
 		return nil, fmt.Errorf("runtime.Handoff: %q was not stopped: %w", source, err)
 	}
 	time.Sleep(500 * time.Millisecond)
-	_ = r.stop(source, srcInfo.ID)
+	note := ""
+	if err := r.stop(source, src.ID); errors.Is(err, errStillRuns) {
+		note = fmt.Sprintf("%v. It may work on beside %q, on the same task", err, target)
+		r.tell("handoff-source-runs", "[handoff] "+note)
+	}
 	time.Sleep(500 * time.Millisecond)
 	// The source worked on while the target stopped.
 	if err := copySession(); err != nil {
-		msg := fmt.Sprintf("[handoff] %q goes on from %q, but does not know what %q did last: %v. The file of %q itself was not touched: %s", target, source, source, err, source, srcJSONL)
-		fmt.Fprintf(os.Stderr, "runtime: %s\n", msg)
-		r.HumanInbox("runtime", msg)
-		r.RecordEvent(Event{Kind: "handoff-incomplete", Actor: "runtime", Body: msg}) // the dashboard shows events, not the inbox
+		r.tell("handoff-incomplete", fmt.Sprintf("[handoff] %q goes on from %q, but does not know what %q did last: %v. The file of %q itself was not touched: %s", target, source, source, err, source, from))
 	}
+	r.mu.Lock()
+	spec.desired.conversation, spec.desired.tookFrom = src.ClaudeUUID, src.AgentID
+	var gone []*desired
+	if d := r.desired[src.AgentID]; d != nil {
+		gone = append(gone, d)
+	}
+	_ = r.saveLocked(spec.desired, gone...)
+	r.mu.Unlock()
+	r.maybeUpdateTeamApply(src.Team, source, "") // else its team, started again, takes it back
 
-	dstSpec.AgentArgs = append(dstSpec.AgentArgs, "--resume", uuid)
-	newInfo, _, err := r.Spawn(dstSpec)
+	newInfo, _, err := r.Spawn(spec)
 	if err != nil {
-		return nil, fmt.Errorf("runtime.Handoff: spawn target: %w", err)
+		r.notStarted(spec.desired, err)
+		return nil, fmt.Errorf("runtime.Handoff: %q has the conversation of %q, but did not start: %w", target, source, err)
+	}
+	if note != "" {
+		newInfo.Note = note
+		r.mu.Lock()
+		if info := r.info[newInfo.ID]; info != nil {
+			info.Note = note
+		}
+		r.mu.Unlock()
 	}
 	r.RecordEvent(Event{
 		Kind:  "agent_handoff",
 		Actor: "operator",
-		Body:  fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, uuid),
-		Meta:  map[string]any{"source": source, "target": target, "uuid": uuid},
+		Body:  fmt.Sprintf("session handed off from %q to %q (uuid=%s)", source, target, src.ClaudeUUID),
+		Meta:  map[string]any{"source": source, "target": target, "uuid": src.ClaudeUUID},
 	})
 	return newInfo, nil
+}
+
+// specAgain is how a person starts an agent again: as it is wanted, and with the
+// account that would be chosen today when none was picked.
+func (r *Runtime) specAgain(info *SessionInfo) (SpawnSpec, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[info.AgentID]
+	if d == nil {
+		return SpawnSpec{}, fmt.Errorf("somebody stopped %q", info.Name)
+	}
+	d.attempts, d.stops, d.tries = 0, 0, 0
+	spec := d.spec
+	spec.desired, spec.ClaudeAccount = d, ""
+	return spec, nil
 }
 
 // Wait blocks until the runtime's state changes (used by long-poll style
@@ -3700,14 +3931,21 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 	// Snapshot the running agents' names+slugs+accounts under the lock; do
 	// the file/network work outside it.
 	type agentRef struct {
-		name    string
-		slug    string
-		account string
+		name      string
+		slug      string
+		account   string
+		home      string
+		container string
 	}
 	r.mu.Lock()
 	refs := make([]agentRef, 0, len(r.info))
 	for _, info := range r.info {
-		refs = append(refs, agentRef{name: info.Name, slug: info.AgentSlug, account: info.ClaudeAccount})
+		refs = append(refs, agentRef{
+			name: info.Name, slug: info.AgentSlug, account: info.ClaudeAccount,
+			// Both keep the name of the start when somebody renames the agent.
+			home:      cmp.Or(info.AgentHomeDir, filepath.Join(r.stateDir, "agents", info.Name, "home")),
+			container: cmp.Or(info.container, info.Name),
+		})
 	}
 	r.mu.Unlock()
 
@@ -3726,7 +3964,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		if ref.account == "" {
 			continue // the daemon gave it no account, so there is none to renew
 		}
-		credPath := filepath.Join(r.stateDir, "agents", ref.name, "home", ".claude", ".credentials.json")
+		credPath := filepath.Join(ref.home, ".claude", ".credentials.json")
 		b, err := r.ReadFile(credPath)
 		if err != nil {
 			continue // file missing (agent not booted yet / non-claude) — skip
@@ -3760,7 +3998,7 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 		// credPusher (podman cp + chmod, UID-translated) is the only path
 		// that lands. #744.
 		out := blankClaudeRefreshToken(payload)
-		containerName := containerNamePrefix(r.instanceUUID) + ref.name
+		containerName := containerNamePrefix(r.instanceUUID) + ref.container
 		if err := r.credPusher(ref.name, containerName, out); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: push failed: %v\n", ref.name, err)
 			continue
@@ -4036,7 +4274,8 @@ func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if existing, ok := r.teams[name]; ok {
-		return existing, false, nil
+		c := *existing // UpdateTeam changes the original
+		return &c, false, nil
 	}
 	if topology == "" {
 		topology = TopologyHub
@@ -4052,7 +4291,8 @@ func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (
 	}
 	r.teams[name] = t
 	r.cond.Broadcast()
-	return t, true, nil
+	c := *t
+	return &c, true, nil
 }
 
 // JoinTeam adds a Membership. Idempotent on (agent, team) — if already
@@ -4070,6 +4310,7 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 	if _, ok := r.byName[agentName]; !ok {
 		return nil, fmt.Errorf("runtime.JoinTeam: unknown agent %q", agentName)
 	}
+	r.keepMemberLocked(agentName, teamName, &role)
 	if _, ok := r.teams[teamName]; !ok {
 		r.teams[teamName] = &Team{
 			Name:      teamName,
@@ -4120,8 +4361,9 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 }
 
 // DeleteTeam removes the team + all its memberships. Returns an error
-// if any agent is still actively rooted in this team (Team field on
-// SessionInfo). Refuses to delete the "default" team.
+// if any agent is still rooted in this team (Team field on SessionInfo),
+// also one that is to come back: it would make the team again. Refuses to
+// delete the "default" team.
 func (r *Runtime) DeleteTeam(name string) error {
 	if name == "default" {
 		return fmt.Errorf("runtime.DeleteTeam: refusing to delete the default team")
@@ -4134,6 +4376,11 @@ func (r *Runtime) DeleteTeam(name string) error {
 	for _, info := range r.info {
 		if info.Team == name && !info.Exited {
 			return fmt.Errorf("runtime.DeleteTeam: agent %q still rooted in team %q — move or stop the agent first", info.Name, name)
+		}
+	}
+	for _, d := range r.desired {
+		if d.spec.Team == name {
+			return fmt.Errorf("runtime.DeleteTeam: agent %q of team %q does not run and may come back — remove the agent first", d.spec.Name, name)
 		}
 	}
 	for key, m := range r.memberships {
@@ -4188,6 +4435,12 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				}
 			}
 		}
+		for _, d := range r.desired {
+			if d.spec.Team == name {
+				d.spec.Team = newName
+				_ = r.saveLocked(d)
+			}
+		}
 	}
 	r.cond.Broadcast()
 	return nil
@@ -4203,6 +4456,7 @@ func (r *Runtime) LeaveTeam(agentName, teamName string) bool {
 		return false
 	}
 	delete(r.memberships, key)
+	r.keepMemberLocked(agentName, teamName, nil)
 	r.emitTeamEvent(teamEvent{
 		Kind:    TeamEventLeave,
 		Agent:   agentName,
@@ -4548,7 +4802,9 @@ func (r *Runtime) persistInitialSessionState(ctx context.Context, sessionID stri
 		"team":       spec.Team,
 		"created_at": info.CreatedAt.Format(time.RFC3339),
 
-		// Read back by ResumableSessions.
+		// Never "claude_uuid": an older version would start such a row by itself,
+		// without the agent's model, briefing and folder. What comes back is in
+		// desired_agents.
 		"claude_token_id": info.ClaudeTokenID,
 		"claude_account":  info.ClaudeAccount,
 	}

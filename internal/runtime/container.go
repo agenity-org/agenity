@@ -1,12 +1,16 @@
 package runtime
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 )
 
 // extractEnv pulls one KEY out of a "KEY=VAL" slice. Returns "" if not
@@ -21,6 +25,30 @@ func extractEnv(env []string, key string) string {
 		}
 	}
 	return ""
+}
+
+// replyTime is how long a short command of podman or docker may take.
+var replyTime = time.Minute
+
+var errNoReply = errors.New("no answer within a minute")
+
+// inTime runs a short command and returns what it printed. Whoever waits for it
+// does not hang when podman or docker does.
+func inTime(command ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), replyTime)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd.WaitDelay = time.Second // what it started may hold the output open
+	var out, said strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &said
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		err = errNoReply
+	}
+	if err != nil {
+		err = fmt.Errorf("%s: %w %s", command[0], err, strings.TrimSpace(said.String()))
+	}
+	return out.String(), err
 }
 
 // ContainerRuntime abstracts how agent processes are launched.
@@ -175,6 +203,9 @@ func containerNamePrefix(uuid string) string {
 // storage locally).
 const hostPodmanSocketPath = "/run/host-podman/podman.sock"
 
+// agentImage is what every container of an agent runs.
+const agentImage = "chepherd-agent:latest"
+
 // podmanArgs returns the argv prefix for invoking the podman CLI from
 // inside the chepherd container. When the bind-mounted host socket is
 // present, prefix with "--remote --url unix://..." so every podman
@@ -229,7 +260,7 @@ func (r *PodmanRuntime) Available() error {
 	if _, err := exec.LookPath("podman"); err != nil {
 		return fmt.Errorf("podman not in PATH")
 	}
-	if !imageExists("chepherd-agent:latest") {
+	if !imageExists(agentImage) {
 		return fmt.Errorf("chepherd-agent:latest image not found; run: make agent-image")
 	}
 	return nil
@@ -341,8 +372,8 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// agent container), visible via `podman volume ls` on the host.
 	if pvcHandle := extractEnv(env, "CHEPHERD_PVC_HANDLE"); pvcHandle != "" {
 		base := podmanArgs()
-		if exec.Command(base[0], append(append([]string{}, base[1:]...), "volume", "exists", pvcHandle)...).Run() != nil {
-			_ = exec.Command(base[0], append(append([]string{}, base[1:]...), "volume", "create", pvcHandle)...).Run()
+		if _, err := inTime(append(slices.Clone(base), "volume", "exists", pvcHandle)...); err != nil {
+			_, _ = inTime(append(slices.Clone(base), "volume", "create", pvcHandle)...)
 		}
 		podArgs = append(podArgs, "-v", pvcHandle+":/workspace:rw,U")
 	}
@@ -404,7 +435,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// --allow-all-tools DefaultArg).
 	podArgs = append(podArgs, "-e", "COPILOT_ALLOW_ALL=true")
 
-	podArgs = append(podArgs, "chepherd-agent:latest")
+	podArgs = append(podArgs, agentImage)
 	podArgs = append(podArgs, command...)
 	return podArgs, clientEnv
 }
@@ -596,8 +627,8 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// has no equivalent of podman's --root scoping; create the named
 	// volume on the default Docker engine.
 	if pvcHandle := extractEnv(env, "CHEPHERD_PVC_HANDLE"); pvcHandle != "" {
-		if exec.Command("docker", "volume", "inspect", pvcHandle).Run() != nil {
-			_ = exec.Command("docker", "volume", "create", pvcHandle).Run()
+		if _, err := inTime("docker", "volume", "inspect", pvcHandle); err != nil {
+			_, _ = inTime("docker", "volume", "create", pvcHandle)
 		}
 		dockerArgs = append(dockerArgs, "-v", pvcHandle+":/workspace:rw")
 	}
@@ -610,7 +641,7 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// Names only: the values travel in docker's environment (container_env.go).
 	envFlags, command, clientEnv := containerEnv(agentName, env, argv, "")
 	dockerArgs = append(dockerArgs, envFlags...)
-	dockerArgs = append(dockerArgs, "chepherd-agent:latest")
+	dockerArgs = append(dockerArgs, agentImage)
 	dockerArgs = append(dockerArgs, command...)
 	return dockerArgs, clientEnv
 }

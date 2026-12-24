@@ -19,7 +19,16 @@ import (
 // The hardcoded name "shepherd" in the original cmd/run.go version is
 // replaced by the actual agent name so multiple shepherds (one per team)
 // can each run their own loop.
+//
+// It is saved that this shepherd has rounds: one that comes back goes on with them
+// only then.
 func (r *Runtime) BootstrapShepherd(sess *session.Session, agentName string) {
+	r.mu.Lock()
+	if d := r.wantedLocked(agentName); d != nil && !d.rounds {
+		d.rounds = true
+		_ = r.saveLocked(d)
+	}
+	r.mu.Unlock()
 	go r.shepherdLoop(sess, agentName)
 }
 
@@ -51,6 +60,7 @@ func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
 
 For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 'first observation; baseline scores'. From the second tick onward, scores reflect real evidence.`, name, name)
 	r.pokeAgent(sess, kickoff)
+	sess.Tell()
 
 	// Sentinel: if shepherd doesn't call any MCP tool within 90s, the
 	// kickoff was probably eaten by the splash. Re-send it once.
@@ -77,11 +87,15 @@ For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 
 			r.pokeAgent(sess, kickoff)
 		}
 	}()
+	r.watchTeam(sess, name)
+}
 
+// watchTeam is the loop of a shepherd that knows its task.
+func (r *Runtime) watchTeam(sess *session.Session, name string) {
 	// Event-driven: every new spawn (other than this shepherd) triggers an
 	// immediate sweep so the operator sees the shepherd react in real time.
 	r.AddSpawnHook(func(_ *session.Session, n string) {
-		if n == name {
+		if _, info := r.Get(n); n == name || info != nil && info.CameBack {
 			return
 		}
 		go func(target string) {
@@ -197,34 +211,7 @@ func (r *Runtime) pokeAgent(sess *session.Session, body string) {
 func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 	time.Sleep(r.shepherdHandoffTime) // let the dying shepherd finish writing handoff
 
-	// Get the old shepherd's spawn context so the replacement gets the
-	// same team + cwd + system prompt.
-	r.mu.Lock()
-	info, err := r.agentLocked(name)
-	if err != nil {
-		r.mu.Unlock()
-		return
-	}
-	team := info.Team
-	cwd := info.Cwd
-	agentSlug := info.AgentSlug
-	claudeTokenID := info.ClaudeTokenID
-	r.mu.Unlock()
-
-	// Spawn replacement — same name, same team, same role.
-	// SystemPrompt is left empty so the runtime's default prompts.ScrumMaster
-	// (set by HTTP / cmd path) gets re-applied. For programmatic respawn
-	// we don't have direct access to the prompts.ScrumMaster here, so leave
-	// it as agent-default and let bootstrapShepherd's kickoff seed it.
-	newInfo, newSess, err := r.ReplaceShepherd(SpawnSpec{
-		Name:      name,
-		AgentSlug: agentSlug,
-		Team:      team,
-		Role:      RoleShepherd,
-		Cwd:       cwd,
-
-		ClaudeTokenID: claudeTokenID,
-	}, oldSess)
+	newInfo, newSess, err := r.ReplaceShepherd(name, oldSess)
 	if err != nil {
 		r.RecordEvent(Event{
 			Kind: "shepherd_respawn_failed", Actor: "runtime",
@@ -239,49 +226,54 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 	r.BootstrapShepherd(newSess, name)
 }
 
-// ReplaceShepherd stops the shepherd that runs in old and starts spec under the
-// same name. The account for the new one is chosen first. While there is none
-// that works, the old one stays, and it is tried again every few minutes, as
-// often as the background looks at the accounts: nobody else would replace it.
-func (r *Runtime) ReplaceShepherd(spec SpawnSpec, old *session.Session) (*SessionInfo, *session.Session, error) {
+// ReplaceShepherd stops the shepherd that runs in old and starts it again as it is
+// wanted, with a new conversation. The account for the new one is chosen first.
+// While there is none that works, the old one stays, and it is tried again every
+// few minutes, as often as the background looks at the accounts: nobody else would
+// replace it.
+func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionInfo, *session.Session, error) {
+	var spec SpawnSpec
 	var release func()
 	for said := false; ; said = true {
-		live, info := r.Get(spec.Name)
-		if live != old {
-			return nil, nil, fmt.Errorf("somebody else stopped or replaced %q", spec.Name)
+		live, info := r.Get(name)
+		if live != old || info == nil {
+			return nil, nil, fmt.Errorf("somebody else stopped or replaced %q", name)
 		}
-		if info != nil && info.Cwd == spec.Cwd {
-			spec.folder = info.folder
+		var err error
+		if spec, err = r.specAgain(info); err != nil {
+			return nil, nil, err
 		}
-		err := r.settleFolder(&spec)
-		if err == nil {
+		if err = r.settleFolder(&spec); err == nil {
 			err = r.chooseSignIn(&spec)
 		}
 		if err == nil {
 			// Claimed only now: a person may restart it during the wait.
-			if _, release, err = r.claim(spec.Name); err == nil {
+			if _, release, err = r.claim(name); err == nil {
 				break
 			}
 			if !errors.Is(err, ErrBusy) {
 				return nil, nil, err // stopped meanwhile
 			}
-			spec.signIn = nil // too old by the next time
 		}
 		if !said {
 			r.RecordEvent(Event{
 				Kind: "shepherd_respawn_failed", Actor: "runtime",
-				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", spec.Name, err, r.credRefreshInterval),
+				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", name, err, r.credRefreshInterval),
 			})
 		}
 		time.Sleep(r.credRefreshInterval)
 	}
 	defer release()
 	// The stop also unmaps the name, so that the new one can take it.
-	if err := r.stop(spec.Name, old.ID); err != nil {
+	if err := r.stop(name, old.ID); err != nil && !errors.Is(err, errStillRuns) {
 		return nil, nil, err
 	}
 	time.Sleep(2 * time.Second)
-	return r.Spawn(spec)
+	info, s, err := r.Spawn(spec)
+	if err != nil {
+		r.notStarted(spec.desired, err)
+	}
+	return info, s, err
 }
 
 // findShepherdHandoff scans recent events for a shepherd_handoff record

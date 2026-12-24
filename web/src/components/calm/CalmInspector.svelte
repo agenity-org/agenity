@@ -5,6 +5,7 @@
 -->
 <script>
   import { agentIdentity } from '../../lib/agentIdentity.js';
+  import { comingBack } from '../../lib/comingBack.js';
   import WidgetSpider from '../v08/widgets/WidgetSpider.svelte';
 
   let { boundSession = null, sessions = [] } = $props();
@@ -123,6 +124,7 @@
     if (kind === 'pause') { url = `${API}/sessions/${s.name}/pause`; method = 'POST'; body = JSON.stringify({ paused: true }); }
     else if (kind === 'unpause') { url = `${API}/sessions/${s.name}/pause`; method = 'POST'; body = JSON.stringify({ paused: false }); }
     else if (kind === 'restart') { url = `${API}/sessions/${s.name}/restart`; }
+    else if (kind === 'start') { url = `${API}/sessions/${s.name}/start`; }
     else if (kind === 'stop') { url = `${API}/sessions/${s.name}`; method = 'DELETE'; }
     try {
       const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body });
@@ -139,13 +141,14 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: handoffTarget }),
       });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); actionError = e.error || `HTTP ${r.status}`; }
-      else { handoffOpen = false; handoffTarget = ''; }
+      const e = await r.json().catch(() => ({}));
+      if (!r.ok) { actionError = e.error || `HTTP ${r.status}`; }
+      else { handoffOpen = false; handoffTarget = ''; actionError = e.note || ''; } // the source may still run
     } catch (e) { actionError = String(e); }
     busy = '';
   }
 
-  let handoffOptions = $derived(sessions.filter((x) => x.name !== s?.name && !x.exited));
+  let handoffOptions = $derived(sessions.filter((x) => x.name !== s?.name && !x.exited && x.live !== false));
 </script>
 
 <div class="inspector">
@@ -170,6 +173,9 @@
         {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : 'live'}
       </span>
     </div>
+
+    {#if s.coming_back}<div class="note" role="status">{comingBack(s)}</div>
+    {:else if s.note}<div class="note">{s.note}</div>{/if}
 
     {#if geomean != null}
       <div class="score">
@@ -208,6 +214,10 @@
     {/if}
 
     <div class="actions">
+      {#if s.coming_back}
+        <button class="act" disabled={!!busy || s.coming_back.state === 'starting'} onclick={() => act('start')}>{busy === 'start' ? '…' : 'Start'}</button>
+        <button class="act danger" disabled={!!busy || s.coming_back.state === 'starting'} onclick={() => act('stop')}>{busy === 'stop' ? '…' : 'Remove'}</button>
+      {:else}
       {#if s.paused}
         <button class="act" disabled={!!busy} onclick={() => act('unpause')}>{busy === 'unpause' ? '…' : 'Resume'}</button>
       {:else}
@@ -216,6 +226,7 @@
       <button class="act" disabled={!!busy} onclick={() => act('restart')}>{busy === 'restart' ? '…' : 'Restart'}</button>
       <button class="act" disabled={!!busy || !handoffOptions.length} onclick={() => (handoffOpen = !handoffOpen)}>Handoff</button>
       <button class="act danger" disabled={!!busy} onclick={() => act('stop')}>{busy === 'stop' ? '…' : 'Stop'}</button>
+      {/if}
     </div>
 
     {#if handoffOpen}
@@ -284,6 +295,8 @@
   .verdict { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.5rem 0.6rem; }
   .verdict-head { font-size: 0.72rem; font-weight: 700; color: var(--calm-fg-muted); }
   .verdict-msg { font-size: 0.78rem; margin-top: 0.2rem; color: var(--calm-fg); }
+
+  .note { font-size: 0.78rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.5rem 0.6rem; overflow-wrap: anywhere; }
 
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
   .act { padding: 0.45rem 0.5rem; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background 0.14s ease; }

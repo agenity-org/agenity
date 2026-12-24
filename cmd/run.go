@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -69,6 +70,7 @@ var (
 	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file // #318 (#225 row E1) — iogrid recipe-dispatch endpoint URL
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // #672 — central chepherd-hub URL for hub-relayed WebRTC A2A (empty = disabled)
+	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagOrgID                    string // #672 — this daemon's org identity on the hub (X-Chepherd-Org)
 )
 
@@ -78,7 +80,7 @@ var runCmd = &cobra.Command{
 	Long: `'agenity run' starts Agenity and stays in the foreground. It prints the address
 of the dashboard, or how to get the dashboard when there is none, and the file
 with the sign-in token. Ctrl-C ends Agenity and its agents, and so does closing
-the terminal.
+the terminal. The agents that ran come back at the next start.
 
 The first start has no agent. Agents are started in the dashboard. With
 --no-shepherd=false it also starts the shepherd, an agent that watches the
@@ -95,6 +97,8 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagCwd, "cwd", "", "folder of the default shepherd (default: current); when it is named, agents may start others in it")
 	runCmd.Flags().BoolVar(&runFlagNoShepherd, "no-shepherd", true, "skip the default shepherd (4-eyes off); use --no-shepherd=false to enable")
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
+	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
+		"start the agents again that ran when Agenity ended, with their conversation; with =false they are shown and a person starts them (default from $AGENITY_AGENTS_COME_BACK)")
 	runCmd.Flags().Bool("headless", false, "changes nothing: Agenity always runs like this (accepted because services and images pass it)")
 	runCmd.Flags().StringVar(&runFlagListen, "listen", "127.0.0.1:8080", "HTTP/WS listen addr (set to '' to disable; for web/mobile clients)")
 	runCmd.Flags().StringVar(&runFlagWebDir, "web-dir", "", "folder with a built dashboard, to serve instead of the one in the program")
@@ -194,6 +198,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := runtime.LockState(stateDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
 	if err != nil {
@@ -219,6 +228,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		if err := rt.AllowFolder(runFlagCwd); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
+	}
+	// #769 — before anything listens: nobody can take the name of an agent that
+	// comes back.
+	if err := rt.LoadAgents(context.Background(), runFlagComeBack); err != nil {
+		fmt.Fprintf(os.Stderr, "warn: which agents ran is not known, none comes back: %v\n", err)
 	}
 	// #270 — surface the instance UUID in the boot banner so operators
 	// can confirm two chepherd binaries have distinct fingerprints +
@@ -656,21 +670,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// "default" tribe so 4-eyes coverage is on by default; pass
 	// --no-shepherd to opt out (or stop it from the dashboard).
 	_ = prompts.Worker // exposed via runtimehttp for explicit worker spawns w/ default prompt
-	// #350 D4 auto-resume: query persisted sessions w/ claude_session_uuid
-	// + Spawn each with --resume <uuid>. Operator's pre-restart state
-	// continues seamlessly post-restart. No-op when no persistence wired.
-	if resumable, err := rt.ResumableSessions(context.Background()); err == nil {
-		for _, spec := range resumable {
-			if _, _, err := rt.Spawn(spec); err != nil {
-				fmt.Fprintf(os.Stderr, "warn: D4 auto-resume %q failed (continuing): %v\n", spec.Name, err)
-			} else {
-				fmt.Printf("✓ Auto-resumed session %q (claude UUID prefix %s…)\n",
-					spec.Name, firstN(spec.AgentArgs[1], 8))
-			}
-		}
-	}
-
 	if !runFlagNoShepherd {
+		rt.ShepherdLoop(runFlagScrumMasterName, func(sess *session.Session) { watchAgents(rt, sess) })
+	}
+	if !runFlagNoShepherd && !rt.ComesBack(runFlagScrumMasterName) {
 		_, shepSess, err := rt.Spawn(runtime.SpawnSpec{
 			Name:         runFlagScrumMasterName,
 			AgentSlug:    runFlagAgent,
@@ -696,20 +699,30 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Sign-in token: in the file %s\n", filepath.Join(stateDir, "auth.printed"))
 	}
 
+	// #769 — the agents that ran come back one after another. By now the tokens and
+	// accounts they need can be read, and the tool server answers them.
+	if runFlagComeBack {
+		go rt.BringBack(shepCtx)
+	}
+
 	shutdown := func() {
 		fmt.Println("\nShutting down...")
+		shepCancel()
 		endBuilds() // before the agents: whoever ends the daemon may not wait for all of them
 		if httpSrv != nil {
 			_ = httpSrv.Close()
 		}
 		endSignIns()
 		mcpSrv.Stop()
-		for _, info := range rt.List() {
-			_ = rt.Stop(info.Name)
-		}
+		// They stay wanted, and come back at the next start.
+		rt.Shutdown(10 * time.Second)
 	}
 
-	fmt.Println("Press Ctrl-C to stop Agenity and its agents.")
+	leave := "Press Ctrl-C to stop Agenity and its agents."
+	if runFlagComeBack {
+		leave += " The agents come back at the next start."
+	}
+	fmt.Println(leave)
 	heartbeat := time.NewTicker(30 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -825,11 +838,16 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 	// Kick off the watch cycle.
 	const kickoff = "Begin the tick loop from your system brief. For every non-paused worker, call agenity.list then agenity.read_pane(name, 60), then agenity.set_scorecard(name, G, V, F, E, D, note) with the 5-axis evaluation AND agenity.record_verdict(name, verdict, message). Use baseline scores of 5/5/5/5/5 with note 'first observation; baseline scores' for any worker you haven't observed before. Each tick poke means: re-list, re-read, re-score, re-verdict every worker."
 	pokeShepherd(sess, kickoff)
+	sess.Tell()
+	watchAgents(rt, sess)
+}
 
+// watchAgents pokes a shepherd that knows its task.
+func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 	// Event-driven: every new spawn (other than shepherd itself) triggers
 	// an immediate sweep so the operator sees shepherd react in real time.
 	rt.AddSpawnHook(func(_ *session.Session, name string) {
-		if name == runFlagScrumMasterName {
+		if _, info := rt.Get(name); name == runFlagScrumMasterName || info != nil && info.CameBack {
 			return
 		}
 		// Give the new agent ~3s to print its initial pane content so
@@ -869,16 +887,8 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 			})
 			pokeShepherd(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
 			time.Sleep(15 * time.Second)
-			cwd, _ := os.Getwd()
-			if _, info := rt.Get(runFlagScrumMasterName); info != nil && info.Cwd != "" {
-				cwd = info.Cwd
-			}
 			// Respawn (skip cycle; new bootstrapShepherd starts its own loop)
-			_, newSess, err := rt.ReplaceShepherd(runtime.SpawnSpec{
-				Name: runFlagScrumMasterName, AgentSlug: "claude-code", Team: "default",
-				Role: runtime.RoleShepherd, Cwd: cwd,
-				SystemPrompt: prompts.ScrumMaster,
-			}, sess)
+			_, newSess, err := rt.ReplaceShepherd(runFlagScrumMasterName, sess)
 			if err == nil {
 				go bootstrapShepherd(rt, newSess)
 			}
@@ -893,15 +903,7 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 // Enter as a distinct keypress event (the same #76 fix as the MCP
 // send_to_session path).
 func pokeShepherd(sess *session.Session, body string) {
-	_, _ = sess.Write([]byte(body))
+	_, _ = sess.Inject([]byte(body))
 	time.Sleep(120 * time.Millisecond)
-	_, _ = sess.Write([]byte("\r"))
-}
-
-// firstN returns the first n runes of s, or s when shorter.
-func firstN(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
+	_, _ = sess.Inject([]byte("\r"))
 }

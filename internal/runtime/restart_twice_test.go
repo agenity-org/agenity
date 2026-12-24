@@ -99,7 +99,7 @@ var newB = map[string]func(*Runtime) error{
 	"handoff": func(r *Runtime) error { return handoff(r, "a", "b") },
 	"replacement": func(r *Runtime) error {
 		sess, _ := r.Get("b")
-		_, _, err := r.ReplaceShepherd(SpawnSpec{Name: "b", AgentSlug: "claude-code", Role: RoleShepherd, ClaudeTokenID: "work"}, sess)
+		_, _, err := r.ReplaceShepherd("b", sess)
 		return err
 	},
 }

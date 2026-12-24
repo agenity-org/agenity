@@ -17,6 +17,7 @@ package equivalence
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Skills", func(t *testing.T) { skills(t, store.Skills()) })
 	t.Run("Agents", func(t *testing.T) { agents(t, store.Agents()) })
 	t.Run("Canon", func(t *testing.T) { canon(t, store.Canon()) })
+	t.Run("DesiredAgents", func(t *testing.T) { desiredAgents(t, store.DesiredAgents()) })
 }
 
 func sessions(t *testing.T, r persistence.SessionRepository) {
@@ -375,4 +377,64 @@ func assertJSONEqual(t *testing.T, got, want []byte, label string) {
 		t.Errorf("%s: semantic JSON mismatch\n  got:  %s\n  want: %s",
 			label, string(got), string(want))
 	}
+}
+
+func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	agent := func(id, name string, after time.Duration) *persistence.DesiredAgent {
+		return &persistence.DesiredAgent{AgentID: id, Name: name, Spec: []byte(`{"agent": "claude-code"}`), CreatedAt: at.Add(after)}
+	}
+	is := func(want string) {
+		t.Helper()
+		all, err := r.List(ctx)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		got := ""
+		for _, a := range all {
+			var spec map[string]any
+			if err := json.Unmarshal(a.Spec, &spec); err != nil || spec["agent"] == nil {
+				t.Errorf("spec of %s: %s %v", a.Name, a.Spec, err)
+			}
+			got += fmt.Sprintf("%s %s %v %s %d %s;", a.AgentID, a.Name, spec["agent"], a.ConversationID, a.Attempts, a.LastError)
+			if !a.CreatedAt.After(at) {
+				t.Errorf("%s was created %v", a.Name, a.CreatedAt)
+			}
+		}
+		if got != want {
+			t.Errorf("List = %q, want %q", got, want)
+		}
+	}
+	change := func(save *persistence.DesiredAgent, remove ...string) {
+		t.Helper()
+		if err := r.Change(ctx, save, remove...); err != nil {
+			t.Fatalf("Change: %v", err)
+		}
+	}
+	is("")
+	change(agent("2", "b", 2*time.Hour))
+	change(agent("1", "a", time.Hour))
+	is("1 a claude-code  0 ;2 b claude-code  0 ;")
+
+	b := agent("2", "c", 9*time.Hour) // when it was created does not change
+	b.Spec, b.ConversationID, b.Attempts, b.LastError = []byte(`{"agent": "qwen-code"}`), "talk", 2, "why"
+	change(b)
+	change(agent("3", "d", 3*time.Hour))
+	is("1 a claude-code  0 ;2 c qwen-code talk 2 why;3 d claude-code  0 ;")
+
+	// A name is free once its agent is gone, in one step.
+	if err := r.Change(ctx, agent("4", "a", 4*time.Hour)); err == nil {
+		t.Error("two agents have one name")
+	}
+	change(agent("4", "a", 4*time.Hour), "1", "3", "nobody")
+	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
+
+	// All of a change happens or nothing.
+	if err := r.Change(ctx, agent("5", "c", 5*time.Hour), "4"); err == nil {
+		t.Error("two agents have one name")
+	}
+	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
+	change(nil, "2", "4")
+	is("")
 }

@@ -60,6 +60,9 @@ export async function standIn() {
       s.sessions.push(agent(body.name));
       return json(agent(body.name), 201);
     }
+    const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(\/start)?$/) ?? [];
+    if (one && call) { s.sessions = s.sessions.map((x) => (x.name === one ? agent(one) : x)); return json(agent(one)); }
+    if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await later(s.beginTakes); return json({ name }, 202); }
     if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
     if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {

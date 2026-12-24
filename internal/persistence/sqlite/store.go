@@ -36,6 +36,7 @@ type Store struct {
 	agentCards  *AgentCardRepository
 	accounts    *AccountRepository
 	channels    *ChannelRepository
+	desired     *DesiredAgentRepository
 }
 
 // NewStore opens a SQLite database at path, runs migrations, and
@@ -74,6 +75,7 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		agentCards:  NewAgentCardRepository(db),
 		accounts:    NewAccountRepository(db),
 		channels:    NewChannelRepository(db),
+		desired:     NewDesiredAgentRepository(db),
 	}
 }
 
@@ -104,3 +106,7 @@ func (s *Store) Close() error {
 }
 
 var _ persistence.Store = (*Store)(nil)
+
+func (s *Store) DesiredAgents() persistence.DesiredAgentRepository {
+	return s.desired
+}

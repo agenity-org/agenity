@@ -117,58 +117,5 @@ func (r *SessionRepository) List(ctx context.Context) ([]string, error) {
 }
 
 // Verify SessionRepository implements the interface.
-// ResumableSessions returns sessions with a non-empty
-// claude_session_uuid column whose state JSON doesn't mark them
-// exited. #350 D4 boot-time auto-resume scan.
-func (r *SessionRepository) ResumableSessions(ctx context.Context) ([]persistence.ResumableSession, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT session_id, COALESCE(claude_session_uuid, ''), state_json
-		 FROM sessions
-		 WHERE claude_session_uuid != ''`,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("sqlite sessions ResumableSessions: %w", err)
-	}
-	defer rows.Close()
-	var out []persistence.ResumableSession
-	for rows.Next() {
-		var (
-			id, uuidStr, raw string
-		)
-		if err := rows.Scan(&id, &uuidStr, &raw); err != nil {
-			return nil, err
-		}
-		state := map[string]any{}
-		if len(raw) > 0 {
-			_ = json.Unmarshal([]byte(raw), &state)
-		}
-		if exited, _ := state["exited"].(bool); exited {
-			continue
-		}
-		name, _ := state["name"].(string)
-		if name == "" {
-			name = id
-		}
-		agent, _ := state["agent"].(string)
-		if agent == "" {
-			agent, _ = state["agent_slug"].(string)
-		}
-		team, _ := state["team"].(string)
-		cwd, _ := state["cwd"].(string)
-		picked, _ := state["claude_token_id"].(string)
-		account, _ := state["claude_account"].(string)
-		out = append(out, persistence.ResumableSession{
-			SessionID:         id,
-			Name:              name,
-			AgentSlug:         agent,
-			Team:              team,
-			Cwd:               cwd,
-			ClaudeSessionUUID: uuidStr,
-			ClaudeTokenID:     picked,
-			ClaudeAccount:     account,
-		})
-	}
-	return out, rows.Err()
-}
 
 var _ persistence.SessionRepository = (*SessionRepository)(nil)

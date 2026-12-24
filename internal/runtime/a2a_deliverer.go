@@ -177,7 +177,13 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if from == "" {
 		from = "daemon"
 	}
-	if err := afterStart(sess, task.ID, func() error { return d.injectKnock(sess, info.AgentSlug, task.ID, from) }); err != nil {
+	// Tell comes with the message and not before: a supervising agent that came
+	// back begins its rounds then, and they may not type into an open question.
+	send := func() error {
+		sess.Tell()
+		return d.injectKnock(sess, info.AgentSlug, task.ID, from)
+	}
+	if err := afterStart(sess, task.ID, send); err != nil {
 		failed := d.failedTask(msg, err.Error())
 		d.persistTask(ctx, msg, failed, "message/send")
 		return failed, err

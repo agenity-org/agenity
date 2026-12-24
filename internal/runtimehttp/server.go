@@ -246,6 +246,7 @@ func New(rt *runtime.Runtime) *Server {
 		},
 	}
 	if rt != nil {
+		rt.GitAccess(s.gitAccess)
 		// #194 — Skill Library.
 		if sk, err := skills.NewStore(rt.StateDir()); err == nil {
 			s.skills = sk
@@ -1115,6 +1116,16 @@ func (s *Server) collectVCSTokenEnv(providerID string) []string {
 	return out
 }
 
+// gitAccess is what an agent gets that a person starts: the variables above, also
+// when it comes back. R1 (#132) — with them `gh`, `glab`, `git push` etc. work
+// inside the container without re-entering credentials.
+//
+// ANTHROPIC_API_KEY is never among them: claude-code refuses to start when it has
+// that and a sign-in ("Auth conflict: Both a token (claude.ai) and an API key set").
+func (s *Server) gitAccess(providerID string) []string {
+	return stripEnvKey(s.collectVCSTokenEnv(providerID), "ANTHROPIC_API_KEY")
+}
+
 // resolveProviderCwd maps a provider_id to a working directory.
 // cloneURL, when non-empty, is the specific repo URL the operator selected
 // in the Stage 2 discovery tree (#651). It overrides the provider's generic
@@ -1309,11 +1320,14 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 		liveIDs = map[string]struct{}{}
 	)
 	if s.rt != nil {
-		live := s.rt.List()
-		out = make([]map[string]any, 0, len(live))
+		live, waits := s.rt.Agents()
+		out = make([]map[string]any, 0, len(live)+len(waits))
 		for _, info := range live {
 			liveIDs[info.ID] = struct{}{} // key by ID to match SessionStore.List()
 			out = append(out, infoToMap(info, true))
+		}
+		for _, info := range waits { // with "coming_back"
+			out = append(out, infoToMap(info, false))
 		}
 		// #671 — surface #669/#672 externally-registered + hub-discovered
 		// peers here too, so the dashboard /api/v1/sessions matches what the
@@ -1426,23 +1440,6 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 				systemPrompt = prompts.Worker
 			}
 		}
-		// R1 (#132) — inject VCS tokens into the agent environment so
-		// `gh`, `glab`, `git push` etc. work inside the container without
-		// re-entering credentials. Sources, in priority order:
-		//   1. The selected provider's token (per-provider, set during
-		//      git-provider registration in the wizard).
-		//   2. Vault tokens matching standard provider env vars
-		//      (GITHUB_TOKEN, GITLAB_TOKEN, GITEA_TOKEN, ANTHROPIC_API_KEY).
-		//
-		// IMPORTANT: when the agent will use a Claude OAuth token (the
-		// usual flow — non-empty ClaudeTokenID OR any non-empty Claude
-		// OAuth credential available), we MUST NOT inject ANTHROPIC_API_KEY
-		// because claude-code refuses to start with both set ("Auth
-		// conflict: Both a token (claude.ai) and an API key set"). The
-		// API key path is reserved for explicit API-only configs (which
-		// the agent would request via env later, not the auto flow).
-		spawnEnv := s.collectVCSTokenEnv(req.ProviderID)
-		spawnEnv = stripEnvKey(spawnEnv, "ANTHROPIC_API_KEY")
 		info, _, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name:            req.Name,
 			AgentSlug:       req.Agent,
@@ -1454,7 +1451,8 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			StatSheet:       req.StatSheet,
 			AgentArgs:       args,
 			ClaudeTokenID:   req.ClaudeTokenID,
-			Env:             spawnEnv,
+			GitAccess:       true,
+			GitProvider:     req.ProviderID,
 			DisableGraphify: req.DisableGraphify,
 			// #651 — carry the Stage 2 clone_url so SessionInfo stores the
 			// lossless repo URL (dashboard repo link is exact, not decoded
@@ -1478,11 +1476,15 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// busyOr400 is the status for a restart or a handoff that was refused: 409 when one
-// of the agents is only just being started, restarted or handed off.
+// busyOr400 is the status for a stop, a restart or a handoff that was refused: 409
+// when one of the agents is only just being started, restarted or handed off, 500
+// when a stop could not be saved.
 func busyOr400(err error) int {
-	if errors.Is(err, runtime.ErrBusy) {
+	switch {
+	case errors.Is(err, runtime.ErrBusy):
 		return http.StatusConflict
+	case errors.Is(err, runtime.ErrNotSaved):
+		return http.StatusInternalServerError
 	}
 	return http.StatusBadRequest
 }
@@ -1581,6 +1583,18 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An agent that waits to come back is started now, or was given up and is
+	// tried again, because a person asks for it.
+	if sub == "start" && r.Method == http.MethodPost {
+		info, err := s.rt.Start(name)
+		if err != nil {
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+		return
+	}
+
 	var (
 		sess *session.Session
 		info *runtime.SessionInfo
@@ -1594,6 +1608,26 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		if s.rt != nil && (sub == "" && r.Method == http.MethodDelete || sub == "restart" || sub == "handoff") {
 			if err := s.rt.Busy(name); err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+				return
+			}
+		}
+		if s.rt != nil {
+			for _, waits := range s.rt.Waiting() {
+				if waits.Name != name {
+					continue
+				}
+				if sub == "" && r.Method == http.MethodDelete {
+					if err := s.rt.Stop(name); err != nil {
+						writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cleaned": true, "wasLive": false})
+					return
+				}
+				writeJSON(w, http.StatusGone, map[string]any{
+					"error": fmt.Sprintf("%q does not run (%s). POST /api/v1/sessions/%s/start starts it, DELETE removes it", name, waits.ComingBack.State, name),
+					"name":  name, "live": false, "coming_back": waits.ComingBack,
+				})
 				return
 			}
 		}
@@ -1654,8 +1688,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
@@ -1699,7 +1733,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.rt.Rename(name, req.NewName); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
@@ -2589,7 +2623,9 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		if m.Agent == "claude-code" && !ov.Fresh {
 			resumeUUID := ov.ResumeUUID
 			if resumeUUID == "" && req.ResumeStrategy == "latest-in-cwd" {
-				resumeUUID = s.latestClaudeSessionUUID(memberCwd)
+				if latest := s.latestClaudeSessionUUID(memberCwd); !s.rt.InConversation(latest) { // one of them has it
+					resumeUUID = latest
+				}
 			}
 			if resumeUUID != "" {
 				agentArgs = append(agentArgs, "--resume", resumeUUID)

@@ -112,6 +112,27 @@ func (i *installation) started(out string) (pid int) {
 	return pid
 }
 
+// ask uses the web API with the sign-in token of this installation.
+func (i *installation) ask(method, path, body string) (code int) {
+	i.t.Helper()
+	token, err := os.ReadFile(i.state("auth.printed"))
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	req, err := http.NewRequest(method, "http://"+i.http+path, strings.NewReader(body))
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+string(token))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
 func (i *installation) asks(url string) (code int) {
 	resp, err := http.Get(url)
 	if err != nil {
@@ -156,6 +177,18 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	if err := os.WriteFile(i.state("runtime.log"), []byte("a line of before\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	agent, agents := filepath.Join(i.home, "agent"), filepath.Join(i.home, "agents.json")
+	mkdir(t, filepath.Join(i.home, ".claude"))
+	for file, content := range map[string]string{
+		agent:  "#!/bin/sh\necho 'bypass permissions on'\nexec sleep 600\n",
+		agents: `[{"slug":"claude-code","binary":"` + agent + `"}]`,
+		filepath.Join(i.home, ".claude/.credentials.json"): `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`,
+	} {
+		if err := os.WriteFile(file, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	i.env = append(i.env, "CHEPHERD_AGENTS_PATH="+agents)
 
 	code, out := i.install()
 	first := i.started(out)
@@ -190,6 +223,15 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 		t.Error("the second start has ended Agenity")
 	}
 
+	for _, name := range []string{"kept", "removed"} {
+		if code := i.ask(http.MethodPost, "/api/v1/sessions", `{"name":"`+name+`","agent":"claude-code"}`); code != http.StatusCreated {
+			t.Fatalf("the start of an agent answers %d", code)
+		}
+	}
+	if code := i.ask(http.MethodDelete, "/api/v1/sessions/removed", ""); code != http.StatusOK {
+		t.Errorf("the stop of an agent answers %d", code)
+	}
+
 	// The same installer again, as for an update.
 	server := namedLike(t, "node "+i.home+"/src/chepherd/web/node_modules/.bin/astro dev --port 4321")
 	program := i.home + "/.local/bin/chepherd run"
@@ -206,6 +248,16 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	code, out = i.install()
 	if second := i.started(out); code != 0 || second == first || syscall.Kill(first, 0) == nil {
 		t.Errorf("exit code %d, process %d after %d: %s", code, second, first, out)
+	}
+	// The agents come back, but the one that a person removed does not.
+	for end := time.Now().Add(time.Minute); i.ask(http.MethodGet, "/api/v1/sessions/kept", "") != http.StatusOK; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			log, _ := os.ReadFile(i.state("runtime.log"))
+			t.Fatalf("after the update the agent does not come back: %s", log)
+		}
+	}
+	if code := i.ask(http.MethodGet, "/api/v1/sessions/removed", ""); code != http.StatusNotFound {
+		t.Errorf("after the update Agenity answers %d about an agent that was removed", code)
 	}
 	select {
 	case <-server:

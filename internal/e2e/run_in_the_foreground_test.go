@@ -88,7 +88,7 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 	mkdir(t, filepath.Dir(signIn))
 	for file, content := range map[string]string{
 		// It outlives its terminal, so only whoever stops it ends it.
-		agent:  "#!/bin/sh\ntrap '' HUP\necho $$ > \"" + dir + "/pid\"\nexec sleep 600\n",
+		agent:  "#!/bin/sh\ntrap '' HUP\necho $$ > \"" + dir + "/pid\"\necho 'bypass permissions on'\nexec sleep 600\n",
 		agents: string(rows),
 		signIn: `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`,
 	} {
@@ -114,7 +114,8 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 		"nobody reads": {(*startedDaemon).intoAPipe, func(_ *startedDaemon, reads *os.File) { _ = reads.Close() }, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			d := newDaemon(t, bin, t.TempDir(), []string{"HOME=" + dir, "CHEPHERD_AGENTS_PATH=" + agents})
+			state, env := t.TempDir(), []string{"HOME=" + dir, "CHEPHERD_AGENTS_PATH=" + agents}
+			d := newDaemon(t, bin, state, env)
 			other := c.start(d)
 			d.shows("Press Ctrl-C to stop")
 			file := regexp.MustCompile(`Sign-in token: in the file (\S+)`).FindStringSubmatch(d.output())
@@ -126,7 +127,7 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 				t.Fatal(err)
 			}
 			var pids []int
-			for _, name := range []string{"ada", "ben"} {
+			for _, name := range []string{"ada", "ben", "removed"} {
 				if code := d.ask(http.MethodPost, "http://"+d.http+"/api/v1/sessions", `{"name":"`+name+`","agent":"claude-code"}`, string(token)); code/100 != 2 {
 					t.Fatalf("the start of an agent answers %d: %s", code, d.output())
 				}
@@ -136,6 +137,9 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 				pids = append(pids, pid)
+			}
+			if code := d.ask(http.MethodDelete, "http://"+d.http+"/api/v1/sessions/removed", "", string(token)); code != http.StatusOK {
+				t.Fatalf("the stop of an agent answers %d: %s", code, d.output())
 			}
 
 			start := time.Now()
@@ -152,6 +156,15 @@ func TestARunEndsWithItsAgents(t *testing.T) {
 			for n, pid := range pids {
 				if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 					t.Errorf("agent %d of %d still runs: %v", n+1, len(pids), err)
+				}
+			}
+			// The next start knows which ones ran, and which one a person removed.
+			next := newDaemon(t, bin, state, env, "--agents-come-back=false")
+			next.start()
+			next.serves(next.http, "/healthz")
+			for name, want := range map[string]int{"ada": http.StatusGone, "ben": http.StatusGone, "removed": http.StatusNotFound} {
+				if code := next.ask(http.MethodGet, "http://"+next.http+"/api/v1/sessions/"+name, "", string(token)); code != want {
+					t.Errorf("the next start answers %d about %s, want %d", code, name, want)
 				}
 			}
 		})

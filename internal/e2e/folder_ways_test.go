@@ -20,13 +20,14 @@ type house struct {
 	asked            int
 }
 
-// starts ends the daemon, if one runs, and starts it with these arguments.
+// starts ends the daemon, if one runs, and starts it with these arguments. The agents
+// of the start before stay away.
 func (h *house) starts(args ...string) {
 	h.t.Helper()
 	if h.startedDaemon != nil {
 		h.stop()
 	}
-	h.startedDaemon = startDaemon(h.t, h.bin, h.state, []string{"HOME=" + h.home, "CHEPHERD_AUTH_MODE=none"}, append([]string{"--no-shepherd"}, args...)...)
+	h.startedDaemon = startDaemon(h.t, h.bin, h.state, []string{"HOME=" + h.home, "CHEPHERD_AUTH_MODE=none"}, append([]string{"--no-shepherd", "--agents-come-back=false"}, args...)...)
 	h.serves(h.http, "/healthz")
 	clone := filepath.Join(h.state, "workspaces/clone")
 	if err := os.MkdirAll(clone, 0o700); err != nil {

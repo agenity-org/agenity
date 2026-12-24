@@ -11,19 +11,23 @@
 -->
 <script>
   import { onMount, onDestroy } from 'svelte';
+  import { comingBack } from '../../../lib/comingBack.js';
   let { selectedAgent, sessions, node } = $props();
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
   // fall back to the workspace-wide selectedAgent. This widget only shows an
   // agent: which one a pane is given is decided in Dashboardws (#770).
   let myAgent = $derived(node?.config?.agent || selectedAgent || '');
+  let info = $derived(sessions?.find(s => s.name === myAgent));
+  // '' while the agent does not run. A new one when it came back or was restarted.
+  let run = $derived(info && info.live !== false ? info.id : '');
 
   let term = null;
   let ws = null;
   let fitAddon = null;
   let resizeObs = null;
   let termContainer;
-  let attached = null;
+  let attached = null; // the name and the run of the agent
   // Counts the calls of attachTo that got through. What an older call still
   // has under way (imports, a reconnect) stops when it is no longer the last,
   // and when the pane is gone.
@@ -67,10 +71,12 @@
     requestAnimationFrame(() => setTimeout(() => old.dispose()));
   }
 
-  async function attachTo(name) {
-    if (attached === name) return;
-    attached = name;
+  async function attachTo(name, run) {
+    // The last screen of an agent that ended stays until it runs again.
+    if (attached?.name === name && (attached.run === run || !run)) return;
+    attached = { name, run };
     const mine = ++turn;
+    const typing = termContainer?.contains(document.activeElement);
     if (ws) { ws.close(); ws = null; }
     if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
     if (term) {
@@ -121,6 +127,7 @@
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(termContainer);
+    if (typing) term.focus();
     const tryFit = () => {
       const r = termContainer?.getBoundingClientRect();
       if (!r || r.width < 10 || r.height < 10) return;
@@ -135,11 +142,9 @@
     // live===false; a session that has dropped OUT of the list entirely
     // (a stale saved-layout pane pointing at a gone agent, e.g.
     // "code-reviewer") left `sess` undefined → the guard passed → an
-    // infinite 5s 404-reconnect loop. Reset `attached` so a later
-    // sessions update (Resume / spawn) re-fires attachTo and dials cleanly.
-    const sess = (sessions || []).find(s => s.name === name);
-    if (!sess || sess.live === false) {
-      attached = null;
+    // infinite 5s 404-reconnect loop. The effect calls again when it runs.
+    if (!run) {
+      term.write(comingBack(info));
       return;
     }
 
@@ -429,7 +434,7 @@
     menuOpen = false;
   }
 
-  $effect(() => { attachTo(myAgent); });
+  $effect(() => { attachTo(myAgent, run); });
 
   onMount(() => {
     // Watch for --ws-font changes on documentElement style attribute.
@@ -442,7 +447,7 @@
       if (sig !== lastThemeSig) {
         lastThemeSig = sig;
         attached = null; // trigger $effect to recreate Terminal with new palette
-        attachTo(myAgent);
+        attachTo(myAgent, run);
       }
     });
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -461,8 +466,6 @@
     if (fontObs) fontObs.disconnect();
     if (themeObs) themeObs.disconnect();
   });
-
-  let info = $derived(sessions?.find(s => s.name === myAgent));
 
   function pickAgent(ev) {
     const v = ev.target.value;

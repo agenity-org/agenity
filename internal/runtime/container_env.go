@@ -53,6 +53,8 @@ var agentOnlyEnv = map[string]bool{
 	"OPENAI_BASE_URL":    true,
 	"OPENCODE_MODEL":     true,
 	"OPENROUTER_API_KEY": true,
+
+	"CLAUDE_CODE_RESUME_THRESHOLD_MINUTES": true,
 }
 
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
