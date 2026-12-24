@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/coder/websocket v1.8.14
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8 // creack/pty#215, not released: @latest is 1.1.24 and has the fault again
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.9.2

@@ -23,6 +23,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - An open terminal in the dashboard could stay on the old screen after a restart of its agent, and what you typed there went nowhere until you loaded the page again. It connects to the restarted agent now, and to one that came back.
 - `agenity rc enable` keeps what a person wrote into the settings: the `bastion_id`, with `--signaling-self` the relay, and the `auth_token` as long as the relay stays the same. A comment behind a value in quotes no longer becomes part of the value.
 - With `AGENITY_AUTH_MODE=none` the dashboard asked for a token although there is none, and sent what you typed there in its addresses. Now it asks for none there, keeps and sends none, and does not offer "Sign out". When the gate ends the session, the page says so. The dashboard asks `/healthz` first now: a proxy in front has to pass that path on, besides `/app/`, `/_astro/` and `/api`.
+- On rare occasions an agent did not start, with `operation not permitted` or `/dev/pts/0: no such file or directory`, or it shared the terminal of another agent. The library that opens the terminals had taken terminal 0 instead of the new one; Agenity uses its corrected version now.
 
 ### Added
 
