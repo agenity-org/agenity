@@ -372,3 +372,38 @@ func TestAnAgentActsWithItsOwnRole(t *testing.T) {
 	}
 	t.Error("no event for the stop")
 }
+
+// A new role counts at once. A briefing that is sent with it arrives.
+func TestAChangedRole(t *testing.T) {
+	rt := runtimeWith(t, map[string]runtime.Role{"boss": "orchestrator", "hand": runtime.RoleWorker})
+	base := serve(t, New(rt))
+	may := func(name string, want bool) {
+		t.Helper()
+		got, err := overPOST(base+"/mcp", name)("stop_session", map[string]any{"name": "nobody"})
+		if err != nil || strings.Contains(got.Text, "authority denied") == want {
+			t.Errorf("%s may stop a session: %v, want %v (%s, %v)", name, !want, want, got.Text, err)
+		}
+	}
+	is := func(name string, role runtime.MembershipRole) {
+		t.Helper()
+		if _, err := rt.JoinTeam(name, name+"-team", role, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	may("boss", true)
+	may("hand", false)
+	is("boss", "tester")
+	is("hand", "orchestrator")
+	may("boss", false)
+	may("hand", true)
+	is("hand", "tester")
+	may("hand", false)
+
+	args := map[string]any{"agent": "hand", "team": "hand-team", "role": "tester", "brief_override": "look twice"}
+	if got, err := overPOST(base+"/mcp", "hand")("join_team", args); err != nil || got.IsError {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if m := rt.ListMemberships("hand", "hand-team"); len(m) != 1 || m[0].Role != "tester" || m[0].BriefOverride != "look twice" {
+		t.Errorf("hand is %+v", m)
+	}
+}

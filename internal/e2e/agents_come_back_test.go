@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -61,7 +62,8 @@ type sessionRow struct {
 }
 
 // The daemon is a process of its own here, and is killed like one. What it
-// started is there again after the next start and goes on with its conversation.
+// started is there again after the next start and goes on with its conversation,
+// also with one that began with /clear. The teams are as they were.
 // Before a person writes to it, its model gets only the one word that claude-code
 // itself asks at every start.
 func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
@@ -97,9 +99,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		}, args...)
 		d.serves(d.http, "/healthz")
 	}
-	ask := func(method, path, body string, want int) string {
+	call := func(method, path, body string, want int) string {
 		t.Helper()
-		req, err := http.NewRequest(method, "http://"+d.http+"/api/v1/sessions"+path, strings.NewReader(body))
+		req, err := http.NewRequest(method, "http://"+d.http+"/api/v1"+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,6 +115,28 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 			t.Fatalf("%s %s: %d, want %d: %s\n%s", method, path, resp.StatusCode, want, b, d.output())
 		}
 		return string(b)
+	}
+	ask := func(method, path, body string, want int) string {
+		t.Helper()
+		return call(method, "/sessions"+path, body, want)
+	}
+	// teams is all that the dashboard shows of the teams.
+	teams := func() string {
+		t.Helper()
+		all := map[string][]map[string]any{}
+		for _, what := range []string{"/teams", "/memberships"} {
+			if err := json.Unmarshal([]byte(call(http.MethodGet, what, "", http.StatusOK)), &all); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var lines []string
+		for what, some := range all {
+			for _, one := range some {
+				lines = append(lines, fmt.Sprint(what, " ", one)) // a map is printed in order
+			}
+		}
+		slices.Sort(lines)
+		return strings.Join(lines, "\n")
 	}
 	list := func() map[string]sessionRow {
 		t.Helper()
@@ -146,10 +170,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 			return len(all) == len(names)
 		})
 	}
-	// types writes a line as a person does, and returns what the model was asked.
-	types := func(name, line string) question {
+	// enters writes a line as a person does.
+	enters := func(name, line string) {
 		t.Helper()
-		before := len(asked.all())
 		conn, _, err := websocket.DefaultDialer.Dial("ws://"+d.http+"/api/v1/sessions/"+name+"/attach", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -158,6 +181,12 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		if err := conn.WriteMessage(websocket.BinaryMessage, []byte(line+"\r")); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// types does so too, and returns what the model was asked.
+	types := func(name, line string) question {
+		t.Helper()
+		before := len(asked.all())
+		enters(name, line)
 		var got question
 		until("the model is asked for "+name, func() bool {
 			for _, q := range asked.all()[before:] {
@@ -189,7 +218,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 	}
 
 	start("--no-shepherd")
-	ask(http.MethodPost, "", `{"name":"a","agent":"claude-code","cwd":"`+work+`","systemPrompt":"be brief","stat_sheet":{"model_tier":"claude-opus-4-7"}}`, http.StatusCreated)
+	call(http.MethodPost, "/teams", `{"name":"crew","topology":"mesh"}`, http.StatusCreated)
+	call(http.MethodPost, "/teams", `{"name":"nobody yet","topology":"custom"}`, http.StatusCreated)
+	ask(http.MethodPost, "", `{"name":"a","team":"crew","agent":"claude-code","cwd":"`+work+`","systemPrompt":"be brief","stat_sheet":{"model_tier":"claude-opus-4-7"}}`, http.StatusCreated)
 	ask(http.MethodPost, "", `{"name":"b","agent":"claude-code","cwd":"`+work+`"}`, http.StatusCreated)
 	ask(http.MethodPost, "", `{"name":"c","agent":"claude-code","cwd":"`+work+`"}`, http.StatusCreated)
 	// What an agent talked about must not be taken for a question of claude-code.
@@ -197,6 +228,16 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 	types("b", "The word is hazel")
 	types("c", "The word is almond")
 	ask(http.MethodDelete, "/c", "", http.StatusOK)
+	call(http.MethodPost, "/memberships", `{"agent":"a","team":"crew","role":"orchestrator"}`, http.StatusCreated)
+	call(http.MethodPost, "/memberships", `{"agent":"b","team":"crew","role":"reviewer","briefOverride":"look twice"}`, http.StatusCreated)
+	call(http.MethodPost, "/memberships", `{"agent":"b","team":"guests","role":"tester"}`, http.StatusCreated)
+	call(http.MethodPut, "/teams/crew/canon", `{"body":"Be kind."}`, http.StatusOK)
+	arranged := teams()
+	for _, what := range []string{"topology:mesh", "topology:custom", "role:orchestrator", "look twice", "guests"} {
+		if !strings.Contains(arranged, what) {
+			t.Fatalf("%s is missing in\n%s", what, arranged)
+		}
+	}
 
 	// A second daemon on the folder would start them all once more.
 	other := startDaemon(t, bin, state, nil, "--no-shepherd")
@@ -219,7 +260,13 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		before := len(asked.all())
 		start("--no-shepherd")
 		live("a", "b")
+		if now := teams(); now != arranged {
+			t.Errorf("%s: the teams are\n%s\nand were\n%s", end, now, arranged)
+		}
 		onlyTheOneWord(before, "a", "b")
+		if text := call(http.MethodGet, "/teams/crew/canon", "", http.StatusOK); !strings.Contains(text, `"Be kind."`) {
+			t.Errorf("%s: the text of the team is %s", end, text)
+		}
 		for name, s := range list() {
 			if !s.CameBack || !s.Resumed || s.Note != "" {
 				t.Errorf("%s: %s is %+v", end, name, s)
@@ -231,11 +278,26 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		}
 	}
 
+	enters("a", "/clear")
+	types("a", "The word is plum")
+	_ = d.cmd.Process.Kill()
+	<-d.ended
+	start("--no-shepherd")
+	live("a", "b")
+	if all := strings.Join(types("a", "Which word is it now?").Messages, " "); !strings.Contains(all, "plum") || strings.Contains(all, "walnut") {
+		t.Errorf("after /clear a goes on with %s", all)
+	}
+
 	// Nobody sets the ID of a conversation by hand here.
+	enters("a", "/clear")
+	types("a", "The word is walnut again")
 	ask(http.MethodPost, "/a/handoff", `{"target":"b"}`, http.StatusOK)
 	live("b")
-	if all := strings.Join(types("b", "And now?").Messages, " "); !strings.Contains(all, "walnut") || strings.Contains(all, "hazel") {
+	if all := strings.Join(types("b", "And now?").Messages, " "); !strings.Contains(all, "walnut") || strings.Contains(all, "hazel") || strings.Contains(all, "plum") {
 		t.Errorf("b goes on with %s", all)
+	}
+	if now := teams(); strings.Contains(now, "agent_name:a ") || !strings.Contains(now, "look twice") {
+		t.Errorf("after the handoff the teams are\n%s", now)
 	}
 
 	d.stop()
@@ -259,5 +321,33 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		if s := list()["shepherd"]; s.CameBack != back || strings.Contains(d.output(), "default shepherd failed") {
 			t.Errorf("the shepherd came back: %v, want %v\n%s", s.CameBack, back, d.output())
 		}
+	}
+
+	// While the teams cannot be read nobody starts, also no shepherd, and nothing of
+	// what is saved changes.
+	arranged = teams()
+	rename := func(from, to string) {
+		t.Helper()
+		d.stop()
+		db, err := sql.Open("sqlite", filepath.Join(state, "chepherd.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if _, err := db.Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("teams", "elsewhere")
+	start("--no-shepherd=false", "--cwd", work)
+	time.Sleep(2 * time.Second)
+	if all := list(); len(all) != 0 || !strings.Contains(d.output(), "the agents and teams of before cannot be read") {
+		t.Errorf("without its teams it has %+v\n%s", all, d.output())
+	}
+	rename("elsewhere", "teams")
+	start("--no-shepherd=false", "--cwd", work)
+	live("b", "shepherd")
+	if now := teams(); now != arranged {
+		t.Errorf("read again, the teams are\n%s\nand were\n%s", now, arranged)
 	}
 }

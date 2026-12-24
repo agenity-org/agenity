@@ -1,8 +1,11 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -202,7 +205,7 @@ func (r *Runtime) scheduleBriefingRegen(sessionID string, spec SpawnSpec, agentH
 
 // materializeTeamCanon writes the team-level CLAUDE.md at the team's
 // canon_path. Triggered on every team event so the canon stays in
-// sync with the membership state.
+// sync with the membership state. A text that a person wrote stays.
 //
 // Architect's P0.3 bonus: "the team CLAUDE.md canon_path field
 // returned by /api/v1/teams is a LIE — file at that path doesn't
@@ -211,6 +214,8 @@ func (r *Runtime) scheduleBriefingRegen(sessionID string, spec SpawnSpec, agentH
 //
 // #404 P0.3.
 func (r *Runtime) materializeTeamCanon(teamName string) {
+	r.teamTexts.Lock()
+	defer r.teamTexts.Unlock()
 	r.mu.Lock()
 	t, ok := r.teams[teamName]
 	if !ok {
@@ -219,27 +224,16 @@ func (r *Runtime) materializeTeamCanon(teamName string) {
 	}
 	team := *t
 	topology := string(t.Topology)
-	var members []teamCanonMemberBrief
-	for _, m := range r.memberships {
-		if m.TeamName != teamName {
-			continue
-		}
-		var slug string
-		for _, info := range r.info {
-			if info.Name == m.AgentName {
-				slug = info.AgentSlug
-				break
-			}
-		}
-		members = append(members, teamCanonMemberBrief{
-			Name:      m.AgentName,
-			Role:      string(m.Role),
-			AgentSlug: slug,
-		})
-	}
+	members := r.membersForTextLocked(teamName)
 	r.mu.Unlock()
 	if team.CanonPath == "" {
 		return
+	}
+	if text, err := r.readTeamText(team); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(os.Stderr, "[chepherd-team-canon] %s stays as it is, because it cannot be read: %v\n", team.CanonPath, err)
+		return
+	} else if !ownTeamText(text) {
+		return // a person wrote it
 	}
 	body := renderTeamCanon(teamName, topology, members)
 	if err := r.writeTeamText(team, body, 0o755, 0o644); err != nil {
@@ -264,24 +258,7 @@ func (r *Runtime) teamCanonBody(teamName string) string {
 	}
 	team := *t
 	topology := string(t.Topology)
-	var members []teamCanonMemberBrief
-	for _, m := range r.memberships {
-		if m.TeamName != teamName {
-			continue
-		}
-		var slug string
-		for _, info := range r.info {
-			if info.Name == m.AgentName {
-				slug = info.AgentSlug
-				break
-			}
-		}
-		members = append(members, teamCanonMemberBrief{
-			Name:      m.AgentName,
-			Role:      string(m.Role),
-			AgentSlug: slug,
-		})
-	}
+	members := r.membersForTextLocked(teamName)
 	r.mu.Unlock()
 	if team.CanonPath != "" {
 		if text, err := r.readTeamText(team); err == nil && text != "" {
@@ -310,6 +287,29 @@ func renderTeamCanon(team string, topology string, members []teamCanonMemberBrie
 	fmt.Fprintf(&b, "- Use `agenity.get_peer_card(name)` for a peer's capabilities + skills\n")
 	fmt.Fprintf(&b, "- Use `agenity.peer_status(name)` for a peer's live activity\n")
 	fmt.Fprintf(&b, "- Use `agenity.send_to_session(name, body)` to message a peer\n\n")
-	fmt.Fprintf(&b, "_Materialized by chepherd on every team membership change._\n")
+	b.WriteString(teamTextEnd + "\n")
 	return b.String()
+}
+
+// teamTextEnd is the last line of the text that Agenity writes for a team, and
+// replaces when its members change.
+const teamTextEnd = "_Materialized by chepherd on every team membership change._"
+
+// membersForTextLocked are the members of a team, the ones that wait to come back
+// too. The caller holds mu.
+func (r *Runtime) membersForTextLocked(team string) (all []teamCanonMemberBrief) {
+	for _, m := range r.memberships {
+		if m.TeamName != team {
+			continue
+		}
+		in := teamCanonMemberBrief{Name: m.AgentName, Role: string(m.Role)}
+		if info := r.info[r.byName[m.AgentName]]; info != nil {
+			in.AgentSlug = info.AgentSlug
+		} else if d := r.wantedLocked(m.AgentName); d != nil {
+			in.AgentSlug = d.spec.AgentSlug
+		}
+		all = append(all, in)
+	}
+	slices.SortFunc(all, func(a, b teamCanonMemberBrief) int { return strings.Compare(a.Name, b.Name) })
+	return all
 }

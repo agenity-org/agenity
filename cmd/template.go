@@ -74,21 +74,18 @@ func ApplyTemplate(rt *runtime.Runtime, p *catalog.TeamProfile, teamName, cwd st
 		return fmt.Errorf("apply template %s: %w", p.Name, err)
 	}
 	for _, m := range p.Members {
-		// Spawn the agent (no team — we attach via membership separately
-		// to keep v0.5 SessionInfo.Team alignment optional).
 		_, _, err := rt.Spawn(runtime.SpawnSpec{
-			Name:      m.Name,
-			AgentSlug: m.Agent,
-			Team:      teamName,
-			Role:      mapRole(m.Role),
-			Cwd:       cwd,
-			ByPerson:  true,
+			Name:        m.Name,
+			AgentSlug:   m.Agent,
+			Team:        teamName,
+			Role:        runtime.Role(m.Role),
+			Member:      true,
+			MemberBrief: m.BriefOverride,
+			Cwd:         cwd,
+			ByPerson:    true,
 		})
 		if err != nil {
 			return fmt.Errorf("apply template %s: spawn %s: %w", p.Name, m.Name, err)
-		}
-		if _, err := rt.JoinTeam(m.Name, teamName, m.Role, m.BriefOverride); err != nil {
-			return fmt.Errorf("apply template %s: join %s: %w", p.Name, m.Name, err)
 		}
 	}
 	rt.RecordEvent(runtime.Event{
@@ -97,11 +94,4 @@ func ApplyTemplate(rt *runtime.Runtime, p *catalog.TeamProfile, teamName, cwd st
 		Meta: map[string]any{"template": p.Name, "team": teamName, "members": len(p.Members)},
 	})
 	return nil
-}
-
-func mapRole(r runtime.MembershipRole) runtime.Role {
-	if r == runtime.RoleMemberShepherd {
-		return runtime.RoleShepherd
-	}
-	return runtime.RoleWorker
 }

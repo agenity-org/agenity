@@ -28,7 +28,7 @@ import (
 
 // place is what outlives a daemon: the state folder, the database, the accounts
 // and a claude that notes how it was started. NAME.asks is what it asks a person
-// before its prompt.
+// before its prompt. NAME.notes is the conversation that it notes, and where.
 type place struct {
 	t      *testing.T
 	state  string
@@ -66,6 +66,7 @@ func (p *place) daemon() *Runtime {
 	// In one write, so that the lines of two do not mix. A file says how it ends.
 	write(p.t, filepath.Join(p.bin, "claude"), `#!/bin/sh
 printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
+[ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes" ] && { read -r talk at < "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes"; ln -sfn "$(echo "$*" | sed -n 's/.*ln -sfn \([0-9a-f-]*\).*/\1/p')/$talk" "$at"; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends"; exit 7; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks"; read -r line; printf '%s: answer %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> `+p.bin+`/heard; sleep 1; }
 echo ready
@@ -637,7 +638,7 @@ func TestAFolderThatIsGoneIsSaidAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, spec := range map[string]string{"garbled": `{"agent":`, "typeless": `{"agent":"no-such-type","team":"crew","role":"worker","home":"typeless"}`} {
-		if err := p.store.DesiredAgents().Change(context.Background(), &persistence.DesiredAgent{AgentID: uuid.NewString(), Name: name, Spec: []byte(spec), CreatedAt: time.Now()}); err != nil {
+		if err := p.store.DesiredAgents().Change(context.Background(), persistence.DesiredChange{SaveAgents: []*persistence.DesiredAgent{{AgentID: uuid.NewString(), Name: name, Spec: []byte(spec), CreatedAt: time.Now()}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1209,16 +1210,18 @@ type noting struct {
 	moved           bool
 }
 
-func (n *noting) Change(ctx context.Context, row *persistence.DesiredAgent, gone ...string) error {
-	moves := !n.moved && row != nil && row.AgentID == n.to.AgentID && row.ConversationID == n.from.ClaudeUUID
-	switch ends := slices.Contains(gone, n.from.AgentID); {
+func (n *noting) Change(ctx context.Context, change persistence.DesiredChange) error {
+	moves := !n.moved && slices.ContainsFunc(change.SaveAgents, func(row *persistence.DesiredAgent) bool {
+		return row.AgentID == n.to.AgentID && row.ConversationID == n.from.ClaudeUUID
+	})
+	switch ends := slices.Contains(change.RemoveAgents, n.from.AgentID); {
 	case moves && ends:
 		n.together++
 	case moves != ends:
 		n.apart++
 	}
 	n.moved = n.moved || moves
-	return n.DesiredAgentRepository.Change(ctx, row, gone...)
+	return n.DesiredAgentRepository.Change(ctx, change)
 }
 
 type stubborn struct {
@@ -1401,7 +1404,7 @@ func TestTheRoleInTheTeamComesBack(t *testing.T) {
 	if err := first.Stop("again"); err != nil {
 		t.Fatal(err)
 	}
-	p.start(first, SpawnSpec{Name: "again", Team: "crew"}) // the team still knows the name
+	p.start(first, SpawnSpec{Name: "again", Team: "crew"})
 	member("again", "crew", RoleMemberOrchestrator)
 	if err := first.Rename("leads", "led"); err != nil {
 		t.Fatal(err)
@@ -1409,15 +1412,10 @@ func TestTheRoleInTheTeamComesBack(t *testing.T) {
 
 	second := p.daemon()
 	comeBack(t, second, 6)
-	until(t, "the last one is in its team", func() bool { return len(second.ListMemberships("again", "")) == 1 })
 	for name, want := range map[string]string{
-		"led": "crew orchestrator", "lowered": "crew tester", "left": "", "moved": "others reviewer", "again": "crew orchestrator", "outside": "",
+		"led": "crew orchestrator", "lowered": "crew tester", "left": "", "moved": "crew orchestrator, others worker", "again": "crew orchestrator", "outside": "",
 	} {
-		got := ""
-		for _, m := range second.ListMemberships(name, "") {
-			got = strings.TrimSpace(fmt.Sprint(got, " ", m.TeamName, " ", m.Role))
-		}
-		if got != want {
+		if got := in(second, name, ""); got != want {
 			t.Errorf("%s came back as %q, want %q", name, got, want)
 		}
 	}
@@ -1469,31 +1467,44 @@ type busy struct {
 	times *int
 }
 
-func (b busy) Change(ctx context.Context, row *persistence.DesiredAgent, gone ...string) error {
-	if slices.Contains(gone, b.ends) {
+func (b busy) Change(ctx context.Context, change persistence.DesiredChange) error {
+	if slices.Contains(change.RemoveAgents, b.ends) {
 		*b.times++
 		return errors.New("database is locked")
 	}
-	return b.DesiredAgentRepository.Change(ctx, row, gone...)
+	return b.DesiredAgentRepository.Change(ctx, change)
 }
 
-// After a handoff that could not be saved, two agents have the conversation. The
-// next daemons start neither, whichever they look at first, and say why. When a
-// person removes one, the other goes on.
+// A handoff that could not be saved did not happen for the next daemon: a and b go on
+// as they were before it. An earlier version could save half of one, and then two
+// agents have the conversation. Nobody starts either, whichever is looked at first, and
+// the reason is said. When a person removes one, the other goes on.
 func TestAHandoffThatIsNotSaved(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
 	a := p.start(r, SpawnSpec{Name: "a"})
-	p.start(r, SpawnSpec{Name: "b"})
+	b := p.start(r, SpawnSpec{Name: "b"})
 	p.talked(a)
 	failed := 0
 	r.mu.Lock()
-	r.desiredRepo = busy{r.desiredRepo, a.AgentID, &failed}
+	good := r.desiredRepo
+	r.desiredRepo = busy{good, a.AgentID, &failed}
 	r.mu.Unlock()
-	if _, err := r.Handoff("a", "b"); err != nil || failed != 1 {
+	if _, err := r.Handoff("a", "b"); err != nil || failed == 0 {
 		t.Fatalf("%v, %d changes were not saved", err, failed)
 	}
-	var next *Runtime
+	next := p.next()
+	if talkOf(next, "a") != a.ClaudeUUID || talkOf(next, "b") != b.ClaudeUUID {
+		t.Errorf("a has the conversation %s and b %s", talkOf(next, "a"), talkOf(next, "b"))
+	}
+	next.mu.Lock()
+	half := next.wantedLocked("b")
+	half.conversation, half.tookFrom = a.ClaudeUUID, a.AgentID
+	err := next.saveLocked(half)
+	next.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 12 { // the order in a map is another one each time
 		next = p.daemon()
 		loop(t, next)
@@ -1540,7 +1551,7 @@ type full struct {
 	persistence.DesiredAgentRepository
 }
 
-func (full) Change(context.Context, *persistence.DesiredAgent, ...string) error {
+func (full) Change(context.Context, persistence.DesiredChange) error {
 	return errors.New("database or disk is full")
 }
 
@@ -1571,7 +1582,8 @@ func TestAStopThatIsNotSaved(t *testing.T) {
 	if err := r.Stop("a"); err != nil || len(r.Waiting()) != 0 {
 		t.Errorf("once more with space: %v, %d wait", err, len(r.Waiting()))
 	}
-	if rows, err := good.List(context.Background()); err != nil || len(rows) != 1 || rows[0].Name != "leaves" {
+	// And with it what could not be saved in between.
+	if rows, err := good.List(context.Background()); err != nil || len(rows) != 0 {
 		t.Errorf("%d rows, %v", len(rows), err)
 	}
 }
@@ -2067,6 +2079,11 @@ func TestARefusedConversationIsKnownInANarrowTerminal(t *testing.T) {
 	p.talked(was)
 	first.Shutdown(10 * time.Second)
 	write(t, filepath.Join(p.bin, "a.ends"), strings.ReplaceAll(says, "%s", was.ClaudeUUID)+"\n")
+	note := filepath.Join(was.AgentHomeDir, ".agenity", was.AgentID) // written before the refusal
+	if err := os.MkdirAll(filepath.Dir(note), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(p.bin, "a.notes"), was.ClaudeUUID+" "+note+"\n")
 	second := p.daemon()
 	loop(t, second)
 	until(t, "it begins a new conversation, or is given up", func() bool {

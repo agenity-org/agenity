@@ -201,7 +201,8 @@ func rolePriorityIndex(role string) int {
 // home for per-team roles) with fallback to SessionInfo.Role for legacy
 // teams that haven't been migrated yet. When multiple agents share the
 // winning role, the alphabetically-first @-handle wins (stable, no
-// timestamp dependency).
+// timestamp dependency). A member that does not run gets no message, so it is
+// the lead only when none runs.
 func (s *Server) resolveTeamLead(team string) string {
 	if s.rt == nil {
 		return "operator"
@@ -212,6 +213,11 @@ func (s *Server) resolveTeamLead(team string) string {
 		priority int
 	}
 	var cands []candidate
+	runs := map[string]bool{}
+	infos := s.rt.List()
+	for _, info := range infos {
+		runs[info.Name] = true
+	}
 	for _, m := range s.rt.ListMemberships("", team) {
 		if m == nil || m.AgentName == "" {
 			continue
@@ -225,8 +231,8 @@ func (s *Server) resolveTeamLead(team string) string {
 	for _, c := range cands {
 		seen[c.name] = struct{}{}
 	}
-	for _, info := range s.rt.List() {
-		if info == nil || info.Team != team {
+	for _, info := range infos {
+		if info.Team != team {
 			continue
 		}
 		if _, ok := seen[info.Name]; ok {
@@ -238,6 +244,9 @@ func (s *Server) resolveTeamLead(team string) string {
 		return "operator"
 	}
 	sort.SliceStable(cands, func(i, j int) bool {
+		if a, b := runs[cands[i].name], runs[cands[j].name]; a != b {
+			return a
+		}
 		if cands[i].priority != cands[j].priority {
 			return cands[i].priority < cands[j].priority
 		}

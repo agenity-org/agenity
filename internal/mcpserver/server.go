@@ -955,7 +955,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, calle
 		resp.Result = map[string]any{"team": t, "created": created}
 	case "join_team":
 		var a struct {
-			Agent, Team, Role, BriefOverride string
+			Agent, Team, Role string
+			BriefOverride     string `json:"brief_override"`
 		}
 		_ = json.Unmarshal(args, &a)
 		m, err := s.rt.JoinTeam(a.Agent, a.Team, runtime.MembershipRole(a.Role), a.BriefOverride)

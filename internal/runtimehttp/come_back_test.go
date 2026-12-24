@@ -87,6 +87,15 @@ func TestAPersonSeesWhoWaits(t *testing.T) {
 	if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/a/start", nil); rec.Code != http.StatusOK {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}
+	// Both are in their team, and a message to the team goes to the one that runs.
+	for name, role := range map[string]string{"a": "tester", "b": "orchestrator"} {
+		if rec := h.ask(h.person.membershipsHandler, http.MethodPost, "/api/v1/memberships", map[string]any{"agent": name, "team": "crew", "role": role}); rec.Code != http.StatusCreated {
+			t.Errorf("%s joins: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if lead := h.person.resolveTeamLead("crew"); lead != "a" {
+		t.Errorf("the lead is %s", lead)
+	}
 	if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/a/start", nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("a second start: %d %s", rec.Code, rec.Body)
 	}
@@ -159,4 +168,63 @@ func TestAHandoffOverTheWebAPI(t *testing.T) {
 	if i := slices.Index(args, "--resume"); i < 0 || args[i+1] != talk["from"] {
 		t.Errorf("the target was started with %q", args)
 	}
+}
+
+// Whoever starts an agent in a team over the web makes it a member with that, by itself
+// or with a template. Nothing else has to happen before Agenity may end.
+func TestWhoStartsInATeamIsAMember(t *testing.T) {
+	h := newHousehold(t)
+	store, err := sqlite.NewStore(context.Background(), filepath.Join(h.home, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	h.again(store)
+	h.write(filepath.Join(h.state, "catalog", "pair.yaml"), "apiVersion: chepherd/v1\nkind: TeamProfile\nname: pair\ndescription: x\ntopology: mesh\nmembers:\n"+
+		"  - name: one\n    agent: sovereign-shell\n    role: orchestrator\n    brief_override: look twice\n  - name: two\n    agent: sovereign-shell\n    role: tester\n")
+	cwd := filepath.Join(h.repos, "a")
+	ask := func(handler http.HandlerFunc, path string, body map[string]any) {
+		t.Helper()
+		if rec := h.ask(handler, http.MethodPost, path, body); rec.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	is := func(when string, want ...string) {
+		t.Helper()
+		roles := map[string]string{}
+		for name, s := range h.agents() {
+			roles[name] = fmt.Sprint(s["role"])
+		}
+		var got []string
+		for _, m := range h.rt.ListMemberships("", "") {
+			got = append(got, strings.TrimSpace(fmt.Sprintf("%s in %s: %s, %s %s", m.AgentName, m.TeamName, m.Role, roles[m.AgentName], m.BriefOverride)))
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", when, got, want)
+		}
+	}
+	h.write(filepath.Join(h.state, "catalog", "dear.yaml"), "apiVersion: chepherd/v1\nkind: TeamProfile\nname: dear\nmembers:\n  - name: three\n    agent: sovereign-shell\n    stat_sheet:\n      token_budget_usd: inf\n")
+	if rec := h.ask(h.person.templateApply, http.MethodPost, "/api/v1/templates/dear/apply", map[string]any{"team": "dear", "cwd": cwd}); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "is not a number that Agenity can use") {
+		t.Errorf("a template with a fault: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.ask(h.person.templateApply, http.MethodPost, "/api/v1/templates/none/apply", map[string]any{"cwd": cwd}); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"no such template: none"`) {
+		t.Errorf("no template: %d %s", rec.Code, rec.Body)
+	}
+	ask(h.person.templateApply, "/api/v1/templates/pair/apply", map[string]any{"team": "crew", "cwd": cwd})
+	ask(h.person.sessionsRoot, "/api/v1/sessions", map[string]any{"name": "alone", "team": "small", "role": "reviewer", "agent": "sovereign-shell", "cwd": cwd})
+	ask(h.person.sessionsRoot, "/api/v1/sessions", map[string]any{"name": "nowhere", "agent": "sovereign-shell", "cwd": cwd})
+	want := []string{"alone in small: reviewer, reviewer", "one in crew: orchestrator, orchestrator look twice", "two in crew: tester, tester"}
+	is("started", want...)
+	h.rt.Shutdown(10 * time.Second)
+	h.again(store)
+	is("after a restart", want...)
+	for _, team := range h.rt.ListTeams() {
+		if want := map[string]runtime.Topology{"crew": runtime.TopologyMesh, "small": runtime.TopologyHub}[team.Name]; team.Topology != want {
+			t.Errorf("%s is %q", team.Name, team.Topology)
+		}
+	}
+	ask(h.person.membershipsHandler, "/api/v1/memberships", map[string]any{"agent": "two", "team": "crew", "role": "tester", "brief_override": "be quick"})
+	want[2] += " be quick"
+	is("with a briefing", want...)
 }

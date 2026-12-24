@@ -294,6 +294,8 @@ type Runtime struct {
 
 	desired       map[string]*desired // by the ID of the Agent; see desired.go
 	desiredRepo   persistence.DesiredAgentRepository
+	unsaved       unsaved
+	teamTexts     sync.Mutex     // held while the text of a team is replaced; whoever takes mu too takes it after this one
 	comeBack      bool           // BringBack runs
 	stopping      bool           // the daemon ends
 	starts        sync.WaitGroup // the ones under way; none is added once stopping is set
@@ -1171,6 +1173,8 @@ type SpawnSpec struct {
 	Cwd          string         // optional working dir
 	ByPerson     bool           // a person starts it; agents may then start others in Cwd too
 	folder       folder         // set when it is not simply Cwd; see settleFolder
+	Member       bool           // it is a member of Team, as Role, from its first start on
+	MemberBrief  string         // then: its briefing there
 	SystemPrompt string         // optional override for the agent's system prompt
 	StatSheet    AgentStatSheet // optional override for the default per-role stat sheet
 
@@ -1280,9 +1284,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err := r.chooseSignIn(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
+	r.followTalks()
 	talk, err := r.conversation(d, agentHomeDir, spec.goesOn)
 	if err == nil {
-		err = r.willStart(d, talk.id, talk.keep)
+		err = r.willStart(d, talk)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
@@ -1391,6 +1396,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// auto-bootstrapped shepherd will never see.
 	if spec.AgentSlug == "claude-code" && mcpCfgPath != "" {
 		extraArgs = append(extraArgs, "--mcp-config", mcpCfgPath)
+	}
+	if spec.AgentSlug == "claude-code" {
+		extraArgs = append(extraArgs, r.notesTalk(d, talk, agentHomeDir)...)
 	}
 	if spec.AgentSlug == "claude-code" && spec.goesOn {
 		// It asks before it goes on with a conversation that is long and old. Nobody
@@ -1558,9 +1566,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	} else {
 		info.RepoURL = r.deriveRepoURL(spec.Cwd)
 	}
-	if spec.Role == RoleShepherd {
-		info.Shepherding = []string{spec.Team}
-	}
 
 	act := &sessionActivity{created: time.Now()}
 
@@ -1575,14 +1580,21 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.mu.Lock()
 	if r.stopping {
 		// Shutdown knows nothing of it yet, and waits for this start. It did not end
-		// the daemon.
-		d.attempts--
-		_ = r.saveLocked(d)
+		// the daemon. What a first start changed giveBack takes back, in one step.
+		if spec.desired != nil {
+			d.attempts--
+			_ = r.saveLocked(d)
+		}
 		r.mu.Unlock()
 		_ = r.stopContainer(spec.Name, closeClient(s))
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errStopping)
 	}
 	info.Icon, info.Paused = d.icon, d.paused
+	spec.Team, spec.Role = d.spec.Team, d.spec.Role // they may have changed during the start
+	info.Team, info.Role = spec.Team, spec.Role
+	if spec.Role == RoleShepherd {
+		info.Shepherding = []string{spec.Team}
+	}
 	r.startedLocked(d, info)
 	r.sessions[id] = s
 	r.byName[spec.Name] = id // replaces sentinel with real ID
@@ -1849,7 +1861,7 @@ func (r *Runtime) markExited(id string) {
 			if again {
 				said := lastLine(output)
 				if refused(output, d.conversation) {
-					d.conversation = "" // the next try begins a new one
+					d.conversation, d.start = "", "" // the next try begins a new one, whatever this one noted
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
 				r.notStartedLocked(d, fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code), said)
@@ -1885,24 +1897,46 @@ func (r *Runtime) Assign(name string, team string, role Role) error {
 	if err != nil {
 		return fmt.Errorf("runtime.Assign: %w", err)
 	}
+	role = r.roleLocked(name, team, role)
 	info.Team = team
-	info.Role = role
-	if role == RoleShepherd {
-		has := false
-		for _, t := range info.Shepherding {
-			if t == team {
-				has = true
-				break
-			}
-		}
-		if !has {
-			info.Shepherding = append(info.Shepherding, team)
-		}
+	if d := r.desired[info.AgentID]; d != nil {
+		d.spec.Team = team
+	}
+	r.setRoleLocked(name, team, role)
+	if role == RoleShepherd && !slices.Contains(info.Shepherding, team) {
+		info.Shepherding = append(info.Shepherding, team)
 	}
 	r.keepLocked(info)
 	_ = r.persistInfoLocked(info)
 	r.cond.Broadcast()
 	return nil
+}
+
+// roleLocked is the role that somebody gives the agent called name in a team. Without
+// one it keeps what it is there, and a new member is a worker. The caller holds mu.
+func (r *Runtime) roleLocked(name, team string, given Role) Role {
+	if m := r.memberships[name+"|"+team]; m != nil {
+		given = cmp.Or(given, Role(m.Role))
+	}
+	if d := r.wantedLocked(name); d != nil && d.spec.Team == team {
+		given = cmp.Or(given, d.spec.Role)
+	}
+	return cmp.Or(given, RoleWorker)
+}
+
+// setRoleLocked gives the agent called name its role in a team. In its own team it has
+// one: what it is as a session, as a member and at its next start. The caller holds mu
+// and saves it.
+func (r *Runtime) setRoleLocked(name, team string, role Role) {
+	if m := r.memberships[name+"|"+team]; m != nil {
+		m.Role = MembershipRole(role)
+	}
+	if d := r.wantedLocked(name); d != nil && d.spec.Team == team {
+		d.spec.Role = role
+	}
+	if info := r.info[r.byName[name]]; info != nil && info.Team == team {
+		info.Role = role
+	}
 }
 
 // GrantChannel adds a cross-team edge. Same edge added twice is idempotent.
@@ -2032,6 +2066,7 @@ func (r *Runtime) List() []*SessionInfo {
 // Agents are the ones that run, as in List, and the ones that should and do not, as
 // in Waiting, at one moment: nobody who starts meanwhile is missing.
 func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
+	r.followTalks()
 	r.mu.Lock()
 	waits = r.waitingLocked()
 	type pair struct {
@@ -2492,12 +2527,17 @@ func (r *Runtime) Stop(name string) error {
 	if notSaved != nil {
 		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)
 		r.mu.Lock()
-		if _, taken := r.byName[name]; !taken {
+		if _, taken := r.byName[name]; !r.unsaved.agents[d.id] {
+			notSaved = nil // the next change was saved meanwhile, and the stop with it
+		} else if !taken {
 			d.state, d.lastError, d.output = stateStopped, notSaved.Error(), ""
 			r.desired[d.id] = d
+			r.giveMembershipsLocked(d)
 		}
 		r.mu.Unlock()
-		err = errors.Join(fmt.Errorf("%q is stopped now, but %w", name, notSaved), err)
+		if notSaved != nil {
+			err = errors.Join(fmt.Errorf("%q is stopped now, but %w", name, notSaved), err)
+		}
 	}
 	r.broadcast()
 	return err
@@ -2934,17 +2974,13 @@ func (r *Runtime) Rename(oldName, newName string) error {
 		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
 	}
 	info.Name = newName
-	r.keepLocked(info)
 	r.byName[newName] = r.byName[oldName]
 	delete(r.byName, oldName)
-	// Cascade through memberships keyed by agent name
-	for key, m := range r.memberships {
-		if m.AgentName == oldName {
-			m.AgentName = newName
-			delete(r.memberships, key)
-			r.memberships[newName+"|"+m.TeamName] = m
-		}
+	for _, m := range r.takeMembershipsLocked(oldName) {
+		m.AgentName = newName
+		r.memberships[m.key()] = m
 	}
+	r.keepLocked(info)
 	r.cond.Broadcast()
 	r.RecordEvent(Event{
 		Kind: "agent_renamed", Actor: "operator",
@@ -3011,6 +3047,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	if source == target {
 		return nil, fmt.Errorf("runtime.Handoff: %q cannot take over from itself", source)
 	}
+	r.followTalks()
 	agents, release, err := r.claim(source, target)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: %w", err)
@@ -3042,11 +3079,13 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	}
 
 	// claude-code looks in the folder that is named after where it runs.
-	to := filepath.Join(talkDirs(dst.AgentHomeDir, dst.Cwd, dst.folder)[0], filepath.Base(from))
-	if src.Cwd == dst.Cwd {
-		to = filepath.Join(dst.AgentHomeDir, ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
+	copySession := func() error {
+		to := filepath.Join(talkDirs(dst.AgentHomeDir, dst.Cwd, dst.folder)[0], filepath.Base(from))
+		if src.Cwd == dst.Cwd {
+			to = filepath.Join(dst.AgentHomeDir, ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
+		}
+		return r.copyTalk(from, to)
 	}
-	copySession := func() error { return r.copyTalk(from, to) }
 	if err := copySession(); err != nil { // shows it while both still run
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: copy of the conversation: %w", source, target, err)
 	}
@@ -3066,12 +3105,31 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		r.tell("handoff-source-runs", "[handoff] "+note)
 	}
 	time.Sleep(500 * time.Millisecond)
-	// The source worked on while the target stopped.
+	// The source worked on while the target stopped, maybe in a new conversation.
+	r.followTalks()
+	r.mu.Lock()
+	last := src.ClaudeUUID
+	if d := r.desired[src.AgentID]; d != nil {
+		last = d.conversation
+	}
+	r.mu.Unlock()
+	if last != src.ClaudeUUID {
+		if path, err := r.transcript(src.AgentHomeDir, last, src.Cwd, src.folder); path != "" {
+			src.ClaudeUUID, from = last, path
+		} else {
+			why := "nothing was said in it"
+			if err != nil {
+				why = err.Error()
+			}
+			r.tell("handoff-incomplete", fmt.Sprintf("[handoff] %q began a new conversation (%s) while %q was stopped, but %s. %q goes on with the one from before", source, last, target, why, target))
+		}
+	}
 	if err := copySession(); err != nil {
 		r.tell("handoff-incomplete", fmt.Sprintf("[handoff] %q goes on from %q, but does not know what %q did last: %v. The file of %q itself was not touched: %s", target, source, source, err, source, from))
 	}
 	r.mu.Lock()
 	spec.desired.conversation, spec.desired.tookFrom = src.ClaudeUUID, src.AgentID
+	spec.desired.start = "" // what it noted was about its earlier conversation
 	var gone []*desired
 	if d := r.desired[src.AgentID]; d != nil {
 		gone = append(gone, d)
@@ -4242,33 +4300,31 @@ func (r *Runtime) CreateTeam(name string, canonPath string, topology Topology) (
 	if err := CheckName(name); err != nil {
 		return nil, false, fmt.Errorf("runtime.CreateTeam: %w", err)
 	}
+	if canonPath != "" { // the next daemon may run somewhere else
+		var err error
+		if canonPath, err = filepath.Abs(canonPath); err != nil {
+			return nil, false, fmt.Errorf("runtime.CreateTeam: %w", err)
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if existing, ok := r.teams[name]; ok {
+		r.arrangedLocked(existing)
 		c := *existing // UpdateTeam changes the original
 		return &c, false, nil
 	}
-	if topology == "" {
-		topology = TopologyHub
-	}
-	if canonPath == "" {
-		canonPath = r.teamTextPath(name)
-	}
-	t := &Team{
-		Name:      name,
-		CanonPath: canonPath,
-		Topology:  topology,
-		CreatedAt: time.Now().UTC(),
-	}
-	r.teams[name] = t
+	t := r.newTeamLocked(name, canonPath, topology)
+	_ = r.changeLocked(changed{teams: []*Team{t}})
 	r.cond.Broadcast()
 	c := *t
 	return &c, true, nil
 }
 
-// JoinTeam adds a Membership. Idempotent on (agent, team) — if already
-// joined, updates the role + brief override. Auto-creates the team if it
-// doesn't exist (with default topology=hub).
+// JoinTeam adds a Membership, also of an agent that waits to come back.
+// Idempotent on (agent, team) — if already joined, updates the role + brief
+// override; with the same role an empty one changes nothing, and without a role it
+// keeps the one it has. In its own team that is its role as a session too.
+// Auto-creates the team if it doesn't exist (with default topology=hub).
 func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, briefOverride string) (*Membership, error) {
 	if err := CheckName(teamName); err != nil {
 		return nil, fmt.Errorf("runtime.JoinTeam: team: %w", err)
@@ -4278,17 +4334,17 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.byName[agentName]; !ok {
+	d := r.wantedLocked(agentName)
+	if _, ok := r.byName[agentName]; !ok && d == nil {
 		return nil, fmt.Errorf("runtime.JoinTeam: unknown agent %q", agentName)
 	}
-	r.keepMemberLocked(agentName, teamName, &role)
+	role = MembershipRole(r.roleLocked(agentName, teamName, Role(role)))
+	var change changed
+	if d != nil {
+		change.agents = []*desired{d}
+	}
 	if _, ok := r.teams[teamName]; !ok {
-		r.teams[teamName] = &Team{
-			Name:      teamName,
-			CanonPath: r.teamTextPath(teamName),
-			Topology:  TopologyHub,
-			CreatedAt: time.Now().UTC(),
-		}
+		change.teams = []*Team{r.newTeamLocked(teamName, "", "")}
 	}
 	key := agentName + "|" + teamName
 	// #404 P0.3 — detect role-change vs first-join so the event carries
@@ -4299,8 +4355,11 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 	var oldRole MembershipRole
 	if existing, ok := r.memberships[key]; ok {
 		if existing.Role == role {
-			// No-op update — still return the existing membership but
-			// don't emit a noisy event.
+			// No event: it would be noise.
+			if briefOverride != "" && briefOverride != existing.BriefOverride {
+				existing.BriefOverride = briefOverride
+				_ = r.changeLocked(change)
+			}
 			r.cond.Broadcast()
 			c := *existing // Rename changes the original
 			return &c, nil
@@ -4318,6 +4377,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 		JoinedAt:      time.Now().UTC(),
 	}
 	r.memberships[key] = m
+	r.setRoleLocked(agentName, teamName, Role(role))
+	_ = r.changeLocked(change)
 	r.emitTeamEvent(teamEvent{
 		Kind:    evKind,
 		Agent:   agentName,
@@ -4339,33 +4400,73 @@ func (r *Runtime) DeleteTeam(name string) error {
 	if name == "default" {
 		return fmt.Errorf("runtime.DeleteTeam: refusing to delete the default team")
 	}
+	r.teamTexts.Lock() // nobody writes a text for a new team of this name before the old one is away
+	defer r.teamTexts.Unlock()
+	path, err := r.deleteTeam(name)
+	if err == nil && path != "" {
+		if err := r.putAside(path); err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-team-canon] the text of the deleted team %s stays: %v\n", name, err)
+		}
+	}
+	return err
+}
+
+// deleteTeam returns where the text of the team lies, "" when somebody still needs it.
+func (r *Runtime) deleteTeam(name string) (text string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.teams[name]; !ok {
-		return fmt.Errorf("runtime.DeleteTeam: unknown team %q", name)
+	t, ok := r.teams[name]
+	if !ok {
+		return "", fmt.Errorf("runtime.DeleteTeam: unknown team %q", name)
 	}
 	for _, info := range r.info {
 		if info.Team == name && !info.Exited {
-			return fmt.Errorf("runtime.DeleteTeam: agent %q still rooted in team %q — move or stop the agent first", info.Name, name)
+			return "", fmt.Errorf("runtime.DeleteTeam: agent %q still rooted in team %q — move or stop the agent first", info.Name, name)
 		}
 	}
-	for _, d := range r.desired {
+	for _, d := range r.everybodyLocked() {
 		if d.spec.Team == name {
-			return fmt.Errorf("runtime.DeleteTeam: agent %q of team %q does not run and may come back — remove the agent first", d.spec.Name, name)
+			return "", fmt.Errorf("runtime.DeleteTeam: agent %q of team %q does not run and may come back — remove the agent first", d.spec.Name, name)
 		}
 	}
+	c := changed{goneTeams: []string{name}}
+	members, listed := []*Membership{}, map[*desired][]*Membership{}
 	for key, m := range r.memberships {
 		if m.TeamName == name {
 			delete(r.memberships, key)
+			members = append(members, m)
+			if d := r.wantedLocked(m.AgentName); d != nil {
+				c.agents = append(c.agents, d)
+			}
+		}
+	}
+	for _, d := range r.everybodyLocked() {
+		if stay := slices.DeleteFunc(slices.Clone(d.memberships), func(m *Membership) bool { return m.TeamName == name }); len(stay) != len(d.memberships) {
+			listed[d], d.memberships = d.memberships, stay
+			c.agents = append(c.agents, d)
 		}
 	}
 	delete(r.teams, name)
+	if err := r.changeLocked(c); r.unsaved.teams[name] { // the next daemon would have it, and its text must be there
+		r.teams[name] = t
+		for _, m := range members {
+			r.memberships[m.key()] = m
+		}
+		for d, in := range listed {
+			d.memberships = in
+		}
+		return "", fmt.Errorf("runtime.DeleteTeam: the team %q stays, because %w. Delete it once more when Agenity can write again", name, err)
+	}
 	r.cond.Broadcast()
-	return nil
+	if r.desiredRepo == nil || r.textOfATeamLocked(t.CanonPath) { // nothing is saved: the text may be the one of a team that nobody could read
+		return "", nil
+	}
+	return t.CanonPath, nil
 }
 
 // UpdateTeam renames a team and/or changes its topology. newName == ""
-// keeps the existing name; topology == "" keeps the existing topology.
+// keeps the existing name; topology == "" keeps the existing topology. The text of
+// the team stays where it lies.
 func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 	if newName != "" && newName != name {
 		if err := CheckName(newName); err != nil {
@@ -4378,13 +4479,18 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 	if !ok {
 		return fmt.Errorf("runtime.UpdateTeam: unknown team %q", name)
 	}
+	renamed := newName != "" && newName != name
+	if _, taken := r.teams[newName]; renamed && taken {
+		return fmt.Errorf("runtime.UpdateTeam: name %q already in use", newName)
+	}
 	if topology != "" {
 		t.Topology = topology
 	}
-	if newName != "" && newName != name {
-		if _, taken := r.teams[newName]; taken {
-			return fmt.Errorf("runtime.UpdateTeam: name %q already in use", newName)
-		}
+	r.arrangedLocked(t)
+	c := changed{teams: []*Team{t}}
+	if renamed {
+		c.goneTeams = []string{name}
+		theirs := map[string]bool{} // the agents that are in it
 		t.Name = newName
 		delete(r.teams, name)
 		r.teams[newName] = t
@@ -4393,7 +4499,8 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 			if m.TeamName == name {
 				m.TeamName = newName
 				delete(r.memberships, key)
-				r.memberships[m.AgentName+"|"+newName] = m
+				r.memberships[m.key()] = m
+				theirs[m.AgentName] = true
 			}
 		}
 		for _, info := range r.info {
@@ -4406,18 +4513,29 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				}
 			}
 		}
-		for _, d := range r.desired {
+		for _, d := range r.everybodyLocked() {
 			if d.spec.Team == name {
 				d.spec.Team = newName
-				_ = r.saveLocked(d)
+				theirs[d.spec.Name] = true
+			}
+			for _, m := range d.memberships {
+				if m.TeamName == name {
+					m.TeamName = newName
+					theirs[d.spec.Name] = true
+				}
+			}
+			if theirs[d.spec.Name] {
+				c.agents = append(c.agents, d)
 			}
 		}
 	}
+	_ = r.changeLocked(c)
 	r.cond.Broadcast()
 	return nil
 }
 
-// LeaveTeam removes a membership. Returns true if removed, false if not present.
+// LeaveTeam removes a membership, and with it the role there: in its own team the
+// agent is a worker then. Returns true if removed, false if not present.
 func (r *Runtime) LeaveTeam(agentName, teamName string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -4427,7 +4545,10 @@ func (r *Runtime) LeaveTeam(agentName, teamName string) bool {
 		return false
 	}
 	delete(r.memberships, key)
-	r.keepMemberLocked(agentName, teamName, nil)
+	r.setRoleLocked(agentName, teamName, RoleWorker)
+	if d := r.wantedLocked(agentName); d != nil {
+		_ = r.saveLocked(d)
+	}
 	r.emitTeamEvent(teamEvent{
 		Kind:    TeamEventLeave,
 		Agent:   agentName,

@@ -69,14 +69,33 @@ type SessionRepository interface {
 
 // ─── 1b. DesiredAgentRepository ──────────────────────────────────
 
-// DesiredAgentRepository keeps the agents that should be running (#769). The
-// sessions above are the ones that do.
+// DesiredAgentRepository keeps the agents that should be running (#769), and
+// their teams. The sessions above are the agents that do run.
 type DesiredAgentRepository interface {
-	// List returns them, the oldest first.
+	// List returns the agents, the oldest first.
 	List(ctx context.Context) ([]*DesiredAgent, error)
-	// Change saves one agent, or none when save is nil, and removes others, all
-	// in one step.
-	Change(ctx context.Context, save *DesiredAgent, remove ...string) error
+	// Teams returns the teams, by name.
+	Teams(ctx context.Context) ([]*Team, error)
+	// Change does all of a change in one step, or nothing.
+	Change(ctx context.Context, change DesiredChange) error
+}
+
+// DesiredChange is what somebody changed. What is removed goes before anything is
+// saved, so that its name is free, and so are the ones that the saved agents had.
+type DesiredChange struct {
+	SaveAgents   []*DesiredAgent
+	RemoveAgents []string // by AgentID
+	SaveTeams    []*Team
+	RemoveTeams  []string // by Name
+}
+
+// Team is what belongs to a team itself. Its members are part of their agents: see
+// DesiredAgent.Spec.
+type Team struct {
+	Name      string
+	Topology  string
+	CanonPath string
+	CreatedAt time.Time
 }
 
 // DesiredAgent is an agent that somebody started and nobody stopped.
