@@ -81,8 +81,8 @@ func (r *Runtime) startTeamEventLoop() {
 }
 
 // Close stops the team-event fan-out goroutine and waits for any
-// in-flight team-canon writes to finish, then cancels pending debounced
-// briefing regens. It exists so tests using a t.TempDir() state dir can
+// in-flight team-canon writes to finish, and until the end of an agent
+// is noted, then cancels pending debounced briefing regens. It exists so tests using a t.TempDir() state dir can
 // quiesce the runtime BEFORE the dir is removed — otherwise the async
 // fan-out (materializeTeamCanon) can write under the dir while
 // t.Cleanup's RemoveAll walks it, failing with "directory not empty"
@@ -99,10 +99,13 @@ func (r *Runtime) Close() {
 
 	r.regenMu.Lock()
 	for _, t := range r.regenTimers {
-		t.Stop()
+		if t.Stop() {
+			r.regenWG.Done()
+		}
 	}
 	r.regenTimers = map[string]*time.Timer{}
 	r.regenMu.Unlock()
+	r.regenWG.Wait() // Stop does not wait for one that is just being written
 }
 
 // teamEventLoop is the single fan-out goroutine. For each event:
@@ -194,10 +197,12 @@ func (r *Runtime) scheduleBriefingRegen(sessionID string, spec SpawnSpec, agentH
 	if r.regenTimers == nil {
 		r.regenTimers = make(map[string]*time.Timer)
 	}
-	if t, ok := r.regenTimers[sessionID]; ok {
-		t.Stop()
+	if t, ok := r.regenTimers[sessionID]; ok && t.Stop() {
+		r.regenWG.Done()
 	}
+	r.regenWG.Add(1)
 	r.regenTimers[sessionID] = time.AfterFunc(1*time.Second, func() {
+		defer r.regenWG.Done()
 		peers := r.snapshotPeersForBriefing(spec.Team, spec.Name)
 		r.writeBriefing(spec, agentHomeDir, peers)
 	})

@@ -423,10 +423,17 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	r.mu.Unlock()
 	done := make(chan struct{})
 	go func() { all.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(limit):
-		fmt.Fprintln(os.Stderr, "[chepherd-stop] not every agent ended in time")
+	over, long := time.After(limit), time.After(time.Second)
+	for {
+		select {
+		case <-done:
+			return
+		case <-long: // without a word a person takes it for a program that hangs
+			fmt.Fprintf(os.Stderr, "Waiting until the agents have ended, %s at most.\n", limit)
+		case <-over:
+			fmt.Fprintln(os.Stderr, "[chepherd-stop] not every agent ended in time")
+			return
+		}
 	}
 }
 

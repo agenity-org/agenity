@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -286,11 +288,47 @@ func (r *PodmanRuntime) copyImage() error {
 	}
 	name := "agenity-image-" + r.instanceUUID
 	if _, err := runFor(copyTime, append(append([]string{"podman", "create", "--replace", "--name", name}, as...), agentImage)...); err != nil {
-		return fmt.Errorf("podman cannot copy the image of the agents for your user. That needs as much free room on the disk as the image has, about 4 GB: %w", err)
+		why := ""
+		if strings.Contains(strings.ToLower(err.Error()), "no space left") {
+			why = ". That needs as much free room on the disk as the image has, about 4 GB"
+		} else if missing := noNumbersFor(as[1]); len(missing) > 0 {
+			why = fmt.Sprintf(". Without root it needs numbers of your own for the users in a container, and you have none in %s. "+
+				"Give yourself some with `sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 %s`, unless another user has these, and then run `podman system migrate`",
+				strings.Join(missing, " and "), cmp.Or(personsName(), "<your name>"))
+		}
+		return fmt.Errorf("podman cannot copy the image of the agents for your user%s: %w", why, err)
 	}
 	_, _ = inTime("podman", "rm", name)
 	r.copied = id
 	return nil
+}
+
+// numbersIn are the files that give each person numbers for the users in containers. Tests
+// change it.
+var numbersIn = []string{"/etc/subuid", "/etc/subgid"}
+
+func personsName() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
+// noNumbersFor returns those of the files in which the person has none. who is the number
+// of the person, perhaps with that of the group behind it.
+func noNumbersFor(who string) (missing []string) {
+	who, _, _ = strings.Cut(who, ":")
+	name := personsName()
+	for _, path := range numbersIn {
+		b, _ := os.ReadFile(path)
+		if !slices.ContainsFunc(strings.Split(string(b), "\n"), func(line string) bool {
+			of, _, has := strings.Cut(line, ":")
+			return has && (of == who || of == name)
+		}) {
+			missing = append(missing, path)
+		}
+	}
+	return missing
 }
 
 // podmanArgs returns the argv prefix for invoking the podman CLI from

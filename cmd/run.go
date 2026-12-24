@@ -719,8 +719,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		endSignIns()
 		mcpSrv.Stop()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
-		// shell does, takes 5 seconds in Session.Close and 5 in StopContainer, and its
-		// container would go on if this left before. scripts/stop.sh waits for 20.
+		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
+		// would go on if this left before. scripts/stop.sh waits for 20.
 		rt.Shutdown(15 * time.Second)
 	}
 

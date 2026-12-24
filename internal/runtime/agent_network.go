@@ -156,11 +156,23 @@ func (r *Runtime) canStart() error {
 		if strings.Contains(options, "name=rootless") {
 			return errors.New("docker runs without root here, and then an agent cannot write into its own home: use podman, or the docker service of the system")
 		}
+		if strings.Contains(options, "name=userns") { // likewise
+			return errors.New("docker gives the users in its containers other numbers here (userns-remap), and then an agent cannot write into its own home: use podman, or a docker without userns-remap")
+		}
 		if uid, _ := daemonUser(); uid == 0 && hostOS == "linux" {
 			return errors.New("Agenity runs as root here, and then an agent, which is never root, cannot write into its own home with docker: start Agenity as another user, one who may use docker")
 		}
 	}
 	return nil
+}
+
+// closedFolder says that an agent sees nothing of its folder, and "" when it does. The
+// folder has the path of this machine in the container, and /root is closed there too.
+func (r *Runtime) closedFolder(cwd string) string {
+	if r.containerRuntime.Name() != "podman" || hostOS != "linux" || asDaemon("podman") != nil || besideAgents() || !strings.HasPrefix(cwd+"/", "/root/") {
+		return ""
+	}
+	return fmt.Sprintf("It sees nothing of its folder %s, because Agenity runs as root here and an agent never does. Give it a folder outside of /root, or start Agenity as another user.", cwd)
 }
 
 // hearPorts listens to the processes that open the port of the tools in the containers
@@ -172,6 +184,7 @@ func (r *Runtime) hearPorts(socket string) error {
 	if err != nil {
 		return err
 	}
+	toSay := startTime
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -179,15 +192,18 @@ func (r *Runtime) hearPorts(socket string) error {
 				time.Sleep(100 * time.Millisecond) // too many open files, for example
 				continue
 			}
-			go r.hearPort(c)
+			go r.hearPort(c, toSay)
 		}
 	}()
 	return os.Chmod(socket, 0o666)
 }
 
-func (r *Runtime) hearPort(c net.Conn) {
+// startTime is how long such a process may take to say its start. Tests shorten it.
+var startTime = 10 * time.Second
+
+func (r *Runtime) hearPort(c net.Conn, toSay time.Duration) {
 	defer c.Close()
-	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(toSay))
 	start := make([]byte, len(uuid.UUID{}.String()))
 	if _, err := io.ReadFull(c, start); err != nil {
 		return
@@ -197,8 +213,8 @@ func (r *Runtime) hearPort(c net.Conn) {
 	if !known {
 		return
 	}
-	_ = c.SetReadDeadline(time.Time{})
-	_, _ = c.Read(start) // until that process ends
+	_ = c.SetReadDeadline(time.Time{}) // it says nothing more as long as it lives
+	_, _ = c.Read(start)               // until that process ends
 	r.portGone(id.(string))
 }
 

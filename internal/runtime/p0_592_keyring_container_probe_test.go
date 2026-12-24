@@ -244,29 +244,44 @@ func TestPostSpawnContainerCheck_ClientEndedWithCodeZero(t *testing.T) {
 }
 
 // On a busy machine a container starts later than the first question, also the one of
-// an agent that comes back. It is not reported while podman's client is there and
-// names no error, and it is when that goes on for ten questions.
+// an agent that comes back. It has not failed while podman's client is there and names
+// no error. After ten questions the person hears that it takes long, and then how it went.
 func TestPostSpawnContainerCheck_SlowStart(t *testing.T) {
+	const slow, failed = "does not run yet", "failed to start"
 	for _, c := range []struct {
-		what     string
-		stub     *probeStubRuntime
-		ended    bool
-		asked    int32
-		reported bool
+		what  string
+		stub  *probeStubRuntime
+		ends  int32 // the client, at this question
+		asked int32
+		reads []string
 	}{
-		{"it starts slowly", &probeStubRuntime{slow: 4}, false, 5, false},
-		{"podman does not know it yet", &probeStubRuntime{probeErr: errors.New("no such container")}, false, 10, false},
-		{"it never runs", &probeStubRuntime{}, false, 10, true},
-		{"podman names an error", &probeStubRuntime{ociErr: "Disk quota exceeded"}, false, 1, true},
-		{"the client has ended", &probeStubRuntime{}, true, 1, true},
+		{"it starts slowly", &probeStubRuntime{slow: 4}, 0, 5, nil},
+		{"it starts very slowly", &probeStubRuntime{slow: 12}, 0, 13, []string{slow, "runs now"}},
+		{"podman does not know it yet", &probeStubRuntime{probeErr: errors.New("no such container")}, 0, 10, nil},
+		{"it never runs, and then the client ends", &probeStubRuntime{}, 12, 12, []string{slow, failed}},
+		{"podman names an error", &probeStubRuntime{ociErr: "Disk quota exceeded"}, 0, 1, []string{failed}},
+		{"the client has ended", &probeStubRuntime{}, 1, 1, []string{failed}},
 	} {
 		rt := newTestRuntime(t, c.stub)
-		rt.postSpawnContainerCheck(&SessionInfo{Exited: c.ended}, "worker", 5*time.Millisecond)
+		info := &SessionInfo{}
+		c.stub.during = func() {
+			rt.mu.Lock()
+			defer rt.mu.Unlock()
+			info.Exited = c.ends != 0 && c.stub.asked.Load()+1 >= c.ends
+		}
+		rt.postSpawnContainerCheck(info, "worker", 2*time.Millisecond)
 		if asked := c.stub.asked.Load(); asked != c.asked {
 			t.Errorf("%s: podman was asked %d times, want %d", c.what, asked, c.asked)
 		}
-		if inbox := rt.Inbox(); (len(inbox) == 1) != c.reported || len(inbox) > 1 {
+		inbox := rt.Inbox()
+		if len(inbox) != len(c.reads) {
 			t.Errorf("%s: the person reads %v", c.what, inbox)
+			continue
+		}
+		for i, want := range c.reads {
+			if !strings.Contains(inbox[i].Body, want) {
+				t.Errorf("%s: line %d is %q, without %q", c.what, i, inbox[i].Body, want)
+			}
 		}
 	}
 }
