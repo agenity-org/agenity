@@ -4,7 +4,22 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-**What to do:** nothing, unless a script of yours calls one of the removed commands, or you once used `agenity init`, `agenity setup` or the service file in `docs/systemd`. Agenity deletes nothing of what they left behind. This is how you remove it:
+**What to do:** update Agenity, and then start your agents anew, once. Those that run now do not come back by themselves; from this version on they do.
+
+- **You start Agenity with `scripts/start.sh`.** Look at `podman --version` first: it has to be 4.0 or newer now. With an older one, as on Ubuntu 22.04, go on without the image; the first point under "Changed" says how. Else, in your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  make agent-image &&
+  scripts/start.sh
+  ```
+
+  `scripts/start.sh` ends the Agenity that runs, with its agents, and starts the new one.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it. If your agents run in containers, build their image again too, after `git pull` in your clone; the README has the line for podman and the one for Docker.
+
+Beyond that nothing, unless a script of yours calls one of the removed commands, or you once used `agenity init`, `agenity setup` or the service file in `docs/systemd`. Agenity deletes nothing of what they left behind. This is how you remove it:
 
 - **The service of `init`.** Look at the line `ExecStart=` in `~/.config/systemd/user/chepherd.service`.
   - When it ends with `shadow`, it is for a command that is gone since 0.9.2. If you enabled it, it fails and starts again every five seconds. Run `systemctl --user disable --now chepherd`, then delete the file and its log, `~/.local/state/chepherd/chepherd.log`. On a Mac nothing starts it: delete the file only.
@@ -14,6 +29,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The keys that you gave to `setup`,** one for each provider. They may still be valid, and Agenity does not use them. In the Keychain of macOS (account `chepherd`) or the Secret Service of Linux (attribute `service` = `chepherd`) delete every entry whose name begins with `chepherd.` and ends with `.secret`. Without these two the keys are in `~/.config/chepherd/credentials.json`. Delete that file, and `~/.config/chepherd/providers.json`.
 - **The service `chepherd-daemon`,** if you copied it from `docs/systemd`. It starts the old background program. Run `systemctl --user disable --now chepherd-daemon`, then delete `~/.config/systemd/user/chepherd-daemon.service`.
 - Files that nothing reads any more: `~/.config/chepherd/state.json` and the folder `~/.local/state/chepherd-shadow`.
+
+### Security
+
+- **The image of Agenity is based on AlmaLinux 9** instead of Ubuntu 22.04. Its makers repair podman, which starts the agents, until May 2032. The image of the agents stays as it is.
 
 ### Fixed
 
@@ -63,6 +82,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
+- **`scripts/start.sh` needs podman 4.0 or newer on your machine**, because the podman in the image does not talk to an older one. Ubuntu 22.04 has 3.4.4; Ubuntu has a newer one from 24.04 on. With an older one Agenity runs without its image, and your agents still run in containers. Install it with the installer (see the README); it has to be a version after 0.9.9, which `agenity version` says. Then run in your clone `git pull`, `scripts/stop.sh` (the one of 0.9.9 leaves Agenity running while agents run) and `agenity run --listen 127.0.0.1:8083 --state-dir ~/.local/state/chepherd --cwd ~/repos`. Your sign-in token, accounts and settings are in that folder; without `--state-dir` you begin with an empty one. Agenity stays in the foreground then. With `nohup` in front it goes on when you close the terminal. What your agents made in `~/repos` until then belongs to a number that podman gave them, and the agents cannot change it now. `podman unshare chown -hR 0:0 ~/repos/<repository>` makes it yours.
+- `scripts/start.sh` asks first whether the image works on your machine, whether the dashboard is built and whether the ports are free. When something is wrong, it says what and leaves the Agenity that runs as it is. You can call it from any folder.
+- On Intel and AMD the image needs a processor with x86-64-v2, which most have since 2009. A virtual machine can be set to an older one.
+- If you build an image of your own on top of this one: `microdnf` takes the place of `apt-get`.
 - One Agenity works with a state folder. A second one on the same folder ends at once and names the folder: it would start every agent once more.
 - A start with the conversation of another agent (`resume_uuid`) is refused, and the answer names that agent. Hand the conversation over instead. Agenity cannot see which conversation an agent picks by itself, with `--continue` or `/resume`.
 - A team cannot be deleted while an agent of it may still come back. Remove the agent first.
@@ -87,7 +110,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Security
 
-- **Libraries with known faults are replaced.** The scan of the published image named 32 faults, high or critical, in libraries of the program and in Go itself. It names none now. Of the faults in libraries that the program can reach, most lie in the encryption of the link between machines that a hub connects. One is critical there: whoever can redirect the connection and knows the certificate of the other machine could pose as that machine.
+- **Libraries with known faults are replaced.** The scan of the published image named 32 faults, high or critical, in libraries of the program and in Go itself. None of them is left in the program. Of the faults in libraries that the program can reach, most lie in the encryption of the link between machines that a hub connects. One is critical there: whoever can redirect the connection and knows the certificate of the other machine could pose as that machine.
 - Agenity is built with Go 1.27. Go 1.25, which built 0.9.8, gets no repairs any more. Among its known faults are some with which others can slow down a web server.
 - The note of each published image said that the scan had found nothing, also when it had found something. It says now what was found, and a check asks every morning whether a new fault is known.
 

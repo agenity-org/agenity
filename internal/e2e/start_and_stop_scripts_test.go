@@ -25,6 +25,7 @@ case "$1 $2" in
   [ "$ENDS" = never ] && exit 125
   [ "$ENDS" = all ] && rm -f $(users "$4") "$4"
   exit 0;;
+"port chepherd") printf '8080/tcp -> 127.0.0.1:8083\n9090/tcp -> 127.0.0.1:9090\n'; exit 0;;
 "ps -aq")
   [ "$3 $4" = '--filter name=^chepherd$' ] || exit 125
   [ ! -e chepherd ] || echo 0123456789ab; exit 0;;
@@ -52,7 +53,7 @@ esac
 // While agents ran, stop.sh said that Agenity was not running and left it, and start.sh
 // could not replace it.
 func TestTheScriptsStopAnAgenityWithAgents(t *testing.T) {
-	scripts := filepath.Join(repository(t), "scripts")
+	scripts := filepath.Join(cloneWithDashboard(t), "scripts")
 	running := map[string]string{"chepherd": "old", "chepherd-agent-1-ann": "chepherd", "chepherd-agent-1-bob": "chepherd", "of-the-person": ""}
 	for _, c := range []struct {
 		name, script, ends string

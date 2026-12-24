@@ -15,9 +15,13 @@
 package runtime
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/google/uuid"
@@ -151,5 +155,79 @@ func TestReapOrphanContainersNoCrashOnEmpty(t *testing.T) {
 	rt := newTestRuntime(t, fcr)
 	if got := rt.ReapOrphanContainers(); got != 0 {
 		t.Errorf("expected 0 reaped on empty, got %d", got)
+	}
+}
+
+// The client of podman ends on SIGTERM and leaves the agent to StopContainer, over the
+// socket of the machine as on the machine itself. The flag against a health check that
+// nobody asked for goes only to a podman of the machine that needs it.
+func TestSpawnArgs_TheFlagsOfTheClient(t *testing.T) {
+	for _, c := range []struct {
+		name, server string // what the podman of the machine says when it is asked
+		beside       bool
+		health       bool
+	}{
+		{"on the machine", "4.9.3", false, false},
+		{"over the socket, 4.0", "4.0.0", true, true},
+		{"over the socket, 5.4", "5.4.2", true, true},
+		{"over the socket, 5.5", "5.5.0", true, false},
+		{"over the socket, 6.2", "6.2.1", true, false},
+		{"over the socket, no answer", "Error: no", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			engines(t, c.server, "")
+			if c.beside {
+				inTheContainer(t)
+			}
+			args, _ := (&PodmanRuntime{}).SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
+			args = args[:slices.Index(args, agentImage)]
+			if !slices.Contains(args, "--sig-proxy=false") {
+				t.Errorf("it hands signals on: %q", args)
+			}
+			if got := slices.Contains(args, "--no-healthcheck"); got != c.health {
+				t.Errorf("--no-healthcheck: %v, want %v", got, c.health)
+			}
+		})
+	}
+}
+
+// An agent has 5 seconds between its first SIGTERM and SIGKILL, in every way in which it
+// ends. `docker stop` is short only where docker's client has handed the signal on and
+// stayed for them.
+func TestDockerGivesAnAgentItsTime(t *testing.T) {
+	box := t.TempDir()
+	calls := filepath.Join(box, "calls")
+	enginesDoing(t, map[string]string{"docker": "[ \"$1\" = stop ] && echo \"$3 $4\" >> " + calls + "; [ \"$1\" != ps ] || echo chepherd-agent-i-orphan"})
+	rt := newTestRuntime(t, &DockerRuntime{instanceUUID: "i"})
+	rt.instanceUUID = "i"
+	for _, c := range []struct{ name, client string }{
+		{"stays", `trap "" TERM; : > ready; sleep 30`},
+		{"ends-at-once", `: > ready; exec sleep 30`}, // as docker 27.0
+		{"has-ended", `: > ready`},
+	} {
+		dir := t.TempDir()
+		s, err := session.New(c.name, session.Spec{Command: []string{"/bin/sh", "-c", c.client}, Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for limit := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+				break
+			} else if time.Now().After(limit) {
+				t.Fatal(err)
+			}
+		}
+		if c.name == "has-ended" {
+			<-s.Done()
+		}
+		rt.sessions[c.name], rt.byName[c.name], rt.info[c.name] = s, c.name, &SessionInfo{Name: c.name}
+		if err := rt.Stop(c.name); err != nil {
+			t.Error(err)
+		}
+	}
+	rt.ReapOrphanContainers() // what an Agenity that was killed left
+	want := "1 chepherd-agent-i-stays\n5 chepherd-agent-i-ends-at-once\n5 chepherd-agent-i-has-ended\n5 chepherd-agent-i-orphan\n"
+	if got, _ := os.ReadFile(calls); string(got) != want {
+		t.Errorf("docker stop had these seconds:\n%swant:\n%s", got, want)
 	}
 }
