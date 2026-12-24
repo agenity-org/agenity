@@ -62,6 +62,7 @@ type SessionInfo struct {
 	Role      Role   `json:"role"` // worker | shepherd
 	Cwd       string `json:"cwd"`  // working directory the agent was spawned in
 	folder    folder // what it has of the machine; Cwd is that or lies in it
+	stopped   bool   // somebody stopped it; an agent that ended by itself is only gone
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -1496,8 +1497,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	r.mu.Lock()
 	r.sessions[id] = s
-	r.byName[spec.Name] = id  // replaces sentinel with real ID
-	r.info[id] = copyOf(info) // the caller gets info itself
+	r.byName[spec.Name] = id // replaces sentinel with real ID
+	kept := copyOf(info)     // the caller gets info itself
+	r.info[id] = kept
 	r.activity[id] = act
 	r.sessionToAgent[id] = ag.ID
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
@@ -1529,7 +1531,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the OCI runtime silently fails to start it — the session looks
 	// healthy from the spawn pipeline's perspective but the PTY is
 	// forever silent.
-	go r.postSpawnContainerCheck(spec.Name, 2*time.Second)
+	go r.postSpawnContainerCheck(kept, spec.Name, 2*time.Second)
 	for _, h := range hooks {
 		h(s, spec.Name)
 	}
@@ -1613,9 +1615,22 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // causes the OCI runtime to silently fail to start the container while
 // podman run itself exits 0 — the session is "spawned" but the PTY is
 // forever silent. Loud stderr + HumanInbox on failure; no-op on BareExec.
-func (r *Runtime) postSpawnContainerCheck(name string, grace time.Duration) {
+// An agent that was stopped meanwhile has no container, and that is no failure.
+// The name is the container's: the agent may have another one by now.
+func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
+	stopped := func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return info.stopped
+	}
 	time.Sleep(grace)
+	if stopped() {
+		return
+	}
 	running, ociErr, err := r.containerRuntime.ProbeContainerRunning(name)
+	if stopped() {
+		return
+	}
 	if err != nil {
 		// inspect failure — either the container doesn't exist yet (race)
 		// or podman/docker is broken. Emit a warning but don't fire failure.
@@ -2302,6 +2317,7 @@ func (r *Runtime) stop(name, only string) error {
 	// unlock. The event must fire AFTER the registry mutation so peer
 	// fan-out + briefing regen reflect post-leave state.
 	leaveTeam, leaveRole := info.Team, string(info.Role)
+	info.stopped = true
 	delete(r.sessions, id)
 	delete(r.byName, name)
 	delete(r.info, id)
