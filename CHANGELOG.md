@@ -9,6 +9,18 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - Agents that run without containers had none of Agenity's tools: they could not see or message each other, hand work over or start another agent. Their settings named an address that exists only inside a container of podman or docker. This was so on a machine without both. Such agents now get the address on which the daemon listens.
 - With a Claude Code that shows the long address to sign in, 2.1.185 for example, one in three sign-ins from the dashboard got an address that was cut in the middle. The address is whole now.
 - Whoever stopped or restarted an agent within two seconds of its start could be told that its container had failed to start. That no longer happens.
+- `agenity run` in a terminal showed nothing after its first lines, and neither Ctrl-C nor SIGTERM ended it. It now says where the dashboard is, which file holds the sign-in token and how to stop it, and stays in the foreground. Ctrl-C ends it and its agents, and so does closing the terminal. Agents no longer stay behind when the output goes to another program that ends first, as in `agenity run | tee log`.
+- The program of a release does not contain the dashboard, but the start sent you to an address that answered 404. It now says that the dashboard is missing and prints the commands that build it for your version. With `--web-dir` it names the page of the dashboard itself, `/app/`.
+- `install.sh` in the root of the repository built the dashboard and did not give it to the service and the start script, so their address answered 404 too. It now names the dashboard only when it answers, and stops with a message when another Agenity or another program holds the port. It ends only what it started itself: an Agenity, and the development server of older versions on port 4321. Paths with a space work in the service too.
+- `chepherd-start`, the start script of that installer, emptied the log of an Agenity that was running and said that it had started one. It now starts nothing then, and says so.
+
+### Security
+
+- With that installer the log could be read by other people on the machine, unless your home is closed to them, and the first start writes the sign-in token into it. The log and its folder are now for you only; run the installer again. If others could read it, replace the token: delete `~/.local/state/chepherd/auth.printed` and restart Agenity.
+
+### Removed
+
+- The terminal page of `agenity run`, which never appeared. The dashboard does what it was meant for. `--headless` switched it off; it is still accepted and changes nothing.
 
 ## [0.9.7] — 2026-12-24
 

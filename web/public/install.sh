@@ -104,3 +104,4 @@ if command -v chepherd > /dev/null 2>&1 || [ -x "${BIN_DIR}/chepherd" ]; then
 fi
 
 color ok "done. start it with:  agenity run"
+color info "this program does not contain the dashboard; agenity run tells you how to get it"

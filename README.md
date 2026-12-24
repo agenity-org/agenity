@@ -51,6 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/agenity-org/agenity/main/web/public
 agenity run
 ```
 
+It stays in the foreground, and Ctrl-C ends it and its agents. Agents are started in the dashboard: `agenity run` prints the commands that build it for your version, with git and Node 22. Started with `--web-dir` it prints the address of the dashboard. The sign-in token is in the file that it names.
+
 Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.
 
 Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.

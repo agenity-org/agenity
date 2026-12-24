@@ -23,20 +23,34 @@ import (
 // buildDaemon compiles the program this repository ships.
 func buildDaemon(t *testing.T) string {
 	t.Helper()
+	bin, err := build(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func build(t *testing.T, args ...string) (bin string, err error) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("starts the real program")
 	}
+	bin = filepath.Join(t.TempDir(), "agenity")
+	cmd := exec.Command("go", append(append([]string{"build", "-o", bin}, args...), ".")...)
+	cmd.Dir = repository(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("go build: %w\n%s", err, out)
+	}
+	return bin, nil
+}
+
+func repository(t *testing.T) string {
+	t.Helper()
 	gomod, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {
 		t.Fatalf("go env GOMOD: %v", err)
 	}
-	bin := filepath.Join(t.TempDir(), "agenity")
-	build := exec.Command("go", "build", "-o", bin, ".")
-	build.Dir = filepath.Dir(strings.TrimSpace(string(gomod)))
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
+	return filepath.Dir(strings.TrimSpace(string(gomod)))
 }
 
 type startedDaemon struct {
@@ -47,9 +61,31 @@ type startedDaemon struct {
 	ended     chan struct{}
 }
 
-// startDaemon runs the program on stateDir. env is added to an environment
-// that holds none of the program's own settings.
+// startDaemon runs the program on stateDir as a service does.
 func startDaemon(t *testing.T, bin, stateDir string, env []string, args ...string) *startedDaemon {
+	t.Helper()
+	d := newDaemon(t, bin, stateDir, env, append([]string{"--headless"}, args...)...)
+	d.start()
+	return d
+}
+
+func (d *startedDaemon) start() {
+	d.t.Helper()
+	out, err := os.Create(d.log)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	defer func() { _ = out.Close() }()
+	d.cmd.Stdout, d.cmd.Stderr = out, out
+	if err := d.cmd.Start(); err != nil {
+		d.t.Fatalf("start: %v", err)
+	}
+	d.started()
+}
+
+// newDaemon is the program on stateDir before its start. env is added to an
+// environment that holds none of the program's own settings.
+func newDaemon(t *testing.T, bin, stateDir string, env []string, args ...string) *startedDaemon {
 	t.Helper()
 	d := &startedDaemon{
 		t:     t,
@@ -58,14 +94,8 @@ func startDaemon(t *testing.T, bin, stateDir string, env []string, args ...strin
 		log:   filepath.Join(t.TempDir(), "log"),
 		ended: make(chan struct{}),
 	}
-	out, err := os.Create(d.log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = out.Close() }()
-	d.cmd = exec.Command(bin, append([]string{"run", "--headless", "--state-dir", stateDir,
+	d.cmd = exec.Command(bin, append([]string{"run", "--state-dir", stateDir,
 		"--listen", d.http, "--mcp-listen", d.mcp}, args...)...)
-	d.cmd.Stdout, d.cmd.Stderr = out, out
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "CHEPHERD_") && !strings.HasPrefix(kv, "AGENITY_") {
 			d.cmd.Env = append(d.cmd.Env, kv)
@@ -73,12 +103,13 @@ func startDaemon(t *testing.T, bin, stateDir string, env []string, args ...strin
 	}
 	d.cmd.Env = append(d.cmd.Env, "HOME="+t.TempDir(), "CHEPHERD_FORCE_BAREEXEC=1")
 	d.cmd.Env = append(d.cmd.Env, env...)
-	if err := d.cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	go func() { _ = d.cmd.Wait(); close(d.ended) }()
-	t.Cleanup(d.stop)
 	return d
+}
+
+// started waits for its end from now on.
+func (d *startedDaemon) started() {
+	go func() { _ = d.cmd.Wait(); close(d.ended) }()
+	d.t.Cleanup(d.stop)
 }
 
 func (d *startedDaemon) stop() {
@@ -237,8 +268,9 @@ func TestTheModeNoneServesWithoutATokenAndSaysSo(t *testing.T) {
 			if got := d.tools(""); got != http.StatusOK {
 				t.Errorf("the tool server answers %d without a token, want 200", got)
 			}
-			if out := d.output(); !strings.Contains(out, "warning: CHEPHERD_AUTH_MODE=none") {
-				t.Errorf("the start does not say that nothing is checked:\n%s", out)
+			d.shows("Press Ctrl-C to stop")
+			if out := d.output(); !strings.Contains(out, "warning: CHEPHERD_AUTH_MODE=none") || strings.Contains(out, "Sign-in token") {
+				t.Errorf("the start does not say that nothing is checked, or names a token:\n%s", out)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "auth.printed")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("a token was issued that nothing checks (%v)", err)
