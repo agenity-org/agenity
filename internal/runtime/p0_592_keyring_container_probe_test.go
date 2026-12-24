@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,7 @@ type probeStubRuntime struct {
 	ociErr   string
 	probeErr error
 	probed   chan string
+	during   func() // happens while podman is asked
 }
 
 func (s *probeStubRuntime) Name() string                  { return "stub" }
@@ -104,6 +106,9 @@ func (s *probeStubRuntime) ProbeContainerRunning(name string) (bool, string, err
 	if s.probed != nil {
 		s.probed <- name
 	}
+	if s.during != nil {
+		s.during()
+	}
 	return s.running, s.ociErr, s.probeErr
 }
 
@@ -112,7 +117,7 @@ func TestPostSpawnContainerCheck_Running_NoInbox(t *testing.T) {
 	stub := &probeStubRuntime{running: true, probed: probed}
 	rt := newTestRuntime(t, stub)
 
-	go rt.postSpawnContainerCheck("alpha", 0)
+	go rt.postSpawnContainerCheck(&SessionInfo{}, "alpha", 0)
 	select {
 	case <-probed:
 	case <-time.After(time.Second):
@@ -137,7 +142,7 @@ func TestPostSpawnContainerCheck_NotRunning_InboxEntry(t *testing.T) {
 	}
 	rt := newTestRuntime(t, stub)
 
-	go rt.postSpawnContainerCheck("beta", 0)
+	go rt.postSpawnContainerCheck(&SessionInfo{}, "beta", 0)
 	select {
 	case <-probed:
 	case <-time.After(time.Second):
@@ -169,7 +174,7 @@ func TestPostSpawnContainerCheck_InspectError_NoInbox(t *testing.T) {
 	}
 	rt := newTestRuntime(t, stub)
 
-	go rt.postSpawnContainerCheck("gamma", 0)
+	go rt.postSpawnContainerCheck(&SessionInfo{}, "gamma", 0)
 	select {
 	case <-probed:
 	case <-time.After(time.Second):
@@ -182,5 +187,52 @@ func TestPostSpawnContainerCheck_InspectError_NoInbox(t *testing.T) {
 	rt.mu.Unlock()
 	if len(inbox) != 0 {
 		t.Errorf("expected no inbox entry for inspect error (transient), got %d", len(inbox))
+	}
+}
+
+// Whoever stops an agent right after its start is not told that its container
+// failed to start, and podman is not asked about a container that is gone.
+func TestPostSpawnContainerCheck_StoppedAgent(t *testing.T) {
+	for _, during := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stopped during the check: %v", during), func(t *testing.T) {
+			stub := &probeStubRuntime{probed: make(chan string, 1)}
+			rt := newTestRuntime(t, stub)
+			first := &SessionInfo{ID: "first", Name: "worker"}
+			rt.UpsertSessionInfoForTest(first)
+			replace := func() {
+				if err := rt.Stop("worker"); err != nil {
+					t.Error(err)
+				}
+				rt.UpsertSessionInfoForTest(&SessionInfo{ID: "second", Name: "worker"})
+			}
+			if during {
+				stub.during = replace
+			} else {
+				replace()
+			}
+			rt.postSpawnContainerCheck(first, "worker", 0)
+			if asked := len(stub.probed) == 1; asked != during {
+				t.Errorf("podman was asked: %v, want %v", asked, during)
+			}
+			if inbox := rt.Inbox(); len(inbox) != 0 {
+				t.Errorf("the person is told about an agent that was stopped: %v", inbox)
+			}
+		})
+	}
+}
+
+// Podman's client can end with code 0 although the container never ran. Such an
+// agent is taken off the list at once, and this check is all that tells of it.
+func TestPostSpawnContainerCheck_ClientEndedWithCodeZero(t *testing.T) {
+	rt := newTestRuntime(t, &probeStubRuntime{})
+	info := &SessionInfo{ID: "first", Name: "worker"}
+	rt.UpsertSessionInfoForTest(info)
+	rt.markExited("first")
+	if _, there := rt.info["first"]; there {
+		t.Fatal("the agent is still on the list, so this test proves nothing")
+	}
+	rt.postSpawnContainerCheck(info, "worker", 0)
+	if inbox := rt.Inbox(); len(inbox) != 1 || !strings.Contains(inbox[0].Body, "failed to start") {
+		t.Errorf("the person reads %v, want one line that the container failed to start", inbox)
 	}
 }

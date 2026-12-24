@@ -8,6 +8,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - Agents that run without containers had none of Agenity's tools: they could not see or message each other, hand work over or start another agent. Their settings named an address that exists only inside a container of podman or docker. This was so on a machine without both. Such agents now get the address on which the daemon listens.
 - With a Claude Code that shows the long address to sign in, 2.1.185 for example, one in three sign-ins from the dashboard got an address that was cut in the middle. The address is whole now.
+- Whoever stopped or restarted an agent within two seconds of its start could be told that its container had failed to start. That no longer happens.
 
 ## [0.9.7] — 2026-12-24
 
