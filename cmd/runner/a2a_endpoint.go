@@ -29,11 +29,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,7 +97,7 @@ func startA2AEndpoint(listenAddr, sid, name, baseURL, daemonURL, stateDir string
 	// SendMessage uses a runner-local Deliverer.
 	deliverer := newRunnerDeliverer(store, sid)
 	// #465 Wave R4 — when ptySession is wired, the deliverer drives
-	// the PTY directly (write → MarkSendNow → silence-finalize
+	// the PTY directly (mark.Sending → write → silence-finalize
 	// completer flips state→completed). Otherwise R2's persist-only
 	// fallback runs.
 	if ptySession != nil {
@@ -440,8 +442,8 @@ func (d *runnerDeliverer) withPTY(pty runtime.SubscriberSource, ptyW ptyWriter, 
 //     before any writes so banner chrome doesn't get attributed to
 //     this task — #387 P0 send-mark coordinates the boundary)
 //   - Waits for pump's Subscribed signal
+//   - Lets the pump set the boundary (mark.Sending)
 //   - Writes msg's user-text Parts → PTY stdin
-//   - Signals MarkSendNow to the pump
 //   - Returns the Task in state="working"; silence-finalize will
 //     flip it to "completed" via the completer
 func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task, error) {
@@ -508,8 +510,28 @@ func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Ta
 		if d.markObserver != nil {
 			d.markObserver(mark)
 		}
-		completer := d.completer()
-		go runtime.PumpPTYToBroker(d.broker, d.pty, task, completer, mark)
+		var (
+			ends     sync.Mutex // the task has one end: the answer, or that it did not arrive
+			failed   bool
+			complete = d.completer()
+		)
+		go runtime.PumpPTYToBroker(d.broker, d.pty, task, func(taskID, response string) {
+			ends.Lock()
+			defer ends.Unlock()
+			if !failed {
+				complete(taskID, response)
+			}
+		}, mark)
+		fail := func(what string, err error) (*a2a.Task, error) {
+			ends.Lock()
+			defer ends.Unlock()
+			failed = true
+			task.Status.State = a2a.TaskStateFailed
+			rec.State, rec.UpdatedAt = string(a2a.TaskStateFailed), time.Now().UTC()
+			rec.OutputBlob, _ = json.Marshal(task)
+			// The caller may have gone. That is no reason to keep the task as working.
+			return task, errors.Join(fmt.Errorf("runnerDeliverer: %s: %w", what, err), d.store.Tasks().Save(context.WithoutCancel(ctx), rec))
+		}
 		// Wait for the pump to subscribe so the byte stream from the
 		// upcoming Write lands on the live channel (not just the
 		// pre-subscribe ring snapshot). #387 P0.
@@ -524,16 +546,14 @@ func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Ta
 			from = "anonymous"
 		}
 		input := knock.FormatKnock(task.ID, from)
+		mark.Sending() // before the write: the agent may answer at once
 		if _, err := d.ptyW.Write([]byte(input)); err != nil {
-			task.Status.State = a2a.TaskStateFailed
-			return task, fmt.Errorf("runnerDeliverer: PTY write: %w", err)
+			return fail("PTY write", err)
 		}
 		// CR submits the knock marker to claude-code's TUI.
 		if _, err := d.ptyW.Write([]byte("\r")); err != nil {
-			task.Status.State = a2a.TaskStateFailed
-			return task, fmt.Errorf("runnerDeliverer: PTY submit: %w", err)
+			return fail("PTY submit", err)
 		}
-		mark.MarkSendNow()
 	}
 	return task, nil
 }

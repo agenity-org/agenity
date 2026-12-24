@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
 // realClaudeCodeBannerChunks emulates the actual byte sequence that
@@ -76,11 +77,11 @@ var realClaudeCodeReplyChunks = [][]byte{
 // chunks. Assert the completer fires ONLY after reply, and captures
 // ONLY the reply text — not the banner.
 func TestP0_387_ByteOffsetMark_ExcludesBanner(t *testing.T) {
-	t.Setenv("CHEPHERD_A2A_SILENCE_WINDOW_MS", "60")
+	t.Setenv("CHEPHERD_A2A_SILENCE_WINDOW_MS", "60000") // SilenceFire ends it, no clock does
 	src := newFakeSubscriberSource(64)
 	task := &a2a.Task{ID: "t-387-mark", ContextID: "ctx-387", Kind: "task"}
 	pub := newFakePublisher()
-	mark := newPumpSendMark()
+	mark := newPumpSendMarkWithSilenceFire()
 
 	var mu sync.Mutex
 	var calls int
@@ -106,33 +107,32 @@ func TestP0_387_ByteOffsetMark_ExcludesBanner(t *testing.T) {
 		src.PushChunk(c)
 	}
 
-	// Sanity: wait > silence window. Pre-#387 the cursor-gate would
-	// fire here because banner DOES contain ❯. Post-#387 sendOffset
-	// is still -1 (no mark yet) → gate sees only the buf so far,
-	// AND mark hasn't fired → gate is allowed to look at full buf,
-	// BUT we want to assert it doesn't fire SPECIFICALLY because we
-	// haven't marked yet. To make the test deterministic of the
-	// post-#387 invariant: skip this wait and proceed to mark.
-	time.Sleep(20 * time.Millisecond) // let banner land in buf
-
-	// Phase 2: mark the send boundary (Deliver does this after
-	// sess.Write returns). Pump records sendOffset = len(buf).
-	mark.MarkSendNow()
-
-	// Tiny pause so the mark goroutine fires before phase 3 chunks
-	// land. In production the chunks arrive via PTY which is
-	// inherently async — Deliver mark is synchronous after write.
-	time.Sleep(20 * time.Millisecond)
+	// Phase 2: mark the send boundary (Deliver does this right before
+	// sess.Write). The pump may still have the whole banner to read:
+	// all of it is on this side, whatever comes from now on is not.
+	mark.Sending()
 
 	// Phase 3: push reply (with cursor inside).
 	for _, c := range realClaudeCodeReplyChunks {
 		src.PushChunk(c)
 	}
+	artifacts := func() (n int) {
+		for _, e := range pub.Events() {
+			if e.ev.Type == "artifact" {
+				n++
+			}
+		}
+		return n
+	}
+	for all := len(realClaudeCodeBannerChunks) + len(realClaudeCodeReplyChunks); artifacts() < all; {
+		time.Sleep(time.Millisecond) // until the pump has read it
+	}
+	mark.MarkSilenceFire()
 
 	// Wait for silence-finalize.
 	select {
 	case <-pub.done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("pump never published done after mark + reply + silence")
 	}
 
@@ -204,8 +204,7 @@ func TestP0_387_MarkBeforeAnyChunk_OffsetZero(t *testing.T) {
 
 	go pumpPTYToBroker(pub, src, task, completer, mark)
 	<-mark.Subscribed
-	mark.MarkSendNow() // fire mark immediately, before any chunk
-	time.Sleep(15 * time.Millisecond)
+	mark.Sending() // fire mark immediately, before any chunk
 
 	src.PushChunk([]byte("❯ pong\n"))
 
@@ -216,6 +215,30 @@ func TestP0_387_MarkBeforeAnyChunk_OffsetZero(t *testing.T) {
 	}
 	if !strings.Contains(captured, "pong") {
 		t.Errorf("captured = %q, want 'pong'", captured)
+	}
+}
+
+// Whoever sends a message waits for the pump, but not for one that has ended, as when
+// the agent ended a moment before.
+func TestNobodyWaitsForAPumpThatHasEnded(t *testing.T) {
+	ended, err := session.New("ended", session.Spec{Command: []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-ended.Done()
+	for name, source := range map[string]subscriberSource{"the agent has ended": ended, "there is none": nil} {
+		mark, sent := newPumpSendMark(), make(chan struct{})
+		go pumpPTYToBroker(newFakePublisher(), source, &a2a.Task{ID: "t"}, nil, mark)
+		go func() {
+			<-mark.Subscribed
+			mark.Sending()
+			close(sent)
+		}()
+		select {
+		case <-sent:
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: whoever sends waits for ever", name)
+		}
 	}
 }
 

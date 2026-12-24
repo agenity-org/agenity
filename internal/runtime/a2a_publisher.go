@@ -21,12 +21,15 @@ import (
 //  2. Deliver spawns pumpPTYToBroker with the mark
 //  3. Pump calls sess.Subscribe — closes Subscribed when done
 //  4. Deliver waits on <-mark.Subscribed
-//  5. Deliver calls sess.Write(message)
-//  6. Deliver calls mark.MarkSendNow() — signals SendNow chan
-//  7. Pump receives on SendNow → records current responseBuf.Len()
-//     as sendOffset; all subsequent silence-finalize slices use that
-//     offset to exclude pre-send banner chrome from the captured
-//     response
+//  5. Deliver calls mark.Sending() — signals SendNow chan
+//  6. Pump receives on SendNow → takes what is queued already and
+//     records responseBuf.Len() as sendOffset; all subsequent
+//     silence-finalize slices use that offset to exclude pre-send
+//     banner chrome from the captured response
+//  7. Only then Sending returns, and Deliver calls sess.Write(message).
+//     After the write it would be too late: an agent that answers at
+//     once would be on the wrong side of the boundary, and its task
+//     would never end
 //
 // #385 P1's cursor-gate alone wasn't enough: real claude-code banners
 // contain ❯ inside the input-box TUI rendering (architect found 5+
@@ -52,12 +55,16 @@ type pumpSendMark struct {
 	SendNow     chan struct{}
 	SilenceFire chan struct{}
 	once        sync.Once
+
+	marked                     chan struct{} // closed once the pump has the boundary
+	subscribedOnce, markedOnce sync.Once
 }
 
 func newPumpSendMark() *pumpSendMark {
 	return &pumpSendMark{
 		Subscribed: make(chan struct{}),
 		SendNow:    make(chan struct{}),
+		marked:     make(chan struct{}),
 		// SilenceFire stays nil for production; tests construct
 		// marks via newPumpSendMarkWithSilenceFire.
 	}
@@ -82,6 +89,20 @@ func (m *pumpSendMark) MarkSendNow() {
 	}
 	m.once.Do(func() { close(m.SendNow) })
 }
+
+// Sending is called right before the message is written. When it returns, the boundary
+// is set: what the agent printed until now is no answer, and all that it prints from now
+// on is. It waits for the pump, and not for one that has ended.
+func (m *pumpSendMark) Sending() {
+	if m == nil {
+		return
+	}
+	m.MarkSendNow()
+	<-m.marked
+}
+
+func (m *pumpSendMark) hasSubscribed() { m.subscribedOnce.Do(func() { close(m.Subscribed) }) }
+func (m *pumpSendMark) hasMarked()     { m.markedOnce.Do(func() { close(m.marked) }) }
 
 // MarkSilenceFire signals the pump to treat the silence window as
 // elapsed (in lieu of waiting on the real-time timer). #549 test-
@@ -198,6 +219,11 @@ func pumpPTYToBroker(broker brokerPublisher, sess subscriberSource, task *a2a.Ta
 }
 
 func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, task *a2a.Task, completer func(taskID, response string), mark *pumpSendMark, decideState decideStateFn) {
+	if mark != nil {
+		// However this ends, as when the agent has ended before: nobody waits for it then.
+		defer mark.hasMarked()
+		defer mark.hasSubscribed()
+	}
 	if sess == nil || task == nil {
 		return
 	}
@@ -211,7 +237,7 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 	// sess.Write calls will land on the live channel (not just the
 	// pre-subscribe ring snapshot). If mark is nil, this is a no-op.
 	if mark != nil {
-		close(mark.Subscribed)
+		mark.hasSubscribed()
 	}
 
 	// Initial status — SSE subscribers see the working state immediately.
@@ -294,42 +320,52 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 		<-silenceTimer.C
 	}
 	timerArmed := false
+	take := func(chunk []byte) {
+		responseBuf.Write(chunk)
+		if broker != nil {
+			broker.Publish(task.ID, a2a.StreamEvent{
+				Type: "artifact",
+				Artifact: &a2a.Artifact{
+					ArtifactID: task.ID + "-stream",
+					Parts: []a2a.Part{
+						{Kind: "text", Text: string(chunk)},
+					},
+				},
+			})
+		}
+		// Reset silence timer — keep waiting for more chunks.
+		if timerArmed && !silenceTimer.Stop() {
+			select {
+			case <-silenceTimer.C:
+			default:
+			}
+		}
+		silenceTimer.Reset(silence)
+		timerArmed = true
+	}
 
 	for {
 		select {
 		case <-sendNowCh:
-			// #387 P0 — Deliver wrote the message. Record the boundary
-			// so subsequent silence-finalize only considers post-send
+			// #387 P0 — Deliver is about to write the message. What is
+			// queued now was printed before it. Record the boundary so
+			// subsequent silence-finalize only considers post-send
 			// bytes. Disable the case after firing (nil chan blocks
 			// forever in select).
+			for queued := len(sub.Ch); queued > 0; queued-- {
+				if chunk, ok := <-sub.Ch; ok { // else the case below ends it
+					take(chunk)
+				}
+			}
 			sendOffset = responseBuf.Len()
 			sendNowCh = nil
+			mark.hasMarked()
 		case chunk, ok := <-sub.Ch:
 			if !ok {
 				finalize()
 				return
 			}
-			responseBuf.Write(chunk)
-			if broker != nil {
-				broker.Publish(task.ID, a2a.StreamEvent{
-					Type: "artifact",
-					Artifact: &a2a.Artifact{
-						ArtifactID: task.ID + "-stream",
-						Parts: []a2a.Part{
-							{Kind: "text", Text: string(chunk)},
-						},
-					},
-				})
-			}
-			// Reset silence timer — keep waiting for more chunks.
-			if timerArmed && !silenceTimer.Stop() {
-				select {
-				case <-silenceTimer.C:
-				default:
-				}
-			}
-			silenceTimer.Reset(silence)
-			timerArmed = true
+			take(chunk)
 		case <-silenceFireCh:
 			// #549 — deterministic-clock test seam fired. Treat as
 			// silence-window-elapsed: same cursor-gate + slice + exit

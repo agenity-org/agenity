@@ -27,12 +27,79 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
+
+// quickAgent answers a message while whoever sends it is still writing.
+type quickAgent struct{ *r4FakeSubscriberSource }
+
+func (a quickAgent) Write(b []byte) (int, error) {
+	if string(b) == "\r" {
+		a.PushChunk([]byte("❯ 42\n"))
+	}
+	return len(b), nil
+}
+
+// What an agent prints once the message is on its way to it is its answer, however quickly
+// it comes, and ends the task.
+func TestAQuickAnswerEndsItsTask(t *testing.T) {
+	store := newTestStore(t)
+	for range 20 {
+		agent, broker := quickAgent{newR4FakeSubscriberSource(64)}, &fakeBroker{}
+		markCh := make(chan *runtime.PumpSendMark, 1)
+		d := newRunnerDeliverer(store, "quick").withPTY(agent, agent, broker)
+		d.markFactory = runtime.NewPumpSendMarkWithSilenceFire
+		d.markObserver = func(m *runtime.PumpSendMark) { markCh <- m }
+		task, err := d.Deliver(context.Background(), a2a.Message{ContextID: "quick", Parts: []a2a.Part{{Kind: "text", Text: "?"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the answer", func() bool {
+			events := broker.Events()
+			return len(events) > 0 && events[len(events)-1].Event.Type == "artifact"
+		})
+		(<-markCh).MarkSilenceFire()
+		waitFor(t, "the end of the task", func() bool {
+			r, err := store.Tasks().Get(context.Background(), task.ID)
+			return err == nil && r != nil && r.State == string(a2a.TaskStateCompleted) && strings.Contains(string(r.OutputBlob), "42")
+		})
+	}
+}
+
+// A message to an agent that has ended gets an error, not silence.
+func TestAMessageToAnAgentThatHasEnded(t *testing.T) {
+	agent, err := session.New("ended", session.Spec{Command: []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-agent.Done()
+	store := newTestStore(t)
+	d := newRunnerDeliverer(store, "ended").withPTY(agent, agent, &fakeBroker{})
+	answer := make(chan error, 1)
+	go func() {
+		_, err := d.Deliver(context.Background(), a2a.Message{TaskID: "asked", ContextID: "ended", Parts: []a2a.Part{{Kind: "text", Text: "?"}}})
+		answer <- err
+	}()
+	select {
+	case err := <-answer:
+		if !errors.Is(err, session.ErrClosed) {
+			t.Errorf("it says %v, want %v", err, session.ErrClosed)
+		}
+		// Whoever asks for the task later does not wait for an answer either.
+		if task, err := store.Tasks().Get(context.Background(), "asked"); err != nil || task.State != string(a2a.TaskStateFailed) {
+			t.Errorf("the task is kept as %+v, %v", task, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("whoever sends it waits for ever")
+	}
+}
 
 func TestK5_KnockBracketedResponse_EndToEnd(t *testing.T) {
 	// #549 deterministic-trigger seam — drives silence-finalize via
@@ -47,10 +114,9 @@ func TestK5_KnockBracketedResponse_EndToEnd(t *testing.T) {
 	d.markFactory = runtime.NewPumpSendMarkWithSilenceFire
 	d.markObserver = func(m *runtime.PumpSendMark) { markCh <- m }
 
-	// Production-aligned scenario: chunks arrive AFTER Deliver
-	// returns (the agent reads stdin, processes, writes its reply
-	// over PTY). Pre-Deliver chunk buffering creates a select-race
-	// that doesn't happen in production; #387's own tests
+	// Chunks arrive AFTER Deliver returns (the agent reads stdin,
+	// processes, writes its reply over PTY). For an agent that is
+	// quicker see TestAQuickAnswerEndsItsTask; #387's own tests
 	// (p1_385_first_message_gate_test.go etc.) cover the sendOffset
 	// mechanism in isolation. K5 proves the K1 knock-write boundary
 	// + silence-finalize + completer path lines up.
@@ -67,10 +133,9 @@ func TestK5_KnockBracketedResponse_EndToEnd(t *testing.T) {
 	// Deliver before it returns; buffered channel receives now).
 	mark := <-markCh
 
-	// Pump subscribed + Deliver wrote the knock + MarkSendNow fired
-	// before returning. sendOffset is now 0 (responseBuf empty at
-	// MarkSendNow time, matching production where the agent hasn't
-	// echoed anything yet).
+	// Pump subscribed + the boundary was set + Deliver wrote the knock
+	// before returning. sendOffset is now 0 (responseBuf empty when it
+	// was set: the agent hadn't printed anything yet).
 	//
 	// Push the agent's reply chunks. Cursor required per #385 P1
 	// silence-finalize gate.
