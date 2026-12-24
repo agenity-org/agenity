@@ -24,14 +24,28 @@ To verify JWKS publication (#225 row B2 + #296):
   # Expected: "EC"
 
 For agent spawning:
-{{- if .Values.rbac.agentSpawn }}
-  Per-namespace Pod create/exec/delete RBAC is in place. PodRunner
-  will spawn agent pods in {{ .Release.Namespace }} using the
-  '{{ include "chepherd.serviceAccountName" . }}' ServiceAccount.
-{{- else }}
-  RBAC disabled; chepherd will use ProcessRunner (rootless podman
-  sibling) — works only in environments where podman is available
-  alongside the chepherd process.
+  With the settings of this chart no agent starts. On Kubernetes chepherd
+  looks for an operator that is not built yet, and each start ends with
+  "operator spawner not yet wired". Agents in pods of their own are not
+  built either.
+
+  What works is one Pod, with the agents beside the daemon. They are not
+  separated from it: they share its resources, and they can use all that
+  the Pod's account may do in the cluster. It needs:
+
+  1. `--set rbac.agentSpawn=false`. With true the Pod's account may read,
+     change and delete the Secrets of the namespace and create Pods there,
+     so the agents could too. False is the default, but an upgrade with
+     `--reuse-values` keeps the true of an earlier version;
+{{- if and .Values.serviceAccount.create .Values.rbac.agentSpawn }}
+     IN THIS RELEASE IT IS TRUE.
 {{- end }}
+  2. an image that also holds the agents' programs (image.repository);
+     the default image does not;
+  3. two settings, for which the chart has no value:
+
+  kubectl --namespace {{ .Release.Namespace }} set env statefulset/{{ include "chepherd.fullname" . }} \
+    CHEPHERD_SPAWNER=podman-sidecar \
+    CHEPHERD_MCP_URL=ws://127.0.0.1:{{ .Values.chepherd.mcpListenPort }}/mcp/ws
 
 Configure further via `helm upgrade --set ...` or a values.yaml override.

@@ -36,7 +36,7 @@ redistributed in this repository under the same license. See ../../LICENSE.
 
 ## Coordination
 
-This lift was agreed via chepherd/chepherd EPIC #49 and openova-io/openova
+This lift was agreed via agenity-org/agenity EPIC #49 and openova-io/openova
 issue #2316. Both teams committed to keeping the wire protocol stable so
 future bug-fixes can be cross-applied. chepherd's MCP server uses the
 `agenity.*` namespace; openova-MCP keeps `gitea.*`, `sandbox.db.*`,
@@ -44,6 +44,6 @@ future bug-fixes can be cross-applied. chepherd's MCP server uses the
 non-colliding by agreement.
 
 Refs:
-- chepherd/chepherd#49 (EPIC), #50 (lift), #51 (this notice)
+- agenity-org/agenity#49 (EPIC), #50 (lift), #51 (this notice)
 - openova-io/openova#2316 (joint EPIC)
 - openova-io/openova tag pty-server-handoff-1.0

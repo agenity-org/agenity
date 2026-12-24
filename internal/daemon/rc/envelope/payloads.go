@@ -1,9 +1,8 @@
 package envelope
 
 // Payload structs for each protocol v1 §4 message type. All clients
-// (daemon, web, iOS, Android) share these shapes via the JSON schema
-// served at https://chepherd.org/schema/v1.json (the Go structs here
-// are the source of truth that schema is generated from).
+// (daemon, web, iOS, Android) share these shapes. No JSON schema is
+// published: the Go structs here are the source of truth.
 
 // RegisterPayload — daemon → peer at connection establishment (§4.register).
 type RegisterPayload struct {
@@ -74,7 +73,7 @@ type VerdictPayload struct {
 // CommandPayload — peer → daemon (§4.command). Operator-initiated action.
 type CommandPayload struct {
 	SessionUUID string         `json:"session_uuid"`
-	Action      string         `json:"action"`   // pause | unpause | refresh | inject | tmux_attach_hint
+	Action      string         `json:"action"` // pause | unpause | refresh | inject | tmux_attach_hint
 	Args        map[string]any `json:"args,omitempty"`
 }
 

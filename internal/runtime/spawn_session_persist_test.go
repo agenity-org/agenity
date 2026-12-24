@@ -11,7 +11,7 @@
 // retire) stitched the SessionRepository contract into the runtime via
 // NewWithStore + cmd/run.go but never updated Runtime.Spawn to write
 // through it. The v0.9.2 e2e walk (PR #214 + the operator walk recorded
-// on chepherd/chepherd#208) surfaced the defect at Step 6 — sessions
+// on #208) surfaced the defect at Step 6 — sessions
 // table empty after 70s wait, shepherd ticking forever over zero rows.
 //
 // This test asserts the post-#216 invariant: NewWithStore + a helper

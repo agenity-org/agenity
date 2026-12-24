@@ -77,10 +77,10 @@ func TestAgentCard_Spec4OptionalFields_RoundTrip(t *testing.T) {
 		Version:         "0.9.4",
 		Capabilities:    AgentCapabilities{Streaming: true},
 		Provider: &AgentProvider{
-			URL:          "https://chepherd.org",
+			URL:          "https://agenity.org",
 			Organization: "chepherd",
 		},
-		DocumentationURL: "https://chepherd.org/docs",
+		DocumentationURL: "https://agenity.org/docs",
 		SupportedInterfaces: []AgentInterface{
 			{
 				URL:             "https://chepherd.test/jsonrpc",
@@ -88,7 +88,7 @@ func TestAgentCard_Spec4OptionalFields_RoundTrip(t *testing.T) {
 				ProtocolVersion: "1.0",
 			},
 		},
-		IconURL: "https://chepherd.org/icon.png",
+		IconURL: "https://agenity.org/icon.png",
 	}
 	body, err := json.Marshal(card)
 	if err != nil {
@@ -113,13 +113,13 @@ func TestAgentCard_Spec4OptionalFields_RoundTrip(t *testing.T) {
 	if got.Provider == nil || got.Provider.Organization != "chepherd" {
 		t.Errorf("provider lost on round-trip: %+v", got.Provider)
 	}
-	if got.DocumentationURL != "https://chepherd.org/docs" {
+	if got.DocumentationURL != "https://agenity.org/docs" {
 		t.Errorf("documentationUrl lost: %q", got.DocumentationURL)
 	}
 	if len(got.SupportedInterfaces) != 1 || got.SupportedInterfaces[0].ProtocolBinding != "JSONRPC" {
 		t.Errorf("supportedInterfaces lost: %+v", got.SupportedInterfaces)
 	}
-	if got.IconURL != "https://chepherd.org/icon.png" {
+	if got.IconURL != "https://agenity.org/icon.png" {
 		t.Errorf("iconUrl lost: %q", got.IconURL)
 	}
 }

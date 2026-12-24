@@ -5,11 +5,11 @@
 //	GET  $REG/peers                 → list of {sid, url}
 //	POST $REG/announce               → { sid, url } — self-announce
 //
-// chepherd.org's directory is the canonical hosted registry, but the
-// schema is open + operator can stand up their own (e.g., a private
-// dial-in directory for an enterprise mesh). The endpoint contract is
-// minimal so a static-file CDN can serve a curated peers.json for
-// air-gapped fleets without needing the announce side.
+// There is no registry for everyone: the schema is open + operators
+// stand up their own (e.g., a private dial-in directory for an
+// enterprise mesh). The endpoint contract is minimal so a static-file
+// CDN can serve a curated peers.json for air-gapped fleets without
+// needing the announce side.
 //
 // Refs #225 row C1.
 package federation

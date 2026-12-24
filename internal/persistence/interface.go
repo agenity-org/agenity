@@ -458,7 +458,7 @@ type Artifact struct {
 // NEW in v0.9.2. Caches Agent Cards for fast discovery.
 // Canonical Cards are served by individual runners at their
 // .well-known URI; this caches them for the daemon's directory plus
-// chepherd.org sync for public agents.
+// the sync of public agents to a public hub.
 
 type AgentCardRepository interface {
 	Get(ctx context.Context, agentSID string) (*AgentCard, error)
@@ -471,7 +471,7 @@ type AgentCard struct {
 	SID              string
 	Name             string
 	Body             []byte // canonical JSON (signed for public agents)
-	PublicVisibility bool   // true → pushed to chepherd.org directory
+	PublicVisibility bool   // true → pushed to a public hub's directory
 	SyncedAt         time.Time
 	UpdatedAt        time.Time
 }

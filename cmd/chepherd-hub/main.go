@@ -5,9 +5,9 @@
 // chepherd-hub is a SEPARATE binary from chepherd (which runs at the
 // operator's premises) so the public-internet surface has its own
 // deploy unit, blast radius, version cadence, and dependency closure.
-// The operator runs chepherd; chepherd.org (or whoever operates the
-// public hub) runs chepherd-hub. Peers reach this binary for the
-// services no single operator can host alone:
+// The operator runs chepherd; whoever operates the public hub runs
+// chepherd-hub. Peers reach this binary for the services no single
+// operator can host alone:
 //
 //	┌──────────────────────────────────────────────────────────────┐
 //	│  chepherd-hub                                                │
