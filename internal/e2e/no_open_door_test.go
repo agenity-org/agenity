@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -147,6 +148,20 @@ func (d *startedDaemon) tools(token string) int {
 	return d.ask(http.MethodPost, "http://"+d.mcp+"/mcp/rpc", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, token)
 }
 
+// saysAuth looks at the word by which the dashboard knows whether to ask for a token.
+func (d *startedDaemon) saysAuth(want string) {
+	d.t.Helper()
+	resp, err := http.Get("http://" + d.http + "/healthz")
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var health struct{ Profile struct{ Auth string } }
+	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil || health.Profile.Auth != want {
+		d.t.Errorf("/healthz says %q in profile.auth (%v), want %q", health.Profile.Auth, err, want)
+	}
+}
+
 func (d *startedDaemon) ask(method, url, body, token string) int {
 	d.t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
@@ -262,6 +277,7 @@ func TestTheModeNoneServesWithoutATokenAndSaysSo(t *testing.T) {
 			dir := t.TempDir()
 			d := startDaemon(t, bin, dir, env)
 			d.serves(d.http, "/healthz")
+			d.saysAuth("none")
 			if got := d.api(""); got != http.StatusOK {
 				t.Errorf("the API answers %d without a token, want 200", got)
 			}
@@ -303,6 +319,7 @@ func TestTheTokenIsReplacedByDeletingItsFileAndRestarting(t *testing.T) {
 	d := startDaemon(t, bin, dir, nil)
 	d.serves(d.http, "/healthz")
 	first := read()
+	d.saysAuth("local")
 	check(d, "", http.StatusUnauthorized)
 	check(d, first, http.StatusOK)
 	out := d.output()

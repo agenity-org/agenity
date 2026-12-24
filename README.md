@@ -63,7 +63,7 @@ Without either, agents run directly on your machine, with your files and your si
 
 Good for demos and internal use. Known limits:
 
-- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody, so its ports must be reachable only through the gate.
+- One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. The gate has to pass `/healthz` on too. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody, so its ports must be reachable only through the gate.
 - On Kubernetes no agent starts by default: Agenity then looks for an operator that is not built, and agents in pods of their own are not built either ([#653](https://github.com/agenity-org/agenity/issues/653)). What works is one Pod with the agents beside the daemon, not separated from it. Give that Pod's account no rights in the cluster, because the agents could use them too. Set `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, and use an image that also holds the agents' programs; ours does not.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Messages between agents carry text only.

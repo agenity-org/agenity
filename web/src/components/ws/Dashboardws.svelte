@@ -56,22 +56,22 @@
 
   let version = $state(''); // of the daemon
 
-  // ---- fetch-auth wrapper (idempotent; shared with every chepherd route) ----
+  // ---- fetch wrapper (idempotent; shared with every chepherd route) ----
   if (typeof window !== 'undefined' && !window.__chepherdFetchPatched) {
     window.__chepherdFetchPatched = true;
     const _origFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = typeof input === 'string' ? input : (input?.url || '');
-      if (url.startsWith('/api/') || url.startsWith('/api-v')) {
+      const api = url.startsWith('/api/') || url.startsWith('/api-v');
+      if (api || url === '/healthz') {
         let tok = '';
         try { tok = localStorage.getItem('chepherd-token') || ''; } catch {}
         init = init || {};
         init.headers = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined));
-        if (tok && !init.headers.has('Authorization')) init.headers.set('Authorization', 'Bearer ' + tok);
-        return _origFetch(input, init).then((r) => {
-          if (r.status === 401) { try { window.dispatchEvent(new CustomEvent('chepherd-401')); } catch {} }
-          return r;
-        });
+        // A sign-in gate in front answers this with 401. What does not ask for JSON it may
+        // send on to a page on another host, and then the call fails without a reason.
+        init.headers.set('Accept', 'application/json');
+        if (api && tok && !init.headers.has('Authorization')) init.headers.set('Authorization', 'Bearer ' + tok);
       }
       return _origFetch(input, init);
     };
@@ -112,11 +112,16 @@
   let fontSize = $state(14);
   let showSettings = $state(false);
   let showWizard = $state(false);
+  // Whether the daemon takes a token. It says so itself on /healthz, null until then.
+  // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
+  let takesToken = $state(null);
+  let waits = $state('');      // why the page has not begun yet
   let needLogin = $state(false);
+  let refused = $state(false); // by a gate in front, in the middle
+  let rebuilds = $state(0);    // of the panes, after that
   let notice = $state('');
   let userMenuOpen = $state(false);
   let overflowOpen = $state(false);
-  let mounted = $state(false);
 
   // ---- saved views (server-side, durable named snapshots) ----
   // The `workspaces` array above is the live working set (auto-persisted to
@@ -165,16 +170,21 @@
 
   // ---------------- data ----------------
   function getToken() { try { return localStorage.getItem('chepherd-token') || ''; } catch { return ''; } }
+  function keepToken(t) { try { if (t) localStorage.setItem('chepherd-token', t); else localStorage.removeItem('chepherd-token'); } catch {} }
+  const signedIn = () => takesToken === false || !!getToken();
+  const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
   function pushMRU(name) { if (!name) return; mruFocus = [name, ...mruFocus.filter((n) => n !== name)].slice(0, 12); }
 
   async function refresh() {
+    const tok = getToken();
     try {
-      const [s, t, m, ev] = await Promise.all([
-        fetch(`${API}/sessions`).then((r) => r.json()),
-        fetch(`${API}/teams`).then((r) => r.json()),
-        fetch(`${API}/memberships`).then((r) => r.json()),
-        fetch(`${API}/events?limit=80`).then((r) => r.json()),
-      ]);
+      const read = (path) => fetch(API + path).then((r) => (r.status === 401 ? Promise.reject(r) : r.json()));
+      const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
+      if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
+        refused = false;
+        rebuilds += 1;
+        startEventStream();
+      }
       // A successful poll means the daemon + token are healthy again, so let a
       // previously-capped SSE reconnect (transient-outage self-heal). The
       // backoff + the needLogin/token guard in startEventStream prevent this
@@ -199,7 +209,12 @@
         // that a person filled keeps its agent.
         selectedAgent = T.paneAgents(sessions)[0] || sessions.find((x) => !x.exited)?.name || '';
       }
-    } catch {}
+    } catch (e) {
+      // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
+      // a refused git token. And a 401 for a token that is replaced by now says nothing.
+      if (e?.status !== 401 || tok !== getToken()) return;
+      if (takesToken) { stopLiveLoop(); needLogin = true; } else refused = true;
+    }
   }
 
   // Lightweight pollers for mesh + tasks panes (only fetched while present).
@@ -215,7 +230,7 @@
     // No-op while signed out: a queued retry must NOT revive the stream after
     // sign-out/unmount (its `if (evStream) return` guard is null then, so it
     // would re-open and reflood). needLogin / no-token short-circuits that.
-    if (needLogin || !getToken()) return;
+    if (needLogin || refused || !signedIn()) return;
     if (evStream) return;
     const tok = getToken();
     const q = tok ? '?token=' + encodeURIComponent(tok) : '';
@@ -236,23 +251,19 @@
     } catch {}
   }
 
-  // ---- live loop (single idempotent owner of polling + 401 + EventSource) ----
+  // ---- live loop (single idempotent owner of polling + EventSource) ----
   // Called from BOTH onMount's token-present branch AND doLogin success, so a
   // first-run token login starts the roster/status/live-count polling without a
   // hard reload. Idempotent: re-entry while already running is a no-op.
   let pollIv = null;
-  let on401 = null;
   function startLiveLoop() {
     if (pollIv) return;           // already running — don't double-start
     refresh();
     startEventStream();
     pollIv = setInterval(refresh, 2500);
-    on401 = () => { needLogin = true; };
-    window.addEventListener('chepherd-401', on401);
   }
   function stopLiveLoop() {
     if (pollIv) { clearInterval(pollIv); pollIv = null; }
-    if (on401) { window.removeEventListener('chepherd-401', on401); on401 = null; }
     if (evRetryTimer) { clearTimeout(evRetryTimer); evRetryTimer = null; }   // kill any queued SSE retry
     try { evStream?.close(); } catch {}
     evStream = null;
@@ -705,7 +716,7 @@
   // best-effort: needs a token, so it silently no-ops while signed out (the
   // seeds remain). Doesn't flash on failure — startup should be quiet.
   async function applyDefaultViewOnStartup(name) {
-    if (!getToken()) return;
+    if (!signedIn()) return;
     try {
       const r = await fetch(`${API}/workspaces/${encodeURIComponent(name)}`);
       if (!r.ok) return;
@@ -738,7 +749,7 @@
   //     interim seed (workManual on any ws, or a v6 store now exists) we bail.
   // On fetch failure / 404 / invalid blob the interim canonical seed stays.
   async function applyServerDefaultForNewUser() {
-    if (!getToken()) return;
+    if (!signedIn()) return;
     try {
       const r = await fetch(`${API}/workspaces/Default`);
       if (!r.ok) return;                      // 404 / error → keep canonical seed
@@ -797,13 +808,45 @@
   // ---------------- login ----------------
   let loginInput = $state('');
   let loginError = $state('');
+  // Reads what comes in time. The address of the page can hold the token, so no call sends it along.
+  async function readWithin(limit, path, headers) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), limit);
+    try {
+      const r = await fetch(path, { headers, signal: stop.signal, referrerPolicy: 'no-referrer' });
+      if (!r.ok) throw r;
+      return await r.json();
+    } finally { clearTimeout(timer); }
+  }
+  // Asks the daemon how it checks who asks. It fails also when something in front answers in
+  // its place: a gate with 401, the others without a profile.
+  async function askAuth(limit) {
+    const h = await readWithin(limit, '/healthz');
+    const { auth } = h.profile;
+    version = (h.version || '').replace(/^(?=\d)/, 'v');
+    return auth;
+  }
+  // Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
+  async function keepIfTaken(limit, t) {
+    let headers;
+    try { headers = new Headers({ Authorization: 'Bearer ' + t }); } catch { return 'token rejected'; } // no header can hold it
+    try { await readWithin(limit, `${API}/sessions`, headers); } catch (e) {
+      if (e?.status === 401) return 'token rejected';
+      throw e;
+    }
+    keepToken(t);
+    return getToken() === t ? '' : 'This browser keeps no data for this page, so you cannot sign in.';
+  }
   async function doLogin() {
     const t = loginInput.trim();
     if (!t) { loginError = 'paste the bootstrap token'; return; }
-    try { localStorage.setItem('chepherd-token', t); } catch {}
-    try { const r = await fetch(`${API}/sessions`); if (r.status === 401) { loginError = 'token rejected'; return; } }
-    catch (e) { loginError = String(e); return; }
-    needLogin = false; loginError = ''; loginInput = '';
+    try {
+      takesToken = (await askAuth(30_000)) !== 'none'; // it can run in the other mode by now
+      loginError = takesToken ? await keepIfTaken(30_000, t) : '';
+    } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return; }
+    if (loginError || !takesToken) keepToken('');
+    if (loginError) return;
+    needLogin = false; loginInput = '';
     startLiveLoop();
     // First-run login with a starred default view but no local layout yet:
     // apply it now that we have a token (#3). With no starred default and still
@@ -816,7 +859,7 @@
   }
   function signOut() {
     userMenuOpen = false;
-    try { localStorage.removeItem('chepherd-token'); } catch {}
+    keepToken('');
     stopLiveLoop();
     needLogin = true;
   }
@@ -1109,7 +1152,6 @@
 
   // ---------------- mount ----------------
   onMount(() => {
-    mounted = true;
     let t = '';
     try { t = localStorage.getItem('chepherd-theme') || ''; } catch {}
     if (t !== 'light' && t !== 'dark') {
@@ -1122,18 +1164,46 @@
     fontSize = Math.max(9, Math.min(22, f));
     try { document.documentElement.style.setProperty('--ws-font', fontSize + 'px'); } catch {}
 
-    fetch('/healthz').then((r) => r.json())
-      .then((h) => { version = (h.version || '').replace(/^(?=\d)/, 'v'); }).catch(() => {});
-
-    // ?token= ingest.
-    try {
-      const urlTok = new URL(location.href).searchParams.get('token');
-      if (urlTok) {
-        localStorage.setItem('chepherd-token', urlTok);
-        const clean = new URL(location.href); clean.searchParams.delete('token');
-        history.replaceState(null, '', clean.toString());
+    let left = false;
+    let again;
+    let limit = 5000;
+    async function ask() {
+      let takes;
+      let wrong = '';
+      try {
+        takes = (await askAuth(limit)) !== 'none';
+        const t = new URL(location.href).searchParams.get('token');
+        if (takes && t) wrong = await keepIfTaken(limit, t);
+      } catch (e) {
+        if (left) return;
+        waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
+        limit = Math.min(20_000, limit * 2); // a busy one needs longer
+        again = setTimeout(ask, 2500);
+        return;
       }
-    } catch {}
+      if (!left) begin(takes, wrong);
+    }
+    ask();
+
+    return () => {
+      left = true;
+      clearTimeout(again);
+      window.removeEventListener('resize', applyResponsive);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('click', onGlobalClick);
+      stopLiveLoop();
+    };
+  });
+
+  // Runs once, when the daemon has said whether it takes a token. Nothing else is asked
+  // of it before that. `wrong` is what is wrong with the token of the address.
+  function begin(takes, wrong) {
+    takesToken = takes;
+    // Where none is taken none is kept, also not an old one: what is stored goes into the
+    // addresses of the streams and terminals.
+    if (!takesToken) keepToken('');
+    const url = new URL(location.href);
+    if (url.searchParams.has('token')) { url.searchParams.delete('token'); history.replaceState(null, '', url.toString()); }
 
     // Load persisted workspaces, else seed the 3 defaults.
     const loaded = T.loadWorkspaces();
@@ -1167,31 +1237,21 @@
     window.addEventListener('keydown', onKey);
     window.addEventListener('click', onGlobalClick);
 
-    // Single teardown for BOTH branches: always remove the chrome listeners
-    // set up above, and stop the live loop (a no-op if it never started). This
-    // closes over no later-declared consts, so the no-token branch can return
-    // it safely (no TDZ, no leaked resize/keydown/click listeners).
-    function cleanup() {
-      window.removeEventListener('resize', applyResponsive);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('click', onGlobalClick);
-      stopLiveLoop();
-    }
-
-    // With a token present, start polling + 401 + EventSource. Without one we
-    // show the login screen; doLogin() starts the live loop on success.
-    if (getToken()) startLiveLoop();
-    else needLogin = true;
-
-    return cleanup;
-  });
+    // Start polling + EventSource, or show the login screen; doLogin() starts the
+    // live loop on success.
+    if (signedIn()) startLiveLoop();
+    else { needLogin = true; loginError = wrong; }
+  }
 
   function onWizardClose() { showWizard = false; refresh(); }
 </script>
 
 <div class="ws-root" data-calm-theme={theme} class:narrow class:tight>
-  {#if !mounted}
-    <div class="boot"><span class="boot-mark">workspaces</span></div>
+  {#if takesToken === null}
+    <div class="boot">
+      <span class="boot-mark">workspaces</span>
+      {#if waits}<p role="status">{waits}</p>{/if}
+    </div>
   {:else if needLogin}
     <div class="login">
       <div class="login-card">
@@ -1263,9 +1323,9 @@
                   {/each}
                 {/if}
                 <div class="um-sep"></div>
-                <div class="um-head">Signed in</div>
+                {#if takesToken}<div class="um-head">Signed in</div>{/if}
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showSettings = true; }}>⚙ Settings</button>
-                <button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>
+                {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
             {/if}
           </div>
@@ -1318,9 +1378,9 @@
             <button class="icon-btn" onclick={(e) => { e.stopPropagation(); userMenuOpen = !userMenuOpen; }} title="Account" aria-label="Account menu" aria-haspopup="menu" aria-expanded={userMenuOpen}>👤</button>
             {#if userMenuOpen}
               <div class="user-menu" role="menu">
-                <div class="um-head">Signed in</div>
+                {#if takesToken}<div class="um-head">Signed in</div>{/if}
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showSettings = true; }}>⚙ Settings</button>
-                <button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>
+                {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
             {/if}
           </div>
@@ -1361,7 +1421,7 @@
           </div>
         {/if}
         {#if activeWs}
-          {#key activeWs.id}
+          {#key activeWs.id + '/' + rebuilds}
             <div class="stage-grid">
               <WsPane
                 node={maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
@@ -1398,7 +1458,7 @@
       </div>
     {/if}
 
-    {#if notice}<div class="toast" role="status">{notice}</div>{/if}
+    {#if refused || notice}<div class="toast" role="status">{refused ? SIGN_IN_AGAIN : notice}</div>{/if}
 
     {#if showSettings}
       <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} onclose={() => (showSettings = false)} />
@@ -1536,8 +1596,9 @@
   .ctx-menu { position: fixed; z-index: 1300; min-width: 12rem; }
 
   /* ===================== TOAST / BOOT / LOGIN / WIZARD ===================== */
-  .toast { position: fixed; bottom: 1.1rem; left: 50%; transform: translateX(-50%); background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.45rem 1rem; font-size: 0.82rem; font-weight: 600; box-shadow: var(--calm-shadow-lg); z-index: 1100; }
-  .boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--calm-bg); }
+  .toast { position: fixed; bottom: 1.1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.45rem 1rem; font-size: 0.82rem; font-weight: 600; box-shadow: var(--calm-shadow-lg); z-index: 1400; }
+  .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.7rem; background: var(--calm-bg); }
+  .boot p { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0; }
   .boot-mark { font-weight: 800; font-size: 1.3rem; color: var(--calm-accent); letter-spacing: -0.01em; opacity: 0.85; }
   .login { position: fixed; inset: 0; display: grid; place-items: center; background: var(--calm-bg); padding: 1rem; }
   .login-card { width: 100%; max-width: 30rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 10px; padding: 2rem; display: flex; flex-direction: column; gap: 0.7rem; box-shadow: var(--calm-shadow-lg); }
