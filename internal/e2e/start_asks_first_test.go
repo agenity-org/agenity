@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,7 +17,8 @@ import (
 )
 
 // A podman that says yes to everything. $QUESTION is what the container does in which
-// start.sh asks the image; what touches Agenity itself is noted in $CALLS.
+// start.sh asks the image; what touches Agenity itself is noted in $CALLS, and how it is
+// started in $CALLS.start. $BACKEND is what makes podman's networks.
 const podmanAsked = `#!/bin/bash
 case "$1 $2" in
 "--version ") echo "podman version 3.4.4";;
@@ -24,11 +26,12 @@ case "$1 $2" in
 "ps -aq") grep -qs stop "$CALLS" || echo 0123456789ab;;
 "port chepherd") printf '8080/tcp -> 127.0.0.1:8083\n9090/tcp -> 127.0.0.1:9090\n';;
 "image exists") [ "$3" != "$MISSING" ];;
+"info --format") echo "$BACKEND";;
 "pull "*) echo "pull $2" >> "$CALLS"; [ "$MISSING" = elsewhere/agenity ];;
 "build "*) echo build >> "$CALLS";;
 "stop "* | "rm "*) echo stop >> "$CALLS";;
 run*)
-  if [[ " $* " == *" --name chepherd "* ]]; then echo start >> "$CALLS"
+  if [[ " $* " == *" --name chepherd "* ]]; then echo start >> "$CALLS"; printf '%s\n' "$@" > "$CALLS.start"
     [ "$PWD" -ef "$CLONE" ] && [[ " $* " == *" $PWD/web/dist:/app/web/dist:ro "* ]] || exit 125
   else eval "$QUESTION"; fi;;
 esac
@@ -78,6 +81,33 @@ func startWithStandIns(t *testing.T, clone string, limit int, env ...string) (cm
 		"MISSING=", "CHEPHERD_IMAGE=", "CHEPHERD_PORT=", "CHEPHERD_AGENT_IMAGE=", "CHEPHERD_SKIP_AGENT_IMAGE_CHECK=")
 	cmd.Env = append(cmd.Env, env...)
 	return cmd, calls
+}
+
+// Only this machine reaches the ports of Agenity, whatever makes podman's networks.
+func TestStartOpensThePortsToThisMachineOnly(t *testing.T) {
+	clone := cloneWithDashboard(t)
+	for backend, own := range map[string]bool{"netavark": true, "something else": false} {
+		cmd, calls := startWithStandIns(t, clone, 60, "QUESTION=:", "BACKEND="+backend)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", backend, err, out)
+		}
+		b, err := os.ReadFile(calls + ".start")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if args := string(b); strings.Contains(args, "--network\nchepherd-net\n") != own {
+			t.Errorf("%s: another network than this test is about:\n%s", backend, args)
+		}
+		var ports []string
+		for args := strings.Split(string(b), "\n"); len(args) > 1; args = args[1:] {
+			if args[0] == "-p" || args[0] == "--publish" {
+				ports = append(ports, args[1])
+			}
+		}
+		if want := []string{"127.0.0.1:8083:8080", "127.0.0.1:9090:9090"}; !slices.Equal(ports, want) {
+			t.Errorf("%s: it opens %q, want %q", backend, ports, want)
+		}
+	}
 }
 
 // Ctrl-C during the question ends start.sh at once, and the question too.

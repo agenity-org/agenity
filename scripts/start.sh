@@ -117,15 +117,9 @@ mkdir -p "${STATE_DIR}" "${REPOS_DIR}"
 # Stop any existing instance, with its agents
 scripts/stop.sh >/dev/null
 
-# #398 P0 v2 — chepherd-net podman network. Option A (bind 0.0.0.0:9090)
-# fixed the host side of the port-mapping but slirp4netns isolates
-# rootless containers from host loopback at the kernel level; agents
-# still got "Network is unreachable" connecting to 10.0.2.2:9090.
-# Option B per architect: create a shared user-defined podman network
-# both chepherd container and every agent container attach to. Agents
-# reach the MCP server via container-name DNS (ws://chepherd:9090/mcp/ws)
-# without any host-loopback gymnastics. Sets up cleanly for v0.9.4
-# Option C (full sibling-pod architecture).
+# The network of Agenity's own container: chepherd-net where podman can make
+# one, else podman's default. The agents share the network of this container
+# (below), so they reach Agenity's tools either way.
 #
 # #403 P0 — chepherd-net depends on a working podman network backend.
 # Podman 4.x+ ships netavark by default and needs no extra packages.
@@ -134,8 +128,7 @@ scripts/stop.sh >/dev/null
 # default install the CNI plugins are missing → chepherd container
 # fails to start with "failed to mount netns directory for rootless
 # cni: no such file or directory" (architect's #403 repro). Detect
-# the backend up-front + fall back to slirp4netns + propagate the
-# choice to the runtime so agents get the matching network mode.
+# the backend up-front + fall back to podman's default network.
 NETWORK_BACKEND="$(podman info --format '{{.Host.NetworkBackend}}' 2>/dev/null || echo unknown)"
 # Podman 3.x older builds (e.g. Ubuntu 22.04's 3.4.4) don't expose the
 # Host.NetworkBackend field — the template eval errors + empty string is
@@ -183,9 +176,10 @@ esac
 # no slirp4netns gateway hops, no port forwards. Works on every podman
 # version with shared-netns support (essentially all of them).
 #
-# The chepherd container itself still uses chepherd-net (when CNI/netavark
-# work) OR slirp4netns (fallback) — both publish 9090 to host so operator
-# can curl from host. Agents bypass this entirely via shared netns.
+# The chepherd container itself uses chepherd-net or podman's default
+# network. Either way both ports are published on 127.0.0.1 only: this
+# machine reaches them, for `agenity doctor` and programs of your own, and
+# no other one. The agents need no published port.
 #
 # AGENT_NETWORK_ENV propagates the runtime's matching defaults: when an
 # operator wants to OVERRIDE the shared-netns architecture (e.g., agents
@@ -195,13 +189,11 @@ AGENT_NETWORK_ENV=(-e "CHEPHERD_CONTAINER_NETWORK=container:chepherd" -e "CHEPHE
 if [ "${USE_CHEPHERD_NET}" -eq 1 ]; then
   podman network create chepherd-net 2>/dev/null || true
   NETWORK_ARGS=(--network chepherd-net)
-  HOST_PORT_BIND="127.0.0.1"
   echo "→ chepherd container: chepherd-net (backend=${NETWORK_BACKEND})" >&2
   echo "→ agent containers: container:chepherd (shared netns — bypasses CNI plumbing)" >&2
 else
   NETWORK_ARGS=()
-  HOST_PORT_BIND="0.0.0.0"
-  echo "→ chepherd container: slirp4netns (CNI/netavark unavailable, host loopback fallback)" >&2
+  echo "→ chepherd container: podman's default network (CNI/netavark unavailable)" >&2
   echo "→ agent containers: container:chepherd (shared netns — bypasses CNI entirely; #414 architectural fix)" >&2
   echo "   (Multi-agent MCP works because agents share chepherd's netns; no host loopback hop needed.)" >&2
   echo "" >&2
@@ -223,23 +215,14 @@ podman run \
   --rm \
   --detach \
   "${NETWORK_ARGS[@]}" \
-  `# ↑ #398 P0 v2 + #403 fallback: NETWORK_ARGS expands to "--network chepherd-net" when CNI/` \
-  `# netavark plugins are present, OR to nothing (default slirp4netns) when the backend isn't` \
-  `# functional. The runtime gets the matching CHEPHERD_CONTAINER_NETWORK + CHEPHERD_MCP_URL` \
-  `# via AGENT_NETWORK_ENV below so agentNetwork() and the MCP URL default both pick the` \
-  `# fallback path consistently.` \
+  `# ↑ #403 fallback: NETWORK_ARGS expands to "--network chepherd-net" when CNI/netavark` \
+  `# plugins are present, OR to nothing (podman's default network) when the backend isn't` \
+  `# functional.` \
   -e HOME=/home/chepherd \
   -p "127.0.0.1:${PORT}:8080" \
-  -p "${HOST_PORT_BIND}:9090:9090" \
-  `# ↑ #398 v2: 127.0.0.1 binding when chepherd-net is active (agents use container DNS).` \
-  `# 0.0.0.0 binding when falling back to slirp4netns (agents need to reach the host loopback` \
-  `# via 10.0.2.2; #398 v1 caveat about kernel-level isolation still applies but this is the` \
-  `# best we can do without CNI). v0.9.4 Option C drops this mapping entirely.` \
+  -p "127.0.0.1:9090:9090" \
   "${AGENT_NETWORK_ENV[@]}" \
-  `# ↑ #403 P0: propagate the chepherd-net-vs-fallback choice to the runtime so agentNetwork()` \
-  `# and the MCP URL default match what scripts/start.sh actually achieved. Without this, the` \
-  `# runtime might pick chepherd-net for agents while chepherd itself fell back to slirp4netns,` \
-  `# and agent spawns would error out trying to attach to a non-existent network.` \
+  `# ↑ #403 P0 + #414: the agents share this container's network, whichever it is.` \
   -v "${STATE_DIR}:/home/chepherd/.local/state/chepherd:rw" \
   "${CLAUDE_MOUNTS[@]}" \
   -v "${REPOS_DIR}:/home/chepherd/repos:rw" \
