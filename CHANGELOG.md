@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Security
+
+- **With `scripts/start.sh`, only your own machine reaches the port for the agents' tools (9090) now.** When podman had neither netavark nor the CNI plugins, other machines in your network could reach it too. Whoever uses the tools there needs a credential, but before 0.10.0 not in every setting, for example not with the sign-in mode `none`. Start Agenity again with the new script.
+
 ### Fixed
 
 - A task that was sent to an agent through `chepherd-runner` could stay at "working" for ever, although the agent had answered. That could happen when the answer came very quickly. And whoever sent a message to an agent that had just ended waited for ever; now there is an error, and the task counts as failed.
