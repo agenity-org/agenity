@@ -226,10 +226,17 @@ squash-merges into main:
 ```sh
 cd worktree-for-B
 git fetch origin main
+git switch -c <B-branch>-2
 git rebase --onto origin/main <A-tip-sha>
 # resolve any conflicts (usually trivial — A's diff already lives on main)
-git push --force-with-lease
+git push -u origin <B-branch>-2
 ```
+
+The rebased commits go to a new branch, and a new PR takes the
+place of the old one. No branch is ever pushed with force: `main`
+refuses it, and on any other branch it removes what somebody else
+may have added or reviewed. Close the old PR. Better still, open
+PR B only after A is merged.
 
 The `--onto` form replays only B's commits (skips A's old commits)
 onto post-A main. Plain `git rebase origin/main` from a stacked
@@ -237,11 +244,12 @@ branch tries to replay both A's old commits + B's commits and
 gets confused.
 
 When B is opened, set the GitHub PR's base to A's branch (not
-main). Once A merges, GitHub auto-retargets B's base to main.
+main). GitHub changes B's base to main only when A's branch is
+deleted after the merge.
 
 **PR(s)**: every stacked-PR series in the v0.9.4 cycle. **Memory**:
 `feedback_pr_conflict_resolution.md`. **Principle**: §6 GitHub
-disciplines (conventional commit history, no force-push to main).
+disciplines (conventional commit history, no forced push).
 
 ---
 
