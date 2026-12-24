@@ -1,10 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// The tests that need only the built page (web/dist). Each one starts its own
-// stand-in for the daemon (tests/stand-in.ts), so nothing else has to run.
+// The tests of the built page (web/dist). Each one starts its own stand-in for the
+// daemon (tests/stand-in.ts), or the program itself (tests/program.ts).
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['wizard.spec.ts', 'sign-in.spec.ts'],
+  testMatch: ['wizard.spec.ts', 'sign-in.spec.ts', 'foreign-page*.spec.ts'],
   fullyParallel: true,
   reporter: 'list',
   use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } },

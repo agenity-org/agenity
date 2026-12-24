@@ -291,6 +291,21 @@ func TestTheModeNoneServesWithoutATokenAndSaysSo(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "auth.printed")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("a token was issued that nothing checks (%v)", err)
 			}
+			// "Nobody" is not a browser with another website open.
+			r, err := http.NewRequest(http.MethodPost, "http://"+d.http+"/api/v1/sessions", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Header.Set("Origin", "https://foreign.example")
+			resp, err := http.DefaultClient.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("the API answers %d for another website, want 403", resp.StatusCode)
+			}
+			d.shows(`refused: a browser asked for a page at "https://foreign.example"`)
 		})
 	}
 }

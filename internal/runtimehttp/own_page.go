@@ -1,0 +1,140 @@
+package runtimehttp
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ownPageOnly is in front of all routes: from a browser only Agenity's own page uses
+// them, and no other page shows it inside itself.
+//
+// A browser sends what every open page asks for, so the cookie of a sign-in gate or
+// the person's own machine does not say who wants it. The browser does, and a page
+// cannot change that: in Sec-Fetch-Site, or in Origin for a WebSocket and for plain
+// http to another machine. A page on another port or subdomain is a foreign one too.
+// Programs that are no browser send neither, and pass.
+//
+// asksNobody is true in the mode "none", without the sign-in token.
+func ownPageOnly(next http.Handler, asksNobody bool, terminal io.Writer) http.Handler {
+	var mu sync.Mutex
+	told := map[string]time.Time{} // when the terminal last said it about a page
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Agenity shows no page of its own in a frame either.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "DENY") // for browsers that do not know the first
+		why := refusal(r, asksNobody)
+		if why == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A page can ask without end. It gets one line a minute, and does not hide
+		// the line about the page of a person whose proxy is not set up right.
+		page := r.Header.Get("Origin")
+		mu.Lock()
+		maps.DeleteFunc(told, func(_ string, at time.Time) bool { return time.Since(at) >= time.Minute })
+		if _, lately := told[page]; !lately && len(told) < 10 {
+			told[page] = time.Now()
+			fmt.Fprintln(terminal, "warning: "+why)
+		}
+		mu.Unlock()
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": why})
+	})
+}
+
+// refusal says why a request is refused, and what a person can do about it. It is
+// empty for one that is not.
+func refusal(r *http.Request, asksNobody bool) string {
+	origin := r.Header.Get("Origin")
+	switch {
+	case onlyShowsThePage(r):
+		return ""
+	case forForeignPage(r):
+		page := "another page"
+		if origin != "" {
+			page = fmt.Sprintf("a page at %.200q", origin)
+		}
+		return fmt.Sprintf("refused: a browser asked for %s, and the address here is %.200q (X-Forwarded-Host %.200q). "+
+			"If that page is Agenity's own, the proxy in front of Agenity must pass on the address in the browser, in the header Host or X-Forwarded-Host. "+
+			"If you do not know that page, another website tried to use this Agenity.",
+			page, r.Host, r.Header.Get("X-Forwarded-Host"))
+	case asksNobody && nameProvesNothing(r):
+		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Over plain http that name does not show that the page is Agenity's own, and here nobody has to sign in (AGENITY_AUTH_MODE=none). "+
+			"Open the dashboard over https, or at the IP address, or use the sign-in token: start Agenity without that setting.", origin)
+	}
+	return ""
+}
+
+// onlyShowsThePage is true for the dashboard and its files, which a link on another
+// website may open. The API is for the page itself, and some of its GETs do something:
+// open a terminal or a stream, or ask a provider with a stored key.
+func onlyShowsThePage(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		!strings.HasPrefix(r.URL.Path, "/api") && r.Header.Get("Upgrade") == ""
+}
+
+var crossOrigin http.CrossOriginProtection
+
+func forForeignPage(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	ask := *r
+	ask.Method = http.MethodPost // it lets every GET pass
+	ask.Host = withoutUsualPort(r.Host, origin)
+	if crossOrigin.Check(&ask) == nil {
+		return false
+	}
+	// A proxy that changes Host names the one in the browser here, the first if there
+	// are several. A foreign page cannot do that: the browser asks for permission
+	// before it sends a header that a page has set, and gets none.
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	ask.Host = withoutUsualPort(first, origin)
+	return ask.Host == "" || crossOrigin.Check(&ask) != nil
+}
+
+// withoutUsualPort takes the port away that a browser leaves out of an address and
+// some proxies add.
+func withoutUsualPort(host, origin string) string {
+	if strings.HasPrefix(origin, "https:") {
+		return strings.TrimSuffix(host, ":443")
+	}
+	return strings.TrimSuffix(host, ":80")
+}
+
+// nameProvesNothing is true for what a browser asks over plain http at a name that
+// anybody can register. With https a certificate belongs to the name. Nobody registers
+// an IP address, a name without a dot, or one with the endings here.
+func nameProvesNothing(r *http.Request) bool {
+	page, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil {
+		return false
+	}
+	switch page.Scheme {
+	case "http":
+	case "https":
+		// So the page came. The request did too when it has Sec-Fetch-Site or is a
+		// WebSocket, which a browser allows such a page over https only. An older Safari
+		// sends no Sec-Fetch-Site, but the dashboard sends X-Agenity-Page with every
+		// request. From https to plain http a page needs a permission for that header,
+		// and gets none here. Authorization does not count: a browser adds a password
+		// by itself.
+		if r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Upgrade") != "" || r.Header.Get("X-Agenity-Page") != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	name := strings.ToLower(strings.TrimSuffix(page.Hostname(), "."))
+	if _, err := netip.ParseAddr(name); err == nil || !strings.Contains(name, ".") {
+		return false
+	}
+	return !slices.ContainsFunc([]string{".localhost", ".local", ".lan", ".internal", ".home.arpa", ".test"}, func(ending string) bool {
+		return strings.HasSuffix(name, ending)
+	})
+}

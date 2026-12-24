@@ -71,6 +71,9 @@
         // A sign-in gate in front answers this with 401. What does not ask for JSON it may
         // send on to a page on another host, and then the call fails without a reason.
         init.headers.set('Accept', 'application/json');
+        // By this the daemon knows its own page where the browser does not say it, as an older
+        // Safari behind such a gate. A page from somewhere else gets no permission to send it.
+        init.headers.set('X-Agenity-Page', '1');
         if (api && tok && !init.headers.has('Authorization')) init.headers.set('Authorization', 'Bearer ' + tok);
       }
       return _origFetch(input, init);

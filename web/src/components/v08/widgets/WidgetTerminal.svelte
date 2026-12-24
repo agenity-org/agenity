@@ -178,11 +178,12 @@
         // PERMANENT: never retry it (that was the 404 reconnect loop). Only
         // auto-reconnect a connection that had successfully opened (a real
         // transient drop) AND only while the session is still live-listed.
+        const stillLive = (sessions || []).some(s => s.name === name && s.live !== false);
         if (!everOpened) {
-          if (term) { try { term.write('\r\n\x1b[90m[session unavailable — it is no longer running]\x1b[0m\r\n'); } catch {} }
+          const why = stillLive ? 'no connection to this terminal; the output of `agenity run` can say why' : 'session unavailable — it is no longer running';
+          if (term) { try { term.write(`\r\n\x1b[90m[${why}]\x1b[0m\r\n`); } catch {} }
           return;
         }
-        const stillLive = (sessions || []).some(s => s.name === name && s.live !== false);
         if (!stillLive) return;
         wsReconnectAttempts++;
         if (wsReconnectAttempts > 8) return;
