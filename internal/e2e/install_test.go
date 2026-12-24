@@ -351,3 +351,32 @@ func TestTheDownloadingInstallerLeavesAnOldMacAlone(t *testing.T) {
 		})
 	}
 }
+
+// Whatever the umask is, other users may run the program. An agent in a container is one,
+// when root runs Agenity.
+func TestTheInstallersLetOthersRunTheProgram(t *testing.T) {
+	i := newInstallation(t, false)
+	program := filepath.Join(i.home, ".local/bin/chepherd")
+	code, out := i.run("sh", "-c", `umask 077; exec bash "$0"`, filepath.Join(repository(t), "install.sh"))
+	i.started(out)
+	if code != 0 || mode(t, program) != 0o755 {
+		t.Errorf("install.sh: exit code %d, the program has %v: %s", code, mode(t, program), out)
+	}
+
+	home, tools := t.TempDir(), t.TempDir()
+	for name, does := range map[string]string{
+		// The first call asks for the newest version, the second fetches it.
+		"curl": `case "$1" in -sL) echo https://example.org/releases/tag/v9.9.9;; *) echo > "$4";; esac`,
+		"tar":  `printf '#!/bin/sh\n' > "$4/chepherd"`,
+	} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+does+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("sh", "-c", `umask 077; exec sh "$0"`, filepath.Join(repository(t), "web/public/install.sh"))
+	cmd.Env = []string{"HOME=" + home, "PATH=" + tools + ":" + os.Getenv("PATH"), "TMPDIR=" + tools}
+	b, err := cmd.CombinedOutput()
+	if program = filepath.Join(home, ".local/bin/chepherd"); err != nil || mode(t, program) != 0o755 {
+		t.Errorf("web/public/install.sh: %v, the program has %v: %s", err, mode(t, program), b)
+	}
+}

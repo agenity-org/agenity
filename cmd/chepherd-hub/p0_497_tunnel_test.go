@@ -151,7 +151,7 @@ func TestWaveF7_RelayInbound_NoTunnel_502(t *testing.T) {
 
 func TestWaveF7_RelayInbound_HappyPath_RoundTripsBodyBlind(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, srv := newHubServer(t, &config{})
 
 	// Bob registers a tunnel.
 	wsURL := strings.Replace(hub.URL, "http://", "ws://", 1) + "/v1/relay/tunnel"
@@ -162,6 +162,11 @@ func TestWaveF7_RelayInbound_HappyPath_RoundTripsBodyBlind(t *testing.T) {
 		t.Fatalf("bob dial: %v", err)
 	}
 	defer bobConn.Close()
+
+	// The hub answers the handshake before it registers the tunnel.
+	for limit := time.Now().Add(5 * time.Second); srv.tunnels.active() == 0 && time.Now().Before(limit); {
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	// Bob's stub runner — reads frames + echoes the request body
 	// back with status 200 + a sentinel header.

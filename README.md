@@ -29,7 +29,7 @@ make agent-image                                       # the image agents run in
 scripts/start.sh
 ```
 
-Agents can read and change everything in `~/repos`, the folder they work in.
+Agents work in `~/repos`. They can read and change there what every user of your machine can. To let them change a repository of yours, open it to all: `chmod -R o+rwX ~/repos/<repository>`. Git then asks the agent once to confirm the folder, because it belongs to somebody else. An agent that `agenity run` starts (below) does not need that.
 
 Open <http://127.0.0.1:8083/app/> and paste the sign-in token:
 
@@ -55,7 +55,9 @@ agenity run
 
 It prints the address of the dashboard and the file with the sign-in token. It stays in the foreground, and Ctrl-C ends it and its agents. A program that you build yourself contains the dashboard only with `go build -tags dashboard .`, after `npm ci && npm run build` in `web`; `agenity version` says whether it does.
 
-Where Docker is running and podman is not used, build the image with `docker build -t chepherd-agent:latest -f Dockerfile.agent .`; agents do not start without it.
+For agents in containers, build the image they run in, in a clone of this repository: with podman `make agent-image`, with Docker `docker build -t chepherd-agent:latest -f Dockerfile.agent .`. Then start Agenity again. Nothing has to be set for the agents to have Agenity's tools; `agenity doctor` checks whether they do. With podman the first agent takes about half a minute longer to start: podman makes a copy of the image for your user, which needs about 4 GB on the disk. Where Docker is running and podman is not used, agents do not start without the image. Where Docker runs without root (rootless) they do not start at all: use podman there. Start Agenity as a user who is not root. On a Mac and with Docker Desktop agents in containers have not been tried yet.
+
+An agent in a container works with your user number, so that it can write in the folder that you start it in. What it leaves there runs with your rights when you use it on your machine, for example a script, a Git hook, or a setting in `.git/config` that git obeys already at `git status`. If you do not trust what an agent works on, give it a clone of its own. If it broke out of its container, it could reach your files, and SELinux would not stop it, because its labels are switched off for these containers. An agent in a container reaches the internet, your local network, and what listens on all addresses of your machine.
 
 Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
 

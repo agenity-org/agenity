@@ -77,8 +77,8 @@ fi
 
 mkdir -p "${STATE_DIR}" "${REPOS_DIR}"
 
-# Stop any existing instance
-podman rm -f chepherd 2>/dev/null || true
+# Stop any existing instance, with its agents
+"$(dirname "$0")/stop.sh" >/dev/null
 
 # #398 P0 v2 — chepherd-net podman network. Option A (bind 0.0.0.0:9090)
 # fixed the host side of the port-mapping but slirp4netns isolates
@@ -189,7 +189,7 @@ exec podman run \
   `# ↑ #398 P0 v2 + #403 fallback: NETWORK_ARGS expands to "--network chepherd-net" when CNI/` \
   `# netavark plugins are present, OR to nothing (default slirp4netns) when the backend isn't` \
   `# functional. The runtime gets the matching CHEPHERD_CONTAINER_NETWORK + CHEPHERD_MCP_URL` \
-  `# via AGENT_NETWORK_ENV below so agentNetworkMode() and the MCP URL default both pick the` \
+  `# via AGENT_NETWORK_ENV below so agentNetwork() and the MCP URL default both pick the` \
   `# fallback path consistently.` \
   -e HOME=/home/chepherd \
   -p "127.0.0.1:${PORT}:8080" \
@@ -199,7 +199,7 @@ exec podman run \
   `# via 10.0.2.2; #398 v1 caveat about kernel-level isolation still applies but this is the` \
   `# best we can do without CNI). v0.9.4 Option C drops this mapping entirely.` \
   "${AGENT_NETWORK_ENV[@]}" \
-  `# ↑ #403 P0: propagate the chepherd-net-vs-fallback choice to the runtime so agentNetworkMode()` \
+  `# ↑ #403 P0: propagate the chepherd-net-vs-fallback choice to the runtime so agentNetwork()` \
   `# and the MCP URL default match what scripts/start.sh actually achieved. Without this, the` \
   `# runtime might pick chepherd-net for agents while chepherd itself fell back to slirp4netns,` \
   `# and agent spawns would error out trying to attach to a non-existent network.` \

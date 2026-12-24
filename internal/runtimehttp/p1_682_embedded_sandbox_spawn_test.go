@@ -26,9 +26,18 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
+// besideGitea lets the daemon believe that it runs in the container of scripts/start.sh:
+// Gitea is the sandbox only there. Else it is local_sandbox.go.
+func besideGitea(t *testing.T) {
+	t.Helper()
+	was := reachesEmbeddedGiteaFn
+	reachesEmbeddedGiteaFn = func(*runtime.Runtime) bool { return true }
+	t.Cleanup(func() { reachesEmbeddedGiteaFn = was })
+}
+
 func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testing.T) {
-	// A podman that answers yes: Gitea is the sandbox only where agents run in
-	// containers. Without them it is local_sandbox.go.
+	besideGitea(t)
+	// A podman that answers yes.
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)

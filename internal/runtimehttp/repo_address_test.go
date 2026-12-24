@@ -166,6 +166,7 @@ func embeddedGitea(t *testing.T, h *gitHost, state, password string) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), string(b))
+	besideGitea(t)
 	orig := ensureEmbeddedGiteaFn
 	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) { return &info, nil }
 	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })

@@ -20,7 +20,10 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
-	argv, env := agent.Resolve(nil, nil)
+	if err := r.canStart(); err != nil {
+		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
+	}
+	argv, env := r.resolve(agent, nil, nil)
 	env = withoutPersonsTerminal(env, nil)
 	home, err := r.containerRuntime.AgentHomeDir(name, r.stateDir)
 	if err != nil {
@@ -31,7 +34,7 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		return nil, nil, fmt.Errorf("sign-in helper: secrets: %w", err)
 	}
 	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{
-		Name: name, AgentHomeDir: home, SecretsDir: secrets, Cwd: cwd, Mounts: []Mount{{cwd, cwd, "rw"}}, Argv: argv, Env: env,
+		Name: name, AgentHomeDir: home, SecretsDir: secrets, Cwd: cwd, Mounts: r.withName([]Mount{{cwd, cwd, "rw"}}), Argv: argv, Env: env,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)

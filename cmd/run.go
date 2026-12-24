@@ -169,8 +169,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 
 	stateDir := runFlagStateDir
 	if stateDir == "" {
-		home, _ := os.UserHomeDir()
-		stateDir = filepath.Join(home, ".local", "state", "chepherd-v05")
+		stateDir = defaultStateDir()
 	}
 	cwd := runFlagCwd
 	if cwd == "" {
@@ -210,7 +209,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = store.Close() }()
 	if self, err := os.Executable(); err == nil {
-		runtime.CleanStateCommand = []string{self, cleanStateCmd.Name()}
+		runtime.TakeBackCommand = []string{self, takeBackCmd.Name()}
 	}
 	// Who may use the daemon is settled before anything listens, also when
 	// --listen is empty: the tool server needs the same check. It comes after
@@ -384,6 +383,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// `ws://chepherd:9090/mcp/ws` (which only works in the canonical
 	// chepherd-net + container-pod deploy, NOT host-direct).
 	rt.SetMCPListenAddr(mcpListen)
+	if err := rt.ShareTools(mcpSrv.AddHTTPListener); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: no agent can start: %v\n", err)
+	}
 
 	// v0.9.2 (#208): wire the shepherd tier. Constructs ScrumMaster from
 	// the same persistence.Store the runtime uses; attaches via
@@ -714,8 +716,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 		endSignIns()
 		mcpSrv.Stop()
-		// They stay wanted, and come back at the next start.
-		rt.Shutdown(10 * time.Second)
+		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
+		// shell does, takes 5 seconds in Session.Close and 5 in StopContainer, and its
+		// container would go on if this left before. scripts/stop.sh waits for 20.
+		rt.Shutdown(15 * time.Second)
 	}
 
 	leave := "Press Ctrl-C to stop Agenity and its agents."
@@ -739,6 +743,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+}
+
+func defaultStateDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state", "chepherd-v05")
 }
 
 // setUpAuth returns the sign-in of the mode and the token to ask for. An error

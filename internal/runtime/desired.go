@@ -533,51 +533,22 @@ func (r *Runtime) transcript(home, id, cwd string, f folder) (string, error) {
 		}
 		closed = closed || errors.Is(err, fs.ErrPermission)
 	}
-	if !closed || r.containerRuntime.Name() != "podman" {
-		return "", nil
+	if closed && r.containerRuntime.Name() == "podman" {
+		// Its home did not come back to the person (takeBack). An agent that began anew
+		// now would leave its conversation behind.
+		return "", fmt.Errorf("its conversation: %s cannot be read: %w", projects, fs.ErrPermission)
 	}
-	// With podman the home belongs to the agents' user, and claude-code lets nobody
-	// else look into it. This only looks, and follows no link below projects.
-	found, err := inTime("podman", "unshare", "find", projects, "-name", id+".jsonl", "-type", "f", "-size", "+0")
-	if errors.Is(err, errNoReply) {
-		return "", fmt.Errorf("its conversation: %w", err)
-	}
-	path, _, _ := strings.Cut(found, "\n")
-	return path, nil
+	return "", nil
 }
 
 // copyTalk copies a conversation from one home to the other. In one step: an earlier
 // copy stays whole when a later one fails.
-func (r *Runtime) copyTalk(fromHome, from, toHome, to string) error {
+func (r *Runtime) copyTalk(from, to string) error {
 	if from == to {
 		return nil // without containers all agents have one home
 	}
-	err := r.copyFile(from, to, mostOfATalk, 0o700, 0o600)
-	if !errors.Is(err, fs.ErrPermission) || r.containerRuntime.Name() != "podman" {
-		return err
-	}
-	// Both homes belong to the agents' user, see transcript. A container sees nothing
-	// but the two, so a link that an agent put there leads to no file of the person.
-	from, err = filepath.Rel(fromHome, from)
-	if err == nil {
-		to, err = filepath.Rel(toHome, to)
-	}
-	if err != nil {
-		return err
-	}
-	args := append(podmanArgs(), "run", "--rm", "--network", "none", "-v", toHostPath(fromHome)+":/from:ro", "-v", toHostPath(toHome)+":/to:rw",
-		"--entrypoint", "/bin/sh", agentImage, "-c", copyTalkScript, "sh", "/from/"+from, "/to/"+to, strconv.Itoa(mostOfATalk))
-	if _, err := inTime(args...); err != nil {
-		return fmt.Errorf("the conversation is not copied: %w", err)
-	}
-	return nil
+	return r.copyFile(from, to, mostOfATalk, 0o700, 0o600)
 }
-
-// copyTalkScript copies the file $1 to $2 when it is no longer than $3 bytes. It may
-// grow meanwhile.
-const copyTalkScript = `mkdir -p "$(dirname "$2")" && head -c $(($3 + 1)) "$1" > "$2.new" || exit 1
-if [ "$(wc -c < "$2.new")" -gt "$3" ]; then rm "$2.new"; echo "it is longer than $(($3 >> 20)) MiB" >&2; exit 1; fi
-mv "$2.new" "$2"`
 
 // isFile is nil when path is a file with something in it.
 func (r *Runtime) isFile(path string) error {

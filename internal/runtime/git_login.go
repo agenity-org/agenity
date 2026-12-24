@@ -473,10 +473,9 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 	switch {
 	case err == nil || noRepository(err):
 	case errors.Is(err, fs.ErrPermission):
-		// With podman the folder belongs to the agents' user after the first start.
-		// It was prepared then, or by CleanState. If its settings cannot be read
-		// either, the daemon's own list tells the servers. An agent can close its
-		// .git, so what the list does not name gets nothing.
+		// The folder is another user's. If its settings cannot be read either, the
+		// daemon's own list tells the servers. An agent can close its .git, so what
+		// the list does not name gets nothing.
 		if used == nil {
 			all, err := readCloneServers(r.stateDir)
 			if err != nil {

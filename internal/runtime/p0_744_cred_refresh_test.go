@@ -175,8 +175,7 @@ func TestMaterializeClaudeSecrets_WritesBlankedRefreshToken(t *testing.T) {
 // refresh POST through the httptest override.
 //
 // The actual container write goes through r.credPusher — in production a
-// `podman cp` (the bind-mounted host file is owned by the container's
-// remapped UID 100999, so a host os.WriteFile gets EACCES, #744). The test
+// process in the container (#744). The test
 // injects a fake credPusher that captures (containerName, payload) so it
 // asserts on the BYTES the daemon would push, with NO podman dependency.
 func TestClaudeCredRefresher_RefreshesNearExpiryAgent(t *testing.T) {
