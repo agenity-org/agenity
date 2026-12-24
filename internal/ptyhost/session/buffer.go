@@ -31,7 +31,8 @@ type RingBuffer struct {
 	buf  []byte
 	cap  int
 	full bool
-	pos  int // next write position
+	pos  int   // next write position
+	end  int64 // how many bytes were ever written
 }
 
 // NewRingBuffer returns a ring of the given capacity in bytes. Use
@@ -61,23 +62,38 @@ func (r *RingBuffer) Write(p []byte) (int, error) {
 			r.full = true
 		}
 	}
+	r.end += int64(len(p))
 	return len(p), nil
 }
 
 // Snapshot returns a copy of the ring contents in chronological order
 // (oldest byte first). Safe to call while writes are in flight.
 func (r *RingBuffer) Snapshot() []byte {
+	all, _ := r.Since(-1)
+	return all
+}
+
+// Since returns what was written after the first `from` bytes, and where it begins:
+// at from, or at the oldest byte that is still here when from is not here.
+func (r *RingBuffer) Since(from int64) ([]byte, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.full {
-		out := make([]byte, r.pos)
-		copy(out, r.buf[:r.pos])
-		return out
+	held := int64(r.pos)
+	if r.full {
+		held = int64(r.cap)
 	}
-	out := make([]byte, r.cap)
-	copy(out, r.buf[r.pos:])
-	copy(out[r.cap-r.pos:], r.buf[:r.pos])
-	return out
+	n := r.end - from
+	if from < 0 || n < 0 || n > held {
+		n = held
+	}
+	out := make([]byte, n)
+	first := r.pos - int(n)
+	if first < 0 {
+		first += r.cap
+	}
+	copied := copy(out, r.buf[first:])
+	copy(out[copied:], r.buf)
+	return out, r.end - n
 }
 
 // Len returns the number of bytes currently retained (<= cap).

@@ -311,6 +311,12 @@ func (s *Session) RingSnapshot() []byte {
 	return s.ring.Snapshot()
 }
 
+// OutputSince returns the output after its first `from` bytes, and where it begins. That
+// is another place than from when the session does not have that output (any more).
+func (s *Session) OutputSince(from int64) ([]byte, int64) {
+	return s.ring.Since(from)
+}
+
 // Subscribe registers a new fan-out consumer. The returned Subscriber
 // receives every PTY stdout chunk that arrives AFTER subscribe time;
 // the second return value is a snapshot of the ring (call replay

@@ -120,7 +120,7 @@
   let takesToken = $state(null);
   let waits = $state('');      // why the page has not begun yet
   let needLogin = $state(false);
-  let refused = $state(false); // by a gate in front, in the middle
+  let refused = $state('');    // what to do when a gate in front refuses, in the middle
   let rebuilds = $state(0);    // of the panes, after that
   let notice = $state('');
   let userMenuOpen = $state(false);
@@ -176,15 +176,17 @@
   function keepToken(t) { try { if (t) localStorage.setItem('chepherd-token', t); else localStorage.removeItem('chepherd-token'); } catch {} }
   const signedIn = () => takesToken === false || !!getToken();
   const SIGN_IN_AGAIN = 'You have to sign in again. Load this page again.';
+  const NO_ACCESS = 'You have no access any more. Load this page again; if that does not help, ask whoever gave you access.';
   function pushMRU(name) { if (!name) return; mruFocus = [name, ...mruFocus.filter((n) => n !== name)].slice(0, 12); }
 
   async function refresh() {
     const tok = getToken();
     try {
-      const read = (path) => fetch(API + path).then((r) => (r.status === 401 ? Promise.reject(r) : r.json()));
+      // A gate that sends on to its sign-in page refuses too. The daemon itself sends nobody on here.
+      const read = (path) => fetch(API + path, { redirect: 'manual' }).then((r) => (r.type === 'opaqueredirect' ? Promise.reject({ status: 401 }) : r.status === 401 || r.status === 403 ? Promise.reject(r) : r.json()));
       const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
       if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
-        refused = false;
+        refused = '';
         rebuilds += 1;
         startEventStream();
       }
@@ -215,8 +217,10 @@
     } catch (e) {
       // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
       // a refused git token. And a 401 for a token that is replaced by now says nothing.
-      if (e?.status !== 401 || tok !== getToken()) return;
-      if (takesToken) { stopLiveLoop(); needLogin = true; } else refused = true;
+      if (![401, 403].includes(e?.status) || tok !== getToken()) return;
+      if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
+      refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
+      stopEventStream();
     }
   }
 
@@ -240,7 +244,9 @@
     try {
       evStream = new EventSource(`${API}/events/stream${q}`);
       evStream.onopen = () => { evRetries = 0; };
-      evStream.onmessage = (e) => { try { events = [...events, JSON.parse(e.data)].slice(-200); } catch {} };
+      evStream.onmessage = (e) => { // each stream begins with the last events again
+        try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
+      };
       // BOUNDED backoff: the 2.5s poll already refreshes events, so a
       // misbehaving/expired-token SSE endpoint must NOT infinite-reconnect —
       // that floods the console + hammers the daemon. Cap at 4 tries, then
@@ -267,6 +273,9 @@
   }
   function stopLiveLoop() {
     if (pollIv) { clearInterval(pollIv); pollIv = null; }
+    stopEventStream();
+  }
+  function stopEventStream() {
     if (evRetryTimer) { clearTimeout(evRetryTimer); evRetryTimer = null; }   // kill any queued SSE retry
     try { evStream?.close(); } catch {}
     evStream = null;
@@ -1428,7 +1437,7 @@
             <div class="stage-grid">
               <WsPane
                 node={maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
-                {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent}
+                {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
                 {focusedLeafId} {maximizedLeafId}
                 onfocusleaf={onFocusLeaf}
                 onsetratio={onSetRatio}
@@ -1461,7 +1470,7 @@
       </div>
     {/if}
 
-    {#if refused || notice}<div class="toast" role="status">{refused ? SIGN_IN_AGAIN : notice}</div>{/if}
+    {#if refused || notice}<div class="toast" role="status">{refused || notice}</div>{/if}
 
     {#if showSettings}
       <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} onclose={() => (showSettings = false)} />

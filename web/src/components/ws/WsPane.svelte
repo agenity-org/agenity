@@ -24,6 +24,7 @@
     tasks = [],
     focusedSession = null,
     selectedAgent = '',
+    refused = '',
     focusedLeafId = '',
     maximizedLeafId = '',
     parentSplit = null,
@@ -107,6 +108,7 @@
     {tasks}
     {focusedSession}
     {selectedAgent}
+    {refused}
     focused={focusedLeafId === node.id}
     {canClose}
     maximized={maximizedLeafId === node.id}
@@ -133,7 +135,7 @@
     >
       <svelte:self
         node={node.a}
-        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent}
+        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
         {focusedLeafId} {maximizedLeafId}
         parentSplit={node} parentSide="a"
         {onfocusleaf} {onsetratio} {onsetfixed} {onsplit} {onclose} {onsetagent} {onsetwidget} {onmaximize} {oncollapse} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
@@ -150,7 +152,7 @@
     >
       <svelte:self
         node={node.b}
-        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent}
+        {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
         {focusedLeafId} {maximizedLeafId}
         parentSplit={node} parentSide="b"
         {onfocusleaf} {onsetratio} {onsetfixed} {onsplit} {onclose} {onsetagent} {onsetwidget} {onmaximize} {oncollapse} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}

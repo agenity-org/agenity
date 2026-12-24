@@ -40,6 +40,7 @@
     tasks = [],
     focusedSession = null,
     selectedAgent = '',
+    refused = '',             // why the page is, and what to do
     focused = false,
     canClose = true,
     maximized = false,
@@ -302,7 +303,7 @@
       </div>
     {:else if node.widget === 'terminal'}
       {#key node.id + '|' + (boundName || '')}
-        <WidgetTerminal selectedAgent={boundName} {sessions} {node} />
+        <WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />
       {/key}
     {:else if node.widget === 'kanban'}
       {#if kanbanAgent?.github_url}

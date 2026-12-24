@@ -12,7 +12,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { comingBack } from '../../../lib/comingBack.js';
-  let { selectedAgent, sessions, node } = $props();
+  let { selectedAgent, sessions, node, refused = '' } = $props(); // refused: why the page is, and what to do
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
   // fall back to the workspace-wide selectedAgent. This widget only shows an
@@ -24,6 +24,10 @@
 
   let term = null;
   let ws = null;
+  let typeIn = null; // gives the agent what is typed; null when no connection will come
+  let giveUp = null; // ends the connection for good and says why
+  let ended = $state(''); // what it said
+  let told = ''; // the size that the daemon knows
   let fitAddon = null;
   let resizeObs = null;
   let termContainer;
@@ -58,9 +62,10 @@
     sendResize();
   }
 
+  const size = () => JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols });
   function sendResize() {
     if (!ws || ws.readyState !== WebSocket.OPEN || !term) return;
-    try { ws.send(JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols })); } catch {}
+    try { ws.send(size()); told = size(); } catch {}
   }
 
   // xterm.js measures itself again in a timer after open() and in the next frame after
@@ -78,6 +83,7 @@
     const mine = ++turn;
     const typing = termContainer?.contains(document.activeElement);
     if (ws) { ws.close(); ws = null; }
+    typeIn = giveUp = null; ended = '';
     if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
     if (term) {
       // #245 reopen v2 — remove the document-level escape-hatch listener
@@ -152,27 +158,65 @@
     // backoff capped at 5s, gives up after 8 attempts (~30s).
     let wsReconnectAttempts = 0;
     let everOpened = false;
+    // The daemon ends every connection after a while, so that a sign-in gate in front of
+    // it is asked again (attach.go). Then this connects anew and goes on at the same byte
+    // of the output, and what is typed meanwhile waits. Nothing of that is on the screen.
+    // What went into a connection that broke is not sent again: it may have arrived.
+    let at = -1; // how much of the output of this run is on the screen
+    let ready = false; // the daemon has said where its output goes on
+    let waiting = '';
+    let until = 0; // from then on the daemon has ended this connection for certain
+    typeIn = (d) => {
+      // After the laptop slept, a connection that has ended can still look open.
+      if (ready && Date.now() > until) { ready = false; ws.close(); openWS(); }
+      if (ready && ws.readyState === WebSocket.OPEN) ws.send(d);
+      else waiting += d;
+    };
+    giveUp = (why) => {
+      typeIn = giveUp = null;
+      waiting = waiting.replace(/\x1b\[[IO]/g, ''); // that the focus changed; nobody typed it
+      ended = why + (waiting ? ' What you typed last was not sent.' : '');
+      ws.close();
+    };
     const openWS = () => {
-      let wsTok = '';
-      try { wsTok = localStorage.getItem('chepherd-token') || ''; } catch {}
-      const wsQ = wsTok ? ('?token=' + encodeURIComponent(wsTok)) : '';
-      ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api-v08/v1/sessions/${name}/attach${wsQ}`);
-      ws.binaryType = 'arraybuffer';
-      ws.onmessage = (ev) => {
-        if (!term) return;
+      const ask = new URLSearchParams({ run, from: at < 0 ? '' : at });
+      try { const token = localStorage.getItem('chepherd-token'); if (token) ask.set('token', token); } catch {}
+      const socket = ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api-v08/v1/sessions/${name}/attach?${ask}`);
+      const began = Date.now();
+      let asked = false; // to connect again
+      ready = false;
+      socket.binaryType = 'arraybuffer';
+      socket.onmessage = (ev) => {
+        if (mine !== turn || !giveUp || socket !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
+          at += ev.data.byteLength;
           term.write(new Uint8Array(ev.data));
-        } else {
-          term.write(ev.data);
+          return;
+        }
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'again') {
+          asked = true;
+          ready = false;
+          socket.close(); // after all that was typed
+        } else if (msg.type === 'from') {
+          const goesOn = msg.run === run && msg.at === at;
+          if (!goesOn && at >= 0) term.write('\x1bc'); // the daemon does not have what follows; an empty screen
+          if (msg.run !== run) waiting = ''; // it was for the agent that ran before
+          at = msg.at;
+          until = began + msg.open;
+          ready = true;
+          wsReconnectAttempts = 0;
+          if (waiting) socket.send(waiting);
+          waiting = '';
+          if (!goesOn) setTimeout(sendResize, 200);
+          else if (told !== size()) sendResize();
         }
       };
-      ws.addEventListener('open', () => {
-        everOpened = true;
-        wsReconnectAttempts = 0;
-        setTimeout(sendResize, 200);
-      });
-      ws.addEventListener('close', () => {
-        if (mine !== turn) return; // another agent, or no pane any more — don't reconnect
+      socket.addEventListener('open', () => { everOpened = true; });
+      socket.addEventListener('close', () => {
+        if (mine !== turn || !giveUp || socket !== ws) return; // another agent, no pane any more, or a newer connection — don't reconnect
+        ready = false;
+        if (asked) { openWS(); return; }
         // #677 — a close WITHOUT the socket ever opening is a handshake
         // failure (e.g. HTTP 404 — the session no longer exists), which is
         // PERMANENT: never retry it (that was the 404 reconnect loop). Only
@@ -182,18 +226,20 @@
         if (!everOpened) {
           const why = stillLive ? 'no connection to this terminal; the output of `agenity run` can say why' : 'session unavailable — it is no longer running';
           if (term) { try { term.write(`\r\n\x1b[90m[${why}]\x1b[0m\r\n`); } catch {} }
+          typeIn = giveUp = null;
           return;
         }
-        if (!stillLive) return;
+        if (!stillLive) { typeIn = giveUp = null; return; }
         wsReconnectAttempts++;
-        if (wsReconnectAttempts > 8) return;
+        if (wsReconnectAttempts > 8) { giveUp('No connection to this terminal any more. Load this page again.'); return; }
         const delay = Math.min(5000, 250 * 2 ** wsReconnectAttempts);
-        setTimeout(() => { if (mine === turn) openWS(); }, delay);
+        setTimeout(() => { if (mine === turn && giveUp) openWS(); }, delay);
       });
     };
     openWS();
+    if (refused) signedOut();
     term.onResize(sendResize);
-    term.onData((d) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(d); });
+    term.onData((d) => typeIn?.(d));
     // #142 — opt out of clipboard side-effects. Selecting text in the
     // terminal no longer silently writes to the host clipboard; user
     // must explicitly Ctrl-C/Cmd-C through the browser's native path.
@@ -381,8 +427,8 @@
   }
   async function pasteFromClipboard() {
     console.log('[chepherd-term] paste attempt — wsState=' + (ws ? ws.readyState : 'no-ws'));
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      console.warn('[chepherd-term] paste aborted — WS not open');
+    if (!typeIn) {
+      console.warn('[chepherd-term] paste aborted — no connection');
       showToast('Paste failed: terminal not connected', 'err');
       return;
     }
@@ -397,7 +443,8 @@
         console.log('[chepherd-term] paste no-op — clipboard empty');
         return;
       }
-      ws.send(txt);
+      if (!typeIn) throw new Error('terminal not connected');
+      typeIn(txt);
       console.log('[chepherd-term] paste ✓ — sent ' + txt.length + ' chars to PTY');
       showToast('Pasted ' + txt.length + ' chars', 'ok');
     } catch (e) {
@@ -436,6 +483,9 @@
   }
 
   $effect(() => { attachTo(myAgent, run); });
+  // A terminal does not stay open longer than the sign-in, and does not try to come back.
+  function signedOut() { giveUp?.('This terminal is closed. ' + refused); }
+  $effect(() => { if (refused) signedOut(); });
 
   onMount(() => {
     // Watch for --ws-font changes on documentElement style attribute.
@@ -489,6 +539,7 @@
     bind:this={termContainer}
     oncontextmenu={openCtxMenu}
   ></div>
+  {#if ended}<div class="ended" role="status">{ended}</div>{/if}
   {#if menuOpen}
     <!-- #245 — full-screen invisible click-catcher dismisses the menu
          when the operator clicks anywhere outside it. -->
@@ -520,6 +571,15 @@
   .term-pane { display: flex; flex-direction: column; height: 100%; background: var(--bg); position: relative; }
   .term-body { flex: 1; padding: 0.3rem 0.4rem; min-height: 0; overflow: hidden; }
   .term-body :global(.xterm) { height: 100%; }
+  /* Over the last lines, so that the screen keeps its size and what is on it. */
+  .ended {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.8rem;
+    color: var(--fg, #f5f5f5);
+    background: var(--bg-elevated, #1a1a1a);
+    border-top: 1px solid var(--border, #2a2a2a);
+  }
   .term-body :global(.xterm-viewport) { height: 100% !important; }
   /* #245 — right-click context menu. position: fixed so menuX/menuY
      (clientX/Y from the pointer event) anchor correctly regardless of
