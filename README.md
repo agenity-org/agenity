@@ -72,6 +72,8 @@ An agent in a container works with your user number, so that it can write in the
 
 Without either, agents run directly on your machine, with your files and your sign-in, and are not separated from each other. Gemini, Qwen, opencode and Copilot agents then get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
 
+A proxy in front of Agenity must pass on the address that is in the browser, in the header `Host` or `X-Forwarded-Host`; for nginx that is `proxy_set_header Host $http_host;`. By it Agenity knows its own page: other pages in your browser can start nothing, open no terminal and not show the dashboard in a frame. Without the sign-in token (`AGENITY_AUTH_MODE=none`, for a sign-in gate of your own) open the dashboard over https. Over plain http it then works at `localhost`, at an IP address, and at a name without a dot or one that ends in `.local`, `.lan`, `.internal`, `.home.arpa` or `.test`; at another name, such as the full name of a machine in a tailnet, it opens no terminal and starts no agent.
+
 ## Status
 
 Good for demos and internal use. Known limits:

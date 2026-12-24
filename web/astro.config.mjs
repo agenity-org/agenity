@@ -12,6 +12,9 @@ import svelte from '@astrojs/svelte';
 // page itself was served from. The /app page keeps using /api/v1/... so
 // v0.5 is undisturbed.
 //
+// Host stays as it is in the browser (no changeOrigin): the runtime compares it with
+// Origin, and opens a terminal only for its own page.
+//
 // Production builds are static (served alongside the runtime so /api
 // shares its origin) and ignore this block.
 const backendPort = process.env.CHEPHERD_PORT || '8080';
@@ -51,66 +54,54 @@ export default defineConfig({
         '/api-v08/v1/sessions': {
           target: `ws://127.0.0.1:${backendPortV08}`,
           ws: true,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v08/, '/api'),
         },
         '/api-v08/v1/events/stream': {
           target: `http://127.0.0.1:${backendPortV08}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v08/, '/api'),
         },
         '/api-v08': {
           target: `http://127.0.0.1:${backendPortV08}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v08/, '/api'),
         },
         // --- v0.7 (always :8082) ---
         '/api-v07/v1/sessions': {
           target: `ws://127.0.0.1:${backendPortV07}`,
           ws: true,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v07/, '/api'),
         },
         '/api-v07/v1/events/stream': {
           target: `http://127.0.0.1:${backendPortV07}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v07/, '/api'),
         },
         '/api-v07': {
           target: `http://127.0.0.1:${backendPortV07}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v07/, '/api'),
         },
         // --- v0.6 (always :8081, path rewrite strips "-v06") ---
         '/api-v06/v1/sessions': {
           target: `ws://127.0.0.1:${backendPortV06}`,
           ws: true,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v06/, '/api'),
         },
         '/api-v06/v1/events/stream': {
           target: `http://127.0.0.1:${backendPortV06}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v06/, '/api'),
         },
         '/api-v06': {
           target: `http://127.0.0.1:${backendPortV06}`,
-          changeOrigin: true,
           rewrite: (p) => p.replace(/^\/api-v06/, '/api'),
         },
         // --- v0.5 (default :8080) ---
         '/api/v1/sessions': {
           target: `ws://127.0.0.1:${backendPort}`,
           ws: true,
-          changeOrigin: true,
         },
         '/api/v1/events/stream': {
           target: `http://127.0.0.1:${backendPort}`,
-          changeOrigin: true,
         },
         '/api': {
           target: `http://127.0.0.1:${backendPort}`,
-          changeOrigin: true,
         },
       },
     },

@@ -6,7 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 **What to do:** update Agenity, and then start your agents anew, once. Those that run now do not come back by themselves; from this version on they do.
 
-- **You start Agenity with `scripts/start.sh`.** Look at `podman --version` first: it has to be 4.0 or newer now. With an older one, as on Ubuntu 22.04, go on without the image; the first point under "Changed" says how. Else, in your clone:
+- **You start Agenity with `scripts/start.sh`.** Look at `podman --version` first: it has to be 4.0 or newer now. With an older one, as on Ubuntu 22.04, go on without the image; the entry about podman 4.0 under "Changed" says how. Else, in your clone:
 
   ```bash
   git pull &&
@@ -18,6 +18,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
   `scripts/start.sh` ends the Agenity that runs, with its agents, and starts the new one.
 - **You start it with `agenity run`.** Run the installer again, end Agenity and start it. If your agents run in containers, build their image again too, after `git pull` in your clone; the README has the line for podman and the one for Docker.
+- **A proxy or a sign-in gate stands in front of Agenity,** you use `AGENITY_AUTH_MODE=none` over plain http, for example in a tailnet, or a page of your own shows the dashboard in a frame: read the entry about other websites under "Security".
 
 Beyond that nothing, unless a script of yours calls one of the removed commands, or you once used `agenity init`, `agenity setup` or the service file in `docs/systemd`. Agenity deletes nothing of what they left behind. This is how you remove it:
 
@@ -32,6 +33,11 @@ Beyond that nothing, unless a script of yours calls one of the removed commands,
 
 ### Security
 
+- **Another website can no longer start agents or type into their terminals through your browser.** With `AGENITY_AUTH_MODE=none`, a page from somewhere else that was open in your browser could start agents and type into their terminals. So could another application on a neighbouring subdomain behind the same sign-in gate. Now such a page can start nothing and open no terminal, and no other page can show the dashboard inside itself. With the sign-in token, the default, only a page on another port or subdomain beside Agenity could do something, and only while you clicked and typed in it. For scripts, runners and other programs this check changes nothing.
+  - **A proxy in front of Agenity must pass on the address that is in the browser,** in the header `Host` or `X-Forwarded-Host`. Many do so by themselves, also oauth2-proxy, unless it runs with `--pass-host-header=false`. nginx needs `proxy_set_header Host $http_host;`. Otherwise the terminals in the dashboard stay closed, and the output of `agenity run` says why.
+  - **With `none`, open the dashboard over https,** also behind a sign-in gate or in a tailnet. Over plain http it works at `localhost`, at an IP address, and at a name without a dot or one that ends in `.local`, `.lan`, `.internal`, `.home.arpa` or `.test`. At any other name, such as the full name of a machine in a tailnet, it opens no terminal and starts nothing, and the output of `agenity run` says so. Where you have no https, open the IP address, or use the sign-in token instead of `none`.
+  - A page of your own at another address can no longer open a terminal of Agenity from the browser or show the dashboard in a frame, also not with the token. A link to the dashboard works.
+  - Use `none` only behind a sign-in gate, also on your own machine. This check does not replace a sign-in.
 - **The image of Agenity is based on AlmaLinux 9** instead of Ubuntu 22.04. Its makers repair podman, which starts the agents, until May 2032. The image of the agents stays as it is.
 
 ### Fixed

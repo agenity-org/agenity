@@ -238,11 +238,8 @@ func New(rt *runtime.Runtime) *Server {
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
-			CheckOrigin: func(r *http.Request) bool {
-				// Loopback-only by default; the bp-chepherd Pod-mode
-				// runs behind Cilium Gateway which does origin checks.
-				return true
-			},
+			// ownPageOnly has looked at it, for these and all other requests.
+			CheckOrigin: func(*http.Request) bool { return true },
 		},
 	}
 	if rt != nil {
@@ -451,7 +448,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/", dashboardHandler(s.Dashboard))
 	}
 
-	return logMiddleware(s.authMiddleware(noWayUp(mux)))
+	return logMiddleware(ownPageOnly(s.authMiddleware(noWayUp(mux)), s.AuthToken == "", os.Stderr))
 }
 
 // noWayUp refuses an address with a ".." in it. Names in an address become names
