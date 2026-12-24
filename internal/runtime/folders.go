@@ -107,6 +107,8 @@ func (r *Runtime) SpawnFor(caller string, spec SpawnSpec) (*SessionInfo, *sessio
 	if info, err := r.agentLocked(caller); err == nil {
 		own = info.folder
 	}
+	by, _ := r.standingLocked(caller)
+	spec.startedBy = by.id
 	r.mu.Unlock()
 	var err error
 	if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {

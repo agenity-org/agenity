@@ -15,7 +15,7 @@
 // v0.9.3+ feature additions:
 //   - #662 default-route operator messages without @-mention to team lead role
 //     (resolveTeamLead → scrum-master > tech-lead > orchestrator > architect >
-//     first worker > "operator" fallback). Persisted message gets
+//     shepherd > the first agent of the person > "operator" fallback). Persisted message gets
 //     routed_to_default=true + default_target=@<lead> in the GET response.
 //   - #663 per-team github_url for #-ticket links. Derived from any live
 //     member's GitHubURL (same source the kanban widget uses). Included in
@@ -39,6 +39,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -174,35 +175,38 @@ var leadRolePriority = []string{
 	"orchestrator",
 	"architect",
 	// Shepherd is functionally similar to scrum-master in chepherd's catalog
-	// and is the SessionInfo.Role value scrum-master agents are assigned;
-	// kept between architect and worker so legacy-shaped teams still resolve.
+	// and is the SessionInfo.Role value scrum-master agents are assigned.
 	"shepherd",
-	"worker",
 }
 
-// rolePriorityIndex returns the canonical lead-role priority (lower = wins).
-// Unknown roles get a high sentinel so they only win as the final fallback
-// (after named workers).
-func rolePriorityIndex(role string) int {
-	role = strings.ToLower(strings.TrimSpace(role))
-	for i, r := range leadRolePriority {
-		if r == role {
-			return i
-		}
+// rolePriorityIndex returns the canonical lead-role priority (lower = wins). All other
+// roles are alike: none of them leads, a worker no more than a developer. An agent that
+// another one started comes after them, whatever that one made it. It leads only with a
+// role that nobody but a person gives.
+func rolePriorityIndex(role string, helper bool) int {
+	i := slices.Index(leadRolePriority, strings.ToLower(strings.TrimSpace(role)))
+	switch {
+	case helper && !runtime.Leads(runtime.Role(role)):
+		return len(leadRolePriority) + 1
+	case i < 0:
+		return len(leadRolePriority)
 	}
-	return len(leadRolePriority) + 1
+	return i
 }
 
 // resolveTeamLead returns the canonical lead @-handle for a team based on
 // member roles (#662). Priority: scrum-master > tech-lead > orchestrator >
-// architect > shepherd > first worker > "operator" fallback.
+// architect > shepherd > "operator" fallback. When nobody leads, a message to the team
+// is meant for the agent that the person started, the oldest first, and for a helper that
+// one of the agents started only when there is no other. One that was moved to another
+// team comes last: it gets a message only when nobody else runs here.
 //
 // Role data is sourced from Runtime.ListMemberships (the v0.6 unified-model
 // home for per-team roles) with fallback to SessionInfo.Role for legacy
 // teams that haven't been migrated yet. When multiple agents share the
-// winning role, the alphabetically-first @-handle wins (stable, no
-// timestamp dependency). A member that does not run gets no message, so it is
-// the lead only when none runs.
+// winning role, the alphabetically-first @-handle wins. A member that does not run
+// gets no message, so it is the lead only when none runs. That holds for one that ended
+// with an error too, which stays in the list.
 func (s *Server) resolveTeamLead(team string) string {
 	if s.rt == nil {
 		return "operator"
@@ -211,18 +215,27 @@ func (s *Server) resolveTeamLead(team string) string {
 	type candidate struct {
 		name     string
 		priority int
+		since    time.Time
 	}
 	var cands []candidate
+	add := func(name, role string, member bool) {
+		is, _ := s.rt.Standing(name)
+		c := candidate{name, rolePriorityIndex(role, is.Helper), is.Since}
+		if !member && is.Team != team { // it was moved to another team after its start
+			c.priority = len(leadRolePriority) + 2
+		}
+		cands = append(cands, c)
+	}
 	runs := map[string]bool{}
 	infos := s.rt.List()
 	for _, info := range infos {
-		runs[info.Name] = true
+		runs[info.Name] = !info.Exited
 	}
 	for _, m := range s.rt.ListMemberships("", team) {
 		if m == nil || m.AgentName == "" {
 			continue
 		}
-		cands = append(cands, candidate{name: m.AgentName, priority: rolePriorityIndex(string(m.Role))})
+		add(m.AgentName, string(m.Role), true)
 	}
 	// Source 2: SessionInfo.Role for legacy teams (only "worker"|"shepherd"
 	// in the v0.5 model — but enough to pick a shepherd as lead when no
@@ -238,7 +251,7 @@ func (s *Server) resolveTeamLead(team string) string {
 		if _, ok := seen[info.Name]; ok {
 			continue
 		}
-		cands = append(cands, candidate{name: info.Name, priority: rolePriorityIndex(string(info.Role))})
+		add(info.Name, string(info.Role), false)
 	}
 	if len(cands) == 0 {
 		return "operator"
@@ -249,6 +262,9 @@ func (s *Server) resolveTeamLead(team string) string {
 		}
 		if cands[i].priority != cands[j].priority {
 			return cands[i].priority < cands[j].priority
+		}
+		if a, b := cands[i].since, cands[j].since; cands[i].priority >= len(leadRolePriority) && !a.Equal(b) {
+			return a.Before(b)
 		}
 		return cands[i].name < cands[j].name
 	})

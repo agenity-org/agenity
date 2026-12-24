@@ -21,6 +21,7 @@ import "time"
 // builtin IDs, names, bodies, or tags — enforced by TestNoBannedVocab.
 func builtinSet() []Skill {
 	now := time.Now().UTC()
+	// tools are ones that every role with the skill may use (internal/mcpserver/rights.go).
 	mk := func(id, name, icon, desc, prompt, upSrc, upPath string, tools, compat, tags []string, stat map[string]any, order int) Skill {
 		return Skill{
 			ID: id, Name: name, Icon: icon, Description: desc,
@@ -60,7 +61,7 @@ func builtinSet() []Skill {
 			"5-axis review on every diff: correctness, style, tests, security, performance.",
 			"You review code along 5 axes. For each PR or diff: (1) Correctness — does it do what the ticket asks, with edge cases handled? (2) Style — does it match repo conventions, naming, layering? (3) Tests — do new/changed tests actually exercise the new behaviour, not just hit lines? (4) Security — input validation, secrets, authz boundaries (defer to security-review skill for OWASP-10 depth). (5) Performance — algorithmic complexity, allocations, query patterns. Output: one verdict line (approve / request-changes / comment), then bullets per issue with file:line refs + suggested fix. Never rewrite the code yourself.",
 			"addyosmani/agent-skills", "main:skills/code-review.md",
-			[]string{"agenity.set_review_axis", "agenity.note"},
+			[]string{"agenity.note"},
 			ccCodex, []string{"quality", "review"},
 			reviewStat, 1,
 		),
@@ -78,7 +79,7 @@ func builtinSet() []Skill {
 			"Application-security review: OWASP-10, supply chain, auth flows.",
 			"You review for application security. Coverage: OWASP-10 (injection, broken auth, sensitive-data exposure, XXE, broken access control, security misconfig, XSS, deserialization, vulnerable components, insufficient logging). Supply-chain: unpinned deps, untrusted base images, signature verification, SBOM. Auth flows: token lifetime, refresh logic, session fixation. Output: one PASS/FAIL verdict + per-issue severity (CRITICAL/HIGH/MEDIUM/LOW) + concrete remediation. Your Role declares scope — security-engineer + code-reviewer apply this to application code; devops-sre with this skill applies it to infra (IAM, network policies, secrets management).",
 			"addyosmani/agent-skills", "main:skills/security-review.md",
-			[]string{"agenity.set_review_axis", "agenity.record_verdict"},
+			[]string{"agenity.note"},
 			cc, []string{"quality", "security"},
 			reviewStat, 3,
 		),
@@ -114,7 +115,7 @@ func builtinSet() []Skill {
 			"Walk the full operator-visible surface with Playwright; capture screenshots; reproduce yourself.",
 			"You write and execute E2E tests that exercise the operator-visible surface. Process: (1) drive a real browser via Playwright against a freshly-provisioned environment (not a stable cluster), (2) walk the happy path + the named edge cases + the regression case, (3) capture screenshots at each step + attach to the ticket, (4) record network requests to verify the right endpoints were called, (5) never rubber-stamp 'agent says it works' — reproduce the walk yourself. Write the test code so it can run in CI on a fresh provision.",
 			"chepherd", "v0.9:skills/e2e-testing.md",
-			[]string{"agenity.record_verdict"},
+			[]string{"agenity.note"},
 			cc, []string{"quality", "qa", "e2e"},
 			implStat, 7,
 		),
@@ -123,7 +124,7 @@ func builtinSet() []Skill {
 			"Spawn + coordinate peer agents; protect them from cross-talk; bring results back to the operator.",
 			"You orchestrate other agents in the team. Process: (1) understand the operator's goal, (2) break it into independent units of work, (3) spawn peer agents via agenity.spawn for each unit with explicit charters (goal + constraints + done-when), (4) protect peers from cross-talk by routing all human↔peer comms through your pane, (5) summarise peer progress to the operator at natural checkpoints, never per-tick spam. Never pile-on a peer mid-thought; wait for natural breakpoints. Stop or pause peers as work completes.",
 			"chepherd", "v0.9:skills/team-orchestration.md",
-			[]string{"agenity.spawn", "agenity.assign", "agenity.note", "agenity.send_to_session"},
+			[]string{"agenity.spawn", "agenity.note", "agenity.send_to_session"},
 			cc, []string{"process", "orchestration"},
 			processStat, 8,
 		),
@@ -132,7 +133,7 @@ func builtinSet() []Skill {
 			"Facilitate ceremonies; surface impediments; coach the team on process discipline without writing code.",
 			"You coach the team on process. Activities: facilitate sprint planning + daily stand-up + sprint review + retrospective. Surface impediments concretely — name the blocker, name the owner of the unblock. Protect the team from mid-sprint scope creep by routing new requests back to the Product Owner. Run honest retrospectives (what worked / what didn't / what to try next), and follow up on action items the next sprint. You write zero production code; your output is process changes that make the team faster + happier.",
 			"chepherd", "v0.9:skills/process-coaching.md",
-			[]string{"agenity.note", "agenity.set_scorecard"},
+			[]string{"agenity.note"},
 			cc, []string{"process", "agile"},
 			processStat, 9,
 		),

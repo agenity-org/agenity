@@ -23,6 +23,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,9 @@ type Server struct {
 	// to assert keep-alive frames flow without waiting 15s. Read via
 	// sseKeepAlive().
 	keepAliveInterval time.Duration
+
+	// bodyTime overrides the package const of that name in the same way.
+	bodyTime time.Duration
 }
 
 // sseKeepAlive returns the effective SSE keep-alive interval: the
@@ -300,27 +304,27 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. Args: name (string), agent (string), team (string, optional), role (string, optional 'worker'|'shepherd'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed).", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
 				"name":  map[string]any{"type": "string"},
 				"agent": map[string]any{"type": "string"},
 				"team":  map[string]any{"type": "string"},
-				"role":  map[string]any{"type": "string", "enum": []string{"worker", "shepherd"}},
+				"role":  map[string]any{"type": "string"},
 				"cwd":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.assign", "description": "Change a session's team and role. Args: name, team, role.", "inputSchema": map[string]any{
+		{"name": "agenity.assign", "description": "For an orchestrator: change a session's team and role. Args: name, team, role (for example 'worker', 'reviewer', 'tester' or 'architect'; only a person makes, changes or stops a shepherd or an orchestrator).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "team", "role"},
 			"properties": map[string]any{
 				"name": map[string]any{"type": "string"},
 				"team": map[string]any{"type": "string"},
-				"role": map[string]any{"type": "string", "enum": []string{"worker", "shepherd"}},
+				"role": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.grant_channel", "description": "Authorize a cross-team channel. Args: from_team, to_team, scope ('read'|'write'|'both').", "inputSchema": map[string]any{
+		{"name": "agenity.grant_channel", "description": "For a person: authorize a cross-team channel. Args: from_team, to_team, scope ('read'|'write'|'both').", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"from_team", "to_team", "scope"},
 			"properties": map[string]any{
@@ -358,7 +362,7 @@ func (s *Server) toolList() []map[string]any {
 				"taskID": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.set_scorecard", "description": "ScrumMaster-only: record a 0..10 score for each axis of a worker. Args: name, G, V, F, E, D, note (optional). G=Goal clarity, V=Velocity, F=Focus, E=End-state proximity, D=Discipline (CLAUDE.md compliance).", "inputSchema": map[string]any{
+		{"name": "agenity.set_scorecard", "description": "For a shepherd: record a 0..10 score for each axis of a worker. Args: name, G, V, F, E, D, note (optional). G=Goal clarity, V=Velocity, F=Focus, E=End-state proximity, D=Discipline (CLAUDE.md compliance).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "G", "V", "F", "E", "D"},
 			"properties": map[string]any{
@@ -371,7 +375,7 @@ func (s *Server) toolList() []map[string]any {
 				"note": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.record_verdict", "description": "ScrumMaster-only: record a per-tick verdict for a worker. Args: name, verdict ('silent'|'praise'|'coach'|'intervene'), message (optional). Increments intervention count on coach/intervene.", "inputSchema": map[string]any{
+		{"name": "agenity.record_verdict", "description": "For a shepherd: record a per-tick verdict for a worker. Args: name, verdict ('silent'|'praise'|'coach'|'intervene'), message (optional). Increments intervention count on coach/intervene.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "verdict"},
 			"properties": map[string]any{
@@ -410,7 +414,7 @@ func (s *Server) toolList() []map[string]any {
 				"body": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.pause", "description": "Pause or unpause a session. Args: name, paused (bool).", "inputSchema": map[string]any{
+		{"name": "agenity.pause", "description": "Pause or unpause a session that you spawned; an orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Args: name, paused (bool).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "paused"},
 			"properties": map[string]any{
@@ -428,7 +432,7 @@ func (s *Server) toolList() []map[string]any {
 			},
 		}},
 		// v0.6 team / membership tools
-		{"name": "agenity.create_team", "description": "Create a team. Its text lies in Agenity's own folder; read it with agenity.read_canon. Args: name, topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
+		{"name": "agenity.create_team", "description": "For an orchestrator: create a team. Its text lies in Agenity's own folder; read it with agenity.read_canon. Args: name, topology ('hub'|'mesh'|'custom', default 'hub').", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -436,7 +440,7 @@ func (s *Server) toolList() []map[string]any {
 				"topology": map[string]any{"type": "string", "enum": []string{"hub", "mesh", "custom"}},
 			},
 		}},
-		{"name": "agenity.join_team", "description": "Add an agent to a team with a role. Idempotent on (agent, team) — re-call to update role. Args: agent, team, role ('worker'|'shepherd'|'reviewer'|'reviewer-discipline'|'reviewer-architect'|'reviewer-economics'|'tester'|'architect'), brief_override (optional).", "inputSchema": map[string]any{
+		{"name": "agenity.join_team", "description": "For an orchestrator: add another agent to a team with a role. Idempotent on (agent, team) — re-call to update role. Args: agent, team, role ('worker'|'reviewer'|'reviewer-discipline'|'reviewer-architect'|'reviewer-economics'|'tester'|'architect'; only a person makes, changes or stops a shepherd or an orchestrator), brief_override (optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"agent", "team", "role"},
 			"properties": map[string]any{
@@ -446,7 +450,7 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.leave_team", "description": "Remove an agent's membership from a team. Args: agent, team.", "inputSchema": map[string]any{
+		{"name": "agenity.leave_team", "description": "For an orchestrator: remove another agent's membership from a team. Args: agent, team.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"agent", "team"},
 			"properties": map[string]any{
@@ -470,7 +474,7 @@ func (s *Server) toolList() []map[string]any {
 			"required":   []string{"target"},
 			"properties": map[string]any{"target": map[string]any{"type": "string"}},
 		}},
-		{"name": "agenity.set_review_axis", "description": "Reviewer-only: record a per-axis assessment of a target worker. Used in the council pattern (v0.6). Args: target, axis (e.g., 'G','V','F','E','D','quality'), score (0..10), note (optional).", "inputSchema": map[string]any{
+		{"name": "agenity.set_review_axis", "description": "For a reviewer, a tester, an architect, an orchestrator or a shepherd: record a per-axis assessment of a target worker. Used in the council pattern (v0.6). Args: target, axis (e.g., 'G','V','F','E','D','quality'), score (0..10), note (optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"target", "axis", "score"},
 			"properties": map[string]any{
@@ -480,7 +484,7 @@ func (s *Server) toolList() []map[string]any {
 				"note":   map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.note", "description": "ScrumMaster-only: attach a per-worker observation note (lightweight, goes to the worker's scorecard.note field — NEVER to the inbox). Use this for routine 'I saw X happen' commentary. Args: target, body.", "inputSchema": map[string]any{
+		{"name": "agenity.note", "description": "Attach a per-worker observation note (lightweight, goes to the worker's scorecard.note field — NEVER to the inbox). Use this for routine 'I saw X happen' commentary. Args: target, body.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"target", "body"},
 			"properties": map[string]any{
@@ -503,8 +507,8 @@ func (s *Server) toolList() []map[string]any {
 				"team": map[string]any{"type": "string"},
 			},
 		}},
-		// v0.8 orchestrator tools — require caller role=orchestrator or role=shepherd
-		{"name": "agenity.spawn_worker", "description": "Orchestrator-only: spawn a new worker session in the caller's team. Simpler alias for agenity.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), brief_override (string, optional).", "inputSchema": map[string]any{
+		// v0.8 orchestrator tools
+		{"name": "agenity.spawn_worker", "description": "For an orchestrator or a shepherd: spawn a new worker session in the caller's team. Simpler alias for agenity.spawn with role=worker. Args: name (string), agent (string, optional, default claude-code), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), brief_override (string, optional).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -514,7 +518,7 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.stop_session", "description": "Orchestrator-only: permanently stop (terminate) a session. The session is removed from the registry. Use agenity.pause to temporarily pause instead. Args: name (string).", "inputSchema": map[string]any{
+		{"name": "agenity.stop_session", "description": "Permanently stop (terminate) a session that you spawned; an orchestrator or a shepherd can stop every one but a shepherd or an orchestrator. The session is removed from the registry. Use agenity.pause to temporarily pause instead. Args: name (string).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -607,6 +611,9 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who) rpcResp {
 	caller := w.name
 	resp := rpcResp{JSONRPC: "2.0", ID: id}
+	if resp.Error = s.refusal(name, args, w); resp.Error != nil {
+		return resp
+	}
 	switch name {
 	case "spawn":
 		var a struct {
@@ -623,7 +630,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		info, _, err := s.rt.SpawnFor(caller, runtime.SpawnSpec{
 			Name:      a.Name,
 			AgentSlug: a.Agent,
-			Team:      a.Team,
+			Team:      cmp.Or(a.Team, s.ownTeam(caller)),
 			Role:      role,
 			Cwd:       a.Cwd,
 		})
@@ -631,6 +638,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
+		s.changed(w, "agent_started", "started %q in the team %q as %s", info.Name, info.Team, info.Role)
 		resp.Result = map[string]any{"id": info.ID, "name": info.Name}
 	case "assign":
 		var a struct{ Name, Team, Role string }
@@ -639,11 +647,23 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
+		if _, info := s.rt.Get(a.Name); info != nil { // without a role it kept its own
+			a.Role = string(info.Role)
+		}
+		s.changed(w, "agent_assigned", "moved %q to the team %q as %s", a.Name, a.Team, a.Role)
 		resp.Result = map[string]any{"ok": true}
 	case "grant_channel":
-		var a struct{ FromTeam, ToTeam, Scope string }
-		_ = json.Unmarshal(args, &a)
+		var a struct {
+			FromTeam string `json:"from_team"`
+			ToTeam   string `json:"to_team"`
+			Scope    string
+		}
+		if err := json.Unmarshal(args, &a); err != nil || a.FromTeam == "" || a.ToTeam == "" {
+			resp.Error = &rpcErr{Code: -32602, Message: "from_team and to_team are required"}
+			return resp
+		}
 		s.rt.GrantChannel(a.FromTeam, a.ToTeam, a.Scope)
+		s.changed(w, "channel_granted", "opened the channel from %q to %q (%s)", a.FromTeam, a.ToTeam, a.Scope)
 		resp.Result = map[string]any{"ok": true}
 	case "list":
 		infos := s.rt.List()
@@ -931,6 +951,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
+		if a.Paused {
+			s.changed(w, "agent_paused", "paused %q", a.Name)
+		} else {
+			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
+		}
 		resp.Result = map[string]any{"ok": true}
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }
@@ -965,6 +990,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: err.Error()}
 			return resp
 		}
+		if created {
+			s.changed(w, "team_created", "created the team %q", t.Name)
+		}
 		resp.Result = map[string]any{"team": t, "created": created}
 	case "join_team":
 		var a struct {
@@ -977,11 +1005,15 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
+		s.changed(w, "team_joined", "put %q into the team %q as %s", m.AgentName, m.TeamName, m.Role)
 		resp.Result = map[string]any{"membership": m}
 	case "leave_team":
 		var a struct{ Agent, Team string }
 		_ = json.Unmarshal(args, &a)
 		ok := s.rt.LeaveTeam(a.Agent, a.Team)
+		if ok {
+			s.changed(w, "team_left", "took %q out of the team %q", a.Agent, a.Team)
+		}
 		resp.Result = map[string]any{"ok": ok}
 	case "list_teams":
 		teams := s.rt.ListTeams()
@@ -1031,11 +1063,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		resp.Result = map[string]any{"team": a.Team, "canon": canon}
 	case "spawn_worker":
-		// Orchestrator-only: spawn a worker in the caller's team.
-		if !s.callerHasAuthority(caller) {
-			resp.Error = &rpcErr{Code: -32000, Message: "authority denied: caller role must be orchestrator or shepherd to spawn workers"}
-			return resp
-		}
+		// Spawn a worker in the caller's team.
 		var a struct {
 			Name          string `json:"name,omitempty"`
 			Agent         string `json:"agent,omitempty"`
@@ -1051,12 +1079,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if agent == "" {
 			agent = "claude-code"
 		}
-		// Inherit team from caller's first membership, or "default"
-		callerTeam := "default"
-		for _, m := range s.rt.ListMemberships(caller, "") {
-			callerTeam = m.TeamName
-			break
-		}
+		callerTeam := cmp.Or(s.ownTeam(caller), "default")
 		spec := runtime.SpawnSpec{
 			Name:         a.Name,
 			AgentSlug:    agent,
@@ -1070,24 +1093,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: "spawn_worker: " + err.Error()}
 			return resp
 		}
+		s.changed(w, "agent_started", "started %q in the team %q as %s", a.Name, callerTeam, spec.Role)
 		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam}
 	case "stop_session":
-		// Orchestrator-only: terminate a session.
-		if !s.callerHasAuthority(caller) {
-			resp.Error = &rpcErr{Code: -32000, Message: "authority denied: caller role must be orchestrator or shepherd to stop sessions"}
-			return resp
-		}
+		// Terminate a session.
 		var a struct{ Name string }
 		_ = json.Unmarshal(args, &a)
 		if err := s.rt.StopFor(caller, a.Name); err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "stop_session: " + err.Error()}
 			return resp
 		}
-		s.rt.RecordEvent(runtime.Event{
-			Kind:  "session_stopped",
-			Actor: caller,
-			Body:  fmt.Sprintf("orchestrator %q stopped session %q", caller, a.Name),
-		})
+		s.changed(w, "session_stopped", "stopped %q", a.Name)
 		resp.Result = map[string]any{"ok": true, "stopped": a.Name}
 	case "graph_explain":
 		var a struct {
@@ -1173,23 +1189,16 @@ func (s *Server) graphPathForCaller(caller string) (string, error) {
 	return "", errors.New("graph query: the code graph of this folder is being made, ask again in a minute")
 }
 
-// callerHasAuthority returns true if the caller has orchestration
-// authority — i.e., their role in any team is "orchestrator" or "shepherd".
-func (s *Server) callerHasAuthority(caller string) bool {
-	if caller == "" || caller == "anonymous" {
-		return false
-	}
-	for _, m := range s.rt.ListMemberships(caller, "") {
-		if m.Role == runtime.RoleMemberOrchestrator || m.Role == runtime.RoleMemberShepherd {
-			return true
-		}
-	}
-	// Also check the session's own role field (set at spawn time)
-	_, si := s.rt.Get(caller)
-	if si != nil && (si.Role == "orchestrator" || si.Role == "shepherd") {
-		return true
-	}
-	return false
+// ownTeam is where an agent goes that the caller starts without naming a team: the
+// caller's own team, "" when it is no agent.
+func (s *Server) ownTeam(caller string) string {
+	me, _ := s.rt.Standing(caller)
+	return me.Team
+}
+
+// changed writes down what the caller changed on a team or an agent.
+func (s *Server) changed(w who, kind, what string, about ...any) {
+	s.rt.RecordEvent(runtime.Event{Kind: kind, Actor: w.name, Body: fmt.Sprintf("%q ", w.name) + fmt.Sprintf(what, about...)})
 }
 
 // ----- JSON-RPC types -----

@@ -97,6 +97,7 @@ type savedSpec struct {
 	Stops         int             `json:"stops,omitempty"`
 	Start         string          `json:"start,omitempty"`
 	TookFrom      string          `json:"took_from,omitempty"`
+	StartedBy     string          `json:"started_by,omitempty"` // the ID of an agent
 	Home          string          `json:"home"`
 }
 
@@ -154,7 +155,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, Home: d.home,
+		Icon: d.icon, Paused: d.paused, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Home: d.home,
 	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
@@ -206,6 +207,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
+			startedBy: s.StartedBy,
 		},
 	}, nil
 }
