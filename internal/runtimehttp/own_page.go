@@ -86,6 +86,35 @@ func onlyShowsThePage(r *http.Request) bool {
 		!strings.HasPrefix(r.URL.Path, "/api") && r.Header.Get("Upgrade") == ""
 }
 
+// fewFromPrograms is for the GETs that change nothing here, but ask a provider with a
+// stored key or read many files. Another website can make a browser send such a GET, for
+// a picture say, and over plain http to another machine it looks like that of a program.
+// The website does not get the answer, but could use up what the provider allows. So
+// where nobody signs in, whoever does not say what the page says gets ten in a minute.
+func fewFromPrograms(asksNobody bool) func(http.HandlerFunc) http.HandlerFunc {
+	var mu sync.Mutex
+	var lately []time.Time
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if asksNobody && r.Header.Get("X-Agenity-Page") == "" && r.Header.Get("Sec-Fetch-Site") == "" {
+				mu.Lock()
+				lately = slices.DeleteFunc(lately, func(at time.Time) bool { return time.Since(at) >= time.Minute })
+				many := len(lately) >= 10
+				if !many {
+					lately = append(lately, time.Now())
+				}
+				mu.Unlock()
+				if many {
+					w.Header().Set("Retry-After", "60")
+					writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "programs may ask for this ten times in a minute, all together, because here nobody has to sign in (AGENITY_AUTH_MODE=none). Wait a minute, or start Agenity without that setting and send the token."})
+					return
+				}
+			}
+			next(w, r)
+		}
+	}
+}
+
 var crossOrigin http.CrossOriginProtection
 
 func forForeignPage(r *http.Request) bool {

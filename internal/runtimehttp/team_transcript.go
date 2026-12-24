@@ -325,14 +325,10 @@ func (s *Server) teamGitHubURL(team string) string {
 // ensureTeamChannel idempotently creates the persistent channel record
 // backing a team's transcript (#655 ChannelRepository). Members are
 // re-sync'd from the live team roster so newly-spawned agents auto-appear.
-func (s *Server) ensureTeamChannel(ctx context.Context, team string) (*persistence.Channel, error) {
-	store := s.SessionStore
-	_ = store // unused; channels live on the dedicated repo
-	if s.ChannelStore == nil {
-		return nil, http.ErrServerClosed // sentinel — caller surfaces 503
-	}
+// Somebody writes to the team; who only reads calls teamChannel.
+func ensureTeamChannel(ctx context.Context, channels persistence.ChannelRepository, rt *runtime.Runtime, team string) (*persistence.Channel, error) {
 	name := "#" + team
-	ch, err := s.ChannelStore.GetByName(ctx, name)
+	ch, err := channels.GetByName(ctx, name)
 	if err != nil || ch == nil {
 		ch = &persistence.Channel{
 			ID:         uuid.NewString(),
@@ -342,21 +338,50 @@ func (s *Server) ensureTeamChannel(ctx context.Context, team string) (*persisten
 			CreatedAt:  time.Now().UTC(),
 			Visibility: "irc",
 		}
-		if err := s.ChannelStore.Save(ctx, ch); err != nil {
+		if err := channels.Save(ctx, ch); err != nil {
 			return nil, err
 		}
 	}
-	// Always include the operator.
-	_ = s.ChannelStore.AddMember(ctx, &persistence.ChannelMember{
-		ChannelID: ch.ID, Member: "operator", JoinedAt: time.Now().UTC(),
-	})
-	// Sync live team members.
-	for _, m := range s.teamMembersOf(team) {
-		_ = s.ChannelStore.AddMember(ctx, &persistence.ChannelMember{
+	for _, m := range teamRoster(rt, team) {
+		_ = channels.AddMember(ctx, &persistence.ChannelMember{
 			ChannelID: ch.ID, Member: m, JoinedAt: time.Now().UTC(),
 		})
 	}
 	return ch, nil
+}
+
+// teamRoster is the operator and who is in the team now.
+func teamRoster(rt *runtime.Runtime, team string) []string {
+	if rt == nil {
+		return []string{"operator"}
+	}
+	return append([]string{"operator"}, rt.TeamMembers(team)...)
+}
+
+// RememberMembers returns what to call with the names of who writes a message and who
+// gets it. The team of each then keeps its members of that moment, so that the message
+// is still shown with the team when the agent has ended.
+func RememberMembers(rt *runtime.Runtime, channels persistence.ChannelRepository) func(ctx context.Context, names ...string) {
+	return func(ctx context.Context, names ...string) {
+		for _, name := range names {
+			if _, info := rt.GetByContextID(name); info != nil && info.Team != "" {
+				_, _ = ensureTeamChannel(ctx, channels, rt, info.Team)
+			}
+		}
+	}
+}
+
+// teamChannel returns the channel of a team for somebody who reads, and changes nothing.
+// It has no ID while nobody has written, and is nil when there is no such team.
+func (s *Server) teamChannel(ctx context.Context, team string) *persistence.Channel {
+	if ch, err := s.ChannelStore.GetByName(ctx, "#"+team); err == nil && ch != nil {
+		return ch
+	}
+	if s.rt != nil && len(s.teamMembersOf(team)) == 0 &&
+		!slices.ContainsFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return t.Name == team }) {
+		return nil
+	}
+	return &persistence.Channel{Name: "#" + team}
 }
 
 // postMessageRequest is the operator/agent compose payload.
@@ -411,17 +436,15 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
-	ch, err := s.ensureTeamChannel(ctx, team)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + err.Error()})
-		return
-	}
-
 	switch r.Method {
 	case http.MethodGet:
-		s.teamTranscriptGet(w, r, ch, team)
+		s.teamTranscriptGet(w, r, s.teamChannel(r.Context(), team), team)
 	case http.MethodPost:
+		ch, err := ensureTeamChannel(r.Context(), s.ChannelStore, s.rt, team)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + err.Error()})
+			return
+		}
 		s.teamTranscriptPost(w, r, ch, team)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
@@ -433,6 +456,9 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 // endpoint (transcriptMultiTeamHandler #668) so both surfaces apply the
 // same merge logic + tagging.
 func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Channel, team string) []transcriptRow {
+	if ch == nil { // no such team
+		return []transcriptRow{}
+	}
 	teamURL := s.teamGitHubURL(team)
 	lead := s.resolveTeamLead(team)
 	rows := make([]transcriptRow, 0, 64)
@@ -633,14 +659,19 @@ func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *p
 	lead := s.resolveTeamLead(team)
 
 	// also list current members so the UI can show the team roster
-	members, _ := s.ChannelStore.Members(r.Context(), ch.ID)
-	memberNames := make([]string, 0, len(members))
-	for _, m := range members {
-		memberNames = append(memberNames, m.Member)
+	id, memberNames := "", []string{}
+	if ch != nil {
+		id, memberNames = ch.ID, teamRoster(s.rt, team)
+		members, _ := s.ChannelStore.Members(r.Context(), ch.ID)
+		for _, m := range members {
+			if !slices.Contains(memberNames, m.Member) {
+				memberNames = append(memberNames, m.Member)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"channel": map[string]any{
-			"id": ch.ID, "name": ch.Name, "members": memberNames,
+			"id": id, "name": "#" + team, "members": memberNames,
 		},
 		"messages":        rows,
 		"team":            team,
@@ -857,11 +888,7 @@ func (s *Server) transcriptMultiTeamHandler(w http.ResponseWriter, r *http.Reque
 	ctx := r.Context()
 	all := make([]transcriptRow, 0, 256)
 	for _, team := range teams {
-		ch, err := s.ensureTeamChannel(ctx, team)
-		if err != nil || ch == nil {
-			continue
-		}
-		all = append(all, s.collectTranscriptRows(ctx, ch, team)...)
+		all = append(all, s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team)...)
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		return all[i].CreatedAt.After(all[j].CreatedAt)
@@ -892,12 +919,7 @@ func (s *Server) ticketMentionsHandler(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 	ctx := r.Context()
-	ch, err := s.ensureTeamChannel(ctx, team)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "ensure channel: " + err.Error()})
-		return
-	}
-	rows := s.collectTranscriptRows(ctx, ch, team)
+	rows := s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team)
 	counts := map[string]int{}
 	for _, row := range rows {
 		// One row can mention the same ticket multiple times — count

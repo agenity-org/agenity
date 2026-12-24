@@ -55,7 +55,7 @@ func (r *Runtime) putAside(path string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	in, name, wrong := r.openTeamText(t)
+	in, name, wrong := r.openTeamText(t, false)
 	if wrong != nil {
 		return wrong
 	}
@@ -71,14 +71,17 @@ func ownTeamText(text string) bool {
 	return text == "" || strings.HasSuffix(strings.TrimSpace(text), teamTextEnd)
 }
 
-func (r *Runtime) openTeamText(t Team) (in tree, name string, err error) {
+// openTeamText makes the folder for these texts only for somebody who writes one.
+func (r *Runtime) openTeamText(t Team, toWrite bool) (in tree, name string, err error) {
 	usual := filepath.Join(r.stateDir, "teams")
 	name, err = filepath.Rel(usual, t.CanonPath)
 	if err != nil || !filepath.IsLocal(name) {
 		return r.within(t.CanonPath)
 	}
-	if err := os.MkdirAll(usual, 0o755); err != nil {
-		return nil, "", err
+	if toWrite {
+		if err := os.MkdirAll(usual, 0o755); err != nil {
+			return nil, "", err
+		}
 	}
 	root, err := os.OpenRoot(usual)
 	if err != nil {
@@ -88,7 +91,7 @@ func (r *Runtime) openTeamText(t Team) (in tree, name string, err error) {
 }
 
 func (r *Runtime) readTeamText(t Team) (string, error) {
-	in, name, err := r.openTeamText(t)
+	in, name, err := r.openTeamText(t, false)
 	if err != nil {
 		return "", err
 	}
@@ -104,7 +107,7 @@ func (r *Runtime) readTeamText(t Team) (string, error) {
 
 // writeTeamText leaves the rights of a file as they are.
 func (r *Runtime) writeTeamText(t Team, text string, dirPerm, perm os.FileMode) error {
-	in, name, err := r.openTeamText(t)
+	in, name, err := r.openTeamText(t, true)
 	if err != nil {
 		return err
 	}
