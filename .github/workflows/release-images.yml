@@ -141,8 +141,9 @@ jobs:
 
       - name: Grype vulnerability scan (HIGH/CRITICAL)
         continue-on-error: true
-        uses: anchore/scan-action@v5
+        uses: anchore/scan-action@v7  # an old one looks into old data and finds nothing new
         id: grype
+        timeout-minutes: 10  # the summary below has to come in any case
         with:
           image: ${{ steps.push.outputs.registry-path }}@${{ steps.push.outputs.digest }}
           severity-cutoff: high
