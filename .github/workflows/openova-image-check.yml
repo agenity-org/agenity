@@ -5,21 +5,30 @@ permissions: {contents: read}
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ref:
+          - openova-0.9.6-cf6b1ab3@sha256:81bdb68df518a792ea33b88856ea9674705cc4a5a8312fc38ffc01af6996fa55
+          - openova-0.9.7-a1b4aa05@sha256:d81bdbf79c5cf4aa410c8493fae276799154301d4179b81f19e8f6920c263a25
     permissions: {contents: read, packages: read}
     env:
-      REF: ghcr.io/agenity-org/agenity:openova-0.9.6-cf6b1ab3@sha256:81bdb68df518a792ea33b88856ea9674705cc4a5a8312fc38ffc01af6996fa55
+      REF: "ghcr.io/agenity-org/agenity:${{ matrix.ref }}"
     steps:
+      - uses: actions/checkout@v4
       - env: {TOKEN: "${{ github.token }}"}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker pull -q "$REF"
           docker buildx imagetools inspect "$REF" | head -12
           docker buildx imagetools inspect "${REF%@*}" --format 'RESULT the tag leads to {{.Manifest.Digest}}'
-          mkdir -m 777 state repo
-          docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -v "$PWD/repo:/var/chepherd/repo" -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
+          mkdir -m 777 state repo lookup
+          echo '{"claudeAiOauth":{"accessToken":"daemon-lookup-placeholder","expiresAt":4102444800000}}' > lookup/credentials.json
+          docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 -v "$PWD/state:/var/chepherd/state" -v "$PWD/repo:/var/chepherd/repo" -v "$PWD/lookup:/var/chepherd/daemon-lookup:ro" -e CHEPHERD_CLAUDE_CREDS_PATH=/var/chepherd/daemon-lookup/credentials.json -e CHEPHERD_AUTH_MODE=none -e KUBERNETES_SERVICE_HOST= \
             "$REF" run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --cwd /var/chepherd/repo --no-shepherd --agent claude-code
           for i in $(seq 40); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
           echo; echo "RESULT healthz from inside: $(docker exec work curl -s http://127.0.0.1:8080/healthz)"
+          python3 .github/try-cpu.py
           docker logout ghcr.io; docker rm -f work > /dev/null; docker rmi -f "$REF" > /dev/null || true
           docker pull "$REF" > /dev/null 2>&1 && echo "RESULT public" || echo "RESULT private: no pull without a login"

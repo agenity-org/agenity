@@ -1,0 +1,19 @@
+# Three agents without a folder start in the home of the workspace; how much
+# processor does the container use in the minute after? Agents are the image's own.
+import json, subprocess, time, urllib.request
+sh = lambda c: subprocess.run(c, shell=True, capture_output=True, text=True).stdout.strip()
+def api(method, path, body=None):
+    r = urllib.request.Request('http://127.0.0.1:8080' + path, json.dumps(body).encode() if body else None, {'Content-Type': 'application/json'}, method=method)
+    return urllib.request.urlopen(r, timeout=60).read()
+cpu = lambda: int(sh('docker exec work cat /sys/fs/cgroup/cpu.stat').split()[1]) / 1e6
+sh('docker exec work sh -c "mkdir -p ~/files && cp -r /usr/local/lib/node_modules ~/files/"')
+print('RESULT files in the home:', sh('docker exec work sh -c "find ~ -type f | wc -l"'), flush=True)
+time.sleep(10)
+for what in ('nobody works', 'three agents just started'):
+    if what.startswith('three'):
+        for i in range(3): api('POST', '/api/v1/sessions', {'name': f'load-{i}', 'agent': 'claude-code'})
+    last, each = cpu(), []
+    for _ in range(6):
+        time.sleep(15); now = cpu(); each.append(f'{now - last:.1f}'); last = now
+    print(f'RESULT {what}, seconds of processor in each 15 s (7.5 is all it may use): {" ".join(each)}', flush=True)
+print('RESULT what the log says of the code graph:', sh('docker logs work 2>&1 | grep graphify | cut -c1-200 | tail -4'), flush=True)
