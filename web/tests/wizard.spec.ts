@@ -309,6 +309,28 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
   expect(await names()).toEqual(['second', 'third']);
 });
 
+test('a terminal that is replaced in the moment it opens makes no error', async ({ page }) => {
+  await page.routeWebSocket(/\/attach/, () => {});
+  api.sessions = [agent('first')];
+  await open(page);
+  await expect(page.locator('.xterm')).toHaveCount(1);
+  // The theme makes the terminal anew. The observer runs before every timer, so the
+  // new terminal is replaced before xterm.js has measured itself.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const root = document.documentElement;
+    const seen = new Set(document.querySelectorAll('.xterm'));
+    new MutationObserver((_, observer) => {
+      if (![...document.querySelectorAll('.xterm')].some((x) => !seen.has(x))) return;
+      observer.disconnect();
+      root.dataset.theme = 'dark';
+      done();
+    }).observe(document.body, { childList: true, subtree: true });
+    root.dataset.theme = 'light';
+  }));
+  await page.waitForTimeout(500);
+  await expect(page.locator('.xterm')).toHaveCount(1);
+});
+
 // What a person chose in a step must fit what the steps before it say now.
 test.describe('a changed choice', () => {
   const back = (page: Page) => page.getByRole('button', { name: '← Back' }).click();

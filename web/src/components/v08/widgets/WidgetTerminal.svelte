@@ -59,6 +59,14 @@
     try { ws.send(JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols })); } catch {}
   }
 
+  // xterm.js measures itself again in a timer after open() and in the next frame after
+  // a reset, and throws when it was disposed before that. Both run in the order in
+  // which they were asked for, so ours come later.
+  function closeTerminal(old) {
+    old.element?.remove();
+    requestAnimationFrame(() => setTimeout(() => old.dispose()));
+  }
+
   async function attachTo(name) {
     if (attached === name) return;
     attached = name;
@@ -72,7 +80,7 @@
       if (term._chepherdDocKeyHandler) {
         try { document.removeEventListener('keydown', term._chepherdDocKeyHandler, true); } catch {}
       }
-      term.dispose();
+      closeTerminal(term);
       term = null;
     }
     if (!name) return;
@@ -448,7 +456,7 @@
       if (term._chepherdDocKeyHandler) {
         try { document.removeEventListener('keydown', term._chepherdDocKeyHandler, true); } catch {}
       }
-      term.dispose();
+      closeTerminal(term);
     }
     if (fontObs) fontObs.disconnect();
     if (themeObs) themeObs.disconnect();
