@@ -41,7 +41,8 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		}
 	}()
 	argv, env := r.resolve(agent, nil, nil)
-	env = r.inherited(env, nil)
+	// With one of these claude-code asks for no sign-in, or it takes the new one to that server.
+	env = stripEnv(r.inherited(env, nil), "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 	home, err := r.containerRuntime.AgentHomeDir(name, r.stateDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: home: %w", err)

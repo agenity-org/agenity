@@ -23,7 +23,9 @@ func TestLoginSubmitWithoutContainers(t *testing.T) {
 	// settings of the person's editor.
 	t.Setenv("TERM", "linux")
 	t.Setenv("TERM_PROGRAM", "vscode")
-	t.Setenv("CHEPHERD_HUB_TURN_SECRET", "made-up")
+	for _, name := range []string{"CHEPHERD_HUB_TURN_SECRET", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"} {
+		t.Setenv(name, "made-up")
+	}
 	var recorded map[string][][2]string
 	b, err := os.ReadFile("../runtime/testdata/claude_first_questions.json")
 	if err != nil || json.Unmarshal(b, &recorded) != nil || len(recorded["2.1.185 first-run"]) < 4 {
@@ -35,7 +37,7 @@ func TestLoginSubmitWithoutContainers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, home := signInServer(t, `printf '%s %s%s' "$TERM" "$TERM_PROGRAM" "$CHEPHERD_HUB_TURN_SECRET" > "$HOME/terminal"
+	s, home := signInServer(t, `printf '%s %s' "$TERM" "$TERM_PROGRAM$CHEPHERD_HUB_TURN_SECRET$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_BASE_URL" > "$HOME/terminal"
 read -r code; printf '{"mcpOAuth":{"x":1}}' > "$HOME/.claude/.credentials.json"; sleep 1
 printf '{"claudeAiOauth":{"accessToken":"%s"}}' "$code" > "$HOME/.claude/.credentials.json"; sleep 1
 stty raw -echo min 0 time 10; dd bs=1 count=1 > "$HOME/unasked" 2>/dev/null; stty min 1
@@ -75,7 +77,7 @@ printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding
 		t.Errorf("after the code claude-code got %q, want Enter, and Down and Enter for \"No, maybe later\"", b)
 	}
 	if b, _ := os.ReadFile(filepath.Join(home, "terminal")); string(b) != "xterm-256color " {
-		t.Errorf("TERM, TERM_PROGRAM and the daemon's own secret of claude-code are %q", b)
+		t.Errorf("TERM, TERM_PROGRAM, the daemon's own secret and the keys of claude-code are %q", b)
 	}
 	if n := len(s.Vault.ListByProvider("claude-oauth")); n != 0 {
 		t.Errorf("%d copies of the sign-in in the vault, want none", n)
