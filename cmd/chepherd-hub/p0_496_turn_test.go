@@ -26,6 +26,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,13 +192,60 @@ func TestWaveF6_BuildTURNRelay_RejectsEmptyConfig(t *testing.T) {
 
 func TestWaveF6_BuildTURNRelay_RejectsBadRelayIP(t *testing.T) {
 	t.Parallel()
+	listen := freeUDP(t)
 	_, err := buildTURNRelay(&config{
-		turnListen:  "127.0.0.1:0",
+		turnListen:  listen,
 		turnSecret:  "x",
 		turnRelayIP: "not-an-ip",
 	})
 	if err == nil {
 		t.Error("bad relay IP should error")
+	}
+	isFree(t, listen)
+}
+
+// freeUDP is an address on which nobody listens.
+func freeUDP(t *testing.T) string {
+	t.Helper()
+	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	return c.LocalAddr().String()
+}
+
+func isFree(t *testing.T, address string) {
+	t.Helper()
+	c, err := net.ListenPacket("udp4", address)
+	if err != nil {
+		t.Errorf("the port of TURN is still held: %v", err)
+		return
+	}
+	c.Close()
+}
+
+// A runner reaches TURN over TCP at the public host, on the port of --turn-tcp-listen. Both
+// options can name a host and a port.
+func TestTheAddressOfTURNOverTCP(t *testing.T) {
+	for _, c := range []struct{ public, listen, want string }{
+		{"turn.example.com", ":443", "turn.example.com:443"},
+		{"turn.example.com:3478", ":443", "turn.example.com:443"},
+		{"turn.example.com", "127.0.0.1:443", "turn.example.com:443"},
+		{"turn.example.com:3478", "0.0.0.0:443", "turn.example.com:443"},
+		{"[2001:db8::1]:3478", ":443", "[2001:db8::1]:443"},
+		{"2001:db8::1", ":443", "[2001:db8::1]:443"},
+		{"[2001:db8::1]", ":443", "[2001:db8::1]:443"},
+		{"", ":443", "127.0.0.1:443"},
+		{"", "0.0.0.0:443", "127.0.0.1:443"},
+		{"", "192.0.2.7:443", "192.0.2.7:443"},
+		{"turn.example.com", "443", "turn.example.com:443"},
+	} {
+		s := &server{cfg: &config{turnListen: ":3478", turnPublicHost: c.public, turnTCPListen: c.listen}}
+		uris := s.turnURIs()
+		if got, want := uris[len(uris)-1], "turn:"+c.want+"?transport=tcp"; len(uris) != 2 || got != want {
+			t.Errorf("public host %q, listening on %q: %v, want %s", c.public, c.listen, uris, want)
+		}
 	}
 }
 

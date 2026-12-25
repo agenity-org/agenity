@@ -108,11 +108,6 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 	if err != nil {
 		return nil, fmt.Errorf("turn: resolve udp addr: %w", err)
 	}
-	udpConn, err := net.ListenUDP("udp4", udpAddr)
-	if err != nil {
-		return nil, fmt.Errorf("turn: listen udp: %w", err)
-	}
-	relay := &turnRelay{listenerUDP: udpConn}
 	cfgRelayIP := cfg.turnRelayIP
 	if cfgRelayIP == "" {
 		// Default: use the same IP the UDP listener is bound to.
@@ -127,6 +122,12 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 	if relayIP == nil {
 		return nil, fmt.Errorf("turn: bad --turn-relay-ip %q", cfgRelayIP)
 	}
+	// Last of all that can fail here: nobody else gives the port back.
+	udpConn, err := net.ListenUDP("udp4", udpAddr)
+	if err != nil {
+		return nil, fmt.Errorf("turn: listen udp: %w", err)
+	}
+	relay := &turnRelay{listenerUDP: udpConn}
 
 	loggerFactory := pionLogging.NewDefaultLoggerFactory()
 	loggerFactory.DefaultLogLevel = pionLogging.LogLevelWarn
@@ -283,13 +284,27 @@ func (s *server) turnURIs() []string {
 	}
 	uris := []string{"turn:" + publicHost + "?transport=udp"}
 	if s.cfg.turnTCPListen != "" {
-		tcpHost := s.cfg.turnPublicHost
-		if tcpHost == "" {
-			tcpHost = "127.0.0.1"
-		}
-		uris = append(uris, "turn:"+tcpHost+s.cfg.turnTCPListen+"?transport=tcp")
+		uris = append(uris, "turn:"+tcpAddress(s.cfg.turnPublicHost, s.cfg.turnTCPListen)+"?transport=tcp")
 	}
 	return uris
+}
+
+// tcpAddress has the port of --turn-tcp-listen, and the host of --turn-public-host, whose
+// own port is the one for UDP. Without that one it is the host of --turn-tcp-listen, or
+// this machine when that names none.
+func tcpAddress(public, listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil { // only a port
+		host, port = "", listen
+	}
+	if name, _, err := net.SplitHostPort(public); err == nil {
+		host = name
+	} else if public != "" {
+		host = strings.Trim(public, "[]")
+	} else if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 // ─── Healthz extension ────────────────────────────────────────────
