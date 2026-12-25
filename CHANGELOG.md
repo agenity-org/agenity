@@ -4,6 +4,15 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** nothing but the update itself, as under 0.12.0. If you come from an older version, read "What to do" there first.
+
+### Fixed
+
+- **A message to a Claude Code agent no longer mixes with what you are typing in its terminal.** Behind half a line it was sent together with your words, and behind half a command such as `/model` it was lost. Now it waits until you have not typed for three seconds. Then Claude Code puts your text away, takes the message, and your text stands there again.
+  - A text that begins with `!` comes back without that mark in Claude Code 2.1.185. In 2.1.357 it comes back as it was.
+- **A message no longer answers a question.** While Claude Code asks you something, or a menu or a page such as `/config` is open in its terminal, a message waits until that is closed. It was typed into it before, and became the answer or was lost. After a minute an event says that a message waits.
+- The settings of a team stay open and say why when a change is refused, for example a name that another team has. They closed without a word.
+
 ## [0.12.0] — 2026-12-25
 
 **What to do:** update Agenity and start it again. Agents that ran with 0.11.0 come back by themselves, Claude Code with its conversation. If you come from an older version, read "What to do" under 0.11.0 and 0.10.0 first.

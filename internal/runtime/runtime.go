@@ -2438,7 +2438,7 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_ = r.afterStart(sess, wrapped, func() error { sess.Tell(); r.pokeAgent(sess, wrapped); return nil }, nil)
+	_ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
 	r.RecordEvent(Event{
 		Kind:  "prompt_poke",
 		Actor: "operator",

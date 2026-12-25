@@ -44,7 +44,7 @@ func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
 	// retired one left off.
 	handoff := r.findShepherdHandoff(name)
 	if handoff != "" {
-		r.pokeAgent(sess, "Inherited handoff from your retired predecessor (you replaced an older shepherd of the same name as part of anti-rot rotation): "+handoff)
+		r.Poke(sess, "Inherited handoff from your retired predecessor (you replaced an older shepherd of the same name as part of anti-rot rotation): "+handoff)
 		time.Sleep(2 * time.Second)
 	}
 	kickoff := fmt.Sprintf(`You are the shepherd named %q. Each tick, do this in order:
@@ -59,7 +59,7 @@ func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
 4. Only call agenity.alert_human when something is HIGH SIGNAL: kind='accomplishment' (PR merged, walk shipped), 'failure' (build broke, security issue), 'stuck' (worker stuck 3+ ticks despite intervention), or 'question' (operator decision needed). Routine observations go to agenity.note(target=<worker>, body=<obs>) or agenity.record_event.
 
 For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 'first observation; baseline scores'. From the second tick onward, scores reflect real evidence.`, name, name)
-	r.pokeAgent(sess, kickoff)
+	r.Poke(sess, kickoff)
 	sess.Tell()
 
 	// Sentinel: if shepherd doesn't call any MCP tool within 90s, the
@@ -84,7 +84,7 @@ For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 
 				Kind: "shepherd_kickoff_retry", Actor: "runtime",
 				Body: fmt.Sprintf("shepherd %q didn't tool-call in 90s; resending kickoff", name),
 			})
-			r.pokeAgent(sess, kickoff)
+			r.Poke(sess, kickoff)
 		}
 	}()
 	r.watchTeam(sess, name)
@@ -104,7 +104,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 			if live == nil || live != sess {
 				return
 			}
-			r.pokeAgent(sess, fmt.Sprintf("A new session was just spawned: %q. Do an immediate agenity.list + agenity.read_pane(%q, 40) to assess what it's doing, then update its scorecard.", target, target))
+			r.Poke(sess, fmt.Sprintf("A new session was just spawned: %q. Do an immediate agenity.list + agenity.read_pane(%q, 40) to assess what it's doing, then update its scorecard.", target, target))
 		}(n)
 	})
 
@@ -146,7 +146,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 				Kind: "shepherd_refresh", Actor: "runtime",
 				Body: fmt.Sprintf("shepherd %q hit tick limit (%d); refreshing for anti-rot", name, maxTicksBeforeRefresh),
 			})
-			r.pokeAgent(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement in 15s with this summary as its boot context. Use kind='shepherd_handoff' EXACTLY — your successor's bootstrap looks it up by kind+actor.")
+			r.Poke(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement in 15s with this summary as its boot context. Use kind='shepherd_handoff' EXACTLY — your successor's bootstrap looks it up by kind+actor.")
 			go r.respawnShepherd(name, sess)
 			return
 		}
@@ -160,7 +160,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 						Kind: "shepherd_context_respawn", Actor: "runtime",
 						Body: fmt.Sprintf("shepherd %q at %.0f%% context; respawning", name, pct*100),
 					})
-					r.pokeAgent(sess, "CONTEXT LIMIT IMMINENT (≥90%): write a 5-line handoff via agenity.record_event(kind='shepherd_handoff', body='<summary>') NOW before I respawn you.")
+					r.Poke(sess, "CONTEXT LIMIT IMMINENT (≥90%): write a 5-line handoff via agenity.record_event(kind='shepherd_handoff', body='<summary>') NOW before I respawn you.")
 					go r.respawnShepherd(name, sess)
 					return
 				} else if pct >= 0.70 {
@@ -168,13 +168,13 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 						Kind: "shepherd_context_compact", Actor: "runtime",
 						Body: fmt.Sprintf("shepherd %q at %.0f%% context; requesting compact", name, pct*100),
 					})
-					r.pokeAgent(sess, "Context window at 70%+. Run /compact now to summarise and free space before the next tick.")
+					r.Poke(sess, "Context window at 70%+. Run /compact now to summarise and free space before the next tick.")
 				}
 			}
 		}
 
 		band := r.TeamWorstBand(shepherdTeams())
-		r.pokeAgent(sess, fmt.Sprintf("Tick (shepherd %q, band=%s): agenity.list_memberships(agent=%q) to find your teams, then for each worker in those teams call agenity.read_pane → agenity.set_scorecard → agenity.record_verdict. Update scores based on what changed since last tick. Stay quiet unless alert_human is needed.", name, band, name))
+		r.Poke(sess, fmt.Sprintf("Tick (shepherd %q, band=%s): agenity.list_memberships(agent=%q) to find your teams, then for each worker in those teams call agenity.read_pane → agenity.set_scorecard → agenity.record_verdict. Update scores based on what changed since last tick. Stay quiet unless alert_human is needed.", name, band, name))
 	}
 }
 
@@ -194,10 +194,15 @@ func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
 	}
 }
 
-// pokeAgent injects body + a separate \r to the agent's PTY using Inject
-// (not Write) so it doesn't bump lastOperatorWrite and respects writeMu
-// against concurrent operator keystrokes (kitty-kbd fix #76).
-func (r *Runtime) pokeAgent(sess *session.Session, body string) {
+// Poke types body into the terminal of the agent and sends it, as soon as nothing of a
+// person is in the way there.
+func (r *Runtime) Poke(sess *session.Session, body string) {
+	_ = r.typeWhenFree(sess, body, func() error { typeAndEnter(sess, body); return nil })
+}
+
+// typeAndEnter presses Enter by itself: claude-code takes one that comes with the text
+// for a part of it (#76). Neither counts as typed by a person.
+func typeAndEnter(sess *session.Session, body string) {
 	_, _ = sess.Inject([]byte(body))
 	time.Sleep(120 * time.Millisecond)
 	_, _ = sess.Inject([]byte("\r"))

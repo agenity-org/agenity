@@ -924,7 +924,7 @@ func bootstrapShepherd(rt *runtime.Runtime, sess *session.Session) {
 	time.Sleep(5 * time.Second) // for its tool servers
 	// Kick off the watch cycle.
 	const kickoff = "Begin the tick loop from your system brief. For every non-paused worker, call agenity.list then agenity.read_pane(name, 60), then agenity.set_scorecard(name, G, V, F, E, D, note) with the 5-axis evaluation AND agenity.record_verdict(name, verdict, message). Use baseline scores of 5/5/5/5/5 with note 'first observation; baseline scores' for any worker you haven't observed before. Each tick poke means: re-list, re-read, re-score, re-verdict every worker."
-	pokeShepherd(sess, kickoff)
+	rt.Poke(sess, kickoff)
 	sess.Tell()
 	watchAgents(rt, sess)
 }
@@ -945,7 +945,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			pokeShepherd(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
+			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
 		}(name)
 	})
 
@@ -972,7 +972,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 				Kind: "shepherd_refresh", Actor: "runtime",
 				Body: "shepherd hit tick limit (50); refreshing for anti-rot",
 			})
-			pokeShepherd(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
+			rt.Poke(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch (workers + their latest scorecard + any open coaching threads + open questions) via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement shepherd in 10s with this summary as its boot context.")
 			time.Sleep(15 * time.Second)
 			// Respawn (skip cycle; new bootstrapShepherd starts its own loop)
 			_, newSess, err := rt.ReplaceShepherd(runFlagScrumMasterName, sess)
@@ -981,16 +981,6 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			}
 			return
 		}
-		pokeShepherd(sess, "Tick: agenity.list + read_pane each non-paused worker. Then agenity.set_scorecard + agenity.record_verdict for each — update scores based on what changed since last tick. Stay quiet unless alert_human is needed.")
+		rt.Poke(sess, "Tick: agenity.list + read_pane each non-paused worker. Then agenity.set_scorecard + agenity.record_verdict for each — update scores based on what changed since last tick. Stay quiet unless alert_human is needed.")
 	}
-}
-
-// pokeShepherd writes a body to the shepherd's PTY then a separate \r.
-// Two writes are necessary so kitty-keyboard-aware Claude treats the
-// Enter as a distinct keypress event (the same #76 fix as the MCP
-// send_to_session path).
-func pokeShepherd(sess *session.Session, body string) {
-	_, _ = sess.Inject([]byte(body))
-	time.Sleep(120 * time.Millisecond)
-	_, _ = sess.Inject([]byte("\r"))
 }

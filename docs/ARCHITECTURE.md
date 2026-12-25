@@ -123,6 +123,8 @@ sequenceDiagram
 1. The agent's program reaches the tool server through a small helper, `agenity mcp` (`cmd/mcp.go`), or over HTTP at `/mcp` when
    `CHEPHERD_AGENT_MCP_URL` is set, as `scripts/start.sh` does. The helper warns that it is deprecated; it is still the usual way.
 2. If a person typed in B's terminal in the last 15 seconds, the tool waits. Then the daemon saves the message as an A2A task.
+   While a question, a menu or a page is open in Claude Code, the message waits, however long that takes. Half a line of a person is put
+   away for it, by Claude Code itself (Ctrl+S), and comes back (`internal/runtime/person_text.go`).
 3. It types one line into B's terminal (`internal/runtime/knock/knock.go`): `[agenity-knock taskID=<uuid> from=<name>]`. The two agents
    `lean-coder` and `tool-coder` still get the old name, see [ADR 0001](adr/0001-the-knock-marker-is-agenity.md).
 4. B reads the message with `agenity.get_task`, which gives it only to the agent it was sent to. An answer is a new message back.

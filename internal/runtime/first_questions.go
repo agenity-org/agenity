@@ -100,16 +100,18 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 // read. Nothing is sent to an agent that ends before; then it calls lost, which may be nil,
 // and Shutdown waits for that. Only what is sent at once has an error to return, and what
 // comes while Agenity ends. text is what send types, or a part that only it has.
-// Each message is sent when those that came before it were, and not right behind an Enter.
+// Each message is sent when those that came before it were, not right behind an Enter,
+// and not into something that a person has begun; see typeWhenFree.
 func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) error {
 	before, done := sess.Turn()
 	_, starting := answering.Load(sess)
 	if !starting {
 		select {
 		case <-before:
-			defer done()
-			sess.AfterEnter()
-			return send()
+			if typed, err := typeIfFree(sess, send); typed {
+				done()
+				return err
+			}
 		default: // another one is being typed
 		}
 	}
@@ -124,8 +126,7 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 		defer r.starts.Done()
 		<-before
 		ready, since := !starting || AnswerFirstQuestions(sess), time.Now()
-		sess.AfterEnter()
-		sent := ready && send() == nil
+		sent := ready && r.typeWhenFree(sess, text, send) == nil
 		done()
 		if !sent {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
@@ -312,8 +313,7 @@ func inInput(t terminal, text string) (stands, seen bool) {
 	if end < 0 {
 		return false, false
 	}
-	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
-	in, begin := squeeze(strings.Join(lines[at:at+end], " ")), squeeze(text)
+	in, begin := squeeze(lines[at:at+end]...), squeeze(text)
 	return strings.Contains(in, begin[:min(len(begin), 40)]) || len(text) > 500 && strings.Contains(in, "[Pastedtext#"), true
 }
 
