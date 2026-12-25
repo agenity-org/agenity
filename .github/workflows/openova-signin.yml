@@ -13,7 +13,8 @@ jobs:
     permissions: {contents: read, packages: read}
     env:
       REF: "img" # a published image, or "img": then it is built here from this commit
-      AGENITY: "594485b2c235446d1534f5c408a0d859d1f26fb5"
+      AGENITY: "ed8ef8bba0ed87535a26578bf6923feafae6d15f"
+      CLAUDE: "2.1.357"
       OPENOVA: 49d1edec20f13a2f0228ffdb67dc7c77d7b4872d
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +24,7 @@ jobs:
       - if: env.REF == 'img'
         run: |
           sed -i 's/^FROM golang:1.25-alpine AS go-builder/FROM golang:1.27-alpine AS go-builder/' openova/products/agenity/Containerfile
-          docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY -t img openova
+          docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=$CLAUDE -t img openova
       - if: env.REF != 'img'
         env: {TOKEN: "${{ github.token }}"}
         run: |

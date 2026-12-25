@@ -77,8 +77,9 @@ with sync_playwright() as p:
         except Exception:
             shot('no-link'); out(False, 'the link to sign in appears', said()[-400:]); print(sh('docker logs work 2>&1 | tail -30').stdout); raise SystemExit(1)
         u = urllib.parse.urlsplit(a.get_attribute('href')); q = urllib.parse.parse_qs(u.query); s = time.time() - t
-        out(u.scheme == 'https' and u.netloc in ('claude.ai', 'claude.com', 'platform.claude.com') and 'state' in q and 'code_challenge' in q, f'the link to sign in appears after {s:.0f} s', f'{u.netloc}{u.path}, asks for {q.get("scope", ["?"])[0]}')
-        return q['state'][0]
+        short = u.query[2:] if u.query.startswith('z-') else ''  # newer versions: one word, and it stands behind the code too
+        out(u.scheme == 'https' and u.netloc in ('claude.ai', 'claude.com', 'platform.claude.com') and ('state' in q and 'code_challenge' in q or len(short) == 43), f'the link to sign in appears after {s:.0f} s', f'{u.netloc}{u.path}, asks for {q.get("scope", ["?"])[0]}')
+        return short or q['state'][0]
 
     def submit(code):
         t = time.time(); dlg.locator('input[placeholder^="e.g. abc"]').fill(code); dlg.get_by_role('button', name='Save + Connect').click()
