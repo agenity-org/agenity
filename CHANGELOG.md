@@ -4,7 +4,21 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-**What to do:** nothing but the update itself, as under 0.12.0. If you come from an older version, read "What to do" there first.
+## [0.12.1] — 2026-12-25
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
 
 ### Fixed
 
