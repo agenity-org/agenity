@@ -26,6 +26,7 @@ func TestAMovedAgentStartsOthersInItsNewTeam(t *testing.T) {
 		"worker and guest":   {"worker", true, map[string]runtime.MembershipRole{"a guest": "tester"}, false, "default"},
 		"leads, no member":   {"orchestrator", false, map[string]runtime.MembershipRole{"a guest": "worker"}, false, "default"},
 		"shepherd of a team": {"shepherd", false, map[string]runtime.MembershipRole{"product": "shepherd"}, false, "product"},
+		"added, no member":   {"worker", false, map[string]runtime.MembershipRole{"a guest": "worker"}, false, "default"},
 		"nothing changed":    {"worker", false, nil, false, "default"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// One that was moved to another team in the dashboard gets what a person writes to its
-// old team, and to nobody by name, only when no other one runs there.
+// One that was moved to another team in the dashboard gets nothing of what a person writes
+// to its old team and to nobody by name, also when no other one runs there.
 func TestAMovedAgentLeavesTheMessagesOfItsOldTeam(t *testing.T) {
 	for _, first := range []string{"full-stack-developer", "tech-lead"} {
 		t.Run(first, func(t *testing.T) {
@@ -33,7 +33,7 @@ func TestAMovedAgentLeavesTheMessagesOfItsOldTeam(t *testing.T) {
 			}
 			h.container()
 			h.leads("crew", "second", "with a helper")
-			for _, stop := range []struct{ name, next string }{{"second", "a-helper"}, {"a-helper", "first"}} {
+			for _, stop := range []struct{ name, next string }{{"second", "a-helper"}, {"a-helper", "operator"}} {
 				if err := h.rt.Stop(stop.name); err != nil {
 					t.Fatal(err)
 				}

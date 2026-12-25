@@ -54,14 +54,14 @@ func buildListPeersEntries(rt *runtime.Runtime, caller, teamFilter, baseURL stri
 	if rt == nil {
 		return entries
 	}
+	in := map[string]bool{}
+	if teamFilter != "" {
+		for _, a := range rt.AgentsIn(teamFilter) {
+			in[a.Name] = a.Runs && a.Name != caller
+		}
+	}
 	for _, info := range rt.List() {
-		if info == nil || info.Exited {
-			continue
-		}
-		if info.Name == caller {
-			continue
-		}
-		if teamFilter == "" || info.Team != teamFilter {
+		if info == nil || info.Exited || !in[info.Name] {
 			continue
 		}
 		entries = append(entries, listPeerEntry{

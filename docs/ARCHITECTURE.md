@@ -132,8 +132,10 @@ More about messages:
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
 - The person writes in the team transcript: `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
   leads the team (`internal/runtimehttp/team_transcript.go`): a Scrum Master, a Tech Lead, an orchestrator, an architect or a shepherd, in
-  this order; when there is none, to the agent that the person started first. Only agents that run count, as long as there is one, and one
-  that was moved to another team comes last in its old one. What an agent sends to `operator` or `human` lands in the person's inbox.
+  this order; when there is none, to the agent that the person started first. Only agents that run count, as long as there is one. What an
+  agent sends to `operator` or `human` lands in the person's inbox.
+- Who is in a team says one function, `AgentsIn` (`internal/runtime/standing.go`): the agents that have a membership there, and those that
+  started there and were not taken out. To add an agent to a second team takes it out of none.
 - With each message the daemon stores who is in the team at that moment, so the page still shows what agents wrote when they have ended. It
   reads the newest 200 messages to agents, of all teams together.
 - Text only. A task stays `working`: nothing in the daemon marks it as done. Grants can be stored, but no message needs one: private

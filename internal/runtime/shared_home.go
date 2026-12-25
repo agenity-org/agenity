@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -38,6 +39,7 @@ func (r *Runtime) sharedHome() bool {
 // writeBriefing gives the agent its briefing as files in its home.
 func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) {
 	canon := r.teamCanonBody(spec.Team)
+	spec.Team = cmp.Or(spec.Team, "none")
 	if !r.sharedHome() {
 		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon))
 		return
@@ -71,6 +73,7 @@ func (r *Runtime) writeSettings(path string, cfg map[string]any) error {
 // of files: the briefing and the skills.
 func sharedHomeBriefing(spec SpawnSpec, peers []PeerBrief) string {
 	var b strings.Builder
+	spec.Team = cmp.Or(spec.Team, "none")
 	b.WriteString(strings.Replace(renderAgentClaudeMD(spec, peers), briefingRegenNote,
 		"This briefing was given to you at start and does not change. Call `agenity.list` for the agents that are there now.\n\n", 1))
 	writeEmbeddedSkills(&b, spec)

@@ -10,6 +10,12 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Agenity asks once before it starts an agent of any kind in a repository with settings for it that Agenity does not know to be harmless.** A hook, a plugin or a tool server starts a program, and that can read your sign-in or key. For the kinds other than Claude Code an address or a proxy is a reason too, also in a `.env` that this kind reads. The wizard shows what it found and where, and the button "Trust this folder and start"; without the dashboard, `agenity run --cwd <folder> --trust-cwd` says it. Where your agents work already, nobody is asked.
 - **A sign-in in the dashboard leaves nothing behind.** With containers, the folder in which the helper signed in stayed on your disk after "Connect Claude account", with the whole sign-in in it. Now it goes when the sign-in ends, however it ends. What earlier versions left goes at the next start of Agenity.
 
+### Changed
+
+- **An agent that you move to another team is in that team, and no longer in the one it came from.** `@everyone`, the lists, the texts that the agents get about their team, and who gets a message without a name all follow that now. One that you add to a second team is in both, with a role in each. An agent that you take out of its team and put into no other one is in none.
+  - One that you moved with 0.10.0 or 0.11.0 is in both teams after the update, because Agenity had not stored that it was a move. Remove it from the old team in its settings, under "membership". When the old one is not listed there, add it and remove it again.
+- A team can be deleted when all its agents have been moved to other teams or taken out of it. Until now the agents that had started there kept it.
+
 ### Fixed
 
 - An agent that you rename in the moment in which it starts another one is still the one that started it, and can stop it. Until now the new agent could belong to nobody, or its start was refused, as if the agent that asked for it were gone.

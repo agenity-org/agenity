@@ -1419,7 +1419,7 @@ func TestTheRoleInTheTeamComesBack(t *testing.T) {
 	second := p.daemon()
 	comeBack(t, second, 6)
 	for name, want := range map[string]string{
-		"led": "crew orchestrator", "lowered": "crew tester", "left": "", "moved": "crew orchestrator, others worker", "again": "crew orchestrator", "outside": "",
+		"led": "crew orchestrator", "lowered": "crew tester", "left": "", "moved": "others worker", "again": "crew orchestrator", "outside": "",
 	} {
 		if got := in(second, name, ""); got != want {
 			t.Errorf("%s came back as %q, want %q", name, got, want)

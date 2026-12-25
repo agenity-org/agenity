@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"slices"
 	"strings"
 	"time"
 )
@@ -137,22 +136,15 @@ func (r *Runtime) fanOutTeamEvent(ev teamEvent) {
 	}
 	r.mu.Lock()
 	var targets []target
-	for id, info := range r.info {
-		if info == nil || info.Exited {
+	for _, a := range r.agentsInLocked(ev.Team) {
+		if !a.Runs || a.Name == ev.Agent {
 			continue
 		}
-		if info.Team != ev.Team || info.Name == ev.Agent {
-			continue
-		}
+		id := r.byName[a.Name]
 		targets = append(targets, target{
 			sessionID:    id,
-			agentHomeDir: info.AgentHomeDir,
-			spec: SpawnSpec{
-				Name:      info.Name,
-				Team:      info.Team,
-				Role:      info.Role,
-				AgentSlug: info.AgentSlug,
-			},
+			agentHomeDir: r.info[id].AgentHomeDir,
+			spec:         SpawnSpec{Name: a.Name, Team: a.Team, Role: a.Standing.Role, AgentSlug: a.AgentSlug},
 		})
 	}
 	r.mu.Unlock()
@@ -203,6 +195,7 @@ func (r *Runtime) scheduleBriefingRegen(sessionID string, spec SpawnSpec, agentH
 	r.regenWG.Add(1)
 	r.regenTimers[sessionID] = time.AfterFunc(1*time.Second, func() {
 		defer r.regenWG.Done()
+		spec := r.asItIs(spec)
 		peers := r.snapshotPeersForBriefing(spec.Team, spec.Name)
 		r.writeBriefing(spec, agentHomeDir, peers)
 	})
@@ -303,18 +296,8 @@ const teamTextEnd = "_Materialized by chepherd on every team membership change._
 // membersForTextLocked are the members of a team, the ones that wait to come back
 // too. The caller holds mu.
 func (r *Runtime) membersForTextLocked(team string) (all []teamCanonMemberBrief) {
-	for _, m := range r.memberships {
-		if m.TeamName != team {
-			continue
-		}
-		in := teamCanonMemberBrief{Name: m.AgentName, Role: string(m.Role)}
-		if info := r.info[r.byName[m.AgentName]]; info != nil {
-			in.AgentSlug = info.AgentSlug
-		} else if d := r.wantedLocked(m.AgentName); d != nil {
-			in.AgentSlug = d.spec.AgentSlug
-		}
-		all = append(all, in)
+	for _, a := range r.agentsInLocked(team) {
+		all = append(all, teamCanonMemberBrief{Name: a.Name, Role: string(a.Role), AgentSlug: a.AgentSlug})
 	}
-	slices.SortFunc(all, func(a, b teamCanonMemberBrief) int { return strings.Compare(a.Name, b.Name) })
 	return all
 }

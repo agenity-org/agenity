@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -37,7 +38,8 @@ func Leads(role Role) bool {
 // Standing is what an agent is at this moment, for whoever decides what it may do and
 // what others may do to it.
 type Standing struct {
-	Team  string   // its own, see ownTeam
+	Team  string   // its own, see ownTeam, "" when it is in none
+	Role  Role     // what it is there
 	Teams []string // all that it is in
 	Roles []Role   // what it is there, each once
 
@@ -78,40 +80,121 @@ func (r *Runtime) nowLocked(by Caller) string {
 }
 
 func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
-	is := func(team string, role Role) {
-		if !slices.Contains(s.Teams, team) {
-			s.Teams = append(s.Teams, team)
-		}
+	is := func(role Role) {
 		if !slices.Contains(s.Roles, role) {
 			s.Roles = append(s.Roles, role)
 		}
 	}
+	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
-		known, s.id, s.startedBy, s.Team, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.state == stateOff
-		s.Since, s.Helper = d.created, s.startedBy != ""
-		is(d.spec.Team, d.spec.Role)
+		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
+		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
+		is(d.spec.Role)
 	}
 	if info := r.info[r.byName[name]]; info != nil {
-		known, s.id, s.Team = true, info.AgentID, info.Team
-		is(info.Team, info.Role)
+		known, s.id, s.Team, s.Role = true, info.AgentID, info.Team, info.Role
+		is(info.Role)
 	}
-	in := r.membershipsLocked(name)
-	s.Team = ownTeam(s.Team, s.Leads(), in)
+	in, start := r.membershipsLocked(name), s.Team
+	if out { // what it was there went with that team
+		start, s.Role, s.Roles = "", RoleWorker, nil
+	}
+	s.Team = ownTeam(start, s.Leads(), in)
 	for _, m := range in {
-		is(m.TeamName, Role(m.Role))
+		s.Teams = append(s.Teams, m.TeamName)
+	}
+	if start != "" && !slices.Contains(s.Teams, start) { // to add it to another one takes it out of none
+		s.Teams = append(s.Teams, start)
+	}
+	for _, m := range in {
+		is(Role(m.Role))
+		if m.TeamName == s.Team {
+			s.Role = Role(m.Role)
+		}
+	}
+	if known && len(s.Roles) == 0 {
+		is(RoleWorker)
 	}
 	return s, known
 }
 
-// ownTeam is the team of an agent that is in several. A person moves an agent by its
-// memberships, and the team of its start stays what it was. So a team that it leads as a
-// member comes first, then the one of its start when it leads there without being one,
-// and then the ones where it is a member. Of two that are alike the one of its start
-// counts.
+// TeamAgent is an agent as what it is in a team.
+type TeamAgent struct {
+	Name, AgentSlug string
+	Role            Role // in that team
+	Runs            bool
+	Standing
+}
+
+// AgentsIn are the agents that are in a team, by name, also the ones that do not run:
+// the members, and the ones that started there and were not taken out of it. This is the
+// one answer to who is in a team; Standing.Teams is the same for one agent.
+func (r *Runtime) AgentsIn(team string) []TeamAgent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.agentsInLocked(team)
+}
+
+func (r *Runtime) agentsInLocked(team string) (in []TeamAgent) {
+	for _, a := range r.agentsLocked() {
+		if !slices.Contains(a.Teams, team) {
+			continue
+		}
+		if m := r.memberships[a.Name+"|"+team]; m != nil {
+			a.Role = Role(m.Role)
+		}
+		in = append(in, a)
+	}
+	return in
+}
+
+// agentsLocked are all agents, each as what it is in its own team.
+func (r *Runtime) agentsLocked() (all []TeamAgent) {
+	slugs := map[string]string{}
+	for _, d := range r.desired {
+		slugs[d.spec.Name] = d.spec.AgentSlug
+	}
+	for _, info := range r.info {
+		slugs[info.Name] = info.AgentSlug
+	}
+	for _, name := range slices.Sorted(maps.Keys(slugs)) {
+		s, _ := r.standingLocked(name)
+		info := r.info[r.byName[name]]
+		all = append(all, TeamAgent{Name: name, AgentSlug: slugs[name], Role: s.Role, Runs: info != nil && !info.Exited, Standing: s})
+	}
+	return all
+}
+
+// shownLocked is info for others: with the team and the role that the agent has now, not
+// the ones of its start.
+func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
+	c := copyOf(info)
+	if c != nil {
+		is, _ := r.standingLocked(c.Name)
+		c.Team, c.Role = is.Team, is.Role
+	}
+	return c
+}
+
+// asItIs is spec with the team and the role that the agent has now.
+func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
+	if is, known := r.Standing(spec.Name); known {
+		spec.Team, spec.Role = is.Team, is.Role
+	}
+	return spec
+}
+
+// ownTeam is the team of an agent that is in several. A team that it leads as a member
+// comes first, then the one of its start, and then the others where it is a member. Of two
+// that are alike the one of its start counts. start is "" for one that was taken out of the
+// team of its start; see LeaveTeam.
 func ownTeam(start string, leads bool, in []*Membership) string {
 	own, best := start, 0
-	if leads {
+	switch {
+	case leads:
 		best = 3
+	case start != "":
+		best = 2
 	}
 	for _, m := range in {
 		n := 1
