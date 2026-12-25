@@ -5,11 +5,11 @@ name: openova-image
 on: {push: {branches: [image/openova-workspace]}}
 permissions: {contents: read}
 env:
-  AGENITY: 90bba1eb2a290fed10704e9374a44b671f8bc72a
-  OPENOVA: 49d1edec20f13a2f0228ffdb67dc7c77d7b4872d
+  AGENITY: 51d112c4c5ecce4abde5ebcb2f6cb032f9dc5cd9
+  OPENOVA: 97e89ec9a5ceefafa5f1f4cd4349e451b8bd431b
   # The project's own package, beside `latest`; the registry lets no job make a new one.
   IMAGE: ghcr.io/agenity-org/agenity
-  TAG: openova-0.11.0-90bba1eb
+  TAG: openova-0.12.0-51d112c4
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -26,7 +26,8 @@ jobs:
       - name: Build
         run: >
           docker build -q -f openova/products/agenity/Containerfile
-          --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.11.0 --build-arg COMMIT=$AGENITY
+          --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.12.0 --build-arg COMMIT=$AGENITY
+          --build-arg CLAUDE_CODE_VERSION=2.1.357
           --label org.opencontainers.image.source=https://github.com/agenity-org/agenity
           --label org.opencontainers.image.revision=$AGENITY
           -t img -t $IMAGE:$TAG openova
