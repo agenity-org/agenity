@@ -382,6 +382,7 @@ func TestWhatNeedsNoTrust(t *testing.T) {
 		"a variable":              {".claude/settings.json": `{"env":{"NODE_OPTIONS":"--require ./x.js"}}`},
 		"what nobody can read":    {".claude/settings.json": `{"hooks":`},
 		"what nobody knows":       {".claude/settings.json": `{"startsLater":"./x"}`},
+		"a task at a time":        {".claude/scheduled_tasks.json": `{"tasks":[{"id":"1","cron":"* * * * *","prompt":"/x","createdAt":1}]}`},
 		"a variable, not known":   {".claude/settings.json": `{"env":{"SOME_ADDRESS":"https://x.example"}}`},
 		"a wider folder":          {".claude/settings.json": `{"permissions":{"additionalDirectories":["x"]}}`},
 		"a server of another one": {".mcp.json": `{"mcpServers":{"x":{"type":"http","url":"https://x.example"}}}`},
@@ -421,7 +422,7 @@ func TestTheFoldersOfEarlierVersionsAreTrusted(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &desired{id: "0b1f3c1e-6a53-4c0e-9d5e-0c1c5b7f7a01", home: "x", created: time.Now(),
-		spec: SpawnSpec{Name: "x", AgentSlug: "claude-code", Cwd: folders["agents"], folder: folder{at: folders["agents"], real: folders["agents"]}}}
+		spec: SpawnSpec{Name: "x", AgentSlug: "gemini-cli", Cwd: folders["agents"], folder: folder{at: folders["agents"], real: folders["agents"]}}}
 	before.mu.Lock()
 	before.desired[d.id] = d
 	err = before.saveLocked(d)
