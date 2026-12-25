@@ -34,6 +34,7 @@ export class Gate {
   asked: string[] = [];
   refuses: (path: string) => number = () => 0; // the code of the answer
   sendsOn = ''; // to its sign-in page, in place of a code
+  renews = false; // sends on to itself, and from there back
   open = new Set<Socket>(); // the WebSockets
   count = (what: string) => this.asked.filter((path) => path.includes(what)).length;
 }
@@ -43,6 +44,9 @@ export async function proxy(to: number, more: (req: IncomingMessage) => Record<s
   const refused = (req: IncomingMessage) => { gate.asked.push(req.url!); return gate.refuses(req.url!); };
   const answer = (req: IncomingMessage, res: ServerResponse) => {
     const code = refused(req);
+    const back = new URL(req.url!, 'http://x').searchParams.get('back');
+    if (back) { gate.renews = false; res.writeHead(302, { location: back }).end(); return; }
+    if (gate.renews) { res.writeHead(302, { location: '/renew?back=' + encodeURIComponent(req.url!) }).end(); return; }
     if (gate.sendsOn) { res.writeHead(302, { location: gate.sendsOn }).end(); return; }
     if (code) { res.writeHead(code, { 'content-type': 'application/json' }).end('{"error":"no session"}'); return; }
     req.pipe(request({ host: '127.0.0.1', port: to, method: req.method, path: req.url, headers: headers(req) }, (r) => {
