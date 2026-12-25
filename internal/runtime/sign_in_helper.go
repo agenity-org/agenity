@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -45,6 +46,9 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: home: %w", err)
 	}
+	if r.sharedHome() && firstRunIsOver(home) {
+		argv = append(argv[:1], "auth", "login")
+	}
 	secrets, _, err := r.materializeAgentSecrets(SpawnSpec{Name: name, AgentSlug: agent.Slug, ClaudeTokenID: noAccount})
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: secrets: %w", err)
@@ -70,6 +74,17 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 		_ = r.stopContainer(name, closeClient(sess))
 		r.removeSignIn(name)
 	}, nil
+}
+
+// firstRunIsOver says whether claude-code has asked its first questions in this home.
+// Then it goes straight to its prompt, without a sign-in too, and never prints the
+// address by itself.
+func firstRunIsOver(home string) bool {
+	var note struct {
+		Done bool `json:"hasCompletedOnboarding"`
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	return err == nil && json.Unmarshal(b, &note) == nil && note.Done
 }
 
 // removeSignIn removes the folder of a sign-in helper that has ended. Without
