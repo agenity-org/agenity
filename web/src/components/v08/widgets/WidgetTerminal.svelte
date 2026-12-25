@@ -166,9 +166,20 @@
     let ready = false; // the daemon has said where its output goes on
     let waiting = '';
     let until = 0; // from then on the daemon has ended this connection for certain
+    // After the laptop slept, a connection that has ended can still look open. The page
+    // sees a sleep by the clock: a timer that waits for the network, too, comes late.
+    let looked = Date.now();
+    const look = () => {
+      const now = Date.now(), slept = now - looked > 120_000; // a page in the background looks once a minute
+      looked = now;
+      if (ready && (slept || now > until)) { ready = false; ws.close(); openWS(); }
+    };
+    const clock = setInterval(() => {
+      if (mine !== turn || !giveUp) clearInterval(clock);
+      else if (navigator.onLine !== false) look();
+    }, 5000);
     typeIn = (d) => {
-      // After the laptop slept, a connection that has ended can still look open.
-      if (ready && Date.now() > until) { ready = false; ws.close(); openWS(); }
+      look();
       if (ready && ws.readyState === WebSocket.OPEN) ws.send(d);
       else waiting += d;
     };
@@ -466,6 +477,7 @@
   function openCtxMenu(ev) {
     if (!term) return;
     ev.preventDefault();
+    ev.stopPropagation(); // the pane has a menu of its own, and it would cover this one
     menuHasSelection = !!term.getSelection() && term.getSelection().length > 0;
     menuX = ev.clientX;
     menuY = ev.clientY;

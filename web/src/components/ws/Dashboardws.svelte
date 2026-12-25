@@ -182,8 +182,13 @@
   async function refresh() {
     const tok = getToken();
     try {
-      // A gate that sends on to its sign-in page refuses too. The daemon itself sends nobody on here.
-      const read = (path) => fetch(API + path, { redirect: 'manual' }).then((r) => (r.type === 'opaqueredirect' ? Promise.reject({ status: 401 }) : r.status === 401 || r.status === 403 ? Promise.reject(r) : r.json()));
+      // The daemon itself sends nobody on here. A gate does it to renew the sign-in, and then
+      // the answer comes in the end, or to its sign-in page, and that is a refusal.
+      const read = async (path) => {
+        const r = await fetch(API + path, { redirect: 'manual' });
+        if (r.type === 'opaqueredirect') return fetch(API + path).then((on) => (on.ok ? on.json() : Promise.reject())).catch(() => Promise.reject({ status: 401 }));
+        return r.status === 401 || r.status === 403 ? Promise.reject(r) : r.json();
+      };
       const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
       if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
         refused = '';

@@ -88,6 +88,26 @@ test('after the laptop slept, the first key arrives', async ({ page }) => {
   expect(gate.count('/attach')).toBe(2);
 });
 
+test('after the laptop slept, the screen goes on by itself', async ({ page }) => {
+  const { gate } = await behindAGate(page, 'none');
+  await page.keyboard.type("(sleep 4; echo wo''ke) &\n");
+  await expect(page.locator('.xterm-rows')).toContainText('sleep 4');
+  for (const socket of gate.open) { socket.pause(); socket.cork(); } // it looks open and leads nowhere
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 300_000; });
+  await expect(page.locator('.xterm-rows')).toContainText('woke', soon);
+  expect(gate.count('/attach')).toBe(2);
+});
+
+test('a gate that renews the sign-in on the way closes nothing', async ({ page }) => {
+  const { a, gate } = await behindAGate(page, 'none');
+  gate.renews = true;
+  await expect.poll(() => gate.count('/renew'), { timeout: 8000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(4000);
+  await expect(closed(page)).toHaveCount(0);
+  await types(page, a, 'again');
+  expect(gate.count('/attach')).toBe(1);
+});
+
 test('a gate that sends on to its sign-in page refuses too', async ({ page }) => {
   const { gate } = await behindAGate(page, 'none');
   gate.sendsOn = `http://localhost:${await anotherPage()}/`;

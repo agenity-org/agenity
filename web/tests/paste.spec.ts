@@ -34,10 +34,7 @@ test('what is pasted into a terminal arrives once, whatever way it comes', async
   }
   await copy(page, 'with the menu\n');
   await page.locator('.term-body').click({ button: 'right' });
-  // The pane opens a menu of its own above that of the terminal. Escape closes it, and is
-  // not to reach the terminal here.
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(1); // the pane's own would cover it
   await page.getByRole('menuitem', { name: 'Paste' }).click();
   lines.push('with the menu');
   await arrived(page, a, lines);
