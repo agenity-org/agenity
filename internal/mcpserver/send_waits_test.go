@@ -17,6 +17,7 @@ func (a hears) Deliver(context.Context, a2a.Message) (*a2a.Task, error) {
 
 // The agent that sends a message hears that it waits, or why it was refused.
 func TestSendToSessionSaysWhatBecomesOfTheMessage(t *testing.T) {
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1") // look for no podman and no Docker
 	s, r := newServerWithRuntime(t)
 	if _, _, err := r.Spawn(runtime.SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
