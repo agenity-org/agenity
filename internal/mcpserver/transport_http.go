@@ -210,7 +210,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer c.Close()
 
-	fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS connected from %s (agent=%q)\n", r.RemoteAddr, connAgent.name)
+	fmt.Fprintf(os.Stderr, "[chepherd-mcp] WS connected from %s (agent=%q)\n", r.RemoteAddr, connAgent.Name)
 
 	c.SetReadLimit(4 * 1024 * 1024)
 	for {
@@ -245,7 +245,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				sent = p.Agent
 				connAgent, _ = s.caller(r, sent)
 			}
-			_ = c.WriteJSON(rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"ok": true, "agent": connAgent.name}})
+			_ = c.WriteJSON(rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"ok": true, "agent": connAgent.Name}})
 			continue
 		}
 		resp := s.dispatch(&req, connAgent)

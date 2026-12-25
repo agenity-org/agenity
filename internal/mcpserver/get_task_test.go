@@ -21,6 +21,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // fakeTaskStore implements persistence.TaskRepository with an
@@ -63,7 +64,7 @@ func (f *fakeTaskStore) Delete(_ context.Context, _ string) error { return nil }
 // raw rpcErr code.
 func dispatchGetTask(s *Server, caller, taskID string) (int, map[string]any) {
 	args := json.RawMessage(`{"taskID":"` + taskID + `"}`)
-	inner := s.toolCallDirect(nil, "get_task", args, who{caller, true})
+	inner := s.toolCallDirect(nil, "get_task", args, who{runtime.Caller{Name: caller}, true})
 	if inner.Error != nil {
 		return inner.Error.Code, nil
 	}

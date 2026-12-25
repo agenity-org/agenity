@@ -1,6 +1,8 @@
 package mcpserver
 
 import (
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -56,5 +58,48 @@ func TestAMovedAgentStartsOthersInItsNewTeam(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An agent is the one whose credential came with the call, also when somebody renames it
+// before the tool runs, and also when another one has its old name by then.
+func TestAnAgentThatIsRenamedWhileItCalls(t *testing.T) {
+	rt := newRuntime(t)
+	s := New(rt)
+	call := httptest.NewRequest("POST", "/mcp", nil)
+	call.Header.Set("Authorization", "Bearer "+start(t, rt, "boss", "orchestrator"))
+	by, ok := s.caller(call, "boss")
+	if !ok {
+		t.Fatal("it may not call")
+	}
+	if err := rt.Rename("boss", "chief"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Stop("chief") })
+	check := func(tool, name string) {
+		t.Helper()
+		if resp := s.toolCallDirect(1, tool, []byte(`{"name":"`+name+`","agent":"telling"}`), by); resp.Error != nil {
+			t.Errorf("%s: %s", tool, resp.Error.Message)
+			return
+		}
+		t.Cleanup(func() { _ = rt.Stop(name) })
+		chief, _ := rt.Standing("chief")
+		if new, _ := rt.Standing(name); !chief.Started(new) || new.Team != "boss-team" {
+			t.Errorf("%s: chief started it: %v, it is in %q", tool, chief.Started(new), new.Team)
+		}
+	}
+	check("spawn", "one")
+	check("spawn_worker", "two")
+	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "boss", AgentSlug: "telling", Team: "others", Role: "orchestrator", Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Stop("boss") })
+	check("spawn", "three")
+	check("spawn_worker", "four")
+	if err := rt.Stop("chief"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := s.toolCallDirect(1, "spawn", []byte(`{"name":"five","agent":"telling"}`), by); resp.Error == nil || !strings.Contains(resp.Error.Message, "any more") {
+		t.Errorf("an agent that is gone starts another one: %+v", resp)
 	}
 }

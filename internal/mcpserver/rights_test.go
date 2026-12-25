@@ -472,7 +472,7 @@ func TestAChangeNamesWhoMadeIt(t *testing.T) {
 		t.Errorf("a tool that does not exist: %+v, %v", got, err)
 	}
 	for _, args := range []string{`null`, `[]`, `"x"`, `{"name":"bob","name":7}`, `{"name":["bob"]}`} {
-		resp := s.toolCallDirect(1, "stop_session", []byte(args), who{"boss", true})
+		resp := s.toolCallDirect(1, "stop_session", []byte(args), who{runtime.Caller{Name: "boss"}, true})
 		if resp.Error == nil {
 			t.Errorf("stop_session with %s: %+v", args, resp.Result)
 		}
