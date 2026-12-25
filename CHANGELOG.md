@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Security
+
+- **A sign-in in the dashboard leaves nothing behind.** With containers, the folder in which the helper signed in stayed on your disk after "Connect Claude account", with the whole sign-in in it. Now it goes when the sign-in ends, however it ends. What earlier versions left goes at the next start of Agenity.
+
 ## [0.11.0] — 2026-12-25
 
 **What to do:** update Agenity and start it again. Agents that ran with 0.10.0 come back by themselves, Claude Code with its conversation. If you come from an older version, read "What to do" under 0.10.0 first.
