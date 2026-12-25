@@ -25,7 +25,7 @@ type claude struct {
 	shell       []string // what ran as a command
 	lost        string   // came right behind an Enter
 	intoPage    string
-	next        string // what the person types as soon as their keys go through again
+	next        string        // what the person types as soon as their keys go through again
 	keys        chan struct{} // as Session.Hold; a mutex would stop the clock of the test
 	done        chan struct{}
 }
@@ -218,6 +218,23 @@ func TestAMessageIsNotTheAnswerToAQuestion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An Enter key held down holds a message back for as long, and no longer.
+func TestAMessageComesWhenTheEnterKeyIsLetGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := (&claude{draws: 80 * time.Millisecond}).runs()
+		p.types("\r")
+		go func() {
+			for range 300 {
+				time.Sleep(33 * time.Millisecond)
+				p.person(func() { p.types("\r") })
+			}
+		}()
+		if took := p.give(t, nil); took < 9*time.Second || took > 12*time.Second || !slices.Equal(p.sent, []string{words}) {
+			t.Errorf("after %s the agent got %q", took, p.sent)
+		}
+	})
 }
 
 // claude-code keeps one text only: a second one would take the place of the first.

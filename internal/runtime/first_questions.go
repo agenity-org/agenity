@@ -102,7 +102,8 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 // comes while Agenity ends. text is what send types, or a part that only it has.
 // Each message is sent when those that came before it were, not right behind an Enter,
 // and not into something that a person has begun; see typeWhenFree.
-func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) error {
+// waits says that it was not sent yet.
+func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) (waits bool, err error) {
 	before, done := sess.Turn()
 	_, starting := answering.Load(sess)
 	if !starting {
@@ -110,7 +111,7 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 		case <-before:
 			if typed, err := typeIfFree(r.typist(sess), send); typed {
 				done()
-				return err
+				return false, err
 			}
 		default: // another one is being typed
 		}
@@ -119,15 +120,16 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 	defer r.mu.Unlock()
 	if r.stopping {
 		done()
-		return errors.New("Agenity is being stopped, and the agent does not take messages yet")
+		return false, errors.New("Agenity is being stopped, and the agent does not take messages yet")
 	}
 	r.starts.Add(1)
 	go func() {
 		defer r.starts.Done()
 		<-before
 		var since time.Time
-		sent := (!starting || AnswerFirstQuestions(sess)) &&
-			r.typeWhenFree(sess, text, func() error { since = time.Now(); return send() }) == nil
+		sent := (!starting || sayWhenSlow(func() bool { return AnswerFirstQuestions(sess) }, func() {
+			r.messageWaits(sess, "it has not finished its start; when its terminal shows a question, answer that")
+		})) && r.typeWhenFree(sess, text, func() error { since = time.Now(); return send() }) == nil
 		done()
 		if !sent {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
@@ -140,7 +142,13 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: a message may still stand in the input of claude-code; look at the terminal of this agent, and press Enter there if it does\n", sess.ID)
 		}
 	}()
-	return nil
+	return true, nil
+}
+
+// sayWhenSlow calls say once when done has not returned after sayWaits.
+func sayWhenSlow(done func() bool, say func()) bool {
+	defer time.AfterFunc(sayWaits, say).Stop()
+	return done()
 }
 
 // enterAgain presses Enter while text still stands in the input of claude-code. As

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
@@ -140,7 +141,7 @@ func TestAMessageDoesNotComeWithAnEnter(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, behind := range []string{"the Enter of a person", "another message"} {
-		if err := r.afterStart(sess, "x", func() error {
+		if _, err := r.afterStart(sess, "x", func() error {
 			if since := time.Since(enter); since < 100*time.Millisecond {
 				t.Errorf("a message comes %s after %s", since, behind)
 			}
@@ -151,6 +152,39 @@ func TestAMessageDoesNotComeWithAnEnter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// With the Enter key held down, or a program that presses it all the time, the call of a
+// sender does not stand.
+func TestAnEnterKeyThatIsHeldDown(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("ann") })
+	up, held := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(held)
+		for {
+			select {
+			case <-up:
+				return
+			case <-time.After(20 * time.Millisecond):
+				_, _ = sess.Write([]byte("\r"))
+			}
+		}
+	}()
+	time.Sleep(100 * time.Millisecond)
+	for range 3 {
+		began := time.Now()
+		waits, err := r.afterStart(sess, "x", func() error { return nil }, nil)
+		if took := time.Since(began); err != nil || waits || took > 2*time.Second {
+			t.Errorf("after %s: waits %v, %v", took, waits, err)
+		}
+	}
+	close(up)
+	<-held
 }
 
 // Messages that come at the same moment are typed one after the other, and also those that
@@ -183,6 +217,41 @@ func TestMessagesOfTheSameMoment(t *testing.T) {
 		}, nil)
 	}
 	sent.Wait()
+}
+
+// Whoever sends a message hears that it waits, and what is stored does not say so: it
+// would still say it when the agent has the message.
+func TestTheSenderHearsThatAMessageWaits(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
+	d := NewA2ADeliverer(r)
+	for name, waits := range map[string]bool{"claude-code": true, "sovereign-shell": false} {
+		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: name, ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Stop(name) })
+		task, err := d.Deliver(context.Background(), a2a.Message{
+			ContextID: name, From: "bob", Role: "user", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: "x"}},
+		})
+		if err != nil || task.Status.State != a2a.TaskStateWorking || (task.Status.Message != nil) != waits {
+			t.Errorf("%s: the sender hears %+v, %v; it waits: %v", name, task.Status, err, waits)
+		}
+	}
+}
+
+func TestASlowStartIsSaidOnce(t *testing.T) {
+	for takes, want := range map[time.Duration]int{sayWaits - time.Second: 0, time.Hour: 1} {
+		synctest.Test(t, func(t *testing.T) {
+			var said atomic.Int32
+			if !sayWhenSlow(func() bool { time.Sleep(takes); return true }, func() { said.Add(1) }) {
+				t.Error("the answer is lost")
+			}
+			time.Sleep(time.Hour)
+			if int(said.Load()) != want {
+				t.Errorf("a start of %s was said %d times, want %d", takes, said.Load(), want)
+			}
+		})
+	}
 }
 
 // Nobody has to write to an agent, or to wait for it, to get its questions answered.
@@ -243,7 +312,7 @@ func TestNoEnterForWhatAPersonTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
-	_ = new(Runtime).afterStart(sess, steps[1][0], func() error {
+	_, _ = new(Runtime).afterStart(sess, steps[1][0], func() error {
 		_, _ = sess.Inject([]byte(steps[1][0]))
 		go func() { _, _ = sess.Write([]byte("do not")) }() // it goes through when the message stands there
 		return nil

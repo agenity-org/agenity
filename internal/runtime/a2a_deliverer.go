@@ -192,7 +192,8 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		sess.Tell()
 		return d.injectKnock(sess, info.AgentSlug, task.ID, from)
 	}
-	if err := d.rt.afterStart(sess, task.ID, send, func() { d.neverSent(msg, task.ID) }); err != nil {
+	waits, err := d.rt.afterStart(sess, task.ID, send, func() { d.neverSent(msg, task.ID) })
+	if err != nil {
 		msg.TaskID = task.ID // else there are two of this message, and one stays at work for ever
 		failed := d.failedTask(msg, err.Error())
 		d.persistTask(ctx, msg, failed, "message/send")
@@ -212,7 +213,17 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if info.AgentSlug != "" && info.AgentSlug != "claude-code" {
 		go d.reKnockWatch(sess, info.AgentSlug, task.ID, from)
 	}
+	if waits { // only the sender hears it: by the time somebody reads the stored task it may be typed
+		task.Status.Message = statusText(waitsText)
+	}
 	return task, nil
+}
+
+// waitsText is what the sender of a message hears that is not typed yet.
+const waitsText = "The message is accepted and waits: the agent is starting, a question is open in its terminal, or somebody is typing there. It gets the message by itself as soon as that is over. Do not send it again."
+
+func statusText(text string) *a2a.Message {
+	return &a2a.Message{Role: "agent", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: text}}}
 }
 
 // neverSent stores that a message did not get to its agent, which ended while it started.
@@ -452,14 +463,8 @@ func (d *A2ADeliverer) failedTask(msg a2a.Message, reason string) *a2a.Task {
 		ContextID: msg.ContextID,
 		Kind:      "task",
 		Status: a2a.TaskStatus{
-			State: a2a.TaskStateFailed,
-			Message: &a2a.Message{
-				Role: "agent",
-				Kind: "message",
-				Parts: []a2a.Part{
-					{Kind: "text", Text: reason},
-				},
-			},
+			State:   a2a.TaskStateFailed,
+			Message: statusText(reason),
 		},
 	}
 }
@@ -476,14 +481,8 @@ func (d *A2ADeliverer) rejectedTask(msg a2a.Message, reason string) *a2a.Task {
 		ContextID: msg.ContextID,
 		Kind:      "task",
 		Status: a2a.TaskStatus{
-			State: a2a.TaskStateRejected,
-			Message: &a2a.Message{
-				Role: "agent",
-				Kind: "message",
-				Parts: []a2a.Part{
-					{Kind: "text", Text: reason},
-				},
-			},
+			State:   a2a.TaskStateRejected,
+			Message: statusText(reason),
 		},
 	}
 }
