@@ -62,6 +62,21 @@ type Message struct {
 	// MUST ignore unknown fields per spec.
 	// (#615 knock pattern; transcript attribution 2026-06-02)
 	From string `json:"chepherd_from,omitempty"`
+
+	// Talk is the ID of the message in the Talk of a team that this delivers to one of its
+	// recipients. Only Agenity sets it: it is never read from a request.
+	Talk string `json:"-"`
+}
+
+// SavedMessage is how a Message stands in the row of its task: with what Agenity itself
+// says about it, and no caller can.
+type SavedMessage struct {
+	Message
+	// Talk is Message.Talk. Such a task is a delivery, and no message of its own.
+	Talk string `json:"chepherd_talk,omitempty"`
+	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
+	// that does not say so: one of a version before, or a task that came another way.
+	Channels []string `json:"chepherd_channels"`
 }
 
 // Part is one entry in Message.Parts. Discriminated by Kind.

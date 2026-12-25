@@ -299,7 +299,7 @@ type Runtime struct {
 	teamTexts     sync.Mutex     // held while the text of a team is replaced; whoever takes mu too takes it after this one
 	comeBack      bool           // BringBack runs
 	stopping      bool           // the daemon ends
-	starts        sync.WaitGroup // the ones under way; none is added once stopping is set
+	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
 	memory        func() (free int64, known bool) // for tests; see freeMemory
@@ -916,6 +916,7 @@ type HumanInboxEntry struct {
 	Body string    `json:"body"`
 	At   time.Time `json:"at"`
 	Read bool      `json:"read"`
+	Team string    `json:"team,omitempty"` // of the agent that wrote it, at that time
 }
 
 // New constructs an empty Runtime rooted at stateDir.
@@ -2010,7 +2011,8 @@ func (r *Runtime) GrantChannel(fromTeam, toTeam, scope string) {
 func (r *Runtime) HumanInbox(from, body string) {
 	r.mu.Lock()
 	id := fmt.Sprintf("msg-%d", time.Now().UnixNano())
-	r.humanInbox = append(r.humanInbox, HumanInboxEntry{ID: id, From: from, Body: body, At: time.Now(), Read: false})
+	is, _ := r.standingLocked(from)
+	r.humanInbox = append(r.humanInbox, HumanInboxEntry{ID: id, From: from, Body: body, At: time.Now(), Read: false, Team: is.Team})
 	if len(r.humanInbox) > 500 {
 		r.humanInbox = r.humanInbox[len(r.humanInbox)-500:]
 	}
@@ -2436,7 +2438,7 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_ = afterStart(sess, wrapped, func() error { sess.Tell(); r.pokeAgent(sess, wrapped); return nil })
+	_ = r.afterStart(sess, wrapped, func() error { sess.Tell(); r.pokeAgent(sess, wrapped); return nil }, nil)
 	r.RecordEvent(Event{
 		Kind:  "prompt_poke",
 		Actor: "operator",
@@ -4576,7 +4578,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 		return fmt.Errorf("runtime.UpdateTeam: unknown team %q", name)
 	}
 	renamed := newName != "" && newName != name
-	if _, taken := r.teams[newName]; renamed && taken {
+	if _, taken := r.teams[newName]; renamed && (taken || len(r.agentsInLocked(newName)) > 0) { // one that nobody made has agents too
 		return fmt.Errorf("runtime.UpdateTeam: name %q already in use", newName)
 	}
 	if topology != "" {
@@ -4597,6 +4599,11 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				delete(r.memberships, key)
 				r.memberships[m.key()] = m
 				theirs[m.AgentName] = true
+			}
+		}
+		for i := range r.humanInbox {
+			if r.humanInbox[i].Team == name {
+				r.humanInbox[i].Team = newName
 			}
 		}
 		for _, info := range r.info {

@@ -10,7 +10,8 @@
 // Fan-out: each POST parses @-mentions, persists one ChannelMessage row (the
 // unified transcript), then spawns one A2A message/send per recipient (the
 // existing knock pattern wakes each addressed agent). The human operator sees
-// every message via GET regardless of recipient.
+// every message via GET regardless of recipient. Which message stands in which
+// Talk: talk_rows.go.
 //
 // v0.9.3+ feature additions:
 //   - #662 default-route operator messages without @-mention to team lead role
@@ -33,6 +34,7 @@ package runtimehttp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -198,12 +200,10 @@ func rolePriorityIndex(role string, helper bool) int {
 // member roles (#662). Priority: scrum-master > tech-lead > orchestrator >
 // architect > shepherd > "operator" fallback. When nobody leads, a message to the team
 // is meant for the agent that the person started, the oldest first, and for a helper that
-// one of the agents started only when there is no other. One that was moved to another
-// team comes last: it gets a message only when nobody else runs here.
+// one of the agents started only when there is no other. Among those a guest, whose own
+// team is another one, comes after the agents of this team.
 //
-// Role data is sourced from Runtime.ListMemberships (the v0.6 unified-model
-// home for per-team roles) with fallback to SessionInfo.Role for legacy
-// teams that haven't been migrated yet. When multiple agents share the
+// Who is in the team, and as what, Runtime.AgentsIn says. When multiple agents share the
 // winning role, the alphabetically-first @-handle wins. A member that does not run
 // gets no message, so it is the lead only when none runs. That holds for one that ended
 // with an error too, which stays in the list.
@@ -211,64 +211,34 @@ func (s *Server) resolveTeamLead(team string) string {
 	if s.rt == nil {
 		return "operator"
 	}
-	// Source 1: explicit memberships (v0.6 unified-model — has rich roles).
-	type candidate struct {
-		name     string
-		priority int
-		since    time.Time
-	}
-	var cands []candidate
-	add := func(name, role string, member bool) {
-		is, _ := s.rt.Standing(name)
-		c := candidate{name, rolePriorityIndex(role, is.Helper), is.Since}
-		if !member && is.Team != team { // it was moved to another team after its start
-			c.priority = len(leadRolePriority) + 2
-		}
-		cands = append(cands, c)
-	}
-	runs := map[string]bool{}
-	infos := s.rt.List()
-	for _, info := range infos {
-		runs[info.Name] = !info.Exited
-	}
-	for _, m := range s.rt.ListMemberships("", team) {
-		if m == nil || m.AgentName == "" {
-			continue
-		}
-		add(m.AgentName, string(m.Role), true)
-	}
-	// Source 2: SessionInfo.Role for legacy teams (only "worker"|"shepherd"
-	// in the v0.5 model — but enough to pick a shepherd as lead when no
-	// membership row exists).
-	seen := map[string]struct{}{}
-	for _, c := range cands {
-		seen[c.name] = struct{}{}
-	}
-	for _, info := range infos {
-		if info.Team != team {
-			continue
-		}
-		if _, ok := seen[info.Name]; ok {
-			continue
-		}
-		add(info.Name, string(info.Role), false)
-	}
+	cands := s.rt.AgentsIn(team)
 	if len(cands) == 0 {
 		return "operator"
 	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		if a, b := runs[cands[i].name], runs[cands[j].name]; a != b {
-			return a
+	guest := func(a runtime.TeamAgent) bool { return a.Team != team }
+	return slices.MinFunc(cands, func(a, b runtime.TeamAgent) int {
+		if a.Runs != b.Runs {
+			return first(a.Runs)
 		}
-		if cands[i].priority != cands[j].priority {
-			return cands[i].priority < cands[j].priority
+		i, j := rolePriorityIndex(string(a.Role), a.Helper), rolePriorityIndex(string(b.Role), b.Helper)
+		switch {
+		case i != j:
+			return cmp.Compare(i, j)
+		case i >= len(leadRolePriority) && guest(a) != guest(b):
+			return first(guest(b))
+		case i >= len(leadRolePriority) && !a.Since.Equal(b.Since):
+			return a.Since.Compare(b.Since)
 		}
-		if a, b := cands[i].since, cands[j].since; cands[i].priority >= len(leadRolePriority) && !a.Equal(b) {
-			return a.Before(b)
-		}
-		return cands[i].name < cands[j].name
-	})
-	return cands[0].name
+		return strings.Compare(a.Name, b.Name)
+	}).Name
+}
+
+// first is the order of two that differ in one thing: this one comes first when it has it.
+func first(has bool) int {
+	if has {
+		return -1
+	}
+	return 1
 }
 
 // resolveTeamLeadRole returns the role string that drove the lead pick (used
@@ -278,14 +248,9 @@ func (s *Server) resolveTeamLeadRole(team, lead string) string {
 	if s.rt == nil || lead == "" || lead == "operator" {
 		return "operator"
 	}
-	for _, m := range s.rt.ListMemberships(lead, team) {
-		if m != nil && m.Role != "" {
-			return string(m.Role)
-		}
-	}
-	for _, info := range s.rt.List() {
-		if info != nil && info.Name == lead && info.Team == team {
-			return string(info.Role)
+	for _, a := range s.rt.AgentsIn(team) {
+		if a.Name == lead {
+			return string(a.Role)
 		}
 	}
 	return "operator"
@@ -305,8 +270,9 @@ func (s *Server) teamGitHubURL(team string) string {
 	if s.rt == nil {
 		return ""
 	}
+	in := s.teamMembersOf(team)
 	for _, info := range s.rt.List() {
-		if info == nil || info.Team != team {
+		if info == nil || !slices.Contains(in, info.Name) {
 			continue
 		}
 		u := strings.TrimSpace(info.GitHubURL)
@@ -358,30 +324,43 @@ func teamRoster(rt *runtime.Runtime, team string) []string {
 	return append([]string{"operator"}, rt.TeamMembers(team)...)
 }
 
-// RememberMembers returns what to call with the names of who writes a message and who
-// gets it. The team of each then keeps its members of that moment, so that the message
-// is still shown with the team when the agent has ended.
-func RememberMembers(rt *runtime.Runtime, channels persistence.ChannelRepository) func(ctx context.Context, names ...string) {
-	return func(ctx context.Context, names ...string) {
-		for _, name := range names {
-			if _, info := rt.GetByContextID(name); info != nil && info.Team != "" {
-				_, _ = ensureTeamChannel(ctx, channels, rt, info.Team)
-			}
-		}
-	}
-}
-
 // teamChannel returns the channel of a team for somebody who reads, and changes nothing.
 // It has no ID while nobody has written, and is nil when there is no such team.
 func (s *Server) teamChannel(ctx context.Context, team string) *persistence.Channel {
 	if ch, err := s.ChannelStore.GetByName(ctx, "#"+team); err == nil && ch != nil {
 		return ch
 	}
-	if s.rt != nil && len(s.teamMembersOf(team)) == 0 &&
-		!slices.ContainsFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return t.Name == team }) {
+	if !s.isTeam(team) {
 		return nil
 	}
 	return &persistence.Channel{Name: "#" + team}
+}
+
+// isTeam says whether there is a team of this name now.
+func (s *Server) isTeam(team string) bool {
+	return s.rt == nil || len(s.teamMembersOf(team)) > 0 ||
+		slices.ContainsFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return t.Name == team })
+}
+
+// renameTalk keeps the Talk of a team when the team gets another name. A team that had this
+// name before is no more, else the team could not get it. Its Talk makes room, and stays in
+// the database.
+func (s *Server) renameTalk(ctx context.Context, team, name string) {
+	if s.ChannelStore == nil || name == "" || name == team {
+		return
+	}
+	var err error
+	if old, _ := s.ChannelStore.GetByName(ctx, "#"+name); old != nil {
+		old.Name += "/" + old.ID // no team can have such a name, see CheckName
+		err = s.ChannelStore.Save(ctx, old)
+	}
+	if ch, _ := s.ChannelStore.GetByName(ctx, "#"+team); ch != nil && err == nil { // else nobody has written there
+		ch.Name = "#" + name
+		err = s.ChannelStore.Save(ctx, ch)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[talk] what was written in the team %s does not come with its new name %s: %v\n", team, name, err)
+	}
 }
 
 // postMessageRequest is the operator/agent compose payload.
@@ -403,6 +382,10 @@ type postMessageRequest struct {
 //   - team is the team the row belongs to (set when row appears in the
 //     merged multi-team feed; empty in per-team endpoints since the channel
 //     already identifies the team)
+//   - delivered, undelivered and failed name the recipients that it has reached, that
+//     it has not reached, and that it has reached but whose work on it failed. One that is
+//     in none of them is one of whom nothing is known. reached_nobody=true when it was
+//     for the agents of a team and there was none.
 type transcriptRow struct {
 	ID              string    `json:"id"`
 	Author          string    `json:"author"`
@@ -415,6 +398,10 @@ type transcriptRow struct {
 	DefaultTarget   string    `json:"default_target,omitempty"`
 	Team            string    `json:"team,omitempty"`
 	TeamGitHubURL   string    `json:"team_github_url,omitempty"`
+	Delivered       []string  `json:"delivered,omitempty"`
+	Undelivered     []string  `json:"undelivered,omitempty"`
+	Failed          []string  `json:"failed,omitempty"`
+	ReachedNobody   bool      `json:"reached_nobody,omitempty"`
 }
 
 // teamMessagesHandler routes POST/GET to the team transcript endpoints.
@@ -455,7 +442,7 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 // Shared by the per-team GET (teamTranscriptGet) and the multi-team merged
 // endpoint (transcriptMultiTeamHandler #668) so both surfaces apply the
 // same merge logic + tagging.
-func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Channel, team string) []transcriptRow {
+func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Channel, team string, tasks sent) []transcriptRow {
 	if ch == nil { // no such team
 		return []transcriptRow{}
 	}
@@ -464,7 +451,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	rows := make([]transcriptRow, 0, 64)
 
 	// 1. ChannelMessage rows (operator-initiated via POST /api/v1/teams/.../messages).
-	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, 100)
+	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyTasks)
 	for _, m := range msgs {
 		row := transcriptRow{
 			ID:            m.ID,
@@ -477,95 +464,39 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 			Team:          team,
 			TeamGitHubURL: teamURL,
 		}
+		tasks.state(&row, m)
 		// #662 — operator-authored row with no explicit @-mentions was
 		// auto-routed to the team lead at POST time. Mirror that in the
-		// GET response so the UI renders "↪ routed to @<lead>".
-		if (m.Author == "operator" || m.Author == "") && len(m.Mentions) == 0 && lead != "" && lead != "operator" {
-			row.RoutedToDefault = true
-			row.DefaultTarget = lead
-			row.Recipients = []string{lead}
+		// GET response so the UI renders "↪ routed to @<lead>". Who it was
+		// then its task says; without one it is the lead of today.
+		if toLead(m) && !row.ReachedNobody {
+			if to := tasks.of[m.ID]; len(to) > 0 {
+				row.DefaultTarget = to[0].to
+			} else if lead != "operator" {
+				row.DefaultTarget = lead
+			}
+			if row.DefaultTarget != "" {
+				row.RoutedToDefault = true
+				row.Recipients = []string{row.DefaultTarget}
+			}
 		}
 		rows = append(rows, row)
 	}
 
 	// 2. A2A TaskStore rows (agent↔agent + human↔agent comms via
 	//    agenity.send_to_session / A2A message/send).
-	if s.TaskStore != nil {
-		// Newest:true — without it List orders by ascending UUIDv7 id, so
-		// `LIMIT 200` returns the OLDEST 200 tasks and recent operator/agent
-		// messages vanish from the Talk feed once the daemon has >200 tasks
-		// (operator-reported 2026-06-20: "message delivered but I can't see it").
-		tasks, err := s.TaskStore.List(ctx, persistence.TaskListOpts{Limit: 200, Newest: true})
-		if err == nil {
-			for _, t := range tasks {
-				if len(t.InputBlob) == 0 {
-					continue
-				}
-				// The persisted InputBlob is the A2A Message envelope at the
-				// ROOT level (not nested under .message). Fields:
-				// role/contextId/parts/kind. The chepherd-internal sender
-				// @-handle is in chepherd_from (since 2026-06-02 — pre
-				// that, From was json:"-" and the transcript showed every
-				// agent as "user"; now correctly attributed).
-				var msg struct {
-					Role         string `json:"role"`
-					ContextID    string `json:"contextId"`
-					ChepherdFrom string `json:"chepherd_from"`
-					Parts        []struct {
-						Kind string `json:"kind"`
-						Text string `json:"text"`
-					} `json:"parts"`
-				}
-				if err := json.Unmarshal(t.InputBlob, &msg); err != nil {
-					continue
-				}
-				var body string
-				for _, p := range msg.Parts {
-					if p.Kind == "text" {
-						body = p.Text
-						break
-					}
-				}
-				if body == "" {
-					continue
-				}
-				author := msg.ChepherdFrom
-				if author == "" {
-					author = msg.Role
-				}
-				if author == "" {
-					author = "?"
-				}
-				rcpt := msg.ContextID
-				if rcpt == "" {
-					rcpt = t.RunnerSID
-				}
-				// Restrict to recipients (or authors) that belong to this
-				// team so the per-team feed doesn't bleed cross-team comms
-				// of agents who happen to span multiple teams.
-				if !s.taskRowBelongsToTeam(ctx, ch, team, author, rcpt) {
-					continue
-				}
-				rows = append(rows, transcriptRow{
-					ID:            "task:" + t.ID,
-					Author:        author,
-					Body:          body,
-					Recipients:    []string{rcpt},
-					CreatedAt:     t.CreatedAt,
-					Kind:          "message",
-					Team:          team,
-					TeamGitHubURL: teamURL,
-				})
-			}
+	for _, m := range tasks.own {
+		if m.in(ch, team) {
+			m.row.Team, m.row.TeamGitHubURL = team, teamURL
+			rows = append(rows, m.row)
 		}
 	}
 
 	// 3. HumanInbox rows from alert_human (#667) — surface escalations in the
 	//    same pane with kind="alert:<kind>" so the UI can render the colored
-	//    stripe. We tag rows by team if the author maps to a team member;
-	//    untagged (e.g., from non-agent callers like "shepherd"/"runtime")
-	//    only appear on a team if that team owns the author, otherwise they
-	//    surface on every team's feed so the operator always sees them.
+	//    stripe. A row belongs to the team that its author had when it wrote.
+	//    Without one (e.g., from non-agent callers like "runtime") it
+	//    surfaces on every team's feed so the operator always sees it.
 	if s.rt != nil {
 		for _, e := range s.rt.Inbox() {
 			body := e.Body
@@ -574,7 +505,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 				kindTag = "alert:" + m[1]
 				body = body[len(m[0]):]
 			}
-			if !s.alertBelongsToTeam(team, e.From) {
+			if e.Team != "" && e.Team != team {
 				continue
 			}
 			rows = append(rows, transcriptRow{
@@ -597,64 +528,8 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	return rows
 }
 
-// taskRowBelongsToTeam returns true when either the author or recipient of
-// an A2A task row is a live member of the given team. Used to scope the
-// per-team transcript feed so cross-team comms don't leak between feeds.
-func (s *Server) taskRowBelongsToTeam(ctx context.Context, ch *persistence.Channel, team, author, recipient string) bool {
-	// Prefer PERSISTENT channel membership so a message stays on the team feed
-	// even after its sender/recipient agent stops or the daemon restarts.
-	// (Was: keyed on s.rt.List() — live agents only — so a daemon restart or a
-	// dead agent made that agent's whole conversation vanish from the Talk pane
-	// even though the messages are still persisted. Operator-reported 2026-06-20:
-	// "why do I not see any of the proper messages in Talk".)
-	if ch != nil && s.ChannelStore != nil {
-		if mems, err := s.ChannelStore.Members(ctx, ch.ID); err == nil {
-			for _, m := range mems {
-				if m != nil && (m.Member == author || m.Member == recipient) {
-					return true
-				}
-			}
-		}
-	}
-	// Fallback: live runtime membership (covers agents not yet recorded as
-	// channel members, e.g. mid-spawn before AddMember runs).
-	if s.rt != nil {
-		for _, info := range s.rt.List() {
-			if info == nil || info.Team != team {
-				continue
-			}
-			if info.Name == author || info.Name == recipient {
-				return true
-			}
-		}
-		return false
-	}
-	return true // permissive when both sources unavailable (tests)
-}
-
-// alertBelongsToTeam returns true when an alert_human entry should appear on
-// the given team's feed. An alert belongs if its sender is a live member of
-// the team. Alerts from non-agent callers ("runtime", "shepherd", "operator")
-// are surfaced on EVERY team's feed so the operator never misses an
-// escalation regardless of which team's view they're looking at.
-func (s *Server) alertBelongsToTeam(team, from string) bool {
-	if s.rt == nil {
-		return true
-	}
-	for _, info := range s.rt.List() {
-		if info == nil {
-			continue
-		}
-		if info.Name == from {
-			return info.Team == team
-		}
-	}
-	// Unknown sender → broadcast to all teams.
-	return true
-}
-
 func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *persistence.Channel, team string) {
-	rows := s.collectTranscriptRows(r.Context(), ch, team)
+	rows := s.collectTranscriptRows(r.Context(), ch, team, s.readSent(r.Context()))
 	teamURL := s.teamGitHubURL(team)
 	lead := s.resolveTeamLead(team)
 
@@ -745,6 +620,13 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	// Operator-hit 2026-06-02: before this commit the loop only filtered
 	// to "delivered" status but NEVER called Deliver(); agents got no
 	// knock for operator messages.
+	out := a2a.Message{
+		Role:  "user",
+		Kind:  "message",
+		Parts: []a2a.Part{{Kind: "text", Text: body}},
+		From:  author,
+		Talk:  msg.ID,
+	}
 	delivered := []string{}
 	undelivered := []string{}
 	for _, rcpt := range recipients {
@@ -754,6 +636,8 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		if s.rt == nil {
 			continue
 		}
+		out := out
+		out.ContextID = rcpt
 		// #669 — when the recipient is an externally-registered A2A peer
 		// (no chepherd-managed session), deliver via HTTP POST to its
 		// /jsonrpc endpoint instead of the in-process PTY Deliverer.
@@ -768,50 +652,43 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 			if strings.HasPrefix(peer.JSONRPCURL, webrtcrtc.HubPeerScheme) {
 				if s.Deliverer == nil {
 					fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: skip — hub peer but s.Deliverer nil\n", author, rcpt)
+					s.became(r.Context(), out, a2a.TaskStateFailed)
 					undelivered = append(undelivered, rcpt)
 					continue
 				}
-				if _, err := s.Deliverer.Deliver(r.Context(), a2a.Message{
-					Role:      "user",
-					Kind:      "message",
-					ContextID: "@" + rcpt + "/inbox",
-					Parts:     []a2a.Part{{Kind: "text", Text: body}},
-					From:      author,
-				}); err != nil {
+				relayed := out
+				relayed.ContextID = "@" + rcpt + "/inbox"
+				if _, err := s.Deliverer.Deliver(r.Context(), relayed); err != nil {
 					fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: hub-relay deliver err: %v\n", author, rcpt, err)
+					s.became(r.Context(), out, a2a.TaskStateFailed)
 					undelivered = append(undelivered, rcpt)
 					continue
 				}
 				fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: delivered via hub-relay WebRTC (%s)\n", author, rcpt, peer.JSONRPCURL)
+				s.became(r.Context(), out, a2a.TaskStateCompleted)
 				delivered = append(delivered, rcpt)
 				continue
 			}
 			if err := s.deliverToRegisteredPeer(r.Context(), peer, author, body); err != nil {
 				fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: HTTP deliver err: %v\n", author, rcpt, err)
+				s.became(r.Context(), out, a2a.TaskStateFailed)
 				undelivered = append(undelivered, rcpt)
 				continue
 			}
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: delivered via HTTP POST %s\n", author, rcpt, peer.JSONRPCURL)
+			s.became(r.Context(), out, a2a.TaskStateCompleted)
 			delivered = append(delivered, rcpt)
-			continue
-		}
-		if _, info := s.rt.Get(rcpt); info == nil {
-			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: skip — rt.Get returned nil\n", author, rcpt)
-			undelivered = append(undelivered, rcpt)
 			continue
 		}
 		if s.Deliverer == nil {
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: skip — s.Deliverer nil (persistence-only mode)\n", author, rcpt)
+			s.became(r.Context(), out, a2a.TaskStateFailed)
 			undelivered = append(undelivered, rcpt)
 			continue
 		}
-		if _, err := s.Deliverer.Deliver(r.Context(), a2a.Message{
-			Role:      "user",
-			Kind:      "message",
-			ContextID: rcpt,
-			Parts:     []a2a.Part{{Kind: "text", Text: body}},
-			From:      author,
-		}); err != nil {
+		// An agent that does not run, or a name that nobody has, is an error of Deliver too,
+		// and its task says so afterwards.
+		if task, err := s.Deliverer.Deliver(r.Context(), out); err != nil || task != nil && task.Status.State == a2a.TaskStateRejected {
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: Deliver err: %v\n", author, rcpt, err)
 			undelivered = append(undelivered, rcpt)
 			continue
@@ -829,6 +706,13 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		"delivered":   delivered,
 		"undelivered": undelivered,
 		"created_at":  msg.CreatedAt,
+	}
+	if len(delivered)+len(undelivered) == 0 && forAgents(msg) {
+		s.became(r.Context(), out, a2a.TaskStateFailed)
+		resp["reached_nobody"] = true
+	}
+	if s.transcripts != nil {
+		s.transcripts.notify(team) // now its row says whom it has reached
 	}
 	if routedToDefault {
 		resp["routed_to_default"] = true
@@ -886,9 +770,10 @@ func (s *Server) transcriptMultiTeamHandler(w http.ResponseWriter, r *http.Reque
 	sort.Strings(teams)
 
 	ctx := r.Context()
+	tasks := s.readSent(ctx)
 	all := make([]transcriptRow, 0, 256)
 	for _, team := range teams {
-		all = append(all, s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team)...)
+		all = append(all, s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team, tasks)...)
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		return all[i].CreatedAt.After(all[j].CreatedAt)
@@ -919,7 +804,7 @@ func (s *Server) ticketMentionsHandler(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 	ctx := r.Context()
-	rows := s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team)
+	rows := s.collectTranscriptRows(ctx, s.teamChannel(ctx, team), team, s.readSent(ctx))
 	counts := map[string]int{}
 	for _, row := range rows {
 		// One row can mention the same ticket multiple times — count

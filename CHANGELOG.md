@@ -15,13 +15,17 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **An agent that you move to another team is in that team, and no longer in the one it came from.** `@everyone`, the lists, the texts that the agents get about their team, and who gets a message without a name all follow that now. One that you add to a second team is in both, with a role in each. An agent that you take out of its team and put into no other one is in none.
   - One that you moved with 0.10.0 or 0.11.0 is in both teams after the update, because Agenity had not stored that it was a move. Remove it from the old team in its settings, under "membership". When the old one is not listed there, add it and remove it again.
 - A team can be deleted when all its agents have been moved to other teams or taken out of it. Until now the agents that had started there kept it.
+- A message that you write to a team without naming anybody, when nobody leads the team, goes to one of the team's own agents before a guest from another team.
 
 ### Fixed
 
+- **Talk shows each message once, in the team where it was written.** What you wrote to one team stood in the Talk of every team, and twice in its own. What two agents write to each other stands in the team that they share, or in the team of each when they share none. One between two that are in no team stands in every Talk. This holds for the messages of 0.10.0 and 0.11.0 too.
+- **Talk says at each message whom it has reached.** Below it stands "delivered to", "not delivered to" or "failed at" with the names, or that it reached nobody. Until now the page said nothing when a message did not arrive. For a message from before this version it says only what was stored then.
 - **With podman or docker, Agenity goes on looking for the container of a new agent.** When podman or docker answered with an error about the container of a new agent, Agenity stopped looking after about 20 seconds, and only a line in its terminal said so. Now it tells you, with the reason that podman or docker gives, and goes on looking. It says when the container runs, or that the agent has ended without it.
 - **A right click in a terminal opens one menu.** The one of the pane covered "Paste".
 - **After your laptop slept, a terminal goes on by itself.** The screen could stand still until the first key.
 - **A sign-in gate that renews your sign-in with a redirect on its own address closes no terminal any more.**
+- A team that gets another name keeps its Talk.
 - An agent that you rename in the moment in which it starts another one is still the one that started it, and can stop it. Until now the new agent could belong to nobody, or its start was refused, as if the agent that asked for it were gone.
 - `chepherd-hub` gives out the right address for TURN over TCP, also when `--turn-public-host` names a port or `--turn-tcp-listen` a host. It only gives this address out: it does not listen there itself. And a wrong `--turn-relay-ip` no longer keeps the UDP port of TURN occupied.
 
