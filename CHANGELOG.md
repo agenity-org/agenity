@@ -8,7 +8,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
-- **A message to a Claude Code agent no longer mixes with what you are typing in its terminal.** Behind half a line it was sent together with your words, and behind half a command such as `/model` it was lost. Now it waits until you have not typed for three seconds. Then Claude Code puts your text away, takes the message, and your text stands there again.
+- **A message to a Claude Code agent no longer mixes with what you are typing in its terminal.** Behind half a line it was sent together with your words, and behind half a command such as `/model` it was lost. Now it waits until you have not typed for three seconds. Then Claude Code puts your text away, takes the message, and your text stands there again. If you have put a text away yourself and begun a second one, the message waits until you have sent that or deleted it.
   - A text that begins with `!` comes back without that mark in Claude Code 2.1.185. In 2.1.357 it comes back as it was.
 - **A message no longer answers a question.** While Claude Code asks you something, or a menu or a page such as `/config` is open in its terminal, a message waits until that is closed. It was typed into it before, and became the answer or was lost. After a minute an event says that a message waits.
 - A terminal on the page takes the new colours at once when you change between light and dark, and keeps its connection. It opened a second one, and with a slow connection a line that you typed could overtake the one before it.

@@ -21,10 +21,8 @@ const (
 	personPause = 3 * time.Second
 	// drawTime is what claude-code needs until the input is empty after an Enter.
 	drawTime = 300 * time.Millisecond
-	// awayLong is for one who has put a text away and typed another one: claude-code
-	// keeps only one, so the message waits, but not for ever.
-	awayLong = 10 * time.Minute
-	// sayWaits is when a message that cannot be typed becomes an event.
+	// sayWaits is when a message that cannot be typed becomes an event. From then on it
+	// looks only every lookLater: a person may take hours.
 	sayWaits = time.Minute
 	// putAway puts the text in the input away, and brings it back when the input is empty.
 	putAway = "\x13" // Ctrl+S
@@ -36,6 +34,21 @@ type typist interface {
 	Hold() (release func())
 	AfterEnter()
 	LastEnter() time.Time
+}
+
+// unread is an agent of another kind. What its screen says is not known, and could be
+// taken for a question. So it gets everything at once.
+type unread struct{ typist }
+
+func (unread) RingSnapshot() []byte { return nil }
+
+func (r *Runtime) typist(sess *session.Session) typist {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info := r.info[sess.ID]; info != nil && info.AgentSlug != "" && info.AgentSlug != "claude-code" {
+		return unread{sess}
+	}
+	return sess
 }
 
 // inputLine is what the screen of claude-code says about its input.
@@ -92,8 +105,7 @@ func inputBox(lines []string) (from, to int, ok bool) {
 }
 
 // typeIfFree calls send, which types a message, when nothing of a person is in its way.
-// typed says whether it did. The keys of a person wait meanwhile. A program whose
-// screen it does not know gets the message at once.
+// typed says whether it did. The keys of a person wait meanwhile.
 func typeIfFree(t typist, send func() error) (typed bool, err error) {
 	release := t.Hold()
 	defer release()
@@ -124,25 +136,24 @@ func typeBeside(t typist, message string, send func() error) (typed bool, err er
 	}
 	release := t.Hold()
 	defer release()
-	in, still := readInput(t), time.Since(t.LastOperatorWrite())
-	if !in.seen || in.text == "" || still < personPause || in.away && still < awayLong {
+	// claude-code keeps only one text: with one put away, a second one has to stay.
+	in := readInput(t)
+	if !in.seen || in.text == "" || in.away || time.Since(t.LastOperatorWrite()) < personPause {
 		return false, nil
 	}
+	if _, err = t.Inject([]byte(putAway)); err != nil {
+		return true, err
+	}
+	// A hint in grey stays: there was no text of a person. Older versions leave the
+	// mark for a shell, and the message would be a command for it.
 	away := false
-	if !in.away {
-		if _, err = t.Inject([]byte(putAway)); err != nil {
-			return true, err
-		}
-		// A hint in grey stays: there was no text of a person. Older versions leave the
-		// mark for a shell, and the message would be a command for it.
-		for end := time.Now().Add(2 * time.Second); !away && time.Now().Before(end); {
-			time.Sleep(drawTime / 3)
-			switch readInput(t).text {
-			case "":
-				away = true
-			case "!":
-				_, _ = t.Inject([]byte("\x7f"))
-			}
+	for end := time.Now().Add(2 * time.Second); !away && time.Now().Before(end); {
+		time.Sleep(drawTime / 3)
+		switch readInput(t).text {
+		case "":
+			away = true
+		case "!":
+			_, _ = t.Inject([]byte("\x7f"))
 		}
 	}
 	if err = between(t, send); err == nil && away && !broughtBack(t, in.text, message) {
@@ -182,24 +193,26 @@ func broughtBack(t typist, text, message string) bool {
 // typeWhenFree types a message as soon as that can be done beside a person. It returns
 // an error when the agent ends before. waits is called once when it takes long.
 func typeWhenFree(t typist, message string, send func() error, waits func()) error {
-	for began := time.Now(); ; {
+	for began, every := time.Now(), lookEvery; ; {
 		if typed, err := typeBeside(t, message, send); typed {
 			return err
 		}
-		if waits != nil && time.Since(began) > sayWaits {
-			waits()
-			waits = nil
+		if every == lookEvery && time.Since(began) > sayWaits {
+			every = lookLater
+			if waits != nil {
+				waits()
+			}
 		}
 		select {
 		case <-t.Done():
 			return session.ErrClosed
-		case <-time.After(lookEvery):
+		case <-time.After(every):
 		}
 	}
 }
 
 func (r *Runtime) typeWhenFree(sess *session.Session, message string, send func() error) error {
-	return typeWhenFree(sess, message, send, func() {
+	return typeWhenFree(r.typist(sess), message, send, func() {
 		name := sess.ID
 		r.mu.Lock()
 		if info := r.info[sess.ID]; info != nil {

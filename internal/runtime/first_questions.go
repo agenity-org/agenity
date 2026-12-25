@@ -108,7 +108,7 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 	if !starting {
 		select {
 		case <-before:
-			if typed, err := typeIfFree(sess, send); typed {
+			if typed, err := typeIfFree(r.typist(sess), send); typed {
 				done()
 				return err
 			}
@@ -125,8 +125,9 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 	go func() {
 		defer r.starts.Done()
 		<-before
-		ready, since := !starting || AnswerFirstQuestions(sess), time.Now()
-		sent := ready && r.typeWhenFree(sess, text, send) == nil
+		var since time.Time
+		sent := (!starting || AnswerFirstQuestions(sess)) &&
+			r.typeWhenFree(sess, text, func() error { since = time.Now(); return send() }) == nil
 		done()
 		if !sent {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
