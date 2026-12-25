@@ -1,20 +1,31 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
+
+// SignInHelperName and a number are the name of a sign-in helper.
+const SignInHelperName = "oauth-capture-"
+
+var aSignInHelper = regexp.MustCompile("^" + SignInHelperName + `\d+$`)
 
 // StartSignInHelper starts claude-code without a sign-in, so that it prints the
 // address where a person signs in. It is a process of the daemon and not an
 // agent: it enters no registry, so no list, pane, team, hook or tool can see it
 // or type to it, and it gets neither a briefing nor a credential.
 //
-// The caller ends it with stop.
+// The caller ends it with stop. That also removes what it had in the state folder:
+// with containers claude-code leaves the whole sign-in in its home, also the part
+// that no agent gets, with which it can be renewed.
 func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, stop func(), err error) {
 	agent, err := agentcatalog.Lookup("claude-code")
 	if err != nil {
@@ -23,6 +34,11 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	if err := r.canStart(); err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}
+	defer func() {
+		if err != nil {
+			r.removeSignIn(name)
+		}
+	}()
 	argv, env := r.resolve(agent, nil, nil)
 	env = r.inherited(env, nil)
 	home, err := r.containerRuntime.AgentHomeDir(name, r.stateDir)
@@ -52,5 +68,41 @@ func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, st
 	}
 	return sess, func() {
 		_ = r.stopContainer(name, closeClient(sess))
+		r.removeSignIn(name)
 	}, nil
+}
+
+// removeSignIn removes the folder of a sign-in helper that has ended. Without
+// containers the helper worked in the person's own home, which is not in there.
+func (r *Runtime) removeSignIn(name string) {
+	dir := filepath.Join(r.stateDir, "agents", name)
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity] a sign-in for Claude is still in %s, because Agenity cannot remove that folder: %v. The next start of Agenity tries it again\n", dir, err)
+	}
+}
+
+// removeOldSignIns removes what sign-in helpers left that this daemon did not end:
+// earlier versions left all of them, and a daemon that was killed the last one. An
+// agent can have such a name too, and keeps its home; when nobody could read which
+// agents there are, all of them stay.
+func (r *Runtime) removeOldSignIns() {
+	r.mu.Lock()
+	if r.sessionsRepo != nil && r.desiredRepo == nil { // see LoadAgents
+		r.mu.Unlock()
+		return
+	}
+	agents := map[string]bool{}
+	for name := range r.byName {
+		agents[name] = true
+	}
+	for _, d := range r.desired {
+		agents[cmp.Or(d.home, d.spec.Name)] = true
+	}
+	r.mu.Unlock()
+	all, _ := os.ReadDir(filepath.Join(r.stateDir, "agents"))
+	for _, e := range all {
+		if e.IsDir() && aSignInHelper.MatchString(e.Name()) && !agents[e.Name()] {
+			r.removeSignIn(e.Name())
+		}
+	}
 }

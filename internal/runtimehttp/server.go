@@ -3510,7 +3510,7 @@ func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "vault not initialised", http.StatusServiceUnavailable)
 		return
 	}
-	name := fmt.Sprintf("oauth-capture-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("%s%d", runtime.SignInHelperName, time.Now().UnixNano())
 	// Use a small dedicated cwd to avoid mounting the operator's full
 	// home dir + interfering with their .mcp.json symlink.
 	cwd := filepath.Join(s.rt.StateDir(), "oauth-cwd")
@@ -3725,7 +3725,7 @@ func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
 	// #646 — versions before #770 ran the helper as an agent and may have
 	// left its row in the SessionStore, which listSessionsMerged shows
 	// with live=false. Delete it.
-	if s.SessionStore != nil && strings.HasPrefix(name, "oauth-capture-") {
+	if s.SessionStore != nil && strings.HasPrefix(name, runtime.SignInHelperName) {
 		_ = s.SessionStore.Delete(r.Context(), name)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"cancelled": name})

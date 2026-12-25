@@ -2782,7 +2782,10 @@ func (r *Runtime) ContainerRuntime() ContainerRuntime { return r.containerRuntim
 // its agents are invisible here + safe from reap. Pre-#270 containers
 // (no UUID infix) are also invisible to the new filter and age out
 // naturally via operator-side cleanup.
+//
+// What sign-in helpers left goes too, after their containers.
 func (r *Runtime) ReapOrphanContainers() int {
+	defer r.removeOldSignIns()
 	if r.containerRuntime == nil {
 		return 0
 	}
