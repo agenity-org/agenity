@@ -16,6 +16,24 @@
   let canonBody = $state('');
   let canonDraft = $state('');
   let canonEditing = $state(false);
+  let refused = $state('');
+
+  // change sends one, and says whether it was taken. If not, the window stays open
+  // and shows why.
+  async function change(path, method, body) {
+    refused = '';
+    try {
+      const r = await fetch(`${API}/teams/${encodeURIComponent(team.name)}${path}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      });
+      if (r.ok) return true;
+      const d = await r.json().catch(() => null);
+      refused = d?.error?.replace(/^runtime\.\w+: /, '') || `Agenity answered with ${r.status}.`;
+    } catch {
+      refused = 'Agenity does not answer.';
+    }
+    return false;
+  }
 
   // Esc closes the modal. Operator request 2026-05-29.
   $effect(() => {
@@ -41,23 +59,17 @@
     if (renameDraft && renameDraft !== team.name) body.new_name = renameDraft;
     if (topologyDraft !== team.topology) body.topology = topologyDraft;
     if (Object.keys(body).length === 0) { onClose?.(); return; }
-    await fetch(`${API}/teams/${team.name}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    if (!(await change('', 'PATCH', body))) return;
     onChanged?.();
     onClose?.();
   }
   async function deleteTeam() {
-    await fetch(`${API}/teams/${team.name}`, { method: 'DELETE' });
+    if (!(await change('', 'DELETE'))) return;
     onChanged?.();
     onClose?.();
   }
   async function saveCanon() {
-    await fetch(`${API}/teams/${team.name}/canon`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: canonDraft }),
-    });
+    if (!(await change('/canon', 'PUT', { body: canonDraft }))) return;
     canonBody = canonDraft;
     canonEditing = false;
   }
@@ -75,6 +87,7 @@
       <button class:active={tab==='settings'} on:click={() => tab='settings'}>⚙ Settings</button>
     </nav>
     <div class="body">
+      {#if refused}<p class="refused" role="alert">{refused}</p>{/if}
       {#if tab === 'members'}
         <p class="hint">All agents in this team. Click "+ Add agent to this team" to spawn a new agent and auto-join it.</p>
         <table>
@@ -154,6 +167,7 @@
   td.empty { color: var(--fg-faint); text-align: center; padding: 1rem; }
   textarea { width: 100%; padding: 0.55rem 0.7rem; background: var(--bg-input); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; font-family: ui-monospace, monospace; resize: vertical; box-sizing: border-box; }
   pre.canon { background: var(--bg-input); padding: 0.7rem; border-radius: 6px; margin: 0; overflow: auto; white-space: pre-wrap; word-break: break-word; max-height: 50vh; }
+  .refused { color: var(--danger); margin: 0 0 0.7rem 0; }
   .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.7rem; }
   label { display: block; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.04em; }
   input, select { width: 100%; padding: 0.4rem 0.55rem; background: var(--bg-input); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 4px; font-family: ui-monospace, monospace; margin-top: 0.15rem; box-sizing: border-box; }
