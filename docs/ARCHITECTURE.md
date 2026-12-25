@@ -1,6 +1,6 @@
 # Architecture of Agenity
 
-This is what the code of version 0.12.1 does (December 2026), written for a developer or operator who is new to it. The older
+This is what the code of version 0.12.2 does (December 2026), written for a developer or operator who is new to it. The older
 [V0.9.2-ARCHITECTURE.md](V0.9.2-ARCHITECTURE.md) is the design of June 2026, and parts of it were never built. Where the two disagree, this
 document describes the code. Its sections 2, 5, 22 and 23 (ideas), 6 (A2A methods) and 19 (hub) still help.
 
