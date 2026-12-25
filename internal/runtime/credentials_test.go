@@ -149,7 +149,7 @@ func TestTheSettingsPointToTheCredential(t *testing.T) {
 			t.Setenv("CHEPHERD_AGENT_MCP_URL", url)
 			home := t.TempDir()
 			if c.program == "claude-code" {
-				if _, _, err := r.writeMCPConfig("a", home); err != nil {
+				if _, _, err := r.writeMCPConfig("a", "a", home); err != nil {
 					t.Fatal(err)
 				}
 			}

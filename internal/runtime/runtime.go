@@ -1187,6 +1187,7 @@ type SpawnSpec struct {
 
 	// signIn is set once the account for this start is chosen. See chooseSignIn.
 	signIn *claudeSignIn
+	place  string // see placeLocked
 	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
 
 	startedBy string // the ID of the agent that asked for it, "" when a person did
@@ -1254,6 +1255,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	defer r.starts.Done()
+	spec.place = d.place
 	id := newSessionID(spec.Name)
 	registered := false
 	defer func() {
@@ -1345,7 +1347,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Write per-session MCP config so the agent discovers chepherd's MCP
 	// server. Writes a project-scoped .mcp.json next to the agent's cwd
 	// AND a per-session env var pointing to it. Idempotent.
-	mcpEnv, mcpCfgPath, err := r.writeMCPConfig(spec.Name, spec.Cwd)
+	mcpEnv, mcpCfgPath, err := r.writeMCPConfig(spec.Name, spec.place, spec.Cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
 	}
@@ -1405,7 +1407,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		if env, spec.key, says = r.keepSignIn(env, set); says != "" {
 			log.Printf("[chepherd-spawn-env] %s: %s", spec.Name, says)
 		}
-		if argv, err = r.holdSettings(spec, argv, env, agentHomeDir, filepath.Join(r.stateDir, "sessions", spec.Name, "settings.json")); err != nil {
+		if argv, err = r.holdSettings(spec, argv, env, agentHomeDir, filepath.Join(r.stateDir, "sessions", spec.place, "settings.json")); err != nil {
 			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 		}
 	}
@@ -1448,13 +1450,13 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// returns argv ready for ptyhost to exec; future K8s paths return a
 	// PodName instead and the ptyhost streams from there.
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), forLog(argv))
-	mounts, err := r.mounts(spec.Name, spec.folder)
+	mounts, err := r.mounts(spec.place, spec.folder)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	mounts, argv = r.withTools(r.withName(mounts), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
-		Name:         spec.Name,
+		Name:         spec.place,
 		AgentHomeDir: agentHomeDir,
 		SecretsDir:   agentSecretsDir,
 		Cwd:          spec.Cwd,
@@ -1547,7 +1549,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		CameBack:         spec.cameBack,
 		Resumed:          talk.goes,
 		Note:             note,
-		container:        spec.Name,
+		container:        spec.place,
 		goesOn:           spec.goesOn,
 	}
 	// Extract GitHub URL once at spawn — cheap (single git config read),
@@ -1726,8 +1728,7 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // A busy machine can take longer than grace to start a container, so it asks again while
 // podman's client is there and names no error, also when podman does not answer about the
 // container. Nobody can tell then whether it will run. So after ten times the person hears
-// that it takes long, not that it failed, and later how it went. The name is the
-// container's: the agent may have another one by now.
+// that it takes long, not that it failed, and later how it went.
 func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
 	begin := time.Now()
 	after := func() time.Duration { return time.Since(begin).Round(time.Second) }
@@ -1768,7 +1769,7 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string) (done, runs boo
 	r.eventWG.Add(1) // Close waits for it
 	defer r.eventWG.Done()
 	r.mu.Unlock()
-	running, ociErr, err := r.containerRuntime.ProbeContainerRunning(name)
+	running, ociErr, err := r.containerRuntime.ProbeContainerRunning(cmp.Or(info.container, name))
 	r.mu.Lock()
 	over, ended := gone(), info.Exited
 	r.mu.Unlock()
@@ -2848,8 +2849,15 @@ func (r *Runtime) ReapOrphanContainers() int {
 	prefix := containerNamePrefix(r.instanceUUID)
 	live := map[string]struct{}{}
 	r.mu.Lock()
-	for name := range r.byName {
-		live[prefix+name] = struct{}{}
+	for name, id := range r.byName {
+		container := name
+		if d := r.wantedLocked(name); d != nil {
+			container = cmp.Or(d.place, name)
+		}
+		if info := r.info[id]; info != nil {
+			container = cmp.Or(info.container, container)
+		}
+		live[prefix+container] = struct{}{}
 	}
 	r.mu.Unlock()
 	reaped := 0
@@ -3294,8 +3302,8 @@ func (r *Runtime) persistInfoLocked(info *SessionInfo) error {
 // (or a chepherd-managed dir if cwd is empty) so the spawned agent
 // discovers chepherd's MCP server. Returns env vars to forward to the
 // child process for tools that prefer env-pointing over file discovery.
-func (r *Runtime) writeMCPConfig(sessionName, cwd string) ([]string, string, error) {
-	cfgDir := filepath.Join(r.stateDir, "sessions", sessionName)
+func (r *Runtime) writeMCPConfig(sessionName, place, cwd string) ([]string, string, error) {
+	cfgDir := filepath.Join(r.stateDir, "sessions", place)
 	// A tool server of CHEPHERD_EXTRA_MCP_JSON can bring a key into the file. In a
 	// container another user reads it (a different UID in the user namespace); the
 	// other users of the machine are kept out by the folder above, which is 0700.
@@ -3876,9 +3884,9 @@ func opencodeModelFromEnv(spec SpawnSpec, inContainer bool) string {
 //
 // account is the Claude account the agent got, as in SessionInfo.ClaudeAccount.
 func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, err error) {
-	// Per-spawn UNIQUE secrets dir under agents/<name>/secrets: a container of the
+	// Per-spawn UNIQUE secrets dir under agents/<place>/secrets: a container of the
 	// agent that is still ending keeps its own. The older ones are removed below.
-	parent, err := agentSecretsDirPath(spec.Name, r.stateDir)
+	parent, err := agentSecretsDirPath(cmp.Or(spec.place, spec.Name), r.stateDir)
 	if err != nil {
 		return "", "", err
 	}

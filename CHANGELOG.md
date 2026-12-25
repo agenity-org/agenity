@@ -4,6 +4,12 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new agent with the old name of a renamed one no longer ends that one.** When you renamed an agent that runs in a container and started another one under its old name, for example with a second team from the same template, podman ended the renamed agent in the middle of its work, and with Docker the new one did not start. Both also had the same home folder with their conversations, and the new one took away the sign-in and the settings of the other. Now each agent has a container and folders of its own. Two agents that already share a home keep it and work side by side; stop one of them and start it under a new name if you want them apart.
+- **An agent that sends a message hears when it waits.** Until now it was told "ok" as for any other, also when the receiver never finished its start. Now the answer says that the message waits and gets there by itself. After a minute an event says so too, also while an agent starts, and says when a question in its terminal needs you.
+- A message to a Claude Code agent no longer makes its sender wait up to 15 seconds because you have typed in that terminal.
+
 ## [0.12.1] — 2026-12-25
 
 **What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.

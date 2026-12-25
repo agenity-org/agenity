@@ -132,7 +132,7 @@ func TestToolSettingsAreReadableOnlyWhereTheyMustBe(t *testing.T) {
 			if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := r.writeMCPConfig("worker", t.TempDir()); err != nil {
+			if _, _, err := r.writeMCPConfig("worker", "worker", t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 			for p, want := range map[string]os.FileMode{path: tc.file, filepath.Dir(path): tc.folder, filepath.Join(state, "sessions"): 0o700} {
