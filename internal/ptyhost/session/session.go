@@ -130,6 +130,7 @@ type Session struct {
 	lastEnter         time.Time // whoever pressed it; see AfterEnter
 
 	lastTurn chan struct{} // see Turn; under mu
+	keys     sync.Mutex    // see Hold
 
 	// told is closed when somebody has given the agent something to do.
 	told     chan struct{}
@@ -364,10 +365,19 @@ func (s *Session) Unsubscribe(sub *Subscriber) {
 	delete(s.subscribers, sub)
 }
 
+// Hold keeps the keys of a person back until release is called, so that nothing comes
+// between the parts of what is typed meanwhile. They are typed then, in their order.
+func (s *Session) Hold() (release func()) {
+	s.keys.Lock()
+	return s.keys.Unlock
+}
+
 // Write forwards user keystrokes (raw bytes from the WS) to PTY stdin.
 // writeMu is held for the duration so concurrent shepherd injections
 // cannot interleave with operator keystrokes at the byte level.
 func (s *Session) Write(p []byte) (int, error) {
+	s.keys.Lock()
+	defer s.keys.Unlock()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -392,6 +402,13 @@ func (s *Session) typeLocked(f *os.File, p []byte) (int, error) {
 		s.lastEnter = time.Now()
 	}
 	return n, err
+}
+
+// LastEnter returns when Enter was pressed last, whoever did it.
+func (s *Session) LastEnter() time.Time {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.lastEnter
 }
 
 // AfterEnter waits until the last Enter is a moment ago. When a text comes right behind
