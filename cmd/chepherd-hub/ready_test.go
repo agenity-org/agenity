@@ -13,10 +13,11 @@ import (
 // The first answer of the hub already says that it has a TURN relay: whoever asks at its
 // start would go on without one otherwise.
 func TestTheHubAnswersWhenItIsReady(t *testing.T) {
+	turn := freeUDP(t)
 	for range 10 {
 		url := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 		until, ended := make(chan os.Signal, 1), make(chan error, 1)
-		go func() { ended <- serve(&config{listen: url, turnListen: "127.0.0.1:0", turnSecret: "a-secret"}, until) }()
+		go func() { ended <- serve(&config{listen: url, turnListen: turn, turnSecret: "a-secret"}, until) }()
 		var resp *http.Response
 		var err error
 		for limit := time.Now().Add(10 * time.Second); time.Now().Before(limit); { // without a pause: the first answer counts
@@ -36,5 +37,6 @@ func TestTheHubAnswersWhenItIsReady(t *testing.T) {
 		if err := <-ended; err != nil {
 			t.Error(err)
 		}
+		isFree(t, turn) // for the next hub
 	}
 }
