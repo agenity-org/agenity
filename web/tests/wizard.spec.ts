@@ -172,13 +172,16 @@ test.describe('the sign-in helper ends when the person leaves', () => {
 test.describe('terminals', () => {
   let connected: Map<WebSocketRoute, string>; // open connection → name of its agent
   let away: boolean; // no daemon answers
+  let opened: number; // connections, those that ended too
   test.beforeEach(async ({ page }) => {
     connected = new Map();
+    opened = 0;
     away = false;
     await page.routeWebSocket(/\/attach/, (ws) => {
       if (away) return void ws.close();
       const name = ws.url().split('/').at(-2)!;
       connected.set(ws, name);
+      opened++;
       // As the daemon does it: where the output begins, and the output.
       ws.send(JSON.stringify({ type: 'from', run: new URL(ws.url()).searchParams.get('run'), at: 0 }));
       ws.send(Buffer.from(`I am ${name}\r\n`));
@@ -211,9 +214,13 @@ test.describe('terminals', () => {
     api.sessions = [agent('one')];
     await open(page);
     await expect.poll(connections).toEqual({ one: 1 });
+    const screen = page.locator('.xterm-viewport');
+    await expect(screen).toHaveCSS('background-color', 'rgb(10, 10, 10)');
     await page.getByLabel('Toggle theme').click();
+    await expect(screen).toHaveCSS('background-color', 'rgb(250, 250, 250)');
     await page.waitForTimeout(1500); // a dropped connection is opened again after half a second
-    expect(connections()).toEqual({ one: 1 });
+    // What is typed into a second one could overtake what the first still has to give.
+    expect(opened).toBe(1);
   });
 
   test('a new pane takes the first agent that runs', async ({ page }) => {
@@ -399,24 +406,26 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
 
 test('a terminal that is replaced in the moment it opens makes no error', async ({ page }) => {
   await page.routeWebSocket(/\/attach/, () => {});
-  api.sessions = [agent('first')];
+  api.sessions = [agent('first'), agent('second')];
   await open(page);
+  await page.getByLabel('Add workspace').click();
   await expect(page.locator('.xterm')).toHaveCount(1);
-  // The theme makes the terminal anew. The observer runs before every timer, so the
+  // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
   await page.evaluate(() => new Promise<void>((done) => {
-    const root = document.documentElement;
+    const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.srow')].find((r) => r.textContent!.includes(name))!.click();
     const seen = new Set(document.querySelectorAll('.xterm'));
     new MutationObserver((_, observer) => {
       if (![...document.querySelectorAll('.xterm')].some((x) => !seen.has(x))) return;
       observer.disconnect();
-      root.dataset.theme = 'dark';
+      pick('first');
       done();
     }).observe(document.body, { childList: true, subtree: true });
-    root.dataset.theme = 'light';
+    pick('second');
   }));
   await page.waitForTimeout(500);
   await expect(page.locator('.xterm')).toHaveCount(1);
+  await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
 // What a person chose in a step must fit what the steps before it say now.
