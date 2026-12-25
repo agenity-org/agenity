@@ -87,6 +87,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	defer r.mu.Unlock()
 	r.comeBack = comeBack
 	if r.desiredRepo == nil {
+		r.trustEarlierLocked()
 		return nil
 	}
 	rows, err := r.desiredRepo.List(ctx)
@@ -130,6 +131,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 			}
 		}
 	}
+	r.trustEarlierLocked()
 	return nil
 }
 

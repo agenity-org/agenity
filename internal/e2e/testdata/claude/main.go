@@ -80,7 +80,11 @@ func main() {
 				SessionStart []struct{ Hooks []struct{ Command string } }
 			}
 		}
-		_ = json.Unmarshal([]byte(set["--settings"]), &settings)
+		given := []byte(set["--settings"])
+		if b, err := os.ReadFile(set["--settings"]); err == nil {
+			given = b
+		}
+		_ = json.Unmarshal(given, &settings)
 		input, _ := json.Marshal(map[string]string{"session_id": id, "transcript_path": file(id), "cwd": cwd, "hook_event_name": "SessionStart", "source": source})
 		for _, some := range settings.Hooks.SessionStart {
 			for _, hook := range some.Hooks {

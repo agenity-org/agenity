@@ -78,6 +78,10 @@ without the image no agent starts, and the answer says how to build it.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
   (`internal/runtime/folders.go`).
+- The settings of a repository do not decide where Claude Code sends a sign-in: Agenity names the server itself, with `--settings`, which
+  goes above them for the whole session. Agenity knows the settings that are harmless, such as a model, a text or a colour. With any
+  other one, or with settings behind a link that leads out of the repository, a person has to trust the repository once
+  (`internal/runtime/repository_settings.go`).
 - Without containers, Agenity adds its settings to the person's own files and keeps a copy of a file it must replace
   (`internal/runtime/shared_home.go`).
 

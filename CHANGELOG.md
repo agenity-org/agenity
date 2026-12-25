@@ -6,6 +6,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Security
 
+- **A repository's settings no longer decide which server gets your sign-in for Claude.** They could name another model server, or a proxy with a certificate for it, and Claude Code sent your sign-in there without a question. Now such a line does not count, the agent starts without it, and the events say which file and line it was. A server for which the repository has its own key in `ANTHROPIC_AUTH_TOKEN`, or a helper that prints one, goes on working. The [README](README.md) says what to do if a server may have your sign-in.
+- **Agenity asks once before it starts Claude Code in a repository with settings that Agenity does not know to be harmless.** A hook, a plugin or a tool server starts a program, and that can read your sign-in. The wizard shows what it found and where, and the button "Trust this folder and start"; without the dashboard, `agenity run --cwd <folder> --trust-cwd` says it. Where your agents work already, nobody is asked.
 - **A sign-in in the dashboard leaves nothing behind.** With containers, the folder in which the helper signed in stayed on your disk after "Connect Claude account", with the whole sign-in in it. Now it goes when the sign-in ends, however it ends. What earlier versions left goes at the next start of Agenity.
 
 ## [0.11.0] — 2026-12-25

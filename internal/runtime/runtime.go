@@ -1233,6 +1233,22 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err := r.settleFolder(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
 	}
+	var asks *NotTrusted
+	if errors.As(r.trusts(spec.AgentSlug, spec.folder, spec.Cwd), &asks) {
+		body := fmt.Sprintf("agent %q does not start: %v", spec.Name, asks)
+		if spec.desired != nil {
+			// It has worked there already, and nobody may be there to answer. What it finds
+			// now came later.
+			body = fmt.Sprintf("agent %q goes on in %s, and there is something new that no person has trusted: %s", spec.Name, asks.Folder, inWords(asks.settings))
+		}
+		if spec.desired != nil || !spec.ByPerson { // else the person reads the answer
+			fmt.Fprintf(os.Stderr, "[chepherd-folders] %s\n", body)
+			r.RecordEvent(Event{Kind: "settings_not_trusted", Actor: "runtime", Body: body, Meta: map[string]any{"name": spec.Name}})
+		}
+		if spec.desired == nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", asks)
+		}
+	}
 	if err := r.canStart(); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
@@ -1391,6 +1407,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		var says string
 		if env, spec.key, says = r.keepSignIn(env, set); says != "" {
 			log.Printf("[chepherd-spawn-env] %s: %s", spec.Name, says)
+		}
+		if argv, err = r.holdSettings(spec, argv, env, agentHomeDir, filepath.Join(r.stateDir, "sessions", spec.Name, "settings.json")); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 		}
 	}
 

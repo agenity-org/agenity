@@ -186,6 +186,28 @@ func TestSignInHelperEndsWhenNobodyEverAsks(t *testing.T) {
 	eventually(t, "the end of a helper nobody ever asked for", func() bool { return !helperRuns(home) })
 }
 
+// Without containers the helper works in the person's own home. That stays.
+func TestTheHomeOfThePersonStaysAfterASignIn(t *testing.T) {
+	s, home := signInServer(t, "sleep 60")
+	own := filepath.Join(home, ".claude", ".credentials.json")
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	name := beginSignIn(t, s)
+	eventually(t, "the start of the helper", func() bool { return helperRuns(home) })
+	call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-cancel/"+name, "")
+	eventually(t, "the end of the helper", func() bool { return !helperRuns(home) })
+	if _, err := os.Stat(own); err != nil {
+		t.Errorf("the person's sign-in: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.rt.StateDir(), "agents", runtime.SignInHelperName+"*")); len(left) != 0 {
+		t.Errorf("it leaves %v", left)
+	}
+}
+
 // With containers a finished sign-in goes to the vault, and the container of its
 // helper goes away. The script keeps a list of its containers as podman does:
 // `run` adds one, only `rm` takes it away.
