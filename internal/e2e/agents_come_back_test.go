@@ -170,7 +170,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 			return len(all) == len(names)
 		})
 	}
-	// enters writes a line as a person does.
+	// enters writes a line as a person does, and closes like a browser: when it returns,
+	// the daemon has given the line to the agent. If not, the next one, which comes over a
+	// connection of its own, could be there before it.
 	enters := func(name, line string) {
 		t.Helper()
 		conn, _, err := websocket.DefaultDialer.Dial("ws://"+d.http+"/api/v1/sessions/"+name+"/attach", nil)
@@ -180,6 +182,14 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		defer conn.Close()
 		if err := conn.WriteMessage(websocket.BinaryMessage, []byte(line+"\r")); err != nil {
 			t.Fatal(err)
+		}
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+		_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
+		for err == nil {
+			_, _, err = conn.ReadMessage()
+		}
+		if !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+			t.Fatalf("%s did not get %q: %v", name, line, err)
 		}
 	}
 	// types does so too, and returns what the model was asked.
@@ -279,7 +289,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 	}
 
 	enters("a", "/clear")
-	types("a", "The word is plum")
+	if said := types("a", "The word is plum").Messages; len(said) != 1 {
+		t.Errorf("after /clear a still knows %s", strings.Join(said, " "))
+	}
 	_ = d.cmd.Process.Kill()
 	<-d.ended
 	start("--no-shepherd")
@@ -290,7 +302,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 
 	// Nobody sets the ID of a conversation by hand here.
 	enters("a", "/clear")
-	types("a", "The word is walnut again")
+	if said := types("a", "The word is walnut again").Messages; len(said) != 1 {
+		t.Errorf("after /clear a still knows %s", strings.Join(said, " "))
+	}
 	ask(http.MethodPost, "/a/handoff", `{"target":"b"}`, http.StatusOK)
 	live("b")
 	if all := strings.Join(types("b", "And now?").Messages, " "); !strings.Contains(all, "walnut") || strings.Contains(all, "hazel") || strings.Contains(all, "plum") {

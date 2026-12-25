@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -835,32 +836,49 @@ func waitForHTTPOK(addr, path string, timeout time.Duration) error {
 	return fmt.Errorf("timed out waiting for %s", url)
 }
 
-// freeTCPPort grabs an unused localhost port. The kernel-assigned port
-// is released before return, so another process may still take it.
-// It never returns the same port twice: the kernel may, once the first
-// listener is closed, and a daemon was then given one port for two servers.
+// freeTCPPort is a localhost port for a daemon that listens there later, and again after a
+// restart. Meanwhile nobody else may take it. So this process holds the first port of a
+// hundred, and gives out the others: a copy of these tests beside it finds that one taken
+// and takes another hundred. They are below the ports that the kernel gives to every
+// connection and every listener that asks for none (from 32768 on).
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	for range 100 {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("free port: %v", err)
+	ports.Lock()
+	defer ports.Unlock()
+	listen := func(port int) net.Listener {
+		l, _ := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		return l
+	}
+	for range 1000 {
+		if ports.next%100 == 0 {
+			first := 100 * (100 + rand.IntN(220))
+			l := listen(first)
+			if l == nil {
+				continue
+			}
+			ports.held = append(ports.held, l)
+			ports.next = first + 1
 		}
-		port := l.Addr().(*net.TCPAddr).Port
-		_ = l.Close()
-		if _, taken := portsHandedOut.LoadOrStore(port, true); !taken {
+		port := ports.next
+		ports.next++
+		if l := listen(port); l != nil {
+			_ = l.Close()
 			return port
 		}
 	}
-	t.Fatal("free port: 100 attempts gave only ports already handed out")
+	t.Fatal("no free port")
 	return 0
 }
 
-var portsHandedOut sync.Map
+var ports struct {
+	sync.Mutex
+	next int
+	held []net.Listener
+}
 
 func TestFreeTCPPortNeverRepeats(t *testing.T) {
 	seen := map[int]bool{}
-	for range 1000 {
+	for range 250 { // more than two hundreds
 		p := freeTCPPort(t)
 		if seen[p] {
 			t.Fatalf("port %d was handed out twice", p)

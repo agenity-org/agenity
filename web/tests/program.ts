@@ -73,12 +73,26 @@ export function certificate(...names: string[]) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+// A port for the program, which listens there a moment later. Meanwhile nobody else may take
+// it. So this process holds the first port of a hundred, and gives out the others: another one
+// finds that taken and takes another hundred. They are below the ports that the system gives to
+// every connection and every listener that asks for none (from 32768 on).
+let nextPort = 0;
 async function freePort() {
-  const server = createServer();
-  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((done) => server.close(done));
-  return port;
+  const listen = (port: number) => new Promise<Server | undefined>((done) => {
+    const server = createServer().on('error', () => done(undefined));
+    server.listen(port, '127.0.0.1', () => done(server));
+  });
+  for (;;) {
+    if (nextPort % 100 === 0) {
+      const first = 100 * (100 + Math.floor(Math.random() * 220)), held = await listen(first);
+      if (!held) continue;
+      held.unref();
+      nextPort = first + 1;
+    }
+    const port = nextPort++, server = await listen(port);
+    if (server) { await new Promise((done) => server.close(done)); return port; }
+  }
 }
 
 /** The program with one agent, "mine": a shell. */
@@ -97,7 +111,7 @@ export async function agenity(mode: 'none' | 'local', settings: Record<string, s
   for (const out of [program.stdout, program.stderr]) out.on('data', (text) => { a.said += text; });
   const ended = new Promise((done) => program.on('exit', done));
   ends.push(async () => { program.kill(); await ended; rmSync(home, { recursive: true, force: true }); });
-  await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => 0), { message: 'the program answers', ...soon }).toBe(200);
+  await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => a.said), { message: 'the program answers', ...soon }).toBe(200);
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();
   // This is a program that asks, and no browser.
   const call = (init: RequestInit) => fetch(`http://127.0.0.1:${port}/api/v1/sessions`, { ...init, headers: a.token ? { Authorization: 'Bearer ' + a.token } : {} });
