@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
 // claude is the input of claude-code as it was measured with 2.1.357 and 2.1.185: what
@@ -208,7 +210,7 @@ func TestAMessageIsNotTheAnswerToAQuestion(t *testing.T) {
 				p.person(func() { p.page = "" }) // the answer
 			}()
 			took := p.give(t, func() { said++ })
-			if p.intoPage != "" || !slices.Equal(p.sent, []string{words}) || took < time.Hour || took > time.Hour+2*lookEvery+time.Second {
+			if p.intoPage != "" || !slices.Equal(p.sent, []string{words}) || took < time.Hour || took > time.Hour+lookLater+time.Second {
 				t.Errorf("%s: after %s the question got %q, the agent %q", line, took, p.intoPage, p.sent)
 			}
 			if said != 1 {
@@ -224,10 +226,10 @@ func TestATextThatAPersonHasPutAwayStays(t *testing.T) {
 		p := (&claude{stash: "the first"}).runs()
 		p.types("the second")
 		go func() {
-			time.Sleep(time.Minute)
+			time.Sleep(time.Hour)
 			p.person(func() { p.types("\r") })
 		}()
-		if took := p.give(t, nil); took < time.Minute {
+		if took := p.give(t, nil); took < time.Hour {
 			t.Errorf("it was typed after %s", took)
 		}
 		time.Sleep(time.Second)
@@ -246,6 +248,27 @@ func TestAHintInGreyIsNoTextOfAPerson(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The last line of Qwen Code while it works looks like that of a page of claude-code.
+func TestAnAgentOfAnotherKindGetsItAtOnce(t *testing.T) {
+	r, sess := &Runtime{info: map[string]*SessionInfo{}}, &session.Session{ID: "q-1"}
+	if _, is := r.typist(sess).(unread); is {
+		t.Error("the screen of an agent that is not in the list yet is not read")
+	}
+	for slug, want := range map[string]bool{"qwen-code": true, "sovereign-shell": true, "claude-code": false, "": false} {
+		r.info["q-1"] = &SessionInfo{AgentSlug: slug}
+		if _, is := r.typist(sess).(unread); is != want {
+			t.Errorf("%q: %v, want %v", slug, is, want)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		p := (&claude{page: "Enter to steer · Ctrl+Q to queue"}).runs()
+		err := typeWhenFree(unread{p}, words, func() error { _, err := p.Inject([]byte(words)); return err }, nil)
+		if err != nil || p.intoPage != words {
+			t.Errorf("it got %q, %v", p.intoPage, err)
+		}
+	})
 }
 
 func TestAMessageForAnAgentThatEnds(t *testing.T) {
