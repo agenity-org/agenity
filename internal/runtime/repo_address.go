@@ -127,7 +127,7 @@ func (r *Runtime) takeBack() {
 	command := append(append([]string{"podman", "unshare"}, TakeBackCommand...), r.stateDir)
 	_, err := runFor(takeBackTime, append(command, theirs...)...)
 	if errors.Is(err, errNoReply) {
-		fmt.Fprintf(os.Stderr, "runtime: that is not done after %s, and Agenity starts without it. An agent whose files are not yours yet may not work. The next start of Agenity goes on with those that are left\n", takeBackTime)
+		fmt.Fprintf(os.Stderr, "runtime: that is not done after %.0f minutes, and Agenity starts without it. An agent whose files are not yours yet may not work. The next start of Agenity goes on with those that are left\n", takeBackTime.Minutes())
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: files that agents left in %s belong to another user, and Agenity could not change that, so these agents may not work: %v\n", r.stateDir, err)
 	}

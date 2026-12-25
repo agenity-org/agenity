@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"net"
@@ -314,7 +315,9 @@ func TestAsRootAnAgentSeesNoFolderOfRoot(t *testing.T) {
 		engine       ContainerRuntime
 		uid          int
 		beside, says bool
+		system       string // "" is linux
 	}{
+		{name: "on a Mac", folder: "/root/project", engine: &PodmanRuntime{}, system: "darwin"},
 		{name: "a project of root", folder: "/root/project", engine: &PodmanRuntime{}, says: true},
 		{name: "the home of root", folder: "/root", engine: &PodmanRuntime{}, says: true},
 		{name: "another folder", folder: "/rooted", engine: &PodmanRuntime{}},
@@ -324,6 +327,7 @@ func TestAsRootAnAgentSeesNoFolderOfRoot(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			asPerson(t, c.uid, 0)
+			on(t, cmp.Or(c.system, "linux"))
 			if c.beside {
 				inTheContainer(t)
 			}

@@ -30,6 +30,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - A team that gets another name keeps its Talk.
 - An agent that you rename in the moment in which it starts another one is still the one that started it, and can stop it. Until now the new agent could belong to nobody, or its start was refused, as if the agent that asked for it were gone.
 - `chepherd-hub` gives out the right address for TURN over TCP, also when `--turn-public-host` names a port or `--turn-tcp-listen` a host. It only gives this address out: it does not listen there itself. And a wrong `--turn-relay-ip` no longer keeps the UDP port of TURN occupied.
+- When the first start with very many files takes too long, the terminal says "15 minutes" instead of "15m0s".
 
 ## [0.11.0] — 2026-12-25
 
