@@ -38,7 +38,6 @@
   let turn = 0;
   let fontObs = null;
   let themeObs = null;
-  let lastThemeSig = '';
   // Legacy OAuth banner removed (#136 R5 redo) — the spawn wizard's
   // dedicated stage 4 owns Claude login now. Showing a banner in the
   // terminal pane was confusing operators when auto-dismiss had already
@@ -66,6 +65,31 @@
   function sendResize() {
     if (!ws || ws.readyState !== WebSocket.OPEN || !term) return;
     try { ws.send(size()); told = size(); } catch {}
+  }
+
+  // #133 / 2026-05-27 operator review #2: "colors are still burnt".
+  // The surgical 14-slot tuning (c1cc9ce) STILL shifted hue/saturation
+  // away from what claude-code's TUI was designed for. Final answer:
+  // DO NOT override any of the 16 ANSI slots. Set ONLY background /
+  // foreground / cursor / selection — every other color falls back to
+  // xterm.js's stock palette, which is the same one claude-code is
+  // built against in iTerm/Alacritty/xterm/etc. The result is the
+  // "original colors" the operator sees in a native terminal.
+  function colours() {
+    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
+    return isLight ? {
+      background:          '#fafafa',
+      foreground:          '#1a1a1a',
+      cursor:              '#1a1a1a',
+      cursorAccent:        '#fafafa',
+      selectionBackground: '#cbd5e1',
+    } : {
+      background:          '#0a0a0a',
+      foreground:          '#f5f5f5',
+      cursor:              '#f5f5f5',
+      cursorAccent:        '#0a0a0a',
+      selectionBackground: '#2a3540',
+    };
   }
 
   // xterm.js measures itself again in a timer after open() and in the next frame after
@@ -101,34 +125,12 @@
     const { FitAddon } = await import('@xterm/addon-fit');
     const { WebLinksAddon } = await import('@xterm/addon-web-links');
     if (mine !== turn) return;
-    // #133 / 2026-05-27 operator review #2: "colors are still burnt".
-    // The surgical 14-slot tuning (c1cc9ce) STILL shifted hue/saturation
-    // away from what claude-code's TUI was designed for. Final answer:
-    // DO NOT override any of the 16 ANSI slots. Set ONLY background /
-    // foreground / cursor / selection — every other color falls back to
-    // xterm.js's stock palette, which is the same one claude-code is
-    // built against in iTerm/Alacritty/xterm/etc. The result is the
-    // "original colors" the operator sees in a native terminal.
-    const isLight = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
-    const sel = isLight ? {
-      background:          '#fafafa',
-      foreground:          '#1a1a1a',
-      cursor:              '#1a1a1a',
-      cursorAccent:        '#fafafa',
-      selectionBackground: '#cbd5e1',
-    } : {
-      background:          '#0a0a0a',
-      foreground:          '#f5f5f5',
-      cursor:              '#f5f5f5',
-      cursorAccent:        '#0a0a0a',
-      selectionBackground: '#2a3540',
-    };
     // Mirror v0.7's known-good Terminal config exactly — operator
     // confirmed v0.6/v0.7/early-v0.8 rendered colors correctly with
     // these settings. Earlier "fixes" (convertEol:false, DejaVu font
     // stack, lineHeight/letterSpacing) drifted away from the working
     // baseline. Restored verbatim.
-    term = new Terminal({ convertEol: true, fontFamily: 'ui-monospace, monospace', fontSize: currentWsFont(), theme: sel, cursorBlink: true, cols: 120, rows: 32 });
+    term = new Terminal({ convertEol: true, fontFamily: 'ui-monospace, monospace', fontSize: currentWsFont(), theme: colours(), cursorBlink: true, cols: 120, rows: 32 });
     fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
@@ -505,16 +507,7 @@
     // Watch for --ws-font changes on documentElement style attribute.
     fontObs = new MutationObserver(() => applyFontAndRefit());
     fontObs.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-    // R2 (#133): re-attach on theme toggle so the claude-code palette
-    // switches between dark/light without a page reload.
-    themeObs = new MutationObserver(() => {
-      const sig = document.documentElement.dataset.theme || 'dark';
-      if (sig !== lastThemeSig) {
-        lastThemeSig = sig;
-        attached = null; // trigger $effect to recreate Terminal with new palette
-        attachTo(myAgent, run);
-      }
-    });
+    themeObs = new MutationObserver(() => { if (term) term.options.theme = colours(); });
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   });
 
