@@ -10,7 +10,7 @@
 ## What it does
 
 - **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
-- **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and only you make an orchestrator.
+- **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and with these tools no agent makes an orchestrator.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
 - **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
 - **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
