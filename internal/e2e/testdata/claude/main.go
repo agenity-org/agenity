@@ -64,7 +64,13 @@ func main() {
 		if err := os.MkdirAll(project, 0o700); err != nil {
 			fmt.Println(err)
 		}
-		if err := os.WriteFile(file(id), []byte(strings.Join(said, "\n")+"\n"), 0o600); err != nil {
+		// In one step: a stop between emptying the file and writing it would lose all.
+		beside := file(id) + ".new"
+		err := os.WriteFile(beside, []byte(strings.Join(said, "\n")+"\n"), 0o600)
+		if err == nil {
+			err = os.Rename(beside, file(id))
+		}
+		if err != nil {
 			fmt.Println(err)
 		}
 	}
