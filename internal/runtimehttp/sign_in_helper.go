@@ -19,6 +19,9 @@ const signInLimit = 10 * time.Minute
 // signInEnded is what the page shows when it asks for a helper that is gone.
 const signInEnded = "this sign-in has ended; start it again"
 
+// signInRefused is what it shows when claude-code has ended after the code.
+const signInRefused = "Claude did not take this code. Start again: open the new link, and copy the whole code that Claude shows you"
+
 // signIns holds the running sign-in helpers. They are not agents, so they stand
 // here and not in the runtime. The zero value is ready to use.
 type signIns struct {

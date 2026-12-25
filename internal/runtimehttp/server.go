@@ -3640,6 +3640,7 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(40 * time.Second)
 	var data []byte
 	var lastErr string
+	ended := false
 	for time.Now().Before(deadline) {
 		if !bare {
 			out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
@@ -3657,7 +3658,19 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		time.Sleep(500 * time.Millisecond)
+		if ended {
+			break
+		}
+		select {
+		case <-sess.Done():
+			ended = true // it may have written the sign-in just before: one more look
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	if data == nil && ended {
+		s.signIns.end(name)
+		http.Error(w, signInRefused, http.StatusNotFound) // the page offers a new sign-in
+		return
 	}
 	if data == nil {
 		http.Error(w, "credentials never appeared — did the auth code work? "+lastErr, http.StatusGatewayTimeout)

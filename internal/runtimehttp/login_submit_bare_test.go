@@ -85,6 +85,38 @@ printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding
 	}
 }
 
+// Where the first run of claude-code is over it prints no address by itself, and is
+// started as "claude auth login". That one ends after the code, also after a wrong one.
+func TestSignInWhereTheFirstRunIsOver(t *testing.T) {
+	s, home := signInServer(t, `[ "$*" = "auth login" ] || { echo "$*" > "$HOME/args"; sleep 60; }
+printf 'visit: https://claude.com/cai/oauth/authorize?code=true&state=abc\r\nPaste code here if prompted > '
+read -r code; [ "$code" = good ] || { echo "Login failed"; exit 1; }
+printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
+mkdir -p "$HOME/.claude"; printf '{"claudeAiOauth":{"accessToken":"new"}}' > "$HOME/.claude/.credentials.json"`)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"hasCompletedOnboarding":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		code, says string
+		status     int
+	}{{"wrong", signInRefused, http.StatusNotFound}, {"good", `"id":"host"`, http.StatusOK}} {
+		name, start := beginSignIn(t, s), time.Now()
+		eventually(t, "the address", func() bool {
+			return strings.Contains(call(t, s, http.MethodGet, "/api/v1/claude-tokens/login-url/"+name, "").Body.String(), "oauth/authorize")
+		})
+		rec := call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-submit/"+name, `{"code":"`+c.code+`"}`)
+		if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.says) {
+			t.Errorf("%s: %d %s, want %d and %s", c.code, rec.Code, rec.Body, c.status, c.says)
+		}
+		if took := time.Since(start); took > 15*time.Second {
+			t.Errorf("%s: the answer took %s", c.code, took)
+		}
+		if rec := call(t, s, http.MethodGet, "/api/v1/claude-tokens/login-url/"+name, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: the helper is still there: %d", c.code, rec.Code)
+		}
+	}
+}
+
 // The first submit ran out of time and the sign-in came after it. A second
 // submit finds it, because it is compared with the token from the beginning.
 func TestLoginSubmitAgainAfterASlowSignIn(t *testing.T) {
