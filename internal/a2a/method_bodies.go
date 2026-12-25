@@ -175,30 +175,23 @@ func (m *MethodBodies) handleCancelTask(req JSONRPCRequest) JSONRPCResponse {
 	if p.TaskID == "" {
 		return errorResp(req.ID, ErrCodeInvalidParams, "id is required")
 	}
-	ctx := context.Background()
-	rec, err := m.Store.Tasks().Get(ctx, p.TaskID)
-	if isNotFound(err) {
+	// #484 Wave A5 — the transition goes through the §16 state-machine seam
+	// so invariants are enforced uniformly.
+	rec, canceled, err := EndTask(context.Background(), m.Store.Tasks(), p.TaskID, TaskStateCanceled, "tasks/cancel", nil)
+	if rec == nil && isNotFound(err) {
 		return errorResp(req.ID, ErrCodeTaskNotFound, "task not found: "+p.TaskID)
 	}
 	if err != nil {
-		return errorResp(req.ID, ErrCodeInternalError, "TaskRepository.Get: "+err.Error())
+		return errorResp(req.ID, ErrCodeInternalError, err.Error())
 	}
 	// #576 — Terminal states can't be canceled. A2A v1.0 §3.1.5
 	// requires returning TaskNotCancelableError; pre-#576 chepherd
 	// silently returned the current task as success, masking the
 	// invalid transition. All four terminal states (COMPLETED /
 	// FAILED / CANCELED / REJECTED) trip this gate.
-	if IsTerminal(TaskState(rec.State)) {
+	if !canceled {
 		return errorResp(req.ID, ErrCodeTaskNotCancelable,
 			"task not in cancelable state: "+string(rec.State))
-	}
-	// #484 Wave A5 — route the cancel transition through the §16
-	// state-machine seam so invariants are enforced uniformly.
-	if err := TransitionTask(rec, TaskStateCanceled, "tasks/cancel"); err != nil {
-		return errorResp(req.ID, ErrCodeInternalError, "TransitionTask: "+err.Error())
-	}
-	if err := m.Store.Tasks().Save(ctx, rec); err != nil {
-		return errorResp(req.ID, ErrCodeInternalError, "TaskRepository.Save: "+err.Error())
 	}
 	t, err := decodeTask(rec)
 	if err != nil {

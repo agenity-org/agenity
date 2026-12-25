@@ -35,7 +35,8 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"sync"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,7 @@ type a2aEndpoint struct {
 	listener net.Listener
 	server   *http.Server
 	store    *sqlite.Store
+	broker   *a2a.StreamBroker
 }
 
 // Handler returns the underlying http.Handler so callers (e.g. the
@@ -97,9 +99,8 @@ func startA2AEndpoint(listenAddr, sid, name, baseURL, daemonURL, stateDir string
 	// SendMessage uses a runner-local Deliverer.
 	deliverer := newRunnerDeliverer(store, sid)
 	// #465 Wave R4 — when ptySession is wired, the deliverer drives
-	// the PTY directly (mark.Sending → write → silence-finalize
-	// completer flips state→completed). Otherwise R2's persist-only
-	// fallback runs.
+	// the PTY directly (mark.Sending → write → answered ends the
+	// task). Otherwise R2's persist-only fallback runs.
 	if ptySession != nil {
 		deliverer = deliverer.withPTY(ptySession, ptySession, broker)
 	}
@@ -133,6 +134,7 @@ func startA2AEndpoint(listenAddr, sid, name, baseURL, daemonURL, stateDir string
 			return card
 		},
 		RunnerSID:   sid,
+		PublishFn:   func(taskID string, ev a2a.StreamEvent) { broker.Publish(taskID, ev) },
 		SubscribeFn: nil, // streaming methods → -32004 until A2/A3 wire SSE in MethodBodies (A1 wired stream inline in jsonrpc.go)
 	}
 	if err := methodBodies.Register(router); err != nil {
@@ -190,7 +192,7 @@ func startA2AEndpoint(listenAddr, sid, name, baseURL, daemonURL, stateDir string
 	go func() { _ = srv.Serve(ln) }()
 
 	log.Printf("[chepherd-runner] A2A endpoint listening on %s (/a2a/%s/jsonrpc)", ln.Addr().String(), sid)
-	return &a2aEndpoint{listener: ln, server: srv, store: store}, nil
+	return &a2aEndpoint{listener: ln, server: srv, store: store, broker: broker}, nil
 }
 
 // Close stops the HTTP server + closes the task store.
@@ -374,9 +376,8 @@ func joinBaseAndPath(base, path string) string {
 //   - R2 #463: persisted Task as "working" + returned immediately
 //     (no agent process integration)
 //   - R4 #465: when a PTY session is wired, writes msg → PTY stdin,
-//     spawns PumpPTYToBroker goroutine, completer transitions Task
-//     to "completed" + persists agent response when silence-finalize
-//     fires
+//     spawns PumpPTYToBroker goroutine; when the agent has answered
+//     or ended, answered ends the Task + persists the response
 //
 // When pty == nil (e.g. runner started without --agent flag, or
 // agentcatalog.Lookup failed), the deliverer falls back to R2's
@@ -444,8 +445,7 @@ func (d *runnerDeliverer) withPTY(pty runtime.SubscriberSource, ptyW ptyWriter, 
 //   - Waits for pump's Subscribed signal
 //   - Lets the pump set the boundary (mark.Sending)
 //   - Writes msg's user-text Parts → PTY stdin
-//   - Returns the Task in state="working"; silence-finalize will
-//     flip it to "completed" via the completer
+//   - Returns the Task in state="working"; answered ends it later
 func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task, error) {
 	// #586 — per V0.9.2-ARCH §10 Pattern 1, the runner endpoint at
 	// /a2a/<sid>/jsonrpc serves EXACTLY one session. SendMessage with
@@ -510,27 +510,22 @@ func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Ta
 		if d.markObserver != nil {
 			d.markObserver(mark)
 		}
-		var (
-			ends     sync.Mutex // the task has one end: the answer, or that it did not arrive
-			failed   bool
-			complete = d.completer()
-		)
-		go runtime.PumpPTYToBroker(d.broker, d.pty, task, func(taskID, response string) {
-			ends.Lock()
-			defer ends.Unlock()
-			if !failed {
-				complete(taskID, response)
+		arrived := make(chan bool, 1) // the message with its Enter: before that nothing is an answer
+		go runtime.PumpPTYToBroker(d.broker, d.pty, task, func(response []byte) a2a.TaskState {
+			if !<-arrived {
+				return "" // fail says it
 			}
+			return d.answered(*task, string(response))
 		}, mark)
 		fail := func(what string, err error) (*a2a.Task, error) {
-			ends.Lock()
-			defer ends.Unlock()
-			failed = true
-			task.Status.State = a2a.TaskStateFailed
-			rec.State, rec.UpdatedAt = string(a2a.TaskStateFailed), time.Now().UTC()
-			rec.OutputBlob, _ = json.Marshal(task)
-			// The caller may have gone. That is no reason to keep the task as working.
-			return task, errors.Join(fmt.Errorf("runnerDeliverer: %s: %w", what, err), d.store.Tasks().Save(context.WithoutCancel(ctx), rec))
+			arrived <- false
+			failed := *task
+			failed.Status.State = a2a.TaskStateFailed
+			first, notKept := d.end(&failed)
+			if first {
+				d.broker.Publish(task.ID, a2a.StreamEvent{Type: "done", Task: &failed})
+			}
+			return &failed, errors.Join(fmt.Errorf("runnerDeliverer: %s: %w", what, err), notKept)
 		}
 		// Wait for the pump to subscribe so the byte stream from the
 		// upcoming Write lands on the live channel (not just the
@@ -554,53 +549,51 @@ func (d *runnerDeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Ta
 		if _, err := d.ptyW.Write([]byte("\r")); err != nil {
 			return fail("PTY submit", err)
 		}
+		arrived <- true
 	}
 	return task, nil
 }
 
-// completer returns the callback PumpPTYToBroker invokes when
-// silence-finalize fires (or sub.Done / chan close). It:
-//   - strips ANSI chrome
-//   - persists the agent's response as a Message{role:"agent"} into
-//     the Task's history (TODO: requires Task.History column
-//     evolution — for R4 we just flip Task state to "completed"
-//     and store the response in the OutputBlob)
-//   - flips Task state to "completed"
-//
-// Wave A5 (#485) will extend Task persistence with full history.
-func (d *runnerDeliverer) completer() func(taskID, response string) {
-	return func(taskID, response string) {
-		clean := runtime.StripANSI(response)
-		ctx := context.Background()
-		rec, err := d.store.Tasks().Get(ctx, taskID)
-		if err != nil || rec == nil {
-			return
-		}
-		rec.State = string(a2a.TaskStateCompleted)
-		rec.UpdatedAt = time.Now().UTC()
-		// Extract contextId from the persisted input Message so the
-		// completed-task envelope keeps it (consumers correlate per
-		// context). persistence.Task doesn't carry contextID as a
-		// column today (Wave A5 #485 may add it); decoding the
-		// InputBlob is the source of truth.
-		contextID := ""
-		var inputMsg a2a.Message
-		if err := json.Unmarshal(rec.InputBlob, &inputMsg); err == nil {
-			contextID = inputMsg.ContextID
-		}
-		completedTask := &a2a.Task{
-			ID:        taskID,
-			ContextID: contextID,
-			Kind:      "task",
-			Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted},
-			Artifacts: []a2a.Artifact{{
-				ArtifactID: taskID + "-response",
-				Parts:      []a2a.Part{{Kind: "text", Text: clean}},
-			}},
-		}
-		rec.OutputBlob, _ = json.Marshal(completedTask)
-		_ = d.store.Tasks().Save(ctx, rec)
+// knocks are what Deliver types. A terminal repeats what is typed into it, and that is no
+// word of the agent.
+var knocks = regexp.MustCompile(regexp.QuoteMeta(knock.MarkerPrefix) + `[^\]]*\]`)
+
+// answered ends the task of a message with what the agent printed after it, and returns
+// the state for the stream, "" when the task had ended before. An agent that ended with
+// an error or without a word has failed.
+func (d *runnerDeliverer) answered(task a2a.Task, response string) a2a.TaskState {
+	clean := runtime.StripANSI(response)
+	silent := strings.TrimSpace(knocks.ReplaceAllString(clean, "")) == ""
+	agent, _ := d.pty.(interface{ ExitError() error })
+	task.Status.State = a2a.TaskStateCompleted
+	if silent || agent != nil && agent.ExitError() != nil { // no error while it runs
+		task.Status.State = a2a.TaskStateFailed
 	}
+	if !silent {
+		task.Artifacts = []a2a.Artifact{{
+			ArtifactID: task.ID + "-response",
+			Parts:      []a2a.Part{{Kind: "text", Text: clean}},
+		}}
+	}
+	first, err := d.end(&task)
+	if err != nil {
+		log.Printf("[chepherd-runner] the end of the task %s could not be kept: %v", task.ID, err)
+	}
+	if !first {
+		return ""
+	}
+	return task.Status.State
+}
+
+// end keeps a task with its end. It is false when the task had one already: one that was
+// canceled stays canceled, whatever comes later. Whoever ended it says so in the stream,
+// also when it could not be kept.
+func (d *runnerDeliverer) end(task *a2a.Task) (first bool, err error) {
+	// The caller may have gone. That is no reason to keep the task as working.
+	_, first, err = a2a.EndTask(context.Background(), d.store.Tasks(), task.ID, task.Status.State, "runner", func(rec *persistence.Task) {
+		rec.OutputBlob, _ = json.Marshal(task)
+	})
+	return first || err != nil, err
 }
 
 // extractMessageText walks msg.Parts and concatenates all text parts.
