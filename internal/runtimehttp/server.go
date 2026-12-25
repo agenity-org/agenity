@@ -3313,7 +3313,11 @@ func (s *Server) claudeTokensHarvest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	credPath := filepath.Join(s.rt.StateDir(), "agents", body.AgentName, "home", ".claude", ".credentials.json")
+	home := filepath.Join(s.rt.StateDir(), "agents", body.AgentName, "home")
+	if _, info := s.rt.Get(body.AgentName); info != nil && filepath.Dir(filepath.Dir(info.AgentHomeDir)) == filepath.Join(s.rt.StateDir(), "agents") {
+		home = info.AgentHomeDir // an agent of this name can have another one: see placeLocked
+	}
+	credPath := filepath.Join(home, ".claude", ".credentials.json")
 	data, err := s.rt.ReadFile(credPath)
 	if err != nil {
 		http.Error(w, "no credentials at "+credPath+": "+err.Error(), http.StatusNotFound)

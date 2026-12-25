@@ -47,6 +47,7 @@ type desired struct {
 	icon         string
 	paused       bool
 	home         string // the name whose home it has: a rename does not move the home
+	place        string // see placeLocked
 	created      time.Time
 	argsLost     bool // see savedSpec
 	out          bool // it was taken out of the team of its start; see LeaveTeam
@@ -509,7 +510,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			}
 			instead = old
 		}
-		d = &desired{id: uuid.NewString(), spec: spec, home: spec.Name, created: time.Now().UTC(), instead: instead}
+		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
+		d.place = r.placeLocked(d)
+		d.home = d.place
 		d.spec.ByPerson, d.spec.signIn = false, nil
 		if r.desired == nil {
 			r.desired = map[string]*desired{}
@@ -524,10 +527,39 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		}
 	} else if r.desired[d.id] != d {
 		return nil, fmt.Errorf("somebody stopped %q", spec.Name)
+	} else if d.place == "" {
+		d.place = r.placeLocked(d)
 	}
 	r.byName[spec.Name] = spawnPendingSentinel
 	r.starts.Add(1)
 	return d, nil
+}
+
+// placeLocked is the name of the container of d and of its folders in agents/ and
+// sessions/. An agent keeps those when somebody renames it, and a new one can get its old
+// name: then the new one has a number behind it. With the same container podman would end
+// the agent that was renamed. Before 0.12.2 two such agents got one home. They keep it,
+// because both have their conversations there.
+func (r *Runtime) placeLocked(d *desired) string {
+	taken := map[string]bool{}
+	for _, other := range r.desired {
+		if other != d {
+			taken[other.place] = true
+			taken[other.home] = taken[other.home] || d.home == ""
+		}
+	}
+	name := cmp.Or(d.home, d.spec.Name)
+	place := name
+	for n := 2; ; n++ {
+		if !taken[place] {
+			// An agent that is gone left its home, and only one of the same name gets that.
+			_, err := os.Lstat(filepath.Join(r.stateDir, "agents", place))
+			if place == name || d.home != "" || err != nil {
+				return place
+			}
+		}
+		place = fmt.Sprintf("%s-%d", name, n)
+	}
 }
 
 // giveBack ends a start that failed. Whoever started an agent for the first time

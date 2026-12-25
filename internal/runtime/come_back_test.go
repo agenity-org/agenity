@@ -1823,7 +1823,11 @@ func TestNobodyLooksForAContainerThatWasStopped(t *testing.T) {
 		kept := r.info[info.ID]
 		r.mu.Unlock()
 		c.end(r)
-		r.postSpawnContainerCheck(kept, "by the test", 0)
+		r.mu.Lock()
+		kept = copyOf(kept)
+		r.mu.Unlock()
+		kept.container = "by the test"
+		r.postSpawnContainerCheck(kept, "a", 0)
 		if looks := n.Load() != 0; looks != c.looks {
 			t.Errorf("%s: somebody looks: %v", what, looks)
 		}
