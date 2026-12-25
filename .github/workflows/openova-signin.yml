@@ -1,0 +1,27 @@
+# The walk of the first person on the published workspace image: connect a Claude account, start an agent, talk to it, restart.
+# Claude Code is the real one of the image; only the servers of Claude are a stand-in.
+name: openova-signin
+on: {push: {branches: [image/signin]}}
+permissions: {contents: read}
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: {case: [good, wrong]}
+    permissions: {contents: read, packages: read}
+    env:
+      REF: "ghcr.io/agenity-org/agenity:openova-0.11.0-90bba1eb@sha256:695b6323515de71c585f97eee8eb7349bf7a64dcb2e3e049b17d1b01fe72caf2"
+    steps:
+      - uses: actions/checkout@v4
+      - env: {TOKEN: "${{ github.token }}"}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull -q "$REF"
+          docker logout ghcr.io
+      - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null
+      - run: python3 .github/try/signin.py "$REF" "${{ matrix.case }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "shots-${{ matrix.case }}", path: shots}
