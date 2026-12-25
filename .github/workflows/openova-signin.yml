@@ -12,7 +12,7 @@ jobs:
       matrix: {case: [good, wrong]}
     permissions: {contents: read, packages: read}
     env:
-      REF: "ghcr.io/agenity-org/agenity:openova-0.12.1-26e20677@sha256:7d3f07070aa87c6997b1bd8f5dff91bebbef89c9d8990aefe2338e9ec4566ed7" # a published image, or "img": then it is built here from this commit
+      REF: "ghcr.io/agenity-org/agenity:openova-0.12.2-a712de43@sha256:c125c8515dc6c27b3bda82639ee5131cbc1ef8941285a0d20fd035950f352200" # a published image, or "img": then it is built here from this commit
       AGENITY: ""
       CLAUDE: "2.1.357"
       OPENOVA: 49d1edec20f13a2f0228ffdb67dc7c77d7b4872d
