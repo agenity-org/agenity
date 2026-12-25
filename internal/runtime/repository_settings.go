@@ -30,6 +30,8 @@ import (
 //   - Where the settings can start programs, a person has to trust the folder, once.
 //     Agenity knows the settings that are harmless. Each other one is a reason to ask: a
 //     list of the dangerous ones would never be complete.
+//
+// The other kinds of agents are in repository_settings_kinds.go.
 
 // A setting is one place in the settings of a repository.
 type setting struct {
@@ -97,8 +99,8 @@ func inEnv(names []string) (all []string) {
 // NODE_OPTIONS with nothing but this gives a program more memory.
 var onlyMemory = regexp.MustCompile(`^(\s*--max[-_]old[-_]space[-_]size=\d+)+\s*$`)
 
-// reasons are the names of the settings in set that are not in the list harmless. Tool
-// servers are named one by one, and "$schema" is for editors.
+// reasons are the names of the settings in set that are not in the list harmless. A "*"
+// there stands for any name. Tool servers are named one by one, and "$schema" is for editors.
 func reasons(set map[string]any, harmless []string) (names []string) {
 	var look func(path []string, value any)
 	look = func(path []string, value any) {
@@ -132,7 +134,7 @@ func fits(path []string, name string) (is, around bool) {
 		return false, false
 	}
 	for i := range path {
-		if parts[i] != path[i] {
+		if parts[i] != "*" && parts[i] != path[i] {
 			return false, false
 		}
 	}
@@ -180,6 +182,10 @@ func (r *Runtime) settingsOf(f folder, cwd string) repositorySettings {
 			skills := filepath.Join(dir, ".claude", "skills")
 			within := append(slices.Clone(within), dir)
 			names, why := r.namesIn(skills, dir, within)
+			all.reasons = append(all.reasons, why...)
+			// A task there is typed into the agent at its time, also a command that starts a
+			// program.
+			_, _, why = r.settingsIn(filepath.Join(dir, ".claude", "scheduled_tasks.json"), dir, within, nil)
 			all.reasons = append(all.reasons, why...)
 			for _, name := range names {
 				plugin := filepath.Join(skills, name, ".claude-plugin")
@@ -384,6 +390,7 @@ func (r *Runtime) readSettings(file string) (set map[string]any, lines map[strin
 		return nil, nil, nil
 	}
 	if err == nil {
+		b = withoutComments(b)
 		err = json.Unmarshal(b, &set)
 	}
 	if err != nil {
@@ -663,7 +670,7 @@ type NotTrusted struct {
 }
 
 func (e *NotTrusted) Error() string {
-	return fmt.Sprintf("the settings of a repository can start programs and say where the requests of an agent go, and then somebody else can get your sign-in. "+
+	return fmt.Sprintf("the settings of a repository can start programs and say where the requests of an agent go, and then somebody else can get your sign-in or your key. "+
 		"Agenity does not know this to be harmless: %s. "+
 		"No agent starts there before a person has trusted %s, once: the dashboard asks for it when you start an agent there, "+
 		"and `agenity run --cwd %[2]q --trust-cwd` does the same", inWords(e.settings), e.Folder)
@@ -674,12 +681,15 @@ func (e *NotTrusted) Error() string {
 const trustedFolders = "trusted-folders.json"
 
 // trusts returns an error when the settings where an agent of the type slug is about to
-// start need a person's trust and do not have it.
+// start need a person's trust and do not have it. A person trusts a repository, so it is
+// for all types.
 func (r *Runtime) trusts(slug string, f folder, cwd string) error {
-	if slug != "claude-code" {
-		return nil
+	var asks []setting
+	if slug == "claude-code" {
+		asks = r.settingsOf(f, cwd).reasons
+	} else {
+		asks = r.asksAbout(slug, f, cwd)
 	}
-	asks := r.settingsOf(f, cwd).reasons
 	if len(asks) == 0 {
 		return nil
 	}

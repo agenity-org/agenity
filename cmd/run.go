@@ -98,7 +98,7 @@ one process per docs/V0.9.2-ARCHITECTURE.md.`,
 func init() {
 	runCmd.Flags().StringVar(&runFlagAgent, "agent", "claude-code", "default agent CLI slug (claude-code, qwen-code, aider, ...)")
 	runCmd.Flags().StringVar(&runFlagCwd, "cwd", "", "folder of the default shepherd (default: current); when it is named, agents may start others in it")
-	runCmd.Flags().BoolVar(&runFlagTrustCwd, "trust-cwd", false, "you trust the repository in --cwd: its settings for Claude Code may start programs")
+	runCmd.Flags().BoolVar(&runFlagTrustCwd, "trust-cwd", false, "you trust the repository in --cwd: its settings may start programs, and say where agents send their requests")
 	runCmd.Flags().BoolVar(&runFlagNoShepherd, "no-shepherd", true, "skip the default shepherd (4-eyes off); use --no-shepherd=false to enable")
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
