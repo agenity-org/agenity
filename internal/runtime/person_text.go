@@ -110,7 +110,7 @@ func typeIfFree(t typist, send func() error) (typed bool, err error) {
 	release := t.Hold()
 	defer release()
 	in, last, pause := readInput(t), t.LastOperatorWrite(), personPause
-	if t.LastEnter().After(last) {
+	if !t.LastEnter().Before(last) {
 		pause = drawTime
 	} // else a busy machine may not have drawn the last keys yet
 	if in.asks || in.seen && (in.text != "" || time.Since(last) < pause) {
@@ -213,13 +213,17 @@ func typeWhenFree(t typist, message string, send func() error, waits func()) err
 
 func (r *Runtime) typeWhenFree(sess *session.Session, message string, send func() error) error {
 	return typeWhenFree(r.typist(sess), message, send, func() {
-		name := sess.ID
-		r.mu.Lock()
-		if info := r.info[sess.ID]; info != nil {
-			name = info.Name
-		}
-		r.mu.Unlock()
-		r.RecordEvent(Event{Kind: "message_waits", Actor: "runtime",
-			Body: fmt.Sprintf("a message for %q waits: in its terminal a question or a menu is open, or somebody has begun to type", name)})
+		r.messageWaits(sess, "in its terminal a question or a menu is open, or somebody has begun to type")
 	})
+}
+
+// messageWaits makes an event of it that a message cannot be typed for long.
+func (r *Runtime) messageWaits(sess *session.Session, why string) {
+	name := sess.ID
+	r.mu.Lock()
+	if info := r.info[sess.ID]; info != nil {
+		name = info.Name
+	}
+	r.mu.Unlock()
+	r.RecordEvent(Event{Kind: "message_waits", Actor: "runtime", Body: fmt.Sprintf("a message for %q waits: %s", name, why)})
 }

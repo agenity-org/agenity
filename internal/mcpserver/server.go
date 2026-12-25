@@ -914,17 +914,16 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: "send_to_session shim unavailable: mcpserver constructed without a2a.Deliverer (use mcpserver.NewWithDeliverer)"}
 			return resp
 		}
-		sess, _ := s.rt.Get(a.Name)
+		sess, info := s.rt.Get(a.Name)
 		if sess == nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "no such session: " + a.Name}
 			return resp
 		}
-		// Typing-skip preserved at the shim layer (operator-vs-shepherd
-		// race condition was a v0.9.1 chepherd-specific concern).
-		const founderTypingSkipSec = 15
-		if last := sess.LastOperatorWrite(); !last.IsZero() && time.Since(last) < founderTypingSkipSec*time.Second {
-			remaining := founderTypingSkipSec*time.Second - time.Since(last)
-			time.Sleep(remaining)
+		// The screen of claude-code is read before a message is typed, so nobody has to
+		// wait here. Of the other kinds Agenity only knows when a person typed last.
+		const personTypes = 15 * time.Second
+		if last := sess.LastOperatorWrite(); (info == nil || info.AgentSlug != "claude-code") && time.Since(last) < personTypes {
+			time.Sleep(personTypes - time.Since(last))
 		}
 		body := strings.TrimRight(a.Body, "\r\n")
 		task, err := s.deliverer.Deliver(context.Background(), a2a.Message{
@@ -938,10 +937,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
-		resp.Result = map[string]any{
+		result := map[string]any{
 			"ok":     task != nil && task.Status.State == a2a.TaskStateWorking,
 			"taskId": taskIDOrEmpty(task),
 		}
+		if task != nil && task.Status.Message != nil { // it waits, or was refused
+			result["note"], _ = a2a.ExtractText(*task.Status.Message)
+		}
+		resp.Result = result
 	case "pause":
 		var a struct {
 			Name   string

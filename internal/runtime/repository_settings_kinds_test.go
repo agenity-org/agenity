@@ -149,6 +149,7 @@ func TestTheFoldersAboveForTheOtherKinds(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	t.Cleanup(r.Close)
 	above := t.TempDir()
+	t.Setenv("HOME", filepath.Dir(above)) // what lies above it on this machine is not the test's
 	repo := filepath.Join(above, "repo")
 	in := filepath.Join(repo, "part")
 	write(t, filepath.Join(repo, ".git", "HEAD"), "")
@@ -281,6 +282,7 @@ func TestNothingIsHiddenFromAgenity(t *testing.T) {
 	}
 	// A link in the repository hides nothing, and is no reason to ask by itself.
 	repo := t.TempDir()
+	t.Setenv("HOME", filepath.Dir(repo)) // what lies above it on this machine is not the test's
 	write(t, filepath.Join(repo, "x", "settings.json"), `{"ui":{"theme":"x"}}`)
 	if err := os.Symlink("x", filepath.Join(repo, ".gemini")); err != nil {
 		t.Fatal(err)
