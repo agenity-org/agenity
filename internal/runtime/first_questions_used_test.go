@@ -6,11 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/runtime/knock"
 )
 
 // printsRecorded puts a claude-code into the PATH that prints a recording, each
@@ -76,6 +79,110 @@ func TestAMessageWaitsForTheStart(t *testing.T) {
 	if got := terminal(); got != "xterm-256color " {
 		t.Errorf("TERM and TERM_PROGRAM of the agent are %q", got)
 	}
+}
+
+// Somebody writes several messages to an agent that has just been started. It gets them
+// one by one and in this order, also the one that comes when its start is over and the
+// others have still to be typed.
+func TestMessagesKeepTheirOrder(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	keys, _ := printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
+	if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("ann") })
+	deliverer, want := NewA2ADeliverer(r), ""
+	send := func() (id string) {
+		t.Helper()
+		task, err := deliverer.Deliver(context.Background(), a2a.Message{
+			ContextID: "ann", From: "bob", Role: "user", Kind: "message", Parts: []a2a.Part{{Kind: "text", Text: "x"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want += strings.TrimSpace(knock.FormatKnock(task.ID, "bob")) + enter
+		return task.ID
+	}
+	arrives := func(what string) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !strings.Contains(keys(), what); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the agent got %q and not %q", keys(), what)
+			}
+		}
+	}
+	first := send()
+	send()
+	send()
+	arrives(first)
+	last := []string{send(), send()}
+	for _, id := range last {
+		arrives(id + " from=bob]" + enter)
+	}
+	if got := strings.TrimPrefix(keys(), down+enter+down+enter); got != want {
+		t.Errorf("the agent got\n%q, want\n%q", got, want)
+	}
+}
+
+// claude-code takes an Enter and a text that comes with it for one pasted text, and sends
+// neither. So a message comes a moment after the Enter of a person, or of the message
+// before it.
+func TestAMessageDoesNotComeWithAnEnter(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	r.otherStartTime = 0
+	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("ann") })
+	enter := time.Now()
+	if _, err := sess.Write([]byte("/clear\r")); err != nil {
+		t.Fatal(err)
+	}
+	for _, behind := range []string{"the Enter of a person", "another message"} {
+		if err := r.afterStart(sess, "x", func() error {
+			if since := time.Since(enter); since < 100*time.Millisecond {
+				t.Errorf("a message comes %s after %s", since, behind)
+			}
+			enter = time.Now()
+			_, err := sess.Inject([]byte("x\r"))
+			return err
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Messages that come at the same moment are typed one after the other, and also those that
+// had to wait come a moment after the Enter before them.
+func TestMessagesOfTheSameMoment(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("ann") })
+	var typing atomic.Bool
+	var enter atomic.Int64
+	var sent sync.WaitGroup
+	for range 4 {
+		sent.Add(1)
+		go r.afterStart(sess, "x", func() error {
+			defer sent.Done()
+			if typing.Swap(true) {
+				t.Error("two messages are typed at a time")
+			}
+			defer typing.Store(false)
+			if since := time.Since(time.UnixMilli(enter.Load())); since < 100*time.Millisecond {
+				t.Errorf("a message comes %s after the Enter of another", since)
+			}
+			time.Sleep(20 * time.Millisecond)
+			enter.Store(time.Now().UnixMilli())
+			_, err := sess.Inject([]byte("x\r"))
+			return err
+		}, nil)
+	}
+	sent.Wait()
 }
 
 // Nobody has to write to an agent, or to wait for it, to get its questions answered.

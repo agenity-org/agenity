@@ -560,12 +560,20 @@ func hookOf(t *testing.T, settings string) string {
 	var s struct {
 		Hooks struct {
 			SessionStart []struct {
-				Hooks []struct{ Type, Command string }
+				Hooks []struct {
+					Type, Command string
+					Timeout       int
+				}
 			}
 		}
 	}
 	if err := json.Unmarshal([]byte(settings), &s); err != nil || len(s.Hooks.SessionStart) != 1 || len(s.Hooks.SessionStart[0].Hooks) != 1 || s.Hooks.SessionStart[0].Hooks[0].Type != "command" {
 		t.Fatalf("%s, %v", settings, err)
+	}
+	// claude-code waits with the next message until the note is written, and no longer than
+	// this. Then it goes on in a conversation that Agenity does not know.
+	if limit := s.Hooks.SessionStart[0].Hooks[0].Timeout; limit < 60 {
+		t.Errorf("on a machine that is busy the note has only %d seconds", limit)
 	}
 	return s.Hooks.SessionStart[0].Hooks[0].Command
 }

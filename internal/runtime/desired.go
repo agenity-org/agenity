@@ -752,7 +752,9 @@ func (r *Runtime) notesTalk(d *desired, t talk, home string) []string {
 	command := `id=$(sed -n 's/.*"session_id" *: *"\([0-9a-fA-F-]*\)".*/\1/p'); umask 022; ` +
 		`[ -n "$id" ] && mkdir -p ` + quoted(dir) + ` && ln -sfn ` + t.start + `/"$id" ` + quoted(filepath.Join(dir, d.id)) + `; exit 0`
 	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{
-		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 5}}},
+		// The next message waits for the note. Without one Agenity does not know the
+		// conversation, so a machine that is busy gets the time.
+		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 60}}},
 	}}})
 	return []string{"--settings", string(settings)}
 }

@@ -100,27 +100,41 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 // read. Nothing is sent to an agent that ends before; then it calls lost, which may be nil,
 // and Shutdown waits for that. Only what is sent at once has an error to return, and what
 // comes while Agenity ends. text is what send types, or a part that only it has.
+// Each message is sent when those that came before it were, and not right behind an Enter.
 func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) error {
-	if _, starting := answering.Load(sess); !starting {
-		return send()
+	before, done := sess.Turn()
+	_, starting := answering.Load(sess)
+	if !starting {
+		select {
+		case <-before:
+			defer done()
+			sess.AfterEnter()
+			return send()
+		default: // another one is being typed
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopping {
+		done()
 		return errors.New("Agenity is being stopped, and the agent does not take messages yet")
 	}
 	r.starts.Add(1)
 	go func() {
 		defer r.starts.Done()
-		ready, since := AnswerFirstQuestions(sess), time.Now()
-		if !ready || send() != nil {
+		<-before
+		ready, since := !starting || AnswerFirstQuestions(sess), time.Now()
+		sess.AfterEnter()
+		sent := ready && send() == nil
+		done()
+		if !sent {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
 			if lost != nil {
 				lost()
 			}
 			return
 		}
-		if enterAgain(sess, text, since) {
+		if starting && enterAgain(sess, text, since) {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: a message may still stand in the input of claude-code; look at the terminal of this agent, and press Enter there if it does\n", sess.ID)
 		}
 	}()
