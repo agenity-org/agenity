@@ -42,7 +42,7 @@ func TestAStartWithVeryManyFilesIsNoFailedOne(t *testing.T) {
 		not           []string
 	}{
 		{"it takes long", "sleep 1", 30 * time.Second, []string{before}, []string{failed, later}},
-		{"it takes too long", "exec sleep 20", 300 * time.Millisecond, []string{before, later}, []string{failed}},
+		{"it takes too long", "exec sleep 20", 300 * time.Millisecond, []string{before, "not done after 0 minutes,", later}, []string{failed}},
 		{"it fails", "echo no >&2; exit 1", 30 * time.Second, []string{before, failed}, []string{later}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -87,7 +87,8 @@ func TestWhyPodmanCannotCopyTheImage(t *testing.T) {
 	t.Cleanup(func() { numbersIn = was })
 	asPerson(t, 1001, 100)
 	dir := t.TempDir()
-	mine, others := filepath.Join(dir, "subuid"), filepath.Join(dir, "subgid")
+	mine, others, named := filepath.Join(dir, "subuid"), filepath.Join(dir, "subgid"), filepath.Join(dir, "named")
+	put(t, named, "eve:100000:65536\n"+personsName()+":200000:65536\n")
 	put(t, mine, "eve:100000:65536\n1001:200000:65536\n")
 	put(t, others, "eve:100000:65536\n10010:200000:65536\n")
 	const disk, numbers = "as much free room on the disk", "you have none in "
@@ -98,6 +99,7 @@ func TestWhyPodmanCannotCopyTheImage(t *testing.T) {
 	}{
 		{"the disk is full", "no space left on device", []string{others}, disk, numbers},
 		{"no numbers", "cannot set up namespace", []string{mine, others}, numbers + others + ".", disk},
+		{"numbers by name", "cannot set up namespace", []string{mine, named}, "cannot set up namespace", numbers},
 		{"neither", "something else", []string{mine}, "something else", numbers},
 	} {
 		numbersIn = c.files
@@ -120,4 +122,19 @@ func TestTheEndSaysThatItWaits(t *testing.T) {
 			t.Errorf("the agent takes %s, and it says %s", takes, said)
 		}
 	}
+}
+
+// An agent whose container does not end holds the end of Agenity up only until the limit.
+func TestTheEndDoesNotWaitForEver(t *testing.T) {
+	ends, ended := make(chan struct{}), make(chan struct{})
+	r := newTestRuntime(t, &fakeContainerRuntime{during: func() { <-ends }})
+	r.UpsertSessionInfoForTest(&SessionInfo{ID: "one", Name: "ann"})
+	go func() { r.Shutdown(100 * time.Millisecond); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Error("it still waits")
+	}
+	close(ends)
+	<-ended
 }

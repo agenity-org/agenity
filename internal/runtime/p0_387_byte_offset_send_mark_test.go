@@ -124,9 +124,8 @@ func TestP0_387_ByteOffsetMark_ExcludesBanner(t *testing.T) {
 		}
 		return n
 	}
-	for all := len(realClaudeCodeBannerChunks) + len(realClaudeCodeReplyChunks); artifacts() < all; {
-		time.Sleep(time.Millisecond) // until the pump has read it
-	}
+	all := len(realClaudeCodeBannerChunks) + len(realClaudeCodeReplyChunks)
+	until(t, "the pump has read it", func() bool { return artifacts() == all })
 	mark.MarkSilenceFire()
 
 	// Wait for silence-finalize.
