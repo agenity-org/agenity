@@ -33,6 +33,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - **An agent that you move to another team is in that team, and no longer in the one it came from.** `@everyone`, the lists, the texts that the agents get about their team, and who gets a message without a name all follow that now. One that you add to a second team is in both, with a role in each. An agent that you take out of its team and put into no other one is in none.
   - One that you moved with 0.10.0 or 0.11.0 is in both teams after the update, see "What to do".
+- **The wizard offers the current Claude models,** and chooses Claude Opus 5.6 for a new agent. Below it stand Sonnet 5.6, Haiku 5.5 and Fable 5.2, and the three that it offered until now. The names "opus", "sonnet" and "haiku" in the settings of an agent mean the current ones too. An agent that you have keeps its model. Claude Code 2.1.357, which is in the image of the agents, knows them; without containers, update your own Claude Code when it is older.
 - A team can be deleted when all its agents have been moved to other teams or taken out of it. Until now the agents that had started there kept it.
 - A message that you write to a team without naming anybody, when nobody leads the team, goes to one of the team's own agents before a guest from another team.
 

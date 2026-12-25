@@ -10,9 +10,7 @@
 # rather than at operator-clicks-Launch time.
 #
 # What we assert:
-#   - claude-opus-4-7   present
-#   - claude-sonnet-4-6 present
-#   - claude-haiku-4-5  present
+#   - the names under REQUIRED present
 #   - claude-opus-4 / claude-sonnet-4 / claude-haiku-4 NOT present
 #     (the un-versioned forms are CLI aliases the API rejects)
 #
@@ -33,9 +31,9 @@ if [[ ! -f "$FILE" ]]; then
 fi
 
 REQUIRED=(
-    "claude-opus-4-7"
-    "claude-sonnet-4-6"
-    "claude-haiku-4-5"
+    "claude-opus-5-6"
+    "claude-sonnet-5-6"
+    "claude-haiku-5-5"
 )
 
 # The un-versioned aliases that surface in claude --help's docstring
