@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -57,7 +58,7 @@ type A2ADeliverer struct {
 	broker    brokerPublisher            // #225 row A3 — set via SetBroker; nil disables publishing
 	taskStore persistence.TaskRepository // #225 row A4 — set via SetTaskStore; nil disables persistence
 	runnerSID string                     // #225 row A4 — chepherd-instance ID stamped on persisted Task rows
-	onMessage func(ctx context.Context, names ...string)
+	onMessage func(ctx context.Context, from, to string) []string
 
 	// #484 Wave A5 — pre-execution RBAC grant check. When non-nil,
 	// every Deliver call invokes this before persisting/working;
@@ -111,9 +112,10 @@ func (d *A2ADeliverer) SetTaskStore(store persistence.TaskRepository, runnerSID 
 	d.runnerSID = runnerSID
 }
 
-// OnMessage says what to call when a message was stored, with the names of who wrote it
-// and who gets it.
-func (d *A2ADeliverer) OnMessage(call func(ctx context.Context, names ...string)) {
+// OnMessage says what to call before a message is stored, with who wrote it and who gets
+// it. It returns the IDs of the channels in whose Talk the message stands, nil when it
+// cannot tell. It is not called for one that was written in a Talk.
+func (d *A2ADeliverer) OnMessage(call func(ctx context.Context, from, to string) []string) {
 	d.onMessage = call
 }
 
@@ -190,7 +192,8 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		sess.Tell()
 		return d.injectKnock(sess, info.AgentSlug, task.ID, from)
 	}
-	if err := afterStart(sess, task.ID, send); err != nil {
+	if err := d.rt.afterStart(sess, task.ID, send, func() { d.neverSent(msg, task.ID) }); err != nil {
+		msg.TaskID = task.ID // else there are two of this message, and one stays at work for ever
 		failed := d.failedTask(msg, err.Error())
 		d.persistTask(ctx, msg, failed, "message/send")
 		return failed, err
@@ -210,6 +213,24 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		go d.reKnockWatch(sess, info.AgentSlug, task.ID, from)
 	}
 	return task, nil
+}
+
+// neverSent stores that a message did not get to its agent, which ended while it started.
+// Deliver had returned by then, and has told nobody.
+func (d *A2ADeliverer) neverSent(msg a2a.Message, taskID string) {
+	if d.taskStore == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	const why = "the agent has ended before it took messages"
+	_, _, err := a2a.EndTask(ctx, d.taskStore, taskID, a2a.TaskStateFailed, why, func(rec *persistence.Task) {
+		msg.TaskID = taskID
+		rec.OutputBlob, _ = json.Marshal(d.failedTask(msg, why))
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[a2a] that the message %s was not sent could not be stored: %v\n", taskID, err)
+	}
 }
 
 // injectKnock writes the knock marker + submit sequence into the
@@ -366,7 +387,12 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 	if d.taskStore == nil {
 		return
 	}
-	inputBlob, _ := json.Marshal(msg)
+	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk}
+	if d.onMessage != nil && msg.Talk == "" {
+		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
+	}
+	inputBlob, _ := json.Marshal(saved)
 	outputBlob, _ := json.Marshal(task)
 	now := time.Now().UTC()
 	rec := &persistence.Task{
@@ -380,9 +406,6 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		UpdatedAt:  now,
 	}
 	_ = d.taskStore.Save(ctx, rec)
-	if d.onMessage != nil {
-		d.onMessage(ctx, msg.From, msg.ContextID)
-	}
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

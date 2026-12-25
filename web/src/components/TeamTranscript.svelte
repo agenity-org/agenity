@@ -417,6 +417,16 @@
     return `${icon} ${bare}`;
   }
 
+  // What became of a message, by the names in its row. A row without any says nothing.
+  function became(m) {
+    const all = [];
+    if (m.reached_nobody) all.push({ bad: true, text: 'reached nobody: no agent was there to get it' });
+    if (m.undelivered?.length) all.push({ bad: true, text: 'not delivered to ' + m.undelivered.join(', ') });
+    if (m.failed?.length) all.push({ bad: true, text: 'failed at ' + m.failed.join(', ') });
+    if (m.delivered?.length) all.push({ bad: false, text: 'delivered to ' + m.delivered.join(', ') });
+    return all;
+  }
+
   // #660 — live push via SSE. The per-team /stream endpoint ticks the
   // instant the transcript changes (operator post OR agent activity);
   // we refetch on tick (~50ms) instead of busy-polling every 5s. A slow
@@ -536,6 +546,9 @@
               <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: false }}>▴ less</button>
             {/if}
           {/if}
+          {#each became(m) as b}
+            <span class="became" class:bad={b.bad} data-testid="became">{b.text}</span>
+          {/each}
           </span>
           <span class="ts" title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</span>
         </article>
@@ -703,6 +716,8 @@
   .msg.compact .body { display: inline; }
   .msg.compact .ts { color: var(--fg-muted, #666); font-size: 0.72rem; white-space: nowrap; }
   .msg.compact .routed-sub { display: inline; font-size: 0.78rem; color: var(--fg-muted, #999); margin-right: 0.3rem; }
+  .became { font-size: 0.72rem; color: var(--fg-muted, #888); margin-left: 0.4rem; }
+  .became.bad { color: #e74c3c; font-weight: 600; }
   .member-chip { font-size: 0.74rem; margin-right: 0.4rem; white-space: nowrap; }
   .member-chip.muted { color: var(--fg-muted, #888); }
 </style>

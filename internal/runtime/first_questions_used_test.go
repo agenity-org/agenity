@@ -136,11 +136,11 @@ func TestNoEnterForWhatAPersonTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
-	_ = afterStart(sess, steps[1][0], func() error {
+	_ = new(Runtime).afterStart(sess, steps[1][0], func() error {
 		_, _ = sess.Inject([]byte(steps[1][0]))
 		_, err := sess.Write([]byte("do not"))
 		return err
-	})
+	}, nil)
 	want := steps[1][0] + "do not"
 	for end := time.Now().Add(20 * time.Second); len(keys()) < len(want) && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 	}

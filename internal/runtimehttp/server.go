@@ -65,16 +65,16 @@ import (
 // listening on a port + calling http.Serve(listener, server.Handler()).
 type Server struct {
 	rt        *runtime.Runtime
-	Dashboard fs.FS             // optional: the built web part
-	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
+	Dashboard fs.FS        // optional: the built web part
+	Vault     *vault.Vault // optional: credential vault (nil = vault API returns 503)
 	// tokenBefore: sign-in session without a container → the access token that
 	// was in the shared home when the sign-in began.
 	tokenBefore sync.Map
 	signIns     signIns           // running sign-in helpers (sign_in_helper.go)
 	cloning     sync.Map          // folder → *cloneRun
-	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
-	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
-	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
+	Auth        auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
+	AuthToken   string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
+	Profile     *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
 	// v0.9.2 (#208): A2A endpoints — GET /.well-known/agent-card.json and
 	// POST /jsonrpc. Wired by cmd/run.go before ServeOn; nil disables
@@ -652,12 +652,6 @@ func (s *Server) savedTeamsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	root := filepath.Join(s.rt.StateDir(), "teams")
 	entries, _ := os.ReadDir(root)
-	live := map[string]bool{}
-	for _, info := range s.rt.List() {
-		if !info.Exited {
-			live[info.Team] = true
-		}
-	}
 	out := []map[string]any{}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -673,7 +667,7 @@ func (s *Server) savedTeamsHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		rec["name"] = e.Name()
-		rec["live"] = live[e.Name()]
+		rec["live"] = slices.ContainsFunc(s.rt.AgentsIn(e.Name()), func(a runtime.TeamAgent) bool { return a.Runs })
 		out = append(out, rec)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"teams": out})
@@ -2232,6 +2226,7 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		s.renameTalk(r.Context(), name, req.NewName)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
 		// Find by name in ListTeams

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -96,16 +97,27 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 
 // afterStart calls send at once, or while the start of claude-code is under way
 // when that is over: the Enter of a message would answer a question that nobody
-// read. Nothing is sent to an agent that ends before. Only what is sent at once
-// has an error to return. text is what send types, or a part that only it has.
-func afterStart(sess *session.Session, text string, send func() error) error {
+// read. Nothing is sent to an agent that ends before; then it calls lost, which may be nil,
+// and Shutdown waits for that. Only what is sent at once has an error to return, and what
+// comes while Agenity ends. text is what send types, or a part that only it has.
+func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) error {
 	if _, starting := answering.Load(sess); !starting {
 		return send()
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopping {
+		return errors.New("Agenity is being stopped, and the agent does not take messages yet")
+	}
+	r.starts.Add(1)
 	go func() {
+		defer r.starts.Done()
 		ready, since := AnswerFirstQuestions(sess), time.Now()
 		if !ready || send() != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: the agent has ended before it took messages; one for it was not sent\n", sess.ID)
+			if lost != nil {
+				lost()
+			}
 			return
 		}
 		if enterAgain(sess, text, since) {
