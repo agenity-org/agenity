@@ -1366,7 +1366,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// forward it as actor identity on every JSON-RPC call. Without this
 	// the server can't tell which shepherd / worker made which call
 	// (#89). Read by the bridge in BridgeStdioToHTTP via os.Getenv.
-	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, spec.Name))
+	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, d.id, spec.Name))
 
 	// opencode — honor the wizard's per-agent model pick. opencode reads its
 	// model from the OPENCODE_MODEL env var (a "provider/model" string like

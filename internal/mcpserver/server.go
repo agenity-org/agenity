@@ -112,7 +112,7 @@ func (s *Server) SetAuthToken(tok string) { s.authToken = tok }
 
 // who makes a call.
 type who struct {
-	name  string
+	runtime.Caller
 	agent bool // it has shown the credential of an agent
 }
 
@@ -120,7 +120,7 @@ type who struct {
 // agent writes only as itself. A person's own tools may write for another.
 func (w who) as(given string) string {
 	if w.agent || given == "" {
-		return w.name
+		return w.Name
 	}
 	return given
 }
@@ -149,17 +149,18 @@ func (s *Server) caller(r *http.Request, sent string) (w who, ok bool) {
 		got = r.URL.Query().Get("token")
 	}
 	if s.rt != nil {
-		if name, ok := s.rt.AgentWith(got, sent); ok {
-			return who{name, true}, true
+		if agent, ok := s.rt.AgentWith(got, sent); ok {
+			return who{agent, true}, true
 		}
 	}
 	if sent == "" {
 		sent = "anonymous"
 	}
+	w = who{Caller: runtime.Caller{Name: sent}}
 	if s.authToken == "" {
-		return who{name: sent}, s.rt == nil
+		return w, s.rt == nil
 	}
-	return who{name: sent}, constantTimeEq(got, s.authToken)
+	return w, constantTimeEq(got, s.authToken)
 }
 
 const errNoCaller = "missing or invalid Bearer token"
@@ -237,7 +238,7 @@ func (s *Server) Stop() {
 // error, with no server-side visibility into auth/dispatch/error
 // emission.
 func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
-	caller := w.name
+	caller := w.Name
 	if req.Method == "" {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: empty method → -32600\n", caller)
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: -32600, Message: "invalid request"}}
@@ -609,7 +610,7 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 }
 
 func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who) rpcResp {
-	caller := w.name
+	caller := w.Name
 	resp := rpcResp{JSONRPC: "2.0", ID: id}
 	if resp.Error = s.refusal(name, args, w); resp.Error != nil {
 		return resp
@@ -627,10 +628,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if role == "" {
 			role = runtime.RoleWorker
 		}
-		info, _, err := s.rt.SpawnFor(caller, runtime.SpawnSpec{
+		info, _, err := s.rt.SpawnFor(w.Caller, runtime.SpawnSpec{
 			Name:      a.Name,
 			AgentSlug: a.Agent,
-			Team:      cmp.Or(a.Team, s.ownTeam(caller)),
+			Team:      cmp.Or(a.Team, s.ownTeam(w)),
 			Role:      role,
 			Cwd:       a.Cwd,
 		})
@@ -1079,7 +1080,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if agent == "" {
 			agent = "claude-code"
 		}
-		callerTeam := cmp.Or(s.ownTeam(caller), "default")
+		callerTeam := cmp.Or(s.ownTeam(w), "default")
 		spec := runtime.SpawnSpec{
 			Name:         a.Name,
 			AgentSlug:    agent,
@@ -1088,7 +1089,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Cwd:          a.Cwd,
 			SystemPrompt: a.BriefOverride,
 		}
-		_, _, err := s.rt.SpawnFor(caller, spec)
+		_, _, err := s.rt.SpawnFor(w.Caller, spec)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "spawn_worker: " + err.Error()}
 			return resp
@@ -1191,14 +1192,14 @@ func (s *Server) graphPathForCaller(caller string) (string, error) {
 
 // ownTeam is where an agent goes that the caller starts without naming a team: the
 // caller's own team, "" when it is no agent.
-func (s *Server) ownTeam(caller string) string {
-	me, _ := s.rt.Standing(caller)
+func (s *Server) ownTeam(w who) string {
+	me, _ := s.rt.StandingOf(w.Caller)
 	return me.Team
 }
 
 // changed writes down what the caller changed on a team or an agent.
 func (s *Server) changed(w who, kind, what string, about ...any) {
-	s.rt.RecordEvent(runtime.Event{Kind: kind, Actor: w.name, Body: fmt.Sprintf("%q ", w.name) + fmt.Sprintf(what, about...)})
+	s.rt.RecordEvent(runtime.Event{Kind: kind, Actor: w.Name, Body: fmt.Sprintf("%q ", w.Name) + fmt.Sprintf(what, about...)})
 }
 
 // ----- JSON-RPC types -----

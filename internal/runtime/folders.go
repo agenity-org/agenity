@@ -97,19 +97,24 @@ func (r *Runtime) stateFolder() (string, error) {
 }
 
 // SpawnFor starts an agent for another agent, the caller. It refuses a folder
-// that an agent may not choose.
-func (r *Runtime) SpawnFor(caller string, spec SpawnSpec) (*SessionInfo, *session.Session, error) {
+// that an agent may not choose, and a caller that is gone: nobody would have started
+// the new one.
+func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Session, error) {
 	if looksLikePerson(spec.Name) {
 		return nil, nil, fmt.Errorf("no agent is started under the name %q: it stands for the person", spec.Name)
 	}
 	var own folder
 	r.mu.Lock()
-	if info, err := r.agentLocked(caller); err == nil {
+	name := r.nowLocked(by)
+	if info, err := r.agentLocked(name); err == nil {
 		own = info.folder
 	}
-	by, _ := r.standingLocked(caller)
-	spec.startedBy = by.id
+	me, known := r.standingLocked(name)
+	spec.startedBy = me.id
 	r.mu.Unlock()
+	if by.ID != "" && !known {
+		return nil, nil, fmt.Errorf("there is no agent %q any more", by.Name)
+	}
 	var err error
 	if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
 		return nil, nil, err

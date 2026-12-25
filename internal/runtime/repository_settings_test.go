@@ -278,7 +278,7 @@ func TestAFolderWhosePersonDoesNotTrustItYet(t *testing.T) {
 	if says := eventsSay(r); strings.Contains(says, "does not start") {
 		t.Errorf("the person has read it already: %s", says)
 	}
-	if _, _, err := r.SpawnFor("nobody", SpawnSpec{Name: "b", AgentSlug: "claude-code", Cwd: in}); !errors.As(err, &asks) {
+	if _, _, err := r.SpawnFor(Caller{Name: "nobody"}, SpawnSpec{Name: "b", AgentSlug: "claude-code", Cwd: in}); !errors.As(err, &asks) {
 		t.Errorf("an agent started one there: %v", err)
 	}
 	if says := eventsSay(r); !strings.Contains(says, `agent "b" does not start: `) || !strings.Contains(says, `"hooks" (`) {

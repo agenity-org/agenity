@@ -58,6 +58,25 @@ func (r *Runtime) Standing(name string) (Standing, bool) {
 	return r.standingLocked(name)
 }
 
+// StandingOf is the standing of a caller. It is false for an agent that is gone, also when
+// another one has its name by now.
+func (r *Runtime) StandingOf(by Caller) (Standing, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.standingLocked(r.nowLocked(by))
+}
+
+// nowLocked is the name that a caller has at this moment, "" for an agent that is gone.
+func (r *Runtime) nowLocked(by Caller) string {
+	if by.ID == "" {
+		return by.Name
+	}
+	if d := r.desired[by.ID]; d != nil {
+		return d.spec.Name
+	}
+	return ""
+}
+
 func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	is := func(team string, role Role) {
 		if !slices.Contains(s.Teams, team) {

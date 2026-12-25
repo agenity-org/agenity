@@ -76,11 +76,11 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if !w.agent || right.only == nil && right.also == nil && !right.person {
 		return nil
 	}
-	me, runs := s.rt.Standing(w.name)
+	me, runs := s.rt.StandingOf(w.Caller)
 	not := no{}
 	switch {
 	case !runs:
-		return &rpcErr{Code: -32004, Message: fmt.Sprintf("there is no agent %q any more", w.name)}
+		return &rpcErr{Code: -32004, Message: fmt.Sprintf("there is no agent %q any more", w.Name)}
 	case right.person:
 		not = no{"it is for a person", true}
 	case right.only != nil && !me.Is(right.only...):
@@ -103,8 +103,8 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	for _, role := range me.Roles {
 		roles = append(roles, string(role))
 	}
-	msg := fmt.Sprintf("%q (%s) may not use agenity.%s: %s. %s", w.name, strings.Join(roles, ", "), tool, not.why, help)
-	s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
+	msg := fmt.Sprintf("%q (%s) may not use agenity.%s: %s. %s", w.Name, strings.Join(roles, ", "), tool, not.why, help)
+	s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
 	return &rpcErr{Code: -32004, Message: msg}
 }
 

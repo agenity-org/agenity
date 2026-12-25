@@ -35,8 +35,8 @@ func TestEachStartHasACredentialOfItsOwn(t *testing.T) {
 		r = p.daemon()
 		r.spawner = starting{r.spawner, func(req SpawnRequest, a *SpawnArtifact) error {
 			credential := envSliceToMap(req.Env)["CHEPHERD_TOKEN"]
-			if name, ok := r.AgentWith(credential, ""); !ok || name != req.Name {
-				t.Errorf("before %s runs its credential %q is that of %q (%v)", req.Name, credential, name, ok)
+			if by, ok := r.AgentWith(credential, ""); !ok || by.Name != req.Name {
+				t.Errorf("before %s runs its credential %q is that of %q (%v)", req.Name, credential, by.Name, ok)
 			}
 			for name, all := range given {
 				if slices.Contains(all, credential) {
@@ -53,8 +53,8 @@ func TestEachStartHasACredentialOfItsOwn(t *testing.T) {
 		for name, all := range given {
 			for i, credential := range all {
 				want := i == len(all)-1 && slices.Contains(names, name)
-				if got, ok := r.AgentWith(credential, ""); ok != want || ok && got != name {
-					t.Errorf("%s: credential %d of %d of %s: works %v, want %v, as %q", what, i+1, len(all), name, ok, want, got)
+				if got, ok := r.AgentWith(credential, ""); ok != want || ok && got.Name != name {
+					t.Errorf("%s: credential %d of %d of %s: works %v, want %v, as %q", what, i+1, len(all), name, ok, want, got.Name)
 				}
 			}
 		}
