@@ -365,7 +365,7 @@ func TestWhatChangesDuringAStart(t *testing.T) {
 	}{
 		"its role":             {func(r *Runtime) error { _, err := r.JoinTeam("a", "crew", "reviewer", ""); return err }, "crew reviewer", "crew reviewer"},
 		"it gets rounds":       {func(r *Runtime) error { _, err := r.JoinTeam("a", "crew", "shepherd", ""); return err }, "crew shepherd", "crew shepherd"},
-		"it leaves":            {func(r *Runtime) error { r.LeaveTeam("a", "crew"); return nil }, "crew worker", ""},
+		"it leaves":            {func(r *Runtime) error { r.LeaveTeam("a", "crew"); return nil }, " worker", ""},
 		"the name of the team": {func(r *Runtime) error { return r.UpdateTeam("crew", "new", "") }, "new tester", "new tester"},
 	} {
 		for _, back := range []bool{false, true} {
@@ -620,20 +620,27 @@ func TestAnAgentHasOneRoleInItsTeam(t *testing.T) {
 	// Without a role it keeps the one it has there.
 	join(t, r, "a", "crew", "", "look twice")
 	both("a", "crew reviewer", "crew reviewer look twice, others guest")
-	ok(t, r.Assign("a", "crew", ""), r.Assign("a", "others", ""))
-	both("a", "others guest", "crew reviewer look twice, others guest")
-	ok(t, r.Assign("a", "third", "")) // a new one is a worker
-	both("a", "third worker", "crew reviewer look twice, others guest")
+	ok(t, r.Assign("a", "crew", ""), r.Assign("a", "others", "")) // that moves it
+	both("a", "others guest", "others guest")
 	join(t, r, "a", "fourth", "", "")
-	both("a", "third worker", "crew reviewer look twice, fourth worker, others guest")
-	if !r.LeaveTeam("a", "fourth") {
-		t.Error("a was not in it")
+	ok(t, r.Assign("a", "third", "")) // a new one is a worker, and it stays in the fourth
+	both("a", "third worker", "fourth worker, third worker")
+	if !r.LeaveTeam("a", "fourth") || r.LeaveTeam("a", "fourth") {
+		t.Error("a was not in it, or still is")
 	}
 	ok(t, r.Assign("a", "others", "tester"))
+	both("a", "others tester", "others tester")
 	if !r.LeaveTeam("a", "others") {
 		t.Error("a was not in it")
 	}
-	both("a", "others worker", "crew reviewer look twice")
+	both("a", " worker", "") // in none, whoever starts it
+	join(t, r, "a", "crew", "", "")
+	both("a", "crew worker", "crew worker")
+	if !r.LeaveTeam("a", "crew") {
+		t.Error("a was not in it")
+	}
+	ok(t, r.Assign("a", "others", "tester"))
+	both("a", "others tester", "")
 	join(t, r, "outside", "crew", "", "")
 	both("outside", "crew reviewer", "crew reviewer")
 	join(t, r, "outside", "crew", "tester", "")

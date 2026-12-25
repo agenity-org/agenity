@@ -862,8 +862,8 @@ func (r *Runtime) RegisteredPeers(team string) []PeerInfo {
 }
 
 // TeamMembers returns the merged @-handle list of every agent on the
-// given team — chepherd-managed sessions (Runtime.List filtered by
-// info.Team == team) PLUS externally-registered A2A peers
+// given team — chepherd-managed sessions (AgentsIn, also the ones that
+// do not run) PLUS externally-registered A2A peers
 // (peers.ListByTeam(team)). Used as the single source of truth for
 // @everyone fan-out so external peers are first-class team members
 // (#669 DoD).
@@ -874,14 +874,9 @@ func (r *Runtime) RegisteredPeers(team string) []PeerInfo {
 func (r *Runtime) TeamMembers(team string) []string {
 	seen := map[string]struct{}{}
 	out := []string{}
-	for _, info := range r.List() {
-		if info != nil && info.Team == team {
-			if _, dup := seen[info.Name]; dup {
-				continue
-			}
-			seen[info.Name] = struct{}{}
-			out = append(out, info.Name)
-		}
+	for _, a := range r.AgentsIn(team) {
+		seen[a.Name] = struct{}{}
+		out = append(out, a.Name)
 	}
 	for _, p := range r.RegisteredPeers(team) {
 		if _, dup := seen[p.Name]; dup {
@@ -1302,10 +1297,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// payload for agents that read it from there.
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
+	about := r.asItIs(spec)
 	if spec.AgentSlug == "claude-code" && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
-		systemPrompt = strings.TrimSpace(sharedHomeBriefing(spec, r.snapshotPeersForBriefing(spec.Team, spec.Name)) + "\n" + systemPrompt)
+		systemPrompt = strings.TrimSpace(sharedHomeBriefing(about, r.snapshotPeersForBriefing(about.Team, spec.Name)) + "\n" + systemPrompt)
 	}
 	if systemPrompt != "" {
 		switch spec.AgentSlug {
@@ -1432,7 +1428,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if r.sharedHome() {
 		setAsideOldBriefing(agentHomeDir)
 	}
-	r.writeBriefing(spec, agentHomeDir, r.snapshotPeersForBriefing(spec.Team, spec.Name))
+	r.writeBriefing(about, agentHomeDir, r.snapshotPeersForBriefing(about.Team, spec.Name))
 	// #741 — for non-claude flavors, register chepherd's MCP server in
 	// the CLI's NATIVE config under the agent home dir (gemini-cli /
 	// qwen-code settings.json, opencode.json, copilot mcp-config.json).
@@ -1604,6 +1600,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.info[id] = kept
 	r.activity[id] = act
 	r.sessionToAgent[id] = ag.ID
+	is, _ := r.standingLocked(spec.Name)
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
 	r.mu.Unlock()
 	registered = true
@@ -1640,8 +1637,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Event: agent spawned
 	r.RecordEvent(Event{
 		Kind: "spawn", Actor: "runtime",
-		Body: fmt.Sprintf("agent %q spawned (%s, team=%s, role=%s)", spec.Name, spec.AgentSlug, spec.Team, spec.Role),
-		Meta: map[string]any{"name": spec.Name, "agent_slug": spec.AgentSlug, "team": spec.Team, "role": string(spec.Role), "cwd": spec.Cwd},
+		Body: fmt.Sprintf("agent %q spawned (%s, team=%s, role=%s)", spec.Name, spec.AgentSlug, is.Team, is.Role),
+		Meta: map[string]any{"name": spec.Name, "agent_slug": spec.AgentSlug, "team": is.Team, "role": string(is.Role), "cwd": spec.Cwd},
 	})
 	// #404 P0.3 — emit a team-join event so every other peer in the
 	// same team gets a [agenity team-event] PTY notification + a
@@ -1649,13 +1646,15 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// first) never learns about beta (spawned later) — exactly the
 	// peer-awareness gap operator filed #404 against.
 	r.mu.Lock()
-	r.emitTeamEvent(teamEvent{
-		Kind:    TeamEventJoin,
-		Agent:   spec.Name,
-		Team:    spec.Team,
-		NewRole: string(spec.Role),
-		At:      time.Now().UTC(),
-	})
+	for _, team := range is.Teams {
+		r.emitTeamEvent(teamEvent{
+			Kind:    TeamEventJoin,
+			Agent:   spec.Name,
+			Team:    team,
+			NewRole: string(r.roleLocked(spec.Name, team, "")),
+			At:      time.Now().UTC(),
+		})
+	}
 	r.mu.Unlock()
 	r.broadcast()
 	return info, s, nil
@@ -1904,7 +1903,8 @@ func (r *Runtime) markExited(id string) {
 	r.broadcast()
 }
 
-// Assign updates an existing session's team + role.
+// Assign moves a running agent to a team and gives it its role there. Its membership in
+// the team that was its own goes with it.
 func (r *Runtime) Assign(name string, team string, role Role) error {
 	if err := CheckName(team); err != nil {
 		return fmt.Errorf("runtime.Assign: team: %w", err)
@@ -1919,11 +1919,33 @@ func (r *Runtime) Assign(name string, team string, role Role) error {
 		return fmt.Errorf("runtime.Assign: %w", err)
 	}
 	role = r.roleLocked(name, team, role)
+	was, _ := r.standingLocked(name)
+	member := func(team string, role Role, since time.Time) {
+		m := &Membership{AgentName: name, TeamName: team, Role: MembershipRole(role), JoinedAt: since}
+		r.memberships[m.key()] = m
+		if r.teams[team] == nil {
+			_ = r.changeLocked(changed{teams: []*Team{r.newTeamLocked(team, "", "")}})
+		}
+	}
+	if d := r.desired[info.AgentID]; d != nil && d.spec.Team != team && d.spec.Team != was.Team && slices.Contains(was.Teams, d.spec.Team) && r.memberships[name+"|"+d.spec.Team] == nil {
+		member(d.spec.Team, d.spec.Role, d.created) // it moves out of another team than the one of its start, and stays there
+	}
+	if in := r.membershipsLocked(name); len(in) > 0 && r.memberships[name+"|"+team] == nil {
+		member(team, role, time.Now().UTC())
+	}
+	if was.Team != team {
+		delete(r.memberships, name+"|"+was.Team)
+	}
 	info.Team = team
 	if d := r.desired[info.AgentID]; d != nil {
-		d.spec.Team = team
+		d.spec.Team, d.out = team, false
 	}
 	r.setRoleLocked(name, team, role)
+	if was.Team != team {
+		now := time.Now().UTC()
+		r.emitTeamEvent(teamEvent{Kind: TeamEventLeave, Agent: name, Team: was.Team, OldRole: string(was.Role), At: now})
+		r.emitTeamEvent(teamEvent{Kind: TeamEventJoin, Agent: name, Team: team, NewRole: string(role), At: now})
+	}
 	if role == RoleShepherd && !slices.Contains(info.Shepherding, team) {
 		info.Shepherding = append(info.Shepherding, team)
 	}
@@ -1940,7 +1962,9 @@ func (r *Runtime) roleLocked(name, team string, given Role) Role {
 		given = cmp.Or(given, Role(m.Role))
 	}
 	if d := r.wantedLocked(name); d != nil && d.spec.Team == team {
-		given = cmp.Or(given, d.spec.Role)
+		if is, _ := r.standingLocked(name); slices.Contains(is.Teams, team) { // and not moved since its start
+			given = cmp.Or(given, d.spec.Role)
+		}
 	}
 	return cmp.Or(given, RoleWorker)
 }
@@ -2025,25 +2049,15 @@ func (r *Runtime) MarkAllInboxRead() int {
 func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]PeerBrief, 0, len(r.info))
-	for _, info := range r.info {
-		if info == nil || info.Name == selfName {
-			continue
-		}
-		// Filter to same team when team set; otherwise include all peers.
-		if team != "" && info.Team != "" && info.Team != team {
-			continue
-		}
-		out = append(out, PeerBrief{
-			Name:      info.Name,
-			Role:      string(info.Role),
-			AgentSlug: info.AgentSlug,
-			Team:      info.Team,
-		})
+	// Filter to same team when team set; otherwise include all peers.
+	peers := r.agentsLocked()
+	if team != "" {
+		peers = r.agentsInLocked(team)
 	}
-	for _, d := range r.desired { // they come back in a moment
-		if d.state != stateRuns && d.state != stateOff && d.spec.Name != selfName && (team == "" || d.spec.Team == team) {
-			out = append(out, PeerBrief{Name: d.spec.Name, Role: string(d.spec.Role), AgentSlug: d.spec.AgentSlug, Team: d.spec.Team})
+	out := make([]PeerBrief, 0, len(peers))
+	for _, a := range peers {
+		if a.Name != selfName && !a.Off { // the others that do not run come back in a moment
+			out = append(out, PeerBrief{Name: a.Name, Role: string(a.Role), AgentSlug: a.AgentSlug, Team: cmp.Or(team, a.Team)})
 		}
 	}
 	return out
@@ -2091,12 +2105,13 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 	r.mu.Lock()
 	waits = r.waitingLocked()
 	type pair struct {
-		info *SessionInfo
-		act  *sessionActivity
+		info  *SessionInfo
+		start string // the team of its start, whose saved wizard answers name it
+		act   *sessionActivity
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
-		pairs = append(pairs, pair{info: copyOf(info), act: r.activity[id]})
+		pairs = append(pairs, pair{info: r.shownLocked(info), start: info.Team, act: r.activity[id]})
 	}
 	r.mu.Unlock()
 	out := make([]*SessionInfo, 0, len(pairs))
@@ -2134,7 +2149,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.ClaudeUUID = extras.ClaudeUUID
 			// Persist into the team's apply.json so resurrect can pick
 			// up where this session left off after a runtime restart.
-			r.maybeUpdateTeamApply(c.Team, c.Name, extras.ClaudeUUID)
+			r.maybeUpdateTeamApply(p.start, c.Name, extras.ClaudeUUID)
 		}
 		out = append(out, &c)
 	}
@@ -2205,7 +2220,8 @@ func (r *Runtime) TeamWorstBand(teams []string) TrustBand {
 		if info.Role == RoleShepherd || info.Exited {
 			continue
 		}
-		if len(teamSet) > 0 && !teamSet[info.Team] {
+		is, _ := r.standingLocked(info.Name)
+		if len(teamSet) > 0 && !slices.ContainsFunc(is.Teams, func(team string) bool { return teamSet[team] }) {
 			continue
 		}
 		band := info.TrustBand
@@ -2309,7 +2325,7 @@ func (r *Runtime) Get(name string) (*session.Session, *SessionInfo) {
 	if !ok {
 		return nil, nil
 	}
-	return r.sessions[id], copyOf(r.info[id])
+	return r.sessions[id], r.shownLocked(r.info[id])
 }
 
 // copyOf is info for use outside the lock: Rename, Pause and others change the
@@ -2341,10 +2357,10 @@ func (r *Runtime) GetByContextID(contextID string) (*session.Session, *SessionIn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if info, ok := r.info[contextID]; ok {
-		return r.sessions[contextID], copyOf(info)
+		return r.sessions[contextID], r.shownLocked(info)
 	}
 	if id, ok := r.byName[contextID]; ok {
-		return r.sessions[id], copyOf(r.info[id])
+		return r.sessions[id], r.shownLocked(r.info[id])
 	}
 	return nil, nil
 }
@@ -2622,7 +2638,11 @@ func (r *Runtime) stop(name, only string) error {
 	// emit a leave event with the right fields after the mutex
 	// unlock. The event must fire AFTER the registry mutation so peer
 	// fan-out + briefing regen reflect post-leave state.
-	leaveTeam, leaveRole := info.Team, string(info.Role)
+	left, _ := r.standingLocked(name)
+	roles := map[string]string{}
+	for _, team := range left.Teams {
+		roles[team] = string(r.roleLocked(name, team, ""))
+	}
 	info.stopped = true
 	delete(r.sessions, id)
 	delete(r.activity, id)
@@ -2632,13 +2652,15 @@ func (r *Runtime) stop(name, only string) error {
 	// Emit BEFORE unlock so the event ordering is deterministic with
 	// respect to peers' subsequent rt.Get() calls — they'd see the
 	// session already gone.
-	r.emitTeamEvent(teamEvent{
-		Kind:    TeamEventLeave,
-		Agent:   name,
-		Team:    leaveTeam,
-		OldRole: leaveRole,
-		At:      time.Now().UTC(),
-	})
+	for _, team := range left.Teams {
+		r.emitTeamEvent(teamEvent{
+			Kind:    TeamEventLeave,
+			Agent:   name,
+			Team:    team,
+			OldRole: roles[team],
+			At:      time.Now().UTC(),
+		})
+	}
 	r.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: removed from registry (session id %s)\n", name, id)
 	stayed := false
@@ -4422,6 +4444,9 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 	}
 	r.memberships[key] = m
 	r.setRoleLocked(agentName, teamName, Role(role))
+	if d != nil && d.spec.Team == teamName { // it is back, as what it is now
+		d.out = false
+	}
 	_ = r.changeLocked(change)
 	r.emitTeamEvent(teamEvent{
 		Kind:    evKind,
@@ -4437,9 +4462,8 @@ func (r *Runtime) JoinTeam(agentName, teamName string, role MembershipRole, brie
 }
 
 // DeleteTeam removes the team + all its memberships. Returns an error
-// if any agent is still rooted in this team (Team field on SessionInfo),
-// also one that is to come back: it would make the team again. Refuses to
-// delete the "default" team.
+// if any agent is in it that has no other one (Standing.Team), also one that
+// is to come back. Refuses to delete the "default" team.
 func (r *Runtime) DeleteTeam(name string) error {
 	if name == "default" {
 		return fmt.Errorf("runtime.DeleteTeam: refusing to delete the default team")
@@ -4463,17 +4487,34 @@ func (r *Runtime) deleteTeam(name string) (text string, err error) {
 	if !ok {
 		return "", fmt.Errorf("runtime.DeleteTeam: unknown team %q", name)
 	}
-	for _, info := range r.info {
-		if info.Team == name && !info.Exited {
-			return "", fmt.Errorf("runtime.DeleteTeam: agent %q still rooted in team %q — move or stop the agent first", info.Name, name)
+	comesBack := func(agent string) error {
+		return fmt.Errorf("runtime.DeleteTeam: agent %q of team %q does not run and may come back — remove the agent first", agent, name)
+	}
+	for _, a := range r.agentsLocked() {
+		d := r.wantedLocked(a.Name)
+		switch {
+		case a.Team != name || d == nil && !a.Runs:
+		case d != nil && d.spec.Team != name && !d.out: // it has the team of its start again
+		case a.Runs:
+			return "", fmt.Errorf("runtime.DeleteTeam: agent %q still rooted in team %q — move or stop the agent first", a.Name, name)
+		default:
+			return "", comesBack(a.Name)
 		}
 	}
 	for _, d := range r.everybodyLocked() {
-		if d.spec.Team == name {
-			return "", fmt.Errorf("runtime.DeleteTeam: agent %q of team %q does not run and may come back — remove the agent first", d.spec.Name, name)
+		if r.desired[d.id] != d && d.spec.Team == name {
+			return "", comesBack(d.spec.Name)
 		}
 	}
 	c := changed{goneTeams: []string{name}}
+	var moved []*desired // to another team, and not back to this one when they leave that
+	for _, d := range r.desired {
+		if d.spec.Team == name && !d.out {
+			d.out = true
+			moved = append(moved, d)
+		}
+	}
+	c.agents = append(c.agents, moved...)
 	members, listed := []*Membership{}, map[*desired][]*Membership{}
 	for key, m := range r.memberships {
 		if m.TeamName == name {
@@ -4498,6 +4539,9 @@ func (r *Runtime) deleteTeam(name string) (text string, err error) {
 		}
 		for d, in := range listed {
 			d.memberships = in
+		}
+		for _, d := range moved {
+			d.out = false
 		}
 		return "", fmt.Errorf("runtime.DeleteTeam: the team %q stays, because %w. Delete it once more when Agenity can write again", name, err)
 	}
@@ -4578,26 +4622,29 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 	return nil
 }
 
-// LeaveTeam removes a membership, and with it the role there: in its own team the
-// agent is a worker then. Returns true if removed, false if not present.
+// LeaveTeam takes an agent out of a team, and with it goes the role there. One that has no
+// membership in another team is in none then, also after its next start. Returns true if
+// removed, false if not present.
 func (r *Runtime) LeaveTeam(agentName, teamName string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := agentName + "|" + teamName
-	existing, ok := r.memberships[key]
-	if !ok {
+	d := r.wantedLocked(agentName)
+	is, _ := r.standingLocked(agentName)
+	if member := r.memberships[agentName+"|"+teamName] != nil; !member && (d == nil || !slices.Contains(is.Teams, teamName)) {
 		return false
 	}
-	delete(r.memberships, key)
+	role := r.roleLocked(agentName, teamName, "")
+	delete(r.memberships, agentName+"|"+teamName)
 	r.setRoleLocked(agentName, teamName, RoleWorker)
-	if d := r.wantedLocked(agentName); d != nil {
+	if d != nil {
+		d.out = d.out || d.spec.Team == teamName
 		_ = r.saveLocked(d)
 	}
 	r.emitTeamEvent(teamEvent{
 		Kind:    TeamEventLeave,
 		Agent:   agentName,
 		Team:    teamName,
-		OldRole: string(existing.Role),
+		OldRole: string(role),
 		At:      time.Now().UTC(),
 	})
 	r.cond.Broadcast()

@@ -49,6 +49,7 @@ type desired struct {
 	home         string // the name whose home it has: a rename does not move the home
 	created      time.Time
 	argsLost     bool // see savedSpec
+	out          bool // it was taken out of the team of its start; see LeaveTeam
 
 	attempts  int // starts since it last ran for a while; counted before each start
 	stops     int // since then: how often Agenity was told to stop before that
@@ -78,6 +79,7 @@ type savedSpec struct {
 	MemberBrief   string          `json:"member_brief,omitempty"`
 	MemberSince   time.Time       `json:"member_since,omitzero"`
 	OtherTeams    []savedMember   `json:"other_teams,omitempty"`
+	Out           *bool           `json:"out,omitempty"` // see desired.out, nil in a row of 0.11.0 and before
 	Cwd           string          `json:"cwd,omitempty"`
 	FolderAt      string          `json:"folder_at,omitempty"`
 	FolderReal    string          `json:"folder_real,omitempty"`
@@ -149,7 +151,7 @@ func kept(agent string, args []string) bool {
 // rowLocked is the row of d. The caller holds mu.
 func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	s := savedSpec{
-		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
+		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role, Out: new(d.out),
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
 		SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
@@ -196,10 +198,25 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	for _, m := range s.OtherTeams {
 		in = append(in, &Membership{AgentName: row.Name, TeamName: m.Team, Role: m.Role, BriefOverride: m.Brief, JoinedAt: m.Since})
 	}
+	// A person moved an agent in 0.11.0 and before: then it is a worker in the team of its
+	// start, without a membership, and a member elsewhere. But one that was started without a
+	// team, or by an agent, and only added to a second team can look the same, and so can one
+	// that a tool moved. So it stays in all of them, and nobody loses a team by an update. The
+	// old one is a membership now, which a person can remove, and the other one its own.
+	if s.Out == nil && s.Member == nil && len(in) > 0 && s.StartedBy == "" && cmp.Or(s.Role, RoleWorker) == RoleWorker {
+		old := &Membership{AgentName: row.Name, TeamName: s.Team, Role: MembershipRole(RoleWorker), JoinedAt: row.CreatedAt}
+		s.Team = ownTeam("", false, in)
+		for _, m := range in {
+			if m.TeamName == s.Team {
+				s.Role = Role(m.Role)
+			}
+		}
+		in = append(in, old)
+	}
 	return &desired{
 		memberships: in,
 		id:          row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
-		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost,
+		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
