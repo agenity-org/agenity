@@ -4,6 +4,25 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-25
+
+**What to do:** update Agenity and start it again. Agents that ran with 0.11.0 come back by themselves, Claude Code with its conversation. If you come from an older version, read "What to do" under 0.11.0 and 0.10.0 first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+- **You start an agent in a repository that is new to Agenity.** When the repository has settings for this kind of agent that Agenity does not know to be harmless, you are asked before it starts: read what Agenity found, and choose "Trust this folder and start" in the wizard. Without the dashboard, `agenity run --cwd <folder> --trust-cwd` says the same. One yes counts for the repository and for every kind of agent. Until then a start over the API, or by another agent, is refused. Where your agents worked before the update, nobody is asked.
+- **A repository names another model server for Claude Code, or a proxy with a certificate for it, and your own sign-in is meant to go there.** Say that to Agenity itself, for example `ANTHROPIC_BASE_URL=... AGENITY_AGENT_ENV=ANTHROPIC_BASE_URL agenity run`. Otherwise the agents there start without it, also those that worked there before. When the repository has a key of its own for that server, nothing has to be done.
+- **You moved agents to other teams with 0.10.0 or 0.11.0.** Such an agent is in both teams after the update, because Agenity had not stored that it was a move. Remove it from the old team in its settings, under "membership". When the old one is not listed there, add it and remove it again. The same holds for an agent that you only took out of its team: it is still in it.
+
 ### Security
 
 - **A repository's settings no longer decide which server gets your sign-in for Claude.** They could name another model server, or a proxy with a certificate for it, and Claude Code sent your sign-in there without a question. Now such a line does not count, the agent starts without it, and the events say which file and line it was. A server for which the repository has its own key in `ANTHROPIC_AUTH_TOKEN`, or a helper that prints one, goes on working. The [README](README.md) says what to do if a server may have your sign-in.
@@ -13,7 +32,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Changed
 
 - **An agent that you move to another team is in that team, and no longer in the one it came from.** `@everyone`, the lists, the texts that the agents get about their team, and who gets a message without a name all follow that now. One that you add to a second team is in both, with a role in each. An agent that you take out of its team and put into no other one is in none.
-  - One that you moved with 0.10.0 or 0.11.0 is in both teams after the update, because Agenity had not stored that it was a move. Remove it from the old team in its settings, under "membership". When the old one is not listed there, add it and remove it again.
+  - One that you moved with 0.10.0 or 0.11.0 is in both teams after the update, see "What to do".
 - A team can be deleted when all its agents have been moved to other teams or taken out of it. Until now the agents that had started there kept it.
 - A message that you write to a team without naming anybody, when nobody leads the team, goes to one of the team's own agents before a guest from another team.
 
@@ -63,7 +82,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   | `shepherd` | review others too; start, pause and stop agents as an orchestrator; write scores and verdicts |
   | you | everything |
 
-  - Only you make a shepherd or an orchestrator, and only you change, pause or stop one. An agent cannot change its own role.
+  - With these tools no agent makes a shepherd or an orchestrator, and none changes, pauses or stops one. An agent cannot change its own role.
   - An agent has the rights of each role that it has in one of its teams. A role with another name counts as a worker, except that `qa` counts as a tester, and every name that begins with `reviewer-` as a reviewer.
   - A refused agent reads which tool it was, which role it has, and who can do it. The refusal is in the events. So is every agent started, every team made, every agent put into a team, moved, taken out of it, paused or stopped with these tools, with the name of who did it.
   - The texts that Agenity gives to its agents name only tools that their role has. Look at your own texts: they may tell a worker to arrange teams or to score others.
