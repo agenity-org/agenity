@@ -112,8 +112,8 @@ func (s *probeStubRuntime) ProbeContainerRunning(name string) (bool, string, err
 	if s.during != nil {
 		s.during()
 	}
-	if n := s.asked.Add(1); s.slow > 0 {
-		return n > s.slow, s.ociErr, s.probeErr
+	if n := s.asked.Add(1); s.slow > 0 && n > s.slow {
+		return true, "", nil
 	}
 	return s.running, s.ociErr, s.probeErr
 }
@@ -171,7 +171,7 @@ func TestPostSpawnContainerCheck_NotRunning_InboxEntry(t *testing.T) {
 }
 
 func TestPostSpawnContainerCheck_InspectError_NoInbox(t *testing.T) {
-	// inspect error = transient; should not fire inbox failure
+	// The client has ended, and nobody knows its container: no word of a failure.
 	probed := make(chan string, 1)
 	stub := &probeStubRuntime{
 		running:  false,
@@ -180,7 +180,7 @@ func TestPostSpawnContainerCheck_InspectError_NoInbox(t *testing.T) {
 	}
 	rt := newTestRuntime(t, stub)
 
-	go rt.postSpawnContainerCheck(&SessionInfo{}, "gamma", 0)
+	go rt.postSpawnContainerCheck(&SessionInfo{Exited: true}, "gamma", 0)
 	select {
 	case <-probed:
 	case <-time.After(time.Second):
@@ -245,29 +245,38 @@ func TestPostSpawnContainerCheck_ClientEndedWithCodeZero(t *testing.T) {
 
 // On a busy machine a container starts later than the first question, also the one of
 // an agent that comes back. It has not failed while podman's client is there and names
-// no error. After ten questions the person hears that it takes long, and then how it went.
+// no error, also while podman does not know the container or does not answer. After ten
+// questions the person hears that it takes long, and then how it went.
 func TestPostSpawnContainerCheck_SlowStart(t *testing.T) {
-	const slow, failed = "does not run yet", "failed to start"
+	const slow, unseen, failed = "does not run yet", "cannot see yet whether its container runs", "failed to start"
+	unknown := errors.New("no such container")
 	for _, c := range []struct {
 		what  string
 		stub  *probeStubRuntime
 		ends  int32 // the client, at this question
+		stops int32 // the person the agent, at this question
 		asked int32
 		reads []string
 	}{
-		{"it starts slowly", &probeStubRuntime{slow: 4}, 0, 5, nil},
-		{"it starts very slowly", &probeStubRuntime{slow: 12}, 0, 13, []string{slow, "runs now"}},
-		{"podman does not know it yet", &probeStubRuntime{probeErr: errors.New("no such container")}, 0, 10, nil},
-		{"it never runs, and then the client ends", &probeStubRuntime{}, 12, 12, []string{slow, failed}},
-		{"podman names an error", &probeStubRuntime{ociErr: "Disk quota exceeded"}, 0, 1, []string{failed}},
-		{"the client has ended", &probeStubRuntime{}, 1, 1, []string{failed}},
+		{"it starts slowly", &probeStubRuntime{slow: 4}, 0, 0, 5, nil},
+		{"it starts very slowly", &probeStubRuntime{slow: 12}, 0, 0, 13, []string{slow, "runs now"}},
+		{"it starts very slowly, and somebody stops it", &probeStubRuntime{slow: 12}, 0, 13, 13, []string{slow}},
+		{"podman does not know it yet", &probeStubRuntime{slow: 4, probeErr: unknown}, 0, 0, 5, nil},
+		{"podman does not know it for long", &probeStubRuntime{slow: 12, probeErr: unknown}, 0, 0, 13, []string{unseen, "runs now"}},
+		{"podman never knows it, and then the client ends", &probeStubRuntime{probeErr: unknown}, 12, 0, 12, []string{unseen, "never saw its container run (no such container)"}},
+		{"podman never knows it, and somebody stops it", &probeStubRuntime{probeErr: unknown}, 0, 12, 12, []string{unseen}},
+		{"podman never knows it, and the client ends at once", &probeStubRuntime{probeErr: unknown}, 1, 0, 1, nil},
+		{"it never runs, and then the client ends", &probeStubRuntime{}, 12, 0, 12, []string{slow, failed}},
+		{"podman names an error", &probeStubRuntime{ociErr: "Disk quota exceeded"}, 0, 0, 1, []string{failed}},
+		{"the client has ended", &probeStubRuntime{}, 1, 0, 1, []string{failed}},
 	} {
 		rt := newTestRuntime(t, c.stub)
 		info := &SessionInfo{}
 		c.stub.during = func() {
 			rt.mu.Lock()
 			defer rt.mu.Unlock()
-			info.Exited = c.ends != 0 && c.stub.asked.Load()+1 >= c.ends
+			n := c.stub.asked.Load() + 1
+			info.Exited, info.stopped = c.ends != 0 && n >= c.ends, c.stops != 0 && n >= c.stops
 		}
 		rt.postSpawnContainerCheck(info, "worker", 2*time.Millisecond)
 		if asked := c.stub.asked.Load(); asked != c.asked {
@@ -282,6 +291,32 @@ func TestPostSpawnContainerCheck_SlowStart(t *testing.T) {
 			if !strings.Contains(inbox[i].Body, want) {
 				t.Errorf("%s: line %d is %q, without %q", c.what, i, inbox[i].Body, want)
 			}
+		}
+	}
+}
+
+// Nobody waits for a podman or docker that hangs.
+func TestAnEngineThatHangsIsAnAnswerToo(t *testing.T) {
+	was := replyTime
+	replyTime = 100 * time.Millisecond
+	t.Cleanup(func() { replyTime = was })
+	enginesDoing(t, map[string]string{"podman": "exec sleep 20", "docker": "exec sleep 20"})
+	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
+		if runs, _, err := engine.ProbeContainerRunning("ann"); runs || !errors.Is(err, errNoReply) {
+			t.Errorf("%s: %v, %v", engine.Name(), runs, err)
+		}
+	}
+}
+
+// What podman or docker says of a container that it does not know reaches the person.
+func TestWhyNobodySeesTheContainer(t *testing.T) {
+	enginesDoing(t, map[string]string{
+		"podman": `echo "Error: no such object" >&2; exit 125`,
+		"docker": `echo "Cannot connect to the Docker daemon" >&2; exit 1`,
+	})
+	for engine, says := range map[ContainerRuntime]string{&PodmanRuntime{}: "no such object", &DockerRuntime{}: "Cannot connect"} {
+		if runs, _, err := engine.ProbeContainerRunning("ann"); runs || err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v, %v", engine.Name(), runs, err)
 		}
 	}
 }

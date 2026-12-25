@@ -636,13 +636,13 @@ func (r *PodmanRuntime) ListAgentContainers() ([]string, error) {
 func (r *PodmanRuntime) ProbeContainerRunning(name string) (bool, string, error) {
 	full := containerNamePrefix(r.instanceUUID) + name
 	args := podmanArgs()
-	out, err := exec.Command(args[0], append(args[1:], "inspect", full,
-		"--format", "{{.State.Status}}\t{{.State.Error}}")...).Output()
+	out, err := inTime(append(args, "inspect", full,
+		"--format", "{{.State.Status}}\t{{.State.Error}}")...)
 	if err != nil {
 		// Container not found in podman's database.
-		return false, "", fmt.Errorf("podman inspect %s: %w", full, err)
+		return false, "", err
 	}
-	line := strings.TrimSpace(string(out))
+	line := strings.TrimSpace(out)
 	parts := strings.SplitN(line, "\t", 2)
 	status := strings.TrimSpace(parts[0])
 	ociErr := ""
@@ -765,12 +765,12 @@ func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 // actually running after a spawn. See ContainerRuntime.ProbeContainerRunning.
 func (r *DockerRuntime) ProbeContainerRunning(name string) (bool, string, error) {
 	full := containerNamePrefix(r.instanceUUID) + name
-	out, err := exec.Command("docker", "inspect", full,
-		"--format", "{{.State.Status}}\t{{.State.Error}}").Output()
+	out, err := inTime("docker", "inspect", full,
+		"--format", "{{.State.Status}}\t{{.State.Error}}")
 	if err != nil {
-		return false, "", fmt.Errorf("docker inspect %s: %w", full, err)
+		return false, "", err
 	}
-	line := strings.TrimSpace(string(out))
+	line := strings.TrimSpace(out)
 	parts := strings.SplitN(line, "\t", 2)
 	status := strings.TrimSpace(parts[0])
 	ociErr := ""
