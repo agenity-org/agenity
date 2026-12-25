@@ -8,7 +8,7 @@
 //	S2 — Deliver with PTY wired: Task persists as "working", user-
 //	     text Parts get written to the PTY (after pump subscribes),
 //	     MarkSendNow signals the pump
-//	S3 — completer flips Task state → "completed" + persists ANSI-
+//	S3 — answered flips Task state → "completed" + persists ANSI-
 //	     stripped response in OutputBlob
 //	S4 — extractMessageText concatenates text parts, ignores file/
 //	     data parts
@@ -135,11 +135,11 @@ func TestR4_RunnerDeliverer_S2_PTYWritesPassThrough(t *testing.T) {
 	}
 }
 
-// TestR4_RunnerDeliverer_S3_CompleterFlipsState pins S3 — calling
-// the completer directly (simulating silence-finalize) flips Task
+// TestR4_RunnerDeliverer_S3_AnsweredFlipsState pins S3 — calling
+// answered directly (simulating silence-finalize) flips Task
 // state in the store to "completed" + stores the ANSI-stripped
 // response in OutputBlob as an artifact.
-func TestR4_RunnerDeliverer_S3_CompleterFlipsState(t *testing.T) {
+func TestR4_RunnerDeliverer_S3_AnsweredFlipsState(t *testing.T) {
 	store := newTestStore(t)
 	d := newRunnerDeliverer(store, "test-sid")
 
@@ -150,9 +150,8 @@ func TestR4_RunnerDeliverer_S3_CompleterFlipsState(t *testing.T) {
 		t.Fatalf("Deliver: %v", err)
 	}
 
-	// Fire the completer with an ANSI-laced response.
-	completer := d.completer()
-	completer(task.ID, "\x1b[1mbold\x1b[0m response\n")
+	// An ANSI-laced response.
+	d.answered(*task, "\x1b[1mbold\x1b[0m response\n")
 
 	// Re-read the row + assert.
 	rec, err := store.Tasks().Get(context.Background(), task.ID)

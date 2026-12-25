@@ -61,13 +61,15 @@ func NewPumpSendMarkWithSilenceFire() *PumpSendMark {
 // internal/runtime/a2a_deliverer.go for back-compat until Wave R5
 // retires the daemon-side path.
 //
-// completer is invoked exactly once with the accumulated agent
-// response text when:
+// end is invoked at most once with what the agent printed after the
+// message, nothing when it ended without a word, when:
 //   - the silence window elapses AND the cursor gate passes
 //   - sub.Done closes
 //   - the subscriber's Ch closes
 //
-// nil completer disables persistence (back-compat for tests).
+// It keeps how the task ended and returns the state, which is what the
+// stream says then: both come from one place. "" when the task had
+// ended before.
 //
 // mark coordinates the byte-offset send boundary (#387 P0).
 // nil disables marking; full buffer is used for the silence gate.
@@ -75,10 +77,10 @@ func PumpPTYToBroker(
 	broker BrokerPublisher,
 	sess SubscriberSource,
 	task *a2a.Task,
-	completer func(taskID, response string),
+	end func(response []byte) a2a.TaskState,
 	mark *PumpSendMark,
 ) {
-	pumpPTYToBroker(broker, sess, task, completer, mark)
+	pumpPTYToBrokerWithState(broker, sess, task, nil, mark, end)
 }
 
 // SilenceWindow exports the silence-window helper so cmd/runner

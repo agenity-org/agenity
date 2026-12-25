@@ -211,7 +211,8 @@ func (d *A2ADeliverer) SetBroker(b brokerPublisher) {
 // finalize fires. Inputs: the response bytes captured between
 // MarkSendNow and silence. nil = legacy behavior (always
 // TaskStateCompleted). Wave A5 (#484) wires this from the deliverer
-// to an agentpatterns-backed decision.
+// to an agentpatterns-backed decision. "" means that the task had
+// ended before: whoever ended it has said so in the stream.
 type decideStateFn func(buf []byte) a2a.TaskState
 
 func pumpPTYToBroker(broker brokerPublisher, sess subscriberSource, task *a2a.Task, completer func(taskID, response string), mark *pumpSendMark) {
@@ -262,17 +263,24 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 	// #387 P0 — sendOffset (set when mark.SendNow fires) splits the
 	// buffer into "banner" (buf[:sendOffset]) and "response"
 	// (buf[sendOffset:]). The silence gate + completer use only the
-	// response slice. sendOffset = -1 ⇒ mark never fired; use full
-	// buf (back-compat for tests / when caller isn't using marking).
+	// response slice. With a mark that has not fired yet nothing is a
+	// response: the agent has no message. Without a mark (tests) it is
+	// the full buf.
 	var responseBuf bytes.Buffer
 	sendOffset := -1
 	responseSlice := func() []byte {
+		if sendOffset < 0 && mark != nil {
+			return nil
+		}
 		if sendOffset < 0 || sendOffset > responseBuf.Len() {
 			return responseBuf.Bytes()
 		}
 		return responseBuf.Bytes()[sendOffset:]
 	}
 	finalize := func() {
+		if mark != nil {
+			mark.hasMarked() // decideState may wait for the one who waits for this
+		}
 		slice := responseSlice()
 		if completer != nil && len(slice) > 0 {
 			completer(task.ID, string(slice))
@@ -287,7 +295,9 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 			// subscribed for the next transition back to WORKING.
 			state := a2a.TaskStateCompleted
 			if decideState != nil {
-				state = decideState(slice)
+				if state = decideState(slice); state == "" {
+					return
+				}
 			}
 			broker.Publish(task.ID, finalizeEvent(task, state))
 		}
@@ -343,6 +353,13 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 		silenceTimer.Reset(silence)
 		timerArmed = true
 	}
+	takeQueued := func() {
+		for queued := len(sub.Ch); queued > 0; queued-- {
+			if chunk, ok := <-sub.Ch; ok { // else its own case ends it
+				take(chunk)
+			}
+		}
+	}
 
 	for {
 		select {
@@ -352,11 +369,7 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 			// subsequent silence-finalize only considers post-send
 			// bytes. Disable the case after firing (nil chan blocks
 			// forever in select).
-			for queued := len(sub.Ch); queued > 0; queued-- {
-				if chunk, ok := <-sub.Ch; ok { // else the case below ends it
-					take(chunk)
-				}
-			}
+			takeQueued()
 			sendOffset = responseBuf.Len()
 			sendNowCh = nil
 			mark.hasMarked()
@@ -408,6 +421,7 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 			finalize()
 			return
 		case <-sub.Done:
+			takeQueued() // its last words: select takes either case when both are ready
 			finalize()
 			return
 		}

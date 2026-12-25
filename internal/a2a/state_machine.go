@@ -22,7 +22,9 @@
 package a2a
 
 import (
+	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -107,6 +109,34 @@ func TransitionTask(rec *persistence.Task, to TaskState, reason string) error {
 	rec.State = string(to)
 	rec.UpdatedAt = time.Now().UTC()
 	return nil
+}
+
+// ending makes one step of reading a task and keeping its end. Without it a cancel and an
+// answer in the same moment could both find the task at work, and the later one would win.
+var ending sync.Mutex
+
+// EndTask keeps the state `to` as the end of a task; with, when it is not nil, may change
+// what is kept with it. A task has one end: one that has ended before is left as it is,
+// and ended is false. rec is the task as it is kept, nil when it could not be read.
+func EndTask(ctx context.Context, tasks persistence.TaskRepository, id string, to TaskState, reason string, with func(*persistence.Task)) (rec *persistence.Task, ended bool, err error) {
+	ending.Lock()
+	defer ending.Unlock()
+	if rec, err = tasks.Get(ctx, id); err != nil {
+		return nil, false, fmt.Errorf("TaskRepository.Get: %w", err)
+	}
+	if IsTerminal(TaskState(rec.State)) {
+		return rec, false, nil
+	}
+	if err := TransitionTask(rec, to, reason); err != nil {
+		return rec, false, fmt.Errorf("TransitionTask: %w", err)
+	}
+	if with != nil {
+		with(rec)
+	}
+	if err := tasks.Save(ctx, rec); err != nil {
+		return rec, false, fmt.Errorf("TaskRepository.Save: %w", err)
+	}
+	return rec, true, nil
 }
 
 // AllStates returns every defined TaskState in the §16 contract. Used
