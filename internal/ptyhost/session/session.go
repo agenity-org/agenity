@@ -127,12 +127,30 @@ type Session struct {
 	// Used by callers (e.g. send_to_session) to implement a typing-skip
 	// delay (FOUNDER_TYPING_SKIP_SECONDS) before injecting coach messages.
 	lastOperatorWrite time.Time
+	lastEnter         time.Time // whoever pressed it; see AfterEnter
+
+	lastTurn chan struct{} // see Turn; under mu
 
 	// told is closed when somebody has given the agent something to do.
 	told     chan struct{}
 	tellOnce sync.Once
 	starting atomic.Bool // see Starting
 	heard    atomic.Bool // see Heard
+}
+
+// Turn gives a message its place behind those that came before it. It may be typed when
+// before is closed, and then done has to be called, also when nothing was typed.
+func (s *Session) Turn() (before <-chan struct{}, done func()) {
+	mine := make(chan struct{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	last := s.lastTurn
+	if last == nil {
+		last = make(chan struct{})
+		close(last)
+	}
+	s.lastTurn = mine
+	return last, func() { close(mine) }
 }
 
 // Tell says that somebody has given the agent something to do. A person who
@@ -365,7 +383,30 @@ func (s *Session) Write(p []byte) (int, error) {
 	if bytes.ContainsRune(p, '\r') && !s.starting.Load() {
 		s.Tell()
 	}
-	return f.Write(p)
+	return s.typeLocked(f, p)
+}
+
+func (s *Session) typeLocked(f *os.File, p []byte) (int, error) {
+	n, err := f.Write(p)
+	if bytes.ContainsRune(p, '\r') {
+		s.lastEnter = time.Now()
+	}
+	return n, err
+}
+
+// AfterEnter waits until the last Enter is a moment ago. When a text comes right behind
+// one, claude-code takes both for one pasted text and sends neither.
+func (s *Session) AfterEnter() {
+	const moment = 120 * time.Millisecond
+	for {
+		s.writeMu.Lock()
+		rest := moment - time.Since(s.lastEnter)
+		s.writeMu.Unlock()
+		if rest <= 0 {
+			return
+		}
+		time.Sleep(rest)
+	}
 }
 
 // Inject writes bytes directly to PTY stdin as a programmatic injection
@@ -383,7 +424,7 @@ func (s *Session) Inject(p []byte) (int, error) {
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	return f.Write(p)
+	return s.typeLocked(f, p)
 }
 
 // LastOperatorWrite returns the time the operator last wrote keystrokes.
