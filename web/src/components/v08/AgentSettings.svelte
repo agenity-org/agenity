@@ -281,9 +281,9 @@
   }
 
   const MODEL_IDS = {
-    haiku:  'claude-haiku-4-5-20251001',
-    sonnet: 'claude-sonnet-4-6',
-    opus:   'claude-opus-4-7',
+    haiku:  'claude-haiku-5-5',
+    sonnet: 'claude-sonnet-5-6',
+    opus:   'claude-opus-5-6',
     qwen:   'qwen-coder',  // non-claude; just show notice
   };
   async function applyModel() {

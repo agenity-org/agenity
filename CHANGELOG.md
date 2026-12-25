@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Changed
+
+- **The wizard offers the current Claude models,** and chooses Claude Opus 5.6 for a new agent. Below it stand Sonnet 5.6, Haiku 5.5 and Fable 5.2, and the three that it offered until now. The names "opus", "sonnet" and "haiku" in the settings of an agent mean the current ones too. An agent that you have keeps its model. Claude Code 2.1.357, which is in the image of the agents, knows them; without containers, update your own Claude Code when it is older.
+
 ## [0.12.0] — 2026-12-25
 
 **What to do:** update Agenity and start it again. Agents that ran with 0.11.0 come back by themselves, Claude Code with its conversation. If you come from an older version, read "What to do" under 0.11.0 and 0.10.0 first.

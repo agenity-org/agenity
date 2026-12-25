@@ -52,7 +52,7 @@ func DefaultJudgeConfig() JudgeConfig {
 		}
 	}
 	return JudgeConfig{
-		Model:            "claude-sonnet-4-6",
+		Model:            "claude-sonnet-5-6",
 		MaxTokens:        400,
 		SystemPromptPath: found,
 		Timeout:          120 * time.Second,
