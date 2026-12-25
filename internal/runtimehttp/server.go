@@ -291,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/inbox/read-all", s.inboxReadAll)
 	mux.HandleFunc("/api/v1/claude-sessions", few(s.claudeSessions))
 	mux.HandleFunc("/api/v1/folders/recent", few(s.recentFolders))
+	mux.HandleFunc("/api/v1/folders/trusted", s.trustFolder)
 
 	// v0.6 unified-model endpoints
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
@@ -1487,6 +1488,11 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		if asks := (*runtime.NotTrusted)(nil); errors.As(err, &asks) {
+			// The dashboard asks the person, says so to trustedFolders, and starts it again.
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
+			return
+		}
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -1495,6 +1501,27 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// trustFolder takes a person's word that they trust the settings in a folder.
+func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct{ Folder string }
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err == nil && !filepath.IsAbs(req.Folder) {
+		err = errors.New("folder: its whole path is needed")
+	}
+	if err == nil {
+		err = s.rt.TrustFolder(req.Folder)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trusted": req.Folder})
 }
 
 // busyOr400 is the status for a stop, a restart or a handoff that was refused: 409

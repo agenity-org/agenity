@@ -54,6 +54,7 @@ import (
 var (
 	runFlagAgent                    string
 	runFlagCwd                      string
+	runFlagTrustCwd                 bool
 	runFlagNoShepherd               bool
 	runFlagStateDir                 string
 	runFlagListen                   string
@@ -97,6 +98,7 @@ one process per docs/V0.9.2-ARCHITECTURE.md.`,
 func init() {
 	runCmd.Flags().StringVar(&runFlagAgent, "agent", "claude-code", "default agent CLI slug (claude-code, qwen-code, aider, ...)")
 	runCmd.Flags().StringVar(&runFlagCwd, "cwd", "", "folder of the default shepherd (default: current); when it is named, agents may start others in it")
+	runCmd.Flags().BoolVar(&runFlagTrustCwd, "trust-cwd", false, "you trust the repository in --cwd: its settings for Claude Code may start programs")
 	runCmd.Flags().BoolVar(&runFlagNoShepherd, "no-shepherd", true, "skip the default shepherd (4-eyes off); use --no-shepherd=false to enable")
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
@@ -253,6 +255,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			"What you start or change now is lost at the next start. Start Agenity again when it can be read", loadErr)
 		fmt.Fprintf(os.Stderr, "warn: %s\n", msg)
 		rt.RecordEvent(runtime.Event{Kind: "agent_not_saved", Actor: "runtime", Body: msg})
+	}
+	if runFlagTrustCwd { // after LoadAgents, which trusts the folders of earlier versions
+		if err := rt.TrustFolder(cwd); err != nil {
+			fmt.Fprintf(os.Stderr, "warn: --trust-cwd: %v\n", err)
+		}
 	}
 	// #270 — surface the instance UUID in the boot banner so operators
 	// can confirm two chepherd binaries have distinct fingerprints +

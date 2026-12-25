@@ -47,6 +47,7 @@ export async function standIn() {
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
+    untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     beginWaits: undefined as Promise<void> | undefined, // login-begin answers after that
     /** Keeps files whose name contains `text` back until the returned function is called. */
@@ -68,8 +69,14 @@ export async function standIn() {
       s.launched.push(body);
       await later(s.launchTakes);
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
+      if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
       s.sessions.push(agent(body.name));
       return json(agent(body.name), 201);
+    }
+    if (path === '/api/v1/folders/trusted') {
+      if (body.folder !== s.untrusted) return json({ error: 'no such folder' }, 400);
+      s.untrusted = '';
+      return json({ trusted: body.folder });
     }
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(\/start)?$/) ?? [];
     if (one && call) { s.sessions = s.sessions.map((x) => (x.name === one ? agent(one) : x)); return json(agent(one)); }

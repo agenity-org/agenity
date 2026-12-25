@@ -730,6 +730,22 @@ test('a refused start is told to the end', async ({ page }) => {
   await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
 });
 
+test('a folder whose settings start programs is asked about once, for all agents', async ({ page }) => {
+  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.untrusted = '/work/repo';
+  api.launchError = 'the settings in this folder start programs: hooks (/work/repo/.claude/settings.json, line 4). Such a program can read your sign-in for Claude and send it away.';
+  await open(page);
+  await toAccounts(page, 'Trio');
+  await next(page);
+  await page.locator('.next.launch').click();
+  await expect(page.locator('.status-failed')).toHaveCount(3);
+  await expect(page.locator('.status-failed').first()).toContainText('hooks (/work/repo/.claude/settings.json, line 4)');
+  expect(api.sessions).toHaveLength(0);
+  await page.getByRole('button', { name: 'Trust this folder and start' }).first().click();
+  await expect.poll(() => api.sessions.length).toBe(3);
+  expect(api.calls.filter((c) => c === 'POST /api/v1/folders/trusted')).toHaveLength(1);
+});
+
 test('the header shows the version of the daemon', async ({ page }) => {
   await open(page);
   await expect(page.locator('.brand-ver')).toHaveText('v1.2.3');

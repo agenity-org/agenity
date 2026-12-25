@@ -308,7 +308,9 @@
       });
       if (!r.ok) {
         const t = await r.text();
-        return { ok: false, error: cleanError(t || 'HTTP ' + r.status) };
+        let trust = ''; // the folder that the daemon asks about
+        try { trust = JSON.parse(t).trust || ''; } catch {}
+        return { ok: false, error: cleanError(t || 'HTTP ' + r.status), trust };
       }
       return { ok: true };
     } catch (e) {
@@ -346,7 +348,7 @@
         ...launchResults,
         [m.label]: res.ok
           ? { status: 'ready', durationMs: elapsed, error: '' }
-          : { status: 'failed', durationMs: elapsed, error: res.error },
+          : { status: 'failed', durationMs: elapsed, error: res.error, trust: res.trust },
       };
     }
     launchingNow = false;
@@ -371,6 +373,24 @@
 
   async function retryOne(label) {
     return runBatch([label]);
+  }
+
+  // The person trusts the settings in this folder. All agents that were refused because
+  // of it start then.
+  async function trustFolder(folder) {
+    launchError = '';
+    try {
+      const r = await fetch('/api/v1/folders/trusted', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ folder }),
+      });
+      if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+    } catch (e) {
+      launchError = cleanError(e.message || e);
+      return;
+    }
+    return runBatch(Object.entries(launchResults).filter(([, r]) => r.status === 'failed' && r.trust === folder).map(([l]) => l));
   }
 
   // Drive the outer wizard footer's primary CTA via the controller
@@ -480,7 +500,11 @@
                 <span class="status-spawning">⟳ spawning…</span>
               {:else if r?.status === 'failed'}
                 <span class="status-failed" title={r.error}>⚠ {r.error}</span>
-                <button class="row-retry" type="button" onclick={() => retryOne(m.label)} disabled={launchingNow}>Retry</button>
+                {#if r.trust}
+                  <button class="row-retry" type="button" onclick={() => trustFolder(r.trust)} disabled={launchingNow}>Trust this folder and start</button>
+                {:else}
+                  <button class="row-retry" type="button" onclick={() => retryOne(m.label)} disabled={launchingNow}>Retry</button>
+                {/if}
               {:else}
                 <span class="status-queued">· queued</span>
               {/if}
