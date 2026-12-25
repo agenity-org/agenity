@@ -135,8 +135,47 @@ esac
 	}
 	ok(t, r.Stop("backend")) // it had worker-2
 	ok(t, r.Rename("worker", "other"))
-	if last := start("worker"); last.AgentHomeDir != filepath.Join(r.stateDir, "agents", "worker-4", "home") {
-		t.Errorf("it got what another one left: %s", last.AgentHomeDir)
+	fifth := start("worker")
+	home := func(place string) string { return filepath.Join(r.stateDir, "agents", place, "home") }
+	if fifth.AgentHomeDir == home("worker-2") {
+		t.Error("it got what an agent of another name left")
+	}
+	// It is stopped and started again under its name, and has its home with all that is in it.
+	write(t, filepath.Join(fifth.AgentHomeDir, "notes"), "of the fifth")
+	for range 2 {
+		ok(t, r.Stop("worker"))
+		if again := start("worker"); again.AgentHomeDir != fifth.AgentHomeDir {
+			t.Errorf("its home was %s, and is %s", fifth.AgentHomeDir, again.AgentHomeDir)
+		}
+	}
+}
+
+// Agenity is told to end while an agent starts whose container does not have its name. That
+// one is ended, and not the one of the agent that was renamed.
+func TestAgenityEndsWhileANewAgentWithAnOldNameStarts(t *testing.T) {
+	r := withContainers(t)
+	ends := filepath.Join(t.TempDir(), "ends")
+	podman, err := exec.LookPath("podman")
+	ok(t, err)
+	write(t, podman, "#!/bin/sh\ncase \"$1\" in\nrun) exec sleep 60 ;;\ninspect) printf 'running\\t\\n' ;;\nstop) for last; do :; done; echo \"$last\" >> "+ends+" ;;\nesac\n")
+	spec := SpawnSpec{Name: "worker", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir(), ByPerson: true}
+	_, _, err = r.Spawn(spec)
+	ok(t, err)
+	ok(t, r.Rename("worker", "frontend"))
+	r.mu.Lock()
+	r.gitAccess = func(string) []string { // asked in the middle of a start
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.stopping = true
+		return nil
+	}
+	r.mu.Unlock()
+	spec.GitAccess = true
+	if _, _, err = r.Spawn(spec); !errors.Is(err, errStopping) {
+		t.Fatalf("the start gives %v", err)
+	}
+	if got := mustRead(t, ends); got != "chepherd-agent-worker-2\n" {
+		t.Errorf("ended were\n%s", got)
 	}
 }
 

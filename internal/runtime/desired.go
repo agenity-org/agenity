@@ -540,6 +540,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 // name: then the new one has a number behind it. With the same container podman would end
 // the agent that was renamed. Before 0.12.2 two such agents got one home. They keep it,
 // because both have their conversations there.
+//
+// An agent that is gone leaves its home for the next one of its name. In a folder with a
+// number a file says which name that is.
 func (r *Runtime) placeLocked(d *desired) string {
 	taken := map[string]bool{}
 	for _, other := range r.desired {
@@ -552,14 +555,26 @@ func (r *Runtime) placeLocked(d *desired) string {
 	place := name
 	for n := 2; ; n++ {
 		if !taken[place] {
-			// An agent that is gone left its home, and only one of the same name gets that.
-			_, err := os.Lstat(filepath.Join(r.stateDir, "agents", place))
-			if place == name || d.home != "" || err != nil {
+			if place == name || d.home != "" {
+				return place
+			}
+			file := r.whose(place)
+			of, _ := os.ReadFile(file)
+			if _, err := os.Lstat(filepath.Dir(file)); err != nil || string(of) == name {
+				err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte(name), 0o600))
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "[agenity] the next agent %q does not find the home of this one, %s: %v\n", name, filepath.Dir(file), err)
+				}
 				return place
 			}
 		}
 		place = fmt.Sprintf("%s-%d", name, n)
 	}
+}
+
+// whose is the file with the name of the agent that has this place.
+func (r *Runtime) whose(place string) string {
+	return filepath.Join(r.stateDir, "agents", place, "name")
 }
 
 // giveBack ends a start that failed. Whoever started an agent for the first time
