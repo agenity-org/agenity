@@ -18,6 +18,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- **With podman or docker, Agenity goes on looking for the container of a new agent.** When podman or docker answered with an error about the container of a new agent, Agenity stopped looking after about 20 seconds, and only a line in its terminal said so. Now it tells you, with the reason that podman or docker gives, and goes on looking. It says when the container runs, or that the agent has ended without it.
 - **A right click in a terminal opens one menu.** The one of the pane covered "Paste".
 - **After your laptop slept, a terminal goes on by itself.** The screen could stand still until the first key.
 - **A sign-in gate that renews your sign-in with a redirect on its own address closes no terminal any more.**

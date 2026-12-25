@@ -1723,38 +1723,46 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // podman run itself exits 0 — the session is "spawned" but the PTY is
 // forever silent. Loud stderr + HumanInbox on failure; no-op on BareExec.
 // A busy machine can take longer than grace to start a container, so it asks again while
-// podman's client is there and names no error. Nobody can tell then whether it will run. So
-// after ten times the person hears that it takes long, not that it failed, and later how
-// it went. The name is the container's: the agent may have another one by now.
+// podman's client is there and names no error, also when podman does not answer about the
+// container. Nobody can tell then whether it will run. So after ten times the person hears
+// that it takes long, not that it failed, and later how it went. The name is the
+// container's: the agent may have another one by now.
 func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
 	begin := time.Now()
 	after := func() time.Duration { return time.Since(begin).Round(time.Second) }
 	for n := 1; ; n++ {
 		time.Sleep(grace)
-		done, runs := r.checkContainer(info, name, n == 10)
-		if runs && n > 10 {
+		done, runs, err := r.checkContainer(info, name)
+		switch {
+		case n > 10 && runs:
 			r.tell("container-start-slow", fmt.Sprintf("agent %q: its container runs now, %s after the start.", name, after()))
+		case n > 10 && done && err != nil:
+			r.tell("container-start-slow", fmt.Sprintf("agent %q has ended, %s after the start, and Agenity never saw its container run (%v).", name, after(), err))
 		}
 		if done {
 			return
 		}
 		if n == 10 {
-			r.tell("container-start-slow", fmt.Sprintf("agent %q: its container does not run yet, %s after the start. On a busy machine, or with very many files, that can take minutes. "+
-				"Agenity goes on looking and says when it runs. If you do not want to wait, stop the agent.", name, after()))
+			state := fmt.Sprintf("its container does not run yet, %s after the start", after())
+			if err != nil {
+				state = fmt.Sprintf("Agenity cannot see yet whether its container runs, %s after the start (%v)", after(), err)
+			}
+			r.tell("container-start-slow", fmt.Sprintf("agent %q: %s. On a busy machine, or with very many files, a start can take minutes. "+
+				"Agenity goes on looking and says when it runs. If you do not want to wait, stop the agent.", name, state))
 			grace *= 5
 		}
 	}
 }
 
-// checkContainer asks once and returns whether that is enough, and whether the container
-// runs. It says nothing when somebody stopped the agent or the daemon ends meanwhile, and
-// when one that came back has ended: then no container is right.
-func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (done, runs bool) {
+// checkContainer asks once and returns whether that is enough, whether the container runs,
+// and why podman does not say it. It says nothing when somebody stopped the agent or the
+// daemon ends meanwhile, and when one that came back has ended: then no container is right.
+func (r *Runtime) checkContainer(info *SessionInfo, name string) (done, runs bool, err error) {
 	r.mu.Lock()
 	gone := func() bool { return info.stopped || r.stopping || r.eventsClosed }
 	if gone() {
 		r.mu.Unlock()
-		return true, false
+		return true, false, nil
 	}
 	r.eventWG.Add(1) // Close waits for it
 	defer r.eventWG.Done()
@@ -1764,16 +1772,16 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (don
 	over, ended := gone(), info.Exited
 	r.mu.Unlock()
 	if over || running && err == nil {
-		return true, !over
+		return true, !over, nil
 	}
-	if !ended && ociErr == "" && !(late && err != nil) {
-		return false, false
+	if !ended && ociErr == "" {
+		return false, false, err
 	}
 	if err != nil {
 		// inspect failure — either the container doesn't exist any more
 		// or podman/docker is broken. Emit a warning but don't fire failure.
 		fmt.Fprintf(os.Stderr, "[chepherd-probe] %s: inspect error: %v\n", name, err)
-		return true, false
+		return true, false, err
 	}
 	msg := fmt.Sprintf("[failure] agent %q container failed to start", name)
 	if ociErr != "" {
@@ -1787,7 +1795,7 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string, late bool) (don
 		Body:  msg,
 		Meta:  map[string]any{"name": name, "oci_error": ociErr},
 	})
-	return true, false
+	return true, false, nil
 }
 
 // markExited flips the session's Exited flag + records its exit code.
