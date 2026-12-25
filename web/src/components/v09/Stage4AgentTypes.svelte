@@ -47,27 +47,12 @@
     { slug: 'lean-coder',  label: 'lean-coder (free: Cerebras/Groq/Gemini/Qwen)' },
   ];
 
-  // Hardcoded model list per agent type. v0.9.2 scope: per-flavor
-  // canonical IDs that Anthropic's API + each CLI's --model flag
-  // actually accept.
-  //
-  // #244 — claude-code IDs corrected (operator-blocked when claude-opus-4
-  // returned 401-equivalent from Anthropic API). The form
-  // `claude-opus-4` is a CLI alias surfaced by --help's docstring but
-  // NOT a canonical API model ID; the API rejects it. Canonical form
-  // is versioned: `claude-{family}-{major}-{minor}` per the actual
-  // binary's model registry. String-grep on the binary at /usr/bin/claude
-  // confirms `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-4-5`
-  // as the current canonical forms; --help's own example uses
-  // `claude-sonnet-4-6`. Dated suffixes (e.g. `-20251001`) also accepted
-  // but operator wants the shortest-stable form for UI clarity.
-  //
-  // Pinned by Stage4AgentTypes.models.test.js as a regression gate so
-  // a future model rev that drops one of these IDs surfaces at CI.
-  //
-  // Refs #237 #244.
+  // The models that the wizard offers for each kind of agent; the first one is chosen
+  // at the start. For claude-code the full name with its version: the API refuses the
+  // short ones, such as `claude-opus-4` (#244). scripts/check-stage4-model-ids.sh
+  // looks after this list.
   const MODELS_BY_TYPE = {
-    'claude-code': ['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
+    'claude-code': ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
     'codex-cli':   ['gpt-5-codex', 'gpt-4-codex'],
     'aider':       ['claude-opus-4-7', 'claude-sonnet-4-6', 'gpt-5', 'gpt-4', 'gpt-4-turbo'],
     'qwen-code':   ['qwen3-coder-plus', 'qwen3-coder'],

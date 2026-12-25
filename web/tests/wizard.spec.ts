@@ -484,7 +484,7 @@ test.describe('a changed choice', () => {
     await expect(teamName(page)).toHaveValue('my-team'); // the person wrote it
     await next(page);
     await expect(page.getByLabel('Agent type for qa')).toHaveValue('claude-code');
-    await expect(page.getByLabel('Model for backend')).toHaveValue('claude-opus-4-7');
+    await expect(page.getByLabel('Model for backend')).toHaveValue('claude-opus-5-6');
     await next(page);
     await expect(account(page, 'backend')).toHaveValue('');
     await expect(nextButton(page)).toBeDisabled();
