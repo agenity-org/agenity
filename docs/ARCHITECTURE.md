@@ -67,7 +67,7 @@ without the image no agent starts, and the answer says how to build it.
 | | A container for each agent | Without containers | One Pod on Kubernetes |
 |---|---|---|---|
 | When | podman has the agent image, or Docker runs | Neither | Daemon and agents in one container |
-| Home | Its own, `agents/<name>/home` | The person's real home, shared by all agents | One home, shared by all agents |
+| Home | Its own, `agents/<place>/home` | The person's real home, shared by all agents | One home, shared by all agents |
 | Files it sees | Its home, its secrets, its work folder, a volume at `/workspace` | Everything the person can read | Everything in the container |
 | User | `agenity run` on Linux: your own user number. `scripts/start.sh`: a user of the image | The daemon's | The daemon's |
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
@@ -171,8 +171,8 @@ agent at `/workspace`; without containers, sign-ins and conversations in the per
 | Keys and accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
-| Tool settings of each agent, without its credential | `sessions/<name>/.mcp.json` | Yes |
-| Homes and secret files of agents | `agents/<name>/home`, `agents/<name>/secrets` | Yes |
+| Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
+| Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
 | Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
 | Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
@@ -264,7 +264,7 @@ vendors, git tokens and free entries.
   - every one that has a variable name, when a person starts it alone;
   - those of its own type, when it comes from a template, a saved team or another agent.
 - The Anthropic API key goes to `opencode` and `aider` only.
-- With containers, these keys stand neither on podman's or Docker's command line nor in the log. `agents/<name>/secrets` is in clear.
+- With containers, these keys stand neither on podman's or Docker's command line nor in the log. `agents/<place>/secrets` is in clear.
 
 ### Claude accounts
 

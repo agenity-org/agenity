@@ -1587,7 +1587,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 			_ = r.saveLocked(d)
 		}
 		r.mu.Unlock()
-		_ = r.stopContainer(spec.Name, closeClient(s))
+		_ = r.stopContainer(spec.place, closeClient(s))
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errStopping)
 	}
 	info.Icon, info.Paused = d.icon, d.paused
@@ -3057,6 +3057,9 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	}
 	if _, taken := r.byName[newName]; taken || r.wantedLocked(newName) != nil {
 		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
+	}
+	if d := r.wantedLocked(oldName); d != nil {
+		_ = os.Remove(r.whose(d.place)) // nobody gets its home by the old name
 	}
 	info.Name = newName
 	r.byName[newName] = r.byName[oldName]
