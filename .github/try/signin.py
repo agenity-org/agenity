@@ -96,13 +96,9 @@ with sync_playwright() as p:
     out(nxt.is_disabled(), 'without an account "Next" waits'); shot('accounts')
     dlg.get_by_text('Connect Claude account').first.click(); state = link(); shot('link')
     if CASE == 'wrong':
-        s, e = submit('wrong-code#' + state); shot('wrong'); out(bool(e) and 'NOTHING' not in e, f'a wrong code is refused after {s:.0f} s', e)
-        s, e = submit('good-code#' + state); shot('again')
-        print('RESULT', CASE, f'the right code in the same place after it, {s:.0f} s:', e or 'taken')
-        if e:
-            if dlg.get_by_role('button', name='Cancel').count(): dlg.get_by_role('button', name='Cancel').first.click()
-            page.wait_for_timeout(1500); dlg.get_by_text('Connect Claude account').first.click(); state = link(); s, e = submit('good-code#' + state)
-            out(e == '', f'after "Cancel" and a new link the right code is taken after {s:.0f} s', e)
+        s, e = submit('wrong-code#' + state); shot('wrong'); out('did not take this code' in e and s < 10, f'a wrong code is refused after {s:.0f} s', e)
+        b = dlg.get_by_role('button', name='Try again'); out(b.count() == 1, '"Try again" stands there'); b.click(); state = link()
+        s, e = submit('good-code#' + state); out(e == '', f'with the new link the right code is taken after {s:.0f} s', e)
     else:
         s, e = submit('good-code#' + state); out(e == '', f'the right code is taken after {s:.0f} s', e)
     page.wait_for_timeout(2500); shot('connected')
