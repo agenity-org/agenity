@@ -3207,30 +3207,33 @@ func (s *Server) claudeTokensHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.Vault == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"tokens": []any{}})
-		return
-	}
 	type tokenView struct {
 		ID        string    `json:"id"`
 		Label     string    `json:"label"`
 		CreatedAt time.Time `json:"created_at"`
 		UpdatedAt time.Time `json:"updated_at"`
+		Address   string    `json:"address,omitempty"`
+		Ended     bool      `json:"ended,omitempty"` // it needs a new sign-in
 	}
-	creds := s.Vault.ListByProvider("claude-oauth")
-	out := make([]tokenView, 0, len(creds))
-	for _, c := range creds {
-		out = append(out, tokenView{ID: c.ID, Label: c.Label, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
+	out := []tokenView{}
+	ended := s.rt.EndedAccounts()
+	if s.Vault != nil {
+		for _, c := range s.Vault.ListByProvider("claude-oauth") {
+			out = append(out, tokenView{ID: c.ID, Label: c.Label, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Ended: slices.Contains(ended, c.ID)})
+		}
 	}
 	// Also surface a synthetic "host" token if the host filesystem has
 	// claude-code logged in — lets the wizard show "Use host login" as an
 	// option even before the vault is seeded.
 	if home, err := os.UserHomeDir(); err == nil {
 		if _, statErr := os.Stat(filepath.Join(home, ".claude", ".credentials.json")); statErr == nil {
-			out = append(out, tokenView{ID: "host", Label: "Host login (~/.claude/.credentials.json)"})
+			out = append(out, tokenView{ID: "host", Label: "Host login (~/.claude/.credentials.json)",
+				Address: signedInAs(os.ReadFile(filepath.Join(home, ".claude.json"))), Ended: slices.Contains(ended, "host")})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
+	// shared: all agents use the one of the host.
+	_, shared := s.signInFile("")
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": out, "shared": shared})
 }
 
 // claudeTokensPaste accepts a raw credentials.json payload (the contents
@@ -3605,8 +3608,9 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Code  string `json:"code"`
-		Label string `json:"label"`
+		Code     string `json:"code"`
+		Label    string `json:"label"`
+		Replaces string `json:"replaces"` // the account that is connected again
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -3686,20 +3690,18 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// other copy's sign-in. "host" is the id claudeTokens lists for it.
 		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 30*time.Second)
 		s.signIns.end(name)
+		s.rt.SignedInAgain("host", "host")
 		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
 		return
 	}
-	label := body.Label
-	if label == "" {
-		label = "oauth-captured-" + time.Now().UTC().Format("2006-01-02-15:04")
-	}
-	id, err := s.Vault.Set("", "claude-oauth", label, "", string(data))
+	id, label, err := s.keepSignIn(body.Replaces, body.Label, string(data), filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	// Terminate the helper — its job is done.
 	s.signIns.end(name)
+	s.rt.SignedInAgain(body.Replaces, id)
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "label": label})
 }
 
