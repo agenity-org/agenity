@@ -669,8 +669,14 @@ func TestAQuestionStaysOpenWhileTheyWaitForAnAccount(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	if got := second.EndedAccounts(); !second.sharedHome() && len(got) == 0 {
+		t.Error("no account has ended, and both agents wait for one")
+	}
 	_ = p.vault.UpdateValue("work", signIn("work", time.Hour))
 	_ = p.vault.UpdateValue("test-token", signIn("newest", time.Hour))
+	if got := second.EndedAccounts(); len(got) != 0 {
+		t.Errorf("%q have ended, and both have a new sign-in", got)
+	}
 	second.SignedInAgain("test-token", "test-token")
 	until(t, "both are back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 2 })
 	until(t, "the one with an open question is told", func() bool { return len(p.heard("asked")) > 0 })
