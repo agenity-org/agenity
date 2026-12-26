@@ -230,6 +230,12 @@ func (r *Runtime) handOver(before, account string) {
 			on = append(on, *info)
 		}
 	}
+	for _, d := range r.desired { // one that does not run starts with it later
+		if before != account && d.state != stateRuns && d.spec.ClaudeAccount == before {
+			d.spec.ClaudeTokenID, d.spec.ClaudeAccount = "", account
+			_ = r.saveLocked(d)
+		}
+	}
 	r.mu.Unlock()
 	for _, info := range on {
 		container := containerNamePrefix(r.instanceUUID) + cmp.Or(info.container, info.Name)
