@@ -170,7 +170,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 	case errors.Is(err, errGitStalled):
 		return &GitRefusal{Words: server + " stopped answering, so the copy was ended. Try again."}
 	case private && !account:
-		return &GitRefusal{Private: true, Words: "This repository is private, or there is none at this address. For a private one, go back to “Where's the code?”, choose the service where it lies and connect your account."}
+		return &GitRefusal{Private: true, Words: "This repository is private, or there is none at this address. For a private one, choose the service where it lies, under “Where's the code?”, and connect your account."}
 	case has("Authentication failed", "could not read Username", "returned error: 401"):
 		return &GitRefusal{Private: true, Words: server + " does not accept the token of your account any more. Go back to “Where's the code?” and connect the account again."}
 	case private:

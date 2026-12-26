@@ -46,7 +46,9 @@ export async function standIn() {
     messages: [] as any[], // of the team, in Talk
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any> }>, // by the name of the agent; the others do not run
-    providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }],
+    providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
+    addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
+    boardError: '', // why the Board has no issues
     runtime: 'bare',
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
@@ -65,6 +67,7 @@ export async function standIn() {
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let helpers = 0;
   let runs = 1; // the number of the last run of an agent
+  let accounts = 1;
   let held: { text: string; until: Promise<void> } | null = null;
 
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
@@ -75,6 +78,7 @@ export async function standIn() {
     if (path === '/api/v1/sessions' && method === 'POST') {
       s.launched.push(body);
       await later(s.launchTakes);
+      if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
       s.sessions.push(agent(body.name));
@@ -115,11 +119,17 @@ export async function standIn() {
     }
     if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
     if (path === '/api/v1/git-providers' && method === 'POST') {
-      if (body.token !== 'good') return json({ error: 'the token was refused' }, 401);
-      const saved = { id: body.kind + '-2', kind: body.kind, display_name: 'other', registered_at: '2026-01-02T00:00:00Z' };
-      s.providers = [...s.providers.filter((p) => p.kind !== body.kind), saved]; // one token for each kind, as the daemon keeps them
-      return json(saved, 201);
+      if (body.repo_url.includes('nowhere')) return json({ error: 'nowhere.example.com does not answer.' }, 422);
+      if (body.token !== 'good') return json({ error: 'the token was refused' }, 422);
+      const saved = { id: body.kind + '-' + ++accounts, kind: body.kind, repo_url: body.repo_url, display_name: 'ada at ' + new URL(body.repo_url).host, commit_name: 'Ada Lovelace', registered_at: `2026-01-0${accounts}T00:00:00Z` };
+      s.providers = [...s.providers.filter((p) => p.kind !== body.kind || p.repo_url !== body.repo_url), saved]; // one token for each server, as the daemon keeps them
+      return json({ ok: true, id: saved.id });
     }
+    if (path === '/api/v1/repo-address') {
+      const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
+      return json(says, says.error ? 422 : 200);
+    }
+    if (path.startsWith('/api-v08/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
       s.vault.push({ id: 'key-' + body.provider, label: body.provider, provider: body.provider });

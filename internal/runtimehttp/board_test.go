@@ -116,8 +116,8 @@ func TestTheBoardSaysWhatToConnect(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 	h := newIssueHost(t, leak)
 	for _, tc := range []struct{ name, token, repo, want string }{
-		{"a token that has ended", "old", h.url + "/ada/app", "GitHub does not accept the stored token any more. Connect your GitHub account again in Settings, under Accounts & Providers."},
-		{"another repository", leak, h.url + "/ada/other", "The connected GitHub account (Work) may not see the issues of this repository. Connect one that may, in Settings, under Accounts & Providers."},
+		{"a token that has ended", "old", h.url + "/ada/app", "GitHub does not accept the stored token any more. Connect your GitHub account again when you start an agent, under “Where's the code?”."},
+		{"another repository", leak, h.url + "/ada/other", "The connected GitHub account (Work) may not see the issues of this repository. Connect one that may, when you start an agent, under “Where's the code?”."},
 		{"another server", leak, "https://git.example.org/ada/app", "The Board shows the issues of repositories on GitHub. This one is somewhere else."},
 		{"no repository", leak, h.url, "The Board shows the issues of repositories on GitHub. This one is somewhere else."},
 	} {
@@ -134,10 +134,10 @@ func TestTheBoardSaysWhatToConnect(t *testing.T) {
 	}
 
 	repo := boardRepo{api: "https://api.github.com/repos/ada/app"}
-	if got := repo.words(httpError(http.StatusNotFound), false).words; got != "To see the issues of this repository, connect your GitHub account in Settings, under Accounts & Providers." {
+	if got := repo.words(httpError(http.StatusNotFound), false).words; got != "To see the issues of this repository, connect your GitHub account when you start an agent, under “Where's the code?”." {
 		t.Errorf("without an account: %s", got)
 	}
-	if got := repo.words(httpError(http.StatusUnauthorized), true).words; got != "To move an issue, connect your GitHub account in Settings, under Accounts & Providers." {
+	if got := repo.words(httpError(http.StatusUnauthorized), true).words; got != "To move an issue, connect your GitHub account when you start an agent, under “Where's the code?”." {
 		t.Errorf("a move without an account: %s", got)
 	}
 }
