@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func git(t *testing.T, dir string, args ...string) string {
+func gitAs(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false"}, args...)...)
 	out, err := cmd.CombinedOutput()
@@ -37,24 +37,24 @@ func TestAStartGetsTheNewsOfAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 			origin := filepath.Join(t.TempDir(), "origin")
-			git(t, "/", "init", "--quiet", "--initial-branch=main", origin)
-			git(t, origin, "commit", "--quiet", "--allow-empty", "-m", "first")
+			gitAs(t, "/", "init", "--quiet", "--initial-branch=main", origin)
+			gitAs(t, origin, "commit", "--quiet", "--allow-empty", "-m", "first")
 			dir := filepath.Join(state, "workspaces", "git.example.org-o-r")
-			git(t, "/", "clone", "--quiet", origin, dir)
-			git(t, dir, "checkout", "--quiet", "-b", "mine")
-			git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
+			gitAs(t, "/", "clone", "--quiet", origin, dir)
+			gitAs(t, dir, "checkout", "--quiet", "-b", "mine")
+			gitAs(t, dir, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
 			put(t, filepath.Join(dir, "work"), "of an agent")
-			first := git(t, dir, "rev-parse", "origin/main")
-			git(t, origin, "commit", "--quiet", "--allow-empty", "-m", "second")
-			news := git(t, origin, "rev-parse", "main")
+			first := gitAs(t, dir, "rev-parse", "origin/main")
+			gitAs(t, origin, "commit", "--quiet", "--allow-empty", "-m", "second")
+			news := gitAs(t, origin, "rev-parse", "main")
 
 			// git runs what the settings of a clone name, and an agent writes them.
 			seen := filepath.Join(t.TempDir(), "seen")
-			git(t, dir, "config", "remote.origin.uploadpack", "env >> "+seen+"; git-upload-pack")
+			gitAs(t, dir, "config", "remote.origin.uploadpack", "env >> "+seen+"; git-upload-pack")
 			ran := filepath.Join(t.TempDir(), "ran")
 			for _, key := range []string{"core.fsmonitor", "core.sshCommand", "core.pager", "core.editor", "gpg.program", "credential.helper", "diff.external", "filter.x.smudge", "filter.x.clean"} {
-				git(t, dir, "config", key, "!env >> "+ran+" #")
-				git(t, dir, "config", "--add", key, "env >> "+ran+" #")
+				gitAs(t, dir, "config", key, "!env >> "+ran+" #")
+				gitAs(t, dir, "config", "--add", key, "env >> "+ran+" #")
 			}
 			hooks := t.TempDir()
 			for _, hook := range []string{"reference-transaction", "post-checkout", "pre-auto-gc"} {
@@ -83,20 +83,20 @@ esac
 `)
 			}
 
-			before := git(t, dir, "log", "--format=%H", "-3") + git(t, dir, "status", "--short", "--branch")
-			git(t, dir, "config", "core.hooksPath", hooks)
+			before := gitAs(t, dir, "log", "--format=%H", "-3") + gitAs(t, dir, "status", "--short", "--branch")
+			gitAs(t, dir, "config", "core.hooksPath", hooks)
 			for _, agent := range []string{"one", "two"} {
 				if _, _, err := r.Spawn(SpawnSpec{Name: agent, AgentSlug: "sovereign-shell", Cwd: dir}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			for end := time.Now().Add(20 * time.Second); git(t, dir, "rev-parse", "origin/main") == first && time.Now().Before(end); {
+			for end := time.Now().Add(20 * time.Second); gitAs(t, dir, "rev-parse", "origin/main") == first && time.Now().Before(end); {
 				time.Sleep(50 * time.Millisecond)
 			}
-			if now := git(t, dir, "rev-parse", "origin/main"); now != news {
+			if now := gitAs(t, dir, "rev-parse", "origin/main"); now != news {
 				t.Errorf("the clone knows %s, the server has %s", now, news)
 			}
-			if after := git(t, dir, "log", "--format=%H", "-3") + git(t, dir, "status", "--short", "--branch"); after != before {
+			if after := gitAs(t, dir, "log", "--format=%H", "-3") + gitAs(t, dir, "status", "--short", "--branch"); after != before {
 				t.Errorf("the work in the clone changed:\n%s\n%s", before, after)
 			}
 			if got(t, filepath.Join(dir, "work")) != "of an agent" {
@@ -143,9 +143,9 @@ func TestOnlyAClonesNewsAreFetched(t *testing.T) {
 	r, state := bareRuntime(t)
 	seen := filepath.Join(t.TempDir(), "seen")
 	mine := filepath.Join(t.TempDir(), "mine")
-	git(t, "/", "init", "--quiet", mine)
-	git(t, mine, "remote", "add", "origin", state)
-	git(t, mine, "config", "remote.origin.uploadpack", "echo yes > "+seen+"; false")
+	gitAs(t, "/", "init", "--quiet", mine)
+	gitAs(t, mine, "remote", "add", "origin", state)
+	gitAs(t, mine, "config", "remote.origin.uploadpack", "echo yes > "+seen+"; false")
 	r.fetchClone(&SessionInfo{}, "a", mine, os.Environ())
 	if _, err := os.Stat(seen); err == nil {
 		t.Error("git ran in a folder of the person")

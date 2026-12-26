@@ -129,7 +129,7 @@ export async function standIn() {
       const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
       return json(says, says.error ? 422 : 200);
     }
-    if (path.startsWith('/api-v08/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
+    if (path.startsWith('/api/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
       s.vault.push({ id: 'key-' + body.provider, label: body.provider, provider: body.provider });
