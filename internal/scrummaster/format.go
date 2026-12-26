@@ -7,8 +7,9 @@ import (
 
 // FormatSignalsForPrompt is the Go port of supervisor.py's
 // _fmt_signals_for_prompt(). Output must match the Python format
-// byte-for-byte so the same judge.md system prompt produces comparable
-// verdicts during shadow-mode A/B testing.
+// byte-for-byte, but for the lines about commits (see Signals), so the same
+// judge.md system prompt produces comparable verdicts during shadow-mode A/B
+// testing.
 func FormatSignalsForPrompt(s *Session, sig *Signals) string {
 	var b strings.Builder
 	w := &b
@@ -22,7 +23,6 @@ func FormatSignalsForPrompt(s *Session, sig *Signals) string {
 	fmt.Fprintf(w, "- last_founder_directive_age: %s\n", fmtAge(sig.LastFounderDirectiveAgeMin))
 	fmt.Fprintf(w, "- last_assistant_ends_with_tool_call: %v\n", sig.LastAssistantEndsWithTool)
 	fmt.Fprintf(w, "- monitor_running: %v\n", sig.MonitorRunning)
-	fmt.Fprintf(w, "- git_last_commit_age: %s\n", fmtAge(sig.GitLastCommitAgeMin))
 	fmt.Fprintf(w, "- tracker_mtime_age: %s\n", fmtAge(sig.TrackerMtimeAgeMin))
 	fmt.Fprintf(w, "- in_progress_count: %d  (backlog: %d)\n", sig.InProgressCount, sig.BacklogCount)
 	if len(sig.BannedPhraseHits) == 0 {
@@ -55,16 +55,6 @@ func FormatSignalsForPrompt(s *Session, sig *Signals) string {
 		fmt.Fprintf(w, "  (none unclaimed — either zero open issues or all are "+
 			"status/parked|uat|blocked-ext|completed)\n")
 	}
-	fmt.Fprintf(w, "Recent commits (last 60min, %d):\n", len(sig.CommitsLastHour))
-	for i, c := range sig.CommitsLastHour {
-		if i >= 8 {
-			break
-		}
-		fmt.Fprintf(w, "  - %s\n", c)
-	}
-	if len(sig.CommitsLastHour) == 0 {
-		fmt.Fprintf(w, "  (none)\n")
-	}
 	fmt.Fprintf(w, "Recent PR activity (last 60min, %d):\n", len(sig.PRsLastHour))
 	for i, p := range sig.PRsLastHour {
 		if i >= 5 {
@@ -87,12 +77,6 @@ func FormatSignalsForPrompt(s *Session, sig *Signals) string {
 	} else {
 		fmt.Fprintf(w, "- last_coach_at: %s\n", sig.LastCoachAt)
 	}
-	addr := "<nil>"
-	if sig.AddressedLastCoach != nil {
-		addr = fmt.Sprintf("%v", *sig.AddressedLastCoach)
-	}
-	fmt.Fprintf(w, "- addressed_last_coach: %s  "+
-		"(true = >=1 commit since coach; false = busy elsewhere or silent)\n", addr)
 	fmt.Fprintf(w, "- quiet_ratio_last_30min: %.2f  "+
 		"(0.0 = always active; 1.0 = silent all window; >0.30 is burst-idle pattern)\n",
 		sig.QuietRatioLast30Min)

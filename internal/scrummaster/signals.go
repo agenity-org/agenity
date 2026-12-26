@@ -25,7 +25,9 @@ type Session struct {
 
 // Signals is the bundle the judge sees. Field names + JSON shape match
 // the Python supervisor's _fmt_signals_for_prompt() output so the same
-// judge.md prompt works unchanged.
+// judge.md prompt works. Commits are not among them: the daemon runs no git
+// in the folder of an agent. Who needs them takes runtime.Changes, which looks
+// where the agent runs.
 type Signals struct {
 	Now                          time.Time
 	Events                       []CompressedEvent
@@ -34,7 +36,6 @@ type Signals struct {
 	LastFounderDirectiveAgeMin   *float64
 	LastAssistantEndsWithTool    bool
 	MonitorRunning               bool
-	GitLastCommitAgeMin          *float64
 	TrackerMtimeAgeMin           *float64
 	InProgressCount              int
 	BacklogCount                 int
@@ -45,11 +46,9 @@ type Signals struct {
 	LastSupervisorMessage        string
 	Repo                         string
 	CurrentInProgressTitles      []string
-	CommitsLastHour              []string
 	PRsLastHour                  []string
 	LastCoachTopic               string
 	LastCoachAt                  string
-	AddressedLastCoach           *bool
 	QuietRatioLast30Min          float64
 }
 
@@ -136,20 +135,12 @@ func BuildSignals(s *Session, state map[string]any) (*Signals, error) {
 	sig.LastUserMsgAgeMin = ageMin(lastUserTs, now)
 	sig.LastFounderDirectiveAgeMin = ageMin(lastDirectiveTs, now)
 
-	// git + tracker
-	if out, err := exec.Command("git", "-C", s.CWD, "log", "-1", "--format=%ct").Output(); err == nil {
-		var ts int64
-		fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &ts)
-		if ts > 0 {
-			t := time.Unix(ts, 0).UTC()
-			sig.GitLastCommitAgeMin = ageMin(t, now)
-		}
-	}
+	// tracker
 	if st, err := os.Stat(filepath.Join(s.CWD, "docs", "ledger", "TRACKER.md")); err == nil {
 		sig.TrackerMtimeAgeMin = ageMin(st.ModTime().UTC(), now)
 	}
 
-	// gh issues + commits + PRs
+	// gh issues + PRs
 	if s.GHRepo != "" {
 		sig.InProgressCount, sig.BacklogCount = ghIssueCounts(s.GHRepo)
 		sig.CurrentInProgressTitles = ghInProgressTitles(s.GHRepo, 5)
@@ -160,7 +151,6 @@ func BuildSignals(s *Session, state map[string]any) (*Signals, error) {
 		sig.BacklogCount = -1
 		sig.UnclaimedBacklogCount = -1
 	}
-	sig.CommitsLastHour = gitRecentCommits(s.CWD, 60)
 
 	// anti-theater carry-over from prior state
 	if lct, ok := state["last_coach_topic"].(string); ok {
@@ -168,13 +158,6 @@ func BuildSignals(s *Session, state map[string]any) (*Signals, error) {
 	}
 	if lca, ok := state["last_intervention_at"].(string); ok {
 		sig.LastCoachAt = lca
-		if coachDt, err := time.Parse(time.RFC3339, lca); err == nil {
-			if now.Sub(coachDt) < 90*time.Minute {
-				commitsSince := gitCommitsSince(s.CWD, coachDt)
-				addressed := len(commitsSince) > 0
-				sig.AddressedLastCoach = &addressed
-			}
-		}
 	}
 	if lm, ok := state["last_message"].(string); ok {
 		sig.LastSupervisorMessage = lm
@@ -401,7 +384,7 @@ func quietRatio(events []CompressedEvent, now time.Time, windowMin int) float64 
 	return quiet / float64(windowMin)
 }
 
-// ─── gh + git helpers ──────────────────────────────────────────────────────
+// ─── gh helpers ──────────────────────────────────────────────────────
 
 func ghIssueCounts(ghRepo string) (inProg, total int) {
 	out, err := exec.Command("gh", "issue", "list", "--repo", ghRepo,
@@ -507,42 +490,4 @@ func ghRecentPRs(ghRepo string, sinceMin int) []string {
 		out2 = append(out2, fmt.Sprintf("#%d [%s] %s", p.Number, p.State, firstN(p.Title, 90)))
 	}
 	return out2
-}
-
-func gitRecentCommits(cwd string, sinceMin int) []string {
-	out, err := exec.Command("git", "-C", cwd, "log",
-		fmt.Sprintf("--since=%d minutes ago", sinceMin),
-		"--format=%h %s", "-10").Output()
-	if err != nil {
-		return nil
-	}
-	var lines []string
-	for _, l := range strings.Split(string(out), "\n") {
-		l = strings.TrimSpace(l)
-		if l == "" {
-			continue
-		}
-		lines = append(lines, firstN(l, 120))
-	}
-	if len(lines) > 8 {
-		lines = lines[:8]
-	}
-	return lines
-}
-
-func gitCommitsSince(cwd string, since time.Time) []string {
-	out, err := exec.Command("git", "-C", cwd, "log",
-		"--since="+since.Format(time.RFC3339),
-		"--format=%h %s", "-20").Output()
-	if err != nil {
-		return nil
-	}
-	var lines []string
-	for _, l := range strings.Split(string(out), "\n") {
-		l = strings.TrimSpace(l)
-		if l != "" {
-			lines = append(lines, l)
-		}
-	}
-	return lines
 }
