@@ -46,6 +46,7 @@ The second day with your agents: a person walked through it in a browser, and th
 
 - **"Commit and push it" works in a repository that Agenity cloned.** The agents commit under the name of your connected account, with the address that keeps yours private. A name that you set yourself counts first. Until now git refused the commit, because it knew no name.
 - **Talk keeps the answers of your agents over a restart.** Answers from before this update were never saved and cannot come back.
+- A wrong or half copied code of Claude is said at once. It took 40 seconds, and nobody could understand the words.
 - When Agenity does not answer, the page says so instead of showing its agents as live.
 - The check before a launch no longer says that all accounts are valid when a sign-in has ended.
 - An account at a git host is saved only when the host accepts it, and what went wrong is said in plain words. The Board uses your connected GitHub account.

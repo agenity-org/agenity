@@ -113,7 +113,7 @@ export async function standIn() {
     if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
       s.submitted.push(body);
       if (body.code === 'late') return text('this sign-in has ended; start it again', 404);
-      if (body.code !== 'good') return text('credentials never appeared — did the auth code work?', 504);
+      if (body.code !== 'good') return text('Claude has not answered yet. Try the same code once more, or cancel and start again', 504);
       s.vault.push({ id: 'account-1', label: 'work', provider: 'claude-oauth' });
       return json({ id: 'account-1', label: 'work' });
     }
