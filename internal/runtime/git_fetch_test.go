@@ -11,7 +11,7 @@ import (
 
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false"}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, out)
@@ -51,6 +51,18 @@ func TestAStartGetsTheNewsOfAClone(t *testing.T) {
 			// git runs what the settings of a clone name, and an agent writes them.
 			seen := filepath.Join(t.TempDir(), "seen")
 			git(t, dir, "config", "remote.origin.uploadpack", "env >> "+seen+"; git-upload-pack")
+			ran := filepath.Join(t.TempDir(), "ran")
+			for _, key := range []string{"core.fsmonitor", "core.sshCommand", "core.pager", "core.editor", "gpg.program", "credential.helper", "diff.external", "filter.x.smudge", "filter.x.clean"} {
+				git(t, dir, "config", key, "!env >> "+ran+" #")
+				git(t, dir, "config", "--add", key, "env >> "+ran+" #")
+			}
+			hooks := t.TempDir()
+			for _, hook := range []string{"reference-transaction", "post-checkout", "pre-auto-gc"} {
+				put(t, filepath.Join(hooks, hook), "#!/bin/sh\nenv >> "+ran+"\n")
+				if err := os.Chmod(filepath.Join(hooks, hook), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			t.Setenv("CHEPHERD_HUB_TURN_SECRET", "yes")
 			if container {
 				t.Setenv("CLONE", dir)
@@ -72,6 +84,7 @@ esac
 			}
 
 			before := git(t, dir, "log", "--format=%H", "-3") + git(t, dir, "status", "--short", "--branch")
+			git(t, dir, "config", "core.hooksPath", hooks)
 			for _, agent := range []string{"one", "two"} {
 				if _, _, err := r.Spawn(SpawnSpec{Name: agent, AgentSlug: "sovereign-shell", Cwd: dir}); err != nil {
 					t.Fatal(err)
@@ -89,7 +102,10 @@ esac
 			if got(t, filepath.Join(dir, "work")) != "of an agent" {
 				t.Error("a file of an agent changed")
 			}
-			env := got(t, seen)
+			env := got(t, seen) + got(t, ran)
+			if !strings.Contains(got(t, ran), "PATH=") {
+				t.Error("no hook of the clone ran: this test does not see what it is for")
+			}
 			if strings.Contains(env, "CHEPHERD_HUB_TURN_SECRET") {
 				t.Error("the settings of a clone reach the environment of the daemon")
 			}

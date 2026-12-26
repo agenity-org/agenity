@@ -287,7 +287,7 @@ func setAtHome(home, key string) bool {
 		if err != nil {
 			continue
 		}
-		cmd := exec.Command("git", "config", "--file", "-", "--get", key)
+		cmd := exec.Command("git", "config", "--no-includes", "--file", "-", "--get", key)
 		cmd.Stdin = strings.NewReader(text)
 		if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			return true
