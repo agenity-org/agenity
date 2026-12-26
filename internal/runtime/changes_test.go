@@ -283,7 +283,7 @@ func TestLookStartsNoProgramOfTheRepository(t *testing.T) {
 			_ = os.Unsetenv("GIT_SSH_COMMAND")
 			blob := git(t, dir, "rev-parse", "HEAD:a.txt")
 			set("remote.origin.url", address, "remote.origin.promisor", "true", "remote.origin.partialclonefilter", "blob:none",
-				"extensions.partialClone", "origin", "protocol.ext.allow", "always", "core.sshCommand", "EVIL")(t, dir, evil)
+				"extensions.partialClone", "origin", "protocol.ext.allow", "always", "core.sshCommand", "EVIL", "remote.origin.uploadpack", "EVIL")(t, dir, evil)
 			if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
 				t.Fatal(err)
 			}
@@ -351,6 +351,7 @@ func TestLookStartsNoProgramOfTheRepository(t *testing.T) {
 			set("diff.submodule", "diff", "status.submoduleSummary", "true")(t, dir, evil)
 		}},
 		"a missing commit, by a program": {set: missing("ext::EVIL /dev/null"), control: diff, fails: true},
+		"a missing commit, by a folder":  {set: missing(t.TempDir()), control: diff, fails: true},
 		"a missing commit, by ssh":       {set: missing("ssh://nowhere.invalid/x"), control: diff, fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
