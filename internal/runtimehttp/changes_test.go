@@ -32,6 +32,9 @@ func TestChangesOfAnAgentInTheAPI(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, r)
+		if keep := rec.Header().Get("Cache-Control"); keep != "no-store" && rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d may be kept (%q), and the page never asks again", path, rec.Code, keep)
+		}
 		if err := json.Unmarshal(rec.Body.Bytes(), to); err != nil {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}

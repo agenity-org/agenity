@@ -12,6 +12,8 @@ import (
 // With ?file=<id of the list> it answers with the difference of that file. It only reads.
 func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	// First of all: a browser keeps a 410 for good, also when the agent runs again.
+	w.Header().Set("Cache-Control", "no-store")
 	if s.rt == nil {
 		s.sessionByName(w, r)
 		return
@@ -29,7 +31,6 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	} else {
 		answer, err = s.rt.Changes(r.Context(), name)
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, answer)
