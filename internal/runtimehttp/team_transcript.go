@@ -570,7 +570,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 	}
 
 	// Parse @-mentions and resolve to concrete recipients.
-	mentions := parseMentions(body)
+	mentions := mentionsIn(body, s.allAgents())
 	teamMembers := s.teamMembersOf(team)
 	recipients := resolveRecipients(mentions, teamMembers, s.teamMembersOf)
 
@@ -702,6 +702,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		"recipients":  recipients,
 		"delivered":   delivered,
 		"undelivered": undelivered,
+		"stopped":     s.stoppedOf(undelivered), // why: somebody stopped them
 		"created_at":  msg.CreatedAt,
 	}
 	if len(delivered)+len(undelivered) == 0 && forAgents(msg) {
