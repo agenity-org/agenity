@@ -4,6 +4,55 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-26
+
+The second day with your agents: a person walked through it in a browser, and this version repairs what they met.
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+
+### Added
+
+- **Changes**, a new tab: what an agent changed. It shows files that are new, changed or gone since the last commit, their lines, and the commits that are not sent yet. It works on a phone, and it only reads: to commit or push, ask the agent.
+- **Stop keeps the agent.** It stays in the list as "Stopped", and "Start" goes on where it was, also after a restart of Agenity. "Delete" removes it, and asks first; the files it worked on stay. Until now "Stop" removed the agent.
+- **A repository by its address.** "Where's the code?" takes the address of any public repository, without an account. Gitea lists its repositories now.
+- **The page says when Claude does not answer.** When the Claude sign-in of an agent has ended, the agent and one line at the top say so, with "Connect again" right there. Afterwards the agents go on by themselves and answer what was still open. When the limit of your plan is reached, the page says when the agent is free again, in your own time. A message in Talk says why there is no answer yet.
+- Settings, "Accounts & Providers", shows the Claude account with its address and its state. Before a second account replaces the first one for all agents, the page says so.
+- You can name the agents in the wizard. A name that is taken or not allowed is said at once, in plain words.
+- "..." at a team: add an agent, open its settings, or delete the team, also an empty one. It asks once and names the agents that are deleted with it.
+- On a phone each agent has the whole screen, with tabs to switch and a "..." for its menu.
+
+### Changed
+
+- **Restart goes on with the conversation.** It began a new one, without a word. "Start fresh" does that now, and asks first.
+- With more than four agents, a click on a name shows that agent in place of the one you used longest ago.
+- Talk opens on the team you chose last, and says who gets your message before you send it.
+- "Pause" is gone from the page: it held nothing back.
+- The card "On-prem" is gone from the wizard. What you saved there stands under Gitea.
+
+### Fixed
+
+- **"Commit and push it" works in a repository that Agenity cloned.** The agents commit under the name of your connected account, with the address that keeps yours private. A name that you set yourself counts first. Until now git refused the commit, because it knew no name.
+- **Talk keeps the answers of your agents over a restart.** Answers from before this update were never saved and cannot come back.
+- When Agenity does not answer, the page says so instead of showing its agents as live.
+- The check before a launch no longer says that all accounts are valid when a sign-in has ended.
+- An account at a git host is saved only when the host accepts it, and what went wrong is said in plain words. The Board uses your connected GitHub account.
+- A clone that makes no progress ends after two minutes, and "Back" works meanwhile. The last step says who works in the same folder already, and an existing clone hears what is new on the server when an agent starts.
+- After a restart or a rename an agent keeps its pane, and after a restart also the keyboard.
+- An agent that is started again finds its own home, also when another one was renamed from its name.
+- The token of an account goes only to the host of that account, also when a host sends on to another one.
+
 ## [0.12.3] — 2026-12-26
 
 **What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
