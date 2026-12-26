@@ -42,7 +42,7 @@ func builtinSet() []Template {
 	return []Template{
 		{
 			ID: "solo", Name: "Solo", Icon: "User",
-			Description: "One agent, every discipline. Exploration / quick spikes / personal projects.",
+			Description: "One agent for everything: a look around, a small repair, a project of your own.",
 			WhenToUse:   "Daily defaults; experimenting with a fresh repo; one-shot fixes.",
 			SizeLabel:   "1", SortOrder: 0, Visible: true,
 			Slots: []Slot{

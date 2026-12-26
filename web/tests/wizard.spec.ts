@@ -482,14 +482,14 @@ test.describe('a changed choice', () => {
     await next(page);
     await account(page, 'backend').selectOption('b');
     // The same shape once more is no change.
-    await page.getByRole('button', { name: 'Shape' }).click();
+    await page.getByRole('button', { name: 'Team', exact: true }).click();
     await card(page, 'Trio').click();
     await next(page); await next(page);
     await expect(skill(page, 0, 2)).toHaveText('✓');
     await next(page);
     await expect(page.getByLabel('Agent type for qa')).toHaveValue('qwen-code');
     // Another one is.
-    await page.getByRole('button', { name: 'Shape' }).click();
+    await page.getByRole('button', { name: 'Team', exact: true }).click();
     await card(page, 'Duo').click();
     await next(page); await next(page);
     await expect(skill(page, 0, 1)).toHaveText('·');
@@ -504,6 +504,8 @@ test.describe('a changed choice', () => {
 
   test('of the provider drops the repo of the other one', async ({ page }) => {
     await toRepo(page, 'Solo');
+    await expect(page.getByText('Choose where the code is to go on.')).toBeVisible();
+    await expect(nextButton(page)).toBeDisabled();
     await card(page, 'GitHub').click();
     await page.locator('.repo', { hasText: 'two' }).click();
     await expect(nextButton(page)).toBeEnabled();

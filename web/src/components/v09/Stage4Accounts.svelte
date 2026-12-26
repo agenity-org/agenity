@@ -354,10 +354,8 @@
 <div class="stage4">
   <h2>Which accounts do they use?</h2>
   <p class="lead">
-    Agenity injects credentials per agent. Pick an account for each one.
-    No account yet? Use a <strong>Get it free →</strong> link (no credit card).
-    <strong>Launch unlocks once every agent has an account</strong> — except
-    host-login flavors (gemini-cli / qwen-code / copilot), which are optional.
+    Your agents work with your account. Connect it once, then it is there for all of them.
+    <strong>You can launch when every agent has one.</strong> Only gemini-cli, qwen-code and copilot can do without.
   </p>
 
   {#if loading}

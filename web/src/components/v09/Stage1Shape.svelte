@@ -116,7 +116,7 @@
 
 <div class="stage1">
   <h2>What kind of workspace?</h2>
-  <p class="lead">Pick a team shape. The agent roster auto-fills — you can adjust on the next step.</p>
+  <p class="lead">Choose who works for you: one agent, or a team. You can change it in the next steps.</p>
 
   {#if loading}
     <p class="hint">Loading templates…</p>

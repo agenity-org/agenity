@@ -503,7 +503,7 @@
           <button class="primary" on:click={addMembership} disabled={!addTeam}>+ Add membership</button>
         </div>
       {:else if tab === 'actions'}
-        <p class="hint">Change the agent's @-address (name). The session, cwd, role, and history remain unchanged. To stop or restart it, right-click it in the list of agents.</p>
+        <p class="hint">Give the agent another name. Its conversation, its files and its role stay as they are. To stop or restart it, right-click it in the list of agents.</p>
         <label>New name <input bind:value={renameDraft} placeholder={agent?.name} /></label>
         <div class="row"><button class="primary" on:click={doRename} disabled={renaming || !renameDraft || renameDraft === agent?.name}>{renaming ? 'Renaming…' : 'Rename'}</button></div>
         {#if renameErr}<p class="err" role="alert">{renameErr}</p>{/if}

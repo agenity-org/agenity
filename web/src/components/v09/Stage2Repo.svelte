@@ -89,7 +89,7 @@
 
   // 6 provider cards in canonical order.
   const CARDS = [
-    { id: 'builtin',   name: 'Built-in',   sub: 'Embedded sandbox',     icon: 'Home',      kind: 'builtin'  },
+    { id: 'builtin',   name: 'Built-in',   sub: 'here, without an account', icon: 'Home',      kind: 'builtin'  },
     { id: 'github',    name: 'GitHub',     sub: 'github.com',           icon: 'GitHub',    kind: 'github'   },
     { id: 'gitlab',    name: 'GitLab',     sub: 'gitlab.com',           icon: 'GitLab',    kind: 'gitlab'   },
     { id: 'bitbucket', name: 'Bitbucket',  sub: 'bitbucket.org',        icon: 'Bitbucket', kind: 'bitbucket'},

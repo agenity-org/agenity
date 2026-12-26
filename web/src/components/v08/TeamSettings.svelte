@@ -170,7 +170,7 @@
           <div class="row confirm-row">
             <span class="confirm-label" data-testid="team-delete-question">
               Delete the team "{team.name}"?
-              {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back.
+              {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back. The files stay.
               {:else if ends}No agent is in it.{/if}
               Its conversation is no longer shown in Talk.
             </span>

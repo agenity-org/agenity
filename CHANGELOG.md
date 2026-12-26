@@ -28,7 +28,7 @@ The second day with your agents: a person walked through it in a browser, and th
 - A workspace without agents says how to begin, with one button, in place of empty panes.
 - **Stop keeps the agent.** It stays in the list as "Stopped", and "Start" goes on where it was, also after a restart of Agenity. "Delete" removes it, and asks first; the files it worked on stay. Until now "Stop" removed the agent.
 - **A repository by its address.** "Where's the code?" takes the address of any public repository, without an account. Gitea lists its repositories now.
-- **The page says when Claude does not answer.** When the Claude sign-in of an agent has ended, the agent and one line at the top say so, with "Connect again" right there. Afterwards the agents go on by themselves and answer what was still open. When the limit of your plan is reached, the page says when the agent is free again, in your own time. A message in Talk says why there is no answer yet.
+- **The page says when Claude does not answer.** When the Claude sign-in of an agent has ended, the agent and one line at the top say so, with "Connect again" right there. Afterwards the agents go on by themselves and answer what was still open. When the limit of your plan is reached, the page says when the agent is free again, in your own time. A message in Talk says why there is no answer yet. All this holds after a restart of Agenity, too.
 - Settings, "Accounts & Providers", shows the Claude account with its address and its state. Before a second account replaces the first one for all agents, the page says so.
 - You can name the agents in the wizard. A name that is taken or not allowed is said at once, in plain words.
 - "..." at a team: add an agent, open its settings, or delete the team, also an empty one. It asks once and names the agents that are deleted with it.
@@ -40,6 +40,7 @@ The second day with your agents: a person walked through it in a browser, and th
 - With more than four agents, a click on a name shows that agent in place of the one you used longest ago.
 - Talk opens on the team you chose last, and says who gets your message before you send it.
 - "Pause" is gone from the page: it held nothing back.
+- The wizard says in plain words what each step asks, and why "Next" is still off when no repository is chosen.
 - The card "On-prem" is gone from the wizard. What you saved there stands under Gitea.
 
 ### Fixed
@@ -52,6 +53,7 @@ The second day with your agents: a person walked through it in a browser, and th
 - An account at a git host is saved only when the host accepts it, and what went wrong is said in plain words. The Board uses your connected GitHub account.
 - A clone that makes no progress ends after two minutes, and "Back" works meanwhile. The last step says who works in the same folder already, and an existing clone hears what is new on the server when an agent starts.
 - A number such as #12 in Talk leads to the repository of the team, and stays plain text when the team has none.
+- Changes tells you to restart an agent that was started before you connected your git account: until then it cannot push.
 - After a restart or a rename an agent keeps its pane, and after a restart also the keyboard.
 - An agent that is started again finds its own home, also when another one was renamed from its name.
 - The token of an account goes only to the host of that account, also when a host sends on to another one.

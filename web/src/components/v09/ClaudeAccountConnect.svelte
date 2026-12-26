@@ -188,15 +188,14 @@
       <h4>Connect a Claude account</h4>
     </header>
     <p class="helper">
-      Agenity spawns a temporary capture agent that asks Claude for an OAuth URL.
-      You authorise it in your browser, paste back the code Claude shows you, and
-      Agenity stores the refresh-token in its vault. No tokens cross your clipboard manually.
+      Sign in to Claude in your browser, copy the code that Claude shows you, and paste it here.
+      Agenity keeps the sign-in for your agents.
     </p>
     {#if oauthError}
       <p class="connect-error" role="alert">⚠ {oauthError}</p>
     {/if}
     <button class="primary" onclick={beginOAuthLogin} disabled={oauthBusy}>
-      {oauthBusy ? 'Spawning…' : '+ Connect via Anthropic OAuth'}
+      {oauthBusy ? 'Starting…' : '+ Connect Claude'}
     </button>
   {:else if !oauthMode && oauthError}
     <!-- autostart errored before reaching the URL — show retry. -->
@@ -205,7 +204,7 @@
     </header>
     <p class="connect-error" role="alert">⚠ {oauthError}</p>
     <button class="primary" onclick={beginOAuthLogin} disabled={oauthBusy}>
-      {oauthBusy ? 'Spawning…' : 'Try again'}
+      {oauthBusy ? 'Starting…' : 'Try again'}
     </button>
   {:else}
     <header>
