@@ -120,6 +120,10 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	refuse := func(err error) {
+		status, words := gitHostWords(runtime.GitProviderKind(kind), tokenID, err)
+		writeJSON(w, status, map[string]any{"error": words})
+	}
 	switch action {
 	case "":
 		if r.Method != http.MethodGet {
@@ -128,7 +132,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err := s.discovery.Discover(context.Background(), kind, tokenID, secret)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			refuse(err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -139,7 +143,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err := s.discovery.Refresh(context.Background(), kind, tokenID, secret)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			refuse(err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -150,12 +154,12 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 		}
 		q := r.URL.Query().Get("q")
 		if _, err := s.discovery.Discover(context.Background(), kind, tokenID, secret); err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			refuse(err)
 			return
 		}
 		repos, err := s.discovery.Search(kind, tokenID, q)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			refuse(err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"repos": repos})
@@ -182,15 +186,22 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 		if k == "" {
 			return "", "", fmt.Errorf("provider kind %q has no discovery backend", p.Kind)
 		}
+		// The token goes to the host of the account. The repositories of the machine
+		// have neither.
+		if p.Token != "" {
+			host, err := discovery.For(k, p.RepoURL)
+			if err != nil {
+				return "", "", err
+			}
+			s.discovery.RegisterFor(tokenID, host)
+		}
 		return k, p.Token, nil
 	}
 	return "", "", fmt.Errorf("token-id %q not found", tokenID)
 }
 
 // mapGitProviderKind translates the existing git-provider kind names
-// to discovery.Kind values. "embedded" is the chepherd embedded Gitea,
-// resolved against its baked-in admin creds via a registered Gitea
-// provider (out of scope for this PR — TODO).
+// to discovery.Kind values. "embedded" has no token, so nothing is listed for it.
 func mapGitProviderKind(k string) discovery.Kind {
 	switch k {
 	case "github":

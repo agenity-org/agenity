@@ -100,7 +100,7 @@ func TestP1_682_RepoNameFromCwd(t *testing.T) {
 }
 
 // A genuinely unknown provider id (not "embedded", no persisted record)
-// must STILL return the clear "not registered" error — the fix must not
+// must STILL return the clear "not connected any more" error — the fix must not
 // swallow that diagnostic for real external providers.
 func TestP1_682_UnknownProvider_StillNotRegistered(t *testing.T) {
 	rt, err := runtime.New(t.TempDir())
@@ -110,9 +110,9 @@ func TestP1_682_UnknownProvider_StillNotRegistered(t *testing.T) {
 	s := &Server{rt: rt}
 	_, err = s.resolveProviderCwd(t.Context(), "github:does-not-exist", filepath.Join(t.TempDir(), "x"), "")
 	if err == nil {
-		t.Fatal("expected 'not registered' error for unknown provider, got nil")
+		t.Fatal("expected 'not connected' error for unknown provider, got nil")
 	}
-	if !strings.Contains(err.Error(), "not registered") {
-		t.Fatalf("unknown provider error = %q, want 'not registered'", err)
+	if !strings.Contains(err.Error(), "not connected any more") {
+		t.Fatalf("unknown provider error = %q, want 'not connected any more'", err)
 	}
 }

@@ -306,7 +306,7 @@ func TestNoGitRunsWhereAnAgentWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.write(filepath.Join(clone, "work"), "of an agent")
-	if rec := start("third"); rec.Code == http.StatusCreated || !strings.Contains(rec.Body.String(), "clone") {
+	if rec := start("third"); rec.Code == http.StatusCreated || !strings.Contains(rec.Body.String(), "there are other files already") {
 		t.Errorf("a folder with files and no repository: %d %s", rec.Code, rec.Body)
 	}
 	if h.read(filepath.Join(clone, "work")) != "of an agent" {
@@ -430,7 +430,7 @@ func TestTheAddressOfARepositoryIsNoOptionOfGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "x", "agent": "sovereign-shell", "provider_id": "p", "clone_url": "--help"})
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "repository '--help'") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "There is no repository at this address") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 	h.noContainer("an option")
