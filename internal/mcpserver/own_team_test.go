@@ -50,11 +50,11 @@ func TestAMovedAgentStartsOthersInItsNewTeam(t *testing.T) {
 				tools = append(tools, "spawn_worker")
 			}
 			for _, tool := range tools {
-				if got, err := boss(tool, map[string]any{"name": "by " + tool, "agent": "telling"}); err != nil || got.IsError {
+				if got, err := boss(tool, map[string]any{"name": "by-" + tool, "agent": "telling"}); err != nil || got.IsError {
 					t.Fatalf("%s: %+v, %v", tool, got, err)
 				}
-				t.Cleanup(func() { _ = rt.Stop("by " + tool) })
-				if got := roleOf(rt, "by "+tool); got != c.want+" worker" {
+				t.Cleanup(func() { _ = rt.Stop("by-" + tool) })
+				if got := roleOf(rt, "by-"+tool); got != c.want+" worker" {
 					t.Errorf("%s: the new one is %q, want it in %q", tool, got, c.want)
 				}
 			}
