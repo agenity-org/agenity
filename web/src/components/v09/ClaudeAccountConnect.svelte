@@ -87,7 +87,7 @@
   async function beginOAuthLogin() {
     left = false;
     oauthBusy = true; oauthError = ''; oauthURL = ''; oauthCode = '';
-    oauthStatus = 'Spawning capture agent…';
+    oauthStatus = 'Starting the sign-in…';
     try {
       const r = await fetch(`${API}/claude-tokens/login-begin`, { method: 'POST' });
       if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
@@ -95,7 +95,7 @@
       if (left) { endAgent(d.name); return; }
       oauthAgentName = d.name;
       oauthMode = true;
-      oauthStatus = 'Waiting for Claude to print the login URL…';
+      oauthStatus = 'Waiting for the link from Claude…';
       pollForOAuthURL();
     } catch (e) {
       oauthError = e.message || String(e);
@@ -121,7 +121,7 @@
       } catch {}
       if (left) return;
       if (attempts > 60) {
-        oauthError = 'Capture agent never printed a Claude login URL. Cancel and retry.';
+        oauthError = 'Claude gave no link to sign in with. Cancel and try again.';
         oauthBusy = false;
         return;
       }
@@ -136,7 +136,7 @@
       return;
     }
     oauthBusy = true; oauthError = '';
-    oauthStatus = 'Submitting code to capture agent…';
+    oauthStatus = 'Connecting…';
     const name = oauthAgentName;
     submitting = true;
     try {

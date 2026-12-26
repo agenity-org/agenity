@@ -441,6 +441,7 @@
   .status { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.04rem 0.34rem; border-radius: 6px; font-weight: 700; flex: 0 0 auto; }
   .status.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
   .status.paused, .status.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
   .status.exited, .status.offline, .status.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .ctl { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: background 0.14s ease, color 0.14s ease; }

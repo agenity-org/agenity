@@ -17,11 +17,15 @@ export function haltAdvice(s) {
 // is when an agent answered last.
 export function notAnswered(m, sessions) {
   const at = Date.parse(m.created_at);
-  return sessions
-    .filter((s) => m.delivered?.includes(s.name) && agentHalt(s) && !(Date.parse(s.halt.answered) >= at))
-    .map((s) => s.halt.kind === 'limit'
-      ? `${s.name} has not answered: the limit of the Claude plan is reached. It goes on by itself ${clock(s.halt.until)}.`
-      : `${s.name} has not answered: the Claude sign-in has ended. It answers after you connect again.`);
+  const who = {};
+  for (const s of sessions) {
+    if (!m.delivered?.includes(s.name) || !agentHalt(s) || Date.parse(s.halt.answered) >= at) continue;
+    const why = s.halt.kind === 'limit'
+      ? `the limit of the Claude plan is reached, free again ${clock(s.halt.until)}.`
+      : 'the Claude sign-in has ended. Connect again to get it.';
+    (who[why] ??= []).push(s.name);
+  }
+  return Object.entries(who).map(([why, names]) => `No answer yet from ${names.join(', ')}: ${why}`);
 }
 
 // "at 15:08" where the person is, with the day when that is not today.

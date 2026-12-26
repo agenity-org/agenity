@@ -527,7 +527,7 @@
   {/if}
 
   {#if !launchResults}
-    <details class="preflight-details">
+    <details class="preflight-details" open={preflight.anyFail}>
       <summary>
         <span class="pf-summary-label">Pre-flight</span>
         <span class="pf-summary-state">
