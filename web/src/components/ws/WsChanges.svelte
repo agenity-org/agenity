@@ -122,10 +122,8 @@
     return `${n} ${list.unsent === 1 ? 'is' : 'are'} not sent yet.`;
   });
 
-  let hint = $derived.by(() => {
-    if (files) return list.remote ? 'Ask the agent to commit and push, so that nothing is lost.' : 'Ask the agent to commit, so that nothing is lost.';
-    return list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost.' : '';
-  });
+  let filesHint = $derived(files ? `Ask the agent to commit${list.remote ? ' and push' : ''}, so that nothing is lost.` : '');
+  let commitsHint = $derived(!files && list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost.' : '');
 
   let who = $derived.by(() => {
     const names = list?.agents || [];
@@ -168,7 +166,7 @@
         <div class="list">
           <section aria-label="Changed files">
             <h3>{filesLine}</h3>
-            {#if hint}<p>{hint}</p>{/if}
+            {#if filesHint}<p>{filesHint}</p>{/if}
             {#if who}<p>{who}</p>{/if}
             {#if files}
               <ul>
@@ -190,6 +188,7 @@
           {#if commitsLine}
             <section aria-label="Commits that are not sent">
               <h3>{commitsLine}</h3>
+              {#if commitsHint}<p>{commitsHint}</p>{/if}
               {#if list.commits?.length}
                 <ul>
                   {#each list.commits as c (c.id)}

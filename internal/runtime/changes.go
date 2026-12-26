@@ -363,7 +363,7 @@ func readDifference(text string, cut bool) *Difference {
 			case strings.HasPrefix(line, "@@ "):
 				var from int
 				old, from, now = readPlace(line)
-				d.Parts = append(d.Parts, Part{From: from, Lines: []string{}})
+				d.Parts = append(d.Parts, Part{From: max(from, 1), Lines: []string{}})
 			case strings.HasPrefix(line, "Binary files "):
 				d.Binary = true
 			case strings.HasPrefix(line, "new file mode "), strings.HasPrefix(line, "deleted file mode "):
