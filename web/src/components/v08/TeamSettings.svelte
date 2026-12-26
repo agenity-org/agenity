@@ -5,34 +5,43 @@
     3. Settings — rename, change topology, delete team
 -->
 <script>
-  let { team, members, onClose, onChanged } = $props();
+  // askDelete opens the window on the question whether to delete the team;
+  // onAddAgent(name) opens the wizard for this team.
+  let { team, members, askDelete = false, onAddAgent = null, onClose, onChanged } = $props();
   const API = '/api-v08/v1';
-  let tab = $state('members');
+  let tab = $state(askDelete ? 'settings' : 'members');
 
   let renameDraft = $state(team?.name || '');
   let topologyDraft = $state(team?.topology || 'hub');
-  let confirmDelete = $state(false);
+  let confirmDelete = $state(askDelete);
+  let ends = $state(null);     // the agents a delete ends, stopped ones too; null = not known yet
+  let deleting = $state(false);
 
   let canonBody = $state('');
   let canonDraft = $state('');
   let canonEditing = $state(false);
   let refused = $state('');
 
+  // ask sends one, and gives the reason if it was not taken.
+  async function ask(path, method, body) {
+    try {
+      const r = await fetch(`${API}${path}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      });
+      if (r.ok) return '';
+      const d = await r.json().catch(() => null);
+      return d?.error?.replace(/^runtime\.\w+: /, '') || `Agenity answered with ${r.status}.`;
+    } catch {
+      return 'Agenity does not answer.';
+    }
+  }
+
   // change sends one, and says whether it was taken. If not, the window stays open
   // and shows why.
   async function change(path, method, body) {
     refused = '';
-    try {
-      const r = await fetch(`${API}/teams/${encodeURIComponent(team.name)}${path}`, {
-        method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
-      });
-      if (r.ok) return true;
-      const d = await r.json().catch(() => null);
-      refused = d?.error?.replace(/^runtime\.\w+: /, '') || `Agenity answered with ${r.status}.`;
-    } catch {
-      refused = 'Agenity does not answer.';
-    }
-    return false;
+    refused = await ask(`/teams/${encodeURIComponent(team.name)}${path}`, method, body);
+    return !refused;
   }
 
   // Esc closes the modal. Operator request 2026-05-29.
@@ -63,10 +72,33 @@
     onChanged?.();
     onClose?.();
   }
+  async function lookUpAgents() {
+    ends = null;
+    try {
+      const r = await fetch(`${API}/sessions`);
+      const d = await r.json();
+      ends = (d.sessions || []).filter((s) => s.team === team.name).map((s) => s.name).sort();
+    } catch {
+      refused = 'Agenity does not answer.';
+    }
+  }
+  $effect(() => { if (confirmDelete) lookUpAgents(); });
+
+  // A team goes with its agents. One that cannot be deleted keeps the team, and
+  // the window says which one and why.
   async function deleteTeam() {
-    if (!(await change('', 'DELETE'))) return;
+    deleting = true;
+    refused = '';
+    const whys = await Promise.all(ends.map(async (name) => {
+      const why = await ask(`/sessions/${encodeURIComponent(name)}`, 'DELETE');
+      return why && `${name}: ${why}`;
+    }));
+    refused = whys.filter(Boolean).join(' ');
+    const gone = !refused && (await change('', 'DELETE'));
+    deleting = false;
     onChanged?.();
-    onClose?.();
+    if (gone) onClose?.();
+    else lookUpAgents();
   }
   async function saveCanon() {
     if (!(await change('/canon', 'PUT', { body: canonDraft }))) return;
@@ -89,7 +121,7 @@
     <div class="body">
       {#if refused}<p class="refused" role="alert">{refused}</p>{/if}
       {#if tab === 'members'}
-        <p class="hint">All agents in this team. Click "+ Add agent to this team" to spawn a new agent and auto-join it.</p>
+        <p class="hint">The agents in this team.</p>
         <table>
           <thead><tr><th>Name</th><th>Role</th><th>Joined</th></tr></thead>
           <tbody>
@@ -100,11 +132,15 @@
                 <td>{m.joined_at ? new Date(m.joined_at).toLocaleString() : '—'}</td>
               </tr>
             {/each}
-            {#if !members?.length}<tr><td colspan="3" class="empty">No memberships yet.</td></tr>{/if}
+            {#if !members?.length}<tr><td colspan="3" class="empty">No agents yet.</td></tr>{/if}
           </tbody>
         </table>
         <div class="row">
-          <button class="primary" on:click={() => { window.dispatchEvent(new CustomEvent('chepherd-add-member', { detail: { team: team.name } })); onClose?.(); }}>+ Add agent to this team</button>
+          <button class="primary" on:click={() => {
+            if (onAddAgent) { onAddAgent(team.name); return; }
+            window.dispatchEvent(new CustomEvent('chepherd-add-member', { detail: { team: team.name } }));
+            onClose?.();
+          }}>+ Add agent to this team</button>
         </div>
       {:else if tab === 'canon'}
         <p class="hint">Team CLAUDE.md — shared rules, prompts, and conventions every member reads each tick.</p>
@@ -119,7 +155,7 @@
           <div class="row"><button class="ghost" on:click={() => (canonEditing = true)}>Edit</button></div>
         {/if}
       {:else if tab === 'settings'}
-        <p class="hint">Rename the team or change its topology. Deletion only works if no live agents are still rooted in this team (move or stop them first).</p>
+        <p class="hint">Rename the team or change its topology.</p>
         <div class="settings-grid">
           <label>Team name<input bind:value={renameDraft} /></label>
           <label>Topology
@@ -132,13 +168,22 @@
         </div>
         {#if confirmDelete}
           <div class="row confirm-row">
-            <span class="confirm-label">Delete team "{team.name}"? Members become unaffiliated.</span>
-            <button class="danger" on:click={deleteTeam}>Confirm delete</button>
-            <button class="ghost" on:click={() => (confirmDelete = false)}>Cancel</button>
+            <span class="confirm-label" data-testid="team-delete-question">
+              Delete the team "{team.name}"?
+              {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back.
+              {:else if ends}No agent is in it.{/if}
+              Its conversation is no longer shown in Talk.
+            </span>
+            <button class="danger" disabled={!ends || deleting} on:click={deleteTeam}>{deleting ? 'Deleting…' : 'Delete team'}</button>
+            <button class="ghost" disabled={deleting} on:click={() => (confirmDelete = false)}>Cancel</button>
           </div>
         {:else}
           <div class="row">
-            <button class="danger" on:click={() => (confirmDelete = true)}>🗑 Delete team</button>
+            {#if team.name === 'default'}
+              <span class="hint">This team always stays. Its agents can be stopped one by one.</span>
+            {:else}
+              <button class="danger" on:click={() => (confirmDelete = true)}>🗑 Delete team</button>
+            {/if}
             <span style="flex:1"></span>
             <button class="ghost" on:click={onClose}>Cancel</button>
             <button class="primary" on:click={saveSettings}>Save</button>
@@ -177,4 +222,14 @@
   button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 6px; padding: 0.45rem 0.95rem; cursor: pointer; }
   .confirm-row { background: color-mix(in srgb, var(--danger) 8%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); border-radius: 6px; padding: 0.5rem 0.7rem; gap: 0.6rem; }
   .confirm-label { flex: 1; color: var(--fg); font-size: 0.87rem; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  @media (max-width: 719px) {
+    .modal { max-height: 100%; }
+    .body { padding: 0.8rem; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .row { flex-wrap: wrap; }
+    .confirm-label { flex-basis: 100%; }
+    button { min-height: 40px; min-width: 40px; }
+    input, select, textarea { min-height: 40px; font-size: 16px; }
+  }
 </style>

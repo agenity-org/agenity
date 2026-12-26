@@ -154,6 +154,13 @@
     focusedSession || boundSession || null
   );
 
+  // menuAt opens the menu of the right click under a "⋯" button.
+  function menuAt(e, open, name) {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    open(name, r.left, r.bottom);
+  }
+
   function choose(name) { onsetagent(name); pickerOpen = false; }
   function chooseWidget(w) { onsetwidget(w); widgetMenuOpen = false; }
   function statusLabel(s) {
@@ -196,7 +203,7 @@
     }
     const out = [];
     for (const [tn, arr] of byTeam) {
-      if (!arr.length) continue;
+      if (!arr.length && (q || tn === 'default')) continue;   // an empty team can be deleted here
       arr.sort((a, b) => {
         const al = a.exited ? 1 : 0, bl = b.exited ? 1 : 0;
         if (al !== bl) return al - bl;
@@ -257,18 +264,22 @@
           <span class="sess-count">{liveCount} live</span>
         </div>
         <div class="sess-scroll">
-          {#if sessionGroups.length === 0}
+          {#if sessionGroups.length === 0 || !sessions.length}
             <div class="hollow sm">{sessions.length ? 'No matches' : 'No agents yet'}</div>
           {/if}
           {#each sessionGroups as g (g.team)}
             <div class="sess-team">
               <!-- #11 right-click a team label → Team settings -->
+              <div class="team-row">
               <button
                 class="team-label"
                 title={`${g.team} — right-click for team settings`}
                 oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onteamctxmenu(g.team, e.clientX, e.clientY); }}
                 onclick={(e) => e.stopPropagation()}
               >{g.team}</button>
+              <button class="srow-act more" title="More" aria-label={`More for team ${g.team}`} onclick={(e) => menuAt(e, onteamctxmenu, g.team)}>⋯</button>
+              </div>
+              {#if !g.agents.length}<div class="team-empty">no agents</div>{/if}
               {#each g.agents as s (s.name)}
                 {@const sid = agentIdentity(s)}
                 {@const st = statusLabel(s)}
@@ -293,7 +304,8 @@
                        click-to-focus + right-click-for-menu with only the
                        open-in-new-pane affordance here. -->
                   <span class="srow-acts">
-                    <button class="srow-act" title="Open in a new pane" aria-label={`Open ${s.name} in a new pane`} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }}>＋</button>
+                    <button class="srow-act more" title="More" aria-label={`More for ${s.name}`} onclick={(e) => menuAt(e, onagentctxmenu, s.name)}>⋯</button>
+                    <button class="srow-act new-pane" title="Open in a new pane" aria-label={`Open ${s.name} in a new pane`} onclick={(e) => { e.stopPropagation(); onopenagentnew(s.name); }}>＋</button>
                   </span>
                 </div>
               {/each}
@@ -334,7 +346,7 @@
     {:else if node.widget === 'transcript'}
       <!-- No team prop: TeamTranscript defaults to the first real team
            (the "all" aggregate was removed from the picker, 991e700). -->
-      <div class="full-host"><TeamTranscript /></div>
+      <div class="full-host"><TeamTranscript known={teams} {sessions} /></div>
     {:else if node.widget === 'inspector'}
       <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
     {:else if node.widget === 'mesh'}
@@ -474,7 +486,9 @@
   .srow-dot.exited, .srow-dot.offline { background: var(--calm-fg-faint); }
   .srow-acts { display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 0 auto; }
   .srow-act { width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; line-height: 1; opacity: 0; transition: opacity 0.13s ease, background 0.13s ease, color 0.13s ease; }
-  .srow:hover .srow-act { opacity: 1; }
+  .srow:hover .srow-act, .team-row:hover .srow-act, .srow-act:focus-visible { opacity: 1; }
+  .team-row { display: flex; align-items: center; padding-right: 0.5rem; }
+  .team-empty { padding: 0.2rem 0.5rem; font-size: 0.72rem; color: var(--calm-fg-faint); }
   .srow-act:hover { background: var(--calm-chip); color: var(--calm-accent); }
 
   .feed { height: 100%; overflow: auto; padding: 0.7rem; display: flex; flex-direction: column; gap: 0.4rem; color: var(--calm-fg); }
@@ -505,4 +519,22 @@
   .ev-kind { color: var(--calm-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ev-actor { color: var(--calm-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ev-body { color: var(--calm-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Where there is no mouse to hover with, the way to the menu is always there. */
+  @media (max-width: 719px), (pointer: coarse) {
+    .srow-act.more { opacity: 1; width: 40px; height: 40px; font-size: 1.1rem; }
+    .srow { min-height: 44px; padding-top: 0.1rem; padding-bottom: 0.1rem; }
+    .team-label { min-height: 40px; }
+  }
+  /* A phone shows one pane at a time: nothing to split, close or lay out. */
+  @media (max-width: 719px) {
+    .leaf { border: 0; border-radius: 0; box-shadow: none; }
+    .leaf-head { padding: 0.15rem 0.4rem; }
+    .leaf-head:not(:has(.agent-pill)), .leaf-head .wbtn-wrap, .head-right, .srow-act.new-pane { display: none; }
+    .agent-pill { min-height: 40px; }
+    .menu-item { min-height: 44px; }
+    .sess-search input, .ev-bar input { min-height: 40px; font-size: 16px; }
+    .srow-name { font-size: 0.95rem; }
+    .srow-role { font-size: 0.78rem; }
+  }
 </style>

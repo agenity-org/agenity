@@ -149,4 +149,10 @@
 
   .strip-add { width: 28px; height: 28px; flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px dashed var(--calm-border-strong); color: var(--calm-fg-muted); border-radius: 8px; cursor: pointer; font-size: 0.9rem; margin-left: 0.2rem; }
   .strip-add:hover { color: var(--calm-accent); border-color: var(--calm-accent); }
+
+  @media (max-width: 719px) {
+    .chip { width: auto; min-width: 72px; max-width: 9.5rem; flex: 0 0 auto; height: 40px; }
+    .chip-close, .chip-num { display: none; }
+    .strip-add { width: 40px; height: 40px; }
+  }
 </style>

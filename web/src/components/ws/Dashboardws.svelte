@@ -47,6 +47,7 @@
   import '@xterm/xterm/css/xterm.css';
   import WsPane from './WsPane.svelte';
   import WsStrip from './WsStrip.svelte';
+  import PhoneTabs from './PhoneTabs.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
@@ -115,6 +116,7 @@
   let fontSize = $state(14);
   let showSettings = $state(false);
   let showWizard = $state(false);
+  let wizardTeam = $state('');         // the wizard adds to this team; '' = the person names one
   // Whether the daemon takes a token. It says so itself on /healthz, null until then.
   // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
   let takesToken = $state(null);
@@ -144,10 +146,13 @@
   // ---- agent / team editors (reused v08, opened from context menus) ----
   let editAgent = $state(null);        // session object | null
   let editTeam = $state(null);         // team object | null
+  let editTeamDelete = $state(false);  // its window opens on the question "delete?"
 
   // ---- responsive ----
   let narrow = $state(false);
   let tight = $state(false);
+  let phoneFit = $state('');           // on a phone: the height above its keyboard
+  let phoneChose = $state({});         // workspaceId -> true once a tab was tapped there
 
   // ---- rename + context menus ----
   let renamingId = $state('');
@@ -298,7 +303,7 @@
     // If a TERMINAL leaf just got focus, remember it as most-recent for this
     // workspace so a later Sessions-row click rebinds THIS terminal.
     const leaf = T.findLeaf(activeWs.layout, id);
-    if (leaf?.widget === 'terminal') pushTermMru(activeWs.id, id);
+    if (leaf?.widget === 'terminal') { pushTermMru(activeWs.id, id); pushMRU(leaf.config?.agent); }
   }
   function setMaxLeaf(id) { if (activeWs) wsMax = { ...wsMax, [activeWs.id]: id }; }
 
@@ -420,9 +425,10 @@
       workspaces = workspaces.map((x) => (x.id === w.id ? { ...x, layout: nextLayout } : x));
       // Keep focus valid: if the focused leaf vanished in the rebuild, move
       // focus to the first terminal of the fresh grid.
+      // The same agent keeps it, if a pane still shows him.
       const focused = wsFocus[w.id];
       if (!focused || !T.findLeaf(nextLayout, focused)) {
-        const firstTermId = firstTerminalLeafId(nextLayout);
+        const firstTermId = terminalOf(nextLayout, T.findLeaf(w.layout, focused)?.config?.agent) || firstTerminalLeafId(nextLayout);
         if (firstTermId) { wsFocus = { ...wsFocus, [w.id]: firstTermId }; pushTermMru(w.id, firstTermId); }
       }
     }
@@ -460,29 +466,38 @@
   // The ≤4 currently-visible agents on the active desktop (for chip highlight).
   let visibleAgents = $derived(activeWs ? visibleAgentsFor(activeWs.id, workRoster) : []);
 
-  // Toggle an agent into / out of the visible ≤4 on the active auto desktop.
-  // Selecting a new agent when 4 are already visible swaps OUT the first
-  // (oldest-bound) one so we never exceed the pane cap. De-selecting an agent
-  // frees its slot, which visibleAgentsFor backfills from the roster front.
-  function toggleVisibleAgent(name) {
-    if (!activeWs || !name) return;
+  // terminalOf is the pane that shows this agent already, or ''.
+  function terminalOf(layout, name) {
+    return (name && T.leaves(layout).find((l) => l.widget === 'terminal' && l.config?.agent === name)?.id) || '';
+  }
+
+  // showInstead gives the agent the pane of the one used longest ago. The other
+  // panes stay as they are, and the desktop goes on filling itself.
+  function showInstead(name) {
     const wsId = activeWs.id;
-    const cur = visibleAgentsFor(wsId, workRoster);   // resolved current ≤4
-    let next;
-    if (cur.includes(name)) {
-      if (cur.length <= 1) return;                    // keep at least one pane
-      next = cur.filter((n) => n !== name);
-    } else {
-      next = (cur.length >= MAX_TERMINAL_PANES ? cur.slice(1) : cur.slice());
-      next.push(name);
-    }
-    wsVisibleAgents = { ...wsVisibleAgents, [wsId]: next };
-    selectedAgent = name; pushMRU(name);
+    const cur = visibleAgentsFor(wsId, workRoster);
+    const used = (n) => { const i = mruFocus.indexOf(n); return i < 0 ? Infinity : i; };
+    const old = cur.reduce((a, b) => (used(b) > used(a) ? b : a));
+    const pane = terminalOf(activeWs.layout, old);
+    if (!pane) return false;
+    wsVisibleAgents = { ...wsVisibleAgents, [wsId]: cur.map((n) => (n === old ? name : n)) };
+    setCurLayout(T.setLeafConfig(activeWs.layout, pane, { agent: name }));
+    showPane(pane);
+    flash(`${name} is shown in place of ${old}`);
+    return true;
+  }
+  function showPane(id) {
+    setFocusedLeaf(id);
+    if (maximizedLeafId) setMaxLeaf(id);   // one pane fills the desktop: now this one
   }
 
   function selectAgent(name) {
     selectedAgent = name;
+    const pane = activeWs && terminalOf(activeWs.layout, name);
+    const swapped = !pane && showAgentSelector && workRoster.includes(name) && showInstead(name);
     pushMRU(name);
+    if (pane) showPane(pane);
+    if (pane || swapped) return;
     // Clicking a Sessions row to (re)bind a terminal is a manual override of
     // the auto-managed region → stop auto-filling this Work view (#4).
     markWorkManual(activeWs?.id);
@@ -812,10 +827,18 @@
     editTeam = null;
     editAgent = s;
   }
-  function openTeamSettings(teamName) {
+  // addAgentTo opens the wizard for one team.
+  function addAgentTo(teamName) {
+    closeAllMenus();
+    editTeam = null;
+    wizardTeam = teamName;
+    showWizard = true;
+  }
+  function openTeamSettings(teamName, askDelete = false) {
     const t = teams.find((x) => (x.name || x) === teamName) || { name: teamName, topology: 'hub' };
     closeAllMenus();
     editAgent = null;
+    editTeamDelete = askDelete;
     editTeam = t;
   }
   let editTeamMembers = $derived(
@@ -1002,6 +1025,7 @@
           },
         },
         { label: 'Agent settings', onpick: () => openAgentSettings(name) },
+        ...(s?.team ? [{ label: 'Team settings', onpick: () => openTeamSettings(s.team) }] : []),
       ],
     };
   }
@@ -1012,7 +1036,10 @@
     ctxMenu = {
       x, y,
       items: [
+        { label: 'Add an agent', onpick: () => addAgentTo(teamName) },
         { label: 'Team settings', onpick: () => openTeamSettings(teamName) },
+        ...(teamName !== 'default' && teams.some((t) => (t.name || t) === teamName)
+          ? [{ label: 'Delete team', danger: true, onpick: () => openTeamSettings(teamName, true) }] : []),
       ],
     };
   }
@@ -1046,7 +1073,7 @@
     if (ctxMenu) { ctxMenu = null; return; }
     if (editAgent) { editAgent = null; return; }
     if (editTeam) { editTeam = null; return; }
-    if (showWizard) { showWizard = false; refresh(); return; }
+    if (showWizard) { onWizardClose(); return; }
     if (showSettings) { showSettings = false; return; }
     if (savingView) { cancelSaveView(); return; }
     if (userMenuOpen || overflowOpen || viewsMenuOpen) { closeAllMenus(); return; }
@@ -1128,6 +1155,28 @@
       narrow = w < 980;
       tight = w < 720;
     } catch {}
+    fitPhone();
+  }
+
+  // The keyboard of a phone lies over the page. The page then takes the part
+  // that is left above it, so that the line one types in stays in sight.
+  // Not while the person has zoomed in: there the visible part is the zoom.
+  function fitPhone() {
+    const v = window.visualViewport;
+    phoneFit = tight && v && v.scale < 1.05 && v.height < window.innerHeight - 40
+      ? `top:${Math.round(v.offsetTop)}px;height:${Math.round(v.height)}px;bottom:auto` : '';
+  }
+
+  // The one pane a phone shows. A desktop with a talk opens on the talk.
+  let phoneLeaf = $derived.by(() => {
+    if (!tight || !activeWs) return null;
+    const all = T.leaves(activeWs.layout);
+    return (!phoneChose[activeWs.id] && all.find((l) => l.widget === 'transcript'))
+      || all.find((l) => l.id === focusedLeafId) || all[0] || null;
+  });
+  function phonePane(id) {
+    phoneChose = { ...phoneChose, [activeWs.id]: true };
+    showPane(id);
   }
 
   // ---------------- persistence ----------------
@@ -1206,6 +1255,8 @@
       left = true;
       clearTimeout(again);
       window.removeEventListener('resize', applyResponsive);
+      window.visualViewport?.removeEventListener('resize', fitPhone);
+      window.visualViewport?.removeEventListener('scroll', fitPhone);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('click', onGlobalClick);
       stopLiveLoop();
@@ -1251,6 +1302,8 @@
 
     applyResponsive();
     window.addEventListener('resize', applyResponsive);
+    window.visualViewport?.addEventListener('resize', fitPhone);
+    window.visualViewport?.addEventListener('scroll', fitPhone);
     window.addEventListener('keydown', onKey);
     window.addEventListener('click', onGlobalClick);
 
@@ -1260,10 +1313,10 @@
     else { needLogin = true; loginError = wrong; }
   }
 
-  function onWizardClose() { showWizard = false; refresh(); }
+  function onWizardClose() { showWizard = false; wizardTeam = ''; refresh(); }
 </script>
 
-<div class="ws-root" data-calm-theme={theme} class:narrow class:tight>
+<div class="ws-root" data-calm-theme={theme} class:narrow class:tight style={phoneFit}>
   {#if takesToken === null}
     <div class="boot">
       <span class="boot-mark">workspaces</span>
@@ -1410,13 +1463,12 @@
          recursive tree of generic, resizable, content-changeable panes. -->
     <main class="center">
       <div class="canvas-body">
-        {#if showAgentSelector}
-          <!-- AUTO-SELECTOR: roster > 4 → choose which agents fill the ≤4
-               panes. Every agent reachable; none ever hidden. -->
+        {#if phoneLeaf}
+          <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
+        {:else if showAgentSelector}
+          <!-- More agents than panes: a click shows one that has none. -->
           <div class="agent-selector" role="toolbar" aria-label="Choose which agents fill the terminal panes" data-testid="ws-agent-selector">
-            <span class="as-lede" title="Showing {visibleAgents.length} of {workRoster.length} agents — click to swap which fill the {MAX_TERMINAL_PANES} panes">
-              {visibleAgents.length}/{workRoster.length}
-            </span>
+            <span class="as-lede">{visibleAgents.length} of {workRoster.length} agents have a pane. Click a name to see it.</span>
             <div class="as-chips">
               {#each workRoster as name (name)}
                 {@const on = visibleAgents.includes(name)}
@@ -1427,8 +1479,8 @@
                   data-testid="ws-agent-chip"
                   data-agent={name}
                   data-on={on}
-                  title={on ? `${name} — visible (click to hide)` : `${name} — hidden (click to show)`}
-                  onclick={() => toggleVisibleAgent(name)}
+                  title={on ? name : `${name} has no pane now. Click to show it.`}
+                  onclick={() => selectAgent(name)}
                 >
                   <span class="as-dot" style={`background:${id.color}`}></span>
                   <span class="as-name">{name}</span>
@@ -1438,10 +1490,10 @@
           </div>
         {/if}
         {#if activeWs}
-          {#key activeWs.id + '/' + rebuilds}
+          {#key activeWs.id + '/' + rebuilds + '/' + (phoneLeaf?.id || '')}
             <div class="stage-grid">
               <WsPane
-                node={maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
+                node={phoneLeaf ? phoneLeaf : maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
                 {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
                 {focusedLeafId} {maximizedLeafId}
                 onfocusleaf={onFocusLeaf}
@@ -1468,7 +1520,7 @@
 
     <!-- ===================== CONTEXT MENU ===================== -->
     {#if ctxMenu}
-      <div class="ctx-menu" role="menu" style={`left:${ctxMenu.x}px; top:${ctxMenu.y}px`}>
+      <div class="ctx-menu" role="menu" style={`left:min(${ctxMenu.x}px, calc(100vw - 13rem)); top:min(${ctxMenu.y}px, calc(100vh - ${ctxMenu.items.length * 2.4 + 1}rem))`}>
         {#each ctxMenu.items as it}
           <button class="ctx-item {it.danger ? 'danger' : ''}" role="menuitem" disabled={it.disabled} onclick={(e) => { e.stopPropagation(); pickCtx(it); }}>{it.label}</button>
         {/each}
@@ -1482,7 +1534,7 @@
     {/if}
 
     {#if showWizard}
-      <div class="wizard-overlay" role="dialog" aria-label="Spawn agents"><SpawnWizardV9 onclose={onWizardClose} /></div>
+      <div class="wizard-overlay" role="dialog" aria-label="Spawn agents"><SpawnWizardV9 team={wizardTeam} onclose={onWizardClose} /></div>
     {/if}
 
     <!-- #11 reuse v08 editors, opened from agent/team right-click menus -->
@@ -1490,7 +1542,7 @@
       <AgentSettings agent={editAgent} {teams} onClose={() => { editAgent = null; refresh(); }} />
     {/if}
     {#if editTeam}
-      <TeamSettings team={editTeam} members={editTeamMembers} onClose={() => (editTeam = null)} onChanged={refresh} />
+      <TeamSettings team={editTeam} members={editTeamMembers} askDelete={editTeamDelete} onAddAgent={addAgentTo} onClose={() => (editTeam = null)} onChanged={refresh} />
     {/if}
   {/if}
 </div>
@@ -1635,4 +1687,16 @@
   .ws-root :global(*::-webkit-scrollbar-track) { background: transparent; }
   .ws-root :global(*::-webkit-scrollbar-thumb) { background: var(--scrollbar-thumb); border-radius: 10px; border: 3px solid var(--calm-surface); }
   .ws-root :global(*::-webkit-scrollbar-thumb:hover) { background: var(--scrollbar-thumb-hover); }
+
+  /* A phone: one pane fills the page, everything one taps is 40 px or more,
+     and a menu comes up from below. */
+  .tight .topbar { padding: 0.25rem 0.4rem; }
+  .tight .brand { display: none; }
+  .tight .icon-btn { width: 40px; height: 40px; }
+  .tight .center { padding: 0; }
+  .tight .um-item, .tight .view-save-input, .tight .view-save-go { min-height: 44px; }
+  .tight .view-save-input { font-size: 16px; }
+  .tight .ctx-menu { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 80vh; overflow-y: auto; }
+  .tight .ctx-item { min-height: 44px; font-size: 0.95rem; }
+  .tight :global(.xterm-helper-textarea) { font-size: 16px; }
 </style>
