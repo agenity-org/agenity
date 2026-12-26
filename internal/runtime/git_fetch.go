@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -47,7 +48,7 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 	if !r.newsAreDue(clone, time.Now()) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), fetchLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), fetchLimit+10*time.Second)
 	defer cancel()
 	command := fetchNews
 	if !r.sharedHome() {
@@ -59,7 +60,10 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 		for _, v := range fetchAsksNobody {
 			command = append(command, "-e", v)
 		}
-		command = append(append(command, containerNamePrefix(r.instanceUUID)+cmp.Or(info.container, name)), fetchNews...)
+		// Who ends podman does not end what runs in the container: the limit is there.
+		command = append(command, containerNamePrefix(r.instanceUUID)+cmp.Or(info.container, name),
+			"timeout", "-k", "5", strconv.Itoa(int(fetchLimit.Seconds())))
+		command = append(command, fetchNews...)
 	}
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	if r.sharedHome() {
