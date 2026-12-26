@@ -174,7 +174,27 @@ func (r *Runtime) EndedAccounts() (ids []string) {
 			ids = append(ids, id)
 		}
 	}
+	for _, id := range r.awaited() {
+		if !slices.Contains(ids, id) && !workingClaudeCreds(r.storedClaudeCreds(id, *oauthCredsSpecFor("claude-code"))) {
+			ids = append(ids, id)
+		}
+	}
 	slices.Sort(ids)
+	return ids
+}
+
+// awaited are the accounts of the agents that wait for a sign-in to start.
+func (r *Runtime) awaited() (ids []string) {
+	if r.sharedHome() {
+		return nil // there is only the one of this machine
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.desired {
+		if d.halt != nil && d.state != stateStopped && d.spec.ClaudeAccount != "" && !slices.Contains(ids, d.spec.ClaudeAccount) {
+			ids = append(ids, d.spec.ClaudeAccount)
+		}
+	}
 	return ids
 }
 
