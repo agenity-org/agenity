@@ -47,7 +47,7 @@ func refuse(w http.ResponseWriter, err error) {
 	writeJSON(w, busyOr400(err), map[string]any{"error": plain(err)})
 }
 
-var programsWords = regexp.MustCompile(`\bruntime\.[A-Z][A-Za-z]*: `)
+var programsWords = regexp.MustCompile(`\bruntime\.[A-Z][A-Za-z]*: (?:agent secrets: )?`)
 
 // plain is the text of an error without the names of our functions in it.
 func plain(err error) string { return programsWords.ReplaceAllString(err.Error(), "") }

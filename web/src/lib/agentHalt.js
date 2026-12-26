@@ -1,7 +1,8 @@
-// Why an agent that runs does not answer (GET /api/v1/sessions, halt): its sign-in to
-// Claude has ended, or the plan's limit is reached. '' for every other agent.
+// Why an agent does not answer (GET /api/v1/sessions, halt): its sign-in to Claude has
+// ended, or the plan's limit is reached. '' for every other agent. One that waits for a
+// sign-in to start has a halt, too.
 export function agentHalt(s) {
-  if (!s?.halt || s.exited || s.paused || s.live === false || s.unknown) return '';
+  if (!s?.halt || s.exited || s.live === false && !s.coming_back || s.unknown) return '';
   return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : 'Sign-in ended';
 }
 

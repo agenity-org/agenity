@@ -169,8 +169,8 @@
           {#if s.team}<span class="sep">·</span><span>{s.team}</span>{/if}
         </div>
       </div>
-      <span class="state {s.exited ? 'exited' : isStopped(s) ? 'stopped' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s) ? 'halted' : 'live'}">
-        {s.exited ? 'exited' : isStopped(s) ? 'stopped' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s).split(',')[0] || 'live'}
+      <span class="state {s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s) ? 'halted' : s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live'}">
+        {s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s).split(',')[0] || (s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live')}
       </span>
     </div>
 

@@ -1287,6 +1287,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
 	}
 	if err := r.chooseSignIn(&spec); err != nil {
+		if errors.Is(err, errNoClaudeAccount) {
+			r.waitsForSignIn(d, agentHomeDir, spec)
+		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
 	r.followTalks()

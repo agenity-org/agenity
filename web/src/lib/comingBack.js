@@ -3,6 +3,7 @@
 export function comingBack(s) {
   const c = s?.coming_back;
   if (!c) return '';
+  if (s.halt?.kind === 'sign_in') return 'The Claude sign-in has ended. Connect again, then it starts by itself.';
   const why = c.reason ? `: ${c.reason}` : '.';
   const next = new Date(c.next_try);
   const when = next > new Date() ? `at ${next.toLocaleTimeString()}` : 'when it is its turn'; // others may start before it

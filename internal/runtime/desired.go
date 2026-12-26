@@ -62,6 +62,7 @@ type desired struct {
 	next   time.Time // when stateWaiting ends
 	tries  int       // since it last ran for a while, also the ones that did not get as far as a start
 	output string    // the last line it printed. Not saved: nobody knows what is in it
+	halt   *Halt     // it waits for a Claude sign-in; see waitsForSignIn
 
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
@@ -698,7 +699,7 @@ func (r *Runtime) InConversation(id string) bool {
 // startedLocked notes that d runs in the session, and forgets its earlier starts once
 // it has run for a while. The caller holds mu.
 func (r *Runtime) startedLocked(d *desired, info *SessionInfo) {
-	d.state, d.lastError, d.output, d.instead, d.madeTeam = stateRuns, "", "", nil, nil
+	d.state, d.lastError, d.output, d.halt, d.instead, d.madeTeam = stateRuns, "", "", nil, nil, nil
 	d.spec.ClaudeTokenID, d.spec.ClaudeAccount = info.ClaudeTokenID, info.ClaudeAccount
 	_ = r.saveLocked(d)
 	id := info.ID

@@ -259,6 +259,38 @@ func (r *Runtime) handOver(before, account string) {
 	}
 }
 
+// waitsForSignIn notes why d, which could not start, does not answer: the page then says
+// the same about it as about one whose sign-in ended while it ran. The last answer is read
+// from the conversation it goes on with; without one nothing is open.
+func (r *Runtime) waitsForSignIn(d *desired, home string, spec SpawnSpec) {
+	r.mu.Lock()
+	info := &SessionInfo{AgentSlug: "claude-code", AgentHomeDir: home, Cwd: spec.Cwd, folder: spec.folder, ClaudeUUID: d.conversation, ClaudeAccount: spec.storedAccount()}
+	r.mu.Unlock()
+	now := time.Now()
+	h := &Halt{Kind: HaltSignIn, Answered: &now, at: now}
+	if info.ClaudeUUID != "" && spec.goesOn {
+		if last := r.claudeRuntimeExtras(info).halt; last != nil {
+			h.Answered = last.Answered
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d.halt = h
+}
+
+// tellWhatIsOpen tells an agent that goes on after a start that Claude is connected again,
+// when its conversation ends with a request that was refused for want of a sign-in. Nothing
+// else is typed into one that came back.
+func (r *Runtime) tellWhatIsOpen(info *SessionInfo) {
+	if !info.Resumed {
+		return
+	}
+	h := r.claudeRuntimeExtras(info).halt
+	if h != nil && h.Kind == HaltSignIn && (!r.sharedHome() || r.signedInSince(info, h.at)) {
+		r.typeTo(info.ID, claudeIsBack)
+	}
+}
+
 // typeTo types text into the terminal of an agent, behind what waits to be typed there.
 func (r *Runtime) typeTo(id, text string) {
 	r.mu.Lock()
