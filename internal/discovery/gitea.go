@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -16,13 +17,6 @@ type GiteaProvider struct {
 	Client  *http.Client
 }
 
-func NewGiteaProvider(baseURL string) *GiteaProvider {
-	return &GiteaProvider{
-		BaseURL: baseURL,
-		Client:  &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
 func (p *GiteaProvider) Name() Kind { return KindGitea }
 
 func (p *GiteaProvider) Discover(ctx context.Context, token string) (*DiscoveryResult, error) {
@@ -31,7 +25,7 @@ func (p *GiteaProvider) Discover(ctx context.Context, token string) (*DiscoveryR
 	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 15 * time.Second}
+		cli = NewClient()
 	}
 	var who struct {
 		Login     string `json:"login"`
@@ -45,12 +39,14 @@ func (p *GiteaProvider) Discover(ctx context.Context, token string) (*DiscoveryR
 	}
 	id := Identity{Login: who.Login, DisplayName: who.FullName, Email: who.Email, AvatarURL: who.AvatarURL}
 
-	// Orgs
+	// The organizations of the person, not all of the instance. A token that may not
+	// read them still lists their repositories, below.
 	var orgs []struct {
 		Username  string `json:"username"`
 		AvatarURL string `json:"avatar_url"`
 	}
-	if err := giteaGetJSON(ctx, cli, p.BaseURL+"/api/v1/orgs", token, &orgs); err != nil {
+	var refused *HTTPError
+	if err := giteaGetJSON(ctx, cli, p.BaseURL+"/api/v1/user/orgs", token, &orgs); err != nil && !errors.As(err, &refused) {
 		return nil, err
 	}
 	orgsByName := map[string]*Org{who.Login: {Name: who.Login, AvatarURL: who.AvatarURL, Repos: []Repo{}}}
@@ -120,7 +116,7 @@ func giteaGetJSON(ctx context.Context, cli *http.Client, url, token string, out 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("gitea %d on %s", resp.StatusCode, urlPath(url))
+		return &HTTPError{Kind: KindGitea, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }

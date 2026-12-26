@@ -84,6 +84,7 @@ type DiscoveryProvider interface {
 // Service is the cache + dispatcher. Thread-safe.
 type Service struct {
 	providers map[Kind]DiscoveryProvider
+	accounts  map[string]DiscoveryProvider // by tokenID, see RegisterFor
 	cache     map[string]*cacheEntry // key = "kind:tokenID"
 	mu        sync.RWMutex
 	TTL       time.Duration
@@ -98,6 +99,7 @@ type cacheEntry struct {
 func NewService() *Service {
 	return &Service{
 		providers: make(map[Kind]DiscoveryProvider),
+		accounts:  make(map[string]DiscoveryProvider),
 		cache:     make(map[string]*cacheEntry),
 		TTL:       5 * time.Minute,
 	}
@@ -110,6 +112,14 @@ func (s *Service) RegisterProvider(p DiscoveryProvider) {
 	s.providers[p.Name()] = p
 }
 
+// RegisterFor attaches the backend of one account: that at the address which the
+// account was given for. A token goes to no other host.
+func (s *Service) RegisterFor(tokenID string, p DiscoveryProvider) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts[tokenID] = p
+}
+
 // Discover returns the org/repo tree for the given token. Uses the
 // cache when fresh; calls the provider on miss / expiry.
 //
@@ -119,7 +129,10 @@ func (s *Service) RegisterProvider(p DiscoveryProvider) {
 // provider don't collide.
 func (s *Service) Discover(ctx context.Context, kind Kind, tokenID, secret string) (*DiscoveryResult, error) {
 	s.mu.RLock()
-	p, ok := s.providers[kind]
+	p, ok := s.accounts[tokenID]
+	if !ok {
+		p, ok = s.providers[kind]
+	}
 	cached, hadCache := s.cache[cacheKey(kind, tokenID)]
 	s.mu.RUnlock()
 	if !ok {

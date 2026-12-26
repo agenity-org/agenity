@@ -17,14 +17,6 @@ type GitHubProvider struct {
 	Client  *http.Client
 }
 
-// NewGitHubProvider builds the default provider.
-func NewGitHubProvider() *GitHubProvider {
-	return &GitHubProvider{
-		BaseURL: "https://api.github.com",
-		Client:  &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
 func (p *GitHubProvider) Name() Kind { return KindGitHub }
 
 func (p *GitHubProvider) Discover(ctx context.Context, token string) (*DiscoveryResult, error) {
@@ -34,7 +26,7 @@ func (p *GitHubProvider) Discover(ctx context.Context, token string) (*Discovery
 	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 15 * time.Second}
+		cli = NewClient()
 	}
 	// 1. Identity
 	var who struct {
@@ -142,10 +134,10 @@ func ghGetJSON(ctx context.Context, cli *http.Client, url, token string, out any
 				return time.Unix(n, 0), fmt.Errorf("github rate-limited; resets at %s", time.Unix(n, 0))
 			}
 		}
-		return time.Time{}, fmt.Errorf("github %d", resp.StatusCode)
+		return time.Time{}, &HTTPError{Kind: KindGitHub, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	if resp.StatusCode >= 400 {
-		return time.Time{}, fmt.Errorf("github %d on %s", resp.StatusCode, urlPath(url))
+		return time.Time{}, &HTTPError{Kind: KindGitHub, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return time.Time{}, err

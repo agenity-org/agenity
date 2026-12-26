@@ -18,13 +18,6 @@ type BitbucketProvider struct {
 	Client  *http.Client
 }
 
-func NewBitbucketProvider() *BitbucketProvider {
-	return &BitbucketProvider{
-		BaseURL: "https://api.bitbucket.org/2.0",
-		Client:  &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
 func (p *BitbucketProvider) Name() Kind { return KindBitbucket }
 
 func (p *BitbucketProvider) Discover(ctx context.Context, token string) (*DiscoveryResult, error) {
@@ -34,7 +27,7 @@ func (p *BitbucketProvider) Discover(ctx context.Context, token string) (*Discov
 	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 15 * time.Second}
+		cli = NewClient()
 	}
 	// Identity
 	var who struct {
@@ -115,7 +108,10 @@ func (p *BitbucketProvider) Discover(ctx context.Context, token string) (*Discov
 					CloneURL: cloneURL, UpdatedAt: r.UpdatedOn,
 				})
 			}
-			url = page.Next
+			// The token goes with each page.
+			if url = page.Next; url != "" && !strings.HasPrefix(url, base+"/") {
+				return nil, ErrOtherServer
+			}
 		}
 	}
 
@@ -141,7 +137,7 @@ func bbGetJSON(ctx context.Context, cli *http.Client, url, token string, out any
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("bitbucket %d on %s", resp.StatusCode, urlPath(url))
+		return &HTTPError{Kind: KindBitbucket, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
