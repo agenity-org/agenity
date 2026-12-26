@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -160,7 +161,6 @@ func TestATerminalDoesNotStayOpen(t *testing.T) {
 func TestATerminalEndsForAReaderWhoStopped(t *testing.T) {
 	s, server, _ := agentThatRuns(t, time.Second, "yes working") // more than the network takes
 	conn := readsNothingYet(t, server, "")
-	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
 	if took := typesFor(t, s, conn, 8*time.Second); took < 800*time.Millisecond || took > 4*time.Second {
 		t.Errorf("the agent got what was typed for %s; the terminal may be open for one second or two", took)
 	}
@@ -180,7 +180,13 @@ func TestATerminalEndsForAReaderWhoWaitsUntilTheEnd(t *testing.T) {
 // readsNothingYet opens the terminal, and leaves the output where it is.
 func readsNothingYet(t *testing.T, server *httptest.Server, query string) net.Conn {
 	t.Helper()
-	conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
+	// Little fits in, so that the daemon soon waits with its output. Made small only after the
+	// connection is open, the buffer makes the kernel drop also the news that it has ended.
+	small := net.Dialer{Control: func(_, _ string, c syscall.RawConn) (err error) {
+		_ = c.Control(func(fd uintptr) { err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 4096) })
+		return err
+	}}
+	conn, err := small.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
