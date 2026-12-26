@@ -438,6 +438,8 @@ type Runtime struct {
 
 	// workspaceMu guards the settings of the clones (repo_address.go).
 	workspaceMu sync.Mutex
+	askedWho    sync.Map // the accounts that are asked for their name now (git_identity.go)
+	fetched     sync.Map // when the news of a clone were fetched (git_fetch.go)
 
 	// v0.6 unified data model — Agent + Team + Membership as first-class objects.
 	// Coexists with v0.5 SessionInfo during the transition; new MCP tools
@@ -1362,6 +1364,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
+	r.prepareIdentity(spec.folder.real, agentHomeDir)
 	// #218: append per-flavor Anthropic-auth env. For claude-code this
 	// surfaces vault.claude-oauth.accessToken as CLAUDE_CODE_OAUTH_TOKEN
 	// so the spawned worker has a valid token from process-start —
@@ -1642,7 +1645,10 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the OCI runtime silently fails to start it — the session looks
 	// healthy from the spawn pipeline's perspective but the PTY is
 	// forever silent.
-	go r.postSpawnContainerCheck(kept, spec.Name, 2*time.Second)
+	go func() {
+		r.postSpawnContainerCheck(kept, spec.Name, 2*time.Second)
+		r.fetchClone(kept, spec.Name, spec.folder.real, spawnEnv)
+	}()
 	for _, h := range hooks {
 		h(s, spec.Name)
 	}

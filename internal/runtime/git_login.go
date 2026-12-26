@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -151,6 +150,9 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 		}
 		providers = append(providers, p)
 	}
+	if p.Token != password {
+		p.CommitName, p.CommitEmail = "", "" // maybe another person
+	}
 	p.User, p.Token = cmp.Or(user, p.User), password
 	return p.login(), SaveGitProviders(stateDir, providers)
 }
@@ -160,26 +162,13 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 // get it. Without, it is only for the clone: the token of another git server.
 func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
-		args, env := []string{"clone", "--depth=1", "--", address}, os.Environ()
-		if password != "" {
-			l := gitLogin{address, user, password, "AGENITY_GIT_CLONE"}
-			// The empty helper drops those of the machine: one could answer with
-			// another account, or store the password. Nobody is asked, either.
-			setting := "credential." + GitServer(address) + ".helper="
-			args = append([]string{"-c", setting, "-c", setting + l.helper()}, args...)
-			env = append(env, l.env(), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0")
-		}
 		err := cloneInto(dir, 0o755, func(fresh string) error {
-			cmd := exec.Command("git", append(args, fresh)...)
-			cmd.Env = env
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf("git clone failed: %w\n%s", err, out)
-			}
-			return nil
+			return gitFrom(address, user, password, fresh, 0, "clone", "--progress", "--depth=1", "--", address, fresh)
 		})
 		if err != nil {
-			return err
+			return cloneRefusal(address, err)
 		}
+		r.fetched.Store(dir, time.Now())
 	}
 	r.workspaceMu.Lock()
 	defer r.workspaceMu.Unlock()
@@ -458,18 +447,14 @@ func replaceSettings(root *os.Root, name, before, after string, was fs.FileInfo)
 // and to push. The path is the one without any link: an agent that another one
 // starts gets only that one.
 func (r *Runtime) prepareWorkspace(real string) (env []string) {
-	state, err := r.stateFolder()
-	if err != nil {
+	dir, ok := r.cloneOf(real)
+	if !ok {
 		return nil
 	}
-	rel, err := filepath.Rel(filepath.Join(state, "workspaces"), real)
-	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return nil
-	}
-	name, _, _ := strings.Cut(rel, string(filepath.Separator))
+	name := filepath.Base(dir)
 	r.workspaceMu.Lock() // the agents of a team start at the same moment
 	defer r.workspaceMu.Unlock()
-	used, err := prepareClone(r.stateDir, filepath.Join(state, "workspaces", name))
+	used, err := prepareClone(r.stateDir, dir)
 	switch {
 	case err == nil || noRepository(err):
 	case errors.Is(err, fs.ErrPermission):
@@ -494,6 +479,20 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 		env = append(env, l.env())
 	}
 	return env
+}
+
+// cloneOf is the folder in workspaces that a path is in or under.
+func (r *Runtime) cloneOf(real string) (dir string, ok bool) {
+	state, err := r.stateFolder()
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(filepath.Join(state, "workspaces"), real)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	name, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return filepath.Join(state, "workspaces", name), true
 }
 
 // noRepository: the folder has no .git, or it is a worktree, which has a file there.

@@ -44,6 +44,10 @@ type GitProvider struct {
 	User         string          `json:"user,omitempty"` // the name that a password was typed with; a token needs none
 	DisplayName  string          `json:"display_name"`  // user-facing label
 	RegisteredAt time.Time       `json:"registered_at"`
+
+	// CommitName and CommitEmail are what the commits of the account carry (Look).
+	CommitName  string `json:"commit_name,omitempty"`
+	CommitEmail string `json:"commit_email,omitempty"`
 }
 
 // gitProvidersMu guards a change of the list, from its reading to its writing.

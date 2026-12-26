@@ -15,13 +15,6 @@ type GitLabProvider struct {
 	Client  *http.Client
 }
 
-func NewGitLabProvider() *GitLabProvider {
-	return &GitLabProvider{
-		BaseURL: "https://gitlab.com",
-		Client:  &http.Client{Timeout: 15 * time.Second},
-	}
-}
-
 func (p *GitLabProvider) Name() Kind { return KindGitLab }
 
 func (p *GitLabProvider) Discover(ctx context.Context, token string) (*DiscoveryResult, error) {
@@ -31,7 +24,7 @@ func (p *GitLabProvider) Discover(ctx context.Context, token string) (*Discovery
 	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 15 * time.Second}
+		cli = NewClient()
 	}
 
 	var who struct {
@@ -125,10 +118,10 @@ func glGetJSON(ctx context.Context, cli *http.Client, url, token string, out any
 				return time.Unix(n, 0), fmt.Errorf("gitlab rate-limited")
 			}
 		}
-		return time.Time{}, fmt.Errorf("gitlab 429")
+		return time.Time{}, &HTTPError{Kind: KindGitLab, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	if resp.StatusCode >= 400 {
-		return time.Time{}, fmt.Errorf("gitlab %d on %s", resp.StatusCode, urlPath(url))
+		return time.Time{}, &HTTPError{Kind: KindGitLab, Status: resp.StatusCode, Path: urlPath(url)}
 	}
 	return time.Time{}, json.NewDecoder(resp.Body).Decode(out)
 }

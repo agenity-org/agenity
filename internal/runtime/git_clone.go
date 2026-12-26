@@ -1,0 +1,248 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// gitStall is how long git may work without any sign of progress. A big repository
+// that grows is never cut off, a server that says nothing is.
+var gitStall = 2 * time.Minute
+
+// gitReply is how long a git server may take to say whether it has a repository.
+const gitReply = 30 * time.Second
+
+var errGitStalled = errors.New("no progress")
+
+// gitRun is one run of git that talks to a server.
+type gitRun struct {
+	args  []string
+	env   []string
+	grows string // the folder that git fills
+	limit time.Duration
+}
+
+// lastWords keeps the end of what a program says, and how much it was.
+type lastWords struct {
+	mu   sync.Mutex
+	text []byte
+	all  int64
+}
+
+func (w *lastWords) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.all += int64(len(b))
+	w.text = append(w.text, b...)
+	if most := 8 << 10; len(w.text) > 2*most {
+		w.text = append([]byte(nil), w.text[len(w.text)-most:]...)
+	}
+	return len(b), nil
+}
+
+func (w *lastWords) count() int64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.all
+}
+
+// plain is the text without the many states of git's counters.
+func (w *lastWords) plain() string {
+	var lines []string
+	for line := range strings.Lines(string(w.text)) {
+		line = strings.TrimRight(line, "\r\n")
+		if line = strings.TrimSpace(line[strings.LastIndex(line, "\r")+1:]); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// run returns what git said. Nobody is asked for a password, and git goes with
+// everything that it started when it is cut off.
+func (g gitRun) run() (string, error) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	if g.limit > 0 {
+		t := time.AfterFunc(g.limit, func() { cancel(errGitStalled) })
+		defer t.Stop()
+	}
+	cmd := exec.CommandContext(ctx, "git", g.args...)
+	cmd.Env = append(append(os.Environ(), g.env...), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	said := &lastWords{}
+	cmd.Stdout, cmd.Stderr = said, said
+	done := make(chan struct{})
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		tick := time.NewTicker(max(gitStall/8, time.Millisecond))
+		defer tick.Stop()
+		var words, size int64
+		last := time.Now()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			w, s := said.count(), size
+			if w == words && g.grows != "" {
+				s = sizeOf(g.grows)
+			}
+			if w != words || s != size {
+				words, size, last = w, s, time.Now()
+			} else if time.Since(last) >= gitStall {
+				cancel(errGitStalled)
+				return
+			}
+		}
+	}()
+	err := cmd.Run()
+	close(done)
+	<-watched
+	if err != nil && context.Cause(ctx) != nil {
+		err = context.Cause(ctx)
+	}
+	return said.plain(), err
+}
+
+// sizeOf is the size of all files in a folder that changes meanwhile.
+func sizeOf(dir string) (size int64) {
+	_ = filepath.WalkDir(dir, func(_ string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			if info, err := e.Info(); err == nil {
+				size += info.Size() + 1
+			}
+		}
+		return nil
+	})
+	return size
+}
+
+// GitRefusal says in plain words why a repository cannot be had. What git itself
+// said stands in the log.
+type GitRefusal struct {
+	Words   string
+	Private bool // there may be one, for somebody with an account
+}
+
+func (e *GitRefusal) Error() string { return e.Words }
+
+// gitRefusal finds the words. With an account the server knew who asked.
+func gitRefusal(address, said string, err error, account bool) *GitRefusal {
+	server := strings.TrimPrefix(strings.TrimPrefix(GitServer(address), "https://"), "http://")
+	server = cmp.Or(server, "The git server")
+	has := func(any ...string) bool {
+		for _, s := range any {
+			if strings.Contains(said, s) {
+				return true
+			}
+		}
+		return false
+	}
+	private := has("could not read Username", "could not read Password", "Authentication failed", "not found", "returned error: 40")
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return &GitRefusal{Words: "Git is not installed on this computer. Install it and try again."}
+	case errors.Is(err, fs.ErrPermission), has("Permission denied", "ead-only file system"):
+		return &GitRefusal{Words: "Agenity may not write into its own folder for repositories. The log says which one."}
+	case has("cannot take its place"):
+		return &GitRefusal{Words: "Where this repository belongs there are other files already, so it was not copied. The log says in which folder."}
+	case has("No space left on device", "no space left on device", "quota exceeded"):
+		return &GitRefusal{Words: "The disk is full. Make room and try again."}
+	case has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
+		return &GitRefusal{Words: server + " does not answer. Check the address and the connection, and try again."}
+	case has("SSL", "certificate"):
+		return &GitRefusal{Words: server + " has a certificate that this computer does not trust, so nothing was copied."}
+	case errors.Is(err, errGitStalled):
+		return &GitRefusal{Words: server + " stopped answering, so the copy was ended. Try again."}
+	case private && !account:
+		return &GitRefusal{Private: true, Words: "This repository is private, or there is none at this address. For a private one, go back to “Where's the code?”, choose the service where it lies and connect your account."}
+	case has("Authentication failed", "could not read Username", "returned error: 401"):
+		return &GitRefusal{Private: true, Words: server + " does not accept the token of your account any more. Go back to “Where's the code?” and connect the account again."}
+	case private:
+		return &GitRefusal{Private: true, Words: "Your account does not see this repository, or it is gone. Check on " + server + " whether the token of the account may read it."}
+	case has("is this a git repository", "not valid: ", "' does not exist"):
+		return &GitRefusal{Words: "There is no repository at this address. Open the repository in the browser and copy its address from there."}
+	case has("early EOF", "RPC failed", "disconnect", "returned error: 5"):
+		return &GitRefusal{Words: "The connection to " + server + " broke off. Try again."}
+	}
+	return &GitRefusal{Words: "The repository could not be copied. The log of Agenity says why."}
+}
+
+// gitFrom runs git for a repository. The password goes to git in its environment,
+// and git asks for it only for the server of the address; the logins that the
+// machine itself has are not used, because the agents would not have them.
+func gitFrom(address, user, password, grows string, limit time.Duration, args ...string) error {
+	g := gitRun{args: append([]string{"-c", "credential.helper="}, args...), grows: grows, limit: limit}
+	if password != "" {
+		l := gitLogin{address, user, password, "AGENITY_GIT_CLONE"}
+		// The empty helper drops those that the machine has for this server alone.
+		setting := "credential." + GitServer(address) + ".helper="
+		g.args = append([]string{"-c", setting, "-c", setting + l.helper()}, args...)
+		g.env = []string{l.env()}
+	}
+	said, err := g.run()
+	if err == nil {
+		return nil
+	}
+	if password != "" {
+		said = strings.ReplaceAll(said, password, "…")
+	}
+	refusal := gitRefusal(address, said, err, password != "")
+	fmt.Fprintf(os.Stderr, "runtime: git %s %s: %v\n%s\n", args[0], WithoutUser(address), err, said)
+	return refusal
+}
+
+// cloneRefusal has plain words for a clone that did not take its place, too.
+func cloneRefusal(address string, err error) error {
+	var refusal *GitRefusal
+	if errors.As(err, &refusal) {
+		return refusal
+	}
+	fmt.Fprintf(os.Stderr, "runtime: the clone of %s: %v\n", WithoutUser(address), err)
+	return gitRefusal(address, err.Error(), err, false)
+}
+
+// RepositoryAccess says with which stored account a repository can be had. It is
+// none when everybody may read the repository and no account of its server does.
+func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
+	look := func(user, password string) error {
+		return gitFrom(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD")
+	}
+	providers, err := LoadGitProviders(r.stateDir)
+	if err != nil {
+		return nil, err
+	}
+	var refused error
+	for _, p := range providers {
+		if p.Token == "" || GitServer(p.RepoURL) != GitServer(address) {
+			continue
+		}
+		err := look(p.User, p.Token)
+		var refusal *GitRefusal
+		if err == nil {
+			return p, nil
+		} else if !errors.As(err, &refusal) || !refusal.Private {
+			return nil, err // no account helps
+		}
+		refused = cmp.Or(refused, err)
+	}
+	if err = look("", ""); err != nil && refused != nil {
+		err = refused
+	}
+	return nil, err
+}
