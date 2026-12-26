@@ -104,13 +104,19 @@ export function gridOf(configs) {
 
 // paneAgents names the agents that a terminal pane may be given without a person
 // choosing them: workers that run, oldest first. This is the only such rule. A
-// supervising agent, or one that no longer runs, is shown only when picked.
+// supervising agent, or one that no longer runs, is shown only when picked. One that
+// is being started again keeps its pane.
 export function paneAgents(sessions) {
   return (sessions || [])
-    .filter((s) => !s.exited && s.live !== false && s.role !== 'shepherd')
-    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || (a.name || '').localeCompare(b.name || ''))
+    .filter((s) => !s.exited && (s.live !== false || s.coming_back?.state === 'starting') && s.role !== 'shepherd')
+    .sort(byAge)
     .map((s) => s.name);
 }
+
+// byAge puts the oldest agent first. created_at is the start of its last run: by that,
+// an agent would go to the end each time it is started again.
+const age = (s) => s.agent_created_at || s.created_at || '';
+export const byAge = (a, b) => age(a).localeCompare(age(b)) || (a.name || '').localeCompare(b.name || '');
 
 // AUTO_REGION marks the split whose `a` side is the DASHBOARD-MANAGED terminal
 // region of the Work view — the centre column between the Sessions (left) and
