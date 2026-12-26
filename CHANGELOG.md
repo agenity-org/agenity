@@ -4,6 +4,26 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.12.3] — 2026-12-26
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+
+### Fixed
+
+- The bare address of your Agenity, for example `http://127.0.0.1:8080`, opens the dashboard. It showed the public page of the website, "Get Agenity", and the dashboard was only at `/app/`. An address that does not exist leads to the dashboard too.
+
 ## [0.12.2] — 2026-12-25
 
 **What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
