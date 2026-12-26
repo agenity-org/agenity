@@ -163,6 +163,9 @@ func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	if contained {
+		r.awaitPlace(ctx, info)
+	}
 	select {
 	case looks <- struct{}{}:
 		defer func() { <-looks }()
@@ -222,6 +225,27 @@ func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string
 		return nil, fmt.Errorf("git says: %s", visible(strings.Join(strings.Fields(string(e.bytes)), " ")))
 	}
 	return answer, nil
+}
+
+// placeTakes is how long after the start of an agent its container may still be made.
+const placeTakes = 15 * time.Second
+
+// awaitPlace returns when the container of an agent that was started just now runs. The
+// program of an agent runs a moment before that, and the page asks at once.
+func (r *Runtime) awaitPlace(ctx context.Context, info *SessionInfo) {
+	for time.Since(info.CreatedAt) < placeTakes {
+		if runs, _, err := r.containerRuntime.ProbeContainerRunning(cmp.Or(info.container, info.Name)); err == nil && runs {
+			return
+		}
+		if _, now := r.Get(info.Name); now == nil || now.Exited {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // firstBytes keeps the first bytes that it gets and lets the writer go on.

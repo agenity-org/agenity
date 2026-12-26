@@ -659,6 +659,32 @@ exec "$@"
 	}
 }
 
+// The page asks as soon as an agent is started, and podman makes the container a moment later.
+func TestLookWaitsForAContainerThatIsBeingMade(t *testing.T) {
+	r, dir := aRepository(t)
+	write(t, filepath.Join(dir, "new"), "n\n")
+	bin := t.TempDir()
+	made := filepath.Join(bin, "made")
+	write(t, filepath.Join(bin, "podman"), `#!/bin/sh
+[ -f '`+made+`' ] || { echo 'Error: no container with name or ID "x" found: no such container' >&2; exit 125; }
+[ "$1" = exec ] || { printf 'running\t\n'; exit 0; }
+cd '`+dir+`' || exit 9
+shift 3
+exec "$@"
+`)
+	if err := os.Chmod(filepath.Join(bin, "podman"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r.containerRuntime = &PodmanRuntime{}
+	r.UpsertSessionInfoForTest(&SessionInfo{ID: "id-mine", Name: "mine", Cwd: "/work", folder: folder{at: "/work", real: dir}, CreatedAt: time.Now()})
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		_ = os.WriteFile(made, nil, 0o600)
+	}()
+	same(t, "files", list(changes(t, r)), []string{"new new"})
+}
+
 // What comes out of a container is the word of the agent.
 func TestAnswerIsNotTrusted(t *testing.T) {
 	for _, out := range []string{
