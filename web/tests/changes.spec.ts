@@ -143,7 +143,7 @@ test('a file that is as before when the list is made again is not shown any more
 
 test('it follows the agent that the person looks at, and says what to do when that one does not run', async ({ page }) => {
   await open(page);
-  await shows(page, 'No agent yet. Start one to see its changes here.');
+  await expect(page.getByTestId('ws-start')).toBeVisible();
   api.sessions = [agent('one'), agent('two', { live: false })];
   api.changes.one = { list: busy };
   await shows(page, '4 files changed');

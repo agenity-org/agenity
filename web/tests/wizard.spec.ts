@@ -229,7 +229,7 @@ test.describe('terminals', () => {
   test('a new pane takes the first agent that runs', async ({ page }) => {
     await open(page);
     await page.getByLabel('Add workspace').click();
-    await expect(page.locator('.term-pane')).toHaveCount(1);
+    await expect(page.getByTestId('ws-start')).toBeVisible();
     api.sessions = [agent('one')];
     await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
     await expect(page.locator('.term-pane .xterm')).toHaveCount(1);

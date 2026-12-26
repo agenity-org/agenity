@@ -194,7 +194,10 @@
   let answered = 0; // when the last answer came; a question from before says nothing any more
   let silent = $derived(misses > 1 && !refused);
   let shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
-  let known = $state(false); // the first answer has come: from then on no agents means that there are none
+  // There are no agents: at once when the first answer says so, and later only when it lasts.
+  // One that is started again can be off the list for some seconds.
+  let none = $state(false);
+  let noneSince = null;
 
   async function refresh() {
     const tok = getToken();
@@ -222,8 +225,11 @@
       // from reintroducing a tight reconnect loop.
       evRetries = 0;
       const renamed = T.newNames(sessions, s.sessions);
+      const first = noneSince === null;
       sessions = s.sessions || [];
-      known = true;
+      if (sessions.length) noneSince = 0;
+      else if (!noneSince) noneSince = first ? 1 : Date.now();
+      none = noneSince > 0 && Date.now() - noneSince > 15000;
       if (renamed.size) {
         workspaces = workspaces.map((w) => ({ ...w, layout: T.followNames(w.layout, renamed) }));
         selectedAgent = renamed.get(selectedAgent) || selectedAgent;
@@ -1133,7 +1139,7 @@
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
   // Without agents the panes for them are empty: then the page says how to begin.
-  let nobody = $derived(known && sessions.length === 0 && !!activeWs
+  let nobody = $derived(none && !!activeWs
     && T.leaves(activeWs.layout).some((l) => ['terminal', 'transcript', 'changes'].includes(l.widget)));
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };

@@ -120,6 +120,18 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   });
 }
 
+test('the first page comes back when the last agent is gone for good, not while one starts again', async ({ page }) => {
+  test.slow();
+  api.sessions = [agent('one')];
+  await open(page);
+  await expect(page.locator('.term-pane')).toHaveCount(1);
+  api.sessions = [];
+  await expect(page.locator('.srow')).toHaveCount(0, { timeout: 10_000 });
+  await page.waitForTimeout(6000);
+  await expect(page.getByTestId('ws-start')).toHaveCount(0);
+  await expect(page.getByTestId('ws-start')).toBeVisible({ timeout: 20_000 });
+});
+
 test('a number in Talk leads to the repository of the team, and only an address of the web is a link', async ({ page }) => {
   const web = 'https://github.com/example/one', at = '2026-06-01T07:00:00Z';
   api.sessions = [agent('one')];
