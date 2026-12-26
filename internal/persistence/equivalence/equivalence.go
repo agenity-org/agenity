@@ -44,6 +44,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Agents", func(t *testing.T) { agents(t, store.Agents()) })
 	t.Run("Canon", func(t *testing.T) { canon(t, store.Canon()) })
 	t.Run("DesiredAgents", func(t *testing.T) { desiredAgents(t, store.DesiredAgents()) })
+	t.Run("Answers", func(t *testing.T) { answers(t, store.Channels()) })
 }
 
 func sessions(t *testing.T, r persistence.SessionRepository) {
@@ -501,4 +502,51 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 	}
 	teams("")
 	is("")
+}
+
+// answers of agents stand among the messages of a channel, the newest first, with who wrote
+// them. Only they are removed when there are many, and only in their channel.
+func answers(t *testing.T, r persistence.ChannelRepository) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for _, id := range []string{"c1", "c2"} {
+		if err := r.Save(ctx, &persistence.Channel{ID: id, Name: "#" + id, Kind: "team", CreatedAt: at, Visibility: "irc"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, m := range []persistence.ChannelMessage{
+		{ChannelID: "c1", Author: "operator", Body: "a"},
+		{ChannelID: "c1", Author: "ann", AuthorID: "7", Body: "b"},
+		{ChannelID: "c2", Author: "ann", AuthorID: "7", Body: "c"},
+		{ChannelID: "c1", Author: "bob", AuthorID: "8", Body: "d"},
+		{ChannelID: "c1", Author: "operator", Body: "e"},
+		{ChannelID: "c1", Author: "ann", AuthorID: "7", Body: "f"},
+	} {
+		m.ID, m.CreatedAt = fmt.Sprintf("m%d", i), at.Add(time.Duration(i)*time.Second)
+		if err := r.SaveMessage(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(channel, want string) {
+		t.Helper()
+		all, err := r.Messages(ctx, channel, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, m := range all {
+			got += m.Author + m.AuthorID + " " + m.Body + ";"
+		}
+		if got != want {
+			t.Errorf("in %s is %q, want %q", channel, got, want)
+		}
+	}
+	is("c1", "ann7 f;operator e;bob8 d;ann7 b;operator a;")
+	for _, n := range []int{5, 2} {
+		if err := r.KeepNewestAnswers(ctx, "c1", n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("c1", "ann7 f;operator e;bob8 d;operator a;")
+	is("c2", "ann7 c;")
 }

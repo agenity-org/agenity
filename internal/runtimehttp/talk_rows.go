@@ -110,9 +110,12 @@ func (d direct) in(ch *persistence.Channel, team string) bool {
 
 // howManyTasks are read for the Talk: the newest ones, and as many that failed, so that a
 // message does not lose its note when many others came after it. Of what was written in one
-// Talk as many are shown: a task that carries such a message is no row, so it cannot stand
-// in for it.
-const howManyTasks = 200
+// Talk, by the person and by agents to the person, howManyRows are shown: a task that
+// carries such a message is no row, so it cannot stand in for it.
+const (
+	howManyTasks = 200
+	howManyRows  = 500
+)
 
 // readSent reads the tasks for the Talk of all teams.
 func (s *Server) readSent(ctx context.Context) sent {
@@ -283,8 +286,12 @@ func (s *Server) readBefore(ctx context.Context) *before {
 			}
 		}
 		if s.isTeam(team) { // nobody sees the Talk of another one
-			messages, _ := s.ChannelStore.Messages(ctx, ch.ID, 500)
-			b.messages = append(b.messages, messages...)
+			messages, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyRows)
+			for _, m := range messages {
+				if m.AuthorID == "" { // an agent's answer went to the person, and has no task
+					b.messages = append(b.messages, m)
+				}
+			}
 		}
 	}
 	return b

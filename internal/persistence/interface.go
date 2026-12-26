@@ -423,6 +423,7 @@ type ChannelMessage struct {
 	Mentions  []string // parsed @-mentions
 	TaskID    string   // FK to A2A Task spawned by fan-out (per recipient)
 	CreatedAt time.Time
+	AuthorID  string // the lasting ID of the agent that wrote it, "" for a person
 }
 
 type ChannelRepository interface {
@@ -438,6 +439,8 @@ type ChannelRepository interface {
 
 	Messages(ctx context.Context, channelID string, limit int) ([]*ChannelMessage, error)
 	SaveMessage(ctx context.Context, msg *ChannelMessage) error
+	// KeepNewestAnswers removes what agents wrote in a channel, but the newest n of it.
+	KeepNewestAnswers(ctx context.Context, channelID string, n int) error
 }
 
 type PushNotificationConfig struct {

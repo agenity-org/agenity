@@ -235,6 +235,7 @@ func (stubChannels) Messages(_ context.Context, _ string, _ int) ([]*persistence
 	return nil, nil
 }
 func (stubChannels) SaveMessage(_ context.Context, _ *persistence.ChannelMessage) error { return nil }
+func (stubChannels) KeepNewestAnswers(_ context.Context, _ string, _ int) error         { return nil }
 
 type stubArtifacts struct{}
 
