@@ -41,6 +41,9 @@ export async function standIn() {
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
+    claude: { tokens: [] as any[], shared: false }, // the Claude accounts and what is known of them
+    submitted: [] as any[], // bodies of the calls that bring the code of a Claude sign-in
+    messages: [] as any[], // of the team, in Talk
     views: {} as Record<string, unknown>, // the saved ones, by name
     providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }],
     runtime: 'bare',
@@ -84,6 +87,7 @@ export async function standIn() {
     if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await s.beginWaits; return json({ name }, 202); }
     if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
     if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
+      s.submitted.push(body);
       if (body.code === 'late') return text('this sign-in has ended; start it again', 404);
       if (body.code !== 'good') return text('credentials never appeared — did the auth code work?', 504);
       s.vault.push({ id: 'account-1', label: 'work', provider: 'claude-oauth' });
@@ -110,8 +114,9 @@ export async function standIn() {
       '/api/v1/team-templates': { templates: TEMPLATES },
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
-      '/api/v1/vault': { entries: s.vault },
-      '/api/v1/claude-tokens': { tokens: [] },
+      '/api/v1/vault': s.vault,
+      '/api/v1/claude-tokens': s.claude,
+      '/api/v1/teams/default/messages': { channel: { name: 'default', members: [] }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };
     if (path.startsWith('/api/v1/discovery/')) {
@@ -153,7 +158,7 @@ export async function standIn() {
     }
     let raw = '';
     for await (const part of req) raw += part;
-    return api(path, req.method!, raw ? JSON.parse(raw) : {}, res);
+    return api(path.replace('/api-v08/', '/api/'), req.method!, raw ? JSON.parse(raw) : {}, res);
   });
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
   s.url = 'http://127.0.0.1:' + (server.address() as { port: number }).port;

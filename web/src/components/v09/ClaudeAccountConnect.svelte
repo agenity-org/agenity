@@ -23,6 +23,8 @@
     oncomplete(tokenID): fires once the new vault entry is saved; the
                         caller can preselect it.
     oncancel():          fires when the operator cancels mid-flow.
+    replaces:            the account that this one takes the place of. Where all
+                         agents share one sign-in it always takes that place.
 -->
 <script>
   import { onMount } from 'svelte';
@@ -30,7 +32,7 @@
   // autostart=true: begin the OAuth flow on mount so the parent's
   // "+ Connect Claude account" click goes straight to "Spawning
   // capture agent…" — no double-button.
-  let { oncomplete, oncancel, autostart = false } = $props();
+  let { oncomplete, oncancel, autostart = false, replaces = '' } = $props();
 
   let oauthMode = $state(false);
   let oauthAgentName = ''; // no $state: while a component goes away Svelte hands out the value from before
@@ -46,6 +48,18 @@
 
   const API = '/api/v1';
 
+  // Said before it is done: whose sign-in goes away. One that has ended is no loss.
+  let instead = $state('');
+  async function sayWhatGoes() {
+    try {
+      const { tokens, shared } = await (await fetch(`${API}/claude-tokens`)).json();
+      const old = tokens.find((t) => t.id === (shared ? 'host' : replaces));
+      if (!old || old.ended) return;
+      const name = old.address || (old.id === 'host' ? 'the account that is connected now' : old.label);
+      instead = `This replaces ${name} for ${shared ? 'all agents' : 'the agents that use it'}.`;
+    } catch {} // then it does not know
+  }
+
   $effect(() => {
     if (autostart) beginOAuthLogin();
   });
@@ -60,6 +74,7 @@
     resetState();
   }
   onMount(() => {
+    sayWhatGoes();
     const leavePage = () => {
       const running = oauthMode || oauthBusy;
       leave();
@@ -128,7 +143,7 @@
       const r = await fetch(`${API}/claude-tokens/login-submit/${name}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: oauthCode.trim(), label: oauthLabel.trim() }),
+        body: JSON.stringify({ code: oauthCode.trim(), label: oauthLabel.trim(), replaces: replaces || undefined }),
       });
       if (!r.ok) {
         const why = (await r.text()).trim() || `HTTP ${r.status}`;
@@ -197,6 +212,9 @@
       <h4>Connecting Claude account…</h4>
       <button type="button" class="link" onclick={cancelOAuthLogin}>Cancel</button>
     </header>
+    {#if instead}
+      <p class="instead">{instead}</p>
+    {/if}
     {#if oauthStatus}
       <p class="status">{oauthStatus}</p>
     {/if}
@@ -239,6 +257,7 @@
   header { display: flex; align-items: center; gap: 0.6rem; }
   h4 { margin: 0; flex: 1; font-size: 0.9rem; color: var(--fg, #f5f5f5); }
   .helper { margin: 0; font-size: 0.82rem; color: var(--fg-muted, #aaa); line-height: 1.5; }
+  .instead { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--fg, #f5f5f5); }
   .status { margin: 0; font-size: 0.85rem; color: var(--accent-2, #87ceeb); font-style: italic; }
   .url-block {
     background: var(--bg, #0a0a0a); border: 1px solid var(--border, #2a2a2a);

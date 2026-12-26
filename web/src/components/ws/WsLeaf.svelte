@@ -25,6 +25,7 @@
   import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
+  import { agentHalt } from '../../lib/agentHalt.js';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { agentIdentity } from '../../lib/agentIdentity.js';
   import { onDestroy } from 'svelte';
@@ -168,8 +169,12 @@
     if (s.exited) return 'exited';
     if (s.paused) return 'paused';
     if (s.live === false) return 'offline';
+    if (s.unknown) return 'unknown'; // the workspace does not answer
+    if (agentHalt(s)) return 'halted';
     return 'live';
   }
+  // "limit reached" on a small sign; when it ends stands in its title
+  const statusText = (s) => agentHalt(s).split(',')[0] || statusLabel(s);
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
   // ---------------- Events pane (the LIVE event stream) ----------------
@@ -214,7 +219,7 @@
     out.sort((a, b) => a.team.localeCompare(b.team));
     return out;
   });
-  let liveCount = $derived(sessions.filter((s) => !s.exited && s.live !== false).length);
+  let liveCount = $derived(sessions.filter((s) => ['live', 'paused'].includes(statusLabel(s)) && !s.unknown).length);
 </script>
 
 <div class="leaf {focused ? 'is-focused' : ''}" data-leaf-id={node.id} onmousedown={onfocus} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
@@ -234,7 +239,7 @@
             <span class="dot" style={`background:${id.color}`}></span>
             <span class="ic" style={`color:${id.color}`}>{id.icon}</span>
             <span class="aname">{boundName || 'pick agent'}</span>
-            {#if boundSession}<span class="status {statusLabel(boundSession)}">{statusLabel(boundSession)}</span>{/if}
+            {#if boundSession}<span class="status {statusLabel(boundSession)}" title={agentHalt(boundSession)}>{statusText(boundSession)}</span>{/if}
             <span class="caret">⌄</span>
           </button>
         </span>
@@ -291,14 +296,14 @@
                   onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
                   onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onpickagent(s.name); } }}
                   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}
-                  title={`${s.name} — ${s.role || 'agent'} — ${st} · right-click for agent settings`}
+                  title={`${s.name} — ${s.role || 'agent'} — ${agentHalt(s) || st} · right-click for agent settings`}
                 >
                   <span class="srow-ic" style={`color:${sid.color}`}>{sid.icon}</span>
                   <span class="srow-text">
                     <span class="srow-name">{s.name}</span>
-                    <span class="srow-role">{s.role || 'agent'}</span>
+                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else}<span class="srow-role">{s.role || 'agent'}</span>{/if}
                   </span>
-                  <span class="srow-dot {st}" title={st}></span>
+                  <span class="srow-dot {st}" title={agentHalt(s) || st}></span>
                   <!-- Lifecycle (Pause/Resume + Stop) lives in the right-click
                        menu + the Agent Details panel; the row stays
                        click-to-focus + right-click-for-menu with only the
@@ -409,7 +414,7 @@
         <span class="ic" style={`color:${sid.color}`}>{sid.icon}</span>
         <span class="mname">{s.name}</span>
         <span class="mrole">{s.role || ''}</span>
-        <span class="status {statusLabel(s)}">{statusLabel(s)}</span>
+        <span class="status {statusLabel(s)}" title={agentHalt(s)}>{statusText(s)}</span>
       </button>
     {/each}
   </div>
@@ -435,8 +440,8 @@
 
   .status { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.04rem 0.34rem; border-radius: 6px; font-weight: 700; flex: 0 0 auto; }
   .status.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
-  .status.paused { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
-  .status.exited, .status.offline { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
+  .status.paused, .status.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .status.exited, .status.offline, .status.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .ctl { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: background 0.14s ease, color 0.14s ease; }
   .ctl:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
@@ -480,10 +485,11 @@
   .srow-text { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.15; }
   .srow-name { font-size: 0.83rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--calm-fg); }
   .srow-role { font-size: 0.67rem; color: var(--calm-fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow-halt { font-size: 0.67rem; color: var(--calm-warn); }
   .srow-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
   .srow-dot.live { background: var(--calm-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-ok) 22%, transparent); }
-  .srow-dot.paused { background: var(--calm-warn); }
-  .srow-dot.exited, .srow-dot.offline { background: var(--calm-fg-faint); }
+  .srow-dot.paused, .srow-dot.halted { background: var(--calm-warn); }
+  .srow-dot.exited, .srow-dot.offline, .srow-dot.unknown { background: var(--calm-fg-faint); }
   .srow-acts { display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 0 auto; }
   .srow-act { width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; line-height: 1; opacity: 0; transition: opacity 0.13s ease, background 0.13s ease, color 0.13s ease; }
   .srow:hover .srow-act, .team-row:hover .srow-act, .srow-act:focus-visible { opacity: 1; }

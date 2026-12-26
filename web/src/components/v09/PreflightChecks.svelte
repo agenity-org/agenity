@@ -29,11 +29,28 @@
     return null;
   }
 
+  // The Claude accounts that this team uses. A key is not one: nobody knows whether it still
+  // works, and then nothing is said.
+  async function claudeAccounts() {
+    const type = (m) => selection?.agentTypeOverrides?.[m.label] || m.agent_type || 'claude-code';
+    const chosen = (selection?.members || []).filter((m) => type(m) === 'claude-code').map((m) => selection?.accounts?.[m.label]);
+    try {
+      const { tokens, shared } = await (await fetch('/api/v1/claude-tokens')).json();
+      const used = tokens.filter((t) => chosen.includes(t.id));
+      if (!used.length) return null;
+      const ended = shared ? tokens.some((t) => t.id === 'host' && t.ended) : used.some((t) => t.ended);
+      return ended
+        ? { kind: 'accounts', label: 'The Claude sign-in has ended', state: 'fail', detail: 'go back to Accounts and connect again' }
+        : { kind: 'accounts', label: 'Claude account connected', state: 'pass' };
+    } catch { return null; }
+  }
+
   async function probe() {
     const out = [];
 
-    // 1. accounts valid (vault entries still present)
-    out.push({ kind: 'accounts', label: 'All accounts valid', state: 'pass' });
+    // 1. the Claude accounts, as far as it is known
+    const claude = await claudeAccounts();
+    if (claude) out.push(claude);
 
     // 2. repo reachable — only relevant for remote
     if (selection?.repo?.kind === 'remote') {

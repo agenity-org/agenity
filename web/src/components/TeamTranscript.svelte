@@ -6,6 +6,7 @@
 -->
 <script>
   import { agentIdentity } from '../lib/agentIdentity.js';
+  import { notAnswered } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
@@ -468,6 +469,7 @@
     if (m.undelivered?.length) all.push({ bad: true, text: 'not delivered to ' + m.undelivered.join(', ') });
     if (m.failed?.length) all.push({ bad: true, text: 'failed at ' + m.failed.join(', ') });
     if (m.delivered?.length) all.push({ bad: false, text: 'delivered to ' + m.delivered.join(', ') });
+    for (const text of notAnswered(m, sessions)) all.push({ bad: true, text });
     return all;
   }
 
