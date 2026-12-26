@@ -179,12 +179,16 @@ func (d *desired) infoLocked() *SessionInfo {
 		next := d.next
 		why.NextTry = &next
 	}
+	halt := d.halt
+	if d.state == stateStopped {
+		halt = nil // a person stopped it, and that is why it does not answer
+	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
 		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		ComingBack: why,
+		ComingBack: why, Halt: halt,
 	}
 }
 
@@ -293,6 +297,7 @@ func (r *Runtime) startAgain(d *desired, goesOn bool) (*SessionInfo, *session.Se
 		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
 		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
 	})
+	r.tellWhatIsOpen(info)
 	r.mu.Lock()
 	loop := r.shepherdLoops[spec.Name]
 	if loop == nil && d.rounds {
@@ -343,7 +348,10 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 		return // somebody stopped it
 	}
 	if !errors.Is(err, errStopping) {
-		d.lastError, d.output = strings.TrimPrefix(err.Error(), "runtime.Spawn: "), output
+		d.lastError, d.output = strings.TrimPrefix(strings.TrimPrefix(err.Error(), "runtime.Spawn: "), "agent secrets: "), output
+	}
+	if !errors.Is(err, errNoClaudeAccount) {
+		d.halt = nil
 	}
 	pause := r.pace.pause(d.tries)
 	d.tries++

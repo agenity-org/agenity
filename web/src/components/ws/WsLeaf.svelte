@@ -172,9 +172,9 @@
     if (!s) return '';
     if (s.exited) return 'exited';
     if (isStopped(s)) return 'stopped';
+    if (agentHalt(s)) return 'halted';
     if (s.live === false) return 'offline';
     if (s.unknown) return 'unknown'; // the workspace does not answer
-    if (agentHalt(s)) return 'halted';
     return 'live';
   }
   // "limit reached" on a small sign; when it ends stands in its title

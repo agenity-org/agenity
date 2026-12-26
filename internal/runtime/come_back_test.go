@@ -612,7 +612,7 @@ func TestTheyWaitForAnAccount(t *testing.T) {
 		defer second.mu.Unlock()
 		return second.wantedLocked("a").tries > maxAttempts+1
 	})
-	if a := waiting(second, "a"); a == nil || a.State == stateFailed || !strings.Contains(a.Reason, "credential") {
+	if a := waiting(second, "a"); a == nil || a.State == stateFailed || !strings.HasPrefix(a.Reason, "no Claude sign-in works here") {
 		t.Errorf("it is %+v", a)
 	}
 	_ = p.vault.UpdateValue("work", signIn("work", time.Hour))
@@ -620,6 +620,71 @@ func TestTheyWaitForAnAccount(t *testing.T) {
 	until(t, "a is back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 1 })
 	if n := len(p.starts("a", 2)); n != 2 {
 		t.Errorf("%d starts, want 2", n)
+	}
+}
+
+// The Claude sign-in ended, and then the daemon: the page still says why nobody answers and
+// since when, and with a new sign-in the question that was open is answered.
+func TestAQuestionStaysOpenWhileTheyWaitForAnAccount(t *testing.T) {
+	p := newPlace(t)
+	first := p.daemon()
+	hour := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	at := func(line string, minutes int) string {
+		return fmt.Sprintf(line, hour.Add(time.Duration(minutes)*time.Minute).Format(time.RFC3339Nano)) + "\n"
+	}
+	for name, talk := range map[string]string{
+		"asked": at(realAnswer, 0) + at(question, 5) + at(ended, 5),
+		"done":  at(question, 0) + at(realAnswer, 1),
+	} {
+		info := p.start(first, SpawnSpec{Name: name})
+		p.talked(info)
+		write(t, filepath.Join(talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0], info.ClaudeUUID+".jsonl"), talk)
+	}
+	first.Shutdown(10 * time.Second)
+
+	newTokenEndpoint(t) // renews nobody
+	for _, id := range []string{"test-token", "work"} {
+		_ = p.vault.UpdateValue(id, signIn(id, -time.Hour))
+	}
+	second := p.daemon()
+	loop(t, second)
+	halts := func() map[string]*Halt {
+		all := map[string]*Halt{}
+		for _, info := range second.Waiting() {
+			if info.Halt != nil && info.ComingBack != nil {
+				all[info.Name] = info.Halt
+			}
+		}
+		return all
+	}
+	until(t, "both say that the sign-in has ended", func() bool { return len(halts()) == 2 })
+	for name, h := range halts() {
+		if h.Kind != HaltSignIn || h.Answered == nil || (name == "asked") != h.Answered.Equal(hour) {
+			t.Errorf("%s: %+v, answered %v; asked answered at %v", name, h, h.Answered, hour)
+		}
+	}
+	for range 40 { // also while it is tried again: the page would close its dialog
+		if n := len(halts()); n != 2 {
+			t.Fatalf("%d say it now, want 2 all the time", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	_ = p.vault.UpdateValue("work", signIn("work", time.Hour))
+	_ = p.vault.UpdateValue("test-token", signIn("newest", time.Hour))
+	second.SignedInAgain("test-token", "test-token")
+	until(t, "both are back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 2 })
+	until(t, "the one with an open question is told", func() bool { return len(p.heard("asked")) > 0 })
+	time.Sleep(300 * time.Millisecond)
+	if got := p.heard("asked"); len(got) != 1 || !strings.Contains(got[0], claudeIsBack) {
+		t.Errorf("asked was told %q, want once that Claude is back", got)
+	}
+	if got := p.heard("done"); len(got) != 0 {
+		t.Errorf("done was told %q, want nothing", got)
+	}
+	for _, info := range second.List() {
+		if info.Halt != nil && info.Name == "done" {
+			t.Errorf("done still says %+v", info.Halt)
+		}
 	}
 }
 

@@ -76,6 +76,24 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await expect(inspector(page).getByText('LIVE', { exact: true })).toHaveCount(0);
   });
 
+  test('it is said about an agent that cannot start because of it, too', async ({ page }) => {
+    const waits = { ...signIn, paused: true /* by a version before 0.13.0 */, live: false, claude_account: 'account-1', coming_back: { state: 'waiting', reason: 'no Claude sign-in works here', next_try: '2099-01-01T00:00:00Z' } };
+    api.sessions = [agent('one', waits), agent('two', { live: false, coming_back: { state: 'stopped' } })];
+    api.messages = [{ id: 'm', author: 'operator', body: 'are you there?', kind: 'post', mentions: [], recipients: ['one'], team: 'default', created_at: '2026-06-01T07:45:00Z', delivered: ['one'] }];
+    await open(page);
+    await expect(line(page)).toContainText('The Claude sign-in has ended.');
+    await expect(row(page, 'one')).toContainText('Sign-in ended');
+    await expect(row(page, 'two')).toContainText('Stopped');
+    await details(page, 'one');
+    await expect(inspector(page)).toContainText('Connect again, then it starts by itself.');
+    await expect(inspector(page)).toContainText('Sign-in ended');
+    await page.getByRole('tab', { name: 'Talk' }).click();
+    await expect(page.getByText('No answer yet from one: the Claude sign-in has ended.')).toBeVisible();
+    await line(page).getByRole('button', { name: 'Connect again' }).click();
+    await connect(page);
+    await expect.poll(() => api.submitted).toMatchObject([{ replaces: 'account-1' }]);
+  });
+
   test('the new sign-in takes the place of the one that has ended', async ({ page }) => {
     api.sessions = [agent('one', { ...signIn, claude_account: 'account-1' })];
     api.claude = { tokens: [{ id: 'account-1', label: 'work', ended: true }], shared: false };

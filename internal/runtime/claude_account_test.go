@@ -243,7 +243,7 @@ func TestADeadAccountCountsAsNone(t *testing.T) {
 				r := &Runtime{stateDir: t.TempDir(), containerRuntime: &fakeContainerRuntime{}, vault: vault}
 				dir, runsOn, err := r.materializeAgentSecrets(spec)
 				if c.token == "" {
-					if err == nil || !strings.Contains(err.Error(), "no Claude credential available") {
+					if err == nil || !strings.Contains(err.Error(), "no Claude sign-in works here") {
 						t.Fatalf("started on %q with the error %v, want the one for no account", runsOn, err)
 					}
 					return
