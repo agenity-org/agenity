@@ -178,7 +178,7 @@ agent at `/workspace`; without containers, sign-ins and conversations in the per
 | The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
-start until somebody deletes it or it ends by itself without an error. The table `desired_agents` holds its name, folder, briefing, model,
+start until somebody deletes it. The table `desired_agents` holds its name, folder, briefing, model,
 teams, roles and the ID of its Claude conversation; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
 killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
 Which agent started another one is kept too, because it may stop that one (section 6).
@@ -187,8 +187,8 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 
 | An agent is not started again when | Then |
 |---|---|
-| somebody stopped it | It is listed as stopped. "Start" goes on with its conversation |
-| somebody deleted it, or it ended by itself without an error, as with `/exit` | It is gone |
+| somebody stopped it, or it ended by itself without an error, as with `/exit` | It is listed as stopped. "Start" goes on with its conversation |
+| somebody deleted it, or it had arguments that Agenity does not keep and ended without an error: its task is done | It is gone |
 | it failed three times in a row; Agenity was told to stop soon after its start ten times in a row; or its folder is gone | It is listed with the reason, and a person can start or remove it |
 | it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
 | there is no working Claude account | It waits until there is one |

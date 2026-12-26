@@ -721,7 +721,9 @@ func (r *DockerRuntime) ListAgentContainers() ([]string, error) {
 }
 func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
 	// Docker variant — same flags as Podman except no :U mount option,
-	// which it does not have.
+	// which it does not have, and no --replace: an agent that ended by itself leaves its
+	// container, and docker gives its name to no other one before that is gone.
+	_, _ = inTime("docker", "rm", "-f", containerNamePrefix(r.instanceUUID)+agentName)
 	dockerArgs := []string{
 		"docker", "run", "--interactive", "--tty", // #363: corpse persists
 		"--name", containerNamePrefix(r.instanceUUID) + agentName,

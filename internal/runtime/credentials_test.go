@@ -99,9 +99,7 @@ func TestEachStartHasACredentialOfItsOwn(t *testing.T) {
 		t.Error("an agent that crashed is not in the list; the test wants one that is")
 	}
 	only("d has crashed", "b")
-	if err := r.Stop("d"); err != nil { // else it comes back too
-		t.Fatal(err)
-	}
+	ok(t, r.Stop("c"), r.Stop("d")) // else the next daemon lists the one and starts the other
 
 	for what, f := range map[string]func(*SpawnArtifact) error{
 		"no container":              func(*SpawnArtifact) error { return errors.New("no container") },

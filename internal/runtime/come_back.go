@@ -181,7 +181,7 @@ func (d *desired) infoLocked() *SessionInfo {
 	}
 	halt := d.halt
 	if d.state == stateStopped {
-		halt = nil // a person stopped it, and that is why it does not answer
+		halt = nil // it is stopped, and that is why it does not answer
 	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,

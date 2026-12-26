@@ -192,6 +192,18 @@ func TestSpawnArgs_TheFlagsOfTheClient(t *testing.T) {
 	}
 }
 
+// An agent that ended by itself leaves its container, and docker gives the name to no
+// other one while that is there.
+func TestDockerRemovesTheContainerThatIsLeft(t *testing.T) {
+	calls := filepath.Join(t.TempDir(), "calls")
+	enginesDoing(t, map[string]string{"docker": `echo "$*" >> ` + calls})
+	args, _ := (&DockerRuntime{instanceUUID: "i"}).SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
+	name := args[slices.Index(args, "--name")+1]
+	if got, _ := os.ReadFile(calls); !slices.Contains(strings.Split(string(got), "\n"), "rm -f "+name) {
+		t.Errorf("before it starts %s, docker was told:\n%s", name, got)
+	}
+}
+
 // An agent has 5 seconds between its first SIGTERM and SIGKILL, in every way in which it
 // ends. `docker stop` is short only where docker's client has handed the signal on and
 // stayed for them.

@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/exit` in the terminal of an agent keeps the agent.** It stays in the list as "Stopped", as after "Stop", and "Start" goes on with its conversation. Until now it was gone for good, without a word.
+
 ## [0.13.0] — 2026-12-26
 
 The second day with your agents: a person walked through it in a browser, and this version repairs what they met.

@@ -72,6 +72,72 @@ func TestAStoppedAgentStays(t *testing.T) {
 	}
 }
 
+// Whoever types /exit in the terminal of an agent does not lose it: it is stopped, as
+// after StopAndKeep, and says why.
+func TestAnAgentThatEndsByItselfIsStopped(t *testing.T) {
+	p := newPlace(t)
+	r := p.daemon()
+	was := p.start(r, SpawnSpec{Name: "a", Team: "crew", Role: "tech-lead"})
+	p.talked(was)
+	leaves := func(r *Runtime) {
+		t.Helper()
+		types(t, r, "a", "/exit")
+		until(t, "a is listed as stopped", func() bool {
+			a := waiting(r, "a")
+			return a != nil && a.State == stateStopped && a.Reason == endedByItself
+		})
+		until(t, "that is saved", func() bool {
+			rows, _ := p.saved()
+			return len(rows) == 1 && strings.Contains(string(rows[0].Spec), `"stopped":true`)
+		})
+	}
+	look := func(r *Runtime) {
+		t.Helper()
+		if a := waiting(r, "a"); a == nil || a.State != stateStopped || len(running(r)) != 0 {
+			t.Errorf("a is %+v, and %v run", a, running(r))
+		}
+		if s, _ := r.Standing("a"); s.Team != "crew" || !s.Leads() || !s.Stopped || s.Off {
+			t.Errorf("a is %+v in its team", s)
+		}
+		if err := r.WhyNot("a"); err == nil || !strings.Contains(err.Error(), "is stopped. Start it first") {
+			t.Errorf("whoever writes to it is told: %v", err)
+		}
+		if _, _, err := r.Spawn(SpawnSpec{Name: "a", AgentSlug: "claude-code"}); err == nil || !strings.Contains(err.Error(), "an agent that is stopped") {
+			t.Errorf("a new agent of that name: %v", err)
+		}
+	}
+	leaves(r)
+	look(r)
+	r.Shutdown(10 * time.Second)
+
+	next := p.daemon()
+	ok(t, next.LoadAgents(context.Background(), true))
+	bring(t, next)
+	time.Sleep(100 * time.Millisecond)
+	look(next)
+	now, err := next.Start("a")
+	ok(t, err)
+	if now.ClaudeUUID != was.ClaudeUUID || !now.Resumed || now.AgentID != was.AgentID || now.Note != "" || now.AgentHomeDir != was.AgentHomeDir {
+		t.Errorf("a was %+v, and is now %+v", was, now)
+	}
+	if got := p.starts("a", 2); len(got) != 2 || !strings.Contains(got[1], "--resume "+was.ClaudeUUID) {
+		t.Errorf("a was started with %q", got)
+	}
+
+	leaves(next)
+	now, err = next.Start("a") // in the same daemon
+	ok(t, err)
+	if now.ClaudeUUID != was.ClaudeUUID || !now.Resumed {
+		t.Errorf("a was %+v, and is now %+v", was, now)
+	}
+	p.starts("a", 3)
+	leaves(next)
+	ok(t, next.Stop("a"))
+	if rows, _ := p.saved(); len(rows) != 0 || waiting(next, "a") != nil {
+		t.Errorf("a deleted one is still there, in %d rows", len(rows))
+	}
+}
+
 // What 0.12.2 has saved has no word about it, and is no stopped agent. What is not
 // stopped is written as 0.12.2 writes it.
 func TestAStoppedAgentInTheTable(t *testing.T) {

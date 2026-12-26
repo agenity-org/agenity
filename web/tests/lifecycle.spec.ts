@@ -140,6 +140,21 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
   });
 
+  test('one that ended by itself is a stopped one, and says why', async ({ page }) => {
+    const ended = { live: false, coming_back: { state: 'stopped', reason: 'it ended by itself. Start it to go on.' } };
+    api.sessions = [agent('one', ended), agent('three')];
+    await open(page);
+    await expect(row(page, 'one')).toContainText('Stopped');
+    await row(page, 'one').click();
+    const details = page.locator('.inspector');
+    await expect(details.locator('.state')).toHaveText('stopped');
+    await expect(details).toContainText('It is stopped: it ended by itself. Start it to go on.');
+    await details.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(pane(page, 'one')).toContainText('I am one');
+    await expect(details.locator('.state')).toHaveText('live');
+    expect(calls()).toEqual(['POST /api/v1/sessions/one/start']);
+  });
+
   test('what the daemon refuses is said', async ({ page }) => {
     api.sessions = [agent('one')];
     await open(page);
@@ -283,6 +298,14 @@ test.describe('with the real program', () => {
     await pane(page, 'mine').locator('.xterm').click();
     await page.keyboard.type(`echo here > ${a.work}/again\n`);
     await expect.poll(() => a.has('again'), soon).toBe(true);
+
+    await page.keyboard.type('exit\n'); // whoever leaves the program does not lose the agent
+    await expect(row(page, 'mine')).toContainText('Stopped', soon);
+    await row(page, 'mine').click();
+    await expect(page.locator('.inspector')).toContainText('It is stopped: it ended by itself. Start it to go on.', soon);
+    expect(await a.names()).toEqual(['mine', 'other']);
+    await pick(page, 'mine', 'Start');
+    await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
   });
 
   test('a name that an agent cannot have is refused, and the form says why', async ({ page }) => {
