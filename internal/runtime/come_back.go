@@ -37,7 +37,7 @@ const (
 	stateStarting comingBack = "starting" // now
 	stateFailed   comingBack = "failed"   // a person has to start or remove it
 	stateOff      comingBack = "off"      // agents do not come back by themselves
-	stateStopped  comingBack = "stopped"  // that could not be saved; see Stop
+	stateStopped  comingBack = "stopped"  // until somebody starts it, or its removal could not be saved; see Stop
 )
 
 const (
@@ -106,6 +106,8 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 				attempts: maxAttempts, lastError: "what was saved of it cannot be read: " + err.Error()}
 		}
 		switch {
+		case d.stopped:
+			d.state, d.lastError = stateStopped, ""
 		case !comeBack:
 			d.state = stateOff
 		case d.attempts >= maxAttempts:
@@ -165,7 +167,7 @@ func (r *Runtime) waitingLocked() (all []*SessionInfo) {
 			all = append(all, r.shownLocked(d.infoLocked()))
 		}
 	}
-	return all
+	return append(all, r.betweenLocked()...)
 }
 
 func (d *desired) infoLocked() *SessionInfo {
@@ -179,7 +181,7 @@ func (d *desired) infoLocked() *SessionInfo {
 	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
-		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created,
+		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		ComingBack: why,
@@ -198,7 +200,7 @@ func (r *Runtime) BringBack(ctx context.Context) {
 			}
 			continue
 		}
-		if info, s, err := r.startAgain(d); err == nil {
+		if info, s, err := r.startAgain(d, true); err == nil {
 			r.settle(ctx, info.ID, s, d)
 		}
 	}
@@ -247,9 +249,11 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	return first, 0
 }
 
-// Start starts an agent that waits, now and without a look at the memory, because
-// a person asks for it.
-func (r *Runtime) Start(name string) (*SessionInfo, error) {
+// Start starts an agent that waits or is stopped, now and without a look at the memory,
+// because a person asks for it. It goes on with its conversation.
+func (r *Runtime) Start(name string) (*SessionInfo, error) { return r.start(name, true) }
+
+func (r *Runtime) start(name string, goesOn bool) (*SessionInfo, error) {
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	if _, err := r.agentLocked(name); err == nil {
@@ -259,18 +263,21 @@ func (r *Runtime) Start(name string) (*SessionInfo, error) {
 		r.mu.Unlock()
 		return nil, fmt.Errorf("runtime.Start: %w", err)
 	}
-	d.state, d.attempts, d.stops, d.tries = stateStarting, 0, 0, 0
+	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
+	if !goesOn {
+		d.conversation, d.start = "", "" // else a next try goes on with it
+	}
 	r.mu.Unlock()
-	info, _, err := r.startAgain(d)
+	info, _, err := r.startAgain(d, goesOn)
 	return info, err
 }
 
 // startAgain starts an agent that did not run. Its state is stateStarting.
-func (r *Runtime) startAgain(d *desired) (*SessionInfo, *session.Session, error) {
+func (r *Runtime) startAgain(d *desired, goesOn bool) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
 	r.mu.Unlock()
-	spec.desired, spec.goesOn, spec.cameBack = d, true, true
+	spec.desired, spec.goesOn, spec.cameBack = d, goesOn, true
 	var info *SessionInfo
 	var s *session.Session
 	err := errArgsLost

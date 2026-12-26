@@ -50,6 +50,7 @@ type desired struct {
 	place        string // see placeLocked
 	created      time.Time
 	argsLost     bool // see savedSpec
+	stopped      bool // somebody stopped it, and it does not run until somebody starts it
 	out          bool // it was taken out of the team of its start; see LeaveTeam
 
 	attempts  int // starts since it last ran for a while; counted before each start
@@ -96,6 +97,7 @@ type savedSpec struct {
 	ClaudeAccount string          `json:"claude_account,omitempty"`
 	Icon          string          `json:"icon,omitempty"`
 	Paused        bool            `json:"paused,omitempty"`
+	Stopped       bool            `json:"stopped,omitempty"`
 	Rounds        bool            `json:"rounds,omitempty"`
 	Stops         int             `json:"stops,omitempty"`
 	Start         string          `json:"start,omitempty"`
@@ -158,7 +160,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Home: d.home,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Home: d.home,
 	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
@@ -217,7 +219,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	return &desired{
 		memberships: in,
 		id:          row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
-		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
+		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
@@ -490,7 +492,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 	if id, taken := r.byName[spec.Name]; taken && id == spawnPendingSentinel {
 		return nil, fmt.Errorf("name %q spawn already in progress", spec.Name)
 	} else if taken {
-		return nil, fmt.Errorf("name %q already in use", spec.Name)
+		return nil, fmt.Errorf("the name %q is taken. Choose another one", spec.Name)
 	}
 	d := spec.desired
 	if d == nil {
@@ -498,9 +500,11 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		if old := r.wantedLocked(spec.Name); old != nil {
 			switch {
 			case r.restarting[spec.Name]:
-				return nil, errRestarting(spec.Name)
+				return nil, r.busyLocked(spec.Name)
+			case old.stopped:
+				return nil, fmt.Errorf("the name %q is taken by an agent that is stopped. Start that one, or delete it first", spec.Name)
 			case old.state != stateOff && old.state != stateRuns:
-				return nil, fmt.Errorf("name %q already in use: that agent is to come back (%s). Start it or remove it first", spec.Name, old.state)
+				return nil, fmt.Errorf("the name %q is taken by an agent that is to come back (%s). Start that one, or delete it first", spec.Name, old.state)
 			case old.state == stateRuns: // it has just ended by itself
 				_ = r.saveLocked(nil, old)
 				old = nil
@@ -511,8 +515,18 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			instead = old
 		}
 		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
+		if instead != nil && !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.home == instead.home }) {
+			d.home = instead.home // also when it is not named after it
+		}
 		d.place = r.placeLocked(d)
-		d.home = d.place
+		if r.ending[d.place] {
+			if instead != nil {
+				r.desired[instead.id] = instead
+				r.giveMembershipsLocked(instead)
+			}
+			return nil, fmt.Errorf("the last agent called %q is still being stopped; %w", spec.Name, ErrBusy)
+		}
+		d.home = cmp.Or(d.home, d.place)
 		d.spec.ByPerson, d.spec.signIn = false, nil
 		if r.desired == nil {
 			r.desired = map[string]*desired{}
@@ -545,14 +559,19 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 // number a file says which name that is.
 func (r *Runtime) placeLocked(d *desired) string {
 	taken := map[string]bool{}
-	for _, other := range r.desired {
-		if other != d {
+	for _, other := range r.everybodyLocked() {
+		if other != d && other != d.instead {
 			taken[other.place] = true
 			taken[other.home] = taken[other.home] || d.home == ""
 		}
 	}
 	name := cmp.Or(d.home, d.spec.Name)
 	place := name
+	if d.home == "" {
+		if own := r.ownHomeLocked(name, taken); own != "" {
+			return own
+		}
+	}
 	for n := 2; ; n++ {
 		if !taken[place] {
 			if place == name || d.home != "" {

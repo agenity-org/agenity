@@ -468,7 +468,7 @@ func TestTheConversationAfterClear(t *testing.T) {
 	if !first.InConversation(now["killed"]) || first.InConversation(before) {
 		t.Error("nobody knows who is in the new conversation")
 	}
-	again, err := first.Restart("restarted") // begins a new one, and /clear another
+	again, err := first.StartFresh("restarted") // begins a new one, and /clear another
 	if err != nil || again.Resumed || again.ClaudeUUID == now["restarted"] {
 		t.Fatalf("restarted goes on with %+v, %v", again, err)
 	}

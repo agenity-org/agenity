@@ -103,6 +103,9 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	if looksLikePerson(spec.Name) {
 		return nil, nil, fmt.Errorf("no agent is started under the name %q: it stands for the person", spec.Name)
 	}
+	if err := CheckNewName(spec.Name); err != nil {
+		return nil, nil, err
+	}
 	var own folder
 	r.mu.Lock()
 	name := r.nowLocked(by)

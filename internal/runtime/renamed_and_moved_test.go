@@ -130,7 +130,7 @@ esac
 	if got := mustRead(t, ends); got != "chepherd-agent-worker\nchepherd-agent-worker-3\n" {
 		t.Errorf("the containers that were ended are\n%s", got)
 	}
-	if again := start("worker"); again.AgentHomeDir != first.AgentHomeDir {
+	if again := start("worker"); again.AgentHomeDir != third.AgentHomeDir {
 		t.Errorf("the home of one that is gone goes to the next of its name: %s", again.AgentHomeDir)
 	}
 	ok(t, r.Stop("backend")) // it had worker-2

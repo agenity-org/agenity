@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,8 +154,12 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// session handle.
 	sess, info := d.rt.GetByContextID(msg.ContextID)
 	if info == nil || sess == nil {
-		failed := d.failedTask(msg, "target session not found")
+		why := d.rt.WhyNot(msg.ContextID)
+		failed := d.failedTask(msg, cmp.Or(why, errors.New("target session not found")).Error())
 		d.persistTask(ctx, msg, failed, "message/send")
+		if why != nil {
+			return failed, why
+		}
 		return failed, fmt.Errorf("a2a.SendMessage: target session %q not found", msg.ContextID)
 	}
 	// Validate message has extractable text before persisting the task.

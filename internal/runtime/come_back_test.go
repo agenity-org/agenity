@@ -1006,7 +1006,8 @@ func TestAnAddressWithoutItsPassword(t *testing.T) {
 	}
 }
 
-// Restart keeps how the agent was started, and what was changed since.
+// Restart goes on with the conversation, and keeps how the agent was started and what was
+// changed since.
 func TestARestartKeepsTheAgent(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
@@ -1021,10 +1022,10 @@ func TestARestartKeepsTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if now.AgentID != was.AgentID || now.Icon != "A" || !now.Paused || now.ClaudeUUID == was.ClaudeUUID || now.CameBack || now.Note != "" {
+	if now.AgentID != was.AgentID || now.Icon != "A" || !now.Paused || now.ClaudeUUID != was.ClaudeUUID || !now.Resumed || now.CameBack || now.Note != "" {
 		t.Errorf("it is now %+v", now)
 	}
-	for _, want := range []string{"--effort high", "--model claude-opus-4-7", "--append-system-prompt the briefing", "git=for-forge", "--session-id " + now.ClaudeUUID} {
+	for _, want := range []string{"--effort high", "--model claude-opus-4-7", "--append-system-prompt the briefing", "git=for-forge", "--resume " + was.ClaudeUUID} {
 		if got := p.starts("a", 2)[1]; !strings.Contains(got, want) {
 			t.Errorf("no %q after the restart: %s", want, got)
 		}
