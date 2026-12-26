@@ -314,6 +314,21 @@ func TestTheHomeOfOneThatIsReplaced(t *testing.T) {
 	if first.home != "worker" || second.home == "worker" || second.place == first.place {
 		t.Errorf("the one that takes its place has the home %q in %q, the other %q in %q", first.home, first.place, second.home, second.place)
 	}
+
+	// Two that have one home since before 0.12.2: the place of the one that is off is its
+	// own, also while another start is there instead of it. It is listed again when that fails.
+	r.byName = map[string]string{}
+	r.desired = map[string]*desired{
+		"1": {id: "1", home: "worker", place: "worker", state: stateRuns, spec: SpawnSpec{Name: "worker"}},
+		"2": {id: "2", home: "worker", place: "worker-2", state: stateOff, spec: SpawnSpec{Name: "helper"}},
+	}
+	_, err = r.reserve(SpawnSpec{Name: "helper"})
+	ok(t, err)
+	third, err := r.reserve(SpawnSpec{Name: "worker-2"})
+	ok(t, err)
+	if third.place == "worker-2" {
+		t.Errorf("another one has its place")
+	}
 }
 
 func TestNewNames(t *testing.T) {
