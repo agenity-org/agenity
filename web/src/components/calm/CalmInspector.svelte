@@ -7,6 +7,8 @@
   import { agentIdentity } from '../../lib/agentIdentity.js';
   import { comingBack } from '../../lib/comingBack.js';
   import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
+  import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
+  import AskFirst from '../ws/AskFirst.svelte';
   import WidgetSpider from '../v08/widgets/WidgetSpider.svelte';
 
   let { boundSession = null, sessions = [] } = $props();
@@ -117,21 +119,18 @@
     return `${(n / 1048576).toFixed(1)} MB`;
   }
 
-  async function act(kind) {
-    if (!s) return;
+  let asking = $state(null);   // { title, text, yes, danger?, onyes }: a question that stands open
+
+  async function act(name, kind) {
     busy = kind; actionError = '';
-    let url, method = 'POST', body = null;
-    // Backend pause is POST (JSON {paused}) — NOT PATCH (server.go #1640).
-    if (kind === 'pause') { url = `${API}/sessions/${s.name}/pause`; method = 'POST'; body = JSON.stringify({ paused: true }); }
-    else if (kind === 'unpause') { url = `${API}/sessions/${s.name}/pause`; method = 'POST'; body = JSON.stringify({ paused: false }); }
-    else if (kind === 'restart') { url = `${API}/sessions/${s.name}/restart`; }
-    else if (kind === 'start') { url = `${API}/sessions/${s.name}/start`; }
-    else if (kind === 'stop') { url = `${API}/sessions/${s.name}`; method = 'DELETE'; }
-    try {
-      const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); actionError = e.error || `HTTP ${r.status}`; }
-    } catch (e) { actionError = String(e); }
+    if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
+    actionError = await callAgent(name, kind);
     busy = '';
+  }
+  function pick(kind) {
+    const name = s.name, q = question(kind, s);
+    if (q) asking = { ...q, onyes: () => { asking = null; act(name, kind); } };
+    else act(name, kind);
   }
 
   async function doHandoff() {
@@ -170,8 +169,8 @@
           {#if s.team}<span class="sep">·</span><span>{s.team}</span>{/if}
         </div>
       </div>
-      <span class="state {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s) ? 'halted' : 'live'}">
-        {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s).split(',')[0] || 'live'}
+      <span class="state {s.exited ? 'exited' : isStopped(s) ? 'stopped' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s) ? 'halted' : 'live'}">
+        {s.exited ? 'exited' : isStopped(s) ? 'stopped' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s).split(',')[0] || 'live'}
       </span>
     </div>
 
@@ -216,20 +215,14 @@
     {/if}
 
     <div class="actions">
-      {#if s.coming_back}
-        <button class="act" disabled={!!busy || s.coming_back.state === 'starting'} onclick={() => act('start')}>{busy === 'start' ? '…' : 'Start'}</button>
-        <button class="act danger" disabled={!!busy || s.coming_back.state === 'starting'} onclick={() => act('stop')}>{busy === 'stop' ? '…' : 'Remove'}</button>
-      {:else}
-      {#if s.paused}
-        <button class="act" disabled={!!busy} onclick={() => act('unpause')}>{busy === 'unpause' ? '…' : 'Resume'}</button>
-      {:else}
-        <button class="act" disabled={!!busy} onclick={() => act('pause')}>{busy === 'pause' ? '…' : 'Pause'}</button>
-      {/if}
-      <button class="act" disabled={!!busy} onclick={() => act('restart')}>{busy === 'restart' ? '…' : 'Restart'}</button>
-      <button class="act" disabled={!!busy || !handoffOptions.length} onclick={() => (handoffOpen = !handoffOpen)}>Handoff</button>
-      <button class="act danger" disabled={!!busy} onclick={() => act('stop')}>{busy === 'stop' ? '…' : 'Stop'}</button>
+      {#each lifecycle(s) as it (it.kind)}
+        <button class="act" class:danger={it.danger} disabled={!!busy || it.disabled} onclick={() => pick(it.kind)}>{busy === it.kind ? '…' : it.label}</button>
+      {/each}
+      {#if !s.coming_back}
+        <button class="act" disabled={!!busy || !handoffOptions.length} onclick={() => (handoffOpen = !handoffOpen)}>Handoff</button>
       {/if}
     </div>
+    {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
 
     {#if handoffOpen}
       <div class="handoff">
@@ -273,9 +266,9 @@
   .ident-sub .sep { opacity: 0.5; }
   .state { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.45rem; border-radius: 8px; font-weight: 700; flex: 0 0 auto; }
   .state.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
-  .state.paused, .state.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .state.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
   .state.halted { flex: 1 0 100%; text-align: center; } /* longer words, on a line of their own */
-  .state.exited, .state.offline, .state.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
+  .state.exited, .state.offline, .state.unknown, .state.stopped { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .score { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; }
   .score-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.78rem; color: var(--calm-fg-muted); }

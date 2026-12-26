@@ -10,7 +10,7 @@ export function comingBack(s) {
     case 'queued': return 'It starts when it is its turn.';
     case 'starting': return 'It is starting.';
     case 'waiting': return `It is started again ${when}. Now it does not run${why}`;
-    case 'stopped': return `It is stopped${why}`;
+    case 'stopped': return c.reason ? `It is stopped${why}` : 'It is stopped. Start it to go on.';
     case 'off': return `It does not run. Agents do not come back by themselves here${why}`;
     default: return `It did not come back${why}`;
   }

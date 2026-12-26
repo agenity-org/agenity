@@ -55,6 +55,8 @@
   import SpawnWizardV9 from '../v09/SpawnWizardV9.svelte';
   import { registerRoster, agentIdentity } from '../../lib/agentIdentity.js';
   import * as T from './layoutWs.js';
+  import AskFirst from './AskFirst.svelte';
+  import { lifecycle, question, callAgent, doing, done, keyboardTo } from '../../lib/lifecycle.js';
 
   let version = $state(''); // of the daemon
 
@@ -160,7 +162,7 @@
   let renameVal = $state('');
   let ctxMenu = $state(null);          // { x, y, items:[{label, danger?, onpick}] } | null
 
-  function flash(msg) { notice = msg; setTimeout(() => { if (notice === msg) notice = ''; }, 2600); }
+  function flash(msg) { notice = msg; setTimeout(() => { if (notice === msg) notice = ''; }, Math.max(2600, msg.length * 60)); }
 
   // ---------------- theme + font ----------------
   function applyTheme(t) {
@@ -220,7 +222,7 @@
       sessions = s.sessions || [];
       registerRoster(
         [...sessions]
-          .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || (a.name || '').localeCompare(b.name || ''))
+          .sort(T.byAge)
           .map((x) => x.name)
       );
       teams = t.teams || [];
@@ -921,7 +923,6 @@
   // ---------------- context menus (#6) ----------------
   function openWsMenu(w, x, y) {
     closeAllMenus();
-    clearPendingStop();   // a new menu cancels any stale Stop confirm
     const idx = workspaces.findIndex((x2) => x2.id === w.id);
     ctxMenu = {
       x, y,
@@ -936,7 +937,6 @@
   }
   function openPaneMenu(leafId, x, y) {
     closeAllMenus();
-    clearPendingStop();   // a new menu cancels any stale Stop confirm
     setFocusedLeaf(leafId);
     const isMax = maximizedLeafId === leafId;
     const canCollapse = !!T.parentOf(curLayout(), leafId);
@@ -952,92 +952,29 @@
       ],
     };
   }
-  // Right-click an AGENT row (in any Sessions pane) → operator LIFECYCLE
-  // actions + settings (Pause/Resume, Restart, Stop, Agent settings). Mirrors
-  // the inline pause/stop pattern in WsLeaf (same endpoints) so the right-click
-  // menu and the row buttons act identically.
-  let agentBusy = $state('');          // name currently in flight (any lifecycle verb)
-  let agentPendingStop = $state('');   // inline two-click confirm for destructive stop
-  let agentPendingStopTimer = null;    // the 4s confirm-expiry timer (cancellable)
+  // Right-click an AGENT row (in any Sessions pane): what can be done with the agent,
+  // the same as in its Details (lib/lifecycle.js), and its settings.
+  let asking = $state(null);    // { title, text, yes, danger?, onyes }: a question that stands open
 
-  // Clear any in-flight Stop confirm + its expiry timer. Called whenever a NEW
-  // context menu opens, so a stale Stop timer from a previous agent can never
-  // blind-null a freshly-opened menu for a DIFFERENT agent.
-  function clearPendingStop() {
-    if (agentPendingStopTimer) { clearTimeout(agentPendingStopTimer); agentPendingStopTimer = null; }
-    agentPendingStop = '';
-  }
-
-  async function agentLifecycle(name, kind, paused) {
-    if (agentBusy === name) return;
-    agentBusy = name;
-    let url, method = 'POST', body = null;
-    if (kind === 'pause') { url = `${API}/sessions/${name}/pause`; body = JSON.stringify({ paused }); }
-    else if (kind === 'restart' || kind === 'start') { url = `${API}/sessions/${name}/${kind}`; }
-    else if (kind === 'stop') { url = `${API}/sessions/${name}`; method = 'DELETE'; }
-    else { agentBusy = ''; return; }
-    try {
-      // Only flash success on a 2xx. A non-PTY external peer or an orphan row
-      // 404s (or 4xx/5xx); flashing "Stopped X" then would be a FALSE success.
-      const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body });
-      if (r.ok) {
-        flash(kind === 'pause' ? (paused ? `Paused ${name}` : `Resumed ${name}`) : kind === 'restart' ? `Restarting ${name}` : kind === 'start' ? `Started ${name}` : `Stopped ${name}`);
-      } else {
-        const verb = kind === 'pause' ? (paused ? 'pause' : 'resume') : kind;
-        flash(`Could not ${verb} ${name} (${r.status})`);
-      }
-    } catch (e) {
-      flash(`Could not ${kind === 'pause' ? (paused ? 'pause' : 'resume') : kind} ${name}`);
-    }
-    agentBusy = '';
+  async function agentLifecycle(name, kind) {
+    if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
+    notice = doing(kind, name);
+    flash((await callAgent(name, kind)) || done(kind, name));
     refresh();
   }
 
   function openAgentMenu(name, x, y) {
     closeAllMenus();
-    // Opening this menu for a DIFFERENT agent cancels any pending Stop confirm
-    // (and its 4s timer) belonging to the previous agent — so X's stale timer
-    // can never close Y's menu. The re-entrant confirm re-open passes the SAME
-    // name (pending already set), so it preserves it.
-    if (agentPendingStop && agentPendingStop !== name) clearPendingStop();
     const s = sessions.find((x2) => x2.name === name);
-    const paused = !!s?.paused;
-    const stopConfirming = agentPendingStop === name;
-    // A non-PTY external A2A peer / exited row has no controllable container —
-    // its lifecycle endpoints 404. Disable those verbs so the operator can't
-    // trigger a guaranteed-failing action (Agent settings stays enabled).
-    const noLifecycle = !s || s.exited || s.agent === 'external-a2a' || s.external;
-    const waits = !!s?.coming_back;   // it should run and does not: start or remove it
+    const pick = (kind) => {
+      const q = question(kind, s);
+      if (q) asking = { ...q, onyes: () => { asking = null; agentLifecycle(name, kind); } };
+      else agentLifecycle(name, kind);
+    };
     ctxMenu = {
       x, y,
       items: [
-        ...(waits ? [{ label: 'Start', disabled: agentBusy === name, onpick: () => agentLifecycle(name, 'start') }] : [paused
-          ? { label: 'Resume', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'pause', false) }
-          : { label: 'Pause', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'pause', true) },
-        { label: 'Restart', disabled: noLifecycle || agentBusy === name, onpick: () => agentLifecycle(name, 'restart') }]),
-        {
-          label: stopConfirming ? `Click again to ${waits ? 'remove' : 'stop'}` : waits ? 'Remove' : 'Stop',
-          danger: true,
-          disabled: noLifecycle || agentBusy === name,
-          keepOpen: !stopConfirming,   // first click re-opens the menu to confirm
-          onpick: () => {
-            if (!stopConfirming) {
-              // Cancel any previous confirm timer before starting this one, then
-              // scope the expiry: only auto-close the menu if THIS agent is
-              // still the pending one (a different menu opening resets it).
-              clearPendingStop();
-              agentPendingStop = name;
-              agentPendingStopTimer = setTimeout(() => {
-                agentPendingStopTimer = null;
-                if (agentPendingStop === name) { agentPendingStop = ''; if (ctxMenu) ctxMenu = null; }
-              }, 4000);
-              openAgentMenu(name, x, y);   // reopen with the confirm label
-              return;
-            }
-            clearPendingStop();
-            agentLifecycle(name, 'stop');
-          },
-        },
+        ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
         { label: 'Agent settings', onpick: () => openAgentSettings(name) },
         ...(s?.team ? [{ label: 'Team settings', onpick: () => openTeamSettings(s.team) }] : []),
       ],
@@ -1046,7 +983,6 @@
   // Right-click a TEAM label (in any Sessions pane) → Team settings (#11).
   function openTeamMenu(teamName, x, y) {
     closeAllMenus();
-    clearPendingStop();   // a new menu cancels any stale Stop confirm
     ctxMenu = {
       x, y,
       items: [
@@ -1059,9 +995,7 @@
   }
   function pickCtx(item) {
     if (item.disabled) return;
-    // Most items dismiss the menu; a `keepOpen` item (e.g. the first click of
-    // the two-click Stop confirm) handles re-rendering the menu itself.
-    if (!item.keepOpen) ctxMenu = null;
+    ctxMenu = null;
     item.onpick();
   }
   function closeAllMenus() { userMenuOpen = false; overflowOpen = false; viewsMenuOpen = false; ctxMenu = null; }
@@ -1541,6 +1475,8 @@
         {/each}
       </div>
     {/if}
+
+    {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
 
     {#if refused || notice}<div class="toast" role="status">{refused || notice}</div>{/if}
 

@@ -540,7 +540,7 @@
   picker + Live/age/Ctx chips alongside the widget-pick + split/close.
   This widget renders only the xterm canvas, full height.
 -->
-<div class="term-pane">
+<div class="term-pane" data-agent={myAgent}>
   <div
     class="term-body"
     bind:this={termContainer}

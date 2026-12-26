@@ -163,6 +163,8 @@
       composeBody = '';
       mentionOpen = false;
       await refresh();
+      const off = JSON.parse(text || '{}').stopped || [];
+      if (off.length) composeError = `${off.join(', ')} ${off.length > 1 ? 'are stopped. Start them' : 'is stopped. Start it'}, then write again.`;
     } catch (e) {
       composeError = e?.message || 'send failed';
     } finally {

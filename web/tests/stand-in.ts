@@ -22,7 +22,7 @@ const ROLES = [['generalist', 'Generalist'], ['backend-developer', 'Backend deve
   .map(([id, name]) => ({ id, name, default_skills: ['coding'] }));
 
 export function agent(name: string, extra: object = {}) {
-  return { id: name + '-1', name, agent_slug: 'claude-code', team: 'default', role: 'worker', live: true, exited: false, created_at: '2026-01-01T00:00:0' + name.length + 'Z', cwd: '/work', ...extra };
+  return { id: name + '-1', name, agent: 'claude-code', agent_slug: 'claude-code', team: 'default', role: 'worker', live: true, exited: false, created_at: '2026-01-01T00:00:0' + name.length + 'Z', cwd: '/work', ...extra };
 }
 
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
@@ -53,6 +53,8 @@ export async function standIn() {
     launchError: 'the folder of this agent cannot be used',
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
+    startTakes: 0, // milliseconds of a restart, a start and a start fresh
+    refuses: null as { code: number; error: string } | null, // answers all that is done with an agent
     beginWaits: undefined as Promise<void> | undefined, // login-begin answers after that
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
@@ -62,6 +64,7 @@ export async function standIn() {
   };
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let helpers = 0;
+  let runs = 1; // the number of the last run of an agent
   let held: { text: string; until: Promise<void> } | null = null;
 
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
@@ -90,8 +93,16 @@ export async function standIn() {
       const answer = file ? found.files?.[file] : found.list;
       return answer ? json(answer) : json({ error: 'no such file' }, 404);
     }
-    const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(\/start)?$/) ?? [];
-    if (one && call) { s.sessions = s.sessions.map((x) => (x.name === one ? agent(one) : x)); return json(agent(one)); }
+    const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
+    const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, ...state } : x)); };
+    if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
+    if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }
+    if (call) {
+      if (s.startTakes) now({ live: false, coming_back: { state: 'starting' } });
+      await later(s.startTakes);
+      now({ id: `${one}-${++runs}`, live: true, created_at: new Date().toISOString() });
+      return json(s.sessions.find((x) => x.name === one) ?? {});
+    }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await s.beginWaits; return json({ name }, 202); }
     if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
