@@ -174,6 +174,8 @@ type SessionInfo struct {
 	// ComingBack is set for an agent that should run and does not; see Waiting.
 	ComingBack *ComingBack `json:"coming_back,omitempty"`
 
+	Halt *Halt `json:"halt,omitempty"` // why it runs and does not answer; set by Agents
+
 	container string // the name it was started with; a rename does not reach its container
 	goesOn    bool   // as in SpawnSpec
 }
@@ -2157,6 +2159,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 		// Refresh Claude extras (model + context tokens + sessionId UUID)
 		// from the JSONL transcript. Cheap: tail-reads last ~200 lines.
 		extras := r.claudeRuntimeExtras(&c)
+		c.Halt = r.stillHalted(&c, extras.halt)
 		if extras.Model != "" {
 			c.Model = extras.Model
 		}
@@ -2917,6 +2920,7 @@ type claudeExtras struct {
 	ContextTokens int
 	ContextSize   int
 	ClaudeUUID    string
+	halt          *Halt // why its last request was refused; see stillHalted
 }
 
 func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
@@ -3003,6 +3007,7 @@ func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
 		ContextTokens: ctxTokens,
 		ContextSize:   ctxSize,
 		ClaudeUUID:    uuid,
+		halt:          lastHalt(info, lines),
 	}
 }
 
