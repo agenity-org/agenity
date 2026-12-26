@@ -101,6 +101,32 @@ func TestNormalizeRepoURL(t *testing.T) {
 	}
 }
 
+// An agent writes the settings of its repository. What it writes there gets into the
+// page as a link, so only an address of the web gets there.
+func TestAnAddressOfARepositoryIsALinkOrNothing(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{
+		`https://github.com/a/b" onmouseover="alert(1)`, `https://github.com/a/b"><img src=x onerror=alert(1)>`, "https://github.com/a/b'x",
+		"git@github.com:a/b\" onclick=\"x", "ssh://git@github.com/a/<b>", "javascript:alert(1)//github.com/a/b", "data:text/html,x",
+		"https://github.com/a b", "https://github.com/a\nb", "https://github.com/a?b=\"", "https://github.com/a#b", "/srv/git/a", "file:///srv/git/a", "https://",
+	} {
+		if got := githubFromGitURL(bad); got != "" {
+			t.Errorf("githubFromGitURL(%q) = %q, want nothing", bad, got)
+		}
+		if got := normalizeRepoURL(bad); got != "" {
+			t.Errorf("normalizeRepoURL(%q) = %q, want nothing", bad, got)
+		}
+	}
+	for _, good := range []string{"http://127.0.0.1:3000/me/one", "http://[::1]:3000/me/one", "https://git.example.org/a/b.c_d-e~f/%C3%A4", "https://git.example.org/grün/größe"} {
+		if got := githubFromGitURL(good); got != good {
+			t.Errorf("githubFromGitURL(%q) = %q", good, got)
+		}
+		if got := normalizeRepoURL(good); got != good {
+			t.Errorf("normalizeRepoURL(%q) = %q", good, got)
+		}
+	}
+}
+
 // TestDeriveRepoURL_ReadsOnDiskRemote confirms the serve-time fallback (#1)
 // reads remote.origin.url from the settings of the repository and returns the
 // normalized, EXACT repo — proving sessions with an empty RepoURL recover the
