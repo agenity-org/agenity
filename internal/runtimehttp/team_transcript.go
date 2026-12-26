@@ -450,9 +450,18 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	lead := s.resolveTeamLead(team)
 	rows := make([]transcriptRow, 0, 64)
 
-	// 1. ChannelMessage rows (operator-initiated via POST /api/v1/teams/.../messages).
-	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyTasks)
+	// 1. ChannelMessage rows (operator-initiated via POST /api/v1/teams/.../messages),
+	//    and what agents told the person (see KeepAnswers).
+	msgs, _ := s.ChannelStore.Messages(ctx, ch.ID, howManyRows)
+	msgs = append(msgs, s.answersOfNoTeam(ctx)...)
+	names := s.authors(msgs)
 	for _, m := range msgs {
+		if m.AuthorID != "" {
+			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
+			row.Team, row.TeamGitHubURL = team, teamURL
+			rows = append(rows, row)
+			continue
+		}
 		row := transcriptRow{
 			ID:            m.ID,
 			Author:        m.Author,
@@ -497,27 +506,15 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	//    stripe. A row belongs to the team that its author had when it wrote.
 	//    Without one (e.g., from non-agent callers like "runtime") it
 	//    surfaces on every team's feed so the operator always sees it.
+	//    What is kept stands among the rows of 1.
 	if s.rt != nil {
 		for _, e := range s.rt.Inbox() {
-			body := e.Body
-			kindTag := "alert"
-			if m := alertKindPrefixRegex.FindStringSubmatch(body); m != nil {
-				kindTag = "alert:" + m[1]
-				body = body[len(m[0]):]
-			}
-			if e.Team != "" && e.Team != team {
+			if e.Kept || e.Team != "" && e.Team != team {
 				continue
 			}
-			rows = append(rows, transcriptRow{
-				ID:            "alert:" + e.ID,
-				Author:        e.From,
-				Body:          body,
-				Recipients:    []string{"operator"},
-				CreatedAt:     e.At,
-				Kind:          kindTag,
-				Team:          team,
-				TeamGitHubURL: teamURL,
-			})
+			row := answerRow(e.ID, e.From, e.Body, e.At)
+			row.Team, row.TeamGitHubURL = team, teamURL
+			rows = append(rows, row)
 		}
 	}
 

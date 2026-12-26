@@ -20,22 +20,31 @@ import (
 type talkers struct {
 	*household
 	store     *sqlite.Store
+	path      string
 	deliverer *runtime.A2ADeliverer
 }
 
 func newTalkers(t *testing.T) *talkers {
 	t.Helper()
 	h := newHousehold(t)
-	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))
+	path := filepath.Join(t.TempDir(), "agenity.db")
+	store, err := sqlite.NewStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	d := runtime.NewA2ADeliverer(h.rt)
-	d.SetTaskStore(store.Tasks(), "daemon")
-	d.OnMessage(RememberMembers(h.rt, store.Channels()))
-	h.person.ChannelStore, h.person.TaskStore, h.person.Deliverer = store.Channels(), store.Tasks(), d
-	return &talkers{h, store, d}
+	all := &talkers{household: h, store: store, path: path}
+	all.stores()
+	return all
+}
+
+// stores lets the household of this moment store its messages.
+func (h *talkers) stores() {
+	h.deliverer = runtime.NewA2ADeliverer(h.rt)
+	h.deliverer.SetTaskStore(h.store.Tasks(), "daemon")
+	h.deliverer.OnMessage(RememberMembers(h.rt, h.store.Channels()))
+	h.rt.OnAnswer(KeepAnswers(h.rt, h.store.Channels()))
+	h.person.ChannelStore, h.person.TaskStore, h.person.Deliverer = h.store.Channels(), h.store.Tasks(), h.deliverer
 }
 
 // posts lets the person write to a team, and returns what the answer says.

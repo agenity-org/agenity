@@ -404,6 +404,7 @@ type Runtime struct {
 
 	// human-inbox sink
 	humanInbox []HumanInboxEntry
+	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -917,6 +918,8 @@ type HumanInboxEntry struct {
 	At   time.Time `json:"at"`
 	Read bool      `json:"read"`
 	Team string    `json:"team,omitempty"` // of the agent that wrote it, at that time
+	By   string    `json:"-"`              // the lasting ID of that agent, "" when no agent wrote it
+	Kept bool      `json:"-"`              // it stands in the database, see OnAnswer
 }
 
 // New constructs an empty Runtime rooted at stateDir.
@@ -2011,9 +2014,16 @@ func (r *Runtime) GrantChannel(fromTeam, toTeam, scope string) {
 // HumanInbox appends a human-inbox entry.
 func (r *Runtime) HumanInbox(from, body string) {
 	r.mu.Lock()
-	id := fmt.Sprintf("msg-%d", time.Now().UnixNano())
+	now := time.Now()
+	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
-	r.humanInbox = append(r.humanInbox, HumanInboxEntry{ID: id, From: from, Body: body, At: time.Now(), Read: false, Team: is.Team})
+	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
+	if keep := r.keepAnswer; keep != nil && e.By != "" {
+		r.mu.Unlock() // it asks the runtime, and writes to the database
+		e.Kept = keep(e)
+		r.mu.Lock()
+	}
+	r.humanInbox = append(r.humanInbox, e)
 	if len(r.humanInbox) > 500 {
 		r.humanInbox = r.humanInbox[len(r.humanInbox)-500:]
 	}

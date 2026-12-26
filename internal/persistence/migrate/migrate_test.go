@@ -127,3 +127,35 @@ func TestTheVersionBeforeAndThisOneShareADatabase(t *testing.T) {
 		t.Errorf("%d sessions are left, %v", kept, err)
 	}
 }
+
+// What a person wrote before this version stays, and is not taken for the answer of an agent.
+func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run := func(q string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	run(`ALTER TABLE channel_messages DROP COLUMN author_id`)
+	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '009%'`)
+	run(`INSERT INTO channels (id, name, created_at) VALUES ('c', '#one', '2026-12-01')`)
+	before := `INSERT INTO channel_messages (id, channel_id, author, body, mentions, task_id, created_at) VALUES `
+	run(before + `('m', 'c', 'operator', 'hello', '[]', '', '2026-12-01')`)
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	run(before + `('n', 'c', 'operator', 'the version before runs again', '[]', '', '2026-12-02')`)
+	var kept int
+	if err := db.QueryRow(`SELECT count(*) FROM channel_messages WHERE author_id = ''`).Scan(&kept); err != nil || kept != 2 {
+		t.Errorf("%d messages are there, %v", kept, err)
+	}
+}
