@@ -44,6 +44,7 @@
     ready = true,
     saveAsRecipe = $bindable(false),
     graphifyEnabled = $bindable(true), // #725 — see the Plugins toggle below
+    names = $bindable({}), // agentLabel → the name that the person wrote
     onlaunch,
     controller = $bindable({
       label: 'Launch',
@@ -85,15 +86,8 @@
       roleCache = m;
     } catch {}
   }
-  // #274 — pre-Launch name-collision check. Cross-reference each
-  // proposed agent label against /api/v1/sessions to surface
-  // conflicts INLINE before the operator hits Launch, instead of
-  // watching M/N agents fail with `runtime.Spawn: name "X" already
-  // in use`. Walker hit this on a Squad-while-scrum scenario: 4/8
-  // agents share names with the live scrum team → 4 spawn errors
-  // with no upfront warning. Auto-suffixing (`scrum-master-2`) is
-  // proposed as the operator-friendly default; manual rename per row
-  // is the escape hatch.
+  // The names in use, those of stopped agents too: a taken one is said here, before
+  // the start fails because of it.
   let liveAgentNames = $state(new Set());
   async function loadLiveAgentNames() {
     try {
@@ -107,29 +101,35 @@
   }
   $effect(() => { loadSkillNames(); loadRoleNames(); loadLiveAgentNames(); });
 
-  // Map of proposed-label → effective-label (auto-suffix on collision).
-  // Operator can override by editing the label inline; for v0.9.2 we
-  // auto-suffix with a numeric counter and surface the rename in the
-  // table.
-  let labelOverrides = $state({});
-  function effectiveLabel(m) {
-    if (labelOverrides[m.label]) return labelOverrides[m.label];
-    if (!liveAgentNames.has(m.label)) return m.label;
-    // Find the lowest -N suffix that doesn't collide.
-    let i = 2;
-    while (liveAgentNames.has(m.label + '-' + i)) i++;
-    return m.label + '-' + i;
-  }
-  // List of (originalLabel, effectiveLabel) for agents whose name was
-  // auto-suffixed — drives the inline warning banner.
-  const collisions = $derived.by(() => {
-    const out = [];
-    for (const m of (selection?.members || [])) {
-      const eff = effectiveLabel(m);
-      if (eff !== m.label) out.push({ original: m.label, effective: eff });
+  // What stands in the name fields until the person writes there: the name from the
+  // template, with a number when it is taken.
+  const suggested = $derived.by(() => {
+    const out = {}, used = new Set(liveAgentNames);
+    const bases = (selection?.members || []).map((m) => [m.label, m.label.trim().replace(/\s+/g, '-')]);
+    for (const [label, base] of bases) if (!used.has(base)) { out[label] = base; used.add(base); }
+    for (const [label, base] of bases) {
+      if (out[label]) continue;
+      let i = 2;
+      while (used.has(`${base}-${i}`)) i++;
+      out[label] = `${base}-${i}`;
+      used.add(out[label]);
     }
     return out;
   });
+  const nameOf = (m) => (names[m.label] ?? suggested[m.label] ?? m.label).trim();
+  // An agent that has started has its name.
+  const canName = (m) => !launchingNow && (!launchResults?.[m.label] || launchResults[m.label].status === 'failed');
+
+  // Why the agent cannot have this name, '' when it can. Rare signs are left to the daemon.
+  function nameFault(m) {
+    const name = nameOf(m);
+    if (!name) return 'Give it a name.';
+    if (/\s/.test(name)) return `A name cannot have a space in it. Try "${name.replace(/\s+/g, '-')}".`;
+    if (/[/\\]/.test(name)) return 'A name cannot have / or \\ in it.';
+    if (liveAgentNames.has(name)) return `The name "${name}" is taken. Choose another one.`;
+    if ((selection?.members || []).some((o) => o.label !== m.label && nameOf(o) === name)) return 'Two agents have this name. Choose another one.';
+    return '';
+  }
 
   function skillName(id) { return id ? (skillCache[id]?.name || id) : '—'; }
   function roleName(id)  { return id ? (roleCache[id]?.name || id) : '—'; }
@@ -257,11 +257,7 @@
         ? { ...(firstSkill.stat_sheet || {}), ...(resolvedMod ? { model_tier: resolvedMod } : {}) }
         : undefined;
       const body = {
-        // #274 — use the collision-resolved effective label so an
-        // operator launching Squad while a scrum team is alive auto-
-        // suffixes the duplicate names instead of getting M/N
-        // `runtime.Spawn: name "X" already in use` errors.
-        name: effectiveLabel(m),
+        name: nameOf(m),
         agent: resolvedAgent,
         team: selection?.teamName,
         role: 'worker',
@@ -408,6 +404,7 @@
             ? (failedCount > 0 ? `Retry ${failedCount} failed` : '✓ Done')
             : `⚡ Launch ${(selection?.members || []).length} agents`),
       canLaunch: !preflight.anyFail && ready && !launchingNow
+                  && (selection?.members || []).every((m) => !canName(m) || !nameFault(m))
                   && (launchedAtLeastOne ? failedCount > 0 : true),
       launching: launchingNow,
       launch: launchedAtLeastOne ? retryFailed : launch,
@@ -435,31 +432,10 @@
     {/if}
   </div>
 
-  {#if collisions.length > 0 && !launchResults}
-    <!-- #274 — pre-Launch name-collision banner. Listing the auto-
-         suffixed renames inline so the operator sees the resolution
-         BEFORE clicking Launch + can intervene if they want to abort
-         vs accept the -N suffixes. -->
-    <div class="collision-banner" role="status">
-      <span class="cb-icon">⚠</span>
-      <div class="cb-text">
-        <strong>{collisions.length} agent {collisions.length === 1 ? 'name is' : 'names are'} already in use.</strong>
-        Auto-suffixing to avoid the
-        <code>runtime.Spawn: name "X" already in use</code> error:
-        <ul class="cb-list">
-          {#each collisions as c}
-            <li><code>{c.original}</code> → <code>{c.effective}</code></li>
-          {/each}
-        </ul>
-        <em>Stop the existing agent(s) first if you want the original names back.</em>
-      </div>
-    </div>
-  {/if}
-
   <table class="agents-table" class:launching={launchingNow || !!launchResults}>
     <thead>
       <tr>
-        <th class="col-label">Label</th>
+        <th class="col-label">Name</th>
         <th class="col-role">Role</th>
         <th class="col-type">Type</th>
         <th class="col-model">Model</th>
@@ -475,11 +451,16 @@
             class:row-failed={r?.status === 'failed'}
             class:row-queued={r?.status === 'queued'}>
           <td class="col-label">
-            {#if effectiveLabel(m) !== m.label}
-              <span class="lbl-renamed" title={`Auto-suffixed: original "${m.label}" is already taken`}>{effectiveLabel(m)}</span>
-              <small class="lbl-was">was {m.label}</small>
+            {#if canName(m)}
+              {@const fault = nameFault(m)}
+              <input class="name" class:bad={fault} type="text" spellcheck="false" autocomplete="off"
+                aria-label={`Name of the ${m.label} agent`} aria-invalid={!!fault}
+                value={names[m.label] ?? suggested[m.label] ?? ''}
+                oninput={(e) => (names[m.label] = e.currentTarget.value)} />
+              {#if fault}<small class="name-fault" role="alert">{fault}</small>
+              {:else if names[m.label] == null && liveAgentNames.has(m.label)}<small class="name-hint">The name "{m.label}" is taken.</small>{/if}
             {:else}
-              {m.label}
+              {nameOf(m)}
             {/if}
           </td>
           <td class="col-role" title={roleTooltip(m)}>{roleName(memberRole(m))}</td>
@@ -501,9 +482,9 @@
               {:else if r?.status === 'failed'}
                 <span class="status-failed" title={r.error}>⚠ {r.error}</span>
                 {#if r.trust}
-                  <button class="row-retry" type="button" onclick={() => trustFolder(r.trust)} disabled={launchingNow}>Trust this folder and start</button>
+                  <button class="row-retry" type="button" onclick={() => trustFolder(r.trust)} disabled={launchingNow || !!nameFault(m)}>Trust this folder and start</button>
                 {:else}
-                  <button class="row-retry" type="button" onclick={() => retryOne(m.label)} disabled={launchingNow}>Retry</button>
+                  <button class="row-retry" type="button" onclick={() => retryOne(m.label)} disabled={launchingNow || !!nameFault(m)}>Retry</button>
                 {/if}
               {:else}
                 <span class="status-queued">· queued</span>
@@ -574,37 +555,11 @@
   /* Team header — single-row identity bar with team name + repo on
      the left and an account roll-up on the right when all agents
      share. Replaces the old <dl class="summary"> + .reused split. */
-  /* #274 — name-collision banner. Inline, non-blocking — operator
-     can still Launch + the renames have already happened. Stops short
-     of a modal because the resolution (-N suffix) is operator-friendly
-     and the alternative (stop existing agents) is operator's call. */
-  .collision-banner {
-    display: flex; gap: 0.7rem; align-items: flex-start;
-    padding: 0.6rem 0.85rem;
-    background: color-mix(in srgb, var(--warn, #ffa500) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 35%, transparent);
-    border-radius: 5px;
-    margin-bottom: 0.9rem;
-    font-size: 0.82rem;
-  }
-  .cb-icon { color: var(--warn, #ffa500); font-size: 1rem; flex-shrink: 0; }
-  .cb-text { color: var(--fg, #f5f5f5); line-height: 1.45; }
-  .cb-text strong { color: var(--warn, #ffa500); }
-  .cb-text code {
-    font-family: ui-monospace, SFMono-Regular, monospace;
-    font-size: 0.78rem;
-    padding: 0 0.25rem;
-    background: var(--border, #2a2a2a);
-    border-radius: 3px;
-  }
-  .cb-list {
-    margin: 0.35rem 0 0.35rem 1.2rem;
-    padding: 0;
-  }
-  .cb-list li { padding: 0.08rem 0; }
-  .cb-text em { color: var(--fg-muted, #aaa); font-style: italic; font-size: 0.78rem; }
-  .lbl-renamed { color: var(--warn, #ffa500); font-weight: 600; }
-  .lbl-was { display: block; color: var(--fg-faint, #777); font-size: 0.7rem; margin-top: 0.1rem; }
+  .name { width: 100%; min-width: 9rem; box-sizing: border-box; padding: 0.25rem 0.4rem; font: inherit; color: inherit; background: transparent; border: 1px solid var(--border, #2a2a2a); border-radius: 4px; }
+  .name.bad { border-color: var(--danger, #ff6b6b); }
+  .name-fault, .name-hint { display: block; margin-top: 0.2rem; font-size: 0.74rem; white-space: normal; }
+  .name-fault { color: var(--danger, #ff6b6b); }
+  .name-hint { color: var(--fg-muted, #aaa); }
 
   .team-header {
     display: flex; align-items: center; gap: 1rem;

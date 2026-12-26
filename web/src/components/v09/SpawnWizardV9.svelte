@@ -65,8 +65,9 @@
   let accounts = $state({});
   let accountsLoading = $state(false);
 
-  // Stage 6 choice, kept here so that going back does not lose it.
+  // Stage 6 choices, kept here so that going back does not lose them.
   let graphifyEnabled = $state(true);
+  let names = $state({}); // agent label → the name that the person wrote
 
   function next() { if (current < 6) current += 1; }
   function back() { if (current > 1) current -= 1; }
@@ -117,6 +118,7 @@
     agentTypeOverrides = {};
     agentModelOverrides = {};
     accounts = {};
+    names = {};
     if (!teamName || teamName === defaultTeamName(before)) teamName = defaultTeamName(t); // a name that the person wrote stays
   }
 
@@ -190,6 +192,7 @@
         ready={allAgentsHaveAccount}
         bind:saveAsRecipe
         bind:graphifyEnabled
+        bind:names
         bind:controller={launchController}
         onlaunch={launchedThenClose}
       />

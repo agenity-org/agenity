@@ -105,7 +105,10 @@ for (const theme of ['dark', 'light'] as const) {
     await look('5-accounts-ready');
 
     await next(page);
-    await expect(page.locator('.collision-banner')).toBeVisible();
+    await expect(page.locator('.name-hint')).toBeVisible();
+    await page.getByLabel('Name of the backend agent').fill('my agent');
+    await look('6-launch-bad-name');
+    await page.getByLabel('Name of the backend agent').fill('backend');
     await expect(page.locator('.coverage-note')).toBeVisible();
     await page.locator('.preflight-details summary').click();
     await look('6-launch');
@@ -779,7 +782,7 @@ test('on a phone every pane has a tab and the whole screen', async ({ page }) =>
   }
 });
 
-test('an agent that did not come back is shown with the reason, and can be started or removed', async ({ page }) => {
+test('an agent that did not come back is shown with the reason, and can be started or deleted', async ({ page }) => {
   const waits = (name: string, coming_back: object) => agent(name, { live: false, coming_back });
   api.sessions = [
     waits('failed', { state: 'failed', reason: 'the process ended with code 1: no such model', attempts: 3 }),
@@ -806,10 +809,11 @@ test('an agent that did not come back is shown with the reason, and can be start
   await expect(inspector).toContainText('It does not run. Agents do not come back by themselves here.');
   await pick('low');
   await expect(inspector).toContainText(/It is started again at .*\d\d.*not enough memory/);
-  await inspector.getByRole('button', { name: 'Remove' }).click();
+  await inspector.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('.srow', { hasText: 'low' })).toHaveCount(0);
   await pick('failed');
-  await inspector.getByRole('button', { name: 'Start' }).click();
+  await inspector.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Restart' })).toBeVisible();
   await expect(inspector).not.toContainText('It did not come back');
   await pick('anew');
