@@ -35,7 +35,7 @@
 </dialog>
 
 <style>
-  dialog { max-width: min(26rem, calc(100vw - 2rem)); padding: 0; background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 10px; box-shadow: var(--calm-shadow-lg); }
+  dialog { margin: auto; max-width: min(26rem, calc(100vw - 2rem)); padding: 0; background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 10px; box-shadow: var(--calm-shadow-lg); }
   dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .ask { padding: 1.1rem 1.2rem 1rem; }
   h2 { font-size: 1rem; margin: 0 0 0.5rem; overflow-wrap: anywhere; }
