@@ -15,8 +15,9 @@ import (
 // server says nothing.
 const fetchLimit = 10 * time.Minute
 
-// freshClone is how long nobody asks again whether a clone is old.
-const freshClone = time.Minute
+// freshClone is how long nobody asks again whether a clone is old: a team starts
+// together, and one fetch is enough for it.
+const freshClone = 10 * time.Second
 
 // fetchNews only gets what is new on the server: the branches as they are there
 // (origin/main). No file, no branch and no commit of those who work in the clone
@@ -28,6 +29,12 @@ var fetchNews = []string{
 
 var fetchAsksNobody = []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"}
 
+// newsAreDue is true once for all who start together.
+func (r *Runtime) newsAreDue(clone string, now time.Time) bool {
+	last, asked := r.fetched.LoadOrStore(clone, now)
+	return !asked || now.Sub(last.(time.Time)) >= freshClone && r.fetched.CompareAndSwap(clone, last, now)
+}
+
 // fetchClone gets what is new for the clone in which an agent has started, so that
 // the agent sees how old its files are. An agent writes the settings of the clone,
 // and git runs what they name. So this git runs where the agent runs, with the
@@ -37,8 +44,7 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 	if !ok {
 		return
 	}
-	now := time.Now()
-	if last, asked := r.fetched.Swap(clone, now); asked && now.Sub(last.(time.Time)) < freshClone {
+	if !r.newsAreDue(clone, time.Now()) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), fetchLimit)
