@@ -196,17 +196,17 @@ func TestAnAgentIsListedWhileItRestarts(t *testing.T) {
 			select {
 			case err := <-done:
 				ok(t, err)
-				ended = true
+				ended = true // and one more look: a stop can be over between two of them
 			default:
-				r.mu.Lock()
-				runs, between := r.info[r.byName["a"]] != nil || r.byName["a"] == spawnPendingSentinel, r.waitingLocked()
-				r.mu.Unlock()
-				switch {
-				case len(between) == 1:
-					seen[between[0].ComingBack.State]++
-				case !runs || len(between) > 1:
-					t.Fatalf("it is listed %d times", len(between))
-				}
+			}
+			r.mu.Lock()
+			runs, between := r.info[r.byName["a"]] != nil || r.byName["a"] == spawnPendingSentinel, r.waitingLocked()
+			r.mu.Unlock()
+			switch {
+			case len(between) == 1:
+				seen[between[0].ComingBack.State]++
+			case !runs || len(between) > 1:
+				t.Fatalf("it is listed %d times", len(between))
 			}
 		}
 		if seen[state] == 0 {
