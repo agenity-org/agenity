@@ -93,10 +93,8 @@ func ComputeBand(state map[string]any, sig *Signals, v *Verdict) (TrustBand, int
 		meanV = vSum / vN
 	}
 
-	// CONCERNED triggers: low velocity, unaddressed coach, burst-idle.
-	if meanV < 4 ||
-		(sig.AddressedLastCoach != nil && !*sig.AddressedLastCoach) ||
-		sig.QuietRatioLast30Min > 0.30 {
+	// CONCERNED triggers: low velocity, burst-idle.
+	if meanV < 4 || sig.QuietRatioLast30Min > 0.30 {
 		return BandConcerned, BandIntervalMin[BandConcerned]
 	}
 
