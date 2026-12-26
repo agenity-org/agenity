@@ -119,6 +119,26 @@ test.describe('a daemon that takes no token', () => {
     });
   }
 
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    for (const begun of [true, false]) test(`offers to load the page again when the gate refuses, ${size.width} wide, ${begun ? 'in the middle' : 'before it has begun'}`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      if (!begun) api.instead = refuse;
+      await page.goto(api.url + '/app/');
+      if (begun) {
+        await expect(agents(page)).toHaveCount(1);
+        await expect(page.getByRole('button', { name: 'Load again' })).toHaveCount(0);
+        api.instead = refuse;
+      }
+      const again = page.getByRole('button', { name: 'Load again' });
+      await expect(again).toBeInViewport({ ratio: 1, timeout: 8000 });
+      await expect(page.getByText(SIGN_IN_AGAIN)).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath('again.png') });
+      const loaded = page.waitForEvent('load');
+      await again.click();
+      await loaded;
+    });
+  }
+
   for (const [how, answer] of [['refuses', refuse], ['sends on to another host', sendOn]] as const) {
     test(`is not mistaken for the gate in front that ${how}`, async ({ page }) => {
       test.slow();

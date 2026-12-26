@@ -1287,7 +1287,7 @@
   {#if takesToken === null}
     <div class="boot">
       <span class="boot-mark">workspaces</span>
-      {#if waits}<p role="status">{waits}</p>{/if}
+      {#if waits}<p role="status">{waits}</p><button class="again" onclick={() => location.reload()}>Load again</button>{/if}
     </div>
   {:else if needLogin}
     <div class="login">
@@ -1499,7 +1499,13 @@
 
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
 
-    {#if refused || notice}<div class="toast" role="status">{refused || notice}</div>{/if}
+    {#if refused || notice}
+      <div class="toast" role="status">
+        <span>{refused || notice}</span>
+        <!-- A page on the home screen of a phone has no button of the browser to load it again. -->
+        {#if refused}<button class="again" onclick={() => location.reload()}>Load again</button>{/if}
+      </div>
+    {/if}
 
     {#if showSettings}
       <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} onclose={() => (showSettings = false)} />
@@ -1637,9 +1643,11 @@
   .ctx-menu { position: fixed; z-index: 1300; min-width: 12rem; }
 
   /* ===================== TOAST / BOOT / LOGIN / WIZARD ===================== */
-  .toast { position: fixed; bottom: 1.1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.45rem 1rem; font-size: 0.82rem; font-weight: 600; box-shadow: var(--calm-shadow-lg); z-index: 1400; }
+  .toast { display: flex; align-items: center; gap: 0.75rem; position: fixed; bottom: 1.1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.45rem 1rem; font-size: 0.82rem; font-weight: 600; box-shadow: var(--calm-shadow-lg); z-index: 1400; }
+  .again { flex: none; min-height: 2.25rem; padding: 0 0.8rem; border: 1px solid var(--calm-border-strong); border-radius: 6px; background: transparent; color: var(--calm-fg); font: inherit; cursor: pointer; }
+  .again:hover { border-color: var(--calm-accent); }
   .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.7rem; background: var(--calm-bg); }
-  .boot p { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0; }
+  .boot p { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0; padding: 0 1rem; text-align: center; }
   .boot-mark { font-weight: 800; font-size: 1.3rem; color: var(--calm-accent); letter-spacing: -0.01em; opacity: 0.85; }
   .login { position: fixed; inset: 0; display: grid; place-items: center; background: var(--calm-bg); padding: 1rem; }
   .login-card { width: 100%; max-width: 30rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 10px; padding: 2rem; display: flex; flex-direction: column; gap: 0.7rem; box-shadow: var(--calm-shadow-lg); }
