@@ -158,7 +158,7 @@
     <button class="x" onclick={() => onclose?.()} aria-label="close">×</button>
   </header>
 
-  <WizardStepper steps={stepLabels} current={current} locked={launchController.launching} onnavigate={jumpTo} />
+  <WizardStepper steps={stepLabels} current={current} locked={current === 6 && launchController.launching} onnavigate={jumpTo} />
 
   <div class="body">
     {#if current === 1}
@@ -200,7 +200,7 @@
   </div>
 
   <footer class="foot">
-    <button type="button" class="back" onclick={back} disabled={current === 1 || launchController.launching}>← Back</button>
+    <button type="button" class="back" onclick={back} disabled={current === 1}>← Back</button>
     <button type="button" class="cancel" onclick={() => onclose?.()}>Cancel</button>
     {#if current < 6}
       <button type="button" class="next" onclick={next} disabled={!canAdvance}>Next →</button>

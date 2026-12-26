@@ -37,6 +37,7 @@
        button; heading-level "Retry N failed agents" too.
 -->
 <script>
+  import { onDestroy } from 'svelte';
   import PreflightChecks from './PreflightChecks.svelte';
 
   let {
@@ -97,7 +98,18 @@
       const list = Array.isArray(j?.sessions) ? j.sessions
                  : Array.isArray(j) ? j : [];
       liveAgentNames = new Set(list.map(s => s.name).filter(Boolean));
+      const folder = '/workspaces/' + folderOf(selection?.repo);
+      sameFolder = list.filter(s => s.live && !s.exited && (s.cwd || '').endsWith(folder)).map(s => s.name);
     } catch {}
+  }
+  // Agents on one repository work in one folder. The daemon names it after the
+  // address without a user in it, a built-in one after its name.
+  let sameFolder = $state([]);
+  function folderOf(repo) {
+    const id = repo?.kind === 'builtin'
+      ? 'embedded-' + (repo.full_name || '').split('/').pop()
+      : (repo?.clone_url || '').replace(/^(\w+:\/\/)[^/@]*@/, '$1');
+    return id.replace(/[^A-Za-z0-9_-]/gu, '-') || '-';
   }
   $effect(() => { loadSkillNames(); loadRoleNames(); loadLiveAgentNames(); });
 
@@ -241,10 +253,17 @@
     return s.replace(/\s+/g, ' '); // whole: what to do often stands at the end
   }
 
+  // "Back" and "Cancel" while the agents start: the page stops waiting for the one
+  // that starts now, and no other one starts.
+  const left = new AbortController();
+  onDestroy(() => left.abort());
+  let slow = $state(false); // one agent takes long, most often a big repository
+
   // POST one agent → resolve to { ok, error }.
   async function spawnOne(m) {
+    const wait = setTimeout(() => { slow = true; }, 30_000);
     try {
-      const skResp = await fetch('/api/v1/skills');
+      const skResp = await fetch('/api/v1/skills', { signal: left.signal });
       const skJson = skResp.ok ? await skResp.json() : { skills: [] };
       const skByID = {};
       for (const s of (skJson.skills || [])) skByID[s.id] = s;
@@ -301,6 +320,7 @@
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
+        signal: left.signal,
       });
       if (!r.ok) {
         const t = await r.text();
@@ -311,6 +331,9 @@
       return { ok: true };
     } catch (e) {
       return { ok: false, error: cleanError(e.message || e) };
+    } finally {
+      clearTimeout(wait);
+      slow = false;
     }
   }
 
@@ -339,6 +362,7 @@
       const before = Date.now();
       launchResults = { ...launchResults, [m.label]: { ...launchResults[m.label], status: 'spawning' } };
       const res = await spawnOne(m);
+      if (left.signal.aborted) return;
       const elapsed = Date.now() - before;
       launchResults = {
         ...launchResults,
@@ -421,7 +445,7 @@
       <div class="th-meta">
         {selection?.template?.name || '—'} ·
         {selection?.repo?.full_name || '—'}
-        <span class="th-kind">({selection?.repo?.kind || '—'})</span>
+        <span class="th-kind">({selection?.repo?.kind === 'address' ? 'by address' : selection?.repo?.kind || '—'})</span>
       </div>
     </div>
     {#if sharedAccount}
@@ -431,6 +455,16 @@
       </div>
     {/if}
   </div>
+
+  {#if sameFolder.length > 0 && !launchResults}
+    <p class="same-folder" role="status">
+      <strong>{new Intl.ListFormat('en').format(sameFolder)}</strong>
+      {sameFolder.length === 1 ? 'works' : 'work'} in this folder too: they share the files and the branch.
+    </p>
+  {/if}
+  {#if slow && selection?.repo?.clone_url}
+    <p class="same-folder" role="status">This takes longer than usual. A big repository needs some minutes. You can also go back.</p>
+  {/if}
 
   <table class="agents-table" class:launching={launchingNow || !!launchResults}>
     <thead>
@@ -655,6 +689,12 @@
 
   /* Coverage notice — kept but compact + muted relative to the agents
      table which now carries the primary information density. */
+  .same-folder {
+    background: color-mix(in srgb, var(--warn, #ffa500) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 25%, transparent);
+    border-radius: 5px; padding: 0.4rem 0.65rem;
+    margin: 0 0 0.85rem 0; font-size: 0.85rem;
+  }
   .coverage-note {
     background: color-mix(in srgb, var(--warn, #ffa500) 6%, transparent);
     border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 25%, transparent);
