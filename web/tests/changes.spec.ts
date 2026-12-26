@@ -1,0 +1,216 @@
+// The tab "Changes": what an agent changed and did not send yet, for a person who does not
+// know git. The last test asks the real program (program.ts), the others a stand-in.
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { paleTexts } from './contrast';
+import { agenity, dashboard, endAll, notBuilt, soon } from './program';
+import { agent, standIn, type StandIn } from './stand-in';
+
+let api: StandIn;
+let pageErrors: string[];
+
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  await endAll();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+const HTML = '<img src=x onerror="window.ran = true">';
+const file = (path: string, is: string, extra = {}) => ({ id: Buffer.from(path).toString('base64url'), path, is, ...extra });
+const clean = { repository: true, branch: 'main', files: [], remote: true, unsent: 0, commits: [], agents: ['one'] };
+const CHANGED = file('src/a long name of a folder/main.js', 'changed'), ODD = file(HTML, 'new'), GONE = file('old.txt', 'gone');
+const busy = {
+  ...clean, files: [CHANGED, ODD, GONE, file('other/', 'new', { folder: true })], unsent: 2,
+  commits: [{ id: 'b'.repeat(40), at: 1767225600, subject: 'the second ' + HTML }, { id: 'a'.repeat(40), at: 1767225500, subject: 'the first' }],
+};
+const files = {
+  [CHANGED.id]: { parts: [{ from: 7, lines: [' the same', '-before', '+after ' + HTML, '+' + 'long'.repeat(200), ' '] }] },
+  [ODD.id]: { parts: [{ from: 1, lines: ['+one'] }], cut: true, rights: true },
+  [GONE.id]: { binary: true },
+};
+
+async function open(page: Page, theme = 'dark') {
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.goto(api.url + '/app/');
+  await page.getByRole('tab', { name: 'Changes' }).click();
+}
+const pane = (page: Page) => page.locator('.changes');
+const shows = (page: Page, ...texts: string[]) => Promise.all(texts.map((t) => expect(pane(page)).toContainText(t)));
+const one = (page: Page) => page.getByRole('region', { name: 'What changed in the file' });
+const asked = () => api.calls.filter((c) => c.endsWith('/changes')).length;
+const refresh = (page: Page) => page.getByRole('button', { name: 'Refresh' }).click();
+
+for (const theme of ['dark', 'light']) {
+  test(`the files, the commits and the lines of one file can be read, ${theme}`, async ({ page }, info) => {
+    api.sessions = [agent('one')];
+    api.changes.one = { list: busy, files };
+    await open(page, theme);
+    await shows(page, '4 files changed since the last commit.', 'Ask the agent to commit and push, so that nothing is lost.', '2 commits are not sent yet.', 'the first');
+    await expect(pane(page).locator('li')).toHaveText([/^changed\s*src\/a long name/, /^new\s*<img/, /^gone\s*old\.txt/, /^new\s*other\/.*a folder with a repository of its own/, /^the second <img/, /^the first/]);
+    await shows(page, 'Choose a file to see what changed in it.');
+
+    await page.getByRole('button', { name: CHANGED.path }).click();
+    await expect(one(page)).toContainText('Line 7');
+    await expect(one(page).locator('.line')).toHaveText([' the same', '-before', '+after ' + HTML, '+' + 'long'.repeat(200), ' '], { useInnerText: false });
+    await expect(page.getByRole('button', { name: 'All files' })).toBeHidden();
+    await expect(pane(page).locator('li')).toHaveCount(6); // the list stays beside it
+    await page.screenshot({ path: info.outputPath(theme + '.png') });
+    expect(await paleTexts(page, '.changes')).toEqual([]);
+
+    await page.getByRole('button', { name: HTML }).click();
+    await expect(one(page)).toContainText('Only a part is shown.');
+    await expect(one(page)).toContainText('Whether this file can be run as a program has changed.');
+    await page.getByRole('button', { name: GONE.path }).click();
+    await expect(one(page)).toContainText('This file is not text, or it is too big to show here.');
+    await expect(pane(page).locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();
+  });
+}
+
+test('on a phone it is the list or the file, and nothing sticks out', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  api.sessions = [agent('one')];
+  api.changes.one = { list: busy, files };
+  await open(page);
+  const chosen = page.getByRole('button', { name: CHANGED.path }), back = page.getByRole('button', { name: 'All files' });
+  const wide = () => pane(page).evaluate((top) => [top, ...top.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.className));
+  await expect(chosen).toBeVisible();
+  await page.screenshot({ path: info.outputPath('list.png') });
+  expect(await wide()).toEqual([]);
+  await chosen.press('Enter');
+  await expect(one(page)).toContainText('before');
+  await expect(chosen).toBeHidden();
+  await expect(back).toBeFocused();
+  await page.screenshot({ path: info.outputPath('file.png') });
+  expect(await wide()).toEqual([]);
+  const box = (await one(page).boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.width).toBeGreaterThan(300);
+  await back.press('Enter');
+  await expect(one(page)).toHaveCount(0);
+  await expect(chosen).toBeFocused();
+});
+
+test('it says in plain words how it stands, and asks again with the button', async ({ page }) => {
+  api.sessions = [agent('one')];
+  const stands = async (list: object, texts: string[], not: string[] = []) => {
+    api.changes.one = { list: { ...clean, ...list } };
+    await refresh(page);
+    await shows(page, ...texts);
+    for (const t of not) await expect(pane(page)).not.toContainText(t);
+  };
+  api.changes.one = { list: clean };
+  await open(page);
+  await shows(page, 'Nothing changed since the last commit.', 'Every commit is sent.', 'As of ');
+  await expect(pane(page)).not.toContainText('Ask the agent');
+  const before = asked();
+  await stands({ unsent: 1, commits: [busy.commits[1]] }, ['Nothing changed', '1 commit is not sent yet.', 'Ask the agent to push, so that nothing is lost.']);
+  expect(asked(), 'one call for one press').toBe(before + 1);
+  await stands({ unsent: 1001, commits: busy.commits }, ['More than 1000 commits are not sent yet.', 'And older ones that this list leaves out.']);
+  await stands({ unsent: 3, not_noted: true, branch: 'a-task' }, ['3 commits may not be sent yet.', 'no note of what was sent for “a-task”', 'Ask the agent whether it pushed.'], ['Ask the agent to push']);
+  await stands({ remote: false, files: [CHANGED] }, ['1 file changed since the last commit.', 'Ask the agent to commit, so that nothing is lost.', 'The commits are only here.'], ['push']);
+  await stands({ files: [CHANGED], more_files: 1200 }, ['1201 files changed since the last commit.', 'And 1200 more files that this list leaves out.']);
+  await stands({ no_commit: true, files: [ODD] }, ['There is no commit yet. Everything here is new.'], ['Every commit is sent.']);
+  await stands({ no_commit: true }, ['There is no commit yet, and nothing to commit.']);
+  await stands({ not_counted: true }, ['Git could not say which commits are not sent yet.'], ['Every commit is sent.']);
+  await stands({ agents: ['one', 'two', 'three'] }, ['one, two and three work in this folder. The list shows what they all changed.']);
+  await stands({ repository: false }, ['This agent works in a folder without a repository, so there is no list of its changes.']);
+});
+
+test('a file that is as before when the list is made again is not shown any more', async ({ page }) => {
+  api.sessions = [agent('one')];
+  api.changes.one = { list: busy, files: { ...files } };
+  await open(page);
+  await page.getByRole('button', { name: CHANGED.path }).click();
+  await expect(one(page)).toContainText('before');
+  api.changes.one.files![CHANGED.id] = { parts: [{ from: 1, lines: ['+and more'] }] };
+  await refresh(page);
+  await expect(one(page)).toContainText('and more');
+  delete api.changes.one.files![GONE.id];
+  await page.getByRole('button', { name: GONE.path }).click();
+  await expect(one(page)).toContainText('This file is not there any more. Refresh the list.');
+  api.changes.one.list = { ...busy, files: [CHANGED] };
+  await refresh(page);
+  await expect(one(page)).toHaveCount(0);
+});
+
+test('it follows the agent that the person looks at, and says what to do when that one does not run', async ({ page }) => {
+  await open(page);
+  await shows(page, 'No agent yet. Start one to see its changes here.');
+  api.sessions = [agent('one'), agent('two', { live: false })];
+  api.changes.one = { list: busy };
+  await shows(page, '4 files changed');
+  await page.getByTitle(/^Work — /).click();
+  await page.locator('.srow', { hasText: 'two' }).click();
+  await page.getByRole('tab', { name: 'Changes' }).click();
+  await shows(page, 'Start the agent to see its changes.');
+  await expect(pane(page)).not.toContainText('4 files');
+  api.changes.two = { list: { ...clean, files: [ODD] } };
+  api.sessions = [agent('one'), agent('two')]; // it runs again: nobody presses the button
+  await shows(page, '1 file changed');
+  await page.getByTitle('Choose which agent this list shows').click();
+  await page.locator('.ws-leaf-popover').getByText('one').click();
+  await shows(page, '4 files changed');
+});
+
+test('it says when there is no answer', async ({ page }) => {
+  api.sessions = [agent('one')];
+  api.changes.one = { list: busy };
+  await open(page);
+  await shows(page, '4 files changed');
+  const answers = [[504, {}, 'Git took too long and was stopped. Try again.'], [404, {}, 'This agent is not there any more.'], [500, { error: 'fatal: bad object' }, 'The changes cannot be shown: fatal: bad object']] as const;
+  for (const [status, json, text] of answers) {
+    await page.route('**/changes', (r) => r.fulfill({ status, json }));
+    await refresh(page);
+    await expect(pane(page).getByRole('alert')).toHaveText(text);
+  }
+  await page.route('**/changes', (r) => r.abort());
+  await refresh(page);
+  await expect(pane(page).getByRole('alert')).toHaveText('Agenity does not answer. Try again.');
+  await page.unrouteAll();
+  await refresh(page);
+  await shows(page, '4 files changed');
+});
+
+test('who has tabs of an earlier release gets this one once', async ({ page }) => {
+  const tab = (name: string, widget: string) => ({ id: name, name, layout: { kind: 'leaf', id: widget, widget, config: {} } });
+  await page.goto(api.url + '/favicon.svg');
+  await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
+  await page.goto(api.url + '/app/');
+  const names = page.getByRole('tab').locator('.chip-name');
+  await expect(names).toHaveText(['Work', 'Talk', 'Changes', 'Mine']);
+  await page.getByRole('tab', { name: 'Changes' }).hover();
+  await page.getByRole('tab', { name: 'Changes' }).getByTitle('Close this workspace').click();
+  await expect(names).toHaveText(['Work', 'Talk', 'Mine']);
+  await page.reload();
+  await expect(names).toHaveText(['Work', 'Talk', 'Mine']);
+});
+
+test('the real program shows what is in the folder of an agent', async ({ page }) => {
+  test.skip(notBuilt, 'the program is not built');
+  const a = await agenity('none');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@example.com', ...args], { cwd: a.work });
+  const write = (name: string, text: string) => writeFileSync(join(a.work, name), text);
+  git('init', '-q', '-b', 'main');
+  write('shop.txt', 'open\nfrom nine\n');
+  git('add', '.');
+  git('commit', '-qm', 'the shop');
+  await dashboard(page, a, `http://localhost:${a.port}`);
+  await page.getByRole('tab', { name: 'Changes' }).click();
+  await expect(pane(page)).toContainText('Nothing changed since the last commit.', soon);
+  await shows(page, 'The commits are only here.');
+  write('shop.txt', 'open\nfrom ten\n');
+  write(HTML, 'new\n');
+  await refresh(page);
+  await shows(page, '2 files changed since the last commit.');
+  await page.getByRole('button', { name: 'shop.txt' }).click();
+  await expect(one(page).locator('.line')).toHaveText([' open', '-from nine', '+from ten'], { useInnerText: false });
+  await expect(pane(page).locator('img')).toHaveCount(0);
+});

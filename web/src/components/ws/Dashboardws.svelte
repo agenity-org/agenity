@@ -806,7 +806,7 @@
       // having taken manual control of the interim seed) means do NOT overwrite.
       if (T.loadWorkspaces()) return;
       if (workspaces.some((w) => w.workManual)) return;
-      const next = sanitized.map((w) => ({ ...w, layout: T.retrofitAutoRegion(w.layout) }));
+      const next = T.withChanges(sanitized.map((w) => ({ ...w, layout: T.retrofitAutoRegion(w.layout) })), true);
       workspaces = next;
       const focusSeed = {};
       for (const w of workspaces) focusSeed[w.id] = T.leaves(w.layout)[0]?.id || '';
@@ -1289,7 +1289,7 @@
 
     // Load persisted workspaces, else seed the 3 defaults.
     const loaded = T.loadWorkspaces();
-    workspaces = loaded && loaded.length ? loaded : T.seedWorkspaces();
+    workspaces = T.withChanges(loaded && loaded.length ? loaded : T.seedWorkspaces());
     const savedActive = T.loadActiveId();
     activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
     // Seed per-workspace focus to the first leaf of each.

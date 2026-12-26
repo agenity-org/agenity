@@ -1,8 +1,8 @@
 <!--
   WsLeaf — a single framed GENERIC pane in a workspace's split-tree. A pane
   can be ANY content type — there are no special fixed regions:
-    sessions | terminal | inspector | kanban | events | transcript | mesh |
-    tasks | mcplog.
+    sessions | terminal | inspector | kanban | events | transcript | changes |
+    mesh | tasks | mcplog.
 
   Header (low-chrome):
     · a pane-type switcher (button + menu) — the per-pane CONTENT PICKER;
@@ -18,7 +18,8 @@
   live WidgetTerminal; kanban → WidgetKanban; events → the FULL live runtime
   event stream (every kind/actor); mcplog → WidgetMCPLog (same stream filtered
   to MCP-call audit kinds); tasks / mesh → live A2A inbox / federation peers;
-  transcript → TeamTranscript; inspector → CalmInspector.
+  transcript → TeamTranscript; inspector → CalmInspector; changes → WsChanges, for the
+  agent that the person looked at last.
 -->
 <script>
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
@@ -26,6 +27,7 @@
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
+  import WsChanges from './WsChanges.svelte';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { agentIdentity } from '../../lib/agentIdentity.js';
   import { onDestroy } from 'svelte';
@@ -142,7 +144,8 @@
     })
   );
 
-  let boundName = $derived(node.config?.agent || '');
+  // The changes are those of the agent that the person looked at last, in any tab.
+  let boundName = $derived(node.widget === 'changes' ? selectedAgent : node.config?.agent || '');
   let boundSession = $derived(sessions.find((s) => s.name === boundName) || null);
   let id = $derived(boundSession ? agentIdentity(boundSession) : agentIdentity(boundName || '?'));
   let cur = $derived(paneMeta(node.widget));
@@ -233,9 +236,9 @@
         </button>
       </span>
 
-      {#if node.widget === 'terminal'}
+      {#if node.widget === 'terminal' || node.widget === 'changes'}
         <span class="picker-wrap">
-          <button class="agent-pill" title="Choose which agent this terminal shows" onclick={togglePicker}>
+          <button class="agent-pill" title={`Choose which agent this ${node.widget === 'changes' ? 'list' : 'terminal'} shows`} onclick={togglePicker}>
             <span class="dot" style={`background:${id.color}`}></span>
             <span class="ic" style={`color:${id.color}`}>{id.icon}</span>
             <span class="aname">{boundName || 'pick agent'}</span>
@@ -352,6 +355,8 @@
       <!-- No team prop: TeamTranscript defaults to the first real team
            (the "all" aggregate was removed from the picker, 991e700). -->
       <div class="full-host"><TeamTranscript known={teams} {sessions} /></div>
+    {:else if node.widget === 'changes'}
+      <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} anyone={sessions.length > 0} /></div>
     {:else if node.widget === 'inspector'}
       <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
     {:else if node.widget === 'mesh'}
