@@ -519,7 +519,7 @@ func (s *Server) toolList() []map[string]any {
 				"brief_override": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.stop_session", "description": "Permanently stop (terminate) a session that you spawned; an orchestrator or a shepherd can stop every one but a shepherd or an orchestrator. The session is removed from the registry. Use agenity.pause to temporarily pause instead. Args: name (string).", "inputSchema": map[string]any{
+		{"name": "agenity.stop_session", "description": "Delete a session that you spawned: its program ends and it leaves the list for good, while its files stay. An orchestrator or a shepherd can do it with every one but a shepherd or an orchestrator. Only a person can stop an agent so that it stays in the list and can be started again. Args: name (string).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name"},
 			"properties": map[string]any{
@@ -816,7 +816,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		_, info := s.rt.Get(a.Name)
 		if info == nil {
-			resp.Error = &rpcErr{Code: -32000, Message: "no such session: " + a.Name}
+			resp.Error = s.noSession(a.Name)
 			return resp
 		}
 		resp.Result = runtime.BuildPeerAgentCard(info)
@@ -835,7 +835,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		status := s.rt.BuildPeerStatus(a.Name)
 		if status == nil {
-			resp.Error = &rpcErr{Code: -32000, Message: "no such session: " + a.Name}
+			resp.Error = s.noSession(a.Name)
 			return resp
 		}
 		resp.Result = status
@@ -850,7 +850,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		sess, info := s.rt.Get(a.Name)
 		if sess == nil {
-			resp.Error = &rpcErr{Code: -32000, Message: "no such session: " + a.Name}
+			resp.Error = s.noSession(a.Name)
 			return resp
 		}
 		// Subscribe + immediately unsubscribe to grab the ring buffer snapshot.
@@ -916,7 +916,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		sess, info := s.rt.Get(a.Name)
 		if sess == nil {
-			resp.Error = &rpcErr{Code: -32000, Message: "no such session: " + a.Name}
+			resp.Error = s.noSession(a.Name)
 			return resp
 		}
 		// The screen of claude-code is read before a message is typed, so nobody has to
