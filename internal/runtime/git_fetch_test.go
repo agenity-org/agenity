@@ -77,7 +77,7 @@ inspect) printf 'running\t\n' ;;
 exec)
 	echo "$@" >> "$CLONE.calls"
 	unset CHEPHERD_HUB_TURN_SECRET
-	while [ "$1" != git ]; do shift; done
+	while [ "$1" != timeout ]; do shift; done # git ends in the container, too
 	cd "$CLONE" && exec "$@" ;;
 esac
 `)
