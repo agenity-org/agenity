@@ -64,6 +64,21 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls().slice(1)).toEqual(['POST /api/v1/sessions/one/start']);
   });
 
+  test('a click on a stopped agent takes the pane of no other one', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await pick(page, 'three', 'Stop');
+    await expect(row(page, 'three')).toContainText('Stopped');
+    await expect(pane(page, 'three')).toHaveCount(0);
+    await row(page, 'three').click();
+    await expect(page.getByText('three is stopped. Choose Start in its menu')).toBeVisible();
+    await expect(row(page, 'three')).toHaveClass(/is-sel/);
+    await expect(pane(page, 'one')).toContainText('I am one');
+    await pick(page, 'three', 'Start');
+    await expect(pane(page, 'three')).toContainText('I am three');
+    await expect(pane(page, 'one')).toContainText('I am one');
+  });
+
   test('a restart asks nothing, a new beginning and the end for good ask first', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);
