@@ -1319,7 +1319,12 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 	var (
 		out     []map[string]any
 		liveIDs = map[string]struct{}{}
+		ids     []string
+		err     error
 	)
+	if s.SessionStore != nil { // before the agents: one that starts meanwhile is no row without an agent
+		ids, err = s.SessionStore.List(ctx)
+	}
 	if s.rt != nil {
 		live, waits := s.rt.Agents()
 		out = make([]map[string]any, 0, len(live)+len(waits))
@@ -1345,10 +1350,6 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 			}
 		}
 	}
-	if s.SessionStore == nil {
-		return out
-	}
-	ids, err := s.SessionStore.List(ctx)
 	if err != nil {
 		return out
 	}
@@ -1357,7 +1358,7 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 			continue
 		}
 		state, err := s.SessionStore.Get(ctx, id)
-		if err != nil {
+		if err != nil || len(state) == 0 { // it is empty when the session has ended meanwhile
 			continue
 		}
 		out = append(out, map[string]any{
@@ -1427,7 +1428,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		err := runtime.CheckName(req.Name)
+		err := runtime.CheckNewName(req.Name)
 		if err == nil && req.Team != "" {
 			err = runtime.CheckName(req.Team)
 		}
@@ -1488,8 +1489,12 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
 			return
 		}
+		if errors.Is(err, runtime.ErrBusy) {
+			refuse(w, err)
+			return
+		}
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
 		writeJSON(w, http.StatusCreated, info)
@@ -1626,15 +1631,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An agent that waits to come back is started now, or was given up and is
-	// tried again, because a person asks for it.
-	if sub == "start" && r.Method == http.MethodPost {
-		info, err := s.rt.Start(name)
-		if err != nil {
-			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, info)
+	if s.stopOrStart(w, r, name, sub) {
 		return
 	}
 
@@ -1661,14 +1658,18 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 				}
 				if sub == "" && r.Method == http.MethodDelete {
 					if err := s.rt.Stop(name); err != nil {
-						writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+						refuse(w, err)
 						return
 					}
 					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cleaned": true, "wasLive": false})
 					return
 				}
+				why := fmt.Sprintf("%q does not run (%s). POST /api/v1/sessions/%s/start starts it, DELETE removes it", name, waits.ComingBack.State, name)
+				if err := s.rt.WhyNot(name); waits.ComingBack.State == "stopped" && err != nil {
+					why = err.Error()
+				}
 				writeJSON(w, http.StatusGone, map[string]any{
-					"error": fmt.Sprintf("%q does not run (%s). POST /api/v1/sessions/%s/start starts it, DELETE removes it", name, waits.ComingBack.State, name),
+					"error": why,
 					"name":  name, "live": false, "coming_back": waits.ComingBack,
 				})
 				return
@@ -1732,7 +1733,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
 		if err := s.rt.Stop(name); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) {
-			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+			refuse(w, err)
 			return
 		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
@@ -1776,14 +1777,14 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.rt.Rename(name, req.NewName); err != nil {
-			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+			refuse(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
 		info2, err := s.rt.Restart(name)
 		if err != nil {
-			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+			refuse(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, info2)
@@ -2634,7 +2635,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		})
 		res := spawned{Name: m.Name, Role: string(m.Role)}
 		if err != nil {
-			res.Err = err.Error()
+			res.Err = plain(err)
 		} else {
 			// If the spawned member is a shepherd, kick off its watch
 			// loop so it actually starts ticking (otherwise it'd sit at
@@ -2797,13 +2798,21 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		} else {
 			sysPrompt = prompts.Worker
 		}
+		if s.rt.IsStopped(name) { // it is there, with its home and its conversation
+			r := res{Name: name}
+			if _, err := s.rt.Start(name); err != nil {
+				r.Err = plain(err)
+			}
+			results = append(results, r)
+			continue
+		}
 		_, newSess, err := s.rt.Spawn(runtime.SpawnSpec{
 			Name: name, AgentSlug: agent, Team: team, Role: runtime.Role(role), Member: true, Cwd: mcwd, ByPerson: true,
 			SystemPrompt: sysPrompt, AgentArgs: args, ClaudeTokenID: account,
 		})
 		r := res{Name: name}
 		if err != nil {
-			r.Err = err.Error()
+			r.Err = plain(err)
 		} else {
 			if role0 == runtime.RoleShepherd && newSess != nil {
 				s.rt.BootstrapShepherd(newSess, name)
