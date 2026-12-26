@@ -777,6 +777,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			DisplayName  string                  `json:"display_name"`
 			RegisteredAt string                  `json:"registered_at"`
 			HasToken     bool                    `json:"has_token"`
+			CommitName   string                  `json:"commit_name,omitempty"`
 		}
 		var out []safeProvider
 		for _, p := range providers {
@@ -787,6 +788,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 				DisplayName:  p.DisplayName,
 				RegisteredAt: p.RegisteredAt.UTC().Format(time.RFC3339),
 				HasToken:     p.Token != "",
+				CommitName:   p.CommitName,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"providers": out})

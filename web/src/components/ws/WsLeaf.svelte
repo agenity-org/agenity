@@ -331,7 +331,7 @@
       {#if kanbanAgent?.github_url}
         <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
       {:else}
-        <div class="hollow">No agent with a linked repository. Bind a github_url-bearing agent (focus one in a Sessions pane) to see its board.</div>
+        <div class="hollow">No agent works in a repository on GitHub yet. Start one on a repository to see its issues here.</div>
       {/if}
     {:else if node.widget === 'events'}
       <div class="events">

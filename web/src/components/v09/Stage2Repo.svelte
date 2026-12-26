@@ -3,7 +3,7 @@
 
   6-card 2×3 provider grid mirroring Stage 1's layout:
     Row 1: Built-in · GitHub · GitLab
-    Row 2: Bitbucket · Gitea · On-prem
+    Row 2: Bitbucket · Gitea · By address
 
   Per-card below-the-fold content + per-provider PAT-helper links in
   the Connect modal. Built-in path is a single inline create form
@@ -20,6 +20,8 @@
 <script>
   import { untrack } from 'svelte';
   import DiscoveryTree from './DiscoveryTree.svelte';
+  import RepoByAddress from './RepoByAddress.svelte';
+  import { NO_ANSWER, wordsOf } from '../../lib/answer.js';
 
   let { selectedRepo = $bindable(null), onselect } = $props();
 
@@ -56,7 +58,7 @@
   //              three least-privilege scopes instead)
   //   Bitbucket: app passwords don't accept scope params via URL —
   //              instruct operators inline below the link.
-  //   Gitea / on-prem: instance-specific, operator's call.
+  //   Gitea: a server of one's own, so the page is known only from its address.
   const PAT_HELPERS = {
     github: {
       // #265 — `&expiration=none` pre-selects "No expiration" on the
@@ -81,11 +83,7 @@
     },
     gitea: {
       url:   '',
-      label: 'Create a Gitea access token in your instance settings (scopes: repo + read:org)',
-    },
-    onprem: {
-      url:   '',
-      label: 'Open your instance\'s token-create page (scopes: repo read + repo write at minimum)',
+      label: 'Create a token on your server, under Settings, Applications. It may read your user and your organizations, and read and write repositories',
     },
   };
 
@@ -95,8 +93,8 @@
     { id: 'github',    name: 'GitHub',     sub: 'github.com',           icon: 'GitHub',    kind: 'github'   },
     { id: 'gitlab',    name: 'GitLab',     sub: 'gitlab.com',           icon: 'GitLab',    kind: 'gitlab'   },
     { id: 'bitbucket', name: 'Bitbucket',  sub: 'bitbucket.org',        icon: 'Bitbucket', kind: 'bitbucket'},
-    { id: 'gitea',     name: 'Gitea',      sub: 'self-hosted',          icon: 'Gitea',     kind: 'gitea'    },
-    { id: 'onprem',    name: 'On-prem',    sub: 'custom git URL',       icon: 'Globe',     kind: 'onprem'   },
+    { id: 'gitea',     name: 'Gitea',      sub: 'your own server',      icon: 'Gitea',     kind: 'gitea'    },
+    { id: 'address',   name: 'By address', sub: 'any https address',    icon: 'Globe',     kind: 'address'  },
   ];
 
   // Inline SVG icon paths.
@@ -138,17 +136,25 @@
   $effect(() => { loadProviders(); });
 
   // Filter saved providers to those matching the active card's kind.
+  // Two servers of one kind are two accounts: the newest stands first.
   const providersForKind = $derived.by(() => {
     if (!mode || mode === 'builtin') return [];
-    const k = mode === 'onprem' ? 'gitea' : mode; // on-prem reuses gitea provider kind for now
-    return providers.filter(p => (p.kind || '') === k);
+    return providers.filter(p => (p.kind || '') === mode)
+      .sort((a, b) => (b.registered_at || '').localeCompare(a.registered_at || ''));
   });
+  let chosen = $state(before?.token_id || '');
+  const account = $derived(providersForKind.find(p => p.id === chosen) || providersForKind[0]);
+  function useAccount(id) {
+    if (id === account?.id) return;
+    chosen = id;
+    selectedRepo = null; // the other account found it
+  }
 
   function openCard(id) {
     if (id === mode) return;
     mode = id;
     selectedRepo = null;
-    newSandboxName = ''; pasteToken = ''; pasteURL = ''; connectError = ''; // typed for the other card
+    newSandboxName = ''; pasteToken = ''; pasteURL = ''; connectError = ''; chosen = ''; // typed for the other card
   }
 
   const builtinProvider = $derived(providers.find(p => (p.kind || '') === 'embedded' || p.id === 'embedded'));
@@ -174,7 +180,7 @@
   function pickRemote(repo) {
     selectedRepo = {
       kind: mode,
-      token_id: providersForKind[0].id,
+      token_id: account.id,
       full_name: repo.full_name,
       clone_url: repo.clone_url,
       default_branch: repo.default_branch,
@@ -182,8 +188,8 @@
     onselect?.(selectedRepo);
   }
 
-  // One token per provider kind. The "saved providers list" concept
-  // is GONE — no chip selectors, no Connect modal. Either there's a
+  // One token for each server. The "saved providers list" concept
+  // is GONE — no Connect modal. Either there's a
   // valid token (discovery tree renders) or there isn't (inline paste
   // form renders). Server-side validate-before-save guarantees bad
   // tokens never enter state, so the "stale provider" UX category
@@ -203,9 +209,17 @@
     github:    'https://github.com',
     gitlab:    'https://gitlab.com',
     bitbucket: 'https://bitbucket.org',
-    gitea:     '',          // user must supply instance URL
-    onprem:    '',          // user must supply instance URL
+    gitea:     '',          // always a server of one's own
   };
+  const OWN_SERVER = {
+    gitea:  { label: 'Address of your server', placeholder: 'https://gitea.example.com' },
+    gitlab: { label: 'Address of your server, if it is not gitlab.com', placeholder: 'https://gitlab.com' },
+  };
+  function otherToken() {
+    showPasteFor[mode] = true;
+    pasteToken = ''; connectError = '';
+    pasteURL = OWN_SERVER[mode] ? account.repo_url || '' : '';
+  }
 
   async function saveProviderInline(kind) {
     connectError = '';
@@ -215,11 +229,11 @@
     }
     const effectiveURL = pasteURL.trim() || DEFAULT_REPO_URL[kind] || '';
     if (!effectiveURL) {
-      connectError = 'Instance URL is required for ' + kind + '.';
+      connectError = 'Type the address of your server first.';
       return;
     }
     const body = {
-      kind: kind === 'onprem' ? 'gitea' : kind,
+      kind,
       display_name: pasteURL.trim() || effectiveURL,
       repo_url: effectiveURL,
       token: pasteToken.trim(),
@@ -232,24 +246,19 @@
         body: JSON.stringify(body),
       });
       if (!r.ok) {
-        const t = await r.text();
-        let msg = t.trim();
-        let detail = '';
-        try {
-          const j = JSON.parse(t);
-          msg = j.error || msg;
-          detail = j.detail || '';
-        } catch {}
-        connectError = detail ? `${msg} — ${detail}` : (msg || `HTTP ${r.status}`);
+        if (mode === kind) connectError = await wordsOf(r);
         return;
       }
+      const { id } = await r.json();
+      await loadProviders();
+      showPasteFor[kind] = false;
+      if (mode !== kind) return; // another card is open by now
       pasteToken = '';
       pasteURL = '';
-      showPasteFor[kind] = false;
+      chosen = id;
       selectedRepo = null; // the old token found it
-      await loadProviders();
-    } catch (e) {
-      connectError = 'Network error: ' + (e?.message || e);
+    } catch {
+      if (mode === kind) connectError = NO_ANSWER;
     } finally {
       connectSaving = false;
     }
@@ -258,7 +267,7 @@
 
 <div class="stage2">
   <h2>Where's the code?</h2>
-  <p class="lead">Pick a provider. Saved accounts auto-load their repo tree below.</p>
+  <p class="lead">Choose where your repository lies. An account that is connected shows its repositories below.</p>
 
   <div class="repo-providers-grid" role="radiogroup" aria-label="provider">
     {#each CARDS as c}
@@ -316,6 +325,10 @@
         <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong></p>
       {/if}
     </section>
+  {:else if mode === 'address'}
+    <section class="below">
+      <RepoByAddress bind:selectedRepo {onselect} />
+    </section>
   {:else if mode}
     <section class="below">
       {#if !providersLoaded}
@@ -325,22 +338,31 @@
              The "stale provider" category is impossible by design: validate-
              before-save on the server (POST /api/v1/git-providers calls the
              provider's /user endpoint with the token); we only persist 2xx
-             responses. One token per provider kind — saving replaces. -->
+             responses. One token for each server — saving replaces. -->
+        {#if providersForKind.length > 1}
+          <div class="chips" role="group" aria-label="Connected accounts">
+            {#each providersForKind as p (p.id)}
+              <button type="button" class="chip" class:active={p.id === account.id} aria-pressed={p.id === account.id} onclick={() => useAccount(p.id)}>{p.display_name || p.id}</button>
+            {/each}
+          </div>
+        {/if}
         <header class="connected-header">
-          <span class="connected">⚓ {providersForKind[0].display_name || providersForKind[0].id}</span>
-          <button type="button" class="link" onclick={() => { showPasteFor[mode] = true; pasteToken = ''; pasteURL = ''; connectError = ''; }}>↻ Use a different token</button>
+          <span class="connected">⚓ {account.display_name || account.id}</span>
+          <button type="button" class="link" onclick={otherToken}>↻ Use a different token</button>
         </header>
-        <DiscoveryTree
-          tokenID={providersForKind[0].id}
-          onpick={pickRemote}
-          selected={selectedRepo?.full_name || ''}
-        />
+        {#key account.id + account.registered_at}
+          <DiscoveryTree
+            tokenID={account.id}
+            onpick={pickRemote}
+            selected={selectedRepo?.full_name || ''}
+          />
+        {/key}
       {:else}
         <!-- No saved token yet (or operator clicked "use different token"): paste form inline.
              No modal, no chip list, no Connect-new button. The form IS the
              entry point. -->
         <header class="paste-header">
-          <h3>Connect {mode === 'github' ? 'GitHub' : mode === 'gitlab' ? 'GitLab' : mode === 'bitbucket' ? 'Bitbucket' : mode === 'gitea' ? 'Gitea' : 'on-prem Git'}</h3>
+          <h3>Connect {mode === 'github' ? 'GitHub' : mode === 'gitlab' ? 'GitLab' : mode === 'bitbucket' ? 'Bitbucket' : 'Gitea'}</h3>
           {#if providersForKind.length > 0}
             <button type="button" class="link" onclick={() => { showPasteFor[mode] = false; connectError = ''; }}>Cancel — keep existing token</button>
           {/if}
@@ -352,16 +374,12 @@
         {:else if PAT_HELPERS[mode]?.label}
           <p class="helper">{PAT_HELPERS[mode].label}</p>
         {/if}
-        {#if mode === 'gitea' || mode === 'onprem'}
+        {#if OWN_SERVER[mode]}
           <label class="onprem-row">
-            <span>Instance URL</span>
-            <input type="text" bind:value={pasteURL} placeholder={mode === 'onprem' ? 'https://git.example.com' : 'https://gitea.example.com'} />
+            <span>{OWN_SERVER[mode].label}</span>
+            <input type="text" inputmode="url" bind:value={pasteURL} placeholder={OWN_SERVER[mode].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" />
           </label>
         {/if}
-        <!-- For github / gitlab / bitbucket the URL is the canonical
-             host (github.com etc.) — no field shown. Operators using
-             self-hosted GitHub Enterprise / GitLab self-managed pick
-             the "On-prem" card instead, which collects the URL. -->
         <label class="onprem-row">
           <span>Personal Access Token</span>
           <input type="password" bind:value={pasteToken} placeholder="paste here" autocomplete="off" />
@@ -374,7 +392,10 @@
         </button>
       {/if}
       {#if selectedRepo}
-        <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong> ({selectedRepo.default_branch})</p>
+        <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong>{selectedRepo.default_branch ? ` (${selectedRepo.default_branch})` : ''}</p>
+        {#if account?.commit_name}
+          <p class="hint">Commits carry the name {account.commit_name}, unless you have set another one for git.</p>
+        {/if}
       {/if}
     </section>
   {/if}

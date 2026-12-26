@@ -74,4 +74,8 @@ func TestAnAccountIsSavedOnlyWhenItWorks(t *testing.T) {
 	if err != nil || len(saved) != 1 || saved[0].CommitName != "Ada Lovelace" {
 		t.Errorf("saved %+v %v", saved, err)
 	}
+	// The wizard says whose name the commits carry.
+	if rec := call(t, s, http.MethodGet, "/api/v1/git-providers", ""); !strings.Contains(rec.Body.String(), `"commit_name":"Ada Lovelace"`) || strings.Contains(rec.Body.String(), leak) {
+		t.Errorf("the page gets %s", rec.Body)
+	}
 }

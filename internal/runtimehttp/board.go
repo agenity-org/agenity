@@ -36,7 +36,7 @@ type boardRepo struct {
 	keys []boardKey
 }
 
-const whereAccounts = "in Settings, under Accounts & Providers"
+const whereAccounts = "when you start an agent, under “Where's the code?”"
 
 func (s *Server) boardRepo(address string) (boardRepo, error) {
 	address = runtime.WithoutUser(strings.TrimSpace(address))

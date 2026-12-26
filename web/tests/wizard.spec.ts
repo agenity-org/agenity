@@ -507,7 +507,7 @@ test.describe('a changed choice', () => {
     await card(page, 'GitHub').click();
     await page.locator('.repo', { hasText: 'two' }).click();
     await expect(nextButton(page)).toBeEnabled();
-    for (const other of ['Built-in', 'GitLab', 'Bitbucket', 'Gitea', 'On-prem', 'GitHub']) {
+    for (const other of ['Built-in', 'GitLab', 'Bitbucket', 'Gitea', 'By address', 'GitHub']) {
       await card(page, other).click();
       await expect(nextButton(page), other).toBeDisabled();
     }

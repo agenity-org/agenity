@@ -16,6 +16,8 @@
     - ready:   tree rendered with search + selection
 -->
 <script>
+  import { NO_ANSWER, wordsOf } from '../../lib/answer.js';
+
   let { tokenID, selected = $bindable(''), onpick } = $props();
 
   let result = $state(null);
@@ -45,13 +47,10 @@
             ? `/api/v1/discovery/?token-id=${enc}`
             : `/api/v1/discovery/${enc}`);
       const r = await fetch(url, { method: force ? 'POST' : 'GET' });
-      if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t.trim() || `HTTP ${r.status}`);
-      }
-      result = await r.json();
-    } catch (e) {
-      error = String(e.message || e);
+      result = r.ok ? await r.json() : null;
+      if (!r.ok) error = await wordsOf(r);
+    } catch {
+      error = NO_ANSWER;
       result = null;
     } finally {
       loading = false;
@@ -101,7 +100,7 @@
       {#if result.identity.display_name}<span>· {result.identity.display_name}</span>{/if}
     </div>
     {#if filtered.length === 0}
-      <p class="hint">No repos match "{query}".</p>
+      <p class="hint">{query.trim() ? `No repos match "${query}".` : 'This account has no repositories yet.'}</p>
     {/if}
     <ul class="orgs">
       {#each filtered as org}
