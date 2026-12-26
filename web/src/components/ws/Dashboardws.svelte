@@ -48,6 +48,7 @@
   import WsPane from './WsPane.svelte';
   import WsStrip from './WsStrip.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
+  import WsTopLine from './WsTopLine.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
@@ -184,17 +185,28 @@
   const NO_ACCESS = 'You have no access any more. Load this page again; if that does not help, ask whoever gave you access.';
   function pushMRU(name) { if (!name) return; mruFocus = [name, ...mruFocus.filter((n) => n !== name)].slice(0, 12); }
 
+  // Two questions in a row without an answer: then what the page shows is no longer known.
+  // A gate in front that refuses did answer.
+  let misses = $state(0);
+  let answered = 0; // when the last answer came; a question from before says nothing any more
+  let silent = $derived(misses > 1 && !refused);
+  let shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
+
   async function refresh() {
     const tok = getToken();
+    const began = Date.now();
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 15000);
     try {
       // The daemon itself sends nobody on here. A gate does it to renew the sign-in, and then
       // the answer comes in the end, or to its sign-in page, and that is a refusal.
       const read = async (path) => {
-        const r = await fetch(API + path, { redirect: 'manual' });
+        const r = await fetch(API + path, { redirect: 'manual', signal: stop.signal });
         if (r.type === 'opaqueredirect') return fetch(API + path).then((on) => (on.ok ? on.json() : Promise.reject())).catch(() => Promise.reject({ status: 401 }));
-        return r.status === 401 || r.status === 403 ? Promise.reject(r) : r.json();
+        return r.status === 401 || r.status === 403 || r.status >= 502 ? Promise.reject(r) : r.json(); // 502 and up: a gate in front of nothing
       };
       const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
+      misses = 0; answered = Date.now();
       if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
         refused = '';
         rebuilds += 1;
@@ -227,11 +239,13 @@
     } catch (e) {
       // Only this poll decides that somebody has to sign in: the daemon also answers 401 for
       // a refused git token. And a 401 for a token that is replaced by now says nothing.
-      if (![401, 403].includes(e?.status) || tok !== getToken()) return;
+      if (![401, 403].includes(e?.status)) { if (began > answered) misses += 1; return; }
+      misses = 0;
+      if (tok !== getToken()) return;
       if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
       refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
       stopEventStream();
-    }
+    } finally { clearTimeout(timer); }
   }
 
   // Lightweight pollers for mesh + tasks panes (only fetched while present).
@@ -613,7 +627,7 @@
     setCurLayout(T.collapseLeaf(layout, leafId, !isCollapsed));
   }
 
-  let focusedSession = $derived(sessions.find((s) => s.name === selectedAgent) || null);
+  let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
   // ---------------- workspace operations ----------------
   function selectWorkspace(id) { activeId = id; }
@@ -1457,6 +1471,7 @@
         {/if}
       </div>
     </header>
+    <WsTopLine {silent} {sessions} onchanged={refresh} />
 
     <!-- ===================== BODY — ONE GENERIC SPLIT-TREE ===================== -->
     <!-- No fixed roster/inspector regions. The whole desktop is a single
@@ -1494,7 +1509,7 @@
             <div class="stage-grid">
               <WsPane
                 node={phoneLeaf ? phoneLeaf : maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
-                {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
+                sessions={shown} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
                 {focusedLeafId} {maximizedLeafId}
                 onfocusleaf={onFocusLeaf}
                 onsetratio={onSetRatio}

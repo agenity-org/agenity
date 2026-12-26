@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 // daemon (tests/stand-in.ts), or the program itself (tests/program.ts).
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['wizard.spec.ts', 'sign-in.spec.ts', 'foreign-page*.spec.ts', 'open-terminal.spec.ts', 'paste.spec.ts', 'talk.spec.ts', 'team-settings.spec.ts', 'teams.spec.ts', 'phone.spec.ts'],
+  testMatch: ['wizard.spec.ts', 'sign-in.spec.ts', 'foreign-page*.spec.ts', 'open-terminal.spec.ts', 'paste.spec.ts', 'talk.spec.ts', 'team-settings.spec.ts', 'teams.spec.ts', 'phone.spec.ts', 'state.spec.ts'],
   fullyParallel: true,
   reporter: 'list',
   use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } },

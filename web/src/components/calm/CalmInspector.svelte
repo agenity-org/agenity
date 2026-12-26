@@ -6,6 +6,7 @@
 <script>
   import { agentIdentity } from '../../lib/agentIdentity.js';
   import { comingBack } from '../../lib/comingBack.js';
+  import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
   import WidgetSpider from '../v08/widgets/WidgetSpider.svelte';
 
   let { boundSession = null, sessions = [] } = $props();
@@ -169,12 +170,13 @@
           {#if s.team}<span class="sep">·</span><span>{s.team}</span>{/if}
         </div>
       </div>
-      <span class="state {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : 'live'}">
-        {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : 'live'}
+      <span class="state {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s) ? 'halted' : 'live'}">
+        {s.exited ? 'exited' : s.paused ? 'paused' : s.live === false ? 'offline' : s.unknown ? 'unknown' : agentHalt(s).split(',')[0] || 'live'}
       </span>
     </div>
 
     {#if s.coming_back}<div class="note" role="status">{comingBack(s)}</div>
+    {:else if agentHalt(s)}<div class="note" role="status">{haltAdvice(s)}</div>
     {:else if s.note}<div class="note">{s.note}</div>{/if}
 
     {#if geomean != null}
@@ -271,8 +273,8 @@
   .ident-sub .sep { opacity: 0.5; }
   .state { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.45rem; border-radius: 8px; font-weight: 700; flex: 0 0 auto; }
   .state.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
-  .state.paused { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
-  .state.exited, .state.offline { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
+  .state.paused, .state.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .state.exited, .state.offline, .state.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .score { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; }
   .score-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.78rem; color: var(--calm-fg-muted); }

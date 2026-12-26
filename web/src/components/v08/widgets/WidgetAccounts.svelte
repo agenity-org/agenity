@@ -8,13 +8,17 @@
     Gitea (git-providers)
     Other (anything else)
 
-  Per-entry actions: delete + open the wizard's connect surface (when
-  the operator wants to swap a token).
+  Per-entry actions: delete; a Claude account says whether its sign-in
+  still holds, and is connected again right here.
 
   Read-only on the actual token VALUE — chepherd's vault never returns
   the secret over the API once stored (has_token: bool only).
 -->
 <script>
+  import ClaudeAccountConnect from '../../v09/ClaudeAccountConnect.svelte';
+
+  let claude = $state(null);     // {tokens, shared} of /claude-tokens; null: not known
+  let connecting = $state(null); // the id of the Claude account that is connected again, '' for a first one
   let vault = $state([]);
   let providers = $state([]);
   let loading = $state(true);
@@ -25,6 +29,8 @@
   async function load() {
     loading = true; error = '';
     try {
+      const cRes = await fetch(`${API}/claude-tokens`).catch(() => null);
+      claude = cRes?.ok ? await cRes.json() : null;
       const [vRes, pRes] = await Promise.all([
         fetch(`${API}/vault`),
         fetch(`${API}/git-providers`),
@@ -87,6 +93,15 @@
       gitea:     { label: 'Gitea',     icon: '⓪', entries: [] },
       other:     { label: 'Other',     icon: '⚓', entries: [] },
     };
+    // Where all agents share the sign-in of this machine, the vault's are not used.
+    const tokens = (claude?.tokens || []).filter((t) => !claude.shared || t.id === 'host');
+    const signIn = (t) => ({ state: t.ended ? 'Sign-in ended' : 'Connected', bad: t.ended, again: t.id });
+    for (const t of tokens.filter((t) => t.id === 'host')) {
+      groups.claude.entries.push({
+        kind: 'claude', id: t.id, label: t.address || 'Claude account',
+        sub: claude.shared ? 'used by all agents' : 'the sign-in of this machine', ...signIn(t),
+      });
+    }
     for (const v of vault) {
       const p = (v.provider || '').toLowerCase();
       let bucket = 'other';
@@ -103,6 +118,7 @@
         sub: v.provider_label || v.provider,
         when: v.created_at || v.updated_at,
         del: () => deleteVaultEntry(v.id),
+        ...tokens.filter((t) => t.id === v.id).map(signIn)[0],
       });
     }
     // git-providers list — separate API but operator-equivalent.
@@ -128,6 +144,8 @@
       .map(([k, g]) => ({ k, ...g }));
   });
 
+  const noClaude = $derived(!!claude && !claude.tokens.some((t) => t.id === 'host' || !claude.shared));
+
   function ageString(iso) {
     if (!iso) return '—';
     const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -145,6 +163,16 @@
     <h4>Accounts</h4>
     <button type="button" class="link" onclick={load} title="reload">↻</button>
   </header>
+
+  {#if connecting !== null}
+    <ClaudeAccountConnect autostart replaces={connecting}
+      oncomplete={() => { connecting = null; load(); }} oncancel={() => (connecting = null)} />
+  {:else if noClaude}
+    <p class="hint">
+      No Claude account is connected.
+      <button type="button" class="link" onclick={() => (connecting = '')}>Connect a Claude account</button>
+    </p>
+  {/if}
 
   {#if loading}
     <p class="hint">Loading…</p>
@@ -165,11 +193,15 @@
             <li class="entry" class:bad={entry.bad}>
               <div class="line">
                 <span class="label">{entry.label}</span>
-                <span class="when">{ageString(entry.when)}</span>
+                <span class="when">{entry.state || ageString(entry.when)}</span>
               </div>
               <div class="sub-line">
                 <span class="sub">{entry.sub}</span>
-                {#if pendingDelete === entry.id}
+                {#if entry.again}
+                  <button type="button" class="link" onclick={() => (connecting = entry.again)}>Connect again</button>
+                {/if}
+                {#if !entry.del}
+                {:else if pendingDelete === entry.id}
                   <button type="button" class="danger" onclick={() => entry.del()}>Confirm delete</button>
                 {:else}
                   <button type="button" class="del" onclick={() => entry.del()} title="remove this credential">✕</button>

@@ -144,6 +144,7 @@
 
   let vaultEntries = $state([]);    // [{ id, label, provider, account_class, ... }]
   let showConnect = $state(false);  // inline Connect Claude flow
+  let ended = $state([]);           // Claude accounts whose sign-in has ended
 
   // #741 — inline "+ Add key" state, keyed by agent type. Mirrors the
   // Connect-Claude affordance for key providers so an empty-vault user
@@ -202,8 +203,10 @@
         // A sign-in to Claude in the daemon's own home is not in the vault.
         try {
           const t = await fetch(`${API}/claude-tokens`);
-          const host = t.ok && ((await t.json()).tokens || []).find((x) => x.id === 'host');
-          if (host) entries.push({ id: 'host', label: host.label, provider: 'claude-oauth' });
+          const tokens = (t.ok && (await t.json()).tokens) || [];
+          const host = tokens.find((x) => x.id === 'host');
+          if (host) entries.push({ id: 'host', label: host.address || host.label, provider: 'claude-oauth' });
+          ended = tokens.filter((x) => x.ended).map((x) => x.id);
         } catch {}
       }
     } catch {}
@@ -342,7 +345,7 @@
       {isOauthHostMount(effectiveTypeFor(a)) ? '— optional (host login) —' : `— pick ${classOf(effectiveTypeFor(a)) || 'account'} —`}
     </option>
     {#each entriesForAgent(a) as v}
-      <option value={v.id}>{v.label || v.id} {v.provider ? `(${v.provider})` : ''}</option>
+      <option value={v.id}>{v.label || v.id} {ended.includes(v.id) ? '(sign-in ended)' : v.provider ? `(${v.provider})` : ''}</option>
     {/each}
   </select>
 {/snippet}
@@ -374,7 +377,7 @@
           {/if}
           {#if t === 'claude-code'}
             {#if !showConnect}
-              <button type="button" class="link" onclick={() => showConnect = true}>+ Connect Claude account</button>
+              <button type="button" class="link" onclick={() => showConnect = true}>{ended.length ? 'The Claude sign-in has ended. Connect again' : '+ Connect Claude account'}</button>
             {/if}
           {:else if g}
             <!-- #741 — guided free-signup affordances per agent type -->
@@ -453,6 +456,7 @@
     {#if showConnect}
       <ClaudeAccountConnect
         autostart={true}
+        replaces={ended[0]}
         oncomplete={onClaudeConnected}
         oncancel={() => showConnect = false}
       />
