@@ -61,7 +61,7 @@ func TestAReleaseContainsTheDashboard(t *testing.T) {
 
 	d := startDaemon(t, bin, t.TempDir(), nil)
 	for path, want := range map[string]string{
-		"/":                 "the first page in the program",
+		"/":                 "the dashboard in the program", // not the public page of the website
 		"/app/":             "the dashboard in the program",
 		"/_astro/a.Dk3x.js": "the code in the program",
 	} {
@@ -85,7 +85,7 @@ func TestAReleaseContainsTheDashboard(t *testing.T) {
 	if code, text := d.page("/app/"); code != http.StatusOK || text != "the dashboard in the folder" {
 		t.Errorf("with --web-dir, /app/ answers %d %q", code, text)
 	}
-	if code, text := d.page("/"); code != http.StatusNotFound {
+	if code, text := d.page("/_astro/a.Dk3x.js"); code != http.StatusNotFound {
 		t.Errorf("with --web-dir, a page that only the program has answers %d %q", code, text)
 	}
 }

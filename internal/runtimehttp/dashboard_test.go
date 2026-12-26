@@ -51,7 +51,9 @@ func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 			code                  int
 			text, cache, location string
 		}{
-			"/":                 {200, "the first page", page, ""},
+			"/":                 {302, "", page, "/app/"},
+			"/?token=a&b=c":     {302, "", page, "/app/?token=a&b=c"},
+			"/index.html":       {302, "", page, "/app/"},
 			"/app/":             {200, "the dashboard", page, ""},
 			"/app":              {301, "", page, "app/"},
 			"/app/index.html":   {301, "", page, "./"},
@@ -59,8 +61,8 @@ func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 			"/_astro/a.Dk3x.js": {200, "the code", asset, ""},
 			// Of another version.
 			"/_astro/a.old.js":  {404, "404 page not found", "", ""},
-			"/no/such/page":     {200, "the first page", page, ""},
-			"/logo.svg/further": {200, "the first page", page, ""},
+			"/no/such/page":     {302, "", page, "/app/"},
+			"/logo.svg/further": {302, "", page, "/app/"},
 			// No list of files.
 			"/_astro/": {404, "404 page not found", "", ""},
 			"/_astro":  {404, "404 page not found", "", ""},
@@ -69,9 +71,9 @@ func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 			"/app/../../etc/passwd":      {400, "", "", ""},
 			"/app/%2e%2e/%2e%2e/passwd":  {400, "", "", ""},
 			"/app/..%2f..%2fetc/passwd":  {400, "", "", ""},
-			"/app/%5c..%5c..%5cpasswd":   {400, "", "", ""},
+			"/app/%5c..%5c..%5cpasswd":   {302, "", page, "/app/"},
 			"//etc/passwd":               {307, "", "", "/etc/passwd"},
-			"/%2fetc/passwd":             {200, "the first page", page, ""},
+			"/%2fetc/passwd":             {302, "", page, "/app/"},
 			"/api/v1/no-such-thing":      {404, `{"error":"unknown API path"`, "", ""},
 			"/api-v08/v1/no-such-thing/": {404, `{"error":"unknown API path"`, "", ""},
 		} {
@@ -95,7 +97,7 @@ func TestTheBrowserKeepsAPageUntilItChanges(t *testing.T) {
 	before := sources(t, map[string]string{"index.html": "version 1", "app/index.html": "version 1"})
 	after := sources(t, map[string]string{"index.html": "version 2", "app/index.html": "version 2"})
 	for source := range before {
-		for _, path := range []string{"/", "/app/", "/no/such/page"} {
+		for _, path := range []string{"/app/"} {
 			t.Run(source+path, func(t *testing.T) {
 				etag := get(before[source], path, "").Header().Get("ETag")
 				if w := get(before[source], path, etag); etag == "" || w.Code != http.StatusNotModified {

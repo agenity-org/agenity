@@ -10,9 +10,13 @@ import (
 )
 
 // dashboardHandler serves the built dashboard, from a folder or from the program
-// itself. An address that is no file gets the first page.
+// itself. An address that is no file, and the bare address, lead to the dashboard:
+// the first page of the same build is the public one of the website, which tells a
+// person who has Agenity open how to get it.
 func dashboardHandler(built fs.FS) http.HandlerFunc {
 	files := http.FileServerFS(built)
+	_, err := fs.Stat(built, "app/index.html")
+	hasDashboard := err == nil
 	return func(w http.ResponseWriter, r *http.Request) {
 		// #143 — unknown API paths return JSON 404, not the SPA's
 		// index.html. The "API silently returns marketing HTML"
@@ -42,6 +46,15 @@ func dashboardHandler(built fs.FS) http.HandlerFunc {
 			// Code of another version, or none. The first page in its place would only
 			// give an error that nobody understands.
 			http.NotFound(w, r)
+			return
+		}
+		if hasDashboard && (err != nil || name == "index.html") {
+			target := "/app/"
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			w.Header().Set("Cache-Control", "no-cache")
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		if err != nil {

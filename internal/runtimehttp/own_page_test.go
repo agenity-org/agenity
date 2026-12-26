@@ -134,7 +134,7 @@ func TestOnlyTheOwnPageUsesTheAPI(t *testing.T) {
 			{"POST /jsonrpc", 410, false},
 			{"POST /app/", 200, false},
 			{"GET /app/ WebSocket", 200, false}, // there is none, but should there be one
-			{"GET /", 200, true},
+			{"GET /", 302, true},
 			{"GET /app/", 200, true},
 			{"HEAD /app/", 200, true},
 			{"GET /_astro/a.js", 200, true},
