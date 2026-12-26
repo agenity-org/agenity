@@ -219,7 +219,12 @@
       // backoff + the needLogin/token guard in startEventStream prevent this
       // from reintroducing a tight reconnect loop.
       evRetries = 0;
+      const renamed = T.newNames(sessions, s.sessions);
       sessions = s.sessions || [];
+      if (renamed.size) {
+        workspaces = workspaces.map((w) => ({ ...w, layout: T.followNames(w.layout, renamed) }));
+        selectedAgent = renamed.get(selectedAgent) || selectedAgent;
+      }
       registerRoster(
         [...sessions]
           .sort(T.byAge)

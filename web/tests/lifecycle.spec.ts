@@ -77,6 +77,9 @@ test.describe('with a stand-in for the daemon', () => {
         await pick(page, 'one', entry);
         await expect(question(page)).toContainText(says);
         await expect(question(page)).toContainText('stay.');
+        const box = (await question(page).boundingBox())!, size = page.viewportSize()!;
+        expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(10); // in the middle
+        expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(10);
         await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
         if (no === 'Cancel') await question(page).getByRole('button', { name: no }).click(); else await page.keyboard.press(no);
         await expect(question(page)).toHaveCount(0);
@@ -269,6 +272,7 @@ test.describe('with the real program', () => {
 
   test('a name that an agent cannot have is refused, and the form says why', async ({ page }) => {
     const a = await started(page);
+    await row(page, 'mine').click(); // from now on the panes are the person's, not the page's
     await pick(page, 'mine', 'Agent settings');
     await page.getByRole('button', { name: '✎ Rename' }).click();
     const name = page.getByLabel('New name'), does = page.getByRole('button', { name: 'Rename', exact: true });
@@ -287,5 +291,7 @@ test.describe('with the real program', () => {
     await expect(name).toHaveCount(0);
     await expect(row(page, 'leader')).toBeVisible(soon);
     expect(await a.names()).toEqual(['leader', 'other']);
+    await expect(pane(page, 'leader')).toHaveCount(1); // the pane goes with its agent
+    await expect(pane(page, 'mine')).toHaveCount(0);
   });
 });

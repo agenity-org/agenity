@@ -218,6 +218,17 @@ export function setLeafConfig(tree, leafId, config) {
   }
   return rec(tree);
 }
+
+// newNames are the agents that have another name than before: the old name to the new.
+export function newNames(before, now) {
+  const was = new Map((before || []).filter((s) => s.agent_id).map((s) => [s.agent_id, s.name]));
+  return new Map((now || []).filter((s) => was.has(s.agent_id) && was.get(s.agent_id) !== s.name).map((s) => [was.get(s.agent_id), s.name]));
+}
+// followNames gives each pane of a renamed agent its new name. A pane finds its agent by it.
+export function followNames(layout, names) {
+  return leaves(layout).filter((l) => names.has(l.config?.agent))
+    .reduce((tree, l) => setLeafConfig(tree, l.id, { agent: names.get(l.config.agent) }), layout);
+}
 export function setLeafWidget(tree, leafId, widget, config = {}) {
   function rec(node) {
     if (!node) return node;
