@@ -8,6 +8,7 @@ package session
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -156,5 +157,38 @@ func TestRingBuffer_Since(t *testing.T) {
 		chunk := bytes.Repeat([]byte{byte('a' + i%26)}, i%4)
 		all = append(all, chunk...)
 		_, _ = r.Write(chunk)
+	}
+}
+
+func TestRingBuffer_Parts(t *testing.T) {
+	r := NewRingBuffer(8)
+	want := func(from int64, want string) {
+		t.Helper()
+		parts, at := r.Parts(from)
+		got := fmt.Sprint(at)
+		for _, p := range parts {
+			got += fmt.Sprintf(" %dx%d %q", p.Rows, p.Cols, p.Output)
+		}
+		if got != want {
+			t.Errorf("Parts(%d) = %s, want %s", from, got, want)
+		}
+	}
+	r.Resize(24, 80)
+	want(0, `0 24x80 ""`)
+	_, _ = r.Write([]byte("abc"))
+	r.Resize(50, 200) // nothing is written for it
+	r.Resize(42, 43)
+	want(0, `0 24x80 "abc" 42x43 ""`)
+	_, _ = r.Write([]byte("de"))
+	want(0, `0 24x80 "abc" 42x43 "de"`)
+	want(1, `1 24x80 "bc" 42x43 "de"`)
+	want(3, `3 42x43 "de"`)
+	want(5, `5 42x43 ""`)
+	_, _ = r.Write([]byte("fghijk")) // "abc" is gone
+	want(1, `3 42x43 "defghijk"`)
+	r.Resize(49, 98)
+	want(1, `3 42x43 "defghijk" 49x98 ""`)
+	if len(r.sizes) != 2 {
+		t.Errorf("%d sizes kept for output of two", len(r.sizes))
 	}
 }

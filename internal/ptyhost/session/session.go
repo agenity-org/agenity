@@ -84,9 +84,12 @@ var ErrClosed = errors.New("session: closed")
 // the chunk for THAT subscriber only (slow consumers do not stall the
 // PTY read loop or the other consumers). The Done channel is closed
 // when the Session exits, signalling subscribers to wind down.
+//
+// Resized says that the terminal may have another size now.
 type Subscriber struct {
-	Ch   chan []byte
-	Done chan struct{}
+	Ch      chan []byte
+	Done    chan struct{}
+	Resized chan struct{}
 }
 
 // Session is one PTY + one child process + N concurrent subscribers.
@@ -118,7 +121,6 @@ type Session struct {
 	// returning and the readLoop scheduler waking up.
 	readDone chan struct{}
 	exitErr  error
-	rows     uint16 // height of the terminal, under mu
 
 	// writeMu serializes all PTY stdin writes so operator keystrokes and
 	// shepherd/MCP injections never interleave at the byte level.
@@ -226,7 +228,6 @@ func New(id string, spec Spec) (*Session, error) {
 	}
 
 	s := &Session{
-		rows:        spec.Rows,
 		ID:          id,
 		CreatedAt:   time.Now().UTC(),
 		cmd:         cmd,
@@ -237,6 +238,8 @@ func New(id string, spec Spec) (*Session, error) {
 		readDone:    make(chan struct{}),
 		told:        make(chan struct{}),
 	}
+
+	s.ring.Resize(spec.Rows, spec.Cols)
 
 	go s.readLoop()
 	go s.waitLoop()
@@ -336,6 +339,12 @@ func (s *Session) OutputSince(from int64) ([]byte, int64) {
 	return s.ring.Since(from)
 }
 
+// PartsSince is OutputSince, cut where the size of the terminal changed: what was made for
+// one size cannot be read in a terminal of another. The last part has the size of now.
+func (s *Session) PartsSince(from int64) ([]Part, int64) {
+	return s.ring.Parts(from)
+}
+
 // Subscribe registers a new fan-out consumer. The returned Subscriber
 // receives every PTY stdout chunk that arrives AFTER subscribe time;
 // the second return value is a snapshot of the ring (call replay
@@ -350,8 +359,9 @@ func (s *Session) Subscribe(bufferDepth int) (*Subscriber, []byte, error) {
 		bufferDepth = 64
 	}
 	sub := &Subscriber{
-		Ch:   make(chan []byte, bufferDepth),
-		Done: make(chan struct{}),
+		Ch:      make(chan []byte, bufferDepth),
+		Done:    make(chan struct{}),
+		Resized: make(chan struct{}, 1),
 	}
 	s.subscribers[sub] = struct{}{}
 	return sub, s.ring.Snapshot(), nil
@@ -453,29 +463,29 @@ func (s *Session) LastOperatorWrite() time.Time {
 }
 
 // Resize triggers SIGWINCH on the child by re-setting the PTY winsize
-// (per architecture.md §1 / §2 "SIGWINCH on browser resize").
+// (per architecture.md §1 / §2 "SIGWINCH on browser resize"). It is the size for all who
+// look at the terminal, so each of them hears of it.
 func (s *Session) Resize(rows, cols uint16) error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed {
-		s.mu.Unlock()
 		return ErrClosed
 	}
-	f := s.ptyFile
-	s.mu.Unlock()
-	if err := pty.Setsize(f, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
-		return err
+	// Before the child knows it: what it draws for the new size belongs behind it.
+	s.ring.Resize(rows, cols)
+	for sub := range s.subscribers {
+		select {
+		case sub.Resized <- struct{}{}:
+		default:
+		}
 	}
-	s.mu.Lock()
-	s.rows = rows
-	s.mu.Unlock()
-	return nil
+	return pty.Setsize(s.ptyFile, &pty.Winsize{Rows: rows, Cols: cols})
 }
 
 // Rows is the height of the terminal, in lines.
 func (s *Session) Rows() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return int(s.rows)
+	rows, _ := s.ring.Size()
+	return int(rows)
 }
 
 // PID returns the spawned child process's PID, or 0 if the session
