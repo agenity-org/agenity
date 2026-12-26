@@ -199,6 +199,22 @@ func TestAgentsGoOnWithANewSignIn(t *testing.T) {
 	}
 }
 
+// One that is stopped meanwhile does not start later on the account that has ended.
+func TestAStoppedAgentTakesTheNewAccount(t *testing.T) {
+	r := withContainers(t)
+	r.vault = &inMemoryVault{data: map[string]string{"new": signIn("new", time.Hour)}}
+	for id, account := range map[string]string{"stopped": "old", "other": "third"} {
+		r.desired[id] = &desired{id: id, state: stateStopped, stopped: true, spec: SpawnSpec{Name: id, ClaudeTokenID: account, ClaudeAccount: account}}
+	}
+	r.SignedInAgain("old", "new")
+	for id, want := range map[string]string{"stopped": "new", "other": "third"} {
+		if s := r.desired[id].spec; s.ClaudeAccount != want || s.ClaudeTokenID == "old" || !r.desired[id].stopped {
+			t.Errorf("%s starts on %q (picked %q), want %s", id, s.ClaudeAccount, s.ClaudeTokenID, want)
+		}
+		delete(r.desired, id)
+	}
+}
+
 // One that could not start for want of a sign-in is tried at once, not after its pause.
 func TestANewSignInStartsThoseThatWaitForOne(t *testing.T) {
 	r := withContainers(t)
