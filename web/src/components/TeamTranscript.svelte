@@ -6,16 +6,28 @@
 -->
 <script>
   import { agentIdentity } from '../lib/agentIdentity.js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
-  let { team = 'default' } = $props();
+  // known and sessions: the lists the workspace page keeps up to date anyway.
+  // Without them Talk asks for the teams itself, once.
+  let { team = '', known = null, sessions = [] } = $props();
 
   // The "All" aggregate scope was removed from the picker — it confused more
   // than it helped (team = the current view; recipient lives in the @mention).
   // Consumers may still pass team="all" as a prop, so resolve that to a real
   // team rather than leaving an unselectable scope. The backend ?teams=all
   // endpoint is untouched; we just stop offering it in the UI.
-  let selectedScope = $state(team === 'all' ? 'default' : team);
+  //
+  // Without a team from the page, Talk opens on the one the person chose
+  // last, kept in this browser.
+  const LAST_TEAM = 'ws-talk-team';
+  let chosen = '';
+  if (!team || team === 'all') {
+    try { chosen = localStorage.getItem(LAST_TEAM) || ''; } catch {}
+  } else {
+    chosen = team;
+  }
+  let selectedScope = $state(chosen || 'default');
   let teams = $state([]);            // list of teams from /api/v1/teams
   let transcript = $state({ channel: null, messages: [] });
   let composeBody = $state('');
@@ -24,7 +36,8 @@
   let lastFetchError = $state('');
   let messagesEl = $state(null);
   let composeEl = $state(null);
-  let lastMessageCount = $state(0);
+  let newestSeen = '';               // id of the newest message on the page
+  let membersSeen = '';
   let userScrolledUp = $state(false);
   let expanded = $state({});         // {msgId: bool} for show-more bodies
 
@@ -53,33 +66,66 @@
       const r = await fetch(`${API}/teams`);
       if (!r.ok) return;
       const j = await r.json();
-      teams = (j.teams || []).map(t => t.name || t);
-      // If the resolved scope isn't a real team (e.g. consumer passed
-      // team="all", or "default" doesn't exist), snap to the first team so
-      // the picker always shows a valid, selectable option.
-      if (teams.length && !teams.includes(selectedScope)) {
-        selectedScope = teams[0];
-      }
+      teamsAre((j.teams || []).map(t => t.name || t));
     } catch {}
+  }
+
+  // teamsAre takes the list of teams. A team that is gone is not offered any
+  // more; Talk then goes to the first team with agents in it. It does so too
+  // while the person has chosen nothing and the team on the page is empty,
+  // but never away from a text that is being written.
+  function teamsAre(names) {
+    if (!names.length) return;
+    // An agent can be in a team that nobody made, as in "default".
+    names = [...new Set([...names, ...sessions.map((s) => s.team).filter(Boolean)])];
+    if (names.join('\n') !== teams.join('\n')) teams = names;
+    const has = (n) => sessions.some((s) => s.team === n);
+    const here = names.includes(selectedScope);
+    if (here && (chosen || composeBody || has(selectedScope))) return;
+    if (!here) chosen = '';
+    const next = ['default', ...names].find((n) => names.includes(n) && has(n));
+    if (next || !here) selectedScope = next || names[0];
+  }
+  $effect(() => {
+    if (!known) return;
+    const names = known.map((t) => t.name || t);
+    sessions;
+    untrack(() => teamsAre(names));
+  });
+
+  function choose(name) {
+    chosen = name;
+    try { localStorage.setItem(LAST_TEAM, name); } catch {}
   }
 
   async function refresh() {
     try {
       // selectedScope is always a single real team (the "all" aggregate was
       // removed from the picker in 991e700 and consumers no longer pass it).
-      let merged = { channel: { name: selectedScope, members: [] }, messages: [] };
-      const r = await fetch(`${API}/teams/${encodeURIComponent(selectedScope)}/messages`);
+      const scope = selectedScope;
+      let merged = { channel: { name: scope, members: [] }, messages: [] };
+      const r = await fetch(`${API}/teams/${encodeURIComponent(scope)}/messages`);
+      if (scope !== selectedScope) return; // the person went on to another team
       if (r.ok) {
         const text = await r.text();
+        if (scope !== selectedScope) return;
         try {
           const j = JSON.parse(text);
-          (j.messages || []).forEach(m => merged.messages.push({ ...m, team: selectedScope }));
+          (j.messages || []).forEach(m => merged.messages.push({ ...m, team: scope }));
           if (j.channel) merged.channel = j.channel;
         } catch {}
       }
-      const grew = merged.messages.length > lastMessageCount;
+      const newest = merged.messages.at(-1)?.id || '';
+      const grew = newest !== newestSeen;
       transcript = merged;
-      lastMessageCount = merged.messages.length;
+      newestSeen = newest;
+      const members = [scope, ...(merged.channel?.members || [])].join('\n');
+      if (members !== membersSeen) {
+        // Who gets a message without a name may be another one now.
+        membersSeen = members;
+        leadTargets = {};
+        ensureLead(scope);
+      }
       if (grew && !userScrolledUp) {
         setTimeout(() => { if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight; }, 50);
       }
@@ -123,14 +169,12 @@
     }
   }
 
-  // Live cost preview — count distinct @-handles in compose box
-  const previewMentions = $derived.by(() => {
-    const m = (composeBody.match(/@([a-zA-Z][a-zA-Z0-9_-]*)/g) || []);
-    return [...new Set(m.map(s => s.slice(1)))];
-  });
-  const previewWillWake = $derived(previewMentions.length);
-  const previewTokens = $derived(previewWillWake * 400);
-  const previewCost = $derived((previewTokens * 0.000015).toFixed(4));
+  // Who gets the message, as the server reads it: every name that is there.
+  const named = $derived([...new Set((composeBody.match(/@([a-zA-Z][a-zA-Z0-9_-]*)/g) || []).map(s => s.slice(1)))]);
+  const inTeam = $derived((transcript.channel?.members || []).filter((n) => n !== 'operator')); // who is no agent
+  const goesTo = $derived([...new Set(named.flatMap((n) => n === 'everyone' ? inTeam
+    : n.startsWith('team-') ? sessions.filter((s) => s.team === n.slice(5)).map((s) => s.name)
+    : inTeam.includes(n) || sessions.some((s) => s.name === n) ? [n] : []))]);
 
   // Sort + group messages (with optional ticket-filter from kanban click, #665)
   const filteredMessages = $derived.by(() => {
@@ -445,7 +489,7 @@
   }
 
   onMount(() => {
-    loadTeams();
+    if (!known) loadTeams();
     refresh();
     subscribeStream();
     const id = setInterval(refresh, 15000); // #660 — slow safety net, not the primary path
@@ -469,9 +513,11 @@
   // re-point the live stream at the new team, and fetch the lead-hint.
   $effect(() => {
     selectedScope;
-    refresh();
-    subscribeStream();
-    ensureLead(selectedScope);
+    untrack(() => {
+      refresh();
+      subscribeStream();
+      ensureLead(selectedScope);
+    });
   });
 </script>
 
@@ -479,11 +525,11 @@
   <header class="header">
     <div class="header-row">
       <label>Teams:
-        <select bind:value={selectedScope} class="team-picker" data-testid="team-picker">
+        <select bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
           {#each teams as t}
             <option value={t}>{t}</option>
           {/each}
-          {#if !teams.includes(selectedScope)}
+          {#if !teams.length}
             <option value={selectedScope}>{selectedScope}</option>
           {/if}
         </select>
@@ -590,17 +636,18 @@
       {/if}
     </div>
     <div class="compose-meta">
-      {#if previewWillWake > 0}
-        <span class="cost-preview">
-          Will wake: <strong>{previewWillWake}</strong> agent{previewWillWake === 1 ? '' : 's'}
-          (~{previewTokens.toLocaleString()} tokens, ~${previewCost})
+      {#if goesTo.length}
+        <span class="cost-preview" data-testid="goes-to">
+          <span class="muted">→ {goesTo.map((n) => '@' + n).join(', ')}</span>
         </span>
-      {:else if defaultTarget}
+      {:else if named.length && named[0] !== 'everyone'}
+        <span class="cost-preview muted" data-testid="goes-to">No agent has the name @{named[0]}.</span>
+      {:else if defaultTarget && inTeam.length}
         <span class="cost-preview" data-testid="default-target-hint">
           <span class="muted">→ @{defaultTarget}</span>
         </span>
       {:else}
-        <span class="cost-preview muted">No @-mentions — will be posted to transcript only (no agent wake).</span>
+        <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
       {/if}
       <button
         class="primary"
@@ -693,7 +740,6 @@
   .compose-meta { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
   .cost-preview { color: var(--fg-muted, #888); font-size: 0.78rem; flex: 1; }
   .cost-preview.muted { color: var(--fg-muted, #666); }
-  .cost-preview strong { color: var(--accent-2, #87ceeb); }
   .cost-preview .muted { color: var(--fg-muted, #666); margin-left: 0.3rem; }
   .primary { background: var(--accent-2, #87ceeb); border: 0; color: #0a0a0a; padding: 0.4rem 1rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
   .primary:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -720,4 +766,21 @@
   .became.bad { color: #e74c3c; font-weight: 600; }
   .member-chip { font-size: 0.74rem; margin-right: 0.4rem; white-space: nowrap; }
   .member-chip.muted { color: var(--fg-muted, #888); }
+  /* A phone: Talk takes the height that is left above the keyboard. 16 px
+     keeps the phone from zooming in when the box is tapped. */
+  @media (max-width: 719px) {
+    .transcript { min-height: 0; border: 0; border-radius: 0; }
+    .header { padding: 0.3rem 0.6rem; }
+    .header-row { gap: 0.5rem; flex-wrap: nowrap; }
+    .header-row label { white-space: nowrap; }
+    .team-picker { font-size: 16px; min-height: 40px; max-width: 45vw; }
+    .members { min-width: 0; overflow-x: auto; white-space: nowrap; }
+    .messages { min-height: 0; }
+    .msg.compact .body { display: inline-block; }
+    .compose { padding: 0.4rem 0.6rem; }
+    .compose textarea { font-size: 16px; min-height: 2.75rem; max-height: 30vh; }
+    .compose textarea::placeholder { font-size: 13px; }
+    .mention-popup li { min-height: 40px; box-sizing: border-box; padding: 0.55rem 0.7rem; }
+    .primary { min-height: 40px; min-width: 5rem; }
+  }
 </style>
