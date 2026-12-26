@@ -5,9 +5,9 @@
   selectedAgent so single-terminal use still works as before.
 
   Font tracks the workspace --ws-font CSS var: when operator hits A+/A-
-  in the top bar, the terminal re-applies fontSize, re-fits the addon,
-  and pushes a resize frame over the WebSocket so the underlying PTY
-  re-wraps (Claude / shell honor the SIGWINCH-equivalent).
+  in the top bar, the terminal re-applies fontSize and measures again;
+  the pane in use pushes a resize frame over the WebSocket so the
+  underlying PTY re-wraps (Claude / shell honor the SIGWINCH-equivalent).
 -->
 <script>
   import { onMount, onDestroy } from 'svelte';
@@ -27,8 +27,17 @@
   let typeIn = null; // gives the agent what is typed; null when no connection will come
   let giveUp = null; // ends the connection for good and says why
   let ended = $state(''); // what it said
-  let told = ''; // the size that the daemon knows
   let fitAddon = null;
+  // An agent has one terminal with one size, also when a desk and a phone look at it. As
+  // in tmux it is the size of whoever used it last, and every pane draws it in that size:
+  // in a bigger pane the rest stays empty, in a smaller one it scrolls. A pane that only
+  // looks, or connects again in the background, asks for nothing.
+  let fits = null; // {rows, cols} for which this pane has room
+  let has = null; // what the terminal has; null until the daemon says it
+  let asked = null; // what this pane asked for last; the terminal is ours while it has that
+  let inUse = false; // somebody uses this pane, or it had the terminal, and it did not ask yet
+  let sized = null; // the connection over which the daemon said the size
+  let followed = 0; // how far down followCursor put the pane
   let resizeObs = null;
   let termContainer;
   let attached = null; // the name and the run of the agent
@@ -57,14 +66,56 @@
     if (term.options.fontSize !== f) {
       term.options.fontSize = f;
     }
-    try { fitAddon.fit(); } catch {}
-    sendResize();
+    measure();
   }
 
-  const size = () => JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols });
-  function sendResize() {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !term) return;
-    try { ws.send(size()); told = size(); } catch {}
+  const same = (a, b) => !!a && !!b && a.rows === b.rows && a.cols === b.cols;
+  function measure() {
+    const r = termContainer?.getBoundingClientRect();
+    if (!term || !r || r.width < 10 || r.height < 10) return;
+    termContainer.style.overflow = 'hidden'; // the bars are there for the size of another pane
+    fits = fitAddon.proposeDimensions() ?? fits;
+    termContainer.style.overflow = '';
+    if (!has && fits) term.resize(fits.cols, fits.rows);
+    settle();
+    followCursor(true);
+  }
+
+  // One question at a time: the next one waits for the answer, so two panes cannot chase
+  // each other.
+  function settle() {
+    if (document.hidden || !fits || !has || sized !== ws || ws?.readyState !== WebSocket.OPEN) return;
+    if (!inUse && !same(asked, has)) return;
+    if (!same(fits, has)) ws.send(JSON.stringify({ type: 'resize', rows: fits.rows, cols: fits.cols }));
+    asked = fits;
+    inUse = false;
+  }
+
+  // After a restart of the daemon the terminal has the size it began with. The pane that
+  // had it asks again, and no other one.
+  function runsAnew() { inUse ||= same(asked, has); }
+
+  function use() {
+    if (term?.hasSelection()) return; // a new size would drop what is selected
+    inUse = true;
+    settle();
+  }
+
+  // A pane that is lower than the terminal shows the line in which the agent writes and the
+  // few below it, until the person scrolls to something else.
+  function followCursor(anew) {
+    if (!term || !fits || term.rows <= fits.rows || (!anew && Math.abs(termContainer.scrollTop - followed) > 1)) return;
+    const line = termContainer.querySelector('.xterm-screen').offsetHeight / term.rows;
+    termContainer.scrollTop = (term.buffer.active.cursorY + 6) * line - termContainer.clientHeight;
+    followed = termContainer.scrollTop;
+  }
+
+  // xterm takes every finger for one that scrolls up and down. One that goes sideways moves
+  // a pane that is narrower than the terminal.
+  let finger = null;
+  function moves(ev) {
+    const now = ev.touches[0];
+    if (finger && Math.abs(now.clientX - finger.clientX) > Math.abs(now.clientY - finger.clientY)) ev.stopPropagation();
   }
 
   // #133 / 2026-05-27 operator review #2: "colors are still burnt".
@@ -103,6 +154,9 @@
   async function attachTo(name, run) {
     // The last screen of an agent that ended stays until it runs again.
     if (attached?.name === name && (attached.run === run || !run)) return;
+    if (attached?.name === name) runsAnew();
+    else { inUse = true; asked = null; } // whoever opens a terminal wants to use it
+    has = null;
     attached = { name, run };
     const mine = ++turn;
     const typing = termContainer?.contains(document.activeElement);
@@ -135,14 +189,16 @@
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(termContainer);
+    // An agent draws anew after a change of size, a long history too. When that is cleared
+    // and comes back in a later frame, xterm takes the jump of the browser's scroll bar for
+    // the person's and stays far up. At the lower end of the bar belongs the newest line.
+    const bar = termContainer.querySelector('.xterm-viewport');
+    bar.addEventListener('scroll', () => {
+      if (mine === turn && bar.scrollTop + bar.clientHeight >= bar.scrollHeight - 1) term.scrollToBottom();
+    });
     if (typing) term.focus();
-    const tryFit = () => {
-      const r = termContainer?.getBoundingClientRect();
-      if (!r || r.width < 10 || r.height < 10) return;
-      try { fitAddon.fit(); } catch {}
-    };
-    tryFit(); requestAnimationFrame(tryFit); setTimeout(tryFit, 100); setTimeout(tryFit, 400);
-    resizeObs = new ResizeObserver(tryFit);
+    measure(); requestAnimationFrame(measure); setTimeout(measure, 100); setTimeout(measure, 400);
+    resizeObs = new ResizeObserver(measure);
     resizeObs.observe(termContainer);
 
     // #357 / #677: refuse to open the WS unless the session is live AND
@@ -203,7 +259,7 @@
         if (mine !== turn || !giveUp || socket !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
           at += ev.data.byteLength;
-          term.write(new Uint8Array(ev.data));
+          term.write(new Uint8Array(ev.data), () => { if (mine === turn) followCursor(); });
           return;
         }
         const msg = JSON.parse(ev.data);
@@ -214,15 +270,23 @@
         } else if (msg.type === 'from') {
           const goesOn = msg.run === run && msg.at === at;
           if (!goesOn && at >= 0) term.write('\x1bc'); // the daemon does not have what follows; an empty screen
-          if (msg.run !== run) waiting = ''; // it was for the agent that ran before
+          if (msg.run !== run) { waiting = ''; runsAnew(); } // it was for the agent that ran before
           at = msg.at;
           until = began + msg.open;
           ready = true;
           wsReconnectAttempts = 0;
           if (waiting) socket.send(waiting);
           waiting = '';
-          if (!goesOn) setTimeout(sendResize, 200);
-          else if (told !== size()) sendResize();
+        } else if (msg.type === 'size') {
+          has = { rows: msg.rows, cols: msg.cols };
+          sized = socket;
+          // After the output that came before it: that was made for another size.
+          term.write('', () => {
+            if (mine !== turn) return;
+            term.resize(msg.cols, msg.rows);
+            followCursor(true);
+          });
+          settle();
         }
       };
       socket.addEventListener('open', () => { everOpened = true; });
@@ -251,7 +315,6 @@
     };
     openWS();
     if (refused) signedOut();
-    term.onResize(sendResize);
     term.onData((d) => typeIn?.(d));
     // #142 — opt out of clipboard side-effects. Selecting text in the
     // terminal no longer silently writes to the host clipboard; user
@@ -540,11 +603,17 @@
   picker + Live/age/Ctx chips alongside the widget-pick + split/close.
   This widget renders only the xterm canvas, full height.
 -->
+<svelte:document onvisibilitychange={use} />
 <div class="term-pane" data-agent={myAgent}>
   <div
     class="term-body"
     bind:this={termContainer}
     oncontextmenu={openCtxMenu}
+    onfocusin={use}
+    onclickcapture={use}
+    onkeydowncapture={use}
+    ontouchstartcapture={(ev) => { finger = ev.touches[0]; }}
+    ontouchmovecapture={moves}
   ></div>
   {#if ended}<div class="ended" role="status">{ended}</div>{/if}
   {#if menuOpen}
@@ -576,8 +645,10 @@
 
 <style>
   .term-pane { display: flex; flex-direction: column; height: 100%; background: var(--bg); position: relative; }
-  .term-body { flex: 1; padding: 0.3rem 0.4rem; min-height: 0; overflow: hidden; }
-  .term-body :global(.xterm) { height: 100%; }
+  .term-body { flex: 1; padding: 0.3rem 0 0.3rem 0.4rem; min-height: 0; overflow: auto; box-sizing: content-box; }
+  /* As big as the pane, and as the terminal when that is bigger, with room for its bar. */
+  .term-body :global(.xterm) { min-height: 100%; min-width: max-content; }
+  .term-body :global(.xterm-screen) { margin-right: 0.6rem; }
   /* Over the last lines, so that the screen keeps its size and what is on it. */
   .ended {
     position: absolute; left: 0; right: 0; bottom: 0;

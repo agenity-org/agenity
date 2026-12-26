@@ -33,6 +33,20 @@ type RingBuffer struct {
 	full bool
 	pos  int   // next write position
 	end  int64 // how many bytes were ever written
+
+	sizes []size // of the terminal, for all that is still here, the oldest first
+}
+
+// size is how big the terminal is from byte `at` of its output on.
+type size struct {
+	at         int64
+	rows, cols uint16
+}
+
+// Part is output that was made for one size of the terminal.
+type Part struct {
+	Rows, Cols uint16
+	Output     []byte
 }
 
 // NewRingBuffer returns a ring of the given capacity in bytes. Use
@@ -78,10 +92,11 @@ func (r *RingBuffer) Snapshot() []byte {
 func (r *RingBuffer) Since(from int64) ([]byte, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	held := int64(r.pos)
-	if r.full {
-		held = int64(r.cap)
-	}
+	return r.since(from)
+}
+
+func (r *RingBuffer) since(from int64) ([]byte, int64) {
+	held := r.held()
 	n := r.end - from
 	if from < 0 || n < 0 || n > held {
 		n = held
@@ -96,12 +111,62 @@ func (r *RingBuffer) Since(from int64) ([]byte, int64) {
 	return out, r.end - n
 }
 
+// Resize says how big the terminal is for all that is written from now on.
+func (r *RingBuffer) Resize(rows, cols uint16) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if last := len(r.sizes) - 1; last >= 0 && r.sizes[last].at == r.end {
+		r.sizes = r.sizes[:last] // nothing was written for it
+	}
+	r.sizes = append(r.sizes, size{r.end, rows, cols})
+	for len(r.sizes) > 1 && r.sizes[1].at <= r.end-r.held() {
+		r.sizes = r.sizes[1:]
+	}
+}
+
+// Size is how big the terminal is now.
+func (r *RingBuffer) Size() (rows, cols uint16) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.sizes) == 0 {
+		return 0, 0
+	}
+	last := r.sizes[len(r.sizes)-1]
+	return last.rows, last.cols
+}
+
+// Parts is what Since returns, cut where the size of the terminal changed. The last part
+// has the size of now, also when nothing was written for it yet.
+func (r *RingBuffer) Parts(from int64) ([]Part, int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	output, begin := r.since(from)
+	var parts []Part
+	at := begin
+	for i, size := range r.sizes {
+		n := r.end - at
+		if i+1 < len(r.sizes) {
+			n = r.sizes[i+1].at - at
+			if n <= 0 {
+				continue
+			}
+		}
+		parts = append(parts, Part{size.rows, size.cols, output[:n]})
+		output, at = output[n:], at+n
+	}
+	return parts, begin
+}
+
 // Len returns the number of bytes currently retained (<= cap).
 func (r *RingBuffer) Len() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return int(r.held())
+}
+
+func (r *RingBuffer) held() int64 {
 	if r.full {
-		return r.cap
+		return int64(r.cap)
 	}
-	return r.pos
+	return int64(r.pos)
 }

@@ -41,6 +41,8 @@ func agentThatRuns(t *testing.T, limit time.Duration, script string) (s *Server,
 // screen is what the page does with a terminal: it knows how much of the output it has,
 // and connects again when the daemon asks it to.
 type screen struct {
+	// What was shown, and in it each size of the terminal where the daemon said it.
+	sized   bytes.Buffer
 	t       *testing.T
 	attach  string
 	conn    *websocket.Conn
@@ -74,12 +76,14 @@ func (s *screen) until(text string) {
 		}
 		if kind == websocket.BinaryMessage {
 			s.shown.Write(data)
+			s.sized.Write(data)
 			s.at += int64(len(data))
 			continue
 		}
 		var msg struct {
-			Type, Run string
-			At        int64
+			Type, Run  string
+			At         int64
+			Rows, Cols int
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			s.t.Fatalf("%s: %v", data, err)
@@ -89,8 +93,11 @@ func (s *screen) until(text string) {
 			if msg.Run != s.run || msg.At != s.at {
 				s.anew++
 				s.shown.Reset()
+				s.sized.Reset()
 			}
 			s.run, s.at = msg.Run, msg.At
+		case "size":
+			fmt.Fprintf(&s.sized, "[%d %d]", msg.Rows, msg.Cols)
 		case "again":
 			s.renewed++
 			s.leave()
@@ -98,6 +105,13 @@ func (s *screen) until(text string) {
 		default:
 			s.t.Fatalf("an unknown message: %s", data)
 		}
+	}
+}
+
+func (s *screen) resize(rows, cols int) {
+	s.t.Helper()
+	if err := s.conn.WriteJSON(map[string]any{"type": "resize", "rows": rows, "cols": cols}); err != nil {
+		s.t.Fatal(err)
 	}
 }
 
@@ -254,6 +268,51 @@ func TestAPageThatConnectsAgainMissesNothing(t *testing.T) {
 	}
 	if string(got) != sent.String() {
 		t.Errorf("the agent got %d bytes, typed were %d", len(got), sent.Len())
+	}
+}
+
+// An agent has one terminal with one size, whoever looks at it. Lines made for a wide one
+// lie over each other in a narrow one, so every page has to know the size before it draws,
+// also when another page changed it, or did so while this one was away.
+func TestEveryPageKnowsTheSizeOfTheTerminal(t *testing.T) {
+	_, _, attach := agentThatRuns(t, time.Minute, `trap 'echo "drawn for $(stty size)."' WINCH; echo begun; while :; do sleep 0.1; done`)
+	desk, phone, late := &screen{t: t, attach: attach}, &screen{t: t, attach: attach}, &screen{t: t, attach: attach}
+	program, _, err := websocket.DefaultDialer.Dial(attach, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = program.Close() }()
+
+	desk.connect()
+	desk.until("begun")
+	phone.connect()
+	phone.until("begun")
+	phone.resize(42, 43)
+	phone.until("drawn for 42 43.")
+	desk.until("drawn for 42 43.")
+	phone.leave()
+	desk.resize(49, 98)
+	desk.until("drawn for 49 98.")
+	phone.connect()
+	phone.until("drawn for 49 98.")
+	late.connect()
+	late.until("drawn for 49 98.")
+	for who, s := range map[string]*screen{"the desk": desk, "the phone": phone, "a page opened later": late} {
+		got := strings.Join(strings.Fields(s.sized.String()), " ")
+		if want := "[24 80]begun [42 43]drawn for 42 43. [49 98]drawn for 49 98."; got != want {
+			t.Errorf("%s got %q, want %q", who, got, want)
+		}
+	}
+
+	// A program that knows nothing of pages gets the output and nothing else.
+	var got strings.Builder
+	_ = program.SetReadDeadline(time.Now().Add(30 * time.Second))
+	for !strings.Contains(got.String(), "drawn for 49 98.") {
+		kind, data, err := program.ReadMessage()
+		if err != nil || kind != websocket.BinaryMessage {
+			t.Fatalf("a program got a message of kind %d: %q, %v", kind, data, err)
+		}
+		got.Write(data)
 	}
 }
 

@@ -39,9 +39,14 @@ func (s *Server) endOf(stream http.ResponseWriter) *time.Timer {
 // The page says in ?run= and ?from= how much of the output of this run it has, and goes
 // on from there. It also gets messages in text frames: {"type":"from","run":R,"at":N,"open":M}
 // says that the output after it begins at byte N of the run R, and that the connection is
-// open for at most M milliseconds; {"type":"again"} that the time is over and no output
+// open for at most M milliseconds; {"type":"size","rows":N,"cols":N} that the terminal has
+// this size for the output after it; {"type":"again"} that the time is over and no output
 // follows. Then the page closes the connection itself, so that all that was typed has
 // arrived before it connects anew. A client that does not say ?from= gets a Close frame.
+//
+// An agent has one terminal with one size, whoever looks at it. Whoever asked last has the
+// one that fits, and all others draw it in that size too: lines made for a wide terminal
+// lie over each other in a narrow one.
 func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *session.Session) {
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -74,18 +79,31 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 		}
 	}
 	isPage := r.URL.Query().Has("from")
+	var rows, cols uint16 // as this page knows them
 	send := func() error {
-		output, at := sess.OutputSince(next)
+		parts, at := sess.PartsSince(next)
 		if isPage && (!known || at != next) {
 			if err := conn.WriteJSON(map[string]any{"type": "from", "run": sess.ID, "at": at, "open": open.Milliseconds()}); err != nil {
 				return err
 			}
 		}
-		next, known = at+int64(len(output)), true
-		if len(output) == 0 {
-			return nil
+		next, known = at, true
+		for _, part := range parts {
+			if isPage && (part.Rows != rows || part.Cols != cols) {
+				rows, cols = part.Rows, part.Cols
+				if err := conn.WriteJSON(map[string]any{"type": "size", "rows": rows, "cols": cols}); err != nil {
+					return err
+				}
+			}
+			if len(part.Output) == 0 {
+				continue
+			}
+			if err := conn.WriteMessage(websocket.BinaryMessage, part.Output); err != nil {
+				return err
+			}
+			next += int64(len(part.Output))
 		}
-		return conn.WriteMessage(websocket.BinaryMessage, output)
+		return nil
 	}
 
 	gone := make(chan struct{})
@@ -101,6 +119,7 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 		case <-gone:
 			return
 		case <-sub.Ch:
+		case <-sub.Resized:
 		case <-sub.Done:
 			_ = send() // the last words of the agent
 			return
@@ -123,8 +142,8 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 // typeInto gives the agent what comes over the connection, until that ends.
 // Binary frames are raw stdin bytes. Text frames carry a tiny JSON
 // control protocol; today only {"type":"resize","rows":N,"cols":N}
-// is honored — the client sends one on fit() so the PTY child gets
-// a SIGWINCH that matches xterm's actual dimensions.
+// is honored — the page of whoever uses the terminal sends one, so the
+// PTY child gets a SIGWINCH and the size that fits there.
 func typeInto(sess *session.Session, conn *websocket.Conn) {
 	for {
 		mt, msg, err := conn.ReadMessage()

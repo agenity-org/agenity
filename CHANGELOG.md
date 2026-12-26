@@ -7,6 +7,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Fixed
 
 - **`/exit` in the terminal of an agent keeps the agent.** It stays in the list as "Stopped", as after "Stop", and "Start" goes on with its conversation. Until now it was gone for good, without a word.
+- **You can read an agent on a desk and a phone at the same time.** The smaller screen showed lines over each other when the bigger one had connected last. The terminal has the size of the screen you used last, and the other one follows: a bigger one leaves the rest empty, on a smaller one you move the terminal sideways. Tap or type to make it fit again.
+- After a change of its size a terminal shows the newest lines, not the oldest.
 
 ## [0.13.0] — 2026-12-26
 

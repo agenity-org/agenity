@@ -2,7 +2,7 @@
 // one with the dashboard in it, as the job "web" of ci.yml builds it:
 // `npm run build && (cd .. && go build -tags dashboard -o chepherd .)`.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { connect, type AddressInfo, type Socket } from 'node:net';
@@ -36,6 +36,7 @@ export class Gate {
   sendsOn = ''; // to its sign-in page, in place of a code
   renews = false; // sends on to itself, and from there back
   open = new Set<Socket>(); // the WebSockets
+  holds = 0; // each of them, for so many milliseconds, before the program hears of it
   count = (what: string) => this.asked.filter((path) => path.includes(what)).length;
 }
 /** A proxy that asks the program under another Host, as nginx does without a line about it. */
@@ -55,9 +56,10 @@ export async function proxy(to: number, more: (req: IncomingMessage) => Record<s
     }).on('error', () => res.destroy()));
   };
   const server = (tls ? createSecureServer(tls, answer) : createServer(answer)) as Server;
-  server.on('upgrade', (req, socket: Socket) => {
+  server.on('upgrade', async (req, socket: Socket) => {
     const code = refused(req);
     if (code) { socket.end(`HTTP/1.1 ${code} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`); return; }
+    if (gate.holds) await new Promise((over) => setTimeout(over, gate.holds));
     const other = connect(to, '127.0.0.1');
     gate.open.add(socket);
     socket.on('close', () => gate.open.delete(socket));
@@ -99,23 +101,35 @@ async function freePort() {
   }
 }
 
-/** The program with one agent, "mine": a shell. */
-export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}) {
+/** The program with one agent, "mine": a shell, which does this first each time it starts. */
+export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}, first = '') {
   const home = mkdtempSync(join(tmpdir(), 'agenity-')), work = join(home, 'work'), state = join(home, 'state');
   mkdirSync(work);
+  if (first) writeFileSync(join(home, '.profile'), first);
   const port = await freePort(), tools = await freePort();
-  const program = spawn(PROGRAM, ['run', '--headless', '--no-shepherd', '--state-dir', state, '--listen', `127.0.0.1:${port}`, '--mcp-listen', `127.0.0.1:${tools}`], {
+  const start = () => spawn(PROGRAM, ['run', '--headless', '--no-shepherd', '--state-dir', state, '--listen', `127.0.0.1:${port}`, '--mcp-listen', `127.0.0.1:${tools}`], {
     env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AUTH_MODE: mode, ...settings }, stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let program = start();
   const a = {
-    port, tools, work, token: '', said: '', names: async () => [] as string[],
+    port, tools, work, token: '', said: '', restart: async (signal: 'SIGTERM' | 'SIGKILL') => {
+      const over = ended;
+      program.kill(signal);
+      await over;
+      program = start();
+      await answers();
+    }, names: async () => [] as string[],
     has: (file: string) => existsSync(join(work, file)),
     read: (file: string) => readFileSync(join(work, file), 'utf8').trim(),
   };
-  for (const out of [program.stdout, program.stderr]) out.on('data', (text) => { a.said += text; });
-  const ended = new Promise((done) => program.on('exit', done));
+  let ended: Promise<unknown>;
+  const answers = async () => {
+    for (const out of [program.stdout, program.stderr]) out.on('data', (text) => { a.said += text; });
+    ended = new Promise((done) => program.on('exit', done));
+    await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => a.said), { message: 'the program answers', ...soon }).toBe(200);
+  };
   ends.push(async () => { program.kill(); await ended; rmSync(home, { recursive: true, force: true }); });
-  await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => a.said), { message: 'the program answers', ...soon }).toBe(200);
+  await answers();
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();
   // This is a program that asks, and no browser.
   const call = (init: RequestInit) => fetch(`http://127.0.0.1:${port}/api/v1/sessions`, { ...init, headers: a.token ? { Authorization: 'Bearer ' + a.token } : {} });
