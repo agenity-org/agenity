@@ -200,8 +200,9 @@ func TestAnAgentInAContainerFindsTheTools(t *testing.T) {
 
 	// Ctrl-C ends the agents before Agenity ends, also one that ignores the signal, as a
 	// shell does. Else its container would go on.
-	if _, err := os.Stat(ran + ".removed"); err == nil {
-		t.Fatal("the container of the agent is gone already")
+	before, _ := os.ReadFile(ran + ".removed") // its start has removed what an earlier one may have left
+	if strings.Count(string(before), "\n") != 1 {
+		t.Fatalf("the container of the agent is gone already: %s", before)
 	}
 	if err := d.cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
@@ -211,7 +212,7 @@ func TestAnAgentInAContainerFindsTheTools(t *testing.T) {
 	case <-time.After(19 * time.Second): // scripts/stop.sh gives it 20
 		t.Error("Agenity does not end")
 	}
-	if removed, err := os.ReadFile(ran + ".removed"); err != nil || !strings.Contains(string(removed), "-ann") {
+	if removed, err := os.ReadFile(ran + ".removed"); err != nil || !strings.Contains(strings.TrimPrefix(string(removed), string(before)), "-ann") {
 		t.Errorf("Agenity has ended and its agent has not: %s, %v\n%s", removed, err, d.output())
 	}
 }

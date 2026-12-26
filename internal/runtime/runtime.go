@@ -65,7 +65,7 @@ type SessionInfo struct {
 	Role      Role   `json:"role"` // worker | shepherd
 	Cwd       string `json:"cwd"`  // working directory the agent was spawned in
 	folder    folder // what it has of the machine; Cwd is that or lies in it
-	stopped   bool   // somebody stopped it; an agent that ended by itself is only gone
+	stopped   bool   // somebody stopped it; not set for one that ended by itself
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -105,7 +105,7 @@ type SessionInfo struct {
 
 	// Exit detection — flipped by the activity sniffer when the PTY EOFs.
 	// Failed exits (non-zero code) stay in List() so the operator can see
-	// what went wrong; clean exits are dismissed quickly.
+	// what went wrong; after a clean exit the agent is listed as stopped.
 	Exited   bool `json:"exited,omitempty"`
 	ExitCode int  `json:"exit_code,omitempty"`
 
@@ -1818,9 +1818,12 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string) (done, runs boo
 	return true, false, nil
 }
 
+// endedByItself is why an agent is stopped that nobody stopped; the page shows it.
+const endedByItself = "it ended by itself. Start it to go on."
+
 // markExited flips the session's Exited flag + records its exit code.
-// Called by the activity sniffer when the PTY EOFs. Clean exits
-// (code == 0) get garbage-collected after 30 s by a separate goroutine;
+// Called by the activity sniffer when the PTY EOFs. The session of a clean
+// exit (code == 0) goes at once, and its agent stays in the list as stopped;
 // failed exits stay visible so the operator can see what went wrong.
 func (r *Runtime) markExited(id string) {
 	r.mu.Lock()
@@ -1863,6 +1866,9 @@ func (r *Runtime) markExited(id string) {
 	// work, and nobody else has its conversation.
 	again := d != nil && (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady && !r.stopping
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
+	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
+	// kept is different: it had a task of its own, and is done.
+	stays := code == 0 && d != nil && !again && kept(d.spec.AgentSlug, d.spec.AgentArgs)
 	output, container := info.LastOutput, info.container
 	agentID, hasAgent := r.sessionToAgent[id]
 	r.mu.Unlock()
@@ -1884,9 +1890,8 @@ func (r *Runtime) markExited(id string) {
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 
-	// Clean exits (code 0) disappear from the list immediately — the
-	// inbox message preserves the historical record and the operator's
-	// expectation is instant cleanup.
+	// The session of a clean exit (code 0) goes immediately, and the list
+	// shows its agent as stopped.
 	// Failed exits (non-zero) stay visible so the operator can see
 	// what went wrong and inspect the final pane content. One that is started
 	// again after an early end is shown with the reason meanwhile.
@@ -1913,17 +1918,25 @@ func (r *Runtime) markExited(id string) {
 					said = "claude-code cannot go on with its conversation; the next start begins a new one"
 				}
 				r.notStartedLocked(d, fmt.Errorf("it ended %s after its start with code %d", lived.Round(time.Second), code), said)
+			} else if stays && r.desired[d.id] == d && !r.stopping {
+				d.stopped, d.state, d.lastError, d.output = true, stateStopped, endedByItself, "" // as StopAndKeep leaves it
 			}
 		}
 		r.mu.Unlock()
 	}
 	if code == 0 && d != nil && !again {
-		// It ended by itself, so it is not wanted any more. But when the whole
-		// service is told to stop, an agent can hear of it before the daemon does.
+		// It ended by itself, so the next daemon does not start it. But when the whole
+		// service is told to stop, an agent can hear of it before the daemon does: so
+		// this is saved a little later.
 		time.AfterFunc(r.pace.grace, func() {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			if _, runs := r.byName[d.spec.Name]; !runs && d.state == stateRuns && !r.stopping {
+			if _, runs := r.byName[d.spec.Name]; runs || r.stopping || r.desired[d.id] != d {
+				return
+			}
+			if d.state == stateStopped {
+				_ = r.saveLocked(d)
+			} else if d.state == stateRuns {
 				_ = r.saveLocked(nil, d)
 			}
 		})

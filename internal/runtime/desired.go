@@ -24,8 +24,9 @@ import (
 
 // The agents that should be running (#769).
 //
-// An agent that somebody started is wanted until somebody stops it, or until it
-// ends by itself with code 0. That is kept apart from what runs: info and the
+// An agent that somebody started is wanted until somebody deletes it. One that
+// somebody stopped, or that ended by itself with code 0, is still wanted, but only
+// a person starts it. That is kept apart from what runs: info and the
 // sessions table follow the processes, desired and its table follow what people
 // and agents asked for. When the daemon ends, crashes or is killed it changes
 // nothing here, and the next one starts what is wanted (come_back.go).
@@ -50,7 +51,7 @@ type desired struct {
 	place        string // see placeLocked
 	created      time.Time
 	argsLost     bool // see savedSpec
-	stopped      bool // somebody stopped it, and it does not run until somebody starts it
+	stopped      bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
 	out          bool // it was taken out of the team of its start; see LeaveTeam
 
 	attempts  int // starts since it last ran for a while; counted before each start

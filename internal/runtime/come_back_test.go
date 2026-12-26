@@ -211,7 +211,7 @@ func types(t *testing.T, r *Runtime, name, line string) {
 }
 
 // Whatever ends the daemon, the next one starts what ran, as it was. Who was
-// stopped, or ended by itself, stays away.
+// removed, or had a task of its own and is done, stays away.
 func TestTheAgentsThatRanComeBack(t *testing.T) {
 	for _, end := range []string{"killed", "told to stop"} {
 		t.Run(end, func(t *testing.T) {
@@ -252,7 +252,7 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			p.start(first, SpawnSpec{Name: "silent"}) // nobody wrote to it
 			p.start(first, SpawnSpec{Name: "crashed"})
 			types(t, first, "crashed", "crash")
-			p.start(first, SpawnSpec{Name: "left"})
+			p.start(first, SpawnSpec{Name: "left", AgentArgs: []string{"a task"}})
 			types(t, first, "left", "/exit")
 			p.start(first, SpawnSpec{Name: "stopped"})
 			if err := first.Stop("stopped"); err != nil {
@@ -1392,8 +1392,8 @@ func TestAnAgentThatIsToldToStopWithTheDaemonIsWanted(t *testing.T) {
 	until(t, "it is gone", func() bool { return len(running(r)) == 0 })
 	r.Shutdown(time.Second)
 	time.Sleep(500 * time.Millisecond)
-	if rows, _ := p.store.DesiredAgents().List(context.Background()); len(rows) != 1 {
-		t.Errorf("%d are wanted, want 1", len(rows))
+	if rows, _ := p.store.DesiredAgents().List(context.Background()); len(rows) != 1 || strings.Contains(string(rows[0].Spec), "stopped") {
+		t.Errorf("%d are wanted, want 1 that is not stopped", len(rows))
 	}
 }
 
@@ -1657,11 +1657,11 @@ func TestAStopThatIsNotSaved(t *testing.T) {
 	r.mu.Lock()
 	r.desiredRepo = good
 	r.mu.Unlock()
-	if err := r.Stop("a"); err != nil || len(r.Waiting()) != 0 {
+	if err := r.Stop("a"); err != nil || len(r.Waiting()) != 1 {
 		t.Errorf("once more with space: %v, %d wait", err, len(r.Waiting()))
 	}
-	// And with it what could not be saved in between.
-	if rows, err := good.List(context.Background()); err != nil || len(rows) != 0 {
+	// And with it what could not be saved in between: the one that left is stopped.
+	if rows, err := good.List(context.Background()); err != nil || len(rows) != 1 || rows[0].Name != "leaves" || !strings.Contains(string(rows[0].Spec), `"stopped":true`) {
 		t.Errorf("%d rows, %v", len(rows), err)
 	}
 }
@@ -2015,7 +2015,11 @@ func TestAReturnedOneThatLeavesStaysAway(t *testing.T) {
 	next := p.daemon()
 	comeBack(t, next, 1)
 	types(t, next, "a", "/exit")
-	until(t, "a is not wanted any more", func() bool { return p.attempts("a") == -1 && len(running(next))+len(next.Waiting()) == 0 })
+	until(t, "a is stopped", func() bool { a := waiting(next, "a"); return a != nil && a.State == stateStopped })
+	time.Sleep(200 * time.Millisecond)
+	if n := len(p.starts("a", 2)); n != 2 || len(running(next)) != 0 || !next.IsStopped("a") {
+		t.Errorf("a was started %d times, and %v run", n, running(next))
+	}
 }
 
 // Who answers a first question of a returned shepherd has given it nothing to do: its

@@ -108,7 +108,11 @@ func TestWhatIsNotSavedIsSavedLater(t *testing.T) {
 			r := p.daemon()
 			infos := map[string]*SessionInfo{}
 			for _, name := range []string{"a", "b", "gone", "other"} {
-				infos[name] = p.start(r, SpawnSpec{Name: name, Team: "crew", Member: true, Role: "tester"})
+				spec := SpawnSpec{Name: name, Team: "crew", Member: true, Role: "tester"}
+				if name == "gone" {
+					spec.AgentArgs = []string{"a task"} // else it is only stopped at its end
+				}
+				infos[name] = p.start(r, spec)
 			}
 			before, talk := teams(r), uuid.NewString()
 			works := store(r, diskIsFull)

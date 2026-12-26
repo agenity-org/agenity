@@ -16,6 +16,8 @@ import (
 // wanted, with its home, its conversation and its place in the teams, and nobody but a
 // person starts it, also not the next daemon. Start goes on with its conversation, as
 // Restart does. StartFresh begins a new one; the earlier one stays in the agent's home.
+// An agent whose program ends by itself without an error, as with /exit, is stopped in the
+// same way; see markExited.
 
 // StopAndKeep ends the program of the agent called name, which stays in the list until
 // somebody starts or removes it. The error is ErrNotSaved when it is stopped and the next
@@ -65,7 +67,8 @@ func (r *Runtime) stopAndKeep(name string) (notSaved, still, err error) {
 	return notSaved, still, nil
 }
 
-// IsStopped says whether the agent called name is one that somebody stopped.
+// IsStopped says whether the agent called name is one that somebody stopped, or that ended
+// by itself.
 func (r *Runtime) IsStopped(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

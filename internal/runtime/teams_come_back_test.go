@@ -145,7 +145,11 @@ func TestTheMembershipsGoWithTheAgent(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
 	for _, name := range []string{"stopped", "left", "source", "target"} {
-		p.start(r, SpawnSpec{Name: name, Team: "crew"})
+		spec := SpawnSpec{Name: name, Team: "crew"}
+		if name == "left" {
+			spec.AgentArgs = []string{"a task"} // else it is only stopped at its end
+		}
+		p.start(r, spec)
 		join(t, r, name, "crew", "tester", "")
 		join(t, r, name, "others", "tester", "")
 	}
