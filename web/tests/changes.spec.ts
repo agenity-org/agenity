@@ -111,7 +111,7 @@ test('it says in plain words how it stands, and asks again with the button', asy
   await shows(page, 'Nothing changed since the last commit.', 'Every commit is sent.', 'As of ');
   await expect(pane(page)).not.toContainText('Ask the agent');
   const before = asked();
-  await stands({ unsent: 1, commits: [busy.commits[1]] }, ['Nothing changed', '1 commit is not sent yet.', 'Ask the agent to push, so that nothing is lost.']);
+  await stands({ unsent: 1, commits: [busy.commits[1]] }, ['Nothing changed', '1 commit is not sent yet. Ask the agent to push, so that nothing is lost.']);
   expect(asked(), 'one call for one press').toBe(before + 1);
   await stands({ unsent: 1001, commits: busy.commits }, ['More than 1000 commits are not sent yet.', 'And older ones that this list leaves out.']);
   await stands({ unsent: 3, not_noted: true, branch: 'a-task' }, ['3 commits may not be sent yet.', 'no note of what was sent for “a-task”', 'Ask the agent whether it pushed.'], ['Ask the agent to push']);

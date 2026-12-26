@@ -119,7 +119,11 @@ func TestChangesOfAnAgent(t *testing.T) {
 	if d.Parts[0].From != 1 || d.Cut || d.Binary || d.Link || d.Empty {
 		t.Errorf("a.txt: %+v", d)
 	}
-	same(t, "b.txt", lines(difference(t, r, "b.txt")), []string{"-b"})
+	b := difference(t, r, "b.txt")
+	same(t, "b.txt", lines(b), []string{"-b"})
+	if b.Parts[0].From != 1 {
+		t.Errorf("the file that is gone starts at line %d", b.Parts[0].From)
+	}
 	same(t, "sub/new.txt", lines(difference(t, r, "sub/new.txt")), []string{"+x", "+y"})
 	if d := difference(t, r, "staged.txt"); !d.Empty || len(d.Parts) != 0 {
 		t.Errorf("an empty new file: %+v", d)
