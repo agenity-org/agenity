@@ -49,6 +49,8 @@ type Standing struct {
 	// Off says that it is only listed since Agenity ran the last time: nothing starts it but a
 	// person. Its name is free, and whoever takes it takes it off the list.
 	Off bool
+	// Stopped says that somebody stopped it; see StopAndKeep.
+	Stopped bool
 
 	id, startedBy string
 }
@@ -88,6 +90,7 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
+		s.Stopped = d.stopped
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
 		is(d.spec.Role)
 	}
@@ -146,6 +149,16 @@ func (r *Runtime) agentsInLocked(team string) (in []TeamAgent) {
 		in = append(in, a)
 	}
 	return in
+}
+
+// AgentNames are the names of all agents, also of those that do not run.
+func (r *Runtime) AgentNames() (names []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.agentsLocked() {
+		names = append(names, a.Name)
+	}
+	return names
 }
 
 // agentsLocked are all agents, each as what it is in its own team.

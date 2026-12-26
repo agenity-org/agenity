@@ -154,14 +154,15 @@ func TestWhatIsNotSavedIsSavedLater(t *testing.T) {
 func TestAStopThatIsSavedLater(t *testing.T) {
 	for what, during := range map[string]func(p *place, r *Runtime, works func()){
 		"another change was saved":  func(p *place, r *Runtime, works func()) { works(); ok(p.t, r.Pause("b", true)) },
-		"a new one has the name":    func(p *place, r *Runtime, works func()) { p.start(r, SpawnSpec{Name: "a", Team: "small"}) },
-		"and that one can be saved": func(p *place, r *Runtime, works func()) { works(); p.start(r, SpawnSpec{Name: "a", Team: "small"}) },
+		"a new one has the name":    func(p *place, r *Runtime, works func()) { _ = r.Rename("c", "a") }, // not saved either
+		"and that one can be saved": func(p *place, r *Runtime, works func()) { works(); ok(p.t, r.Rename("c", "a")) },
 	} {
 		t.Run(what, func(t *testing.T) {
 			p := newPlace(t)
 			r := p.daemon()
 			p.start(r, SpawnSpec{Name: "a", Team: "crew"})
 			p.start(r, SpawnSpec{Name: "b", Team: "crew"})
+			p.start(r, SpawnSpec{Name: "c", Team: "small"})
 			works := store(r, diskIsFull)
 			var once sync.Once
 			r.containerRuntime.(*fakeContainerRuntime).during = func() { once.Do(func() { during(p, r, works) }) }

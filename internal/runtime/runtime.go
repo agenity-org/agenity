@@ -70,7 +70,10 @@ type SessionInfo struct {
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
-	Paused           bool      `json:"paused"`
+	// AgentCreatedAt is when the agent was started for the first time. CreatedAt is its
+	// last start. Lists sort by it, so that an agent keeps its place.
+	AgentCreatedAt time.Time `json:"agent_created_at,omitzero"`
+	Paused         bool      `json:"paused"`
 
 	// #694 — operator-set identity icon (emoji) shown across the
 	// dashboard (rail row, terminal tab, transcript chip, inspector
@@ -294,6 +297,7 @@ type Runtime struct {
 	// restarting are the names of the agents that are being restarted, replaced
 	// or handed off; see claim.
 	restarting map[string]bool
+	ending     map[string]bool // the places whose container or process is being stopped; see placeLocked
 
 	desired       map[string]*desired // by the ID of the Agent; see desired.go
 	desiredRepo   persistence.DesiredAgentRepository
@@ -1580,7 +1584,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err := r.agentRegistry.AttachSession(ag.ID, id); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: agent attach %s: %v\n", spec.Name, err)
 	}
-	info.AgentID = d.id
+	info.AgentID, info.AgentCreatedAt = d.id, d.created
 	info.PVCHandle = ag.PVCHandle
 
 	r.mu.Lock()
@@ -2079,7 +2083,7 @@ func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
 	}
 	out := make([]PeerBrief, 0, len(peers))
 	for _, a := range peers {
-		if a.Name != selfName && !a.Off { // the others that do not run come back in a moment
+		if a.Name != selfName && !a.Off && !a.Stopped { // the others that do not run come back in a moment
 			out = append(out, PeerBrief{Name: a.Name, Role: string(a.Role), AgentSlug: a.AgentSlug, Team: cmp.Or(team, a.Team)})
 		}
 	}
@@ -2509,20 +2513,18 @@ func (r *Runtime) agentLocked(name string) (*SessionInfo, error) {
 	case info != nil:
 		return info, nil
 	case r.restarting[name]:
-		return nil, errRestarting(name)
+		return nil, r.busyLocked(name)
 	case reserved:
 		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
 	}
 	if d := r.wantedLocked(name); d != nil && d.state == stateStarting {
 		return nil, fmt.Errorf("%q is still being started; %w", name, ErrBusy)
+	} else if d != nil && d.state == stateStopped {
+		return nil, fmt.Errorf("%q is stopped. Start it first", name)
 	} else if d != nil && d.state != stateRuns {
 		return nil, fmt.Errorf("%q does not run (%s)", name, d.state)
 	}
 	return nil, fmt.Errorf("unknown session %q", name)
-}
-
-func errRestarting(name string) error {
-	return fmt.Errorf("%q is being restarted or handed off; %w", name, ErrBusy)
 }
 
 // Busy is ErrBusy with the reason while the agent has no session yet, else nil.
@@ -2544,7 +2546,7 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 	defer r.mu.Unlock()
 	for _, name := range names {
 		if r.restarting[name] {
-			return nil, nil, errRestarting(name)
+			return nil, nil, r.busyLocked(name)
 		}
 		info, err := r.agentLocked(name)
 		if err != nil {
@@ -2567,7 +2569,9 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 	}, nil
 }
 
-// Stop closes the named session's PTY and removes it from the registry. While the
+// Stop removes the agent; StopAndKeep only ends its program.
+//
+// It closes the named session's PTY and removes it from the registry. While the
 // agent is only being started there is nothing to stop yet: the error is ErrBusy.
 //
 // #258 — also calls containerRuntime.StopContainer so the sibling
@@ -2668,11 +2672,30 @@ func (r *Runtime) stop(name, only string) error {
 		roles[team] = string(r.roleLocked(name, team, ""))
 	}
 	info.stopped = true
+	place := cmp.Or(info.container, name)
+	if r.ending == nil {
+		r.ending = map[string]bool{}
+	}
+	r.ending[place] = true // a new agent there would be stopped below
+	defer func() {
+		r.mu.Lock()
+		delete(r.ending, place)
+		r.mu.Unlock()
+	}()
 	delete(r.sessions, id)
 	delete(r.activity, id)
 	delete(r.byName, name)
 	delete(r.info, id)
 	r.endCredentialLocked(id)
+	// The dashboard lists a row without a session as an agent of its own, called by the
+	// ID, so the row goes in the same step: closing the terminal below takes a while.
+	if r.sessionsRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // everybody waits for the lock
+		if err := r.sessionsRepo.Delete(ctx, id); err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: sessionsRepo.Delete %s: %v\n", name, id, err)
+		}
+		cancel()
+	}
 	// Emit BEFORE unlock so the event ordering is deterministic with
 	// respect to peers' subsequent rt.Get() calls — they'd see the
 	// session already gone.
@@ -2693,16 +2716,6 @@ func (r *Runtime) stop(name, only string) error {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: PTY closed\n", name)
 	}
 	_ = os.Remove(filepath.Join(r.stateDir, "sessions", id+".json"))
-	// Root cause fix: parallel to claudeLoginCancel (#646) — Stop
-	// previously only cleared the in-memory registry + legacy JSON file,
-	// leaving the sqlite SessionStore row dangling. The dashboard then
-	// surfaced the row as "orphan" forever. Mirror the in-memory
-	// teardown into the persistence layer.
-	if r.sessionsRepo != nil {
-		if err := r.sessionsRepo.Delete(context.Background(), id); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: sessionsRepo.Delete %s: %v\n", name, id, err)
-		}
-	}
 	// #258 — kill the sibling container explicitly. PTY close alone
 	// doesn't reliably propagate to `podman run --rm`'s cleanup. Run
 	// before broadcast so the next List() doesn't include a row whose
@@ -2710,7 +2723,7 @@ func (r *Runtime) stop(name, only string) error {
 	var still error
 	if r.containerRuntime != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: calling containerRuntime.StopContainer\n", name)
-		if err := r.stopContainer(cmp.Or(info.container, name), stayed); err != nil {
+		if err := r.stopContainer(place, stayed); err != nil {
 			still = fmt.Errorf("%q: %w: %v", name, errStillRuns, err)
 			r.tell("container-stop-failure", "[failure] "+still.Error())
 		}
@@ -3058,7 +3071,7 @@ func (r *Runtime) Rename(oldName, newName string) error {
 	if oldName == newName {
 		return nil
 	}
-	if err := CheckName(newName); err != nil {
+	if err := CheckNewName(newName); err != nil {
 		return fmt.Errorf("runtime.Rename: %w", err)
 	}
 	r.mu.Lock()
@@ -3068,10 +3081,10 @@ func (r *Runtime) Rename(oldName, newName string) error {
 		return fmt.Errorf("runtime.Rename: %w", err)
 	}
 	if r.restarting[oldName] { // that works with the old name until it is done
-		return fmt.Errorf("runtime.Rename: %w", errRestarting(oldName))
+		return fmt.Errorf("runtime.Rename: %w", r.busyLocked(oldName))
 	}
 	if _, taken := r.byName[newName]; taken || r.wantedLocked(newName) != nil {
-		return fmt.Errorf("runtime.Rename: name %q already in use", newName)
+		return fmt.Errorf("runtime.Rename: the name %q is taken. Choose another one", newName)
 	}
 	if d := r.wantedLocked(oldName); d != nil {
 		_ = os.Remove(r.whose(d.place)) // nobody gets its home by the old name
@@ -3094,12 +3107,14 @@ func (r *Runtime) Rename(oldName, newName string) error {
 
 // Restart stops the named session + starts it again as it was started, with what
 // was changed since: name, team, role, type, folder, briefing, model, account and
-// git access. The conversation begins anew. Used for re-priming an agent after
-// editing its prompt/skills (when poke-prompt isn't strong enough). Returns the
-// new SessionInfo on success. When no account works for the start, the agent is
+// git access. It goes on with its conversation; StartFresh begins a new one. Used for
+// re-priming an agent after editing its prompt/skills (when poke-prompt isn't strong
+// enough). Returns the new SessionInfo on success. When no account works for the start, the agent is
 // not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Restart(name string) (*SessionInfo, error) {
+func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true) }
+
+func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
@@ -3107,6 +3122,7 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 	defer release()
 	info := agents[0]
 	spec, err := r.specAgain(&info)
+	spec.goesOn = goesOn
 	if err == nil {
 		err = r.settleFolder(&spec)
 	}
@@ -3120,6 +3136,11 @@ func (r *Runtime) Restart(name string) (*SessionInfo, error) {
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
+	if !goesOn {
+		r.mu.Lock()
+		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
+		r.mu.Unlock()
+	}
 	newInfo, _, err := r.Spawn(spec)
 	if err != nil {
 		r.notStarted(spec.desired, err)
