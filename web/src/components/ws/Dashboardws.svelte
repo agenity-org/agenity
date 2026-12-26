@@ -49,6 +49,7 @@
   import WsStrip from './WsStrip.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
+  import WsStart from './WsStart.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
@@ -56,7 +57,7 @@
   import { registerRoster, agentIdentity } from '../../lib/agentIdentity.js';
   import * as T from './layoutWs.js';
   import AskFirst from './AskFirst.svelte';
-  import { lifecycle, question, callAgent, doing, done, keyboardTo } from '../../lib/lifecycle.js';
+  import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
 
   let version = $state(''); // of the daemon
 
@@ -193,6 +194,7 @@
   let answered = 0; // when the last answer came; a question from before says nothing any more
   let silent = $derived(misses > 1 && !refused);
   let shown = $derived(silent ? sessions.map((s) => ({ ...s, unknown: true })) : sessions);
+  let known = $state(false); // the first answer has come: from then on no agents means that there are none
 
   async function refresh() {
     const tok = getToken();
@@ -221,6 +223,7 @@
       evRetries = 0;
       const renamed = T.newNames(sessions, s.sessions);
       sessions = s.sessions || [];
+      known = true;
       if (renamed.size) {
         workspaces = workspaces.map((w) => ({ ...w, layout: T.followNames(w.layout, renamed) }));
         selectedAgent = renamed.get(selectedAgent) || selectedAgent;
@@ -519,6 +522,8 @@
     pushMRU(name);
     if (pane) showPane(pane);
     if (pane || swapped) return;
+    // A stopped agent has nothing to show in a pane, and takes none from one that works.
+    if (isStopped(sessions.find((s) => s.name === name))) { flash(`${name} is stopped. Choose Start in its menu to go on.`); return; }
     // Clicking a Sessions row to (re)bind a terminal is a manual override of
     // the auto-managed region → stop auto-filling this Work view (#4).
     markWorkManual(activeWs?.id);
@@ -1127,6 +1132,9 @@
     return (!phoneChose[activeWs.id] && all.find((l) => l.widget === 'transcript'))
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
+  // Without agents the panes for them are empty: then the page says how to begin.
+  let nobody = $derived(known && sessions.length === 0 && !!activeWs
+    && T.leaves(activeWs.layout).some((l) => ['terminal', 'transcript', 'changes'].includes(l.widget)));
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };
     showPane(id);
@@ -1417,7 +1425,9 @@
          recursive tree of generic, resizable, content-changeable panes. -->
     <main class="center">
       <div class="canvas-body">
-        {#if phoneLeaf}
+        {#if nobody}
+          <WsStart onstart={() => (showWizard = true)} />
+        {:else if phoneLeaf}
           <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
         {:else if showAgentSelector}
           <!-- More agents than panes: a click shows one that has none. -->
@@ -1443,7 +1453,7 @@
             </div>
           </div>
         {/if}
-        {#if activeWs}
+        {#if activeWs && !nobody}
           {#key activeWs.id + '/' + rebuilds + '/' + (phoneLeaf?.id || '')}
             <div class="stage-grid">
               <WsPane

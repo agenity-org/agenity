@@ -25,6 +25,7 @@ The second day with your agents: a person walked through it in a browser, and th
 ### Added
 
 - **Changes**, a new tab: what an agent changed. It shows files that are new, changed or gone since the last commit, their lines, and the commits that are not sent yet. It works on a phone, and it only reads: to commit or push, ask the agent.
+- A workspace without agents says how to begin, with one button, in place of empty panes.
 - **Stop keeps the agent.** It stays in the list as "Stopped", and "Start" goes on where it was, also after a restart of Agenity. "Delete" removes it, and asks first; the files it worked on stay. Until now "Stop" removed the agent.
 - **A repository by its address.** "Where's the code?" takes the address of any public repository, without an account. Gitea lists its repositories now.
 - **The page says when Claude does not answer.** When the Claude sign-in of an agent has ended, the agent and one line at the top say so, with "Connect again" right there. Afterwards the agents go on by themselves and answer what was still open. When the limit of your plan is reached, the page says when the agent is free again, in your own time. A message in Talk says why there is no answer yet.

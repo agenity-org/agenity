@@ -2,6 +2,7 @@
 // the plan's limit is reached), and when the workspace itself does not answer.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
+import { paleTexts } from './contrast';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -98,6 +99,26 @@ test('the limit of the plan is told in the time of the person, until the agent g
   api.sessions = [agent('one'), agent('three')];
   await expect(page.getByText('Limit reached')).toHaveCount(0);
 });
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+  test(`a workspace without agents says how to begin, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    api.sessions = [];
+    await open(page);
+    const start = page.getByTestId('ws-start');
+    await expect(start).toContainText('Connect your Claude account');
+    await expect(page.getByText('pick agent')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('start.png') });
+    expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
+    await expect(start.getByRole('button', { name: 'Start agents' })).toBeInViewport({ ratio: 1 });
+    await start.getByRole('button', { name: 'Start agents' }).click();
+    await expect(page.getByText('What kind of workspace?')).toBeVisible();
+    await page.getByRole('button', { name: 'close', exact: true }).click();
+    api.sessions = [agent('one')];
+    await expect(start).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
+  });
+}
 
 test('a number in Talk leads to the repository of the team, and only an address of the web is a link', async ({ page }) => {
   const web = 'https://github.com/example/one', at = '2026-06-01T07:00:00Z';
