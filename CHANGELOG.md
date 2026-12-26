@@ -49,6 +49,7 @@ The second day with your agents: a person walked through it in a browser, and th
 - The check before a launch no longer says that all accounts are valid when a sign-in has ended.
 - An account at a git host is saved only when the host accepts it, and what went wrong is said in plain words. The Board uses your connected GitHub account.
 - A clone that makes no progress ends after two minutes, and "Back" works meanwhile. The last step says who works in the same folder already, and an existing clone hears what is new on the server when an agent starts.
+- A number such as #12 in Talk leads to the repository of the team, and stays plain text when the team has none.
 - After a restart or a rename an agent keeps its pane, and after a restart also the keyboard.
 - An agent that is started again finds its own home, also when another one was renamed from its name.
 - The token of an account goes only to the host of that account, also when a host sends on to another one.

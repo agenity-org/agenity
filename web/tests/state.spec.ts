@@ -99,6 +99,24 @@ test('the limit of the plan is told in the time of the person, until the agent g
   await expect(page.getByText('Limit reached')).toHaveCount(0);
 });
 
+test('a number in Talk leads to the repository of the team, and only an address of the web is a link', async ({ page }) => {
+  const web = 'https://github.com/example/one', at = '2026-06-01T07:00:00Z';
+  api.sessions = [agent('one')];
+  const says = (id: string, repo?: string) =>
+    ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_github_url: repo });
+  api.messages = [says('good', web), says('none'), says('quote', web + '" onmouseover="window.hit=1" x="'), says('tag', web + '"><img src=x onerror="window.hit=1">'), says('script', 'javascript:window.hit=1//')];
+  await open(page);
+  await page.getByRole('tab', { name: 'Talk' }).click();
+  const row = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `${id} sees #12` });
+  await expect(row('good').locator('a.ticket')).toHaveAttribute('href', web + '/issues/12');
+  for (const id of ['none', 'quote', 'tag', 'script']) {
+    await expect(row(id), id).toBeVisible();
+    await expect(row(id).locator('a.ticket, img, [onmouseover]'), id).toHaveCount(0);
+    await row(id).hover();
+  }
+  expect(await page.evaluate(() => (window as any).hit)).toBeUndefined();
+});
+
 test('Talk says at a message that it is not answered, and why', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-06-01T08:00:00Z'));
   const said = (id: string, created_at: string, delivered: string[]) =>

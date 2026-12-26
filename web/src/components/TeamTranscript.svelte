@@ -230,13 +230,11 @@
   }
   // Body rendering: @-mention highlight + #-ticket auto-link.
   // Per-row team_github_url (backend #665/#662 contract) drives the repo
-  // for #-ticket links; falls back to the chepherd repo for legacy rows
-  // that don't carry the field.
+  // for #-ticket links. Without one, or with one that is no address, #12 stays text:
+  // the value is written into the page as HTML below.
   function repoForMsg(m) {
-    if (m && m.team_github_url) {
-      return m.team_github_url.replace(/\/+$/, '');
-    }
-    return 'https://github.com/agenity-org/agenity';
+    const url = (m?.team_github_url || '').replace(/\/+$/, '');
+    return /^https?:\/\/[^\s"'<>`\\]+$/.test(url) ? url : '';
   }
 
   function renderBody(m) {
@@ -251,7 +249,7 @@
     // handler can intercept and dispatch chepherd-ticket-focus (#665)
     // alongside the GitHub navigation.
     const repo = repoForMsg(m);
-    html = html.replace(/#(\d+)\b/g, (_match, num) => {
+    if (repo) html = html.replace(/#(\d+)\b/g, (_match, num) => {
       const url = `${repo}/issues/${num}`;
       return `<a class="ticket" href="${url}" target="_blank" rel="noopener" data-ticket-num="${num}" data-ticket-repo="${repo}">#${num} ↗</a>`;
     });

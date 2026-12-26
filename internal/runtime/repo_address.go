@@ -56,6 +56,19 @@ func unescape(s string) string {
 	return s
 }
 
+// aWebAddress is http or https, a host and a path, without a character that ends a
+// link in a page.
+var aWebAddress = regexp.MustCompile(`^https?://[A-Za-z0-9.:\[\]-]+(/[^\s"'<>\\?#` + "`" + `[:cntrl:]]*)?$`)
+
+// webLink is an address that a page may open, "" for everything else. An agent writes
+// the settings of its repository, so an address in them can be any text.
+func webLink(address string) string {
+	if aWebAddress.MatchString(address) {
+		return address
+	}
+	return ""
+}
+
 // WithoutUser is the address without its user part, for everything that is
 // shown, stored or handed on.
 func WithoutUser(address string) string {

@@ -4338,7 +4338,9 @@ func (r *Runtime) deriveRepoURL(cwd string) string {
 // drop non-github remotes — gitea/gitlab/etc all normalize to their https
 // form. Used by serve-time RepoURL derivation (#1) where we want the EXACT
 // repo regardless of host. Returns "" for empty/unparseable input.
-func normalizeRepoURL(url string) string {
+func normalizeRepoURL(url string) string { return webLink(rawRepoURL(url)) }
+
+func rawRepoURL(url string) string {
 	url = WithoutUser(strings.TrimSpace(url))
 	if url == "" {
 		return ""
@@ -4371,8 +4373,10 @@ func normalizeRepoURL(url string) string {
 // githubFromGitURL normalizes a git remote URL (ssh or https) to the
 // canonical https://github.com/org/repo form. Returns "" for non-github
 // remotes (gitea, gitlab) — those still work in the dashboard via the
-// raw URL but no special-casing.
-func githubFromGitURL(url string) string {
+// raw URL but no special-casing. What is no address of the web gives "".
+func githubFromGitURL(url string) string { return webLink(rawGitHubURL(url)) }
+
+func rawGitHubURL(url string) string {
 	url = strings.TrimSpace(url)
 	url = strings.TrimSuffix(url, ".git")
 	// git@github.com:org/repo
