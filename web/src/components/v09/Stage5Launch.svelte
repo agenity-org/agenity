@@ -87,6 +87,8 @@
       roleCache = m;
     } catch {}
   }
+  const howMany = (n) => (n === 1 ? '1 agent' : `${n} agents`);
+
   // The names in use, those of stopped agents too: a taken one is said here, before
   // the start fails because of it.
   let liveAgentNames = $state(new Set());
@@ -226,10 +228,10 @@
   });
 
   const headingLabel = $derived.by(() => {
-    if (!launchResults) return `Ready to spawn ${(selection?.members || []).length} agents`;
-    if (!tally.done) return `⚡ Spawning — ${tally.ready} of ${tally.total} ready`;
+    if (!launchResults) return `Ready to start ${howMany((selection?.members || []).length)}`;
+    if (!tally.done) return `⚡ Starting — ${tally.ready} of ${tally.total} ready`;
     if (tally.failed > 0) return `⚠ ${tally.failed} of ${tally.total} agents failed`;
-    return `✓ All ${tally.total} agents spawned`;
+    return tally.total === 1 ? '✓ The agent runs' : `✓ All ${tally.total} agents run`;
   });
 
   // Best-effort clean-up of a backend error payload. The runtime
@@ -426,7 +428,7 @@
         ? `⟳ ${tally?.ready || 0} / ${tally?.total || 0}`
         : (launchedAtLeastOne
             ? (failedCount > 0 ? `Retry ${failedCount} failed` : '✓ Done')
-            : `⚡ Launch ${(selection?.members || []).length} agents`),
+            : `⚡ Launch ${howMany((selection?.members || []).length)}`),
       canLaunch: !preflight.anyFail && ready && !launchingNow
                   && (selection?.members || []).every((m) => !canName(m) || !nameFault(m))
                   && (launchedAtLeastOne ? failedCount > 0 : true),
@@ -450,7 +452,7 @@
     </div>
     {#if sharedAccount}
       <div class="th-account" title={sharedAccount}>
-        <span class="th-account-lbl">Account · all {(selection?.members || []).length} agents</span>
+        <span class="th-account-lbl">Account{(selection?.members || []).length > 1 ? ' · all agents' : ''}</span>
         <span class="th-account-id">⚓ {shortAccount(sharedAccount)}</span>
       </div>
     {/if}
@@ -512,7 +514,7 @@
               {#if r?.status === 'ready'}
                 <span class="status-ready">✓ ready <em>({(r.durationMs / 1000).toFixed(1)}s)</em></span>
               {:else if r?.status === 'spawning'}
-                <span class="status-spawning">⟳ spawning…</span>
+                <span class="status-spawning">⟳ starting…</span>
               {:else if r?.status === 'failed'}
                 <span class="status-failed" title={r.error}>⚠ {r.error}</span>
                 {#if r.trust}

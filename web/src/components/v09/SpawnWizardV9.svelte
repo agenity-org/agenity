@@ -136,7 +136,7 @@
   });
 
   const stepLabels = [
-    { label: 'Shape' },
+    { label: 'Team' },
     { label: 'Repo' },
     { label: 'Skills' },
     { label: 'Agents' },
@@ -203,6 +203,7 @@
     <button type="button" class="back" onclick={back} disabled={current === 1}>← Back</button>
     <button type="button" class="cancel" onclick={() => onclose?.()}>Cancel</button>
     {#if current < 6}
+      {#if current === 2 && !canAdvance}<span class="why-not">Choose where the code is to go on.</span>{/if}
       <button type="button" class="next" onclick={next} disabled={!canAdvance}>Next →</button>
     {:else}
       <!-- #252 — Launch CTA hoisted into outer footer, always visible regardless of stage body scroll. -->
@@ -246,5 +247,7 @@
   .back { background: transparent; color: var(--accent-2, #87ceeb); border: 1px solid var(--border, #2a2a2a); }
   .cancel { background: transparent; color: var(--fg-muted, #888); }
   .next { background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a); margin-left: auto; }
+  .why-not { margin-left: auto; align-self: center; font-size: 0.82rem; color: var(--fg-muted, #888); }
+  .why-not + .next { margin-left: 0; }
   .back:disabled, .next:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
 </style>

@@ -36,7 +36,7 @@
       <p class="note">{info.scorecard.note}</p>
     {/if}
   {:else}
-    <p class="hint">Scrum Master assessing — first scorecard arrives within 60s.</p>
+    <p class="hint">No scorecard yet.</p>
   {/if}
 </div>
 

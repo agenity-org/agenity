@@ -123,7 +123,7 @@
   });
 
   let filesHint = $derived(files ? `Ask the agent to commit${list.remote ? ' and push' : ''}, so that nothing is lost.` : '');
-  let commitsHint = $derived(!files && list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost.' : '');
+  let commitsHint = $derived(!files && list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
 
   let who = $derived.by(() => {
     const names = list?.agents || [];

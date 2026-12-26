@@ -135,7 +135,7 @@
   <header class="head">
     <div class="title">
       <h2>Who's bringing what?</h2>
-      <p class="lead">Click a cell to flip a skill for this team. Edits don't touch global role defaults — tune those via the <strong>🎮 roles</strong> dashboard pane.</p>
+      <p class="lead">What each agent is good at. You can leave it as it is, or click a cell to give an agent a skill or take it away.</p>
     </div>
     <label class="field">
       <span>Team name</span>
