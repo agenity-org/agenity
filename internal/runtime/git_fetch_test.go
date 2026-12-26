@@ -122,6 +122,21 @@ esac
 	}
 }
 
+// One fetch is enough for a team. Who starts later sees what is new by then, however
+// many started in between.
+func TestNewsAreDueAgainSoon(t *testing.T) {
+	r, _ := bareRuntime(t)
+	start := time.Now()
+	for _, c := range []struct {
+		after time.Duration
+		due   bool
+	}{{0, true}, {time.Second, false}, {8 * time.Second, false}, {12 * time.Second, true}, {13 * time.Second, false}} {
+		if due := r.newsAreDue("clone", start.Add(c.after)); due != c.due {
+			t.Errorf("%s after the first start: due %v", c.after, due)
+		}
+	}
+}
+
 // A folder of the person is theirs alone, and no password reaches the log.
 func TestOnlyAClonesNewsAreFetched(t *testing.T) {
 	noPerson(t)

@@ -165,7 +165,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 		return &GitRefusal{Words: "The disk is full. Make room and try again."}
 	case has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
 		return &GitRefusal{Words: server + " does not answer. Check the address and the connection, and try again."}
-	case has("SSL", "certificate"):
+	case has("certificate"):
 		return &GitRefusal{Words: server + " has a certificate that this computer does not trust, so nothing was copied."}
 	case errors.Is(err, errGitStalled):
 		return &GitRefusal{Words: server + " stopped answering, so the copy was ended. Try again."}
@@ -177,7 +177,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 		return &GitRefusal{Private: true, Words: "Your account does not see this repository, or it is gone. Check on " + server + " whether the token of the account may read it."}
 	case has("is this a git repository", "not valid: ", "' does not exist"):
 		return &GitRefusal{Words: "There is no repository at this address. Open the repository in the browser and copy its address from there."}
-	case has("early EOF", "RPC failed", "disconnect", "returned error: 5"):
+	case has("early EOF", "RPC failed", "disconnect", "unable to access 'http"):
 		return &GitRefusal{Words: "The connection to " + server + " broke off. Try again."}
 	}
 	return &GitRefusal{Words: "The repository could not be copied. The log of Agenity says why."}
