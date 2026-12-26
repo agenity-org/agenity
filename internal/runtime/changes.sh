@@ -1,0 +1,139 @@
+# What changed in the git repository around this folder. It runs in the agent's place and with
+# the agent's rights (changes.go), and changes nothing there.
+#
+# An agent writes the settings of its repository, and git starts programs that settings name:
+# a filter, a textconv, a watcher, another diff. So these settings are not in force here. The
+# repository itself is only asked where things lie and which commit is which. All comparing is
+# done with a git folder of its own, which reads the same commits and has a copy of the index.
+#
+# $1 is "all", or "one" for the file whose name comes in. For each answer a line goes out,
+# "name bytes-that-follow bytes-there-were", and then the bytes.
+
+set -u
+umask 077
+ulimit -f 2097152 2>/dev/null # no file that it writes gets over 1 GB
+for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+unset CDPATH
+# No question, no network: git would fetch a commit that is missing, with a program that the
+# settings name.
+export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1
+export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_PAGER=cat
+
+own=$(mktemp -d) || exit 1
+trap 'rm -rf "$own"' EXIT
+trap 'exit 1' HUP INT TERM PIPE
+: >"$own/error"
+
+give() {
+	size=$(($(wc -c <"$own/$1")))
+	sent=$size
+	[ "$sent" -le "$2" ] || sent=$2
+	printf '%s %d %d\n' "$1" "$sent" "$size"
+	[ "$sent" -eq 0 ] || head -c "$sent" "$own/$1"
+}
+fail() {
+	[ -s "$own/error" ] || echo "git gave no reason" >"$own/error"
+	give error 500
+	exit 0
+}
+say() { printf '%s\n' "$*" >>"$own/facts"; }
+count() { echo $(($(tr -cd '\000' <"$own/$1" | wc -c))); }
+
+theirs() {
+	git --no-pager --git-dir="$top/.git" --work-tree="$top" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+ours() {
+	HOME=$own XDG_CONFIG_HOME=$own GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+		git --no-pager --git-dir="$own/git" --work-tree="$top" -c core.excludesFile="$hides" "$@"
+}
+differs() {
+	ours diff --no-color --no-ext-diff --no-textconv --no-renames --ignore-submodules=dirty "$@"
+}
+
+command -v git >/dev/null || { echo "git is not installed" >"$own/error" && fail; }
+place=$(pwd -P) up=0
+top=$place
+until [ -e "$top/.git" ] || [ -L "$top/.git" ]; do
+	if [ -z "$top" ] || [ "$top" = / ]; then
+		say none
+		give facts 9
+		exit 0
+	fi
+	top=${top%/*} up=$((up + 1))
+done
+top=${top:-/}
+cd "$top" 2>"$own/error" || fail
+
+dir=$(theirs rev-parse --absolute-git-dir 2>"$own/error") || fail
+common=$(theirs rev-parse --git-common-dir 2>"$own/error") || fail
+common=$(cd "$common" 2>"$own/error" && pwd -P) || fail
+branch=$(theirs symbolic-ref -q --short HEAD 2>/dev/null) || branch=
+head=$(theirs rev-parse --verify -q HEAD 2>"$own/error") || head=
+[ -n "$branch$head" ] || fail
+
+mkdir -p "$own/git/refs" "$own/git/objects/info" "$own/git/info" || exit 1
+ln -s "$common/objects" "$own/git/theirs"
+echo ../theirs >"$own/git/objects/info/alternates"
+echo "${head:-ref: refs/heads/none}" >"$own/git/HEAD"
+{
+	printf '[core]\n\trepositoryformatversion = 1\n\tbare = false\n\tbigFileThreshold = 1m\n'
+	# How this machine keeps files, and how lines end here. Without them all could look changed.
+	for name in filemode symlinks ignorecase precomposeunicode autocrlf eol; do
+		value=$(theirs config --get "core.$name" 2>/dev/null)
+		case $value in true | false | input | lf | crlf | native) printf '\t%s = %s\n' "$name" "$value" ;; esac
+	done
+	[ "$(theirs rev-parse --show-object-format 2>/dev/null)" != sha256 ] || printf '[extensions]\n\tobjectFormat = sha256\n'
+} >"$own/git/config"
+# With its time: git looks again into a file that is as new as the index.
+[ ! -f "$dir/index" ] || cp -p "$dir/index" "$own/git/index" 2>"$own/error" || fail
+for file in "$dir"/sharedindex.*; do
+	[ ! -f "$file" ] || cp -p "$file" "$own/git/" 2>"$own/error" || fail
+done
+# What Agenity itself puts into the folder of an agent is no change of the agent (notToCommit).
+echo graphify-out/ >"$own/git/info/exclude"
+for at in "$top" "$place"; do
+	[ ! -L "$at/.mcp.json" ] || printf '%s\n' "${at#"$top"}/.mcp.json" | sed 's/[][*?\\]/\\&/g' >>"$own/git/info/exclude"
+done
+for file in shallow info/exclude info/attributes; do
+	[ ! -f "$common/$file" ] || cat "$common/$file" >>"$own/git/$file" 2>"$own/error" || fail
+done
+hides=$(theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
+base=${head:-$(ours hash-object -t tree /dev/null)}
+
+if [ "$1" = one ]; then
+	file=$(cat && echo x) file=${file%x} # the shell drops the line ends at the end of a name
+	if [ -n "$(ours ls-files --others --exclude-standard -- "$file" 2>/dev/null)" ]; then
+		ours add -N -- "$file" 2>"$own/error" || fail
+	fi
+	differs "$base" -- "$file" >"$own/text" 2>"$own/error" || fail
+	give text 400000
+	exit 0
+fi
+
+say "up $up"
+say "branch $branch"
+[ -n "$head" ] || say "no-commit"
+
+differs --name-status -z "$base" -- >"$own/changed" 2>"$own/error" || fail
+ours ls-files --others --exclude-standard -z >"$own/new" 2>"$own/error" || fail
+say "changed $(($(count changed) / 2))"
+say "new $(count new)"
+
+if [ -n "$(theirs remote 2>/dev/null)" ]; then
+	say "remote"
+	# A copy of one branch does not note what was sent on another.
+	theirs config --get-regexp '^remote\..*\.fetch$' 2>/dev/null >"$own/notes"
+	[ -n "$branch" ] || say "noted"
+	while [ -n "$branch" ] && read -r line; do
+		case $line in *refs/heads/\*:refs/remotes/* | *"refs/heads/$branch:refs/remotes/"*) say "noted" ;; esac
+	done <"$own/notes"
+	if [ -n "$head" ]; then
+		theirs for-each-ref --format='^%(objectname)' refs/remotes >"$own/sent" 2>/dev/null &&
+			unsent=$(ours rev-list --count --max-count=1001 --ignore-missing --stdin "$head" <"$own/sent" 2>/dev/null) &&
+			ours log -z --format='%h%x09%ct%x09%s' --max-count=50 --ignore-missing --stdin "$head" <"$own/sent" >"$own/commits" 2>/dev/null &&
+			say "unsent $unsent" && give commits 60000
+	fi
+fi
+give facts 9000
+give changed 1000000
+give new 1000000
