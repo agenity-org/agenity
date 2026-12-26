@@ -760,18 +760,21 @@ test('the header shows the version of the daemon', async ({ page }) => {
   await expect(page.locator('.brand-ver')).toHaveText('v1.2.3');
 });
 
-test('on a phone every pane is on the screen', async ({ page }, info) => {
+test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   api.sessions = [agent('one')];
   await open(page);
-  await expect(page.locator('.leaf')).toHaveCount(3);
-  await page.screenshot({ path: info.outputPath('dashboard-phone.png') });
-  for (const leaf of await page.locator('.leaf').all()) {
-    const box = (await leaf.boundingBox())!;
+  const tabs = page.getByTestId('phone-tabs').getByRole('tab');
+  await expect(tabs).toHaveCount(3);
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.leaf')).toHaveCount(1);
+    const box = (await page.locator('.leaf').boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.width).toBeGreaterThan(300);
+    expect(box.width).toBeGreaterThan(370);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
-    expect(box.height).toBeGreaterThan(100);
+    expect(box.height).toBeGreaterThan(600);
     expect(box.y + box.height).toBeLessThanOrEqual(844);
   }
 });

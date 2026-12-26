@@ -41,14 +41,14 @@
   import Stage4Accounts from './Stage4Accounts.svelte';
   import Stage5Launch from './Stage5Launch.svelte';
 
-  let { onclose } = $props();
+  let { onclose, team = '' } = $props();   // team: the agents join this one
 
   let current = $state(1);
   let templateId = $state('');
   let template = $state(null);
   let repo = $state(null);
   let agents = $state([]);
-  let teamName = $state('');
+  let teamName = $state(team);
   let saveAsRecipe = $state(false);
 
   // Stage 3 output. Map of roleID → skillIDs[]. Absent key means
@@ -152,7 +152,7 @@
 
 <div class="wiz">
   <header class="head">
-    <h1>+ Spawn workspace</h1>
+    <h1>{team ? `+ Add an agent to ${team}` : '+ Spawn workspace'}</h1>
     <button class="x" onclick={() => onclose?.()} aria-label="close">×</button>
   </header>
 
