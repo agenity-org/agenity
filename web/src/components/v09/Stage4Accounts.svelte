@@ -314,6 +314,7 @@
   const allResolved = $derived.by(() =>
     agents.length > 0 && agents.every(a => isResolved(a))
   );
+  const needsConnect = $derived(agents.some((a) => ended.includes(accounts[a.label])));
   const missingCount = $derived.by(() =>
     agents.filter(a => !isResolved(a)).length
   );
@@ -467,8 +468,10 @@
          override" panel was removed 2026-06-19 — it was the reason duplicates
          appeared to share one selector. -->
 
-    <div class="state" class:ok={allResolved} class:miss={!allResolved}>
-      {#if allResolved}
+    <div class="state" class:ok={allResolved && !needsConnect} class:miss={!allResolved || needsConnect}>
+      {#if allResolved && needsConnect}
+        ⚠ The Claude sign-in has ended. Connect again before you start the team.
+      {:else if allResolved}
         ✓ All {agents.length} agents have an account selected. Next →
       {:else}
         ⚠ {missingCount} of {agents.length} agents still need an account before Launch unlocks.

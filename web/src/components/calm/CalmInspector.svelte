@@ -265,7 +265,7 @@
   .empty-glyph { font-size: 2rem; opacity: 0.5; }
   .empty .hint { font-size: 0.78rem; }
 
-  .ident { display: flex; align-items: center; gap: 0.6rem; }
+  .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
   .badge { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; font-size: 1.1rem; color: #0a0a0a; font-weight: 700; flex: 0 0 auto; }
   .ident-text { min-width: 0; flex: 1; }
   .ident-name { font-weight: 700; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -274,6 +274,7 @@
   .state { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.45rem; border-radius: 8px; font-weight: 700; flex: 0 0 auto; }
   .state.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
   .state.paused, .state.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .state.halted { flex: 1 0 100%; text-align: center; } /* longer words, on a line of their own */
   .state.exited, .state.offline, .state.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .score { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; }

@@ -103,19 +103,19 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await page.clock.setFixedTime(new Date('2026-06-01T08:00:00Z'));
   const said = (id: string, created_at: string, delivered: string[]) =>
     ({ id, author: 'operator', body: `message ${id}`, kind: 'post', mentions: [], recipients: delivered, team: 'default', created_at, delivered });
-  api.sessions = [agent('one', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } })];
-  api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'three', 'seven77'])];
+  api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } })];
+  api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77'])];
   await open(page);
   await page.getByRole('tab', { name: 'Talk' }).click();
   const became = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `message ${id}` }).getByTestId('became');
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([
-    'delivered to one, three, seven77',
-    'one has not answered: the Claude sign-in has ended. It answers after you connect again.',
-    'seven77 has not answered: the limit of the Claude plan is reached. It goes on by itself at 15:08.',
+    'delivered to one, two, three, seven77',
+    'No answer yet from one, two: the Claude sign-in has ended. Connect again to get it.',
+    'No answer yet from seven77: the limit of the Claude plan is reached, free again at 15:08.',
   ]);
-  api.sessions = [agent('one'), agent('three'), agent('seven77')];
-  await expect(became('late')).toHaveText(['delivered to one, three, seven77']);
+  api.sessions = [agent('one'), agent('two'), agent('three'), agent('seven77')];
+  await expect(became('late')).toHaveText(['delivered to one, two, three, seven77']);
 });
 
 test.describe('Settings, Accounts & Providers', () => {
@@ -172,7 +172,6 @@ test.describe('the wizard', () => {
   }
   const checks = async (page: Page) => {
     await next(page);
-    await page.locator('.preflight-details summary').click();
     return page.locator('.preflight-details');
   };
 
@@ -181,8 +180,10 @@ test.describe('the wizard', () => {
     await open(page);
     await toAccounts(page);
     await expect(page.getByRole('button', { name: 'The Claude sign-in has ended. Connect again' })).toBeVisible();
+    await expect(page.locator('.state.miss')).toContainText('Connect again before you start the team');
+    await expect(page.getByText('have an account selected')).toHaveCount(0);
     const said = await checks(page);
-    await expect(said).toContainText('The Claude sign-in has ended');
+    await expect(said.getByText('The Claude sign-in has ended'), 'seen without a click').toBeVisible();
     await expect(said).not.toContainText('Claude account connected');
     await expect(page.locator('.next.launch')).toBeDisabled();
   });
