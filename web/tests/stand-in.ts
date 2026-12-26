@@ -45,6 +45,7 @@ export async function standIn() {
     submitted: [] as any[], // bodies of the calls that bring the code of a Claude sign-in
     messages: [] as any[], // of the team, in Talk
     views: {} as Record<string, unknown>, // the saved ones, by name
+    changes: {} as Record<string, { list: any; files?: Record<string, any> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }],
     runtime: 'bare',
     version: '1.2.3',
@@ -63,7 +64,7 @@ export async function standIn() {
   let helpers = 0;
   let held: { text: string; until: Promise<void> } | null = null;
 
-  async function api(path: string, method: string, body: any, res: ServerResponse) {
+  async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (path === '/healthz') await later(s.healthTakes);
@@ -80,6 +81,14 @@ export async function standIn() {
       if (body.folder !== s.untrusted) return json({ error: 'no such folder' }, 400);
       s.untrusted = '';
       return json({ trusted: body.folder });
+    }
+    const [, whose] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/changes$/) ?? [];
+    if (whose) {
+      res.setHeader('cache-control', 'no-store'); // as the daemon: a browser keeps a 410 for good
+      const found = s.changes[decodeURIComponent(whose)], file = query.get('file');
+      if (!found) return json({ error: 'the agent is not running', live: false }, 410);
+      const answer = file ? found.files?.[file] : found.list;
+      return answer ? json(answer) : json({ error: 'no such file' }, 404);
     }
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(\/start)?$/) ?? [];
     if (one && call) { s.sessions = s.sessions.map((x) => (x.name === one ? agent(one) : x)); return json(agent(one)); }
@@ -158,7 +167,7 @@ export async function standIn() {
     }
     let raw = '';
     for await (const part of req) raw += part;
-    return api(path.replace('/api-v08/', '/api/'), req.method!, raw ? JSON.parse(raw) : {}, res);
+    return api(path.replace('/api-v08/', '/api/'), req.method!, raw ? JSON.parse(raw) : {}, res, searchParams);
   });
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
   s.url = 'http://127.0.0.1:' + (server.address() as { port: number }).port;

@@ -13,7 +13,7 @@
 //   split : { kind:'h'|'v', id, a, b, ratio }   // ratio = size of `a`
 //
 // PANE TYPES (leaf.widget): sessions | terminal | kanban | events |
-//   transcript | inspector | mesh | tasks | mcplog. Terminal leaves carry
+//   transcript | changes | inspector | mesh | tasks | mcplog. Terminal leaves carry
 //   config.agent. There are NO special fixed regions — the former roster is
 //   now the `sessions` pane type and the former inspector is `inspector`, so
 //   the whole desktop is one uniform, resizable, content-changeable tree.
@@ -40,6 +40,7 @@ export const PANE_TYPES = [
   { id: 'kanban',     label: 'Kanban',     glyph: '☷' },
   { id: 'events',     label: 'Events',     glyph: '〜' },
   { id: 'transcript', label: 'Transcript', glyph: '✉' },
+  { id: 'changes',    label: 'Changes',    glyph: '±' },
   { id: 'mesh',       label: 'Mesh',       glyph: '⇄' },
   { id: 'tasks',      label: 'Tasks',      glyph: '☑' },
   { id: 'mcplog',     label: 'MCP Log',    glyph: '⛁' },
@@ -450,6 +451,7 @@ export function retrofitAutoRegion(layout) {
 //   Terminal — a full-width pure auto-region terminal grid (same count-driven
 //     centre, no rails) for an at-a-glance wall of live agents.
 //   Talk — Sessions(260px) | Transcript. Same Sessions rail width as Work.
+//   Changes — what the chosen agent changed (WsChanges). It names the agent itself.
 //   Board — Kanban | (Events / MCP Log).
 export function seedWorkspaces() {
   return [
@@ -474,6 +476,7 @@ export function seedWorkspaces() {
         'a', SESSIONS_W,
       ),
     },
+    changesTab(),
     {
       id: nextId('ws'),
       name: 'Board',
@@ -485,6 +488,23 @@ export function seedWorkspaces() {
       ),
     },
   ];
+}
+
+function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
+
+// withChanges adds the Changes tab to tabs that were made before there was one. It does so
+// once in a browser: who closes the tab does not get it again. `anyway` is for tabs that
+// take the place of the first ones.
+const CHANGES_KEY = 'ws-changes-tab';
+export function withChanges(list, anyway = false) {
+  try {
+    if (!anyway && localStorage.getItem(CHANGES_KEY)) return list;
+    localStorage.setItem(CHANGES_KEY, 'added');
+  } catch { return list; }
+  if (list.some((w) => leaves(w.layout).some((l) => l.widget === 'changes'))) return list;
+  const talk = list.findIndex((w) => w.name === 'Talk');
+  const here = talk < 0 ? list.length : talk + 1;
+  return [...list.slice(0, here), changesTab(), ...list.slice(here)];
 }
 
 // ---------------- persistence (per-user → localStorage) ----------------
