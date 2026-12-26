@@ -204,8 +204,8 @@ type Server struct {
 	// user-defined CRUD). Templates compose Roles + Skills.
 	templates *templateregistry.Store
 
-	// #174 — Discovery Layer service. Initialised in New(); registers
-	// the 4 builtin providers (GitHub, GitLab, Bitbucket, Gitea) so
+	// #174 — Discovery Layer service. Initialised in New(); each saved
+	// account gets a provider at its own host (resolveProviderToken), so
 	// SpawnWizard Stage-2 can auto-enumerate orgs + repos.
 	discovery *discovery.Service
 
@@ -229,11 +229,7 @@ type Server struct {
 
 // New constructs a Server bound to the runtime.
 func New(rt *runtime.Runtime) *Server {
-	// #174 — Discovery service with 4 builtin providers.
-	disc := discovery.NewService()
-	disc.RegisterProvider(discovery.NewGitHubProvider())
-	disc.RegisterProvider(discovery.NewGitLabProvider())
-	disc.RegisterProvider(discovery.NewBitbucketProvider())
+	disc := discovery.NewService() // #174
 	s := &Server{
 		rt:          rt,
 		discovery:   disc,
@@ -317,6 +313,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/folders/git-setup", s.gitSetupHandler)
 	mux.HandleFunc("/api/v1/git-providers", s.gitProvidersHandler)
 	mux.HandleFunc("/api/v1/git-providers/", s.gitProviderByID)
+	mux.HandleFunc("/api/v1/repo-address", s.repoByAddress)
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
@@ -813,23 +810,6 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 		typed.CleanAddress()
 		req.RepoURL, req.Token, req.DisplayName = typed.RepoURL, typed.Token, typed.DisplayName
 
-		// Validate-before-save: call the provider's /user endpoint with
-		// the token. Bad tokens (401/403) get rejected here so the
-		// "stale provider" category never enters state. Embedded
-		// skips validation (no remote API). Network errors are
-		// considered transient and let the save proceed — the user can
-		// retry discovery and we don't want to lose a working token
-		// because of a momentary outage.
-		if req.Kind != runtime.GitProviderEmbedded {
-			if err := validateProviderToken(req.Kind, req.RepoURL, req.Token); err != nil {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error":  "token rejected by " + string(req.Kind),
-					"detail": err.Error(),
-				})
-				return
-			}
-		}
-
 		id := string(req.Kind) + ":" + req.RepoURL
 		if req.Kind == runtime.GitProviderEmbedded {
 			id = "embedded"
@@ -846,6 +826,15 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			User:         typed.User,
 			DisplayName:  name,
 			RegisteredAt: time.Now().UTC(),
+		}
+		// Nothing is saved that does not work: a token that is refused, an address
+		// that is typed wrong, or a server that does not answer.
+		if req.Kind != runtime.GitProviderEmbedded {
+			if err := p.Look(r.Context()); err != nil {
+				status, words := gitHostWords(req.Kind, req.RepoURL, err)
+				writeJSON(w, status, map[string]any{"error": words})
+				return
+			}
 		}
 		if err := runtime.UpsertGitProvider(s.rt.StateDir(), p); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1130,6 +1119,9 @@ func (s *Server) gitAccess(providerID string) []string {
 // base RepoURL (e.g. "https://github.com") so git clone targets the right repo.
 func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd, cloneURL string) (string, error) {
 	providerID = runtime.WithoutUser(providerID) // it holds an address
+	if providerID == "" && cloneURL != "" {
+		return s.byAddress(ctx, cloneURL)
+	}
 	if providerID == "" {
 		if fallbackCwd == "" {
 			fallbackCwd, _ = os.UserHomeDir()
@@ -1167,7 +1159,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 		// actionable errors instead of the kernel-level ENOENT from
 		// os/exec.
 		if _, err := os.Stat(fallbackCwd); err != nil {
-			return fallbackCwd, fmt.Errorf("spawn cwd does not exist: %s (check wizard Stage 2 Repo selection or chepherd state-dir layout)", fallbackCwd)
+			return fallbackCwd, fmt.Errorf("there is no folder %s on this computer. Choose another one under “Where's the code?”", fallbackCwd)
 		}
 		return fallbackCwd, nil
 	}
@@ -1232,7 +1224,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 	if fallbackCwd == "" {
 		fallbackCwd, _ = os.UserHomeDir()
 	}
-	return fallbackCwd, fmt.Errorf("provider %q not registered", providerID)
+	return fallbackCwd, errors.New("the account for this repository is not connected any more. Connect it again under “Where's the code?”")
 }
 
 // ensureEmbeddedGiteaFn is the embedded-Gitea boot call, indirected through
@@ -1272,12 +1264,16 @@ type cloneRun struct {
 // team ask for it at the same moment: the first one clones, the others wait and
 // get its answer. A request that is cancelled does not wait; the clone goes on.
 func (s *Server) gitClone(ctx context.Context, dir, address, user, password string, keep bool) error {
+	return s.cloneOnce(ctx, dir, func() error { return s.rt.CloneRepository(dir, address, user, password, keep) })
+}
+
+func (s *Server) cloneOnce(ctx context.Context, dir string, clone func() error) error {
 	run := &cloneRun{done: make(chan struct{})}
 	if first, waits := s.cloning.LoadOrStore(dir, run); waits {
 		run = first.(*cloneRun)
 	} else {
 		go func() {
-			run.err = s.rt.CloneRepository(dir, address, user, password, keep)
+			run.err = clone()
 			s.cloning.Delete(dir)
 			close(run.done)
 		}()
@@ -2951,161 +2947,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// ─── Kanban proxy ────────────────────────────────────────────────────────────
-
-// kanbanIssues proxies GET /api/v1/kanban?repo=<github-url>&state=open&per_page=100
-// to the GitHub REST API. Uses GITHUB_TOKEN from env if available for auth.
-func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	repoURL := r.URL.Query().Get("repo")
-	if repoURL == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo required"})
-		return
-	}
-	// Convert github.com/org/repo → api.github.com/repos/org/repo/issues
-	apiURL, err := githubAPIURL(repoURL, "/issues")
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	state := r.URL.Query().Get("state")
-	if state == "" {
-		state = "open"
-	}
-	apiURL += "?state=" + state + "&per_page=100"
-	body, status, err := githubAPIGet(apiURL)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		return
-	}
-	if status != http.StatusOK {
-		w.WriteHeader(status)
-		_, _ = w.Write(body)
-		return
-	}
-	var raw []any
-	if err := json.Unmarshal(body, &raw); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "invalid JSON from GitHub"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"issues": raw})
-}
-
-// kanbanMove updates the status label on a GitHub issue via the API.
-// POST /api/v1/kanban/move  body: {repo, issue_number, status_label, remove_labels}
-func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Repo         string   `json:"repo"`
-		IssueNumber  int      `json:"issue_number"`
-		StatusLabel  string   `json:"status_label"`  // "" = backlog (no status label)
-		RemoveLabels []string `json:"remove_labels"` // existing status labels to strip
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	// First: remove old status labels one by one.
-	for _, lbl := range req.RemoveLabels {
-		apiURL, err := githubAPIURL(req.Repo, fmt.Sprintf("/issues/%d/labels/%s", req.IssueNumber, lbl))
-		if err != nil {
-			continue
-		}
-		_, _, _ = githubAPIDelete(apiURL)
-	}
-	// Then: add new status label (if not backlog).
-	if req.StatusLabel != "" {
-		apiURL, err := githubAPIURL(req.Repo, fmt.Sprintf("/issues/%d/labels", req.IssueNumber))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
-		}
-		body, _ := json.Marshal(map[string]any{"labels": []string{req.StatusLabel}})
-		if _, _, err := githubAPIPost(apiURL, body); err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// githubAPIURL converts a github.com/org/repo URL to an api.github.com path.
-func githubAPIURL(repoURL, suffix string) (string, error) {
-	repoURL = strings.TrimRight(runtime.WithoutUser(repoURL), "/")
-	repoURL = strings.TrimSuffix(repoURL, ".git")
-	for _, prefix := range []string{"https://github.com/", "http://github.com/", "git@github.com:"} {
-		if strings.HasPrefix(repoURL, prefix) {
-			slug := strings.TrimPrefix(repoURL, prefix)
-			return "https://api.github.com/repos/" + slug + suffix, nil
-		}
-	}
-	return "", fmt.Errorf("unsupported repo URL format: %s", repoURL)
-}
-
-func githubAPIGet(url string) ([]byte, int, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	return body, resp.StatusCode, nil
-}
-
-func githubAPIPost(url string, body []byte) ([]byte, int, error) {
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(string(body)))
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return b, resp.StatusCode, nil
-}
-
-func githubAPIDelete(url string) ([]byte, int, error) {
-	req, err := http.NewRequest(http.MethodDelete, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return b, resp.StatusCode, nil
-}
-
 // globalMDHandler returns the content of ~/.claude/CLAUDE.md (the user-global
 // instruction file that Claude Code reads on every session). Read-only; used
 // by the AgentSettings Prompt tab to show all three instruction sources.
@@ -3815,84 +3656,6 @@ func logMiddleware(h http.Handler) http.Handler {
 		_ = fmt.Sprintf // placeholder for future structured logging
 		_ = start
 	})
-}
-
-// validateProviderToken makes a single GET against the provider's
-// `/user` endpoint (each provider has one) with the operator-supplied
-// token. Returns nil on 2xx, error otherwise. Used by the
-// POST /api/v1/git-providers handler to reject bad tokens BEFORE they
-// land in state — eliminates the "stale provider" UX category by
-// preventing it from existing.
-//
-// Network errors (DNS, timeout, connection refused) are NOT treated as
-// validation failures — the operator may be behind a flaky network at
-// registration time and we don't want to lose a real working token to
-// transient noise. Only HTTP-level rejection (401, 403, 4xx) counts.
-func validateProviderToken(kind runtime.GitProviderKind, repoURL, token string) error {
-	type probe struct {
-		url      string
-		authHdr  string
-		tokenFmt string // "Bearer %s" or "token %s"
-	}
-	apiBase := func(host string) string {
-		// Strip path/trailing slash from instance URL.
-		host = strings.TrimRight(host, "/")
-		return host
-	}
-	var p probe
-	switch kind {
-	case "github":
-		p = probe{url: "https://api.github.com/user", authHdr: "Authorization", tokenFmt: "Bearer %s"}
-		// GHES self-hosted instances use <instance>/api/v3/user.
-		if host := apiBase(repoURL); host != "" && host != "https://github.com" {
-			p.url = host + "/api/v3/user"
-		}
-	case "gitlab":
-		host := apiBase(repoURL)
-		if host == "" {
-			host = "https://gitlab.com"
-		}
-		p = probe{url: host + "/api/v4/user", authHdr: "Authorization", tokenFmt: "Bearer %s"}
-	case "bitbucket":
-		p = probe{url: "https://api.bitbucket.org/2.0/user", authHdr: "Authorization", tokenFmt: "Bearer %s"}
-	case "gitea":
-		host := apiBase(repoURL)
-		if host == "" {
-			return fmt.Errorf("gitea requires instance URL")
-		}
-		p = probe{url: host + "/api/v1/user", authHdr: "Authorization", tokenFmt: "token %s"}
-	default:
-		// Unknown kind — let it through; the save layer will error out
-		// on schema validation.
-		return nil
-	}
-
-	req, err := http.NewRequest(http.MethodGet, p.url, nil)
-	if err != nil {
-		return fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set(p.authHdr, fmt.Sprintf(p.tokenFmt, token))
-	req.Header.Set("Accept", "application/json")
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		// Network error — not a validation failure. Let the save
-		// proceed; the operator can retry discovery later.
-		return nil
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return nil
-	}
-	// 401/403 = token rejected; surface a readable message.
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	bodyStr := strings.TrimSpace(string(body))
-	if bodyStr == "" {
-		bodyStr = "HTTP " + resp.Status
-	}
-	return fmt.Errorf("%s on %s — %s", resp.Status, p.url, bodyStr)
 }
 
 // authProviderValidator adapts auth.AuthProvider to a2a.TokenValidator.

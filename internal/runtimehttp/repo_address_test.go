@@ -66,6 +66,7 @@ func newGitHost(t *testing.T, user, password string) *gitHost {
 			h.mu.Lock()
 			h.apiToken = r.Header.Get("Authorization")
 			h.mu.Unlock()
+			_, _ = w.Write([]byte(`{"id":7,"login":"` + user + `","full_name":"Ada Lovelace","email":"private@example.com"}`))
 			return
 		}
 		h.mu.Lock()

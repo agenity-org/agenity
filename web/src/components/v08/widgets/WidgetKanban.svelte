@@ -1,8 +1,8 @@
 <!--
-  WidgetKanban — GitHub/Gitea issue board.
+  WidgetKanban — GitHub issue board.
   Columns: Backlog | In Progress | UAT | Completed | Parked
   Data source: selected agent's github_url (repo) via /api/v1/sessions/<name>/issues proxy,
-  which calls the GitHub/Gitea API with the runtime's token.
+  which asks GitHub with the connected account.
   Drag a card between columns to update its status/* label.
 
   Deep-link wiring (#665):
@@ -28,6 +28,8 @@
     { id: 'completed',   label: 'Completed',   label_val: 'status/completed',     color: '#5cd57f' },
     { id: 'parked',      label: 'Parked',      label_val: 'status/parked',        color: '#888' },
   ];
+
+  const NO_ANSWER = 'Agenity does not answer. Try again in a moment.';
 
   const STATUS_LABELS = new Set(COLUMNS.filter(c => c.label_val).map(c => c.label_val));
 
@@ -58,10 +60,10 @@
     try {
       // The runtime proxies /api/v1/kanban?repo=<url> → GitHub/Gitea issues API.
       const r = await fetch(`${API}/kanban?repo=${encodeURIComponent(repoUrl)}&state=open&per_page=100`);
-      if (!r.ok) { error = `HTTP ${r.status}`; return; }
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { error = d.error || NO_ANSWER; issues = []; return; }
       issues = d.issues || [];
-    } catch (e) { error = String(e); }
+    } catch { error = NO_ANSWER; issues = []; }
     finally { loading = false; }
   }
 
@@ -98,6 +100,7 @@
 
   async function onDrop(colId) {
     if (!dragIssue) return;
+    error = '';
     const targetCol = COLUMNS.find(c => c.id === colId);
     if (!targetCol) return;
     const issueNum = dragIssue.number;
@@ -113,7 +116,8 @@
         }),
       });
       if (r.ok) await loadIssues();
-    } catch {}
+      else error = (await r.json().catch(() => ({}))).error || NO_ANSWER;
+    } catch { error = NO_ANSWER; }
     dragIssue = null; dragOverCol = null;
   }
 
@@ -177,12 +181,12 @@
   </div>
 
   {#if error}
-    <p class="err">{error}</p>
+    <p class="err" role="alert" data-testid="kanban-error">{error}</p>
   {/if}
 
   {#if loading}
     <p class="hint">Loading issues…</p>
-  {:else}
+  {:else if issues.length || !error}
     <div class="board">
       {#each COLUMNS as col}
         <div

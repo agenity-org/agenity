@@ -64,14 +64,14 @@ func TestP0_594_CwdTranslation_NonExistentCwd_ActionableError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for non-existent cwd, got nil")
 	}
-	if !strings.Contains(err.Error(), "spawn cwd does not exist") {
-		t.Fatalf("error not actionable: %q (want substring 'spawn cwd does not exist')", err)
+	if !strings.Contains(err.Error(), "there is no folder") {
+		t.Fatalf("error not actionable: %q (want substring 'there is no folder')", err)
 	}
 	if !strings.Contains(err.Error(), bogus) {
 		t.Fatalf("error doesn't cite the bogus path: %q", err)
 	}
-	if !strings.Contains(err.Error(), "Stage 2") {
-		t.Fatalf("error doesn't hint at wizard Stage 2: %q", err)
+	if !strings.Contains(err.Error(), "Where's the code?") {
+		t.Fatalf("error doesn't name the step of the wizard: %q", err)
 	}
 }
 
