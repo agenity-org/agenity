@@ -119,6 +119,55 @@ mkdir -p "$HOME/.claude"; printf '{"claudeAiOauth":{"accessToken":"new"}}' > "$H
 	}
 }
 
+// What claude-code 2.1.357 printed after a wrong code, and after one that is not whole. It
+// waits after both, so nothing but its words says so. The person waited 40 seconds.
+func TestAWrongCodeIsSaidAtOnce(t *testing.T) {
+	var recorded map[string]string
+	b, err := os.ReadFile("../runtime/testdata/claude_refuses_a_code.json")
+	if err != nil || json.Unmarshal(b, &recorded) != nil || len(recorded) != 3 {
+		t.Fatalf("no recording: %v", err)
+	}
+	for name, printed := range recorded {
+		if refused, notWhole := refusedCode([]byte(printed)); refused != (name == "refused") || notWhole == refused {
+			t.Errorf("%s: read as refused %v, not whole %v", name, refused, notWhole)
+		}
+	}
+	pages := t.TempDir()
+	for file, name := range map[string]string{"half": "not whole", "wrong": "refused"} {
+		if err := os.WriteFile(filepath.Join(pages, file), []byte(recorded[name]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, home := signInServer(t, `while read -r code; do
+if [ "$code" != good ]; then sleep 1; cat `+pages+`/"$code"; continue; fi
+printf '{"oauthAccount":{"emailAddress":"a@example.org"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
+mkdir -p "$HOME/.claude"; printf '{"claudeAiOauth":{"accessToken":"new"}}' > "$HOME/.claude/.credentials.json"; done`)
+	submit := func(name, code string) (int, string) {
+		start := time.Now()
+		rec := call(t, s, http.MethodPost, "/api/v1/claude-tokens/login-submit/"+name, `{"code":"`+code+`"}`)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("%s: the answer took %s", code, took)
+		}
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	name := beginSignIn(t, s)
+	if status, says := submit(name, "wrong"); status != http.StatusNotFound || says != signInRefused {
+		t.Errorf("a wrong code: %d %s", status, says)
+	}
+	if helperRuns(home) {
+		t.Error("the helper still runs after a wrong code, and its link is no good any more")
+	}
+	name = beginSignIn(t, s)
+	for range 2 {
+		if status, says := submit(name, "half"); status != http.StatusUnprocessableEntity || says != signInNotWhole {
+			t.Errorf("a code that is not whole: %d %s", status, says)
+		}
+	}
+	if status, says := submit(name, "good"); status != http.StatusOK || !strings.Contains(says, `"id":"host"`) {
+		t.Errorf("the whole code after it: %d %s", status, says)
+	}
+}
+
 // The first submit ran out of time and the sign-in came after it. A second
 // submit finds it, because it is compared with the token from the beginning.
 func TestLoginSubmitAgainAfterASlowSignIn(t *testing.T) {

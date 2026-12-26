@@ -3490,6 +3490,8 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		before = v.(string)
 	}
 
+	earlier, at := sess.OutputSince(0)
+	typed := at + int64(len(earlier)) // what comes after it answers this code
 	// Inject the auth code into the agent's stdin + Enter.
 	_, _ = sess.Inject([]byte(body.Code))
 	time.Sleep(150 * time.Millisecond)
@@ -3522,6 +3524,16 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		if ended {
 			break
 		}
+		answer, _ := sess.OutputSince(typed)
+		refused, notWhole := refusedCode(answer)
+		if notWhole { // the link is still good, and it waits for the next code
+			http.Error(w, signInNotWhole, http.StatusUnprocessableEntity)
+			return
+		}
+		if refused {
+			ended = true
+			break
+		}
 		select {
 		case <-sess.Done():
 			ended = true // it may have written the sign-in just before: one more look
@@ -3534,7 +3546,8 @@ func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if data == nil {
-		http.Error(w, "credentials never appeared — did the auth code work? "+lastErr, http.StatusGatewayTimeout)
+		fmt.Fprintf(os.Stderr, "[agenity] sign-in helper %s: no sign-in after the code. %s\n", name, lastErr)
+		http.Error(w, signInSlow, http.StatusGatewayTimeout)
 		return
 	}
 	if bare {

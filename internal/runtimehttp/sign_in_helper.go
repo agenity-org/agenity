@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,20 @@ const signInEnded = "this sign-in has ended; start it again"
 
 // signInRefused is what it shows when claude-code has ended after the code.
 const signInRefused = "Claude did not take this code. Start again: open the new link, and copy the whole code that Claude shows you"
+
+// signInNotWhole is what it shows when claude-code asks for the code once more.
+const signInNotWhole = "This is not the whole code. Copy all of it, with the # and what stands after it, and paste it here again"
+
+// signInSlow is what it shows when claude-code said nothing to the code in time.
+const signInSlow = "Claude has not answered yet. Try the same code once more, or cancel and start again"
+
+// refusedCode reads in what claude-code printed after a code whether it refused it: for
+// good, so that it needs a new link, or as one that is not whole. Its screen has moves of
+// the cursor in place of the blanks, so the words are compared without them.
+func refusedCode(output []byte) (refused, notWhole bool) {
+	said := strings.Join(strings.Fields(string(ansiAndCRStrip.ReplaceAll(output, nil))), "")
+	return strings.Contains(said, "OAutherror:"), strings.Contains(said, "looklikethefullcode")
+}
 
 // signIns holds the running sign-in helpers. They are not agents, so they stand
 // here and not in the runtime. The zero value is ready to use.
