@@ -5,10 +5,11 @@
     2. Skills   — context budget / model tier / discipline / velocity / $-cap
     3. Canon    — read + edit the team's CLAUDE.md (shared with team)
     4. Membership — current team, change team, change role
-    5. Actions  — Pause / Resume / Restart / Stop
+    5. Actions  — Rename
 -->
 <script>
   import { onMount } from 'svelte';
+  import { sentence } from '../../lib/lifecycle.js';
   let { agent, teams, onClose } = $props();
   const API = '/api-v08/v1';
   let tab = $state('prompt');
@@ -36,6 +37,7 @@
   let addTeam = $state('');
   let addRole = $state('worker');
   let renaming = $state(false);
+  let renameErr = $state(''); // why the last new name was refused
   let renameDraft = $state(agent?.name || '');
 
   // Esc closes the modal. Operator request 2026-05-29.
@@ -234,12 +236,20 @@
   async function doRename() {
     if (!renameDraft || renameDraft === agent.name) return;
     renaming = true;
-    const r = await fetch(`${API}/sessions/${agent.name}/rename`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ new_name: renameDraft }),
-    });
-    renaming = false;
-    if (r.ok) onClose?.();
+    renameErr = '';
+    try {
+      const r = await fetch(`${API}/sessions/${encodeURIComponent(agent.name)}/rename`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_name: renameDraft }),
+      });
+      if (r.ok) { onClose?.(); return; }
+      const e = await r.json().catch(() => ({}));
+      renameErr = sentence(e.error) || `This did not work (${r.status}). Try again.`;
+    } catch {
+      renameErr = 'No connection to Agenity. Try again.';
+    } finally {
+      renaming = false;
+    }
   }
 
   async function loadCanon() {
@@ -322,18 +332,6 @@
     });
     changingTeam = false;
     onClose?.();
-  }
-
-  async function action(act) {
-    let url, method, body;
-    switch (act) {
-      case 'pause':   url = `${API}/sessions/${agent.name}/pause`;   method='POST'; body = JSON.stringify({ paused: true }); break;
-      case 'unpause': url = `${API}/sessions/${agent.name}/pause`;   method='POST'; body = JSON.stringify({ paused: false }); break;
-      case 'restart': url = `${API}/sessions/${agent.name}/restart`; method='POST'; body = null; break;
-      case 'stop':    url = `${API}/sessions/${agent.name}`;         method='DELETE'; body = null; break;
-    }
-    await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body });
-    if (act === 'stop') onClose?.();
   }
 </script>
 
@@ -505,9 +503,10 @@
           <button class="primary" on:click={addMembership} disabled={!addTeam}>+ Add membership</button>
         </div>
       {:else if tab === 'actions'}
-        <p class="hint">Change the agent's @-address (name). The session, cwd, role, and history remain unchanged. Pause / Resume / Restart / Stop are in the right-click menu on the session list.</p>
+        <p class="hint">Change the agent's @-address (name). The session, cwd, role, and history remain unchanged. To stop or restart it, right-click it in the list of agents.</p>
         <label>New name <input bind:value={renameDraft} placeholder={agent?.name} /></label>
         <div class="row"><button class="primary" on:click={doRename} disabled={renaming || !renameDraft || renameDraft === agent?.name}>{renaming ? 'Renaming…' : 'Rename'}</button></div>
+        {#if renameErr}<p class="err" role="alert">{renameErr}</p>{/if}
       {:else if tab === 'accounts'}
         <p class="hint">Encrypted credential vault — values are AES-256-GCM encrypted at rest, injected as env vars into agents at spawn. No values are displayed after save.</p>
         {#if vaultCreds.length}

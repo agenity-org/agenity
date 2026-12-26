@@ -1,0 +1,291 @@
+// What a person does with an agent (restart, start fresh, stop, start, delete, rename),
+// in a real browser. The first part needs only the built page, the second the real
+// program (program.ts).
+import { test, expect, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { agenity, endAll, notBuilt, soon } from './program';
+
+const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
+const pane = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
+const question = (page: Page) => page.getByRole('dialog');
+const entries = (page: Page) => page.locator('.ctx-item').allTextContents();
+async function pick(page: Page, name: string, entry: string) {
+  await row(page, name).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: entry, exact: true }).click();
+}
+
+test.describe('with a stand-in for the daemon', () => {
+  let api: StandIn;
+  let typed: Record<string, string>; // what arrived, by agent
+  let pageErrors: string[];
+  const calls = () => api.calls.filter((c) => /^(POST|DELETE) .*\/sessions/.test(c));
+
+  test.beforeEach(async ({ page }) => {
+    api = await standIn();
+    typed = {};
+    pageErrors = [];
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+    await page.routeWebSocket(/\/attach/, (ws) => {
+      const url = new URL(ws.url()), name = url.pathname.split('/').at(-2)!;
+      ws.send(JSON.stringify({ type: 'from', run: url.searchParams.get('run'), at: 0 }));
+      ws.send(Buffer.from(`I am ${name}, ${url.searchParams.get('run')}\r\n`));
+      ws.onMessage((m) => { if (!String(m).startsWith('{')) typed[name] = (typed[name] || '') + m; });
+      ws.onClose(() => ws.close());
+    });
+  });
+  test.afterEach(async () => {
+    await api.close();
+    expect(pageErrors, 'errors on the page').toEqual([]);
+  });
+  async function open(page: Page) {
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.goto(api.url + '/app/');
+    await expect(page.locator('.srow')).toHaveCount(api.sessions.length);
+  }
+
+  test('a stopped agent stays in the list, grey, and is started again', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await expect(row(page, 'one')).not.toContainText('Stopped');
+    await row(page, 'one').click({ button: 'right' });
+    expect(await entries(page)).toEqual(['Restart', 'Start fresh', 'Stop', 'Delete', 'Agent settings']);
+    await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
+    await expect(page.getByText('one is stopped.')).toBeVisible();
+    await expect(row(page, 'one')).toContainText('Stopped');
+    await expect(row(page, 'one')).toHaveClass(/\boff\b/);
+    await expect(pane(page, 'one')).toHaveCount(0);
+    expect(calls()).toEqual(['POST /api/v1/sessions/one/stop']);
+
+    await row(page, 'one').click({ button: 'right' });
+    expect(await entries(page)).toEqual(['Start', 'Start fresh', 'Delete', 'Agent settings']);
+    await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
+    await expect(pane(page, 'one')).toContainText('I am one');
+    await expect(row(page, 'one')).not.toContainText('Stopped');
+    expect(calls().slice(1)).toEqual(['POST /api/v1/sessions/one/start']);
+  });
+
+  test('a restart asks nothing, a new beginning and the end for good ask first', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await pick(page, 'one', 'Restart');
+    await expect(page.getByText('one is restarted.')).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+    expect(calls()).toEqual(['POST /api/v1/sessions/one/restart']);
+
+    for (const no of ['Cancel', 'Escape']) {
+      for (const [entry, says] of [['Start fresh', 'forgets this conversation'], ['Delete', 'out of the list']]) {
+        await pick(page, 'one', entry);
+        await expect(question(page)).toContainText(says);
+        await expect(question(page)).toContainText('stay.');
+        await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+        if (no === 'Cancel') await question(page).getByRole('button', { name: no }).click(); else await page.keyboard.press(no);
+        await expect(question(page)).toHaveCount(0);
+      }
+    }
+    expect(calls()).toHaveLength(1);
+
+    await pick(page, 'one', 'Start fresh');
+    await question(page).getByRole('button', { name: 'Start fresh' }).click();
+    await expect(page.getByText('one begins anew.')).toBeVisible();
+    await pick(page, 'one', 'Delete');
+    await question(page).getByRole('button', { name: 'Delete' }).click();
+    await expect(row(page, 'one')).toHaveCount(0);
+    expect(calls().slice(1)).toEqual(['POST /api/v1/sessions/one/start-fresh', 'DELETE /api/v1/sessions/one']);
+  });
+
+  test('an agent that cannot go on with its conversation is asked about', async ({ page }) => {
+    api.sessions = [agent('one', { agent: 'codex' })];
+    await open(page);
+    for (const entry of ['Restart', 'Stop']) {
+      await pick(page, 'one', entry);
+      await expect(question(page)).toContainText('one cannot go on with its conversation');
+      await page.keyboard.press('Escape');
+    }
+    expect(calls()).toEqual([]);
+  });
+
+  test('Details offers the same', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three')];
+    await open(page);
+    await row(page, 'one').click();
+    const details = page.locator('.inspector');
+    await details.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(details.locator('.state')).toHaveText('stopped');
+    await expect(details).toContainText('It is stopped. Start it to go on.');
+    await details.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(details.locator('.state')).toHaveText('live');
+    await details.getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect.poll(calls).toHaveLength(3);
+    await details.getByRole('button', { name: 'Delete', exact: true }).click();
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    expect(calls()).toEqual(['stop', 'start', 'restart'].map((what) => `POST /api/v1/sessions/one/${what}`));
+    await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
+  });
+
+  test('what the daemon refuses is said', async ({ page }) => {
+    api.sessions = [agent('one')];
+    await open(page);
+    api.refuses = { code: 409, error: 'one is just being started. Try again in a moment' };
+    await pick(page, 'one', 'Stop');
+    await expect(page.getByText('One is just being started. Try again in a moment.')).toBeVisible();
+    await expect(row(page, 'one')).not.toContainText('Stopped');
+  });
+
+  test('a restarted agent keeps its pane, and the person writes on to it', async ({ page }) => {
+    const age = (name: string, second: number) => agent(name, { agent_created_at: `2026-01-01T00:00:0${second}Z` });
+    api.sessions = [age('first', 1), age('second', 2), age('third', 3)];
+    api.startTakes = 3500; // so long that the page asks for the list meanwhile
+    await open(page);
+    await expect(page.locator('.term-pane .xterm')).toHaveCount(3);
+    const places = () => page.locator('.term-pane').evaluateAll((all) => all.map((x) => {
+      const box = x.getBoundingClientRect();
+      return [(x as HTMLElement).dataset.agent, Math.round(box.x), Math.round(box.y)];
+    }));
+    const before = await places();
+    expect(before.map(([name]) => name)).toEqual(['first', 'second', 'third']);
+    await pane(page, 'second').locator('.xterm').click(); // the keyboard was elsewhere
+
+    await pick(page, 'first', 'Restart');
+    const inFirst = pane(page, 'first').locator('.xterm-helper-textarea');
+    await expect.poll(() => api.sessions[0].coming_back?.state).toBe('starting');
+    for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(500);
+      await expect(inFirst).toBeFocused();
+      expect(await places()).toEqual(before);
+    }
+    await expect(page.getByText('first is restarted.')).toBeVisible();
+    await expect(pane(page, 'first')).toContainText('I am first, first-2');
+    await expect(inFirst).toBeFocused();
+    await page.keyboard.type('what did i say');
+    await expect.poll(() => typed.first).toContain('what did i say');
+    expect(typed.second || '').not.toContain('what');
+    expect(typed.third || '').not.toContain('what');
+    expect(await places()).toEqual(before);
+    // The list keeps its order too.
+    expect(await page.locator('.srow .srow-name').allTextContents()).toEqual(['first', 'second', 'third']);
+  });
+
+  test.describe('the names in the wizard', () => {
+    const field = (page: Page, label: string) => page.getByLabel(`Name of the ${label} agent`);
+    const launch = (page: Page) => page.locator('.next.launch');
+    async function toLaunch(page: Page, shape: string) {
+      const next = () => page.getByRole('button', { name: 'Next →' }).click();
+      await page.getByTitle('Spawn agents').click();
+      await page.locator('.card', { hasText: shape }).click();
+      await next();
+      await page.locator('.card', { hasText: 'Built-in' }).click();
+      await page.locator('#new-sb').fill('my-sandbox');
+      await next();
+      await expect(page.locator('.skills-grid')).toBeVisible();
+      await next();
+      await next();
+      await expect(page.locator('.stage4 .state')).toBeVisible();
+      await next();
+      await expect(page.locator('.stage6 input.name').first()).toBeVisible();
+    }
+
+    test('the person gives the name, and a taken one is said', async ({ page }) => {
+      api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+      api.sessions = [agent('generalist', { live: false, coming_back: { state: 'stopped' } })];
+      await open(page);
+      await toLaunch(page, 'Solo');
+      await expect(field(page, 'generalist')).toHaveValue('generalist-2');
+      await expect(page.locator('.stage6')).toContainText('The name "generalist" is taken.');
+      await expect(page.locator('.stage6')).not.toContainText('runtime.Spawn');
+      await expect(launch(page)).toBeEnabled();
+      for (const [name, says] of [
+        ['generalist', 'The name "generalist" is taken. Choose another one.'],
+        ['my agent', 'A name cannot have a space in it. Try "my-agent".'],
+        ['web/api', 'A name cannot have / or \\ in it.'],
+        [' ', 'Give it a name.'],
+      ]) {
+        await field(page, 'generalist').fill(name);
+        await expect(page.locator('.stage6').getByRole('alert')).toHaveText(says);
+        await expect(launch(page)).toBeDisabled();
+      }
+      await field(page, 'generalist').fill('anna');
+      await expect(page.locator('.stage6').getByRole('alert')).toHaveCount(0);
+      await page.getByRole('button', { name: '← Back' }).click(); // a look at the step before
+      await page.getByRole('button', { name: 'Next →' }).click();
+      await expect(field(page, 'generalist')).toHaveValue('anna');
+      await launch(page).click();
+      await expect.poll(() => api.launched.map((x) => x.name)).toEqual(['anna']);
+    });
+
+    test('two agents have not the same, and one that was refused can be changed', async ({ page }) => {
+      api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+      api.failLaunchOf = 'backend';
+      await open(page);
+      await toLaunch(page, 'Duo');
+      await field(page, 'qa').fill('backend');
+      await expect(page.locator('.stage6').getByRole('alert')).toHaveText(Array(2).fill('Two agents have this name. Choose another one.'));
+      await expect(launch(page)).toBeDisabled();
+      await field(page, 'qa').fill('tester');
+      await launch(page).click();
+      await expect(page.locator('.status-failed')).toHaveCount(1);
+      await expect(field(page, 'qa')).toHaveCount(0); // it has started and has its name
+      await field(page, 'backend').fill('server');
+      await launch(page).click();
+      await expect.poll(() => api.launched.map((x) => x.name).sort()).toEqual(['backend', 'server', 'tester']);
+    });
+  });
+});
+
+test.describe('with the real program', () => {
+  test.skip(notBuilt, 'the program is not built');
+  test.afterEach(endAll);
+
+  async function started(page: Page) {
+    const a = await agenity('none'), url = `http://localhost:${a.port}`;
+    const second = await fetch(`${url}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'other', agent: 'sovereign-shell', cwd: a.work }) });
+    expect(second.status, await second.text()).toBe(201);
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.goto(url + '/app/');
+    await expect(page.locator('.xterm-rows')).toHaveCount(2, soon);
+    return a;
+  }
+
+  test('an agent is stopped, stays, says so in Talk, and runs again', async ({ page }) => {
+    const a = await started(page);
+    await pick(page, 'mine', 'Stop');
+    await question(page).getByRole('button', { name: 'Stop' }).click(); // a shell has no conversation to go on with
+    await expect(page.getByText('mine is stopped.')).toBeVisible(soon);
+    await expect(row(page, 'mine')).toContainText('Stopped', soon);
+    expect(await a.names()).toEqual(['mine', 'other']);
+
+    await page.getByRole('tab', { name: 'Talk' }).click();
+    await page.getByTestId('transcript-compose').fill('@mine go on');
+    await page.getByTestId('transcript-compose').press('Enter');
+    await expect(page.getByText('mine is stopped. Start it, then write again.')).toBeVisible(soon);
+
+    await page.getByRole('tab', { name: '1 Work' }).click();
+    await pick(page, 'mine', 'Start');
+    await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
+    await expect(pane(page, 'mine').locator('.xterm-rows')).toBeVisible(soon);
+    await pane(page, 'mine').locator('.xterm').click();
+    await page.keyboard.type(`echo here > ${a.work}/again\n`);
+    await expect.poll(() => a.has('again'), soon).toBe(true);
+  });
+
+  test('a name that an agent cannot have is refused, and the form says why', async ({ page }) => {
+    const a = await started(page);
+    await pick(page, 'mine', 'Agent settings');
+    await page.getByRole('button', { name: '✎ Rename' }).click();
+    const name = page.getByLabel('New name'), does = page.getByRole('button', { name: 'Rename', exact: true });
+    for (const [wrong, says] of [
+      ['other', 'The name "other" is taken. Choose another one.'],
+      ['my agent', 'A name cannot have a space in it. Try "my-agent".'],
+      ['web/api', '/'],
+    ]) {
+      await name.fill(wrong);
+      await does.click();
+      await expect(page.getByRole('alert').filter({ hasText: says })).toBeVisible(soon);
+      await expect(name).toHaveValue(wrong);
+    }
+    await name.fill('leader');
+    await does.click();
+    await expect(name).toHaveCount(0);
+    await expect(row(page, 'leader')).toBeVisible(soon);
+    expect(await a.names()).toEqual(['leader', 'other']);
+  });
+});

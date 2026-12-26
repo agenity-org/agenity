@@ -30,6 +30,7 @@
   import WsChanges from './WsChanges.svelte';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { agentIdentity } from '../../lib/agentIdentity.js';
+  import { isStopped } from '../../lib/lifecycle.js';
   import { onDestroy } from 'svelte';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
@@ -170,7 +171,7 @@
   function statusLabel(s) {
     if (!s) return '';
     if (s.exited) return 'exited';
-    if (s.paused) return 'paused';
+    if (isStopped(s)) return 'stopped';
     if (s.live === false) return 'offline';
     if (s.unknown) return 'unknown'; // the workspace does not answer
     if (agentHalt(s)) return 'halted';
@@ -294,6 +295,7 @@
                 <!-- #11 right-click an agent → Agent settings -->
                 <div
                   class="srow {selectedAgent === s.name ? 'is-sel' : ''}"
+                  class:off={st === 'stopped'}
                   role="button"
                   tabindex="0"
                   onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
@@ -304,10 +306,10 @@
                   <span class="srow-ic" style={`color:${sid.color}`}>{sid.icon}</span>
                   <span class="srow-text">
                     <span class="srow-name">{s.name}</span>
-                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else}<span class="srow-role">{s.role || 'agent'}</span>{/if}
+                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else}<span class="srow-role">{st === 'stopped' ? 'Stopped' : s.role || 'agent'}</span>{/if}
                   </span>
                   <span class="srow-dot {st}" title={agentHalt(s) || st}></span>
-                  <!-- Lifecycle (Pause/Resume + Stop) lives in the right-click
+                  <!-- Lifecycle (Restart, Stop, Start …) lives in the right-click
                        menu + the Agent Details panel; the row stays
                        click-to-focus + right-click-for-menu with only the
                        open-in-new-pane affordance here. -->
@@ -445,9 +447,9 @@
 
   .status { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.04rem 0.34rem; border-radius: 6px; font-weight: 700; flex: 0 0 auto; }
   .status.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
-  .status.paused, .status.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .status.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
   .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
-  .status.exited, .status.offline, .status.unknown { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
+  .status.exited, .status.offline, .status.unknown, .status.stopped { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
   .ctl { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: background 0.14s ease, color 0.14s ease; }
   .ctl:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
@@ -487,6 +489,7 @@
   .srow { display: flex; align-items: center; gap: 0.5rem; padding: 0.42rem 0.5rem; border-radius: 6px; cursor: pointer; transition: background 0.13s ease; }
   .srow:hover { background: var(--calm-chip-hover); }
   .srow.is-sel { background: color-mix(in srgb, var(--calm-accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--calm-accent) 40%, transparent); }
+  .srow.off .srow-ic, .srow.off .srow-name { opacity: 0.65; }
   .srow-ic { font-size: 1rem; width: 1.2rem; text-align: center; flex: 0 0 auto; }
   .srow-text { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.15; }
   .srow-name { font-size: 0.83rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--calm-fg); }
@@ -494,8 +497,8 @@
   .srow-halt { font-size: 0.67rem; color: var(--calm-warn); }
   .srow-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
   .srow-dot.live { background: var(--calm-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-ok) 22%, transparent); }
-  .srow-dot.paused, .srow-dot.halted { background: var(--calm-warn); }
-  .srow-dot.exited, .srow-dot.offline, .srow-dot.unknown { background: var(--calm-fg-faint); }
+  .srow-dot.halted { background: var(--calm-warn); }
+  .srow-dot.exited, .srow-dot.offline, .srow-dot.unknown, .srow-dot.stopped { background: var(--calm-fg-faint); }
   .srow-acts { display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 0 auto; }
   .srow-act { width: 22px; height: 22px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; line-height: 1; opacity: 0; transition: opacity 0.13s ease, background 0.13s ease, color 0.13s ease; }
   .srow:hover .srow-act, .team-row:hover .srow-act, .srow-act:focus-visible { opacity: 1; }
