@@ -9,6 +9,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You can speak your first message too.** On the first screen, press "Speak instead of typing". Nothing is sent before you press Send, and the conversation in Talk then goes on aloud.
 - **A speech service can listen and read instead of the browser.** Enter any service with the interface of OpenAI's audio API ([example](README.md)). It works in browsers that cannot listen, such as Firefox too. When it does not answer, your browser takes over. The page says who turns your speech into text.
 
+### Changed
+
+- **The conversation aloud goes on in every tab.** It has a line of its own at the bottom of the page, with what you said and a button to stop. You can look at the changes while you talk. What you say goes to the lead; to write to another agent, type in Talk.
+
 ## [0.17.0] — 2026-12-27
 
 You talk with your lead aloud, and it gives its helpers skills that suit their model.

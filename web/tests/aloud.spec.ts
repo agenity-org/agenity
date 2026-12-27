@@ -1,12 +1,14 @@
 // The conversation aloud in Talk. The browser of the tests does not turn speech into text and
 // has no voice, so both are stand-ins here, in the form that browsers give them (Web Speech
 // API). Its microphone hears a sound file.
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
+import { agenity, dashboard, endAll, listening as listens, notBuilt, soon } from "./program";
 import { sentences, wav } from "../src/lib/speech.js";
 
 let api: StandIn;
@@ -39,6 +41,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async () => {
   await api.close();
+  await endAll();
   expect(pageErrors, "errors on the page").toEqual([]);
 });
 
@@ -71,6 +74,7 @@ async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await page.goto(api.url + "/app/");
 }
 const button = (page: Page) => page.getByTestId("talk-aloud");
+const stop = (page: Page) => page.getByRole("button", { name: "Stop talking aloud" });
 const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
 const hears = (page: Page, ...parts: string[]) => page.evaluate((p) => (window as any).ears.at(-1).hears(...p), parts);
 const listening = (page: Page) => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length);
@@ -85,11 +89,11 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await button(page).click();
     await expect(state(page)).toHaveText("Listening. A short pause sends what you said.");
     await hears(page, "Make a page");
-    await expect(page.getByTestId("transcript-compose")).toHaveValue("Make a page");
+    await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page");
     await hears(page, "Make a page", "for my shop");
     expect(sent, "nobody has paused yet").toEqual([]);
     await page.screenshot({ path: info.outputPath("aloud.png") });
-    expect(await paleTexts(page, ".compose")).toEqual([]);
+    expect(await paleTexts(page, "[data-testid=\"talk-aloud-state\"]")).toEqual([]);
     await expect.poll(() => sent, "after a pause").toEqual(["Make a page for my shop"]);
     await expect(page.getByTestId("transcript-compose")).toHaveValue("");
     expect(await read(page), "neither the old message nor the own one").toEqual([]);
@@ -104,7 +108,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(state(page)).toHaveText(/^Listening/);
     expect(await listening(page)).toBe(1);
 
-    await button(page).click();
+    await stop(page).click();
     expect(await listening(page), "it listens only while the person wants it").toBe(0);
     await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
   });
@@ -122,13 +126,54 @@ test("a person can stop the reading, and then speaks at once", async ({ page }) 
   await expect.poll(() => sent).toEqual(["Go on"]);
 });
 
-test("what was typed before stays in front of what is said", async ({ page }) => {
+test("what is typed in Talk stays there while a person speaks", async ({ page }) => {
   await talk(page);
-  await page.getByTestId("transcript-compose").fill("@lead");
+  await page.getByTestId("transcript-compose").fill("@helper look at");
   await button(page).click();
   await hears(page, "good");
   await hears(page, "good morning");
-  await expect.poll(() => sent).toEqual(["@lead good morning"]);
+  await expect.poll(() => sent).toEqual(["good morning"]);
+  await expect(page.getByTestId("transcript-compose")).toHaveValue("@helper look at");
+});
+
+test("the conversation goes on while the person looks at another tab, and in another team", async ({ page }) => {
+  api.sessions.push(agent("mia", { team: "blog" }));
+  await talk(page);
+  await button(page).click();
+  await expect(button(page), "one way to stop it is enough").toHaveCount(0);
+  await page.getByRole("tab", { name: "Changes" }).click();
+  await expect(page.getByTestId("transcript-compose")).toHaveCount(0);
+  await hears(page, "Make a page");
+  await expect.poll(() => sent).toEqual(["Make a page"]);
+  await comes(page, from("lead", "What is its name?"));
+  await expect.poll(() => read(page)).toEqual(["What is its name?"]);
+  await ends(page);
+  await page.getByRole("tab", { name: "Talk" }).click();
+  await expect(state(page)).toHaveText(/^Listening/);
+  await page.getByTestId("team-picker").selectOption("blog");
+  await expect(button(page), "it can go on with the other team").toHaveText("Talk aloud");
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Aloud with shop");
+  expect(await listening(page)).toBe(1);
+  await button(page).click();
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Aloud with blog");
+  expect(await listening(page), "with one team at a time").toBe(1);
+  await stop(page).click();
+  expect(await listening(page)).toBe(0);
+});
+
+test("what did not arrive can be sent again", async ({ page }) => {
+  await talk(page);
+  await button(page).click();
+  let full = true;
+  await page.route("**/api/v1/teams/shop/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
+  await hears(page, "Make a page");
+  await expect(state(page)).toContainText("That was not sent. The disk is full.");
+  await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page");
+  expect(sent).toEqual([]);
+  full = false;
+  await page.getByRole("button", { name: "Send it again" }).click();
+  await expect.poll(() => sent).toEqual(["Make a page"]);
+  await expect(page.getByRole("button", { name: "Send it again" })).toHaveCount(0);
 });
 
 test("the browser ends after a silence, and the sentence goes on", async ({ page }) => {
@@ -210,7 +255,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(field, "nothing is sent by itself here").toHaveValue("A website. It is for my shop with a menu");
     expect(api.launched).toEqual([]);
     await start.getByRole("button", { name: "Send" }).click();
-    await expect(button(page), "Talk goes on aloud").toHaveText("Stop talking aloud");
+    await expect(stop(page), "the conversation goes on aloud").toBeVisible();
     expect(api.launched[0].goal).toBe("A website. It is for my shop with a menu");
     expect(await listening(page)).toBe(1);
     await comes(page, from("lead", "What is its name?"));
@@ -340,7 +385,7 @@ test("the first message is spoken to the service", async ({ page }) => {
   await expect(start.getByRole("button", { name: "Send" }), "words are still to come").toBeDisabled();
   await expect(start.getByRole("textbox")).toHaveValue("A website. It is for my shop.");
   await start.getByRole("button", { name: "Send" }).click();
-  await expect(button(page)).toHaveText("Stop talking aloud");
+  await expect(stop(page)).toBeVisible();
   expect(api.launched[0].goal).toBe("A website. It is for my shop.");
 });
 
@@ -365,4 +410,45 @@ test("what is a sentence", () => {
   const street = said(over(Float32Array.from([...silence(4), ...voice(2), ...silence(3)]), fan(9, 0.02)));
   expect(street.filter(Boolean).length, "beside a fan").toBe(1);
   expect(said(silence(1), voice(130), silence(2)).length, "one that never ends is cut").toBe(2);
+});
+
+test("the real program passes the sound on, and keeps the key", async ({ page }) => {
+  test.skip(notBuilt, "the program is not built");
+  const KEY = "the-key-of-the-voice", asked: { path: string; key?: string; body: Buffer }[] = [];
+  const voicePort = await listens(createServer(async (req, res) => {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part as Buffer);
+    asked.push({ path: req.url!, key: req.headers.authorization, body: Buffer.concat(parts) });
+    if (req.url!.endsWith("/transcriptions")) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "Make a page." }));
+    res.writeHead(200, { "content-type": "audio/mpeg" }).end(Buffer.from(wav(voice(0.7))));
+  }));
+  const register = mkdtempSync(join(tmpdir(), "agenity-register-"));
+  try {
+    writeFileSync(join(register, "key"), KEY + "\n");
+    writeFileSync(join(register, "voice.yaml"), `version: agenity.org/v1
+kind: provider
+id: voice
+name: Our voice
+account: voice-key
+offers: {openai-audio: "http://127.0.0.1:${voicePort}/v1"}
+speech: {listen: ear, speak: mouth, voices: [anna], languages: [en], key_file: ${join(register, "key")}}
+`);
+    const a = await agenity("local", { AGENITY_REGISTER_DIR: register }), seen: string[] = [];
+    page.on("response", async (r) => { if (/json|script|html/.test(r.headers()["content-type"] || "")) seen.push(await r.text().catch(() => "")); });
+    await dashboard(page, a, `http://127.0.0.1:${a.port}`);
+    await page.getByRole("tab", { name: "Talk" }).click();
+    await button(page).click(soon);
+    await expect(state(page)).toHaveText("You are speaking.", soon);
+    await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page.", soon);
+    await expect(page.getByTestId("transcript-row").last()).toContainText("Make a page.", soon);
+    const [sound] = asked;
+    expect([sound.path, sound.key]).toEqual(["/v1/audio/transcriptions", "Bearer " + KEY]);
+    for (const part of ["name=\"model\"\r\n\r\near\r\n", "name=\"language\"\r\n\r\nen\r\n", "RIFF"]) expect(sound.body.toString("latin1")).toContain(part);
+    const answer = await fetch(`http://127.0.0.1:${a.port}/api/v1/teams/default/messages`, { method: "POST", headers: { Authorization: "Bearer " + a.token, "content-type": "application/json" }, body: JSON.stringify({ author: "mine", body: "What is its name?" }) });
+    expect(answer.status, await answer.text()).toBeLessThan(300);
+    await expect.poll(() => asked.filter((x) => x.path === "/v1/audio/speech").map((x) => JSON.parse(x.body.toString()).input), soon).toEqual(["What is its name?"]);
+    await expect(state(page)).toHaveText(LISTENS, soon);
+    expect(seen.join("\n"), "the key stays in the daemon").not.toContain(KEY);
+    expect(seen.length).toBeGreaterThan(5);
+  } finally { rmSync(register, { recursive: true, force: true }); }
 });

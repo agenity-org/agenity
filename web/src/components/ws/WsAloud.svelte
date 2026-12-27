@@ -1,0 +1,161 @@
+<!--
+  WsAloud — the conversation aloud, in a line at the bottom of the page: what the person says goes
+  to the lead of the team after a short pause, and what an agent writes to the person is read out.
+  It goes on whatever tab is open. It listens only while nobody reads, so that it does not hear
+  itself. Whoever begins it calls aloud.start (lib/aloud.svelte.js).
+-->
+<script>
+  import { onMount } from "svelte";
+  import { aloud } from "../../lib/aloud.svelte.js";
+  import { NO_ANSWER } from "../../lib/answer.js";
+  import { askService } from "../../lib/speech.js";
+  import { listenerSays, spokenLanguage, waysOf } from "../../lib/voice.js";
+
+  let ways = $state.raw(null); // after the daemon has said whether there is a service
+  let hearing = $state(""); // what the service does with the sound: listens, hears or writes
+  let listener = $state("");
+  let note = $state("");
+  let words = $state(""); // what the person says, or has said last
+  let unsent = $state("");
+  let reads = $state(""); // who is read out at the moment
+  let trouble = $state("");
+  let rests = $state(false); // nobody has spoken for a while
+  let language = $state("");
+  let languages = $state([]);
+  const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
+  let run = 0; // counts the conversations: what comes late belongs to an old one
+  let stopEar = null, voice = null, line = [], known = null, stream = null, poll;
+
+  onMount(() => {
+    ({ all: languages, now: language } = spokenLanguage());
+    askService().then((s) => { ways = waysOf(s); });
+    aloud.start = start;
+    return stop;
+  });
+  $effect(() => { aloud.listens = can.listen; aloud.reads = can.read; });
+
+  const nameOf = (l) => { try { return new Intl.DisplayNames([navigator.language], { type: "language" }).of(l); } catch { return l; } };
+  const at = (what) => `/api/v1/teams/${encodeURIComponent(aloud.team)}/${what}`;
+  // Written to the person: it names nobody else whom it went to.
+  const forMe = (m) => m.author !== "operator" && !m.reached_nobody && ![m.delivered, m.undelivered, m.failed].some((l) => l?.length);
+
+  function start(team, messages) {
+    stop();
+    if (!ways) return;
+    aloud.team = team;
+    trouble = note = words = unsent = "";
+    known = messages && new Set(messages.map((m) => m.id));
+    ways.ready();
+    let token = "";
+    try { token = localStorage.getItem("chepherd-token") || ""; } catch {}
+    stream = new EventSource(at("stream") + (token ? "?token=" + encodeURIComponent(token) : ""));
+    stream.addEventListener("tick", load);
+    stream.onopen = load; // what came while it was not there, at the start and after a break
+    poll = setInterval(load, 15000); // for a stream that broke
+    load();
+    hear();
+  }
+  function stop() {
+    run++;
+    aloud.team = reads = ""; line = [];
+    stream?.close(); clearInterval(poll);
+    deaf(); voice?.stop(); voice = null;
+  }
+
+  function hear() {
+    if (!aloud.team || !can.listen || stopEar || voice) return;
+    rests = false; hearing = "";
+    stopEar = ways.listen({
+      language,
+      onWords: (w) => { words = w; },
+      onSaid: (w) => { note = ""; send(w); },
+      onListener: (name) => { listener = name; },
+      onState: (s) => { hearing = s; },
+      onNote: (w) => { hearing = ""; note = w; },
+      onQuiet: () => { stopEar = null; rests = true; },
+      onTrouble: (why) => { stopEar = null; trouble = why; },
+    });
+  }
+  function deaf() { stopEar?.(); stopEar = null; }
+
+  async function send(said) {
+    const mine = run;
+    words = said; unsent = "";
+    const r = await fetch(at("messages"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ author: "operator", body: said }) }).catch(() => null);
+    const answer = await r?.json().catch(() => null);
+    if (mine !== run) return;
+    if (!r?.ok) { unsent = said; note = `That was not sent. ${answer?.error || NO_ANSWER}`; return; }
+    const off = answer?.stopped || [];
+    if (off.length) note = `${off.join(", ")} ${off.length > 1 ? "are stopped. Start them" : "is stopped. Start it"}, then speak again.`;
+  }
+
+  async function load() {
+    const mine = run;
+    const r = await fetch(at("messages")).catch(() => null);
+    const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    if (mine !== run || !all) return;
+    const fresh = known ? all.filter((m) => !known.has(m.id)) : [];
+    known ??= new Set();
+    for (const m of all) known.add(m.id);
+    if (!can.read) return;
+    line.push(...fresh.filter(forMe));
+    readOut();
+  }
+
+  async function readOut() {
+    if (voice || !line.length) return;
+    const mine = run;
+    deaf();
+    while (line.length) {
+      const m = line.shift();
+      reads = m.author;
+      voice = ways.read(m.body, language);
+      await voice.done;
+      if (mine !== run) return;
+    }
+    voice = null; reads = "";
+    if (!trouble) hear();
+  }
+  function quiet() { line = []; voice?.stop(); }
+
+  function speaks(l) {
+    language = l;
+    try { localStorage.setItem("ws-voice-language", l); } catch {}
+    trouble = "";
+    if (!voice) { deaf(); hear(); }
+  }
+</script>
+
+{#if aloud.team}
+  <section class="aloud" aria-label="Talking aloud" data-testid="talk-aloud-state">
+    <span>Aloud with <strong>{aloud.team}</strong></span>
+    <span role="status">
+      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
+    </span>
+    {#if words && !reads}<q>{words}</q>{/if}
+    {#if unsent}<button type="button" onclick={() => { note = ""; send(unsent); }}>Send it again</button>{/if}
+    {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
+    {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
+    <button type="button" onclick={stop}>Stop talking aloud</button>
+    {#if languages.length > 1}
+      <label>Language
+        <select value={language} onchange={(e) => speaks(e.currentTarget.value)}>
+          {#each languages as l}<option value={l}>{nameOf(l)}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if can.listen}<small>{listenerSays(listener)}</small>{/if}
+  </section>
+{/if}
+
+<style>
+  .aloud {
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
+    padding: 0.5rem 0.8rem; font-size: 0.85rem; color: var(--calm-fg);
+    background: color-mix(in srgb, var(--calm-accent) 14%, var(--calm-surface)); border-top: 1px solid var(--calm-border);
+  }
+  q { flex-basis: 100%; text-align: center; max-height: 3.2em; overflow: auto; }
+  small { flex-basis: 100%; text-align: center; }
+  button, select { font: inherit; min-height: 32px; padding: 0.3rem 0.8rem; border-radius: 6px; cursor: pointer; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); }
+  @media (max-width: 700px) { button, select { min-height: 40px; } }
+</style>
