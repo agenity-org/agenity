@@ -22,7 +22,7 @@ Agents that completed a full message round trip in the last test (June 2026): Cl
 
 ## Models and money
 
-OpenCode agents work with any model behind an OpenAI, Anthropic or Gemini interface. Agenity knows Anthropic, OpenAI, Google, DeepSeek, Groq, Cerebras, Alibaba and OpenRouter; store a key under "Accounts", and the wizard offers the models with their price. The key stays in Agenity: such an agent calls its model through Agenity, which puts in the key, counts what it costs and stops when the money that you gave is used. The sum holds for an agent and all that it starts. It is the price list times the tokens that the provider reports, not the provider's bill.
+OpenCode agents work with any model behind an OpenAI, Anthropic or Gemini interface. Agenity knows Anthropic, OpenAI, Google, DeepSeek, Groq, Cerebras, Alibaba and OpenRouter; connect one in the setup, or later in the settings under "Accounts & Providers", and Agenity offers its models with their price. For models at an address of your own, such as a server in your company, the address is enough. The key stays in Agenity: such an agent calls its model through Agenity, which puts in the key, counts what it costs and stops when the money that you gave is used. The sum holds for an agent and all that it starts. It is the price list times the tokens that the provider reports, not the provider's bill.
 
 Another model, your own model server or another program needs no new version of Agenity, only a file. For example `/etc/agenity/register/my-models.yaml`:
 
@@ -32,7 +32,7 @@ kind: provider
 id: house
 name: Our own models
 account: house-api
-key_file: /etc/agenity/keys/house # or each person stores a key under Accounts
+key_file: /etc/agenity/keys/house # or each person connects a key of their own
 offers: {openai-chat: "https://models.example.com/v1"}
 env: HOUSE_API_KEY
 models:
@@ -62,7 +62,7 @@ The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker 
 
 ## Quick start
 
-You need Linux with rootless [podman](https://podman.io) 4.0 or newer (`podman --version`; with an older one, as on Ubuntu 22.04, start Agenity without its image, see below), Node 22 to build the dashboard, and a signed-in Claude Code (`~/.claude`) or a key for another agent.
+You need Linux with rootless [podman](https://podman.io) 4.0 or newer (`podman --version`; with an older one, as on Ubuntu 22.04, start Agenity without its image, see below), Node 22 to build the dashboard, and a Claude subscription or a key for other models.
 
 ```bash
 git clone https://github.com/agenity-org/agenity && cd agenity
@@ -90,6 +90,30 @@ scripts/stop.sh && scripts/start.sh
 ```
 
 When Agenity stops or is replaced, the agents that ran come back at its next start, one after another, in the teams they were in, and Claude Code goes on with its conversation, also with one that you began with `/clear` (unless its settings switch all hooks off). Agenity sends them no message before somebody writes to them; Claude Code itself asks its model one word at every start. What an agent was working on stops; write to it to go on. Only a schedule that it has in Claude Code, as with `/loop 5m`, goes on by itself: then the agent works, and sends its whole conversation, without anybody writing to it. With the first message Claude Code sends the whole conversation from before to its model again, which can cost much. An agent that cannot come back is in the list with the reason. `agenity run --agents-come-back=false`, or `AGENITY_AGENTS_COME_BACK=false`, switches that off.
+
+### The first start
+
+The first page is a setup in four steps. Each one shows what is connected and has a way to add more.
+
+1. **Subscriptions.** Claude, a key for another source of models, or the address of a model server of your own. One is enough.
+2. **Git accounts.** GitHub, GitLab, Gitea or Bitbucket, with a token that the page helps you make. The Git server keeps the code, the tasks and the board, so Agenity needs one. With `scripts/start.sh` it brings one of its own, which is connected already. You can connect several, also two of the same server, such as one for work and one of your own.
+3. **Where agents run.** This installation is chosen already. Your lead uses only the places that you allow.
+4. **Voice.** You can skip it.
+
+Then you tell your lead what you want to get done. You choose the project there, for each piece of work: a repository of one of your accounts, or a new one that Agenity makes for you. All of it can be changed later in the settings, under "Accounts & Providers". If you come from an earlier version and have a subscription and a Git account, you never see the setup.
+
+An installation can bring what the setup asks for, with files in `/etc/agenity/register`: models as above, places, and its Git server. With a `key_file` the account is connected already; without one the server is chosen already, and each person connects their own account there.
+
+```yaml
+version: agenity.org/v1
+kind: git
+id: company
+name: Our Gitea
+server: gitea # or github, gitlab, bitbucket
+address: https://git.example.com
+```
+
+### Without the images
 
 To install Agenity on Linux or macOS (13 or newer) without the images:
 

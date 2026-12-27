@@ -30,8 +30,8 @@ func (e Refusal) Error() string { return e.Words }
 // key is an account that may see a repository.
 type key struct{ token, account string }
 
-// server is where the API of a repository answers, and the accounts to ask with, the
-// newest one first.
+// server is where the API of a repository answers, and the accounts to ask with, that of
+// the project first.
 type server struct {
 	kind discovery.Kind
 	name string // as Board.Server
@@ -40,7 +40,7 @@ type server struct {
 	keys []key
 }
 
-const whereAccounts = "when you start an agent, under “Where's the code?”"
+const whereAccounts = "in the settings, under “Accounts & Providers”"
 
 // known are the servers whose kind their address tells. A repository there can be public,
 // so it may be seen without an account.
@@ -64,7 +64,7 @@ func Open(stateDir, address string) (*Board, error) {
 	home := u.Scheme + "://" + u.Host
 	whole, path := home+u.Path, strings.TrimPrefix(u.Path, "/")
 
-	accounts, err := runtime.GitAccounts(stateDir)
+	accounts, err := runtime.GitAccounts(stateDir, u.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "board: the connected accounts: %v\n", err)
 		return nil, Refusal{http.StatusInternalServerError, "The connected accounts could not be read. The log says why."}

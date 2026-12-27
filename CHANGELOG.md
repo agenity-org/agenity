@@ -4,16 +4,28 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-**What to do:** the token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea.
+**What to do:** New work needs a Git account now. If you have none, Agenity asks for one when you begin the next work. Agents that run go on as they are. A GitLab or Gitea token of an earlier version may not make new projects; to make some, connect the account again with a token as the page describes it. The token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea.
 
 ### Added
 
+- **A setup in four steps before the first agent:** subscriptions, Git accounts, where agents run, and voice. Nobody has to know where something is in the settings. An installation that has a subscription and a Git account never shows it.
+- **Two accounts of the same Git server work side by side,** such as one for work and one of your own on GitHub. Each project remembers its account, for the code, the commits and the Board.
+- **You choose the project for each piece of work:** search the repositories of all your accounts, take the last one again, or let Agenity make a new one.
+- **Models at an address of your own** are connected on the page, without a file.
+- **You decide where agents may run.** Your lead chooses only from the places that you allow.
+- **An installation can bring its Git server** ([example](README.md)), with an account or for each person to connect their own.
 - **The Board works with GitLab and Gitea too,** also with Forgejo and with the Gitea that Agenity starts itself. You see the issues of your repository and move them as you do on GitHub. It shows up to 500 of them, not 100, and says when there are more.
 - **Agents read and write tickets.** They see the issues of the repository that they work in, on all three servers, and need no token for it. A lead makes tickets, changes them and gives them to its helpers; a helper writes only in the one that it was given. Each text says which agent wrote it.
 
 ### Changed
 
+- **New work always has a repository on a Git server.** A folder that only Agenity knows is not offered any more.
+- **The settings show the same four parts** under "Accounts & Providers".
 - **A lead keeps the state of its work in tickets,** one for each piece. Where the repository has none, it writes a file as before.
+
+### Fixed
+
+- **A new token for the same Git server no longer replaces the account of somebody else there.**
 
 ## [0.18.0] — 2026-12-27
 

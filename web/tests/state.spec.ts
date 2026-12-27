@@ -217,21 +217,19 @@ test.describe('Settings, Accounts & Providers', () => {
   test('a key for a source of models and an ioGrid account are stored here', async ({ page }) => {
     await open(page);
     await accounts(page);
-    await page.getByRole('button', { name: '+ Add a key' }).click();
-    const what = page.getByLabel('What the key is for');
-    await what.selectOption({ label: 'DeepSeek' });
-    await page.getByLabel('The key for DeepSeek').fill('bad');
-    await page.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.locator('.accounts [role=alert]')).toContainText('the key was refused');
-    await page.getByLabel('The key for DeepSeek').fill('good');
-    await page.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.locator('.accounts .entry', { hasText: 'DeepSeek' })).toBeVisible();
-    await page.getByRole('button', { name: '+ Add a key' }).click();
-    await what.selectOption({ label: 'ioGrid' });
-    await expect(page.locator('.accounts .add')).toContainText('No agent runs there yet');
-    await page.getByLabel('The key for ioGrid').fill('good');
-    await page.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.locator('.accounts .entry', { hasText: 'ioGrid' })).toBeVisible();
+    const models = page.getByRole('region', { name: 'Subscriptions' }), places = page.getByRole('region', { name: 'Where agents run' });
+    await models.getByRole('button', { name: 'DeepSeek' }).click();
+    await models.getByLabel('The key for DeepSeek').fill('bad');
+    await models.getByRole('button', { name: 'Save key' }).click();
+    await expect(models.getByRole('alert')).toContainText('the key was refused');
+    await models.getByLabel('The key for DeepSeek').fill('good');
+    await models.getByRole('button', { name: 'Save key' }).click();
+    await expect(entry(page, 'DeepSeek')).toBeVisible();
+    await expect(places).toContainText('No agent runs there yet');
+    await places.getByRole('button', { name: 'Connect your ioGrid account' }).click();
+    await places.getByLabel('The key for ioGrid').fill('good');
+    await places.getByRole('button', { name: 'Save key' }).click();
+    await expect(places.locator('.entry', { hasText: 'ioGrid' })).toContainText('Connected');
     expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api', 'iogrid-api']);
   });
 
@@ -242,7 +240,7 @@ test.describe('Settings, Accounts & Providers', () => {
     await open(page);
     await accounts(page);
     await expect(entry(page, ADDRESS)).toContainText('Connected');
-    await entry(page, ADDRESS).getByRole('button', { name: 'Connect again' }).click();
+    await entry(page, ADDRESS).getByRole('button', { name: `Connect ${ADDRESS} again` }).click();
     await expect(page.locator('.instead')).toHaveText(`This replaces ${ADDRESS} for all agents.`);
     expect(api.submitted).toEqual([]);
     api.claude = { tokens: [host({ address: 'second@example.com' })], shared: true };
@@ -258,7 +256,7 @@ test.describe('Settings, Accounts & Providers', () => {
     await accounts(page);
     await expect(entry(page, 'work')).toContainText('Sign-in ended');
     await expect(entry(page, 'home')).toContainText('Connected');
-    await entry(page, 'work').getByRole('button', { name: 'Connect again' }).click();
+    await entry(page, 'work').getByRole('button', { name: 'Connect work again' }).click();
     await connect(page);
     await expect.poll(() => api.submitted).toMatchObject([{ replaces: 'account-1' }]);
   });
@@ -267,7 +265,7 @@ test.describe('Settings, Accounts & Providers', () => {
     api.claude = { tokens: [], shared: true };
     await open(page);
     await accounts(page);
-    await page.getByRole('button', { name: 'Connect a Claude account' }).click();
+    await page.getByRole('region', { name: 'Subscriptions' }).getByRole('button', { name: 'Claude' }).click();
     await expect(page.locator('.claude-connect .url-block')).toBeVisible();
   });
 });

@@ -189,7 +189,7 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 func gitFrom(address, user, password, grows string, limit time.Duration, args ...string) error {
 	g := gitRun{args: append([]string{"-c", "credential.helper="}, args...), grows: grows, limit: limit}
 	if password != "" {
-		l := gitLogin{address, user, password, "AGENITY_GIT_CLONE"}
+		l := gitLogin{address: address, user: user, password: password, variable: "AGENITY_GIT_CLONE"}
 		// The empty helper drops those that the machine has for this server alone.
 		setting := "credential." + GitServer(address) + ".helper="
 		g.args = append([]string{"-c", setting, "-c", setting + l.helper()}, args...)
@@ -223,7 +223,7 @@ func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
 	look := func(user, password string) error {
 		return gitFrom(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD")
 	}
-	providers, err := LoadGitProviders(r.stateDir)
+	providers, err := r.Accounts(address)
 	if err != nil {
 		return nil, err
 	}

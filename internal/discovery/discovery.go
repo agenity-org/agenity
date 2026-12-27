@@ -188,6 +188,15 @@ func (s *Service) Refresh(ctx context.Context, kind Kind, tokenID, secret string
 	return s.Discover(ctx, kind, tokenID, secret)
 }
 
+// Forget drops what is cached for an account, whose token is another one now.
+func (s *Service) Forget(tokenID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, kind := range []Kind{KindGitHub, KindGitLab, KindBitbucket, KindGitea} {
+		delete(s.cache, cacheKey(kind, tokenID))
+	}
+}
+
 // Search returns repos matching q across the cached tree. Falls back
 // to all-repos if q is empty.
 func (s *Service) Search(kind Kind, tokenID, q string) ([]Repo, error) {

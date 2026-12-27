@@ -862,6 +862,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if _, err := goAlong(name, func(at, to string) string { links = append(links, at); return to }); err != nil {
 		return nil, err
 	}
+	register.Added(ownModels(stateDir))
 	if err := os.MkdirAll(filepath.Join(stateDir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}

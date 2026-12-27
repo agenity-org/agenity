@@ -113,6 +113,10 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if secret == "" && tokenID == string(runtime.GitProviderEmbedded) { // nobody has used it yet
+		writeJSON(w, http.StatusOK, discovery.DiscoveryResult{Provider: kind, Orgs: []discovery.Org{}})
+		return
+	}
 	if secret == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "saved provider has no token — re-paste it on the wizard",
@@ -174,6 +178,13 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 	if s.rt == nil {
 		return "", "", errors.New("runtime not initialised")
 	}
+	if tokenID == string(runtime.GitProviderEmbedded) && reachesEmbeddedGiteaFn(s.rt) {
+		address, login := s.rt.EmbeddedGitea()
+		if address != "" {
+			s.discovery.RegisterFor(tokenID, &discovery.GiteaProvider{BaseURL: address, Client: discovery.NewClient()})
+		}
+		return discovery.KindGitea, login, nil
+	}
 	provs, err := runtime.LoadGitProviders(s.rt.StateDir())
 	if err != nil {
 		return "", "", err
@@ -195,13 +206,13 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 			}
 			s.discovery.RegisterFor(tokenID, host)
 		}
-		return k, p.Token, nil
+		return k, p.APIToken(), nil
 	}
 	return "", "", fmt.Errorf("token-id %q not found", tokenID)
 }
 
 // mapGitProviderKind translates the existing git-provider kind names
-// to discovery.Kind values. "embedded" has no token, so nothing is listed for it.
+// to discovery.Kind values.
 func mapGitProviderKind(k string) discovery.Kind {
 	switch k {
 	case "github":

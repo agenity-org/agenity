@@ -45,6 +45,10 @@ type GitProvider struct {
 	DisplayName  string          `json:"display_name"`  // user-facing label
 	RegisteredAt time.Time       `json:"registered_at"`
 
+	// Login is the name of the person at the server (Look). It tells two accounts of one
+	// server apart. An account of an earlier version has none until it is asked.
+	Login string `json:"login,omitempty"`
+
 	// CommitName and CommitEmail are what the commits of the account carry (Look).
 	CommitName  string `json:"commit_name,omitempty"`
 	CommitEmail string `json:"commit_email,omitempty"`
@@ -70,7 +74,7 @@ func gitProvidersPath(stateDir string) string {
 func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	b, err := os.ReadFile(gitProvidersPath(stateDir))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return withInstallation(nil), nil
 	}
 	if err != nil {
 		return nil, err
@@ -142,7 +146,7 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	if migrationNeeded && stableErr == nil {
 		_ = SaveGitProviders(stateDir, providers)
 	}
-	return providers, nil
+	return withInstallation(providers), nil
 }
 
 // SaveGitProviders writes the full provider list to state. Encrypts each
@@ -167,7 +171,7 @@ func SaveGitProviders(stateDir string, providers []*GitProvider) error {
 	}
 	// Walk providers and refresh ciphertext from the live Token field.
 	for _, p := range providers {
-		if p.Token == "" {
+		if p.Token == "" || p.OfInstallation() { // that one has its token in a file of its own
 			p.TokenCipher = ""
 			continue
 		}
@@ -341,6 +345,8 @@ func DeleteGitProvider(stateDir string, id string) error {
 	for _, p := range providers {
 		if p.ID != id {
 			filtered = append(filtered, p)
+		} else if err := rememberLogin(stateDir, p); err != nil {
+			return err
 		}
 	}
 	return SaveGitProviders(stateDir, filtered)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -110,6 +111,9 @@ func (p *GiteaProvider) Discover(ctx context.Context, token string) (*DiscoveryR
 func giteaGetJSON(ctx context.Context, cli *http.Client, url, token string, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("Authorization", "token "+token)
+	if strings.Contains(token, ":") { // a name and a password: the built-in one has no token
+		req.Header.Set("Authorization", "Basic "+basicAuthEncode(token))
+	}
 	resp, err := cli.Do(req)
 	if err != nil {
 		return err

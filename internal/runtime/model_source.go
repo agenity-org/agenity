@@ -54,7 +54,8 @@ func (s modelSource) lowLimit() bool {
 	return n > 0 && n < 100_000
 }
 
-// ofInstallation is the ID of the key that the installation brings for a kind of account.
+// ofInstallation is the ID of the key that the installation brings for a kind of account, or
+// of the Git account of one of its Git servers.
 func ofInstallation(kind string) string { return "installation:" + kind }
 
 // keyOfInstallation reads the key_file of the source for a kind of account. The file can come

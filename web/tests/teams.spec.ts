@@ -87,8 +87,10 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   const next = page.getByRole('button', { name: 'Next →' });
   await page.locator('.card', { hasText: 'Solo' }).click();
   await next.click();
-  await page.locator('.card', { hasText: 'Built-in' }).click();
-  await page.locator('#new-sb').fill('my-sandbox');
+  await page.route('**/api/v1/repo-address', (r) => r.fulfill({ json: { address: 'https://git.example.com/ann/shop.git' } }));
+  await page.locator('.card', { hasText: 'By address' }).click();
+  await page.getByLabel('Address of the repository').fill('https://git.example.com/ann/shop');
+  await page.getByRole('button', { name: 'Use this address' }).click();
   await next.click();
   await expect(page.getByLabel('Team name')).toHaveValue('solo');
   // The next time the wizard opens for no team in particular.

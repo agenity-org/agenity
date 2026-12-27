@@ -51,6 +51,15 @@ export async function standIn() {
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
+    // What the setup says. An installation has all that a lead needs, unless it is a new one.
+    isNew: false,
+    chosen: { places: ['here'] as string[], git_account: '', finished: false },
+    builtin: true, // it has a Git server of its own
+    gitServers: [] as any[], // that it knows, without an account
+    ownPlaces: [] as any[], // places that it brings
+    ownModels: [] as any[], // sources of models that a person added by their address
+    projects: [] as any[], // of earlier work, the last one first
+    repos: {} as Record<string, string[]>, // full names, by the ID of an account; else those of "example"
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
     installed: [] as any[], // sources of models that the installation has a key for, for OpenCode
     boardError: '', // why the Board has no issues, or why one stays where it is
@@ -80,9 +89,59 @@ export async function standIn() {
   let accounts = 1;
   let held: { text: string; until: Promise<void> } | null = null;
 
+  function setup() {
+    const models = [...REGISTER.providers, ...s.installed, ...s.ownModels];
+    const subscriptions = [
+      ...s.claude.tokens.filter((t) => t.id === 'host').map((t) => ({ id: 'host', name: 'Claude subscription', label: t.address, ended: t.ended })),
+      ...s.vault.flatMap((v) => models.filter((p) => p.account === v.provider).map((p) => ({ id: v.id, name: p.name, label: v.label }))),
+      ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
+    ];
+    const accounts = [
+      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
+      ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation })),
+    ];
+    const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
+    const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
+    return {
+      done: !missing.length, finished: s.chosen.finished, missing,
+      subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
+      git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: accounts.find((a) => a.id === s.chosen.git_account)?.id ?? accounts[0]?.id ?? '' },
+      places: { done: !missing.includes('places'), all: places },
+      voice: { on: !!s.speech.name, name: s.speech.name },
+    };
+  }
+
   async function api(path: string, method: string, body: any, res: ServerResponse, query: URLSearchParams) {
     const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
+    if (path === '/api/v1/setup') {
+      if (method === 'PUT') {
+        if (body.places && !body.places.length) return json({ error: 'Choose at least one place, for an agent has to run somewhere.' }, 422);
+        Object.assign(s.chosen, body);
+      }
+      return json(setup());
+    }
+    if (path === '/api/v1/setup/models') {
+      if (body.address.includes('nowhere')) return json({ error: 'This address does not answer. Check it and try again.' }, 422);
+      if (!body.model) return json({ models: ['small', 'big'] });
+      const id = 'own-' + body.name.toLowerCase().replaceAll(' ', '-');
+      s.ownModels.push({ id, name: body.name, account: id, offers: { 'openai-chat': body.address }, models: [{ id: body.model, name: body.model, leads: true, limits: {} }] });
+      s.vault.push({ id: 'key-' + id, label: body.name, provider: id });
+      return json({ id, model: body.model }, 201);
+    }
+    if (method === 'DELETE') {
+      const last = decodeURIComponent(path.split('/').pop()!);
+      if (path.startsWith('/api/v1/setup/models/')) { s.ownModels = s.ownModels.filter((m) => m.id !== last); s.vault = s.vault.filter((v) => v.provider !== last); return json({ ok: true }); }
+      if (path.startsWith('/api/v1/vault/')) { s.vault = s.vault.filter((v) => v.id !== last); return json({ ok: true }); }
+      if (path === '/api/v1/git-providers/') { const id = query.get('id'); s.providers = s.providers.filter((p) => p.id !== id); s.projects = s.projects.filter((p) => p.account !== id); return json({ ok: true }); }
+    }
+    if (path === '/api/v1/projects') {
+      if (method !== 'POST') return json({ projects: s.projects });
+      const on = s.providers.find((p) => p.id === body.account), full = `${on.login}/${body.name}`;
+      if (s.repos[on.id]?.includes(full)) return json({ error: `${on.display_name} has a project ${body.name} already. Choose it in the list, or take another name.` }, 409);
+      (s.repos[on.id] ??= []).push(full);
+      return json({ account: on.id, repo: { name: body.name, full_name: full, clone_url: `${on.repo_url}/${full}.git`, visibility: body.private ? 'private' : 'public' } }, 201);
+    }
     if (path === '/healthz') await later(s.healthTakes);
     if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version, profile: { auth: s.auth } });
     const [, spender] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/money$/) ?? [];
@@ -105,6 +164,7 @@ export async function standIn() {
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
+      if (body.goal) s.projects.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
       s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : {}));
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
@@ -154,10 +214,12 @@ export async function standIn() {
     if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
     if (path === '/api/v1/git-providers' && method === 'POST') {
       if (body.repo_url.includes('nowhere')) return json({ error: 'nowhere.example.com does not answer.' }, 422);
-      if (body.token !== 'good') return json({ error: 'the token was refused' }, 422);
-      const saved = { id: body.kind + '-' + ++accounts, kind: body.kind, repo_url: body.repo_url, display_name: 'ada at ' + new URL(body.repo_url).host, commit_name: 'Ada Lovelace', registered_at: `2026-01-0${accounts}T00:00:00Z` };
-      s.providers = [...s.providers.filter((p) => p.kind !== body.kind || p.repo_url !== body.repo_url), saved]; // one token for each server, as the daemon keeps them
-      return json({ ok: true, id: saved.id });
+      const login = ({ good: 'ada', 'good of bob': 'bob' } as Record<string, string>)[body.token]; // a token is that of a person
+      if (!login) return json({ error: 'the token was refused' }, 422);
+      const known = s.providers.find((p) => p.repo_url === body.repo_url && p.login === login);
+      const saved = { id: known?.id ?? body.kind + '-' + ++accounts, kind: body.kind, repo_url: body.repo_url, login, display_name: `${login} at ${new URL(body.repo_url).host}`, commit_name: login === 'ada' ? 'Ada Lovelace' : 'Bob', registered_at: `2026-01-0${accounts}T00:00:00Z` };
+      s.providers = [...s.providers.filter((p) => p !== known), saved];
+      return json({ ok: true, id: saved.id, login, name: saved.display_name });
     }
     if (path === '/api/v1/repo-address') {
       const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
@@ -167,8 +229,8 @@ export async function standIn() {
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => s.vault.filter((v) => v.provider === kind).map(({ id, label }) => ({ id, label }));
-      const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries(s.installed.map((i) => [i.id, 'openai-chat'])) } } : p));
-      return json({ ...REGISTER, programs, providers: [...REGISTER.providers.map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+      const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
+      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
@@ -191,7 +253,12 @@ export async function standIn() {
       [`/api/v1/teams/${talk}/messages`]: { channel: { name: talk, members: s.sessions.filter((x) => x.team === talk && talk !== 'default').map((x) => x.name) }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };
-    if (path.startsWith('/api/v1/discovery/')) {
+    const lists = path.startsWith('/api/v1/discovery/') && (query.get('token-id') ?? decodeURIComponent(path.split('/')[4]));
+    if (lists && (s.repos[lists] || lists === 'embedded')) {
+      const who = s.providers.find((p) => p.id === lists), all = s.repos[lists] ?? [];
+      return json({ identity: { login: who?.login ?? 'agenity' }, orgs: [...new Set(all.map((r) => r.split('/')[0]))].map((name) => ({ name, repos: all.filter((r) => r.startsWith(name + '/')).map((r) => ({ name: r.split('/')[1], full_name: r, visibility: 'private', default_branch: 'main', clone_url: `${who?.repo_url ?? 'http://git.here'}/${r}.git` })) })) });
+    }
+    if (lists) {
       return json({
         identity: { login: 'example', display_name: 'An Example' },
         orgs: [{ name: 'example', repos: [

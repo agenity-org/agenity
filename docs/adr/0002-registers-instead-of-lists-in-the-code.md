@@ -20,6 +20,8 @@ program needs a new release. An agent that is to choose other agents has nothing
 | `places` | where an agent can run: beside the daemon, in a container, in a Pod, on a computer of somebody else; its price, how far it is trusted, whether it is ready |
 | `skills` and `roles` | what an agent is told to be. They are files already |
 
+Added on 28 December 2026: `git`, a Git server that the installation brings, with a token in a file or without one.
+
 An entry is a YAML file with a version and a schema. The defaults are part of the program. A folder of the installation adds entries
 and replaces them by `id`; a changed file counts without a restart. An entry that breaks the schema is refused with its reason, and
 the last good one stays.

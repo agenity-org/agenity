@@ -26,6 +26,7 @@ type gitLogin struct {
 	address        string // of the server, or of the one repository that it was given for
 	user, password string
 	variable       string
+	id, login      string // of the account, see boundAccount
 }
 
 // GitServer is the server of an address, as git compares it: https://host:port.
@@ -53,7 +54,7 @@ func (l gitLogin) helper() string {
 
 func (p *GitProvider) login() gitLogin {
 	sum := sha256.Sum256([]byte(p.ID))
-	return gitLogin{p.RepoURL, p.User, p.Token, fmt.Sprintf("AGENITY_GIT_%X", sum[:6])}
+	return gitLogin{p.RepoURL, p.User, p.Token, fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), p.ID, p.Login}
 }
 
 func giteaLogin(stateDir string) gitLogin {
@@ -61,22 +62,7 @@ func giteaLogin(stateDir string) gitLogin {
 	if err != nil {
 		return gitLogin{}
 	}
-	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN"}
-}
-
-// GitAccounts are the accounts at git servers that the daemon can ask with: those that a
-// person connected, the newest first, and that of the embedded Gitea.
-func GitAccounts(stateDir string) ([]*GitProvider, error) {
-	accounts, err := LoadGitProviders(stateDir)
-	if err != nil {
-		return nil, err
-	}
-	accounts = slices.DeleteFunc(accounts, func(p *GitProvider) bool { return p.Token == "" })
-	slices.SortStableFunc(accounts, func(a, b *GitProvider) int { return b.RegisteredAt.Compare(a.RegisteredAt) })
-	if l := giteaLogin(stateDir); l.password != "" {
-		accounts = append(accounts, &GitProvider{Kind: GitProviderGitea, RepoURL: l.address, User: l.user, Token: l.password})
-	}
-	return accounts, nil
+	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), giteaAdminUser}
 }
 
 // gitLogins are the logins that the daemon has: that of the embedded Gitea, and
@@ -89,6 +75,13 @@ func gitLogins(stateDir string) []gitLogin {
 	}
 	for _, p := range providers {
 		logins = append(logins, p.login())
+	}
+	// For a project that has no account of its own yet, the one that the person chose counts.
+	if s, err := readSetup(stateDir); err == nil && s.GitAccount != "" {
+		if i := slices.IndexFunc(logins, func(l gitLogin) bool { return l.id == s.GitAccount }); i > 0 {
+			chosen := logins[i]
+			logins = slices.Insert(slices.Delete(logins, i, i+1), 0, chosen)
+		}
 	}
 	return slices.DeleteFunc(logins, func(l gitLogin) bool { return l.password == "" })
 }
@@ -137,7 +130,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 	var p *GitProvider
 	accounts := 0
 	for _, q := range providers {
-		if GitServer(q.RepoURL) != server {
+		if GitServer(q.RepoURL) != server || q.OfInstallation() && q.Token == "" {
 			continue
 		}
 		accounts++
@@ -166,7 +159,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 		providers = append(providers, p)
 	}
 	if p.Token != password {
-		p.CommitName, p.CommitEmail = "", "" // maybe another person
+		p.Login, p.CommitName, p.CommitEmail = "", "", "" // maybe another person
 	}
 	p.User, p.Token = cmp.Or(user, p.User), password
 	return p.login(), SaveGitProviders(stateDir, providers)
@@ -197,6 +190,7 @@ func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool
 	if err != nil && !errors.Is(err, fs.ErrPermission) { // see prepareWorkspace
 		fmt.Fprintf(os.Stderr, "runtime: the agents in the clone of %s may not be able to fetch and push: %v\n", address, err)
 	}
+	r.useProject(dir, address)
 	return nil
 }
 
@@ -280,8 +274,8 @@ func urlsIn(config string) (addresses []string) {
 // password in its addresses, a way to fetch from and push to its git server, and
 // our own files out of the commits. What is right already is not written again. A
 // password goes to the list of git servers first; if it cannot be stored, the
-// settings stay as they are. It returns the logins that the clone uses; one of
-// `given` goes before those that are stored.
+// settings stay as they are. It returns the logins that the clone uses, and keeps
+// them for it (bindProject); one of `given` goes before those that are stored.
 //
 // An agent can write in the folder, so a link that leads out of it is not
 // followed, and its name, which may hold a password, is in no error. An address at
@@ -346,6 +340,10 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		return WithoutUser(line)
 	})
 	stored := gitLogins(stateDir)
+	projects, err := readProjects(stateDir)
+	if err != nil {
+		return nil, err
+	}
 	for _, address := range addresses {
 		address, user, _ := CutUserPart(address)
 		server := GitServer(address)
@@ -354,7 +352,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		}
 		l, found := chooseLogin(given, address, "")
 		if !found {
-			if l, found = chooseLogin(stored, address, config); !found {
+			if l, found = projects[clone].loginOf(stored, address, config); !found {
 				continue
 			}
 		}
@@ -365,6 +363,9 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		if last := strings.LastIndex(config, section); last < 0 || !strings.Contains(config[last:], l.variable) {
 			config = strings.TrimSuffix(config, "\n") + "\n" + section + fmt.Sprintf("\thelper =\n\thelper = %q\n", l.helper())
 		}
+	}
+	if err := bindProject(stateDir, clone, used); err != nil {
+		return used, err
 	}
 	if config != before {
 		if err := replaceSettings(root, ".git/config", before, config, fi); err != nil {
@@ -481,8 +482,18 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "runtime: the list of the servers of the clones cannot be read: %v\n", err)
 			}
-			for _, l := range gitLogins(r.stateDir) {
-				if slices.Contains(all[name], GitServer(l.address)) || l == giteaLogin(r.stateDir) && strings.HasPrefix(name, "embedded-") {
+			projects, err := readProjects(r.stateDir)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "runtime: the list of projects cannot be read: %v\n", err)
+				return nil
+			}
+			logins, servers := gitLogins(r.stateDir), slices.Clone(all[name])
+			if l := giteaLogin(r.stateDir); l.password != "" && strings.HasPrefix(name, "embedded-") {
+				servers = append(servers, GitServer(l.address))
+			}
+			slices.Sort(servers)
+			for _, server := range slices.Compact(servers) {
+				if l, found := projects[name].loginOf(logins, server, ""); found {
 					used = append(used, l)
 				}
 			}

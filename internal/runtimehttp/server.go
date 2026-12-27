@@ -315,6 +315,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/git-providers", s.gitProvidersHandler)
 	mux.HandleFunc("/api/v1/git-providers/", s.gitProviderByID)
 	mux.HandleFunc("/api/v1/repo-address", s.repoByAddress)
+	s.setupRoutes(mux)
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
@@ -783,6 +784,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			RegisteredAt string                  `json:"registered_at"`
 			HasToken     bool                    `json:"has_token"`
 			CommitName   string                  `json:"commit_name,omitempty"`
+			Login        string                  `json:"login,omitempty"`
 		}
 		var out []safeProvider
 		for _, p := range providers {
@@ -790,10 +792,11 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 				ID:           p.ID,
 				Kind:         p.Kind,
 				RepoURL:      p.RepoURL,
-				DisplayName:  p.DisplayName,
+				DisplayName:  p.Name(),
 				RegisteredAt: p.RegisteredAt.UTC().Format(time.RFC3339),
 				HasToken:     p.Token != "",
 				CommitName:   p.CommitName,
+				Login:        p.Login,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"providers": out})
@@ -817,41 +820,35 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 		typed.CleanAddress()
 		req.RepoURL, req.Token, req.DisplayName = typed.RepoURL, typed.Token, typed.DisplayName
 
-		id := string(req.Kind) + ":" + req.RepoURL
-		if req.Kind == runtime.GitProviderEmbedded {
-			id = "embedded"
-		}
-		name := req.DisplayName
-		if name == "" {
-			name = req.RepoURL
-		}
 		p := &runtime.GitProvider{
-			ID:           id,
+			ID:           "embedded",
 			Kind:         req.Kind,
 			RepoURL:      req.RepoURL,
 			Token:        req.Token,
 			User:         typed.User,
-			DisplayName:  name,
+			DisplayName:  req.DisplayName,
 			RegisteredAt: time.Now().UTC(),
 		}
 		// Nothing is saved that does not work: a token that is refused, an address
 		// that is typed wrong, or a server that does not answer.
-		if req.Kind != runtime.GitProviderEmbedded {
-			if err := p.Look(r.Context()); err != nil {
-				status, words := gitHostWords(req.Kind, req.RepoURL, err)
-				writeJSON(w, status, map[string]any{"error": words})
-				return
-			}
+		connect := func() error { return runtime.ConnectGitProvider(r.Context(), s.rt.StateDir(), p) }
+		if req.Kind == runtime.GitProviderEmbedded {
+			connect = func() error { return runtime.UpsertGitProvider(s.rt.StateDir(), p) }
 		}
-		if err := runtime.UpsertGitProvider(s.rt.StateDir(), p); err != nil {
+		if err := connect(); errors.Is(err, runtime.ErrNotSaved) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
+		} else if err != nil {
+			status, words := gitHostWords(req.Kind, req.RepoURL, err)
+			writeJSON(w, status, map[string]any{"error": words})
+			return
 		}
+		s.discovery.Forget(p.ID) // what an earlier token saw
 		s.rt.RecordEvent(runtime.Event{
 			Kind: "git_provider_registered", Actor: "operator",
-			Body: fmt.Sprintf("registered git provider %q (%s)", name, req.Kind),
+			Body: fmt.Sprintf("registered git provider %q (%s)", p.Name(), req.Kind),
 		})
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": p.ID, "login": p.Login, "name": p.Name()})
 
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -881,6 +878,10 @@ func (s *Server) gitProviderByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "" {
 		http.NotFound(w, r)
+		return
+	}
+	if (&runtime.GitProvider{ID: id}).OfInstallation() {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "This account comes with the installation, so it can only be removed there."})
 		return
 	}
 	if err := runtime.DeleteGitProvider(s.rt.StateDir(), id); err != nil {
@@ -1224,6 +1225,9 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			keep = server != "" && server == runtime.GitServer(p.RepoURL)
 			if keep || strings.HasPrefix(server, "https:") {
 				user, password = cmp.Or(user, p.User), p.Token
+			}
+			if keep {
+				dir = s.rt.ProjectDir(dir, p)
 			}
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)

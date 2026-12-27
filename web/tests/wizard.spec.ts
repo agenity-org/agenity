@@ -65,7 +65,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('.card', { hasText: 'GitLab' }).click();
     await page.getByPlaceholder('paste here').fill('x');
     await page.getByRole('button', { name: 'Save + Connect' }).click();
-    await expect(page.locator('.connect-error')).toBeVisible();
+    await expect(page.locator('.git-account').getByRole('alert')).toBeVisible();
     await look('2-repo-token-refused');
     await page.locator('.card', { hasText: 'GitHub' }).click();
     await page.locator('.repo', { hasText: 'two' }).click();
@@ -561,7 +561,7 @@ test.describe('a changed choice', () => {
     await toRepo(page, 'Solo');
     await card(page, 'GitHub').click();
     await page.locator('.repo', { hasText: 'two' }).click();
-    await page.getByRole('button', { name: 'Use a different token' }).click();
+    await page.getByRole('button', { name: 'Another account, or a new token' }).click();
     await page.getByPlaceholder('paste here').fill('good');
     await page.getByRole('button', { name: 'Save + Connect' }).click();
     await expect(page.locator('.repo', { hasText: 'one' })).toBeVisible();
@@ -1024,18 +1024,19 @@ test.describe('a lead decides', () => {
     api.sessions = [agent('lead', { team: 'first', plan: { goal: 'x' } })];
     api.untrusted = '/work/shop';
     api.launchError = 'this folder has settings of its own';
+    api.repos = { embedded: ['agenity/shop'] };
     await open(page);
     await page.getByRole('button', { name: '✦ New work' }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
     await expect(start.getByRole('button', { name: 'Go on with lead in first' })).toBeVisible();
     await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
-    await start.getByRole('button', { name: 'Change' }).click();
+    await start.getByRole('button', { name: 'Change the lead' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
     await start.getByRole('textbox').first().fill('Repair the login');
-    await start.getByLabel('It is about code that I already have').check();
-    await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
-    await start.locator('.card .card', { hasText: 'Built-in' }).click();
-    await start.locator('#new-sb').fill('shop');
+    await expect(start.locator('.project')).toContainText('A new project, repair-login, on The built-in Git server.');
+    await start.getByRole('button', { name: 'Change the project' }).click();
+    await start.getByRole('radio', { name: 'agenity/shop' }).check();
+    await expect(start.locator('.project')).toContainText('Project agenity/shop on The built-in Git server.');
     await start.getByRole('button', { name: 'Send' }).click();
     await expect(start.getByRole('alert')).toContainText('this folder has settings of its own');
     await start.getByRole('button', { name: 'Trust this folder and start' }).click();

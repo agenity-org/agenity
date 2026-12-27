@@ -39,7 +39,8 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Daemon | `cmd/run.go` | Built and used: `agenity run` |
 | Runtime: agents, teams, secrets | `internal/runtime/` | Built and used |
 | Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
-| Registers: programs, sources of models, places | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
+| Registers: programs, sources of models, places, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
+| Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
@@ -64,10 +65,26 @@ the secret files and the briefing (role, peers, skills, canon), makes a credenti
 agent.
 
 **What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
-with which models and prices, which places. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
+with which models and prices, which places, which Git servers the installation brings. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
 entries and replaces them by their `id`; it counts without a restart, and an entry that is wrong is refused with the reason. An entry can
 start any program and name any address for a key, so nobody but the installation writes there. The fields are described in
 `internal/register/register.go`.
+
+**The setup comes first.** `GET /api/v1/setup` says what is there and what is missing: a subscription that can start an agent, a Git
+account, a place. It calculates that from the vault, the Git accounts and the registers each time, and stores only what a person chose
+(`PUT`: the places, the account that is offered first, that the setup was finished). So an installation that has all three, by an update or
+from its own files, is done without a question. The page (`Begin.svelte`) shows the setup while something is missing, and else the page of
+the lead. Models at an address of a person's own become an entry of the register, in the state folder. Only sources of models are read from
+there: a program names a command, and an agent without a container could write one.
+
+**A Git account is a person on a server** (`internal/runtime/git_accounts.go`). The daemon asks the server who a token belongs to before it
+keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the
+account that it was opened with. Everything that is done for it goes with that account: clone, fetch and push, the name on the commits, the
+Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
+themselves. New work always has a project; a new one is a repository that `POST /api/v1/projects` makes on the account.
+Where the installation brings its Git server, that one is chosen already, and each person connects their own account there with a token. Its
+entry can name a client for a sign-in instead (`client_id`: OAuth, authorization code with PKCE). The setup shows that way, but it is not
+built: such a token ends after a short time, and the agents that run would need each new one.
 
 **The first agent** starts with the first message of a person. The daemon itself needs no model. `leadOn` in `web/src/lib/register.js` picks
 the program and the model: of the sources that have an account, the model with `leads`, then the one that did best at leading. An account is
@@ -196,7 +213,10 @@ agent at `/workspace`; without containers, sign-ins and conversations in the per
 |---|---|---|
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
 | Keys and accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
-| Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it |
+| Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
+| Projects: address, account and last use of each clone | `projects.json` | Yes |
+| What a person chose in the setup | `setup.json` | Yes |
+| Sources of models that a person added by their address, without the key | `register/` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |

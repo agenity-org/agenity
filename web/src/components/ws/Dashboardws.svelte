@@ -51,7 +51,8 @@
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
-  import LeadStart from './LeadStart.svelte';
+  import Begin from '../setup/Begin.svelte';
+  import { stepOfAddress } from '../../lib/setup.js';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
@@ -1154,6 +1155,8 @@
   // Without agents the panes for them are empty: then the page says how to begin.
   let nobody = $derived(none && !!activeWs
     && T.leaves(activeWs.layout).some((l) => ['terminal', 'transcript', 'changes'].includes(l.widget)));
+  // A reload in the middle of the setup goes on there, also over the agents that there are.
+  $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };
     showPane(id);
@@ -1465,7 +1468,7 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
-          {#if !showWizard && !showStart}<LeadStart {sessions} onstarted={onLeadStarted} onteam={() => (showWizard = true)} />{/if}
+          {#if !showWizard && !showStart}<Begin {sessions} onstarted={onLeadStarted} onteam={() => (showWizard = true)} />{/if}
         {:else if phoneLeaf}
           <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
         {:else if showAgentSelector}
@@ -1547,7 +1550,7 @@
 
     {#if showStart}
       <div class="wizard-overlay" role="dialog" aria-label="New work" style={phoneFit}>
-        <LeadStart {sessions} onstarted={onLeadStarted} onteam={() => { showStart = false; showWizard = true; }} onclose={() => (showStart = false)} />
+        <Begin {sessions} onstarted={onLeadStarted} onteam={() => { showStart = false; showWizard = true; }} onclose={() => (showStart = false)} />
       </div>
     {/if}
     {#if showWizard}

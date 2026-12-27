@@ -37,6 +37,8 @@
        button; heading-level "Retry N failed agents" too.
 -->
 <script>
+  import { ask } from '../../lib/setup.js';
+  import { sameAddress } from '../../lib/git.js';
   import { onDestroy } from 'svelte';
   import PreflightChecks from './PreflightChecks.svelte';
 
@@ -100,13 +102,20 @@
       const list = Array.isArray(j?.sessions) ? j.sessions
                  : Array.isArray(j) ? j : [];
       liveAgentNames = new Set(list.map(s => s.name).filter(Boolean));
-      const folder = '/workspaces/' + folderOf(selection?.repo);
-      sameFolder = list.filter(s => s.live && !s.exited && (s.cwd || '').endsWith(folder)).map(s => s.name);
+      const folder = await ownFolder(selection?.repo);
+      sameFolder = folder ? list.filter(s => s.live && !s.exited && (s.cwd || '').endsWith('/workspaces/' + folder)).map(s => s.name) : [];
     } catch {}
   }
   // Agents on one repository work in one folder. The daemon names it after the
   // address without a user in it, a built-in one after its name.
   let sameFolder = $state([]);
+  // Another account of the same server has a folder of its own, which the daemon knows.
+  async function ownFolder(repo) {
+    const address = repo?.clone_url, by = repo?.provider_id || repo?.token_id || '';
+    if (!address) return folderOf(repo);
+    const clones = ((await ask('/projects').catch(() => ({}))).projects || []).filter((p) => sameAddress(p.address, address));
+    return clones.find((p) => p.account === by)?.folder ?? (clones.some((p) => p.account) ? '' : folderOf(repo));
+  }
   function folderOf(repo) {
     const id = repo?.kind === 'builtin'
       ? 'embedded-' + (repo.full_name || '').split('/').pop()

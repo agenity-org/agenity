@@ -345,7 +345,7 @@ func TestTypedPasswordIsInNoAddress(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil || made.ID == "" {
 				t.Fatalf("the git server is not accepted: %d %s", rec.Code, rec.Body)
 			}
-			if want := "gitea:" + h.url; made.ID != want {
+			if want := "gitea:" + h.url + "#ada"; made.ID != want {
 				t.Errorf("id %q, want %q", made.ID, want)
 			}
 			h.mu.Lock()
