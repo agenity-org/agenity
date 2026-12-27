@@ -1077,6 +1077,7 @@ type SpawnSpec struct {
 
 	startedBy string   // the ID of the agent that asked for it, "" when a person did
 	further   []string // the IDs of those above that one, the nearest first
+	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -1186,6 +1187,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	program, _ := register.Current().Program(spec.AgentSlug)
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program)) // once: the variables that it can come from go
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
@@ -1215,8 +1217,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
 	}
-	if source, ok := sourceOf(program, r.modelOf(program, spec)); ok {
-		spec.Env = source.withoutOtherKeys(spec.Env, r.gated(program, source, spec))
+	if source, ok := sourceOf(program, spec.runsOn); ok || program.AnySource {
+		spec.Env = r.withoutOtherKeys(source, spec.Env, !ok || r.gated(program, source, spec))
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
@@ -1229,7 +1231,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the file-mount entrypoint script + the container could idle-exit
 	// before any operator interaction lands.
 	r.mu.Lock()
-	d.runsOn = r.modelOf(program, spec)
+	d.runsOn = spec.runsOn
 	r.mu.Unlock()
 	keys, err := r.modelKeys(program, spec)
 	if err != nil {

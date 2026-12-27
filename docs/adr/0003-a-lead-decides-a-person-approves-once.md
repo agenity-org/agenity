@@ -17,7 +17,8 @@ measured results, places; never a key), cuts the work into pieces and proposes a
 which kinds of helpers, how many at the same time, how much money. The fixed teams stay for whoever wants them.
 
 **2. A person says yes once, to limits and not to steps.** They can lower or raise both numbers, ask for a change, or say no. Before the
-yes, nobody below the lead starts. After it, the lead starts and stops helpers without asking, within the plan.
+yes, nobody below the lead starts. After it, the lead starts and stops helpers without asking, within the plan. The answer names the plan
+that the person read: when the lead proposed another one meanwhile, it does not count, and the page asks to read again.
 
 **3. The daemon holds the limits, not the briefing.** The check runs in `reserve`, under the lock that also makes the place of a new
 agent, so that two starts at the same moment cannot both take the last one. It counts everyone below the lead: a helper that starts
@@ -38,7 +39,10 @@ there; the daemon keeps the goal, the plan and what was used.
 
 - The counted money is the price in the register times the tokens that the provider reports. It is not the provider's bill. A model
   without a price in the register counts as used calls without a sum, and no limit in dollars can stop it.
-- Calls that are under way when the limit is reached still end and are counted, so the sum can go over the limit by those.
+- Calls that are under way when the limit is reached still end and are counted, so the sum can go over the limit by those, at most 32 for
+  each agent. A helper that is stopped during a call is paid for by those above it.
+- When a person removes the lead, its limits do not go with it. Its helpers stay, start nobody any more, and ask the person before they use
+  more money.
 - Programs that know only their maker's own address do not go through the daemon. Their use is not counted, and the limit in dollars does
   not hold for them; the number of helpers does. The plan names them to the person, and shows no sum when nothing in it is counted.
 - Rejected: a planner in the daemon (a second, worse agent, with rules in code); a yes for each start (the person becomes the
@@ -47,8 +51,8 @@ there; the daemon keeps the goal, the plan and what was used.
 
 ## How it was tried
 
-- With the real OpenCode and a stand-in for the model: goal, plan, yes, a helper with a credential of its own, its work, its end, and the
-  report to the person.
+- With the real OpenCode and the real Claude Code and a stand-in for the model: goal, plan, yes, a helper with a credential of its own, its
+  work, its end, and the report to the person. OpenCode also in containers of podman and Docker, where neither agent could read the key.
 - With a real model (DeepSeek V4.1 Flash) in a pretended repository, where no command was really run: three goals. For a typing error and
   for a slow page it proposed to work alone. For two new downloads and a manual it proposed three kinds of helpers and gave them separate
   copies of the repository; when a helper said "done" and had made nothing, it saw that, asked again, and took the piece over.

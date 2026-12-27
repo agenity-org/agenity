@@ -1517,6 +1517,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 // The lead hears it as a message of the person.
 func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtime.SessionInfo) {
 	var req struct {
+		At       time.Time // of the plan that the person read
 		Yes      bool
 		Together int
 		USD      float64
@@ -1531,7 +1532,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtim
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Say what should be different."})
 		return
 	}
-	p, err := s.rt.AnswerPlan(info.Name, req.Yes, req.Together, req.USD)
+	p, err := s.rt.AnswerPlan(info.Name, req.At, req.Yes, req.Together, req.USD)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": plain(err)})
 		return

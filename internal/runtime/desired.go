@@ -50,6 +50,7 @@ type desired struct {
 	runsOn       string // the choice of its model at its last start, see ModelFor
 	spent, below Spent  // what it has used, and what those that it started have used
 	plan         *Plan  // of a lead, see plan.go
+	leadGone     string // the name of the lead that was above it, see withoutLeadLocked
 	paused       bool
 	home         string // the name whose home it has: a rename does not move the home
 	place        string // see placeLocked
@@ -111,6 +112,7 @@ type savedSpec struct {
 	StartedBy     string          `json:"started_by,omitempty"` // the ID of an agent
 	Further       []string        `json:"further,omitempty"`    // those above that one
 	Plan          *Plan           `json:"plan,omitempty"`
+	LeadGone      string          `json:"lead_gone,omitempty"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
 	Home          string          `json:"home"`
@@ -170,7 +172,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, Home: d.home,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home,
 	}
 	if d.spent.Calls > 0 {
 		s.Spent = new(d.spent)
@@ -239,7 +241,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		s.Below = &Spent{}
 	}
 	return &desired{
-		memberships: in, plan: s.Plan, spent: *s.Spent, below: *s.Below,
+		memberships: in, plan: s.Plan, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
@@ -298,6 +300,9 @@ type unsaved struct {
 func (r *Runtime) changeLocked(c changed) error {
 	if r.unsaved.agents == nil {
 		r.unsaved = unsaved{agents: map[string]bool{}, teams: map[string]bool{}}
+	}
+	for _, gone := range c.gone {
+		c.agents = append(c.agents, r.withoutLeadLocked(gone)...)
 	}
 	for _, d := range c.agents {
 		r.unsaved.agents[d.id] = true

@@ -22,6 +22,7 @@ type maker struct {
 	path, body string
 	headers    http.Header
 	answer     func(w http.ResponseWriter)
+	door       *Server // through which the agents reach it
 }
 
 func (m *maker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +62,8 @@ func gate(t *testing.T, via string) (*maker, *runtime.Runtime, string, func(name
 		}
 	}
 	rt := newRuntime(t)
-	base := serve(t, New(rt))
+	m.door = New(rt)
+	base := serve(t, m.door)
 	return m, rt, base, func(name, model string, most float64) string {
 		t.Helper()
 		work := t.TempDir()
@@ -116,7 +118,7 @@ func TestAnAgentReachesItsModel(t *testing.T) {
 			runtime.Spent{Calls: 1, In: 1000, Cached: 400, Out: 50, USD: 0.00114}},
 		{"anthropic-messages", "X-Api-Key", "/messages", ask, "/base/v1/messages", "X-Api-Key", realKey,
 			[]string{`{"type":"message_start","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":800,"cache_creation_input_tokens":100,"output_tokens":1}}}`, `{"type":"message_delta","usage":{"output_tokens":50}}`},
-			runtime.Spent{Calls: 1, In: 1000, Cached: 800, Out: 50, USD: 0.00078}},
+			runtime.Spent{Calls: 1, In: 1000, Cached: 800, Written: 100, Out: 50, USD: 0.000805}},
 		{"gemini", "X-Goog-Api-Key", "/models/big/model:streamGenerateContent?alt=sse&key=mine", `{"contents":[]}`, "/base/v1beta/models/big/model:streamGenerateContent?alt=sse", "X-Goog-Api-Key", realKey,
 			[]string{`{"usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":10}}`, `{"usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":400,"candidatesTokenCount":30,"thoughtsTokenCount":20}}`},
 			runtime.Spent{Calls: 1, In: 1000, Cached: 400, Out: 50, USD: 0.00114}},

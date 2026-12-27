@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -28,6 +29,16 @@ func planHouse(t *testing.T) *Runtime {
 	r, _ := sharedHomeRuntime(t)
 	r.SetVault(&fakeVault{creds: map[string]fakeCred{"house": {meta: VaultCredMeta{ID: "house", Provider: "house-api"}, value: "a-key"}}})
 	return r
+}
+
+// planTime names the plan of the agent that is there now, as the page does after it showed it.
+func planTime(r *Runtime, name string) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.wantedLocked(name); d != nil && d.plan != nil {
+		return d.plan.At
+	}
+	return time.Time{}
 }
 
 func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
@@ -79,16 +90,16 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 	}
 	_, err = start(lead, "early", "house/small")
 	refused("while the plan waits", err, "no plan that a person approved")
-	if p, err := r.AnswerPlan("lead", false, 0, 0); err != nil || p.State != PlanNone {
+	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), false, 0, 0); err != nil || p.State != PlanNone {
 		t.Fatalf("no: %+v, %v", p, err)
 	}
-	if _, err := r.AnswerPlan("lead", true, 2, 3); err == nil {
+	if _, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 3); err == nil {
 		t.Error("a plan that was answered was approved afterwards")
 	}
 	if err := r.ProposePlan(lead, plan); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := r.AnswerPlan("lead", true, 2, 4); err != nil || p.State != PlanApproved || p.USD != 4 {
+	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 4); err != nil || p.State != PlanApproved || p.USD != 4 {
 		t.Fatalf("yes: %+v, %v", p, err)
 	}
 	if got := r.info[r.byName["lead"]].StatSheet.TokenBudgetUSD; got != 4 {
@@ -135,12 +146,12 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 	}
 	_, err = start(lead, "third", "house/small")
 	refused("while a second plan waits", err, "approved 2 at the same time")
-	if p, err := r.AnswerPlan("lead", false, 0, 0); err != nil || p.State != PlanApproved || p.Together != 2 || p.USD != 4 {
+	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), false, 0, 0); err != nil || p.State != PlanApproved || p.Together != 2 || p.USD != 4 {
 		t.Errorf("after a no to the second plan: %+v, %v", p, err)
 	}
 
 	// More money counts at once, and for the plan too.
-	r.CountModel(ModelCall{agent: one.ID, Model: register.Model{Price: &register.Price{Out: 1}}}, Spent{Out: 5_000_000})
+	r.CountModel(ModelCall{agent: one.ID, above: []string{lead.ID}, Model: register.Model{Price: &register.Price{Out: 1}}}, Spent{Out: 5_000_000})
 	if _, err := r.ModelFor(lead, "house"); !errors.Is(err, ErrSpent) {
 		t.Errorf("the lead goes on after its helpers have used all: %v", err)
 	}
