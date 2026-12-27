@@ -13,6 +13,7 @@
   import Entry from './Entry.svelte';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
+  import { clock } from '../../lib/agentHalt.js';
   import './setup.css';
 
   let { onchange = () => {} } = $props();
@@ -21,6 +22,7 @@
   let register = $state(EMPTY);
   let vault = $state([]);
   let claude = $state([]);
+  let handOver = $state(true); // agents hand over to the next subscription by themselves
   let known = $state(false);
   let error = $state('');
   let news = $state('');
@@ -31,20 +33,43 @@
       const [r, v, c] = await Promise.all([loadRegister(), ask('/vault'), ask('/claude-accounts').catch(() => ({}))]);
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
-      claude = c.accounts || [];
+      take(c);
       known = true;
     } catch (e) {
       error = e?.message || String(e);
     }
   }
   $effect(() => { load(); });
+  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; }
+  // How full a subscription is changes while agents work.
+  const look = () => ask('/claude-accounts').then(take).catch(() => {});
+  $effect(() => { const every = setInterval(look, 30000); return () => clearInterval(every); });
+
+  const full = (q, of) => q && `${Math.round(q.used)} % of ${of} used${q.reset ? `, fresh again ${clock(q.reset)}` : ''}.`;
+  const linesOf = (a) => [
+    [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
+    a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
+    a.next && claude.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
+  ].filter(Boolean);
+  let wrong = $state('');
+  async function set(call) {
+    wrong = news = '';
+    try { await call(); } catch (e) { wrong = e?.message || String(e); }
+    await look();
+  }
+  const use = (a, value) => set(() => ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'PATCH', { use: value }));
+  const handOverNow = (a) => set(async () => {
+    await ask(`/claude-accounts/${encodeURIComponent(a.id)}/hand-over`, 'POST', {});
+    news = `The agents on ${a.label} hand over. That takes some minutes.`;
+  });
+  const byItself = (on) => set(() => ask('/claude-accounts', 'PATCH', { hand_over: on }));
 
   const rows = $derived.by(() => {
     const places = register.places.map((p) => p.account).filter(Boolean); // they stand in their own step
     const added = (account) => account.startsWith('own-');
     return [
       ...claude.map((a) => ({
-        id: a.id, name: a.label, again: a.id, wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
+        id: a.id, name: a.label, again: a.id, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
         about: ['Claude', a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
         // The one of this computer a person ends in their own terminal.
         remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
@@ -140,10 +165,21 @@
       {#each rows as r (r.id)}
         <Entry {...r}>
           {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(CLAUDE, r.again)}>Sign in again</button>{/if}
+          {#if r.claude && claude.length > 1}
+            <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
+              <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option>
+            </select></label>
+            {#if r.claude.agents && !r.claude.moves}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
+          {/if}
         </Entry>
       {/each}
     </ul>
   {/if}
+  {#if claude.length > 1}
+    <label class="tick"><input type="checkbox" checked={handOver} onchange={(e) => byItself(e.currentTarget.checked)} />
+      When a subscription is nearly used up, its agents hand their work over to the next one. Without this they pause until it is fresh again.</label>
+  {/if}
+  {#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
   <p role="status" hidden={!news}>{news}</p>
 
   {#if known && rows.length}
@@ -200,3 +236,9 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .for { color: var(--calm-fg-muted); }
+  .setup .for select { width: auto; min-height: 1.8rem; padding: 0.1rem 0.4rem; font-size: inherit; }
+  .tick { margin: 0 0 0.8rem; color: var(--calm-fg-muted); font-size: 0.85rem; }
+</style>

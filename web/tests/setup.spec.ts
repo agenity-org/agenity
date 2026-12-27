@@ -214,6 +214,43 @@ test('what an installation says beforehand is filled in, and the rest is asked',
   await expect(step(page, 'Git accounts')).toContainText('ada at git.example.com');
 });
 
+test('of several subscriptions a person sees how full they are, who works on them and which one is next', async ({ page }, info) => {
+  isNew();
+  const at = (hours: number) => new Date(Date.now() + hours * 3600e3).toISOString();
+  api.claude = [
+    { id: 'c1', label: 'Work', use: '', five_hours: { used: 93.4, reset: at(2) }, week: { used: 41, reset: at(70) }, agents: ['helper', 'lead'] },
+    { id: 'c2', label: 'Home', use: '', next: true },
+  ];
+  await open(page, 'dark', '/app/?setup=subscriptions');
+  const row = (name: string) => part(page, 'Subscriptions').getByRole('listitem').filter({ hasText: name });
+  await expect(row('Work')).toContainText(/93 % of the five hours used, fresh again .*at .+\. 41 % of the week used, fresh again on .+ at .+\./);
+  await expect(row('Work')).toContainText('At work: helper, lead.');
+  await expect(row('Home')).toContainText('It is next');
+  await expect(row('Home').getByRole('button', { name: /Hand over/ })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('subscriptions.png') });
+  expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
+
+  await row('Home').getByLabel('What Home is for').selectOption({ label: 'helpers' });
+  await expect.poll(() => api.claude[1].use).toBe('helpers');
+  const byItself = page.getByRole('checkbox', { name: /its agents hand their work over to the next one/ });
+  await expect(byItself).toBeChecked();
+  await byItself.uncheck();
+  await expect.poll(() => api.handOver).toBe(false);
+  api.accountInUse = 'none of your other subscriptions can take them over now';
+  await page.getByRole('button', { name: 'Hand over the work on Work now' }).click();
+  await expect(part(page, 'Subscriptions').getByRole('alert')).toHaveText(api.accountInUse);
+  api.accountInUse = '';
+  await page.getByRole('button', { name: 'Hand over the work on Work now' }).click();
+  await expect(row('Work')).toContainText('Handing over: helper, lead.');
+  await expect(part(page, 'Subscriptions').getByRole('alert')).toHaveCount(0);
+
+  api.claude = [{ id: 'c1', label: 'Work' }]; // with one there is nothing to choose
+  await page.reload();
+  await expect(row('Work')).toBeVisible();
+  await expect(part(page, 'Subscriptions').getByRole('checkbox')).toHaveCount(0);
+  await expect(part(page, 'Subscriptions').getByRole('combobox')).toHaveCount(0);
+});
+
 test('an update never sees the setup', async ({ page }) => {
   isNew();
   api.claude = [CLAUDE];

@@ -4,6 +4,7 @@
   Props:
     name, about    what a person reads
     says           its state in a word or two; with wrong it needs the person
+    lines          more about it, each in a line of its own
     installation   the installation brings it: nobody removes it here
     remove()       takes it out, and throws an error with words for a person
     children       more to do with it
@@ -11,7 +12,7 @@
 <script>
   import { tick } from 'svelte';
 
-  let { name, about = '', says = '', wrong = false, installation = false, remove = null, children } = $props();
+  let { name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
 
   let sure = $state(false);
   let busy = $state(false);
@@ -45,6 +46,7 @@
     {#if installation}<span class="mark">from your installation</span>{/if}
     {#if says}<span class:bad={wrong} class="says">{says}</span>{/if}
   </div>
+  {#each lines as line (line)}<p class="line">{line}</p>{/each}
   <div class="do">
     {@render children?.()}
     {#if remove && !installation}
@@ -69,4 +71,5 @@
   .what .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; }
   .do { display: flex; flex-wrap: wrap; gap: 0 1rem; font-size: 0.85rem; }
   p { margin: 0.3rem 0 0 !important; }
+  .line { color: var(--calm-fg-muted); font-size: 0.85rem; }
 </style>

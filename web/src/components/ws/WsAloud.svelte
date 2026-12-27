@@ -38,8 +38,8 @@
 
   const nameOf = (l) => { try { return new Intl.DisplayNames([navigator.language], { type: "language" }).of(l); } catch { return l; } };
   const at = (what) => `/api/v1/teams/${encodeURIComponent(aloud.team)}/${what}`;
-  // Written to the person: it names nobody else whom it went to.
-  const forMe = (m) => m.author !== "operator" && !m.reached_nobody && ![m.delivered, m.undelivered, m.failed].some((l) => l?.length);
+  // Written to the person: it names nobody else whom it went to, and is no line of Agenity.
+  const forMe = (m) => m.author !== "operator" && m.kind !== "alert:shift" && !m.reached_nobody && ![m.delivered, m.undelivered, m.failed].some((l) => l?.length);
 
   function start(team, messages) {
     stop();
