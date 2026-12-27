@@ -75,6 +75,15 @@ type desired struct {
 	output string    // the last line it printed. Not saved: nobody knows what is in it
 	halt   *Halt     // it waits for a Claude sign-in; see waitsForSignIn
 
+	// The shift from one subscription to another, see shifts.go.
+	shift  *shift     // it is to hand over
+	took   *took      // it goes on with the work of another one, or is about to
+	before []earlier  // whose work that was, the last one first
+	led    string     // it was the lead, and this one is it now: it only answers that one
+	ends   time.Time  // then: until when
+	rests  *time.Time // it waits until its subscription is fresh again
+	volume string     // the one that it works in, "" for its own
+
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
 	madeTeam *Team    // the team that it made
@@ -121,6 +130,12 @@ type savedSpec struct {
 	LeadGone      string          `json:"lead_gone,omitempty"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
+	Shift         *shift          `json:"shift,omitempty"`
+	Took          *took           `json:"took,omitempty"`
+	Before        []earlier       `json:"before,omitempty"`
+	Led           string          `json:"led,omitempty"`
+	Rests         *time.Time      `json:"rests,omitempty"`
+	Volume        string          `json:"volume,omitempty"`
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
 	Home          string          `json:"home"`
@@ -186,6 +201,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
 		Where: d.spec.Where, Far: d.far,
+		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume,
 	}
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
@@ -257,6 +273,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
+		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -404,7 +421,10 @@ func (r *Runtime) saveUnsavedLocked() error {
 	r.unsaved = left
 	if r.sharedHome() { // else the note goes with the home
 		for _, id := range change.RemoveAgents {
-			go func() { _ = os.Remove(filepath.Join(r.stateDir, "talks", id)) }() // everybody waits for the lock
+			go func() { // everybody waits for the lock
+				_ = os.Remove(filepath.Join(r.stateDir, "talks", id))
+				_ = os.Remove(filepath.Join(r.stateDir, "talks", id+useEnds))
+			}()
 		}
 	}
 	return wrong
@@ -862,7 +882,6 @@ func (r *Runtime) notesTalk(d *desired, t talk, home string) []string {
 	if err != nil {
 		return nil
 	}
-	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	command := `id=$(sed -n 's/.*"session_id" *: *"\([0-9a-fA-F-]*\)".*/\1/p'); umask 022; ` +
 		`[ -n "$id" ] && mkdir -p ` + quoted(dir) + ` && ln -sfn ` + t.start + `/"$id" ` + quoted(filepath.Join(dir, d.id)) + `; exit 0`
 	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{

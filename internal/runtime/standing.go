@@ -54,6 +54,11 @@ type Standing struct {
 
 	Tickets []Ticket // that it was given
 
+	// Led is the name of the lead that came after it: it only answers that one. Takes is the
+	// name of the lead whose place it will take; until then it starts and tells nothing. See
+	// shifts.go.
+	Led, Takes string
+
 	id, startedBy string
 }
 
@@ -94,6 +99,12 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
 		s.Stopped, s.Tickets = d.stopped, d.tickets
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
+		if next := r.desired[d.led]; next != nil {
+			s.Led = next.spec.Name
+		}
+		if d.took != nil && r.desired[d.took.From] != nil {
+			s.Takes = r.desired[d.took.From].spec.Name
+		}
 		is(d.spec.Role)
 	}
 	if info := r.info[r.byName[name]]; info != nil {
@@ -194,6 +205,9 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 			if d.plan != nil {
 				c.Plan = new(*d.plan)
 			}
+			if c.Shift = d.inShift(); d.led == "" {
+				c.Rests = d.rests
+			}
 		}
 	}
 	return c
@@ -208,6 +222,15 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 			spec.place, spec.Skills = d.place, d.spec.Skills
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal
+			}
+			spec.startedBy = d.spec.startedBy
+			if d.took != nil {
+				spec.tookOver = d.took.Text
+				if lead := r.desired[d.took.From]; lead != nil && lead.plan != nil {
+					spec.Goal = lead.plan.Goal
+				} else if d.took.From == "" && r.leadsNowLocked(d) {
+					spec.tookOver += tookOverSince
+				}
 			}
 		}
 		r.mu.Unlock()

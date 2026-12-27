@@ -187,6 +187,10 @@ type SessionInfo struct {
 	ComingBack *ComingBack `json:"coming_back,omitempty"`
 
 	Halt *Halt `json:"halt,omitempty"` // why it runs and does not answer; set by Agents
+	// Shift says that it hands over ("hands_over"), will be the lead ("next") or was it
+	// ("before"), and Rests until when it pauses; see shifts.go.
+	Shift string     `json:"shift,omitempty"`
+	Rests *time.Time `json:"rests,omitempty"`
 
 	container string // the name it was started with; a rename does not reach its container
 	goesOn    bool   // as in SpawnSpec
@@ -364,6 +368,7 @@ type Runtime struct {
 	vault VaultProvider
 
 	claude claudeAccounts // see claude_accounts.go
+	shifts shifts         // see shifts.go
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -867,6 +872,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		peers:            NewPeerRegistry(),
 		accountsEvery:    30 * time.Second,
 		loginLimit:       loginLimit,
+		shifts:           shifts{rules: shiftRules(os.Getenv("CHEPHERD_SHIFT_RULES")), every: 10 * time.Second, quiet: 45 * time.Second, wake: make(chan struct{}, 1)},
 
 		shepherdHandoffTime: 15 * time.Second,
 		shepherdStartTime:   15 * time.Second,
@@ -885,6 +891,9 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		r.desiredRepo = store.DesiredAgents()
 	}
 	r.cond = sync.NewCond(&r.mu)
+	if r.shifts.shiftBook, err = readShiftBook(stateDir); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] what is known of the subscriptions cannot be read, and begins anew: %v\n", err)
+	}
 	if podman, ok := cr.(*PodmanRuntime); ok {
 		podman.tell = func(what string) { r.tell("agent-image", what) }
 	}
@@ -1001,10 +1010,12 @@ type SpawnSpec struct {
 	// It counts when none was picked, so that no start moves it to another account.
 	ClaudeAccount string
 
-	account    string // the Claude account for this start, once it is chosen. See chooseAccount.
-	claudeHome string // see Runtime.claudeHome
-	place      string // see placeLocked
-	key        apiKey // set once the variables of the agent are settled. See keepSignIn.
+	account    string  // the Claude account for this start, once it is chosen. See chooseAccount.
+	claudeHome string  // see Runtime.claudeHome
+	place      string  // see placeLocked
+	key        apiKey  // set once the variables of the agent are settled. See keepSignIn.
+	use        useNote // where Claude Code of this start notes how full its subscription is
+	tookOver   string  // the part of its briefing about the work that it goes on with, see shift_text.go
 
 	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
 	// approved it. See plan.go.
@@ -1131,6 +1142,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+	}
+	if spec.account != "" {
+		spec.use = r.useNoteOf(d, talk, agentHomeDir)
 	}
 	r.mu.Lock()
 	gitAccess := r.gitAccess
@@ -1264,7 +1278,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// a per-agent named volume. Record persistence happens here too;
 	// SessionRef gets appended after we know the session ID below.
 	ag := r.agentRecord(d, spec)
-	env = append(env, "CHEPHERD_PVC_HANDLE="+ag.PVCHandle)
+	env = append(env, "CHEPHERD_PVC_HANDLE="+cmp.Or(d.volume, ag.PVCHandle))
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), forLog(argv))
 	mounts, err := r.mounts(spec.place, spec.folder)
 	if err != nil {
@@ -1397,7 +1411,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 		fmt.Fprintf(os.Stderr, "runtime: agent attach %s: %v\n", spec.Name, err)
 	}
 	info.AgentID, info.AgentCreatedAt = d.id, d.created
-	info.PVCHandle = ag.PVCHandle
+	info.PVCHandle = cmp.Or(d.volume, ag.PVCHandle)
 
 	r.mu.Lock()
 	if r.stopping {

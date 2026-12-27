@@ -13,29 +13,45 @@ import (
 // Claude Code itself, see claude_accounts.go in the runtime. No request here carries a code, a
 // key or a sign-in: what a person types goes to the terminal of that program.
 //
-//	GET    /api/v1/claude-accounts            what is known about each
-//	PATCH  /api/v1/claude-accounts/{id}       {"name": ...}
-//	DELETE /api/v1/claude-accounts/{id}       signs it out and removes it
-//	POST   /api/v1/claude-logins              opens the window: {"account": ...}, or a new one
-//	GET    /api/v1/claude-logins/{id}         whether it is over, and whether it worked
-//	WS     /api/v1/claude-logins/{id}/attach  its terminal, as that of an agent
-//	DELETE /api/v1/claude-logins/{id}         ends it
+//	GET    /api/v1/claude-accounts                 what is known about each, and how full it is
+//	PATCH  /api/v1/claude-accounts                 {"hand_over": bool}, whether agents do it by themselves
+//	PATCH  /api/v1/claude-accounts/{id}            {"name": ...} or {"use": ...}
+//	DELETE /api/v1/claude-accounts/{id}            signs it out and removes it
+//	POST   /api/v1/claude-accounts/{id}/hand-over  its agents hand over now
+//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one
+//	GET    /api/v1/claude-logins/{id}              whether it is over, and whether it worked
+//	WS     /api/v1/claude-logins/{id}/attach       its terminal, as that of an agent
+//	DELETE /api/v1/claude-logins/{id}              ends it
 
 func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1/claude-accounts"), "/")
+	id, sub, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1/claude-accounts"), "/"), "/")
+	var body struct {
+		Name, Use *string
+		HandOver  *bool `json:"hand_over"`
+	}
+	if r.Method == http.MethodPatch && json.NewDecoder(r.Body).Decode(&body) != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
 	var err error
 	switch {
 	case id == "" && r.Method == http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": s.rt.ClaudeAccounts()})
+		all, byItself := s.rt.Subscriptions()
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself})
 		return
-	case id != "" && r.Method == http.MethodPatch:
-		var body struct{ Name string }
-		if json.NewDecoder(r.Body).Decode(&body) != nil {
-			http.Error(w, "bad json", http.StatusBadRequest)
-			return
+	case id == "" && body.HandOver != nil:
+		err = s.rt.HandsOver(*body.HandOver)
+	case sub == "hand-over" && r.Method == http.MethodPost:
+		_, err = s.rt.HandOverNow(id)
+	case id != "" && sub == "" && r.Method == http.MethodPatch && body.Use != nil:
+		err = s.rt.UseFor(id, *body.Use)
+	case id != "" && sub == "" && r.Method == http.MethodPatch:
+		name := ""
+		if body.Name != nil {
+			name = *body.Name
 		}
-		err = s.rt.NameClaudeAccount(id, body.Name)
-	case id != "" && r.Method == http.MethodDelete:
+		err = s.rt.NameClaudeAccount(id, name)
+	case id != "" && sub == "" && r.Method == http.MethodDelete:
 		err = s.rt.RemoveClaudeAccount(id)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

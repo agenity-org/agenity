@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -175,6 +176,11 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// the agent's PTY, otherwise agenity.get_task races with the
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
+	// The name can belong to the next lead by now. What was stored before that step it hears
+	// of from TakeOver, and what was stored after it comes to it here.
+	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
+		sess, info = now, is
+	}
 
 	// #615 knock pattern — write the [agenity-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as
@@ -423,6 +429,29 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		UpdatedAt:  now,
 	}
 	_ = d.taskStore.Save(ctx, rec)
+}
+
+// SentSince finds what an agent got since a time, the oldest first; see Runtime.OnSent.
+func (d *A2ADeliverer) SentSince(name string, since time.Time) (all []SentMessage) {
+	if d.taskStore == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := d.taskStore.List(ctx, persistence.TaskListOpts{RunnerSID: d.runnerSID, Newest: true, Limit: 200})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[a2a] the messages for %s cannot be read: %v\n", name, err)
+	}
+	for _, row := range rows {
+		var msg a2a.Message
+		if row.CreatedAt.Before(since) || row.State == string(a2a.TaskStateFailed) || row.State == string(a2a.TaskStateRejected) ||
+			json.Unmarshal(row.InputBlob, &msg) != nil || msg.ContextID != name {
+			continue
+		}
+		all = append(all, SentMessage{ID: row.ID, From: cmp.Or(msg.From, "daemon")})
+	}
+	slices.Reverse(all)
+	return all
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

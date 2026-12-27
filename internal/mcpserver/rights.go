@@ -21,6 +21,7 @@ var rights = map[string]right{
 	"get_task": {}, "send_to_session": {}, "alert_human": {},
 	"list": {}, "choices": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
+	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
@@ -86,10 +87,17 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if !is {
 		return &rpcErr{Code: -32601, Message: "unknown tool: " + tool}
 	}
-	if !w.agent || right.only == nil && right.also == nil && !right.person {
+	free := right.only == nil && right.also == nil && !right.person
+	if !w.agent || free && s.rt == nil {
 		return nil
 	}
 	me, runs := s.rt.StandingOf(w.Caller)
+	if why := notTheLead(tool, args, me); why != "" {
+		return &rpcErr{Code: -32004, Message: why}
+	}
+	if free {
+		return nil
+	}
 	not := no{}
 	switch {
 	case !runs:
@@ -146,6 +154,8 @@ func mayStart(s *Server, me runtime.Standing, a asked) no {
 func mayStop(s *Server, me runtime.Standing, a asked) no {
 	it, is := s.rt.Standing(a.Name)
 	switch {
+	case is && it.Takes != "":
+		return no{fmt.Sprintf("%q takes over the lead from %q. Only a person stops that", a.Name, it.Takes), true}
 	case is && it.Leads():
 		return no{fmt.Sprintf("%s, and %q is one", onlyAPerson, a.Name), true}
 	case is && !me.Leads() && !me.Started(it):

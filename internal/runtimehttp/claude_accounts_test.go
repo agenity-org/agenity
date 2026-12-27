@@ -3,6 +3,7 @@ package runtimehttp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -223,6 +224,62 @@ func TestTheCallsForAWindow(t *testing.T) {
 	}
 	if sess, _ := s.rt.Get("worker"); sess == nil {
 		t.Error("the agent was ended")
+	}
+}
+
+// A person sees how full each subscription is, says what it is for, and lets its agents hand
+// over to the next one.
+func TestAPersonLooksAfterTheShifts(t *testing.T) {
+	s, _ := claudeServer(t, "echo 'bypass permissions on'; sleep 60")
+	for _, id := range []string{"claude-1", "claude-2"} {
+		signedInTo(t, s.rt.StateDir(), id)
+	}
+	account := func(id string) map[string]any {
+		t.Helper()
+		for _, a := range answered(t, s, http.MethodGet, "/api/v1/claude-accounts", "")["accounts"].([]any) {
+			if a := a.(map[string]any); a["id"] == id {
+				return a
+			}
+		}
+		t.Fatalf("there is no %s", id)
+		return nil
+	}
+	answered(t, s, http.MethodPost, "/api/v1/sessions", `{"name":"ann","agent":"claude-code","cwd":"`+t.TempDir()+`","claude_token_id":"claude-1"}`)
+	t.Cleanup(func() { _ = s.rt.Stop("ann") })
+	if a, b := account("claude-1"), account("claude-2"); fmt.Sprint(a["agents"], a["next"], a["moves"], a["five_hours"], b["agents"], b["next"]) != "[ann] <nil> <nil> <nil> <nil> true" {
+		t.Errorf("they are %v and %v", a, b)
+	}
+
+	answered(t, s, http.MethodPatch, "/api/v1/claude-accounts", `{"hand_over":false}`)
+	if got := answered(t, s, http.MethodGet, "/api/v1/claude-accounts", ""); got["hand_over"] != false {
+		t.Errorf("turned off it says %v", got)
+	}
+	answered(t, s, http.MethodPatch, "/api/v1/claude-accounts/claude-2", `{"use":"lead"}`)
+	if a := account("claude-2"); a["use"] != "lead" || a["next"] != nil {
+		t.Errorf("for leads it is %v", a)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPost, "/claude-1/hand-over", "", http.StatusBadRequest}, // the other one is for leads
+		{http.MethodPost, "/claude-2/hand-over", "", http.StatusBadRequest}, // nobody works on it
+		{http.MethodPost, "/claude-3/hand-over", "", http.StatusNotFound},
+		{http.MethodGet, "/claude-1/hand-over", "", http.StatusMethodNotAllowed},
+		{http.MethodDelete, "/claude-2/hand-over", "", http.StatusMethodNotAllowed},
+		{http.MethodPatch, "/claude-1/hand-over", `{"name":"x"}`, http.StatusMethodNotAllowed},
+		{http.MethodPatch, "/claude-1", `{"use":"everything"}`, http.StatusBadRequest},
+		{http.MethodPatch, "/claude-3", `{"use":"lead"}`, http.StatusNotFound},
+		{http.MethodPatch, "", `{}`, http.StatusMethodNotAllowed},
+	} {
+		if rec := call(t, s, tc.method, "/api/v1/claude-accounts"+tc.path, tc.body); rec.Code != tc.want {
+			t.Errorf("%s %s: %d %s, want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)
+		}
+	}
+	answered(t, s, http.MethodPatch, "/api/v1/claude-accounts/claude-2", `{"use":""}`)
+	answered(t, s, http.MethodPost, "/api/v1/claude-accounts/claude-1/hand-over", "") // a person may, also when it is turned off
+	if a := account("claude-1"); a["moves"] != true {
+		t.Errorf("while they hand over it is %v", a)
 	}
 }
 
