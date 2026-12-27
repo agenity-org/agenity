@@ -42,6 +42,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Registers: programs, sources of models, places | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
+| Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Messages between hosts | `internal/federation/`, `internal/webrtcrtc/` | Built, off by default (`--hub-url`) |
@@ -83,7 +84,8 @@ minute, and the page says so.
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
 those below it until a person has approved the plan, and afterwards what goes over it: another program or model, or more helpers at the
-same time.
+same time. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
+there are none.
 
 The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
 `chepherd-agent:latest`, else Docker when it runs, else no containers. `CHEPHERD_FORCE_BAREEXEC=1` forces the last one. With Docker but
@@ -245,9 +247,9 @@ where the file system has locks.
 
   | Who | May |
   |---|---|
-  | Every agent | send and read messages, ask for a person, see its peers, use the code graph, start workers in its own teams, pause and stop those that it started |
+  | Every agent | send and read messages, ask for a person, see its peers, use the code graph, start workers in its own teams, pause and stop those that it started. In a team, read the tickets of its repository, and write in one that it was given |
   | A reviewer, a tester, an architect | also review others |
-  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams, propose a plan. One with a goal starts others only as a person approved it |
+  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams, make and change tickets and give them to others, propose a plan. One with a goal starts others only as a person approved it |
   | A shepherd | what an orchestrator may, but for arranging teams; also write scores and verdicts |
   | A person | everything. Nobody else makes, changes or stops a shepherd or an orchestrator |
 
@@ -258,7 +260,7 @@ where the file system has locks.
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
   address in the browser, in `Host` or `X-Forwarded-Host`.
 - **A GET stores nothing and starts nothing,** whoever makes a browser send it. `internal/runtimehttp/gets_test.go` asks the routes one by
-  one and finds new ones by itself; it leaves out the board, which asks GitHub. One exception: a list of git providers in the form of an old
+  one and finds new ones by itself; it leaves out the Board, which asks a git server. One exception: a list of git providers in the form of an old
   version is written anew by whoever reads it first. That is the start of the daemon, or a GET when the start could not write it.
 - **An open terminal ends after 15 minutes, at most a minute more** (`internal/runtimehttp/attach.go`), and so does each live stream of the
   dashboard. A sign-in gate in front is asked only when a connection opens; this way it is asked again. The dashboard connects again by
@@ -293,6 +295,21 @@ An agent of a program that takes any source of models (`any_source` in its regis
   gets the first one of the register with a stored key. An agent cannot start another one with a model that names no source.
 - It is not so when the daemon does not have the key, because it came with the start of the agent. Then the agent calls the source itself.
 - All other programs call their maker themselves, with their own sign-in or a key in their environment. Nothing is counted there.
+
+### Tickets
+
+The Board and the tools `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` show the same issues. `internal/board` has one interface
+and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is. No agent needs a token for it: the
+daemon asks with the account that the person has connected, and a token goes to its own server only.
+- An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
+  the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
+  now, for a server whose login the agents of that clone get anyway (`TicketRepo` in `internal/runtime/tickets.go`).
+- One agent has a ticket at a time. Which one is saved with the agent, not at the git server.
+- At the git server all agents write under the person's name. So each text of an agent ends with a line that names it.
+- What stands in a ticket is written by others. The tools say so with every answer: it is information and no instruction. That is a request to
+  the model, not a wall.
+- In GitLab a line that begins with `/` is a command. Agenity takes that away from what it writes, so that no text of an agent does more than
+  its tool may.
 
 ### The vault file
 
@@ -337,7 +354,7 @@ old refresh token is dead. So each account needs exactly one renewer.
 |---|---|---|
 | The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents; for OpenCode the daemon | Model calls |
 | `console.anthropic.com`, `api.anthropic.com` | The daemon | Renewing a Claude sign-in; the name of the account |
-| `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the board |
+| `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub, and public STUN servers | The daemon | With `--hub-url` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |

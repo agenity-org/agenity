@@ -14,7 +14,8 @@
 - **Or lets one of them decide.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and proposes how to go about it, with how many helpers and for how much money. You say yes once and set the limits; Agenity holds them. Then helpers come and go as the work needs them.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
 - **Talks with you.** You write to your lead or speak with it: your browser writes down what you say and reads the answers out.
-- **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
+- **Keeps the work in your tickets.** The lead makes an issue for each piece in your repository, gives it to a helper, and both keep it up to date, on GitHub, GitLab or Gitea (also Forgejo). The agents need no token for it: Agenity uses the account that you connected. Issues of Bitbucket are not supported.
+- **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, settings, and a board with those issues, where you move them yourself. Agents can ask for a person when they are stuck.
 - **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
 
 Agents that completed a full message round trip in the last test (June 2026): Claude Code, GitHub Copilot CLI, Gemini CLI, opencode, and `lean-coder`, a small agent of our own for free model tiers. See the [capability matrix](docs/AGENT-CAPABILITY-MATRIX.md) and [free agents](docs/FREE-AGENTS.md).
