@@ -1321,13 +1321,13 @@
 <div class="ws-root" data-calm-theme={theme} class:narrow class:tight class:writing={low && !inBar} style={phoneFit} onfocusin={seesField}>
   {#if takesToken === null}
     <div class="boot">
-      <span class="boot-mark">workspaces</span>
+      <span class="boot-mark">Agenity</span>
       {#if waits}<p role="status">{waits}</p><button class="again" onclick={() => location.reload()}>Load again</button>{/if}
     </div>
   {:else if needLogin}
     <div class="login">
       <div class="login-card">
-        <div class="login-mark">workspaces</div>
+        <div class="login-mark">Agenity</div>
         <h1>Welcome back</h1>
         <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
@@ -1339,7 +1339,7 @@
     <!-- ===================== TOP BAR ===================== -->
     <header class="topbar">
       <div class="top-left">
-        <span class="brand"><span class="brand-dot"></span>workspaces{#if version}<span class="brand-ver" title={version}>{version}</span>{/if}</span>
+        <span class="brand"><span class="brand-dot"></span>Agenity{#if version}<span class="brand-ver" title={version}>{version}</span>{/if}</span>
       </div>
 
       <div class="top-center">
