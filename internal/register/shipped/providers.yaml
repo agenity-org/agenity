@@ -46,6 +46,7 @@ offers:
 env: DEEPSEEK_API_KEY
 get_key: https://platform.deepseek.com/api_keys
 models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0002)
+  # skills: the public SkillsBench, 27 December 2026 (docs/adr/0004)
   - id: deepseek-flash
     name: DeepSeek V4.1 Flash
     context: 1000000
@@ -53,6 +54,7 @@ models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0
     price: {in: 0.15, cached: 0.003, out: 0.60, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
     measured: {feature: 1, fix: 1, review: 0.96, lead: 1}
     limits: {together: 2500}
+    skills: 3
   - id: deepseek-v4-pro
     name: DeepSeek V4 Pro
     context: 1000000
@@ -60,6 +62,7 @@ models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0
     price: {in: 0.66, cached: 0.022, out: 1.98, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
     measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95}
     limits: {together: 500}
+    skills: 3
 ---
 version: agenity.org/v1
 kind: provider

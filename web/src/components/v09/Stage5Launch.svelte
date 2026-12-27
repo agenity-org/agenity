@@ -312,7 +312,7 @@
         owned_skills_scope: m.owned_skills_scope || {},
         account_id: accountID,
         claude_token_id: accountID,
-        system_prompt: firstSkill.prompt_override || firstSkill.org_override_body || '',
+        system_prompt: firstSkill.org_override_body || firstSkill.prompt_override || '',
         stat_sheet: statSheet,
         // #725 — Graphify code-graph plugin. Default ON (build-on-spawn);
         // operator opts out per launch via the Plugins toggle below.

@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **The lead gives its helpers skills that suit the model.** A skill is a text that says how a kind of work is done well. Some models do much better with a few of them, the newest Claude models do not need them. The plan names them, so you see who gets what ([why](docs/adr/0004-skills-by-the-model-and-the-piece-of-work.md)).
+
+### Fixed
+
+- **An agent gets all skills of its role.** Until now only the first one reached it, and nothing said so.
+
 ## [0.16.0] — 2026-12-27
 
 Work begins with a conversation with one agent, not with a form.

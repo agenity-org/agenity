@@ -104,7 +104,7 @@
         <h3>Who helps</h3>
         <ul>
           {#each shown.agents as a}
-            <li><strong>{a.does}</strong><span>{a.program}{a.model ? `, ${a.model}` : ''}</span></li>
+            <li><strong>{a.does}</strong><span>{a.program}{a.model ? `, ${a.model}` : ''}{a.skills?.length ? `, with the skills ${a.skills.join(', ')}` : ''}</span></li>
           {/each}
         </ul>
       {:else}

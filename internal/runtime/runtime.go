@@ -36,6 +36,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/scrummaster"
+	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/google/uuid"
 )
 
@@ -1030,6 +1031,10 @@ type SpawnSpec struct {
 	MemberBrief  string         // then: its briefing there
 	SystemPrompt string         // optional override for the agent's system prompt
 	StatSheet    AgentStatSheet // optional override for the default per-role stat sheet
+
+	// Skills are the IDs of what it gets from the library, see skills.go.
+	Skills []string
+	skills []skills.Skill
 
 	// RepoURL is the lossless clone_url the operator selected in Stage 2
 	// (#651). Carried straight onto SessionInfo.RepoURL so the dashboard

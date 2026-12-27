@@ -93,6 +93,7 @@ type savedSpec struct {
 	FolderAt      string          `json:"folder_at,omitempty"`
 	FolderReal    string          `json:"folder_real,omitempty"`
 	SystemPrompt  string          `json:"system_prompt,omitempty"`
+	Skills        []string        `json:"skills,omitempty"`
 	StatSheet     AgentStatSheet  `json:"stat_sheet"`
 	RepoURL       string          `json:"repo_url,omitempty"`
 	GitAccess     bool            `json:"git_access,omitempty"`
@@ -168,7 +169,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	s := savedSpec{
 		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role, Out: new(d.out),
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
-		SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
+		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
@@ -247,7 +248,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
-			SystemPrompt: s.SystemPrompt, StatSheet: s.StatSheet,
+			SystemPrompt: s.SystemPrompt, Skills: s.Skills, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,

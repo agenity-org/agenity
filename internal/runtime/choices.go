@@ -14,6 +14,7 @@ type Choices struct {
 	Programs  []ProgramChoice  `json:"programs"`
 	Providers []ProviderChoice `json:"providers"`
 	Places    []PlaceChoice    `json:"places"`
+	Skills    []SkillChoice    `json:"skills"`
 	Problems  []string         `json:"problems,omitempty"`
 }
 
@@ -42,10 +43,16 @@ type AccountChoice struct {
 	Label string `json:"label"`
 }
 
-// Choices reads the registers.
+// SkillChoice is a skill of the library: a text that says how a kind of work is done well.
+type SkillChoice struct {
+	ID   string `json:"id"`
+	What string `json:"what"`
+}
+
+// Choices reads the registers and the library.
 func (r *Runtime) Choices() Choices {
 	set := register.Current()
-	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Problems: set.Problems}
+	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Skills: r.skillChoices(), Problems: set.Problems}
 	for _, p := range set.Programs {
 		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}}
 		for _, s := range set.Providers {
@@ -96,7 +103,7 @@ func (r *Runtime) installed(p register.Program) bool {
 // source of models with an account, sources without an account, and places that are not ready.
 // A model has the name there with which an agent is started: source/model.
 func (c Choices) ForAgents() Choices {
-	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}}
+	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Skills: c.Skills}
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
 		if len(s.Accounts) > 0 {
