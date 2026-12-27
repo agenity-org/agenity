@@ -1,0 +1,262 @@
+##### in a container, no account, no model
+arg /usr/local/bin/gemini
+arg --yolo
+arg --model
+arg gemini-3.1-flash-lite
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+text state/agents/a1/home/.gemini/GEMINI.md (10363 bytes, 68a23a638347b36300941920bc)
+file state/agents/a1/home/.gemini/settings.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "trust": true
+    }
+  },
+  "model": {
+    "name": "gemini-3.1-flash-lite"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    },
+    "folderTrust": {
+      "enabled": false
+    }
+  }
+}
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in a container, every account, a model and a prompt
+arg /usr/local/bin/gemini
+arg --yolo
+arg --model
+arg gemini-3.1-flash-lite
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env GEMINI_API_KEY=value-of-google-api
+text state/agents/a1/home/.gemini/GEMINI.md (10363 bytes, 68a23a638347b36300941920bc)
+file state/agents/a1/home/.gemini/settings.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "trust": true
+    }
+  },
+  "model": {
+    "name": "gemini-3.1-flash-lite"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    },
+    "folderTrust": {
+      "enabled": false
+    }
+  }
+}
+file state/agents/a1/secrets/spawn-N/gemini-creds
+value-of-gemini-oauth
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in the person's home, no account, no model
+arg /usr/local/bin/gemini
+arg --yolo
+arg --model
+arg gemini-3.1-flash-lite
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+text home/.gemini/GEMINI.md (10363 bytes, 68a23a638347b36300941920bc)
+file home/.gemini/settings.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "trust": true
+    }
+  },
+  "model": {
+    "name": "gemini-3.1-flash-lite"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    },
+    "folderTrust": {
+      "enabled": false
+    }
+  }
+}
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+also state/shared-home/HASH
+also state/shared-home/HASH
+
+##### in the person's home, every account, a model and a prompt
+arg /usr/local/bin/gemini
+arg --yolo
+arg --model
+arg gemini-3.1-flash-lite
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env GEMINI_API_KEY=value-of-google-api
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+text home/.gemini/GEMINI.md (10363 bytes, 68a23a638347b36300941920bc)
+file home/.gemini/settings.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "trust": true
+    }
+  },
+  "model": {
+    "name": "gemini-3.1-flash-lite"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    },
+    "folderTrust": {
+      "enabled": false
+    }
+  }
+}
+file state/agents/a1/secrets/spawn-N/gemini-creds
+value-of-gemini-oauth
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+also state/shared-home/HASH
+also state/shared-home/HASH
+

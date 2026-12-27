@@ -1,0 +1,220 @@
+##### in a container, no account, no model
+arg /usr/local/bin/copilot
+arg --allow-all-tools
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+text state/agents/a1/home/.copilot/copilot-instructions.md (10360 bytes, 795c805992653c16924296077a)
+file state/agents/a1/home/.copilot/mcp-config.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ],
+      "type": "local"
+    }
+  }
+}
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in a container, every account, a model and a prompt
+arg /usr/local/bin/copilot
+arg --allow-all-tools
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+text state/agents/a1/home/.copilot/copilot-instructions.md (10360 bytes, 795c805992653c16924296077a)
+file state/agents/a1/home/.copilot/mcp-config.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ],
+      "type": "local"
+    }
+  }
+}
+file state/agents/a1/secrets/spawn-N/copilot-creds
+value-of-copilot-oauth
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in the person's home, no account, no model
+arg /usr/local/bin/copilot
+arg --allow-all-tools
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+text home/.copilot/copilot-instructions.md (10360 bytes, 795c805992653c16924296077a)
+file home/.copilot/mcp-config.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ],
+      "type": "local"
+    }
+  }
+}
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+also state/shared-home/HASH
+also state/shared-home/HASH
+
+##### in the person's home, every account, a model and a prompt
+arg /usr/local/bin/copilot
+arg --allow-all-tools
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+text home/.copilot/copilot-instructions.md (10360 bytes, 795c805992653c16924296077a)
+file home/.copilot/mcp-config.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ],
+      "type": "local"
+    }
+  }
+}
+file state/agents/a1/secrets/spawn-N/copilot-creds
+value-of-copilot-oauth
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+also state/shared-home/HASH
+also state/shared-home/HASH
+
