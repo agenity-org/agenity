@@ -55,3 +55,19 @@ export const keySource = (reg, program, model) => {
 
 /** The command that signs a program in on the machine itself. With it an account is no must. */
 export const loginOf = (reg, program) => sources(reg, program).find((s) => s.login)?.login ?? '';
+
+/** The program and the model that did best at a kind of work, of those that have an account;
+    of two that did alike the cheaper one. Undefined when nobody has measured any. */
+export function bestAt(reg, work) {
+  const all = [];
+  for (const p of offered(reg)) {
+    for (const s of sources(reg, p.id)) {
+      if (!s.accounts.length || s.own) continue;
+      for (const m of s.models ?? []) {
+        const did = m.measured?.[work];
+        if (did) all.push({ program: p.id, model: `${s.id}/${m.id}`, did, price: m.price?.out ?? 0 });
+      }
+    }
+  }
+  return all.sort((a, b) => b.did - a.did || a.price - b.price)[0];
+}

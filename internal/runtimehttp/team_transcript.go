@@ -37,6 +37,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -438,6 +439,23 @@ func (s *Server) teamMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// tell writes a message of the person to one agent into the transcript of its team and
+// delivers it, as if it came from the page. It says whether it has arrived.
+func (s *Server) tell(ctx context.Context, team, name, body string) (delivered bool, err error) {
+	if s.ChannelStore == nil {
+		return false, errors.New("messages are not kept here")
+	}
+	ch, err := ensureTeamChannel(ctx, s.ChannelStore, s.rt, team)
+	if err != nil {
+		return false, err
+	}
+	said, err := s.post(ctx, ch, team, "operator", "@"+name+" "+body)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(said["delivered"].([]string), name), nil
+}
+
 // collectTranscriptRows returns the merged transcript for a single team.
 // Shared by the per-team GET (teamTranscriptGet) and the multi-team merged
 // endpoint (transcriptMultiTeamHandler #668) so both surfaces apply the
@@ -564,11 +582,16 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "body required"})
 		return
 	}
-	author := strings.TrimSpace(req.Author)
-	if author == "" {
-		author = "operator"
+	resp, err := s.post(r.Context(), ch, team, cmp.Or(strings.TrimSpace(req.Author), "operator"), body)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
 	}
+	writeJSON(w, http.StatusCreated, resp)
+}
 
+// post keeps a message in the transcript of the team, delivers it, and says whom it reached.
+func (s *Server) post(ctx context.Context, ch *persistence.Channel, team, author, body string) (map[string]any, error) {
 	// Parse @-mentions and resolve to concrete recipients.
 	mentions := mentionsIn(body, s.allAgents())
 	teamMembers := s.teamMembersOf(team)
@@ -599,9 +622,8 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		Mentions:  mentions,
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.ChannelStore.SaveMessage(r.Context(), msg); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "save message: " + err.Error()})
-		return
+	if err := s.ChannelStore.SaveMessage(ctx, msg); err != nil {
+		return nil, fmt.Errorf("save message: %w", err)
 	}
 	// #660 — wake live-transcript SSE subscribers for this team.
 	if s.transcripts != nil {
@@ -649,43 +671,43 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 			if strings.HasPrefix(peer.JSONRPCURL, webrtcrtc.HubPeerScheme) {
 				if s.Deliverer == nil {
 					fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: skip — hub peer but s.Deliverer nil\n", author, rcpt)
-					s.became(r.Context(), out, a2a.TaskStateFailed)
+					s.became(ctx, out, a2a.TaskStateFailed)
 					undelivered = append(undelivered, rcpt)
 					continue
 				}
 				relayed := out
 				relayed.ContextID = "@" + rcpt + "/inbox"
-				if _, err := s.Deliverer.Deliver(r.Context(), relayed); err != nil {
+				if _, err := s.Deliverer.Deliver(ctx, relayed); err != nil {
 					fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: hub-relay deliver err: %v\n", author, rcpt, err)
-					s.became(r.Context(), out, a2a.TaskStateFailed)
+					s.became(ctx, out, a2a.TaskStateFailed)
 					undelivered = append(undelivered, rcpt)
 					continue
 				}
 				fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: delivered via hub-relay WebRTC (%s)\n", author, rcpt, peer.JSONRPCURL)
-				s.became(r.Context(), out, a2a.TaskStateCompleted)
+				s.became(ctx, out, a2a.TaskStateCompleted)
 				delivered = append(delivered, rcpt)
 				continue
 			}
-			if err := s.deliverToRegisteredPeer(r.Context(), peer, author, body); err != nil {
+			if err := s.deliverToRegisteredPeer(ctx, peer, author, body); err != nil {
 				fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: HTTP deliver err: %v\n", author, rcpt, err)
-				s.became(r.Context(), out, a2a.TaskStateFailed)
+				s.became(ctx, out, a2a.TaskStateFailed)
 				undelivered = append(undelivered, rcpt)
 				continue
 			}
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: delivered via HTTP POST %s\n", author, rcpt, peer.JSONRPCURL)
-			s.became(r.Context(), out, a2a.TaskStateCompleted)
+			s.became(ctx, out, a2a.TaskStateCompleted)
 			delivered = append(delivered, rcpt)
 			continue
 		}
 		if s.Deliverer == nil {
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: skip — s.Deliverer nil (persistence-only mode)\n", author, rcpt)
-			s.became(r.Context(), out, a2a.TaskStateFailed)
+			s.became(ctx, out, a2a.TaskStateFailed)
 			undelivered = append(undelivered, rcpt)
 			continue
 		}
 		// An agent that does not run, or a name that nobody has, is an error of Deliver too,
 		// and its task says so afterwards.
-		if task, err := s.Deliverer.Deliver(r.Context(), out); err != nil || task != nil && task.Status.State == a2a.TaskStateRejected {
+		if task, err := s.Deliverer.Deliver(ctx, out); err != nil || task != nil && task.Status.State == a2a.TaskStateRejected {
 			fmt.Fprintf(os.Stderr, "[transcript-post] %s → %s: Deliver err: %v\n", author, rcpt, err)
 			undelivered = append(undelivered, rcpt)
 			continue
@@ -706,7 +728,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		"created_at":  msg.CreatedAt,
 	}
 	if len(delivered)+len(undelivered) == 0 && forAgents(msg) {
-		s.became(r.Context(), out, a2a.TaskStateFailed)
+		s.became(ctx, out, a2a.TaskStateFailed)
 		resp["reached_nobody"] = true
 	}
 	if s.transcripts != nil {
@@ -716,7 +738,7 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 		resp["routed_to_default"] = true
 		resp["default_target"] = defaultTarget
 	}
-	writeJSON(w, http.StatusCreated, resp)
+	return resp, nil
 }
 
 // transcriptMultiTeamHandler handles GET /api/v1/transcript?teams=… (#668).

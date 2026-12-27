@@ -48,6 +48,7 @@ type Template struct {
 	WhenToUse   string    `json:"when_to_use"`
 	SizeLabel   string    `json:"size_label,omitempty"` // Fibonacci sizing display: "1", "2", "3", "5", "8", "0"
 	SortOrder   int       `json:"sort_order"`
+	AsksGoal    bool      `json:"asks_goal,omitempty"` // a person says what should be done, and the first agent leads
 	Slots       []Slot    `json:"slots"`
 	ReadOnly    bool      `json:"read_only"`
 	Visible     bool      `json:"visible"` // false = hidden from wizard grid (admin only)

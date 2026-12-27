@@ -49,6 +49,7 @@
   import WsStrip from './WsStrip.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
+  import WsPlan from './WsPlan.svelte';
   import WsStart from './WsStart.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
@@ -1440,6 +1441,7 @@
       </div>
     </header>
     <WsTopLine {silent} {sessions} onchanged={refresh} />
+    <WsPlan {sessions} onchanged={refresh} />
 
     <!-- ===================== BODY — ONE GENERIC SPLIT-TREE ===================== -->
     <!-- No fixed roster/inspector regions. The whole desktop is a single

@@ -14,6 +14,7 @@ const TYPES: Record<string, string> = {
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
 const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
 const TEMPLATES = [
+  { id: 'lead', name: 'A lead decides', icon: 'Network', size_label: '1+', asks_goal: true, description: 'One agent looks at it and proposes who does what.', when_to_use: 'work of more than one piece', slots: [slot('lead', 'tech-lead')] },
   { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
   { id: 'trio', name: 'Trio', icon: 'Network', size_label: '3', description: 'Three agents.', when_to_use: 'a feature', slots: [slot('backend', 'backend-developer'), slot('frontend', 'frontend-developer'), slot('qa', 'qa-engineer')] },
   { id: 'duo', name: 'Duo', icon: 'Users', size_label: '2', description: 'Two of the three.', when_to_use: 'a fix', slots: [slot('backend', 'backend-developer'), slot('qa', 'qa-engineer')] },
@@ -40,6 +41,7 @@ export async function standIn() {
     referers: [] as string[], // the page that a call named as its own
     healthTakes: 0, // milliseconds until /healthz answers
     instead: null as ((res: ServerResponse<IncomingMessage>) => unknown) | null, // answers all but the files in the daemon's place, unless it returns false
+    answers: [] as any[], // to the plans of leads
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
@@ -77,6 +79,13 @@ export async function standIn() {
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (path === '/healthz') await later(s.healthTakes);
     if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version, profile: { auth: s.auth } });
+    const [, planner] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/plan$/) ?? [];
+    if (planner) {
+      s.answers.push(body);
+      if (body.usd > 50) return json({ error: 'that is too much' }, 409);
+      s.sessions = s.sessions.map((x) => (x.name === planner ? { ...x, plan: { ...x.plan, state: body.yes ? 'approved' : '' } } : x));
+      return json({ delivered: true });
+    }
     if (path === '/api/v1/sessions' && method === 'POST') {
       s.launched.push(body);
       await later(s.launchTakes);

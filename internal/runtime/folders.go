@@ -121,6 +121,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	if by.ID != "" && !known {
 		return nil, nil, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
+	spec.Goal = "" // a person gives it
 	var err error
 	if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
 		return nil, nil, err

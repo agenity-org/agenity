@@ -17,11 +17,12 @@
 
   Props:
     selectedId:  currently-selected template id (two-way bound)
+    goal:        what should be done, for a template that asks for it (two-way bound)
     onselect(id, template): called when operator picks a card; parent
                             caches the full template object
 -->
 <script>
-  let { selectedId = $bindable(''), onselect } = $props();
+  let { selectedId = $bindable(''), goal = $bindable(''), onselect } = $props();
 
   let templates = $state([]);
   let loading = $state(true);
@@ -138,7 +139,7 @@
           <span class="name">{t.name}</span>
           <span class="size-row">
             <span class="size-badge" title="Fibonacci sizing">{sizeBadge(t)}</span>
-            <span class="count">{t.slots.length} {t.slots.length === 1 ? 'agent' : 'agents'}</span>
+            <span class="count">{t.asks_goal ? 'as many as it needs' : t.slots.length === 1 ? '1 agent' : `${t.slots.length} agents`}</span>
           </span>
         </button>
       {/each}
@@ -149,7 +150,11 @@
         <h3>{selected.name}</h3>
         {#if selected.description}<p class="desc">{selected.description}</p>{/if}
         {#if selected.when_to_use}<p class="when"><strong>Best for:</strong> {selected.when_to_use}</p>{/if}
-        {#if selected.slots.length > 0}
+        {#if selected.asks_goal}
+          <label class="goal">What should be done?
+            <textarea rows="4" bind:value={goal} placeholder="For example: the page with the orders takes ten seconds. Find out why, repair it, and add a test."></textarea>
+          </label>
+        {:else if selected.slots.length > 0}
           <div
             class="roster-row"
             aria-label="team members"
@@ -219,6 +224,12 @@
     background: var(--bg-elevated, #1a1a1a);
     border: 1px solid var(--border, #2a2a2a);
     border-radius: 8px;
+  }
+  .goal { display: block; font-size: 0.88rem; font-weight: 600; }
+  .goal textarea {
+    display: block; box-sizing: border-box; width: 100%; margin-top: 0.35rem; padding: 0.5rem 0.6rem; resize: vertical;
+    font: inherit; font-weight: 400; color: var(--fg, #f5f5f5); background: var(--bg, #0a0a0a);
+    border: 1px solid var(--border, #2a2a2a); border-radius: 6px;
   }
   .explain h3 { margin: 0 0 0.4rem 0; font-size: 0.95rem; }
   .desc { margin: 0 0 0.4rem 0; font-size: 0.88rem; color: var(--fg, #f5f5f5); }

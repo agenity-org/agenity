@@ -1423,6 +1423,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			ClaudeTokenID    string                 `json:"claude_token_id"`
 			DisableGraphify  bool                   `json:"disable_graphify"`
 			RoleID           string                 `json:"role_id"` // see wizardRole
+			Goal             string                 `json:"goal"`    // it leads, see runtime.Plan
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1447,6 +1448,9 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		role := runtime.Role(req.Role)
 		if role == "" || role == runtime.RoleWorker {
 			role = cmp.Or(s.wizardRole(req.RoleID), runtime.RoleWorker)
+		}
+		if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
+			role = runtime.Role(runtime.RoleMemberOrchestrator)
 		}
 		args := req.AgentArgs
 		if req.ResumeUUID != "" {
@@ -1479,6 +1483,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			// lossless repo URL (dashboard repo link is exact, not decoded
 			// from the cwd-encoded path).
 			RepoURL: req.CloneURL,
+			Goal:    req.Goal,
 		})
 		if errors.Is(err, runtime.ErrFolder) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1497,10 +1502,64 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
+		if req.Goal != "" { // it stands in its briefing too; this is what makes it begin
+			if _, err := s.tell(r.Context(), info.Team, info.Name, "Your goal:\n\n"+req.Goal+"\n\nYour briefing says how to lead. Begin with a look at what is there, then propose a plan."); err != nil {
+				fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
+			}
+		}
 		writeJSON(w, http.StatusCreated, info)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// answerPlan is a person's answer to the plan of a lead: POST /api/v1/sessions/{name}/plan.
+// The lead hears it as a message of the person.
+func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtime.SessionInfo) {
+	var req struct {
+		Yes      bool
+		Together int
+		USD      float64
+		Says     string
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	req.Says = strings.TrimSpace(req.Says)
+	if !req.Yes && req.Says == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Say what should be different."})
+		return
+	}
+	p, err := s.rt.AnswerPlan(info.Name, req.Yes, req.Together, req.USD)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": plain(err)})
+		return
+	}
+	says := "I do not agree to the plan yet. Change it and propose it again."
+	if p.State == runtime.PlanApproved && !req.Yes {
+		says = "I do not agree to the new plan. The one that I agreed to before still holds."
+	}
+	if req.Yes {
+		says = "I agree to the plan"
+		if p.Together > 0 {
+			says += fmt.Sprintf(". At most %d helpers at the same time", p.Together)
+		}
+		if p.USD > 0 {
+			says += fmt.Sprintf(", and at most $%.2f for you and all of them", p.USD)
+		}
+		says += ". Begin."
+	}
+	if req.Says != "" {
+		says += "\n\n" + req.Says
+	}
+	s.rt.RecordEvent(runtime.Event{Kind: "plan_answered", Actor: "operator", Body: says, Meta: map[string]any{"name": info.Name}})
+	delivered, err := s.tell(r.Context(), info.Team, info.Name, says)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"plan": p, "delivered": delivered})
 }
 
 // trustFolder takes a person's word that they trust the settings in a folder.
@@ -1804,6 +1863,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, info)
+	case sub == "plan" && r.Method == http.MethodPost:
+		s.answerPlan(w, r, info)
 	case sub == "poke-prompt" && r.Method == http.MethodPost:
 		var req struct{ Prompt string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

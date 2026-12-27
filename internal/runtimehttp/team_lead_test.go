@@ -32,7 +32,7 @@ func (h *household) leads(team, want, when string) {
 
 // wizardLeads is who gets what a person writes to a team, for each shape of the wizard.
 var wizardLeads = map[string]string{
-	"solo": "generalist", "pair": "full-stack-developer", "trio": "tech-lead", "scrum": "scrum-master", "squad": "scrum-master",
+	"lead": "tech-lead", "solo": "generalist", "pair": "full-stack-developer", "trio": "tech-lead", "scrum": "scrum-master", "squad": "scrum-master",
 	"solo-supervised": "tech-lead", "council": "architect", "custom": "qa-engineer",
 }
 

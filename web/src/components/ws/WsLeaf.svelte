@@ -183,6 +183,12 @@
     return 'live';
   }
   // "limit reached" on a small sign; when it ends stands in its title
+  // Only a source of models with a price is counted. See the daemon's model gateway.
+  function costOf(s) {
+    const used = (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
+    const most = s?.stat_sheet?.token_budget_usd;
+    return used ? `$${used.toFixed(2)}${most ? ` of $${most.toFixed(2)}` : ''}` : '';
+  }
   const statusText = (s) => agentHalt(s).split(',')[0] || statusLabel(s);
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
@@ -249,6 +255,7 @@
             <span class="ic" style={`color:${id.color}`}>{id.icon}</span>
             <span class="aname">{boundName || 'pick agent'}</span>
             {#if boundSession}<span class="status {statusLabel(boundSession)}" title={agentHalt(boundSession)}>{statusText(boundSession)}</span>{/if}
+            {#if costOf(boundSession)}<span class="cost" title="What its model has cost, with all agents that it started">{costOf(boundSession)}</span>{/if}
             <span class="caret">⌄</span>
           </button>
         </span>
@@ -452,6 +459,7 @@
 
   .status { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.04rem 0.34rem; border-radius: 6px; font-weight: 700; flex: 0 0 auto; }
   .status.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
+  .cost { font-size: 0.7rem; color: var(--calm-fg-muted); white-space: nowrap; flex: 0 1 auto; overflow: hidden; }
   .status.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
   .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
   .status.exited, .status.offline, .status.unknown, .status.stopped { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }

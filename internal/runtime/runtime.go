@@ -131,6 +131,7 @@ type SessionInfo struct {
 	// for programs whose calls go through the daemon; see model_gate.go.
 	Spent      *Spent `json:"spent,omitempty"`
 	SpentBelow *Spent `json:"spent_below,omitempty"`
+	Plan       *Plan  `json:"plan,omitempty"` // of a lead
 
 	// TrustBand is derived from Scorecard.D at scorecard-update time.
 	// Drives the shepherd's adaptive tick interval.
@@ -1070,6 +1071,10 @@ type SpawnSpec struct {
 	place  string // see placeLocked
 	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
 
+	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
+	// approved it. See plan.go.
+	Goal string
+
 	startedBy string   // the ID of the agent that asked for it, "" when a person did
 	further   []string // the IDs of those above that one, the nearest first
 
@@ -1107,6 +1112,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if spec.AgentSlug == "" {
 		return nil, nil, errors.New("runtime.Spawn: AgentSlug required")
+	}
+	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
+		spec.StatSheet.TokenBudgetUSD = firstUSD
 	}
 	if err := r.settleFolder(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)

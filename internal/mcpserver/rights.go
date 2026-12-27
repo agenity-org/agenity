@@ -25,6 +25,7 @@ var rights = map[string]right{
 	"graph_explain": {}, "graph_path": {},
 
 	"spawn":        {also: mayStart},
+	"propose_plan": {only: arranging},
 	"spawn_worker": {only: leading, also: mayStart},
 	"pause":        {also: mayStop},
 	"stop_session": {also: mayStop},

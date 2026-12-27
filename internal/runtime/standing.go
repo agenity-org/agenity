@@ -185,17 +185,27 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 	if c != nil {
 		is, _ := r.standingLocked(c.Name)
 		c.Team, c.Role = is.Team, is.Role
-		if d := r.desired[c.AgentID]; d != nil && d.spent.Calls+d.below.Calls > 0 {
-			c.Spent, c.SpentBelow = new(d.spent), new(d.below)
+		if d := r.desired[c.AgentID]; d != nil {
+			if d.spent.Calls+d.below.Calls > 0 {
+				c.Spent, c.SpentBelow = new(d.spent), new(d.below)
+			}
+			if d.plan != nil {
+				c.Plan = new(*d.plan)
+			}
 		}
 	}
 	return c
 }
 
-// asItIs is spec with the team and the role that the agent has now.
+// asItIs is spec with the team, the role and the goal that the agent has now.
 func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 	if is, known := r.Standing(spec.Name); known {
 		spec.Team, spec.Role = is.Team, is.Role
+		r.mu.Lock()
+		if d := r.desired[is.id]; d != nil && d.plan != nil {
+			spec.Goal = d.plan.Goal
+		}
+		r.mu.Unlock()
 	}
 	return spec
 }
