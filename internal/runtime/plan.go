@@ -42,6 +42,10 @@ type Plan struct {
 	needsMoney bool // something in it is counted
 }
 
+// ErrOtherPlan is why an answer does not count: the lead proposed another plan while the person
+// read this one.
+var ErrOtherPlan = errors.New("the plan was changed while you read it. Read it once more")
+
 // holds is what a person approved, nil when there is nothing.
 func (p *Plan) holds() *Plan {
 	if p != nil && p.State != PlanApproved {
@@ -153,13 +157,17 @@ func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
 	return fmt.Errorf("agents: %s cannot use the model %q here. agenity.choices names those that it can: source/model, for example deepseek/deepseek-flash", p.ID, model)
 }
 
-// AnswerPlan is a person's answer to the plan of the lead: yes with these limits, or no.
-func (r *Runtime) AnswerPlan(lead string, yes bool, together int, usd float64) (Plan, error) {
+// AnswerPlan is a person's answer to the plan of the lead that they read, the one of that time:
+// yes with these limits, or no.
+func (r *Runtime) AnswerPlan(lead string, at time.Time, yes bool, together int, usd float64) (Plan, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(lead)
 	if d == nil || d.plan == nil || d.plan.State != PlanWaits {
 		return Plan{}, fmt.Errorf("%q has no plan that waits for an answer", lead)
+	}
+	if !d.plan.At.Equal(at) {
+		return Plan{}, ErrOtherPlan
 	}
 	p := *d.plan
 	if p.At = time.Now().UTC(); !yes {
@@ -225,12 +233,45 @@ func (r *Runtime) planLocked(d *desired, p *Plan) error {
 	return nil
 }
 
+// withoutLeadLocked is what stays of the limits of an agent when it is gone, for those below
+// it: they start nobody any more, and wait for a person before they use more money. It says
+// which agents that changes. As long as somebody is above the agent, those limits hold.
+func (r *Runtime) withoutLeadLocked(gone *desired) (changes []*desired) {
+	most := gone.spec.StatSheet.TokenBudgetUSD
+	if gone.spec.startedBy != "" || gone.plan == nil && most <= 0 {
+		return nil
+	}
+	for _, d := range r.desired {
+		if !slices.Contains(d.above(), gone.id) {
+			continue
+		}
+		if gone.plan != nil {
+			d.leadGone = gone.spec.Name
+		}
+		if most > 0 {
+			used := max(d.spent.USD+d.below.USD, 0.01)
+			if own := d.spec.StatSheet.TokenBudgetUSD; own > 0 {
+				used = min(used, own)
+			}
+			d.spec.StatSheet.TokenBudgetUSD = used
+			if info := r.info[r.byName[d.spec.Name]]; info != nil {
+				info.StatSheet.TokenBudgetUSD = used
+			}
+		}
+		changes = append(changes, d)
+	}
+	return changes
+}
+
 // planAllowsLocked says whether an agent may start this new one: when it is a lead, or
 // somebody above it is, the plan of that lead decides. What a person starts is always
 // allowed. The caller holds mu.
 func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 	if spec.startedBy == "" {
 		return nil
+	}
+	if by := r.desired[spec.startedBy]; by != nil && by.leadGone != "" {
+		return fmt.Errorf("%w: %q led this work and is gone. Only a person starts another agent now", ErrPlan, by.leadGone)
 	}
 	program, model := spec.AgentSlug, spec.StatSheet.ModelTier
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {

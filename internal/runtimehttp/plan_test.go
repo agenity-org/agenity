@@ -36,6 +36,9 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 	}
 	answer := func(want int, body map[string]any) string {
 		t.Helper()
+		if plan, _ := h.agents()["ada"]["plan"].(map[string]any); body["at"] == nil && plan != nil {
+			body["at"] = plan["at"] // as the page does
+		}
 		rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/plan", body)
 		if rec.Code != want {
 			t.Errorf("the answer %v: %d %s, want %d", body, rec.Code, rec.Body, want)
@@ -68,6 +71,7 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 		}
 		if !yes {
 			answer(http.StatusBadRequest, map[string]any{"yes": false})
+			answer(http.StatusConflict, map[string]any{"yes": true, "at": "2026-01-01T00:00:00Z"})
 			answer(http.StatusOK, map[string]any{"yes": false, "says": "Take a helper"})
 			if got := last(); !strings.Contains(got, `propose it again.\n\nTake a helper`) {
 				t.Errorf("the lead does not hear what should be different: %s", got)

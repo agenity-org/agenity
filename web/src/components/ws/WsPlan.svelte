@@ -20,6 +20,7 @@
   let error = $state('');
   let sending = $state(false);
   let dialog = $state(null);
+  let changed = $state(''); // whose plan was replaced by another one while it was read
 
   const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
@@ -46,6 +47,7 @@
 
   function open(s) {
     lead = s.name;
+    changed = '';
     shown = $state.snapshot(s.plan);
     together = shown.together ?? 0;
     usd = shown.usd ?? 0;
@@ -55,14 +57,17 @@
   $effect(() => { if (dialog && !dialog.open) dialog.showModal(); });
   // Somebody else answered, or the lead proposed another one meanwhile.
   $effect(() => {
-    if (lead && !sending && !waiting.some((s) => s.name === lead && s.plan.at === shown.at)) close();
+    if (lead && !sending && !waiting.some((s) => s.name === lead && s.plan.at === shown.at)) {
+      if (waiting.some((s) => s.name === lead)) changed = lead;
+      close();
+    }
   });
 
   async function answer(yes) {
     sending = true;
     error = '';
     try {
-      await post(lead, 'plan', { yes, together: Number(together) || 0, usd: Number(usd) || 0, says });
+      await post(lead, 'plan', { at: shown.at, yes, together: Number(together) || 0, usd: Number(usd) || 0, says });
       close();
       await onchanged?.();
     } catch (e) {
@@ -75,7 +80,7 @@
 
 {#each waiting as s (s.name)}
   <div class="plan-line" role="status" data-testid="plan-line">
-    <span><strong>{s.name}</strong> has a plan and waits for you.</span>
+    <span><strong>{s.name}</strong> {changed === s.name ? 'has changed its plan and waits for you.' : 'has a plan and waits for you.'}</span>
     <button type="button" onclick={() => open(s)}>Read the plan</button>
   </div>
 {/each}

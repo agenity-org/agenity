@@ -272,6 +272,13 @@ An agent of a program that takes any source of models (`any_source` in its regis
   through, only for the model with which the agent was started, puts in the key and passes the answer on as it comes.
 - It counts what the provider says was used, for the agent and for each one above it. The price comes from the register. When the agent or
   one above it has used its money, the call is refused with 402, and the dashboard asks the person whether it may have more.
+- An answer that says nothing about that, or that the agent leaves before its end, is counted from the length of its text. So a call that is
+  broken off while the model thinks without showing it is counted too low.
+- The call is written anew before it goes on, and one with a field that asks for another model or for a dearer service is refused. Tools
+  that run at the provider and have a price of their own, such as a search, are not counted.
+- An agent has at most 32 calls under way at the same time. The key is also taken out of what the provider says back.
+- The agent gets no stored key of a source at all, also none that is stored under a variable name of its own. When nobody chose a model, it
+  gets the first one of the register with a stored key. An agent cannot start another one with a model that names no source.
 - It is not so when the daemon does not have the key, because it came with the start of the agent. Then the agent calls the source itself.
 - All other programs call their maker themselves, with their own sign-in or a key in their environment. Nothing is counted there.
 

@@ -992,7 +992,19 @@ test.describe('a lead decides', () => {
     await dialog.getByRole('button', { name: 'Approve' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId('plan-line')).toHaveCount(0);
-    expect(api.answers.at(-1)).toEqual({ yes: true, together: 4, usd: 5, says: '' });
+    expect(api.answers.at(-1)).toEqual({ at: plan.at, yes: true, together: 4, usd: 5, says: '' });
+  });
+
+  test('a plan that changes while it is read is read again', async ({ page }) => {
+    api.sessions = [agent('lead', { plan })];
+    await open(page, 'light');
+    await page.getByRole('button', { name: 'Read the plan' }).click();
+    await expect(page.getByRole('dialog')).toContainText('One writes, I look at it.');
+    api.sessions = [agent('lead', { plan: { ...plan, at: '2026-01-01T00:01:00Z', how: 'Ten write.' } })];
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('plan-line')).toContainText('lead has changed its plan and waits for you.');
+    await page.getByRole('button', { name: 'Read the plan' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Ten write.');
   });
 
   test('an agent that has used its money goes on with more', async ({ page }) => {
@@ -1020,6 +1032,6 @@ test.describe('a lead decides', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Ask for a change' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(api.answers).toEqual([{ yes: false, together: 2, usd: 3, says: 'Only one helper' }]);
+    expect(api.answers).toEqual([{ at: plan.at, yes: false, together: 2, usd: 3, says: 'Only one helper' }]);
   });
 });

@@ -14,6 +14,9 @@ import (
 // ErrNoKey is why an agent does not start: nobody stored a key for the models it is to use.
 var ErrNoKey = errors.New("no key is stored")
 
+// ErrNoModel is why an agent does not start: what was chosen names no source of models.
+var ErrNoModel = errors.New("there is no model")
+
 // modelSource is where the models of one agent come from: a provider of the register, one of
 // its models, and the variable that has its key.
 type modelSource struct {
@@ -73,8 +76,14 @@ func (r *Runtime) keyFor(kind, picked string) string {
 // key for that model and no other.
 func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error) {
 	s, ok := sourceOf(p, r.modelOf(p, spec))
-	if !ok {
+	switch {
+	case ok:
+	case !p.AnySource:
 		return r.agentAuthEnv(spec), nil
+	case spec.runsOn != "" && spec.startedBy != "":
+		return nil, fmt.Errorf("%w %q for %s here. agenity.choices names those that there are: source/model, for example deepseek/deepseek-flash", ErrNoModel, spec.runsOn, p.Name)
+	default: // a person started it, and it has a sign-in of its own or none. It gets no stored key: nobody would count what it does with it
+		return nil, nil
 	}
 	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID); key != "" && !p.AnySource {
 		return []string{s.env + "=" + key}, nil
@@ -88,15 +97,30 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	return nil, fmt.Errorf("%w for %s, whose model %s was chosen. Add one under Accounts", ErrNoKey, s.provider.Name, s.model.ID)
 }
 
-// withoutOtherKeys takes the keys of the other makers out of env: whoever starts an agent
-// gives it all that is stored.
-func (s modelSource) withoutOtherKeys(env []string, gated bool) []string {
+// withoutOtherKeys takes the keys of the sources of models out of env, also those that are
+// stored under a name of their own: whoever starts an agent gives it all that is stored. Only
+// the key of its own source stays, when it has to have that itself.
+func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []string {
+	names, keys := map[string]bool{}, map[string]bool{}
+	for _, p := range register.Current().Providers {
+		if _, own := p.Offers[register.Own]; own {
+			continue
+		}
+		names[p.Env] = true
+		if r.vault != nil {
+			for _, c := range r.vault.ListByProvider(p.Account) {
+				key, _ := r.vault.GetValue(c.ID)
+				keys[strings.TrimSpace(key)] = true
+			}
+		}
+	}
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return (gated || name != s.env) && slices.ContainsFunc(register.Current().Providers, func(p register.Provider) bool {
-			_, own := p.Offers[register.Own]
-			return !own && p.Env == name || name == s.env
-		})
+		name, value, _ := strings.Cut(kv, "=")
+		if name == s.env {
+			return gated
+		}
+		value = strings.TrimSpace(value)
+		return names[name] || value != "" && keys[value]
 	})
 }
 
@@ -104,10 +128,27 @@ func (s modelSource) withoutOtherKeys(env []string, gated bool) []string {
 // takes it from a variable what is in that variable, else the model of a source whose key the
 // daemon has.
 func (r *Runtime) modelOf(p register.Program, spec SpawnSpec) string {
+	if spec.runsOn != "" {
+		return spec.runsOn
+	}
 	if p.Model.Env == "" {
 		return strings.TrimSpace(spec.StatSheet.ModelTier)
 	}
 	return opencodeModelFromEnv(spec, !r.sharedHome())
+}
+
+// firstModel is the model of an agent for which nobody chose one, when its program takes any
+// source: the first one of the register with a stored key. "" when there is none.
+func (r *Runtime) firstModel(p register.Program) string {
+	if !p.AnySource {
+		return ""
+	}
+	for _, s := range register.Current().Providers {
+		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "") != "" {
+			return s.ID + "/" + s.Models[0].ID
+		}
+	}
+	return ""
 }
 
 // kit is the package with which OpenCode speaks to a source, and the address for it.

@@ -21,7 +21,7 @@ import (
 // above it, is used up.
 var ErrSpent = errors.New("the money is used up")
 
-// Spent is what an agent has used, in tokens and in US dollars. In includes Cached.
+// Spent is what an agent has used, in tokens and in US dollars. In includes Cached and Written.
 type Spent struct {
 	Calls   int64   `json:"calls"`
 	In      int64   `json:"in"`
@@ -30,10 +30,11 @@ type Spent struct {
 	USD     float64 `json:"usd"`
 	Guessed int64   `json:"guessed,omitempty"` // calls whose answer did not say how much it was
 	NoPrice int64   `json:"no_price,omitempty"`
+	Written int64   `json:"written,omitempty"` // what the maker put into its cache and takes more for
 }
 
 func (s Spent) plus(o Spent) Spent {
-	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice}
+	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice, s.Written + o.Written}
 }
 
 // ModelCall is the way of one call to the maker of a model.
@@ -43,6 +44,7 @@ type ModelCall struct {
 	Key     string
 	Model   register.Model
 	agent   string
+	above   []string // the agents above it. They pay for the call, also when the agent is gone at its end
 }
 
 // ModelFor is the way for a call of an agent to a source of models. It gets the one that it
@@ -54,7 +56,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		r.mu.Unlock()
 		return ModelCall{}, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
-	program, choice, picked, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, r.spentLocked(d)
+	program, choice, picked, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.above(), r.spentLocked(d)
 	r.mu.Unlock()
 	if err != nil {
 		return ModelCall{}, err
@@ -69,7 +71,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		return ModelCall{}, fmt.Errorf("%w for %s any more. Add one under Accounts", ErrNoKey, s.provider.Name)
 	}
 	_, address := s.kit()
-	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, agent: by.ID}, nil
+	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, agent: by.ID, above: above}, nil
 }
 
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
@@ -109,23 +111,27 @@ func (d *desired) above() []string {
 	return append([]string{d.spec.startedBy}, d.spec.further...)
 }
 
+// writtenMore is how much more than for other input Anthropic takes for what it puts into its
+// cache for five minutes. No other maker of the register names such tokens.
+const writtenMore = 0.25
+
 // CountModel adds a call to what its agent and those above it have used.
 func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	used.Calls = 1
 	if p := c.Model.Price; p != nil {
-		used.USD = p.Of(used.In, used.Cached, used.Out, time.Now())
+		now := time.Now()
+		used.USD = p.Of(used.In, used.Cached, used.Out, now) + writtenMore*p.Of(used.Written, 0, 0, now)
 	} else {
 		used.NoPrice = 1
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := r.desired[c.agent]
-	if d == nil {
-		return
+	var rows []*desired
+	if d := r.desired[c.agent]; d != nil {
+		d.spent = d.spent.plus(used)
+		rows = append(rows, d)
 	}
-	d.spent = d.spent.plus(used)
-	rows := []*desired{d}
-	for _, id := range d.above() {
+	for _, id := range c.above {
 		if a := r.desired[id]; a != nil && !slices.Contains(rows, a) {
 			a.below = a.below.plus(used)
 			rows = append(rows, a)

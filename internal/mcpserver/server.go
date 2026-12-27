@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
@@ -73,6 +74,7 @@ type Server struct {
 	// since claude-code's HTTP transport requires a TCP URL).
 	extraListeners []net.Listener
 	extraServers   []*http.Server
+	modelCalls     sync.Map // the ID of an agent → how many calls of its model are under way
 	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 
