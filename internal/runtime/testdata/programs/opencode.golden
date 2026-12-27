@@ -5,11 +5,10 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.config/opencode/AGENTS.md (253 bytes, f0468c166e56e43879f3113bbcc9)
+text state/agents/a1/home/.config/opencode/AGENTS.md (10361 bytes, 6e4a5f5c9681fd4e52c2b8dafe)
 file state/agents/a1/home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": [],
   "mcp": {
     "agenity": {
       "command": [
@@ -26,25 +25,8 @@ file state/agents/a1/home/.config/opencode/opencode.json
       "type": "local"
     }
   },
-  "tools": {
-    "agenity_agenity_*": false,
-    "agenity_agenity_alert_human": true,
-    "agenity_agenity_get_task": true,
-    "agenity_agenity_list": true,
-    "agenity_agenity_send_to_session": true,
-    "bash": false,
-    "edit": false,
-    "glob": false,
-    "grep": false,
-    "patch": false,
-    "read": false,
-    "skill": false,
-    "task": false,
-    "todowrite": false,
-    "webfetch": false,
-    "websearch": false,
-    "write": false
-  }
+  "permission": "allow",
+  "share": "disabled"
 }
 also state/agents-folders.json
 also state/agents-passwd
@@ -79,16 +61,10 @@ env CHEPHERD_TOKEN=SECRET
 env GROQ_API_KEY=value-of-groq-api
 env OPENAI_API_KEY=value-of-openai-api
 env OPENCODE_MODEL=source/model-1
-text state/agents/a1/home/.config/opencode/AGENTS.md (253 bytes, f0468c166e56e43879f3113bbcc9)
+text state/agents/a1/home/.config/opencode/AGENTS.md (10361 bytes, 6e4a5f5c9681fd4e52c2b8dafe)
 file state/agents/a1/home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
-  "agent": {
-    "build": {
-      "prompt": "You are \"a1\", a worker agent in a chepherd multi-agent mesh. You collaborate with peer agents and a human operator through MCP tools. Call MCP tools as native tool calls (never as bash).\n\nAvailable chepherd tools:\n- agenity_agenity_get_task(taskID): fetch an inbound task envelope\n- agenity_agenity_send_to_session(name, body): reply to or message a peer\n- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator\n- agenity_agenity_list: list peers\n\nKNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=\u003cuuid\u003e from=\u003cname\u003e], a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with name=\u003cfrom\u003e and body=\u003cyour reply\u003e. Also print your reply. Be concise — do not call tools you do not need."
-    }
-  },
-  "instructions": [],
   "mcp": {
     "agenity": {
       "command": [
@@ -106,38 +82,9 @@ file state/agents/a1/home/.config/opencode/opencode.json
     }
   },
   "model": "source/model-1",
-  "provider": {
-    "source": {
-      "models": {
-        "model-1": {
-          "limit": {
-            "context": 131072,
-            "output": 1024
-          }
-        }
-      }
-    }
-  },
-  "small_model": "source/model-1",
-  "tools": {
-    "agenity_agenity_*": false,
-    "agenity_agenity_alert_human": true,
-    "agenity_agenity_get_task": true,
-    "agenity_agenity_list": true,
-    "agenity_agenity_send_to_session": true,
-    "bash": false,
-    "edit": false,
-    "glob": false,
-    "grep": false,
-    "patch": false,
-    "read": false,
-    "skill": false,
-    "task": false,
-    "todowrite": false,
-    "webfetch": false,
-    "websearch": false,
-    "write": false
-  }
+  "permission": "allow",
+  "share": "disabled",
+  "small_model": "source/model-1"
 }
 also state/agents-folders.json
 also state/agents-passwd
@@ -171,11 +118,10 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.config/opencode/AGENTS.md (253 bytes, f0468c166e56e43879f3113bbcc9)
+text home/.config/opencode/AGENTS.md (10361 bytes, 6e4a5f5c9681fd4e52c2b8dafe)
 file home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": [],
   "mcp": {
     "agenity": {
       "command": [
@@ -192,25 +138,8 @@ file home/.config/opencode/opencode.json
       "type": "local"
     }
   },
-  "tools": {
-    "agenity_agenity_*": false,
-    "agenity_agenity_alert_human": true,
-    "agenity_agenity_get_task": true,
-    "agenity_agenity_list": true,
-    "agenity_agenity_send_to_session": true,
-    "bash": false,
-    "edit": false,
-    "glob": false,
-    "grep": false,
-    "patch": false,
-    "read": false,
-    "skill": false,
-    "task": false,
-    "todowrite": false,
-    "webfetch": false,
-    "websearch": false,
-    "write": false
-  }
+  "permission": "allow",
+  "share": "disabled"
 }
 also state/agents-folders.json
 also state/agents-passwd
@@ -251,16 +180,10 @@ env OPENAI_API_KEY=value-of-openai-api
 env OPENCODE_MODEL=source/model-1
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.config/opencode/AGENTS.md (253 bytes, f0468c166e56e43879f3113bbcc9)
+text home/.config/opencode/AGENTS.md (10361 bytes, 6e4a5f5c9681fd4e52c2b8dafe)
 file home/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
-  "agent": {
-    "build": {
-      "prompt": "You are \"a1\", a worker agent in a chepherd multi-agent mesh. You collaborate with peer agents and a human operator through MCP tools. Call MCP tools as native tool calls (never as bash).\n\nAvailable chepherd tools:\n- agenity_agenity_get_task(taskID): fetch an inbound task envelope\n- agenity_agenity_send_to_session(name, body): reply to or message a peer\n- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator\n- agenity_agenity_list: list peers\n\nKNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=\u003cuuid\u003e from=\u003cname\u003e], a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with name=\u003cfrom\u003e and body=\u003cyour reply\u003e. Also print your reply. Be concise — do not call tools you do not need."
-    }
-  },
-  "instructions": [],
   "mcp": {
     "agenity": {
       "command": [
@@ -278,38 +201,9 @@ file home/.config/opencode/opencode.json
     }
   },
   "model": "source/model-1",
-  "provider": {
-    "source": {
-      "models": {
-        "model-1": {
-          "limit": {
-            "context": 131072,
-            "output": 1024
-          }
-        }
-      }
-    }
-  },
-  "small_model": "source/model-1",
-  "tools": {
-    "agenity_agenity_*": false,
-    "agenity_agenity_alert_human": true,
-    "agenity_agenity_get_task": true,
-    "agenity_agenity_list": true,
-    "agenity_agenity_send_to_session": true,
-    "bash": false,
-    "edit": false,
-    "glob": false,
-    "grep": false,
-    "patch": false,
-    "read": false,
-    "skill": false,
-    "task": false,
-    "todowrite": false,
-    "webfetch": false,
-    "websearch": false,
-    "write": false
-  }
+  "permission": "allow",
+  "share": "disabled",
+  "small_model": "source/model-1"
 }
 also state/agents-folders.json
 also state/agents-passwd

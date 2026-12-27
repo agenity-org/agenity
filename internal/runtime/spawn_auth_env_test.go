@@ -69,7 +69,7 @@ func TestRuntime_AgentAuthEnv_ClaudeCodeReturnsNil(t *testing.T) {
 	}}
 	rt.SetVault(vault)
 
-	got := rt.agentAuthEnv("claude-code")
+	got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "claude-code"})
 	if got != nil {
 		t.Errorf("agentAuthEnv(claude-code) = %v, want nil — #227 regression: env-var pin defeats refresh-on-expiry, file-mount is canonical", got)
 	}
@@ -97,7 +97,7 @@ func TestRuntime_AgentAuthEnv_NoMatchingProvider(t *testing.T) {
 	}})
 
 	for _, slug := range []string{"claude-code", "claude", "qwen-code", "aider", "gemini-cli", "opencode", "unknown-slug"} {
-		if got := rt.agentAuthEnv(slug); got != nil {
+		if got := rt.agentAuthEnv(SpawnSpec{AgentSlug: slug}); got != nil {
 			t.Errorf("agentAuthEnv(%q) = %v, want nil (vault has only claude-oauth)", slug, got)
 		}
 	}
@@ -116,10 +116,10 @@ func TestRuntime_AgentAuthEnv_NoVault(t *testing.T) {
 	}
 	// Note: do NOT call SetVault — r.vault is nil
 
-	if got := rt.agentAuthEnv("claude-code"); got != nil {
+	if got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "claude-code"}); got != nil {
 		t.Errorf("nil vault: env = %v, want nil", got)
 	}
-	if got := rt.agentAuthEnv("qwen-code"); got != nil {
+	if got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "qwen-code"}); got != nil {
 		t.Errorf("nil vault: qwen-code env = %v, want nil", got)
 	}
 }
@@ -139,7 +139,7 @@ func TestRuntime_AgentAuthEnv_QwenInjectsDashScope(t *testing.T) {
 			value: "sk-dashscope-FAKE-12345",
 		},
 	}})
-	got := rt.agentAuthEnv("qwen-code")
+	got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "qwen-code"})
 	if len(got) != 1 || got[0] != "DASHSCOPE_API_KEY=sk-dashscope-FAKE-12345" {
 		t.Errorf("agentAuthEnv(qwen-code) = %v, want [DASHSCOPE_API_KEY=sk-dashscope-FAKE-12345]", got)
 	}
@@ -160,7 +160,7 @@ func TestRuntime_AgentAuthEnv_AiderBothChannels(t *testing.T) {
 		"cred-1": {meta: VaultCredMeta{ID: "cred-1", Provider: "anthropic-api"}, value: "sk-ant-FAKE"},
 		"cred-2": {meta: VaultCredMeta{ID: "cred-2", Provider: "openai-api"}, value: "sk-oai-FAKE"},
 	}})
-	got := rt.agentAuthEnv("aider")
+	got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "aider"})
 	sort.Strings(got)
 	want := []string{"ANTHROPIC_API_KEY=sk-ant-FAKE", "OPENAI_API_KEY=sk-oai-FAKE"}
 	sort.Strings(want)
@@ -182,7 +182,7 @@ func TestRuntime_AgentAuthEnv_GeminiCLI(t *testing.T) {
 	rt.SetVault(&fakeVault{creds: map[string]fakeCred{
 		"cred-1": {meta: VaultCredMeta{ID: "cred-1", Provider: "google-api"}, value: "AIza-FAKE-12345"},
 	}})
-	got := rt.agentAuthEnv("gemini-cli")
+	got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "gemini-cli"})
 	if len(got) != 1 || got[0] != "GEMINI_API_KEY=AIza-FAKE-12345" {
 		t.Errorf("agentAuthEnv(gemini-cli) = %v, want [GEMINI_API_KEY=AIza-FAKE-12345]", got)
 	}
@@ -207,7 +207,7 @@ func TestRuntime_AgentAuthEnv_ClaudeCodeStillNilEvenWithVault(t *testing.T) {
 		"cred-4": {meta: VaultCredMeta{ID: "cred-4", Provider: "dashscope-api"}, value: "sk-ds"},
 		"cred-5": {meta: VaultCredMeta{ID: "cred-5", Provider: "google-api"}, value: "AIza"},
 	}})
-	if got := rt.agentAuthEnv("claude-code"); got != nil {
+	if got := rt.agentAuthEnv(SpawnSpec{AgentSlug: "claude-code"}); got != nil {
 		t.Errorf("agentAuthEnv(claude-code) = %v, want nil (#227 file-mount contract — claude-code is absent from agentAuthEnvTable)", got)
 	}
 }

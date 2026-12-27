@@ -53,12 +53,13 @@ func TestWhatFitsTogether(t *testing.T) {
 	s := again()
 	for _, c := range []struct{ program, provider, want string }{
 		{"claude-code", "claude", Own},
-		{"claude-code", "deepseek", Anthropic},
-		{"claude-code", "groq", ""},
+		{"claude-code", "deepseek", ""}, // it speaks that interface, and nothing gives it the address yet
+		{"claude-code", "copilot-token", ""},
 		{"opencode", "deepseek", OpenAIChat},
 		{"opencode", "claude", ""}, // a subscription works in Claude Code only
 		{"qwen-code", "qwen-login", Own},
 		{"copilot", "copilot-login", Own},
+		{"copilot", "copilot-token", Own},
 		{"copilot", "claude", ""},
 		{"sovereign-shell", "deepseek", ""},
 	} {

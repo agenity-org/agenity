@@ -3,10 +3,10 @@ version: agenity.org/v1
 kind: program
 id: claude-code
 name: Claude Code
-about: Anthropic's coding agent. It needs a Claude subscription or an API key.
+about: Anthropic's coding agent. It needs a Claude subscription.
 adapter: claude-code
 command: {binary: /usr/bin/claude, args: [--dangerously-skip-permissions]}
-speaks: [anthropic-messages]
+speaks: [own]
 helpers: true
 sign_in: {from: claude-oauth, secret: claude-credentials, file: .claude/.credentials.json}
 model: {arg: --model}
@@ -72,6 +72,8 @@ about: GitHub's coding agent. It needs a GitHub sign-in with Copilot.
 adapter: copilot
 command: {binary: /usr/local/bin/copilot, args: [--allow-all-tools]}
 speaks: [own]
+keys:
+  - {env: GITHUB_TOKEN, from: github-pat}
 sign_in: {from: copilot-oauth, secret: copilot-creds, file: .config/gh/hosts.yml}
 briefing: .copilot/copilot-instructions.md
 settings: .copilot/mcp-config.json
@@ -91,6 +93,7 @@ keys:
 version: agenity.org/v1
 kind: program
 id: cursor-agent
+hidden: true
 name: Cursor Agent
 about: Cursor's coding agent. It needs a Cursor sign-in.
 command: {binary: /usr/local/bin/cursor-agent}
@@ -100,6 +103,7 @@ speaks: [own]
 version: agenity.org/v1
 kind: program
 id: little-coder
+hidden: true
 name: Little Coder
 about: A small open coding agent. It needs an address with OpenAI's API and a key.
 command: {binary: /usr/local/bin/little-coder}
@@ -114,17 +118,18 @@ about: Agenity's own small agent for models with low limits. It only talks and h
 adapter: agenity
 command: {binary: /usr/local/bin/lean-coder}
 speaks: [openai-chat]
-model: {arg: --model}
+model: {arg: --model, with_source: true}
 ---
 version: agenity.org/v1
 kind: program
 id: tool-coder
+hidden: true
 name: Tool Coder
 about: Agenity's own small agent for models with low limits. It can read and write files and run commands.
 adapter: agenity
 command: {binary: /usr/local/bin/tool-coder}
 speaks: [openai-chat]
-model: {arg: --model}
+model: {arg: --model, with_source: true}
 ---
 version: agenity.org/v1
 kind: program

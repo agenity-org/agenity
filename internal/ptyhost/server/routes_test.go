@@ -304,9 +304,7 @@ func TestCreate_Neither_Returns400(t *testing.T) {
 }
 
 func TestCreate_Agent_MissingRequiredEnv_Returns400(t *testing.T) {
-	// opencode requires OPENAI_API_KEY + OPENAI_BASE_URL (qwen-code's
-	// RequiredEnv was cleared in #741 — it uses OAuth, so it's no longer a
-	// valid subject for a missing-env check). Force them unset for this test.
+	// aider needs both. Force them unset for this test.
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
 	mgr := session.NewManager()
@@ -316,7 +314,7 @@ func TestCreate_Agent_MissingRequiredEnv_Returns400(t *testing.T) {
 	defer srv.Close()
 
 	resp, body := postSessionsJSON(t, srv.URL, map[string]any{
-		"agent": "opencode",
+		"agent": "aider",
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s want 400", resp.StatusCode, body)

@@ -675,25 +675,13 @@ func mcpPortFromListenAddr(addr string) string {
 // credential) is preserved.
 //
 // Refs #208 #218 #221 #227 #225 row H1.
-func (r *Runtime) agentAuthEnv(slug string) []string {
-	if r.vault == nil {
-		return nil
-	}
-	program, _ := register.Current().Program(slug)
+func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
+	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
-	for _, s := range program.Keys {
-		metas := r.vault.ListByProvider(s.From)
-		if len(metas) == 0 {
-			continue
+	for _, k := range program.Keys {
+		if key := r.keyFor(k.From, spec.ClaudeTokenID); key != "" {
+			out = append(out, k.Env+"="+key)
 		}
-		// Take the last entry — vault stores in insert order and we
-		// want the most-recently-added credential for the provider.
-		latest := metas[len(metas)-1]
-		val, err := r.vault.GetValue(latest.ID)
-		if err != nil || val == "" {
-			continue
-		}
-		out = append(out, s.Env+"="+val)
 	}
 	return out
 }
@@ -1200,6 +1188,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// A model that somebody chose for this agent; else the one of the installation, which is
 	// a model of Claude and so only for a program that takes it as an argument.
 	if model := cmp.Or(strings.TrimSpace(spec.StatSheet.ModelTier), strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL"))); model != "" && program.Model.Arg != "" {
+		if source, ok := sourceOf(program, model); ok && !program.Model.WithSource {
+			model = source.model.ID
+		}
 		extraArgs = append(extraArgs, program.Model.Arg, model)
 	}
 
@@ -1209,6 +1200,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	mcpEnv, mcpCfgPath, err := r.writeMCPConfig(spec.Name, spec.place, spec.Cwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
+	}
+	if source, ok := sourceOf(program, r.modelOf(program, spec)); ok {
+		spec.Env = source.withoutOtherKeys(spec.Env)
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
@@ -1220,7 +1214,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Without this, claude-code's start-up auth check could race with
 	// the file-mount entrypoint script + the container could idle-exit
 	// before any operator interaction lands.
-	envWithMCP = append(envWithMCP, r.agentAuthEnv(spec.AgentSlug)...)
+	keys, err := r.modelKeys(program, spec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+	}
+	envWithMCP = append(envWithMCP, keys...)
 	// Tag the child process with its agent name so the MCP bridge can
 	// forward it as actor identity on every JSON-RPC call. Without this
 	// the server can't tell which shepherd / worker made which call
@@ -1392,7 +1390,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		StatSheet:        statSheet,
 		ContainerRuntime: r.containerRuntime.Name(),
 		AgentHomeDir:     agentHomeDir,
-		ClaudeTokenID:    r.pickToKeep(spec.ClaudeTokenID, claudeAccount),
+		ClaudeTokenID:    r.pickToKeep(spec.AgentSlug, spec.ClaudeTokenID, claudeAccount),
 		ClaudeAccount:    claudeAccount,
 		ClaudeUUID:       talk.id,
 		CameBack:         spec.cameBack,
@@ -3478,76 +3476,9 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if httpURL != "" {
 			chepEntry = map[string]any{"type": "remote", "url": httpURL, "enabled": true, "headers": headers}
 		}
-		cfg = map[string]any{
-			"$schema": "https://opencode.ai/config.json",
-			"mcp":     map[string]any{"agenity": chepEntry},
-			// TPM-fit slim, MEASURED live 2026-06-21 against Cerebras + Groq via
-			// a token-counting proxy. opencode's baseline per-turn request is huge
-			// (measured 11,034 prompt_tokens for a trivial reply): opencode's own
-			// ~10.5 kB builtin system prompt + the full 27-tool chepherd MCP schema
-			// set (34,255 chars / ~8.5 k tokens, surfaced to the model as 37 tools
-			// incl. 10 builtins) + the ~10.9 kB AGENTS.md briefing. That busts
-			// Cerebras 30k and Groq 12k TPM. Four levers, each measured:
-			//
-			//   (1) tools allow-list (opencodeToolSlim): 37→4 tools, tool schema
-			//       34,255→1,928 chars. The 4 mesh-essential tools are re-enabled;
-			//       everything else (other chepherd tools + opencode builtins) is
-			//       denied. This is the CORRECT version of the #743 tools-slim that
-			//       was reverted: that one used "chepherd*": false + single-prefix
-			//       re-enables ("chepherd_get_task") that NEVER matched the real
-			//       tool names. opencode names MCP tools <server>_<tool> where the
-			//       chepherd server's tools are ALREADY "chepherd.<x>", so the
-			//       sanitized name is the DOUBLE-prefixed "agenity_agenity_<x>"
-			//       (verified live). The deny-wildcard "agenity_agenity_*" sorts
-			//       BEFORE the specific allows under Go's alphabetical map marshal
-			//       ('*'=0x2A < '_a'/'_g'/'_l'/'_s'), and opencode applies last-
-			//       entry-wins over Object.entries insertion order, so the specific
-			//       allows win — the exact ordering the old bug got wrong.
-			//   (2) agent.build.prompt: replaces opencode's ~10.5 kB builtin system
-			//       prompt with a focused mesh-worker prompt (system 21,850→1,257
-			//       chars). Live-verified the model still emits real tool calls
-			//       (get_task + send_to_session both fired + delivered).
-			//   (3) instructions: [] — opencode merges (unions) every instructions
-			//       file into the prompt; empty keeps the daemon-written AGENTS.md
-			//       from being doubled by stray project rules files.
-			//   (4) per-model limit.output cap: opencode defaults max_tokens to the
-			//       model's full output limit (40,960 for cerebras gpt-oss). Groq
-			//       counts prompt_tokens + reserved max_tokens against its 12k TPM,
-			//       so EVERY request claimed ~32 k and 413'd regardless of prompt
-			//       size. Capping output to 1024 drops the reservation under the cap
-			//       (Groq full round-trip then fits: measured sum 8,272 tokens, max
-			//       single 1,759). Harmless on Cerebras (replies are short).
-			//
-			// Combined: a trivial turn drops 11,034→730 prompt_tokens; a full
-			// knock→get_task→reply round-trip fits 30k Cerebras (measured max
-			// 3,783/req) and 12k Groq (measured sum 8,272).
-			"tools":        opencodeToolSlim(),
-			"instructions": []string{},
-		}
-		// COORDINATION (#741): the daemon writes the COMPLETE
-		// opencode.json (schema + model + mcp + tools + agent + provider)
-		// so it doesn't clobber — or get clobbered by — the entrypoint's
-		// model-only write. scripts/agent-entrypoint.sh's opencode.json
-		// write was already removed (#741). Model selection logic:
-		// per-agent pick > OPENCODE_MODEL > GROQ → groq/llama-3.3-70b-versatile
-		// > CEREBRAS → cerebras/gpt-oss-120b (opencodeModelFromEnv).
-		if model := opencodeModelFromEnv(spec, !r.sharedHome()); model != "" {
-			cfg["model"] = model
-			// small_model drives the per-session title-generation request
-			// (a separate ~595-token call). Point it at the SAME model so
-			// there's no second provider/credential to configure; the
-			// output cap below keeps it cheap.
-			cfg["small_model"] = model
-			// Focused build-agent system prompt + per-model output cap. Both
-			// are model-aware: the provider id is the first path segment of
-			// the "provider/model" string.
-			cfg["agent"] = map[string]any{
-				"build": map[string]any{"prompt": opencodeMeshPrompt(spec.Name)},
-			}
-			if prov := opencodeProviderOutputCap(model); prov != nil {
-				cfg["provider"] = prov
-			}
-		}
+		model := r.modelOf(program, spec)
+		source, _ := sourceOf(program, model)
+		cfg = openCodeSettings(spec.Name, model, source, chepEntry)
 	default:
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: no native MCP schema for flavor %q — skipping (#741)\n", spec.Name, flavor)
 		return
@@ -3583,6 +3514,35 @@ var opencodeMeshTools = []string{
 	"agenity_agenity_send_to_session",
 	"agenity_agenity_alert_human",
 	"agenity_agenity_list",
+}
+
+// openCodeSettings are the settings of an agent in OpenCode: our server, the model with where
+// it comes from, and no question before a tool, as every agent of Agenity works.
+//
+// For a source with a low limit in a minute (measured 21 June 2026 with Cerebras, 30,000
+// tokens, and Groq, 12,000): OpenCode's own request for a short answer has 11,034 tokens. So
+// such an agent gets 4 tools instead of 37, an instruction of its own of 1,257 characters
+// instead of 21,850, no rules from files, and answers of at most 1,024 tokens. Then the same
+// request has 730, and to fetch, do and answer a message fits into a minute of both.
+func openCodeSettings(name, model string, s modelSource, ours map[string]any) map[string]any {
+	cfg := map[string]any{
+		"$schema":    "https://opencode.ai/config.json",
+		"mcp":        map[string]any{"agenity": ours},
+		"permission": "allow",
+		"share":      "disabled",
+	}
+	if model != "" {
+		cfg["model"], cfg["small_model"] = model, model // small_model writes the titles
+	}
+	if s.model.ID != "" {
+		cfg["provider"] = s.openCodeProvider()
+		cfg["enabled_providers"] = []string{s.provider.ID} // nothing goes to another maker
+	}
+	if s.lowLimit() {
+		cfg["tools"], cfg["instructions"] = opencodeToolSlim(), []string{}
+		cfg["agent"] = map[string]any{"build": map[string]any{"prompt": opencodeMeshPrompt(name)}}
+	}
+	return cfg
 }
 
 // opencodeToolSlim builds the opencode.json "tools" map: deny every
@@ -3637,40 +3597,6 @@ KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid
 		`a peer sent you a task. Handle it now: (1) call agenity_agenity_get_task with that taskID `+
 		`to read the request; (2) do the task; (3) call agenity_agenity_send_to_session with `+
 		`name=<from> and body=<your reply>. Also print your reply. Be concise — do not call tools you do not need.`, name)
-}
-
-// opencodeProviderOutputCap returns the opencode.json "provider" block
-// that caps the model's max output tokens, or nil for models that don't
-// need it. opencode defaults max_tokens to the model's full output limit
-// (40,960 for cerebras gpt-oss). Groq counts prompt_tokens + reserved
-// max_tokens against its 12k TPM, so an uncapped request 413s
-// ("Request too large … Requested ~32 k") regardless of the actual
-// prompt size. Capping output to opencodeMaxOutputTokens drops the
-// reservation under the cap.
-//
-// The provider id is the first path segment of the "provider/model"
-// string (e.g. "groq/llama-3.3-70b-versatile" → "groq"). The per-model
-// limit requires BOTH context and output (opencode schema), so context is
-// set to a generous default that opencode clamps to the real window.
-func opencodeProviderOutputCap(model string) map[string]any {
-	slash := strings.IndexByte(model, '/')
-	if slash <= 0 || slash >= len(model)-1 {
-		return nil
-	}
-	providerID := model[:slash]
-	modelID := model[slash+1:]
-	return map[string]any{
-		providerID: map[string]any{
-			"models": map[string]any{
-				modelID: map[string]any{
-					"limit": map[string]any{
-						"context": opencodeContextWindow,
-						"output":  opencodeMaxOutputTokens,
-					},
-				},
-			},
-		},
-	}
 }
 
 const (

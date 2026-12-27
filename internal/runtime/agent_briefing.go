@@ -50,9 +50,9 @@ import (
 //
 // briefingFiles returns the files by their place in the home; giveFiles
 // writes them.
-func briefingFiles(spec SpawnSpec, peers []PeerBrief, teamCanon string) map[string]string {
+func briefingFiles(spec SpawnSpec, peers []PeerBrief, teamCanon string, short bool) map[string]string {
 	if rel := flavorContextFile(spec.AgentSlug); rel != "" {
-		return map[string]string{rel: renderFlavorBriefing(spec, peers, spec.AgentSlug, teamCanon)}
+		return map[string]string{rel: renderFlavorBriefing(spec, peers, teamCanon, short)}
 	}
 	// claude-code, and every flavor without a context file of its own
 	// (sovereign-shell, aider, lean-coder, ...), as every flavor did before
@@ -100,18 +100,11 @@ func flavorContextFile(flavor string) string {
 // non-claude flavor: the shared chepherd briefing + an embedded
 // skills section + an embedded team-canon section.
 //
-// opencode is the exception: its context file (AGENTS.md) is injected
-// into EVERY per-turn request, and the free OpenAI-compatible providers
-// it runs on (Cerebras 30k / Groq 12k TPM) can't afford the ~10.9 kB
-// full briefing on every request. The opencode build-agent system prompt
-// (opencodeMeshPrompt, written into opencode.json by writeFlavorMCPConfig)
-// already carries the identity + tool names + knock protocol, so the
-// AGENTS.md only needs the dynamic bits the prompt can't: the live peer
-// roster and the team-canon snapshot. renderCompactFlavorBriefing keeps
-// it small (measured: full 10,942 → compact ~1 kB). All other flavors
-// (gemini-cli, qwen-code, copilot) keep the full briefing.
-func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon string) string {
-	if register.Adapter(flavor) == "opencode" {
+// An agent whose model has a low limit in a minute gets the short one: the file goes with
+// every request, and openCodeSettings has told it who it is and which tools it has. What
+// changes stands here, the others in its team and the canon (about 1,000 bytes for 10,900).
+func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string, short bool) string {
+	if short {
 		return renderCompactFlavorBriefing(spec, peers, canon)
 	}
 	var b strings.Builder

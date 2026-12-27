@@ -60,12 +60,14 @@ type Program struct {
 	Speaks    []string `yaml:"speaks" json:"speaks"`
 	Helpers   bool     `yaml:"helpers" json:"helpers"` // it starts helpers of its own
 	MemoryMiB int      `yaml:"memory_mib" json:"memory_mib,omitempty"`
-	Hidden    bool     `yaml:"hidden" json:"-"` // it can be started, and is not offered
+	Hidden    bool     `yaml:"hidden" json:"hidden,omitempty"` // it can be started, and is not offered
 	Keys      []Key    `yaml:"keys" json:"-"`
 	SignIn    *SignIn  `yaml:"sign_in" json:"-"`
 	Model     struct {
 		Arg string `yaml:"arg"`
 		Env string `yaml:"env"`
+		// WithSource: it wants provider/model, else only the name of the model.
+		WithSource bool `yaml:"with_source"`
 	} `yaml:"model" json:"-"`
 	PromptArg string `yaml:"prompt_arg" json:"-"`
 	Briefing  string `yaml:"briefing" json:"-"` // the file in its home that it reads at its start
@@ -94,6 +96,7 @@ type Provider struct {
 	Offers  map[string]string `yaml:"offers" json:"offers"`     // interface: address
 	Env     string            `yaml:"env" json:"env,omitempty"` // the usual variable for its key
 	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
+	Login   string            `yaml:"login" json:"login,omitempty"` // the command that signs in on the machine itself
 	Models  []Model           `yaml:"models" json:"models"`
 }
 
@@ -177,7 +180,11 @@ func Fits(p Program, s Provider) string {
 		return Own
 	}
 	for _, i := range p.Speaks {
-		if _, ok := s.Offers[i]; ok && i != Own {
+		_, ok := s.Offers[i]
+		if i == Own { // only with a key that the program takes
+			ok = ok && slices.ContainsFunc(p.Keys, func(k Key) bool { return k.From == s.Account })
+		}
+		if ok {
 			return i
 		}
 	}

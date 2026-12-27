@@ -306,12 +306,13 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
 				"name":  map[string]any{"type": "string"},
 				"agent": map[string]any{"type": "string"},
+				"model": map[string]any{"type": "string"},
 				"team":  map[string]any{"type": "string"},
 				"role":  map[string]any{"type": "string"},
 				"cwd":   map[string]any{"type": "string"},
@@ -334,6 +335,9 @@ func (s *Server) toolList() []map[string]any {
 				"to_team":   map[string]any{"type": "string"},
 				"scope":     map[string]any{"type": "string", "enum": []string{"read", "write", "both"}},
 			},
+		}},
+		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
+			"type": "object", "properties": map[string]any{},
 		}},
 		{"name": "agenity.list", "description": "Enumerate sessions. Args: team (string, optional filter).", "inputSchema": map[string]any{
 			"type": "object",
@@ -619,7 +623,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	switch name {
 	case "spawn":
 		var a struct {
-			Name, Agent, Team, Role, Cwd string
+			Name, Agent, Model, Team, Role, Cwd string
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -635,6 +639,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Team:      cmp.Or(a.Team, s.ownTeam(w)),
 			Role:      role,
 			Cwd:       a.Cwd,
+			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model},
 		})
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -1058,6 +1063,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Kind: a.Kind, Actor: w.as(a.Actor), Body: a.Body,
 		})
 		resp.Result = map[string]any{"ok": true}
+	case "choices":
+		resp.Result = s.rt.Choices().ForAgents()
 	case "read_canon":
 		var a struct{ Team string }
 		_ = json.Unmarshal(args, &a)
@@ -1072,6 +1079,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Name          string `json:"name,omitempty"`
 			Agent         string `json:"agent,omitempty"`
+			Model         string `json:"model,omitempty"`
 			Cwd           string `json:"cwd,omitempty"`
 			BriefOverride string `json:"brief_override,omitempty"`
 		}
@@ -1092,6 +1100,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Role:         runtime.RoleWorker,
 			Cwd:          a.Cwd,
 			SystemPrompt: a.BriefOverride,
+			StatSheet:    runtime.AgentStatSheet{ModelTier: a.Model},
 		}
 		_, _, err := s.rt.SpawnFor(w.Caller, spec)
 		if err != nil {
