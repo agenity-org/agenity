@@ -4,6 +4,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Changed
+
+- **Work begins with a conversation.** The first screen asks what you want to get done, and your message goes to one agent, your lead. It asks what is open, proposes who does what with which model and for how much, and starts others only after your yes. The conversation goes on in Talk, also after the work is done. You choose nothing before: the strongest model that you connected leads, and "Change" lets you take another one. To put a team together yourself, use the link below the message.
+- **Talk shows that an agent is working**, so that you do not wait without a sign.
+
 ## [0.15.0] — 2026-12-27
 
 You give one agent a goal, and it decides which others it needs.

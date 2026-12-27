@@ -35,6 +35,13 @@ dashboard says it and offers more. With more money the agent hears that it can g
 **6. The state stands outside of the agents:** in the issues, the branches and the notes. A lead can be started again and goes on from
 there; the daemon keeps the goal, the plan and what was used.
 
+**7. It begins as a conversation, not with a form** (added 28 December 2026). In the first version the goal was one more card beside the fixed
+teams, and the person still went through the steps of a form before an agent said a word. Now the first screen asks what they want to get
+done, and the message goes to the lead. The lead asks what is open, at most three questions with a suggestion for each, and the plan
+names the goal as both see it by then. What the lead runs on has a default: the model that the register names for it (`leads: true`)
+among those with an account, else the one that did best at leading. The lead stays when the work is done, and the next goal goes to it
+in the same conversation. The fixed teams stay behind a link.
+
 ## What follows
 
 - The counted money is the price in the register times the tokens that the provider reports. It is not the provider's bill. A model
