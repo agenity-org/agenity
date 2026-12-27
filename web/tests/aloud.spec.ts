@@ -1,14 +1,28 @@
-// The conversation aloud in Talk. The browser of the tests has no microphone and no voice, so
-// both are stand-ins here, in the form that browsers give them (Web Speech API).
+// The conversation aloud in Talk. The browser of the tests does not turn speech into text and
+// has no voice, so both are stand-ins here, in the form that browsers give them (Web Speech
+// API). Its microphone hears a sound file.
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
+import { sentences, wav } from "../src/lib/speech.js";
 
 let api: StandIn;
 let sent: string[];
 let pageErrors: string[];
 
-test.use({ locale: "en-GB" });
+/** Seconds of something like speech: a deep voice that says four syllables in a second. */
+const voice = (seconds: number, loud = 0.3, rate = 16000) => Float32Array.from({ length: seconds * rate }, (_, i) => {
+  const t = i / rate, tone = [1, 2, 3, 4, 5, 6].reduce((n, h) => n + Math.sin(2 * Math.PI * 140 * h * t + 3 * Math.sin(5 * t)) / h, 0);
+  return loud * tone * Math.max(0, Math.sin(2 * Math.PI * 2 * t)) ** 0.5;
+});
+const silence = (seconds: number) => new Float32Array(seconds * 16000);
+const MICROPHONE = join(tmpdir(), `agenity-microphone-${process.pid}.wav`);
+writeFileSync(MICROPHONE, Buffer.from(wav(Float32Array.from([...silence(1), ...voice(1.5), ...silence(60)]))));
+
+test.use({ locale: "en-GB", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${MICROPHONE}`] } });
 test.beforeEach(async ({ page }) => {
   api = await standIn();
   api.sessions = [agent("lead", { team: "shop", role: "orchestrator" })];
@@ -212,4 +226,143 @@ test("who typed the first message is not read to", async ({ page }) => {
   await page.getByTestId("ws-start").getByRole("button", { name: "Send" }).click();
   await expect(button(page)).toHaveText("Talk aloud");
   expect(await listening(page)).toBe(0);
+});
+
+/** What the page asks the service of the installation, which writes down and reads out. */
+async function service(page: Page, words: string, fails = { listen: false, say: "" }) {
+  api.speech = { name: "Our voice", listens: true, speaks: true, languages: ["en"] };
+  const heard: { language: string | null; sound: Buffer }[] = [], said: string[] = [];
+  await page.route("**/api/v1/speech/listen*", (route) => {
+    heard.push({ language: new URL(route.request().url()).searchParams.get("language"), sound: route.request().postDataBuffer()! });
+    return fails.listen ? route.fulfill({ status: 502, json: { error: "Our voice does not answer." } }) : route.fulfill({ json: { text: words } });
+  });
+  await page.route("**/api/v1/speech/say", (route) => {
+    const { text } = route.request().postDataJSON();
+    if (text === fails.say) return route.fulfill({ status: 502, json: { error: "Our voice does not answer." } });
+    said.push(text);
+    return route.fulfill({ contentType: "audio/mpeg", body: Buffer.from(wav(voice(0.7))) });
+  });
+  return { heard, said, fails };
+}
+const LISTENS = "Listening. A short pause sends what you said.";
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+  test(`the service of the installation listens and reads, in a browser that can do neither, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    const { heard, said } = await service(page, "Make a page for my shop.");
+    await talk(page, { hears: false, speaks: false });
+    await button(page).click();
+    await expect(state(page)).toHaveText(LISTENS);
+    await expect(state(page)).toHaveText("You are speaking.");
+    await page.screenshot({ path: info.outputPath("aloud.png") });
+    expect(await paleTexts(page, "[data-testid=\"talk-aloud-state\"]")).toEqual([]);
+    await expect(page.getByTestId("talk-aloud-state")).toContainText("Our voice turns your speech into text.");
+    await expect.poll(() => sent).toEqual(["Make a page for my shop."]);
+    expect(heard.length).toBe(1);
+    expect(heard[0].language).toBe("en");
+    const seconds = (heard[0].sound.length - 44) / 32000;
+    expect(heard[0].sound.toString("latin1", 0, 4) + heard[0].sound.readUInt32LE(24)).toBe("RIFF16000");
+    expect(seconds, "the sentence with a little silence around it").toBeGreaterThan(1.5);
+    expect(seconds).toBeLessThan(2.8);
+    await comes(page, from("lead", "What is its name? And which colour?"));
+    await expect(state(page)).toHaveText("Reading what lead wrote.");
+    await expect(state(page)).toHaveText(LISTENS);
+    expect(said).toEqual(["What is its name?", "And which colour?"]);
+  });
+}
+
+test("the browser helps when the service does not answer", async ({ page }) => {
+  const { heard, said, fails } = await service(page, "", { listen: true, say: "And which colour?" });
+  await talk(page);
+  await button(page).click();
+  await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + LISTENS);
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Your browser turns your speech into text.");
+  expect(heard.length).toBe(1);
+  await hears(page, "Make a page");
+  await expect.poll(() => sent).toEqual(["Make a page"]);
+  await expect(state(page)).toHaveText(LISTENS);
+  await comes(page, from("lead", "What is its name? And which colour?"));
+  // It is left alone for a minute, so the browser reads all of it.
+  await expect.poll(() => read(page)).toEqual(["What is its name?"]);
+  await ends(page);
+  await expect.poll(() => read(page)).toEqual(["What is its name?", "And which colour?"]);
+  expect([said, fails.say]).toEqual([[], "And which colour?"]);
+});
+
+test("the browser reads the rest when the service stops in the middle", async ({ page }) => {
+  const { said } = await service(page, "", { listen: false, say: "And which colour?" });
+  await talk(page);
+  await button(page).click();
+  await comes(page, from("lead", "What is its name? And which colour?"));
+  await expect.poll(() => read(page)).toEqual(["And which colour?"]);
+  expect(said).toEqual(["What is its name?"]);
+});
+
+test("a browser that cannot listen says that the service does not answer, and tries again", async ({ page }) => {
+  const { fails } = await service(page, "Make a page.", { listen: true, say: "" });
+  await talk(page, { hears: false });
+  await button(page).click();
+  await expect(state(page)).toHaveText("Our voice does not answer. Try again in a moment.");
+  fails.listen = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(state(page), "it is left alone for a minute").toHaveText("Our voice does not answer. Try again in a moment.");
+});
+
+test("the browser listens to a language that the service does not know", async ({ page }) => {
+  await service(page, "");
+  api.speech.languages = ["fr"];
+  await talk(page);
+  await button(page).click();
+  await expect.poll(() => listening(page)).toBe(1);
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Your browser turns your speech into text.");
+});
+
+test("without a microphone, or without the right to use it, the page says so", async ({ page }) => {
+  await service(page, "");
+  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("no", (window as any).why ?? "NotAllowedError")); });
+  await talk(page);
+  await button(page).click();
+  await expect(state(page)).toHaveText("The browser may not use the microphone. Allow it in the address bar, then try again.");
+  await page.evaluate(() => { (window as any).why = "NotFoundError"; });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(state(page)).toHaveText("There is no microphone.");
+});
+
+test("the first message is spoken to the service", async ({ page }) => {
+  api.sessions = []; api.messages = [];
+  api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+  await service(page, "It is for my shop.");
+  await opens(page, { hears: false });
+  const start = page.getByTestId("ws-start");
+  await start.getByRole("textbox").fill("A website.");
+  await start.getByRole("button", { name: "Speak instead of typing" }).click();
+  await expect(start.getByRole("status")).toContainText("You are speaking. Our voice turns your speech into text.");
+  await expect(start.getByRole("button", { name: "Send" }), "words are still to come").toBeDisabled();
+  await expect(start.getByRole("textbox")).toHaveValue("A website. It is for my shop.");
+  await start.getByRole("button", { name: "Send" }).click();
+  await expect(button(page)).toHaveText("Stop talking aloud");
+  expect(api.launched[0].goal).toBe("A website. It is for my shop.");
+});
+
+test("what is a sentence", () => {
+  const said = (...parts: Float32Array[]) => {
+    const all = Float32Array.from(parts.flatMap((p) => [...p])), found: (number | null)[] = [];
+    const take = sentences({ onStart() {}, onSentence: (s: Float32Array | null) => found.push(s && Math.round(s.length / 1600) / 10) });
+    for (let i = 0; i + 1024 <= all.length; i += 1024) take(all.slice(i, i + 1024));
+    return found;
+  };
+  const fan = (seconds: number, loud: number) => Float32Array.from({ length: seconds * 16000 }, (_, i) => loud * Math.sin(i * 0.7) * (0.9 + 0.1 * Math.sin(i * 0.013)));
+  const over = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + (b[i] ?? 0));
+  const one = said(silence(1), voice(2), silence(2));
+  expect(one.length).toBe(1);
+  expect(one[0]).toBeGreaterThan(2); expect(one[0]).toBeLessThan(3);
+  expect(said(silence(1), voice(2), silence(0.8), voice(2), silence(2)).length, "a breath does not end it").toBe(1);
+  expect(said(silence(1), voice(2), silence(2), voice(1), silence(2)).length).toBe(2);
+  expect(said(silence(1), voice(2, 0.02), silence(2)).length, "a quiet voice").toBe(1);
+  expect(said(silence(3)), "nobody speaks").toEqual([]);
+  expect(said(silence(1), voice(0.1), silence(2)), "a click").toEqual([null]);
+  expect(said(silence(1), voice(0.3), silence(2)).filter(Boolean).length, "a short yes").toBe(1);
+  const street = said(over(Float32Array.from([...silence(4), ...voice(2), ...silence(3)]), fan(9, 0.02)));
+  expect(street.filter(Boolean).length, "beside a fan").toBe(1);
+  expect(said(silence(1), voice(130), silence(2)).length, "one that never ends is cut").toBe(2);
 });

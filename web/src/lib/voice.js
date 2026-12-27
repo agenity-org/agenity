@@ -1,9 +1,11 @@
-// A conversation aloud with what the browser itself can do: it writes down what a person
-// says and reads out what an agent answers. Nothing of the sound passes through Agenity.
+// A conversation aloud: with the service that this installation has for it (speech.js), else
+// with what the browser itself can do. Then nothing of the sound passes through Agenity.
+import { canRecord, listenHere, mayPlay, playHere } from "./speech.js";
 
 const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-export const canListen = () => !!Listener();
-export const canRead = () => !!globalThis.speechSynthesis;
+
+/** What a person has to know about who turns their speech into text. */
+export const listenerSays = (name) => name ? `${name} turns your speech into text.` : "Your browser turns your speech into text. Chrome, for example, sends the sound to Google for that.";
 
 /** Whoever begins by speaking goes on aloud in Talk. */
 export const aloud = { wanted: false };
@@ -49,7 +51,7 @@ function together(results) {
  * somebody speaks it, onSaid the whole sentence after a pause, onQuiet comes when nobody has
  * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
  */
-export function listen({ language, onWords, onSaid, onQuiet, onTrouble }) {
+function listenBrowser({ language, onWords, onSaid, onQuiet, onTrouble }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
   let quiet = setTimeout(() => { end(); onQuiet(); }, QUIET);
   const words = () => `${before} ${now}`.replace(/\s+/g, " ").trim();
@@ -108,12 +110,12 @@ export function spoken(text) {
     .filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
-/** Reads a text out. done comes when it has ended, also in a browser that never says so. */
-export function read(text, language) {
+/** Reads the pieces of a text out. done comes when it has ended, also in a browser that never says so. */
+function readPieces(pieces, language) {
   const synth = globalThis.speechSynthesis;
   let over = !synth, next = () => {};
   const done = (async () => {
-    for (const piece of spoken(text)) {
+    for (const piece of pieces) {
       if (over) return;
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(piece);
@@ -129,8 +131,61 @@ export function read(text, language) {
   return { done, stop: () => { over = true; synth?.cancel(); next(); } };
 }
 
-/** Lets this page speak later: Safari allows it only after a sound in a click. */
-export function mayRead() {
+const REST = 60000; // so long a service that did not answer is left alone
+
+/**
+ * The ways of this page to listen and to read, with the answer of askService() or null. The
+ * browser helps where the service does not know the language, and when it does not answer.
+ */
+export function waysOf(service) {
+  let rests = 0; // until then
+  const uses = (what, language) => !!service?.[what] && Date.now() >= rests
+    && (!service.languages.length || service.languages.includes((language || "").split("-")[0].toLowerCase()));
+  const hears = (language) => uses("listens", language) && canRecord();
+  return {
+    canListen: (language) => hears(language) || !!Listener(),
+    canRead: (language) => uses("speaks", language) || !!globalThis.speechSynthesis,
+    /** Lets this page make a sound later. Call it in a click. */
+    ready() { mayRead(); if (service) mayPlay(); },
+    /**
+     * As listenBrowser and listenHere. onListener gets who turns the speech into text, "" for
+     * the browser, and onNote what a person has to know when that changes.
+     */
+    listen(o) {
+      const gone = () => o.onTrouble(`${service.name} does not answer. Try again in a moment.`);
+      if (!hears(o.language)) {
+        if (Listener()) { o.onListener(""); return listenBrowser(o); }
+        queueMicrotask(gone);
+        return () => {};
+      }
+      o.onListener(service.name);
+      let stop = listenHere({ ...o, onGone: () => {
+        rests = Date.now() + REST;
+        if (!Listener()) return gone();
+        o.onListener("");
+        o.onNote(`${service.name} does not answer, so your browser listens now. Please say that again.`);
+        stop = listenBrowser(o);
+      } });
+      return () => stop();
+    },
+    /** Reads a text out: done comes at its end, stop ends it at once. */
+    read(text, language) {
+      const pieces = spoken(text);
+      if (!uses("speaks", language)) return readPieces(pieces, language);
+      let now = playHere(pieces), over = false;
+      const done = now.done.then((left) => {
+        if (over || !left.length) return;
+        rests = Date.now() + REST;
+        now = readPieces(left, language);
+        return now.done;
+      });
+      return { done, stop: () => { over = true; now.stop(); } };
+    },
+  };
+}
+
+// Safari lets a page speak only after a sound in a click.
+function mayRead() {
   try { globalThis.speechSynthesis?.speak(new SpeechSynthesisUtterance("")); } catch {}
 }
 

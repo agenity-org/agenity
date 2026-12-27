@@ -1,0 +1,173 @@
+// A conversation aloud with a service that this installation has for it: the page records what a
+// person says, sentence by sentence, and plays what the service reads out. The daemon passes
+// both on (internal/runtimehttp/speech.go), because the key of the service stays there.
+
+const API = "/api/v1/speech";
+const RATE = 16000;
+const PIECE = 0.064; // seconds, see public/ear.worklet.js
+const PAUSE = 1.3; // so long nobody speaks, then a sentence is finished
+const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
+const SHORTEST = 0.25; // less is a click or a cough
+const LONGEST = 120; // the service takes no longer sound at once
+const QUIET = 60000;
+const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
+
+/** What the service can do, or null when there is none. */
+export async function askService() {
+  try {
+    const r = await fetch(API), s = r.ok ? await r.json() : null;
+    return s && (s.listens || s.speaks) ? s : null;
+  } catch { return null; }
+}
+
+export const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && globalThis.AudioWorkletNode);
+
+let sound; // one for the page: a browser lets it play only after a click
+const context = () => (sound ??= new AudioContext());
+
+/** Lets this page play later. Call it in a click. */
+export function mayPlay() {
+  if (globalThis.AudioContext) context().resume().catch(() => {});
+}
+
+/** The samples as a WAV of 16 bit. */
+export function wav(samples) {
+  const b = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const word = (at, w) => [...w].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); b.setUint32(4, 36 + samples.length * 2, true); word(8, "WAVEfmt ");
+  b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, RATE, true); b.setUint32(28, RATE * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+  word(36, "data"); b.setUint32(40, samples.length * 2, true);
+  samples.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
+  return b.buffer;
+}
+
+const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of pieces) { all.set(p, at); at += p.length; } return all; };
+
+/**
+ * Finds the sentences in the pieces of a microphone. What is loud is measured against the
+ * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
+ * begins to speak, onSentence with the samples after a pause.
+ */
+export function sentences({ onStart, onSentence }) {
+  let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
+  const seconds = (n) => Math.round(n / PIECE);
+  return (piece) => {
+    const level = Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
+    floor = Math.min(level, floor * 1.01 + 1e-6);
+    const isLoud = level > Math.max(LOUD, floor * 3);
+    kept.push(piece);
+    if (isLoud) { loud++; quiet = 0; } else quiet++;
+    if (!speaks) {
+      if (quiet > 1) loud = 0;
+      if (loud >= 2) { speaks = true; onStart(); } else kept = kept.slice(-seconds(BEFORE));
+      return;
+    }
+    if (quiet < seconds(PAUSE) && kept.length < seconds(LONGEST)) return;
+    const said = kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))), enough = loud >= seconds(SHORTEST);
+    kept = []; speaks = false; loud = quiet = 0;
+    onSentence(enough ? joined(said) : null);
+  };
+}
+
+/** Thrown when the service does not do it. */
+export class NoService extends Error {}
+
+/** One call. A service that is busy says when to come again; it is asked once more. */
+async function ask(path, init, signal) {
+  for (let again = 1; ; again--) {
+    let r;
+    try { r = await fetch(API + path, { method: "POST", signal, ...init }); } catch (e) { if (signal.aborted) throw e; throw new NoService(); }
+    if (r.ok) return r;
+    const wait = Number(r.headers.get("retry-after"));
+    if (!again || !(wait > 0 && wait <= 10)) throw new NoService();
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    if (signal.aborted) throw new DOMException("over", "AbortError");
+  }
+}
+
+/**
+ * Listens until the returned function is called. onState says "listens", "hears" or "writes",
+ * onSaid gets each sentence, onQuiet comes when nobody has spoken for a minute, onTrouble says
+ * why there is no sound, onGone comes when the service does not answer. After the last three it is over.
+ */
+export function listenHere({ language, onState = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+  const over = new AbortController();
+  let stream, from, ear, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
+  const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
+  const state = () => { if (!over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
+  function end(why, ...words) {
+    if (over.signal.aborted) return;
+    over.abort(); clearTimeout(quiet);
+    if (ear) ear.port.onmessage = null;
+    from?.disconnect(); ear?.disconnect();
+    stream?.getTracks().forEach((t) => t.stop());
+    why?.(...words);
+  }
+  async function write(samples) {
+    try {
+      const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
+      const r = await ask("/listen" + l, { headers: { "content-type": "audio/wav" }, body: wav(samples) }, over.signal);
+      const { text } = await r.json();
+      waiting--; state();
+      if (text && !over.signal.aborted) onSaid(text);
+    } catch (e) { if (!over.signal.aborted) end(onGone, e); }
+  }
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      const c = context();
+      await Promise.all([c.resume(), c.ears ??= c.audioWorklet.addModule("/ear.worklet.js")]);
+      if (over.signal.aborted) return stream.getTracks().forEach((t) => t.stop());
+      from = c.createMediaStreamSource(stream);
+      ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
+      const take = sentences({
+        onStart: () => { speaks = true; still(); state(); },
+        onSentence: (samples) => {
+          speaks = false;
+          if (samples) { waiting++; line = line.then(() => (over.signal.aborted ? undefined : write(samples))); }
+          still(); state();
+        },
+      });
+      ear.port.onmessage = (e) => take(e.data);
+      from.connect(ear);
+      stream.getAudioTracks()[0].onended = () => end(onTrouble, "The microphone is gone. Try again.");
+      still(); state();
+    } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop());
+      end(onTrouble, e?.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it in the address bar, then try again."
+        : e?.name === "NotFoundError" ? "There is no microphone." : "The microphone does not work here. Try again.");
+    }
+  })();
+  return () => end();
+}
+
+/**
+ * Plays the pieces of a text, one after the other; the next one is made while one is heard.
+ * done comes at the end with the pieces that nobody heard because it could not be done.
+ */
+export function playHere(pieces) {
+  const over = new AbortController(), c = context();
+  let now = null;
+  const make = async (text) => c.decodeAudioData(await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, over.signal)).arrayBuffer());
+  const done = (async () => {
+    let next = pieces.length ? make(pieces[0]) : null;
+    for (let i = 0; i < pieces.length; i++) {
+      let heard;
+      try { heard = await next; } catch { return over.signal.aborted ? [] : pieces.slice(i); }
+      if (over.signal.aborted) return [];
+      if (c.state !== "running") await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+      if (c.state !== "running") return pieces.slice(i); // the browser lets it play nothing
+      next = i + 1 < pieces.length ? make(pieces[i + 1]) : null;
+      next?.catch(() => {}); // it is looked at in its turn
+      await new Promise((resolve) => {
+        now = c.createBufferSource();
+        now.buffer = heard; now.connect(c.destination); now.onended = resolve;
+        over.signal.addEventListener("abort", resolve, { once: true });
+        now.start();
+      });
+    }
+    return [];
+  })();
+  return { done, stop: () => { over.abort(); try { now?.stop(); } catch {} } };
+}
