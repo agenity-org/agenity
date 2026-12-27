@@ -13,6 +13,7 @@
 - **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and with these tools no agent makes an orchestrator.
 - **Or lets one of them decide.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and proposes how to go about it, with how many helpers and for how much money. You say yes once and set the limits; Agenity holds them. Then helpers come and go as the work needs them.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
+- **Talks with you.** You write to your lead or speak with it: your browser writes down what you say and reads the answers out.
 - **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
 - **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
 
