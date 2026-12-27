@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { teamByHand } from './start';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -26,7 +27,7 @@ const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).clic
 
 /** Opens the wizard and goes to the step with the accounts. */
 async function toAccounts(page: Page, shape = 'Solo') {
-  await page.getByTitle('Spawn agents').or(page.getByRole('button', { name: 'Start agents' })).first().click(); // a phone has only the second
+  await teamByHand(page);
   await page.locator('.card', { hasText: shape }).click();
   await next(page);
   await page.locator('.card', { hasText: 'Built-in' }).click();
@@ -55,7 +56,7 @@ for (const theme of ['dark', 'light'] as const) {
     api.launchTakes = 700;
     await open(page, theme);
 
-    await page.getByTitle('Spawn agents').click();
+    await teamByHand(page);
     await page.locator('.card', { hasText: 'Trio' }).click();
     await look('1-shape');
 
@@ -351,7 +352,7 @@ test.describe('an agent that no pane is given', () => {
     await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['worker']);
     await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
     expect(connected.at(-1)).toBe('worker');
-    await page.getByTitle('Spawn agents').click();
+    await teamByHand(page);
     await expect(page.locator('.wiz')).toBeVisible();
   }
 
@@ -441,7 +442,7 @@ test.describe('a changed choice', () => {
   const skill = (page: Page, row: number, column: number) => page.locator('.skills-grid tbody tr').nth(row).locator('td').nth(column);
   const teamName = (page: Page) => page.getByLabel('Team name');
   const account = (page: Page, label: string) => page.locator('.pa-row', { has: page.getByText(label, { exact: true }) }).locator('select');
-  const toRepo = async (page: Page, shape: string) => { await open(page); await page.getByTitle('Spawn agents').click(); await card(page, shape).click(); await next(page); };
+  const toRepo = async (page: Page, shape: string) => { await open(page); await teamByHand(page); await card(page, shape).click(); await next(page); };
   const toSkills = async (page: Page, shape: string) => {
     await toRepo(page, shape);
     await card(page, 'Built-in').click();
@@ -882,7 +883,7 @@ test.describe('the wizard on a phone', () => {
       };
       const body = page.locator('.wiz .body'), name = page.locator('#new-sb');
       await open(page);
-      await page.getByRole('button', { name: 'Start agents' }).click();
+      await teamByHand(page);
       await page.locator('.card', { hasText: 'Solo' }).click();
       await next(page);
       await page.locator('.card', { hasText: 'Built-in' }).click();
@@ -947,29 +948,70 @@ test.describe('the wizard on a phone', () => {
 test.describe('a lead decides', () => {
   const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code' }] };
 
-  test('a person says what should be done, and one agent starts with it', async ({ page }) => {
-    api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
-    api.accounts = { 'deepseek-api': [{ id: 'k1', label: 'my key' }] };
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+    test(`work begins with a message to a lead, and the conversation goes on in Talk, ${size.width} wide`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      api.vault = [{ id: 'c1', label: 'my account', provider: 'claude-oauth' }, { id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+      await open(page, 'light');
+      const start = page.getByTestId('ws-start'), send = start.getByRole('button', { name: 'Send' });
+      // Nothing has to be chosen: the strongest model that is connected leads.
+      await expect(start.locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+      await expect(start.getByText('First connect your account')).toHaveCount(0);
+      await expect(send).toBeDisabled();
+      await start.getByRole('textbox').fill('Make a website for my coffee shop');
+      await page.screenshot({ path: info.outputPath('start.png') });
+      expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
+      await expect(send).toBeInViewport({ ratio: 1 });
+      await start.getByRole('textbox').press('Enter');
+      await expect(page.getByTestId('transcript-row')).toContainText('Make a website for my coffee shop');
+      await expect(page.getByTestId('team-picker')).toHaveValue('website-coffee-shop');
+      await expect(page.getByTestId('transcript-compose')).toBeVisible();
+      await page.screenshot({ path: info.outputPath('talk.png') });
+      expect(api.launched).toHaveLength(1);
+      expect(api.launched[0]).toMatchObject({ name: 'lead', team: 'website-coffee-shop', goal: 'Make a website for my coffee shop', agent: 'claude-code', claude_token_id: 'c1', provider_id: 'embedded', cwd: '/home/chepherd/repos/website-coffee-shop', stat_sheet: { model_tier: 'claude-opus-5-6' } });
+    });
+  }
+
+  test('without an account the person connects one first, and what was written stays', async ({ page }, info) => {
     await open(page);
-    await page.getByTitle('Spawn agents').click();
-    await page.locator('.card', { hasText: 'A lead decides' }).click();
-    await expect(page.getByRole('button', { name: 'Next →' })).toBeDisabled();
-    await expect(page.locator('.why-not')).toHaveText('Say what should be done');
-    await page.getByLabel('What should be done?').fill('Make the page fast');
-    expect(await paleTexts(page, '.wiz')).toEqual([]);
-    await next(page);
-    await page.locator('.card', { hasText: 'Built-in' }).click();
-    await page.locator('#new-sb').fill('my-sandbox');
-    await next(page);
-    // No step with skills, and the model that did best at leading is chosen.
-    await expect(page.getByRole('navigation', { name: 'wizard progress' })).not.toContainText('Skills');
-    await expect(page.getByLabel('Agent type for lead')).toHaveValue('opencode');
-    await expect(page.getByLabel('Model for lead')).toHaveValue('deepseek/deepseek-flash');
-    await next(page);
-    await next(page);
-    await page.locator('.next.launch').click();
+    const start = page.getByTestId('ws-start');
+    await start.getByRole('textbox').fill('Repair the login');
+    await expect(start.getByText('First connect your account. You need to do that only once.')).toBeVisible();
+    await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await page.screenshot({ path: info.outputPath('connect.png') });
+    expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
+    await start.getByRole('button', { name: '+ Connect Claude account' }).click();
+    await expect(start.locator('.url-block a')).toBeVisible();
+    await start.getByLabel('Step 2').fill('good');
+    await start.getByRole('button', { name: 'Save + Connect' }).click();
+    await expect(start.getByText('First connect your account')).toHaveCount(0);
+    await start.getByRole('button', { name: 'Send' }).click();
     await expect.poll(() => api.launched.length).toBe(1);
-    expect(api.launched[0]).toMatchObject({ goal: 'Make the page fast', agent: 'opencode', claude_token_id: 'k1', stat_sheet: { model_tier: 'deepseek/deepseek-flash' } });
+    expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', team: 'repair-login' });
+  });
+
+  test('the person takes another model, code that is there, and allows its settings', async ({ page }) => {
+    api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+    api.sessions = [agent('lead', { team: 'first', plan: { goal: 'x' } })];
+    api.untrusted = '/work/shop';
+    api.launchError = 'this folder has settings of its own';
+    await open(page);
+    await page.getByRole('button', { name: '✦ New work' }).click();
+    const start = page.getByRole('dialog', { name: 'New work' });
+    await expect(start.getByRole('button', { name: 'Go on with lead in first' })).toBeVisible();
+    await expect(start.locator('.runs')).toContainText('with deepseek/deepseek-flash'); // it did best at leading
+    await start.getByRole('button', { name: 'Change' }).click();
+    await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
+    await start.getByRole('textbox').first().fill('Repair the login');
+    await start.getByLabel('It is about code that I already have').check();
+    await expect(start.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await start.locator('.card .card', { hasText: 'Built-in' }).click();
+    await start.locator('#new-sb').fill('shop');
+    await start.getByRole('button', { name: 'Send' }).click();
+    await expect(start.getByRole('alert')).toContainText('this folder has settings of its own');
+    await start.getByRole('button', { name: 'Trust this folder and start' }).click();
+    await expect(start).toHaveCount(0);
+    expect(api.launched.at(-1)).toMatchObject({ name: 'lead-2', team: 'shop', agent: 'opencode', claude_token_id: 'k1', cwd: '/home/chepherd/repos/shop', stat_sheet: { model_tier: 'deepseek/deepseek-v4-pro' } });
   });
 
   test('the person reads the plan, changes the limits and says yes', async ({ page }, info) => {

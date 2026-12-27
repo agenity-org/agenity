@@ -2,6 +2,7 @@
 // the plan's limit is reached), and when the workspace itself does not answer.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
+import { teamByHand } from './start';
 import { paleTexts } from './contrast';
 
 let api: StandIn;
@@ -124,12 +125,12 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     api.sessions = [];
     await open(page);
     const start = page.getByTestId('ws-start');
-    await expect(start).toContainText('Connect your Claude account');
+    await expect(start).toContainText('What do you want to get done?');
     await expect(page.getByText('pick agent')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('start.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
-    await expect(start.getByRole('button', { name: 'Start agents' })).toBeInViewport({ ratio: 1 });
-    await start.getByRole('button', { name: 'Start agents' }).click();
+    await expect(start.getByRole('textbox')).toBeInViewport({ ratio: 1 });
+    await start.getByRole('button', { name: 'Put a team together yourself' }).click();
     await expect(page.getByText('What kind of workspace?')).toBeVisible();
     await page.getByRole('button', { name: 'close', exact: true }).click();
     api.sessions = [agent('one')];
@@ -274,7 +275,7 @@ test.describe('Settings, Accounts & Providers', () => {
 test.describe('the wizard', () => {
   const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).click();
   async function toAccounts(page: Page, type = 'claude-code') {
-    await page.getByTitle('Spawn agents').click();
+    await teamByHand(page);
     await page.locator('.card', { hasText: 'Solo' }).click();
     await next(page);
     await page.locator('.card', { hasText: 'Built-in' }).click();

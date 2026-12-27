@@ -343,11 +343,12 @@ func (s *Server) toolList() []map[string]any {
 		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal: put before the person how you want to reach it. Args: how (string: a few plain sentences for the person), agents (the kinds of helpers: program and model as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message. Before it nobody can be started.", "inputSchema": map[string]any{
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal: put before the person how you want to reach it. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program and model as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message. Before it nobody can be started.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
-				"how": map[string]any{"type": "string"},
+				"goal": map[string]any{"type": "string"},
+				"how":  map[string]any{"type": "string"},
 				"agents": map[string]any{"type": "array", "items": map[string]any{
 					"type": "object", "required": []string{"program", "does"},
 					"properties": map[string]any{

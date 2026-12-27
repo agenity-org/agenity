@@ -122,6 +122,9 @@ type Model struct {
 	} `yaml:"limits" json:"limits"`
 	// Measured is the share of points, 0 to 1, that it reached for a kind of work.
 	Measured map[string]float64 `yaml:"measured" json:"measured,omitempty"`
+	// Leads: a person who has an account for it begins with it as the lead. It is a choice of
+	// whoever wrote the file, for models that nobody has measured.
+	Leads bool `yaml:"leads" json:"leads,omitempty"`
 }
 
 // Price is what a model costs.

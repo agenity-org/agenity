@@ -2,6 +2,7 @@
 // in a real browser. The first part needs only the built page, the second the real
 // program (program.ts).
 import { test, expect, type Page } from '@playwright/test';
+import { teamByHand } from './start';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
 
@@ -203,7 +204,7 @@ test.describe('with a stand-in for the daemon', () => {
     const launch = (page: Page) => page.locator('.next.launch');
     async function toLaunch(page: Page, shape: string) {
       const next = () => page.getByRole('button', { name: 'Next →' }).click();
-      await page.getByTitle('Spawn agents').click();
+      await teamByHand(page);
       await page.locator('.card', { hasText: shape }).click();
       await next();
       await page.locator('.card', { hasText: 'Built-in' }).click();

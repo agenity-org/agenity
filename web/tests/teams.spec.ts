@@ -2,6 +2,7 @@
 // the team one has chosen, a team is deleted with its agents, an agent is added to the team
 // one asked it for, and every agent can be seen.
 import { test, expect, type Page } from '@playwright/test';
+import { teamByHand } from './start';
 import { agenity, endAll, notBuilt, soon, type Agenity } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -92,7 +93,7 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await expect(page.getByLabel('Team name')).toHaveValue('solo');
   // The next time the wizard opens for no team in particular.
   await page.locator('.wiz').getByLabel('close').click();
-  await page.getByTitle('Spawn agents').click();
+  await teamByHand(page);
   await expect(page.locator('.wiz h1')).toHaveText('+ Spawn workspace');
 });
 

@@ -2,6 +2,7 @@
 // others work in, a launch that takes long, and the Board of a repository.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
+import { teamByHand } from './start';
 import { paleTexts } from './contrast';
 
 let api: StandIn;
@@ -28,7 +29,7 @@ const nextButton = (page: Page) => page.getByRole('button', { name: 'Next →' }
 const back = (page: Page) => page.getByRole('button', { name: '← Back' });
 const address = (page: Page) => page.getByLabel('Address of the repository');
 async function toRepo(page: Page, shape = 'Solo') {
-  await page.getByTitle('Spawn agents').click();
+  await teamByHand(page);
   await card(page, shape).click();
   await nextButton(page).click();
 }

@@ -1502,8 +1502,8 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
 		}
-		if req.Goal != "" { // it stands in its briefing too; this is what makes it begin
-			if _, err := s.tell(r.Context(), info.Team, info.Name, "Your goal:\n\n"+req.Goal+"\n\nYour briefing says how to lead. Begin with a look at what is there, then propose a plan."); err != nil {
+		if req.Goal != "" { // it stands in its briefing too, which says how to lead; this is what makes it begin
+			if _, err := s.tell(r.Context(), info.Team, info.Name, req.Goal); err != nil {
 				fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
 			}
 		}

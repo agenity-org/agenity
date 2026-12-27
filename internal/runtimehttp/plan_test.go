@@ -52,7 +52,7 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 	if bob := start("bob", " "); bob["role"] != "worker" || bob["plan"] != nil {
 		t.Errorf("an agent without a goal is %v", bob)
 	}
-	if got := last(); !strings.Contains(got, `@ada Your goal:\n\nMake it faster`) {
+	if got := last(); !strings.Contains(got, `@ada Make it faster`) {
 		t.Errorf("the lead does not hear its goal: %s", got)
 	}
 	if got, no := h.call("bob", "propose_plan", map[string]any{"how": "x"}); !no {
