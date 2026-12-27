@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Why an agent that runs does not answer, as claude-code itself reports it.
@@ -114,9 +116,8 @@ func lastHalt(info *SessionInfo, lines []string) (h *Halt) {
 
 // signInOf is the file that claude-code reads the sign-in of info from.
 func (r *Runtime) signInOf(info *SessionInfo) string {
-	fs := oauthCredsSpecFor("claude-code")
 	if r.sharedHome() {
-		return hostOAuthCredsPath(*fs)
+		return hostOAuthCredsPath(claudeSignInFile)
 	}
 	return filepath.Join(info.AgentHomeDir, ".claude", ".credentials.json")
 }
@@ -141,7 +142,7 @@ func (r *Runtime) halted() map[*SessionInfo]*Halt {
 	r.mu.Lock()
 	var all []*SessionInfo
 	for _, info := range r.info {
-		if info.AgentSlug == "claude-code" && !info.Exited {
+		if register.IsClaude(info.AgentSlug) && !info.Exited {
 			c := *info
 			all = append(all, &c)
 		}
@@ -161,7 +162,7 @@ func (r *Runtime) halted() map[*SessionInfo]*Halt {
 func (r *Runtime) EndedAccounts() (ids []string) {
 	if r.sharedHome() {
 		// claude-code leaves an empty sign-in behind.
-		if b, err := r.ReadFile(hostOAuthCredsPath(*oauthCredsSpecFor("claude-code"))); err == nil && strings.Contains(string(b), "claudeAiOauth") && !signInLeft(string(b)) {
+		if b, err := r.ReadFile(hostOAuthCredsPath(claudeSignInFile)); err == nil && strings.Contains(string(b), "claudeAiOauth") && !signInLeft(string(b)) {
 			return []string{hostAccount}
 		}
 	}
@@ -175,7 +176,7 @@ func (r *Runtime) EndedAccounts() (ids []string) {
 		}
 	}
 	for _, id := range r.awaited() {
-		if !slices.Contains(ids, id) && !workingClaudeCreds(r.storedClaudeCreds(id, *oauthCredsSpecFor("claude-code"))) {
+		if !slices.Contains(ids, id) && !workingClaudeCreds(r.storedClaudeCreds(id, claudeSignInFile)) {
 			ids = append(ids, id)
 		}
 	}
@@ -242,11 +243,11 @@ func (r *Runtime) SignedInAgain(before, account string) {
 // handOver gives every agent on the account before the sign-in of account. All of them, not
 // only those that asked something since: the next question of the others would fail.
 func (r *Runtime) handOver(before, account string) {
-	payload := blankClaudeRefreshToken(r.storedClaudeCreds(account, *oauthCredsSpecFor("claude-code")))
+	payload := blankClaudeRefreshToken(r.storedClaudeCreds(account, claudeSignInFile))
 	r.mu.Lock()
 	var on []SessionInfo
 	for _, info := range r.info {
-		if info.AgentSlug == "claude-code" && !info.Exited && info.ClaudeAccount == before {
+		if register.IsClaude(info.AgentSlug) && !info.Exited && info.ClaudeAccount == before {
 			on = append(on, *info)
 		}
 	}
@@ -284,7 +285,7 @@ func (r *Runtime) handOver(before, account string) {
 // from the conversation it goes on with; without one nothing is open.
 func (r *Runtime) waitsForSignIn(d *desired, home string, spec SpawnSpec) {
 	r.mu.Lock()
-	info := &SessionInfo{AgentSlug: "claude-code", AgentHomeDir: home, Cwd: spec.Cwd, folder: spec.folder, ClaudeUUID: d.conversation, ClaudeAccount: spec.storedAccount()}
+	info := &SessionInfo{AgentSlug: spec.AgentSlug, AgentHomeDir: home, Cwd: spec.Cwd, folder: spec.folder, ClaudeUUID: d.conversation, ClaudeAccount: spec.storedAccount()}
 	r.mu.Unlock()
 	now := time.Now()
 	h := &Halt{Kind: HaltSignIn, Answered: &now, at: now}

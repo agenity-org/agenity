@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // What the settings of a repository do with the sign-in of a person.
@@ -685,7 +687,7 @@ const trustedFolders = "trusted-folders.json"
 // for all types.
 func (r *Runtime) trusts(slug string, f folder, cwd string) error {
 	var asks []setting
-	if slug == "claude-code" {
+	if register.IsClaude(slug) {
 		asks = r.settingsOf(f, cwd).reasons
 	} else {
 		asks = r.asksAbout(slug, f, cwd)

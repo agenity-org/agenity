@@ -51,8 +51,8 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/profile"
 	"github.com/agenity-org/agenity/internal/prompts"
-	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
@@ -2587,7 +2587,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		//   2. resume_strategy="latest-in-cwd" → newest .jsonl in memberCwd
 		//   3. fresh (override.Fresh=true also forces fresh even if 2 would resolve)
 		var agentArgs []string
-		if m.Agent == "claude-code" && !ov.Fresh {
+		if register.IsClaude(m.Agent) && !ov.Fresh {
 			resumeUUID := ov.ResumeUUID
 			if resumeUUID == "" && req.ResumeStrategy == "latest-in-cwd" {
 				if latest := s.latestClaudeSessionUUID(memberCwd); !s.rt.InConversation(latest) { // one of them has it
@@ -2780,7 +2780,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 			mcwd = loose.Cwd
 		}
 		var args []string
-		if uuid != "" && agent == "claude-code" {
+		if uuid != "" && register.IsClaude(agent) {
 			args = append(args, "--resume", uuid)
 		}
 		if role != "" { // saved before roles were checked, maybe
@@ -3209,28 +3209,17 @@ func (s *Server) agentsCatalog(w http.ResponseWriter, r *http.Request) {
 		RequiresAuth string   `json:"requires_auth"` // "claude-oauth" | "openai-api" | "" (none)
 		RequiredEnv  []string `json:"required_env,omitempty"`
 	}
-	labels := map[string]struct {
-		Label, Description, Auth string
-	}{
-		"claude-code":     {"Claude Code", "Anthropic's official CLI — needs a Claude.ai subscription (Pro/Max/Team)", "claude-oauth"},
-		"qwen-code":       {"Qwen Code", "Alibaba's open coding agent — needs an OpenAI-compatible endpoint key", "openai-api"},
-		"aider":           {"Aider", "Open-source pair programmer — needs an OpenAI key", "openai-api"},
-		"cursor-agent":    {"Cursor Agent", "Cursor's headless agent — needs the LLM gateway", ""},
-		"little-coder":    {"Little Coder", "Minimal local agent — needs an OpenAI-compatible endpoint", "openai-api"},
-		"opencode":        {"OpenCode", "Community-built coding agent — needs an OpenAI-compatible endpoint", "openai-api"},
-		"sovereign-shell": {"Raw Shell", "Raw shell with no agent — useful as a rescue session", ""},
-	}
-	out := make([]entry, 0, len(agentcatalog.Builtin))
-	for _, a := range agentcatalog.Builtin {
-		meta := labels[a.Slug]
-		out = append(out, entry{
-			Slug:         a.Slug,
-			Label:        firstNonEmpty(meta.Label, a.Slug),
-			Description:  firstNonEmpty(meta.Description, a.Notes),
-			RequiresAuth: meta.Auth,
-			RequiresVCS:  meta.Auth == "claude-oauth" || meta.Auth == "openai-api",
-			RequiredEnv:  a.RequiredEnv,
-		})
+	programs := register.Current().Programs
+	out := make([]entry, 0, len(programs))
+	for _, p := range programs {
+		e := entry{Slug: p.ID, Label: p.Name, Description: p.About, RequiredEnv: p.Needs}
+		if p.SignIn != nil {
+			e.RequiresAuth = p.SignIn.From
+		} else if len(p.Keys) > 0 {
+			e.RequiresAuth = p.Keys[0].From
+		}
+		e.RequiresVCS = e.RequiresAuth != ""
+		out = append(out, e)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // BootstrapShepherd starts the shepherd's watch + tick loop on the given
@@ -183,7 +184,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 // then nothing may be typed. claude-code shows when it is ready; the others get
 // the time that they need for their start.
 func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
-	if _, info := r.Get(name); info != nil && info.AgentSlug == "claude-code" {
+	if _, info := r.Get(name); info != nil && register.IsClaude(info.AgentSlug) {
 		return AnswerFirstQuestions(sess)
 	}
 	select {

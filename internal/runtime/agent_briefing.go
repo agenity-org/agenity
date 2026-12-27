@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // The chepherd-specific CLAUDE.md + skills/ directory go into the
@@ -90,18 +92,8 @@ func briefingFiles(spec SpawnSpec, peers []PeerBrief, teamCanon string) map[stri
 // claude-code intentionally absent — it gets ~/.claude/CLAUDE.md and
 // the skills beside it. A flavor that is not listed here gets the same.
 func flavorContextFile(flavor string) string {
-	switch flavor {
-	case "gemini-cli":
-		return filepath.Join(".gemini", "GEMINI.md")
-	case "qwen-code":
-		return filepath.Join(".qwen", "QWEN.md")
-	case "opencode":
-		return filepath.Join(".config", "opencode", "AGENTS.md")
-	case "copilot":
-		return filepath.Join(".copilot", "copilot-instructions.md")
-	default:
-		return ""
-	}
+	p, _ := register.Current().Program(flavor)
+	return p.Briefing
 }
 
 // renderFlavorBriefing builds the full context-file body for a
@@ -119,7 +111,7 @@ func flavorContextFile(flavor string) string {
 // it small (measured: full 10,942 → compact ~1 kB). All other flavors
 // (gemini-cli, qwen-code, copilot) keep the full briefing.
 func renderFlavorBriefing(spec SpawnSpec, peers []PeerBrief, flavor, canon string) string {
-	if flavor == "opencode" {
+	if register.Adapter(flavor) == "opencode" {
 		return renderCompactFlavorBriefing(spec, peers, canon)
 	}
 	var b strings.Builder

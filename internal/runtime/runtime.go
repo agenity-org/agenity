@@ -34,6 +34,7 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/google/uuid"
 )
@@ -678,13 +679,10 @@ func (r *Runtime) agentAuthEnv(slug string) []string {
 	if r.vault == nil {
 		return nil
 	}
-	specs, ok := agentAuthEnvTable[slug]
-	if !ok {
-		return nil
-	}
+	program, _ := register.Current().Program(slug)
 	var out []string
-	for _, s := range specs {
-		metas := r.vault.ListByProvider(s.vaultProvider)
+	for _, s := range program.Keys {
+		metas := r.vault.ListByProvider(s.From)
 		if len(metas) == 0 {
 			continue
 		}
@@ -695,142 +693,20 @@ func (r *Runtime) agentAuthEnv(slug string) []string {
 		if err != nil || val == "" {
 			continue
 		}
-		out = append(out, s.envVar+"="+val)
+		out = append(out, s.Env+"="+val)
 	}
 	return out
 }
 
-// agentAuthEnvSpec describes one env var to inject for an agent flavor
-// whose CLI reads credentials from process env. Keyed by slug in
-// agentAuthEnvTable; multiple entries per slug are allowed when the
-// CLI accepts more than one credential channel.
-//
-// Refs #225 row H1.
-type agentAuthEnvSpec struct {
-	envVar        string // env var name written into the spawned process
-	vaultProvider string // VaultCredMeta.Provider key to look up
+// signInFile is where the sign-in of a program comes from and which file it goes into.
+type signInFile struct {
+	program string
+	register.SignIn
 }
 
-// agentAuthEnvTable maps agent slug → ordered list of env-var specs.
-// **claude-code is deliberately absent** (#227 — file-mount is the
-// canonical credential channel; env injection pins a snapshot that
-// cannot auto-refresh and 401s on expiry).
-//
-// Adding a flavor: append a row here AND add a matching test in
-// spawn_auth_env_test.go so the per-flavor contract stays explicit.
-//
-// Refs #225 row H1.
-var agentAuthEnvTable = map[string][]agentAuthEnvSpec{
-	"gemini-cli": {
-		// Gemini API key (Google AI Studio). The gemini-cli CLI reads
-		// GEMINI_API_KEY for key-based auth; OAuth (Google login) is the
-		// orthogonal channel handled by agentOAuthCredsTable below.
-		{envVar: "GEMINI_API_KEY", vaultProvider: "google-api"},
-	},
-	"qwen-code": {
-		// Alibaba DashScope key. qwen-code's CLI also reads
-		// OPENAI_API_KEY when configured against an OpenAI-compatible
-		// gateway (the bp-newapi path), so both channels are wired.
-		{envVar: "DASHSCOPE_API_KEY", vaultProvider: "dashscope-api"},
-		{envVar: "OPENAI_API_KEY", vaultProvider: "openai-api"},
-	},
-	"opencode": {
-		// opencode auto-loads any well-known provider whose API key is
-		// present in env. We wire the free/fast providers first (groq,
-		// cerebras) then the paid fallbacks (openai, anthropic). The
-		// model selection lives in agent-entrypoint.sh (TASK C), keyed
-		// off whichever of these keys actually got a value.
-		{envVar: "GROQ_API_KEY", vaultProvider: "groq-api"},
-		{envVar: "CEREBRAS_API_KEY", vaultProvider: "cerebras-api"},
-		{envVar: "OPENAI_API_KEY", vaultProvider: "openai-api"},
-		{envVar: "ANTHROPIC_API_KEY", vaultProvider: "anthropic-api"},
-	},
-	"aider": {
-		// aider accepts Anthropic or OpenAI by env. Both wired; the
-		// --model flag (DefaultArgs) selects at request time.
-		{envVar: "ANTHROPIC_API_KEY", vaultProvider: "anthropic-api"},
-		{envVar: "OPENAI_API_KEY", vaultProvider: "openai-api"},
-	},
-	// copilot is OAuth-only (no env-key channel) — see
-	// agentOAuthCredsTable for its ~/.config/gh/hosts.yml mount.
-}
-
-// agentOAuthCredsSpec describes the OAuth-credential file channel for one
-// agent flavor: which vault provider holds the operator-captured OAuth
-// blob, what filename to drop it under in the per-spawn /run/secrets dir,
-// and where the agent-entrypoint.sh copies it inside the container $HOME.
-//
-// This generalizes the historically Claude-only credential-materialization
-// flow (#225/#254/#369/#374) so every flavor whose CLI authenticates via
-// an OAuth file (claude-code, gemini-cli, qwen-code, copilot) can carry a
-// vault-stored login into the container, with the SAME source-priority
-// chain Claude has always used:
-//
-//  1. spec.ClaudeTokenID set            → that exact vault credential
-//  2. else vault has oauthVaultProvider → most-recently-updated entry
-//  3. else host autodetect dir/file     → host's existing login
-//
-// (spec.ClaudeTokenID is the only operator-pinned token id today; it is
-// honored for whichever flavor is being spawned. The other two tiers are
-// flavor-specific.)
-type agentOAuthCredsSpec struct {
-	flavor             string // AgentSlug this row applies to
-	oauthVaultProvider string // VaultCredMeta.Provider key for the OAuth blob
-	secretFileName     string // filename under /run/secrets/<...>
-	destPath           string // ~-relative dest inside the agent container $HOME
-	hostFallbackPath   string // ~-relative host dir/file probed as tier-3
-}
-
-// agentOAuthCredsTable drives materializeAgentSecrets. claude-code is the
-// FIRST row and reproduces today's exact behaviour byte-for-byte (the
-// refresh-on-spawn, host-vs-vault freshness compare, and ~/.claude.json
-// onboarding stub are claude-only extras layered on top of this row — see
-// materializeAgentSecrets). Subsequent rows reuse the same resolve→write
-// machinery without the claude-only extras.
-//
-// The host fallback paths are dirs/files under the operator's $HOME that
-// hostOAuthCredsPath() probes when neither vault tier produced a payload.
-var agentOAuthCredsTable = []agentOAuthCredsSpec{
-	{
-		flavor:             "claude-code",
-		oauthVaultProvider: "claude-oauth",
-		secretFileName:     "claude-credentials",
-		destPath:           "~/.claude/.credentials.json",
-		hostFallbackPath:   "~/.claude/.credentials.json",
-	},
-	{
-		flavor:             "gemini-cli",
-		oauthVaultProvider: "gemini-oauth",
-		secretFileName:     "gemini-creds",
-		destPath:           "~/.gemini/oauth_creds.json",
-		hostFallbackPath:   "~/.gemini/oauth_creds.json",
-	},
-	{
-		flavor:             "qwen-code",
-		oauthVaultProvider: "qwen-oauth",
-		secretFileName:     "qwen-creds",
-		destPath:           "~/.qwen/oauth_creds.json",
-		hostFallbackPath:   "~/.qwen/oauth_creds.json",
-	},
-	{
-		flavor:             "copilot",
-		oauthVaultProvider: "copilot-oauth",
-		secretFileName:     "copilot-creds",
-		destPath:           "~/.config/gh/hosts.yml",
-		hostFallbackPath:   "~/.config/gh/hosts.yml",
-	},
-}
-
-// oauthCredsSpecFor returns the agentOAuthCredsTable row for a flavor, or
-// nil if the flavor has no OAuth-file channel.
-func oauthCredsSpecFor(flavor string) *agentOAuthCredsSpec {
-	for i := range agentOAuthCredsTable {
-		if agentOAuthCredsTable[i].flavor == flavor {
-			return &agentOAuthCredsTable[i]
-		}
-	}
-	return nil
-}
+// claudeSignInFile is that of Claude Code. Its code renews the sign-in, so it is no value of
+// the register.
+var claudeSignInFile = signInFile{register.ClaudeCode, register.SignIn{From: "claude-oauth", Secret: "claude-credentials", File: ".claude/.credentials.json"}}
 
 // StateDir returns the root state directory for this runtime
 // (~/.local/state/chepherd-v0X). Used by HTTP server for workspace
@@ -1307,55 +1183,24 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		spec.Env = append(slices.Clone(spec.Env), gitAccess(spec.GitProvider)...)
 	}
 
-	// Inject system prompt via the agent CLI's append-prompt flag when
-	// SpawnSpec.SystemPrompt is non-empty. claude-code: --append-system-prompt
-	// qwen-code: --system-prompt (qwen takes it as-is). Other agents: skip
-	// silently — the prompt is still embedded in our per-agent MCP config
-	// payload for agents that read it from there.
+	program, _ := register.Current().Program(spec.AgentSlug)
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
-	if spec.AgentSlug == "claude-code" && r.sharedHome() {
+	if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
 		systemPrompt = strings.TrimSpace(sharedHomeBriefing(about, r.snapshotPeersForBriefing(about.Team, spec.Name)) + "\n" + systemPrompt)
 	}
 	if systemPrompt != "" {
-		switch spec.AgentSlug {
-		case "claude-code":
-			extraArgs = append(extraArgs, "--append-system-prompt", systemPrompt)
-		case "qwen-code":
-			extraArgs = append(extraArgs, "--system-prompt", systemPrompt)
+		if program.PromptArg != "" { // the others have it in their briefing only
+			extraArgs = append(extraArgs, program.PromptArg, systemPrompt)
 		}
 	}
-	// Pass model_tier through to the CLI so the operator's pick in
-	// AgentSettings → Skills actually changes which model the agent runs on.
-	// #4010 — when no per-agent model was picked, fall back to the
-	// deployment-wide default in CHEPHERD_DEFAULT_MODEL. OpenOva's
-	// bp-chepherd chart sets this to `claude-opus-4-7` so the solo agent the
-	// User chats with runs on Opus 4.7 ("token already configured") without
-	// the User having to pick a model in the spawn wizard.
-	modelTier := spec.StatSheet.ModelTier
-	if modelTier == "" {
-		modelTier = strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL"))
-	}
-	if modelTier != "" {
-		switch spec.AgentSlug {
-		case "claude-code":
-			extraArgs = append(extraArgs, "--model", modelTier)
-		case "qwen-code":
-			extraArgs = append(extraArgs, "--model", modelTier)
-		case "lean-coder":
-			// lean-coder reads --model and self-configures the provider from a
-			// "provider/model" prefix (cerebras/groq/gemini), so the wizard's
-			// model pick selects the free provider directly.
-			extraArgs = append(extraArgs, "--model", modelTier)
-		case "tool-coder":
-			// tool-coder shares lean-coder's --model provider self-config
-			// (cerebras/groq/gemini), so the wizard's model pick selects the
-			// free provider the native tool loop runs on.
-			extraArgs = append(extraArgs, "--model", modelTier)
-		}
+	// A model that somebody chose for this agent; else the one of the installation, which is
+	// a model of Claude and so only for a program that takes it as an argument.
+	if model := cmp.Or(strings.TrimSpace(spec.StatSheet.ModelTier), strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL"))); model != "" && program.Model.Arg != "" {
+		extraArgs = append(extraArgs, program.Model.Arg, model)
 	}
 
 	// Write per-session MCP config so the agent discovers chepherd's MCP
@@ -1382,31 +1227,20 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// (#89). Read by the bridge in BridgeStdioToHTTP via os.Getenv.
 	envWithMCP = append(envWithMCP, "CHEPHERD_AGENT_NAME="+spec.Name, "CHEPHERD_TOKEN="+r.newCredential(id, d.id, spec.Name))
 
-	// opencode — honor the wizard's per-agent model pick. opencode reads its
-	// model from the OPENCODE_MODEL env var (a "provider/model" string like
-	// "cerebras/gpt-oss-120b" / "groq/llama-3.3-70b-versatile" / "google/…"),
-	// NOT a --model flag, so the model_tier switch above (which appends
-	// --model for claude-code/qwen-code/lean-coder) can't reach it. The global
-	// vault OPENCODE_MODEL overlay was appended above and hard-pinned EVERY
-	// opencode agent to ONE model regardless of what the operator selected
-	// per-agent in the spawn wizard (operator-reported 2026-06-20: "I select
-	// groq/cerebras for opencode but it's hardcoded to gemini"). Append the
-	// per-agent value LAST so envSliceToMap's last-wins dedup overrides the
-	// vault default for THIS agent only; agents spawned without a pick still
-	// fall back to the vault OPENCODE_MODEL.
-	envWithMCP = append(envWithMCP, opencodeModelOverrideEnv(spec.AgentSlug, spec.StatSheet.ModelTier)...)
+	// After the variables of the accounts: the choice for this agent counts.
+	envWithMCP = append(envWithMCP, modelEnv(program, spec.StatSheet.ModelTier)...)
 
 	// For Claude Code, pass the absolute mcp-config path explicitly.
 	// Without --mcp-config, Claude only loads .mcp.json after the
 	// operator approves it in the workspace-trust dialog — which our
 	// auto-bootstrapped shepherd will never see.
-	if spec.AgentSlug == "claude-code" && mcpCfgPath != "" {
+	if register.IsClaude(spec.AgentSlug) && mcpCfgPath != "" {
 		extraArgs = append(extraArgs, "--mcp-config", mcpCfgPath)
 	}
-	if spec.AgentSlug == "claude-code" {
+	if register.IsClaude(spec.AgentSlug) {
 		extraArgs = append(extraArgs, r.notesTalk(d, talk, agentHomeDir)...)
 	}
-	if spec.AgentSlug == "claude-code" && spec.goesOn {
+	if register.IsClaude(spec.AgentSlug) && spec.goesOn {
 		// It asks before it goes on with a conversation that is long and old. Nobody
 		// but a person can answer that, and until then the agent does nothing and all
 		// messages to it wait. A person who asked for a conversation (resume_uuid)
@@ -1417,7 +1251,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
 	env = r.inherited(env, set)
-	if spec.AgentSlug == "claude-code" {
+	if register.IsClaude(spec.AgentSlug) {
 		var says string
 		if env, spec.key, says = r.keepSignIn(env, set); says != "" {
 			log.Printf("[chepherd-spawn-env] %s: %s", spec.Name, says)
@@ -1508,7 +1342,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New OK (id=%s pid=%d)\n", spec.Name, id, s.PID())
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
-	if spec.AgentSlug == "claude-code" {
+	if register.IsClaude(spec.AgentSlug) {
 		answering.Store(s, &underWay{gateway: spec.key.use})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
@@ -2959,7 +2793,7 @@ type claudeExtras struct {
 }
 
 func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
-	if info.AgentSlug != "claude-code" {
+	if !register.IsClaude(info.AgentSlug) {
 		return claudeExtras{}
 	}
 	var bestPath string
@@ -3554,8 +3388,9 @@ func mergeExtraMCPServers(cfg map[string]any, blob string) {
 // stdio-bridge stanza these CLIs can't drive. Best-effort: failures log
 // + the spawn continues.
 func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
-	flavor := spec.AgentSlug
-	if flavor == "" || flavor == "claude-code" {
+	program, _ := register.Current().Program(spec.AgentSlug)
+	flavor := register.Adapter(spec.AgentSlug)
+	if spec.AgentSlug == "" || flavor == register.ClaudeCode {
 		return
 	}
 	// #741 fix — two transports, mirroring claude's .mcp.json: HTTP when the
@@ -3577,18 +3412,13 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	headers := map[string]any{"X-Chepherd-Agent": spec.Name, "Authorization": "Bearer " + own}
 	stdioEnv := map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}
 
-	var rel string
+	rel := program.Settings
 	var cfg map[string]any
 	switch flavor {
 	case "gemini-cli", "qwen-code":
 		// gemini settings.json / qwen settings.json (qwen is a gemini
 		// fork → identical schema). httpUrl selects the streamable-HTTP
 		// transport; headers carry bearer + agent identity.
-		if flavor == "gemini-cli" {
-			rel = filepath.Join(".gemini", "settings.json")
-		} else {
-			rel = filepath.Join(".qwen", "settings.json")
-		}
 		entry := map[string]any{"command": chepBin, "args": stdioArgs, "env": stdioEnv}
 		if httpURL != "" {
 			entry = map[string]any{"httpUrl": httpURL, "headers": headers}
@@ -3631,14 +3461,12 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			cfg["model"] = map[string]any{"name": "gemini-3.1-flash-lite"}
 		}
 	case "copilot":
-		rel = filepath.Join(".copilot", "mcp-config.json")
 		entry := map[string]any{"type": "local", "command": chepBin, "args": stdioArgs, "env": stdioEnv, "tools": []string{"*"}}
 		if httpURL != "" {
 			entry = map[string]any{"type": "http", "url": httpURL, "headers": headers, "tools": []string{"*"}}
 		}
 		cfg = map[string]any{"mcpServers": map[string]any{"agenity": entry}}
 	case "opencode":
-		rel = filepath.Join(".config", "opencode", "opencode.json")
 		// opencode's MCP block: top-level "mcp" key. remote (http) or local
 		// (stdio bridge: command is an ARRAY, env key is "environment").
 		chepEntry := map[string]any{
@@ -3957,7 +3785,7 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 	}
 
 	// Dispatch on flavor. claude-code is the first row of
-	// agentOAuthCredsTable and keeps its full, byte-identical behaviour
+	// materializeClaudeSecrets and keeps its full, byte-identical behaviour
 	// (refresh-on-spawn, host-vs-vault freshness compare, the
 	// ~/.claude.json onboarding stub, and the hard "Spawn will refuse"
 	// when no credential is found). Every other OAuth-file flavor
@@ -3971,24 +3799,20 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 	// (pre-#741) materializeAgentSecrets did Claude resolution
 	// unconditionally, so legacy callers + tests that omit AgentSlug keep
 	// the exact same behaviour.
-	slug := spec.AgentSlug
-	if slug == "" {
-		slug = "claude-code"
-	}
-	flavorSpec := oauthCredsSpecFor(slug)
-	if flavorSpec != nil && r.sharedHome() {
+	program, _ := register.Current().Program(cmp.Or(spec.AgentSlug, register.ClaudeCode))
+	if program.SignIn != nil && r.sharedHome() {
 		r.saySharedSignIn(spec)
 	}
-	if flavorSpec == nil || flavorSpec.flavor != "claude-code" {
-		if flavorSpec != nil {
-			r.materializeGenericOAuthSecrets(spec, dir, *flavorSpec)
+	if program.Adapter != register.ClaudeCode {
+		if program.SignIn != nil {
+			r.materializeGenericOAuthSecrets(spec, dir, signInFile{program.ID, *program.SignIn})
 		}
 		// Best-effort GC of prior per-spawn dirs (see below).
 		go cleanupStaleSecretsDirs(parent, dir)
 		return dir, "", nil
 	}
 
-	if account, err = r.materializeClaudeSecrets(spec, dir, *flavorSpec); err != nil {
+	if account, err = r.materializeClaudeSecrets(spec, dir, claudeSignInFile); err != nil {
 		return "", "", err
 	}
 	// Best-effort GC of prior per-spawn dirs.
@@ -3999,12 +3823,12 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, 
 // materializeGenericOAuthSecrets resolves an OAuth-file flavor's
 // credential blob (gemini-cli, qwen-code, copilot) using the same
 // source-priority chain claude-code uses — spec.ClaudeTokenID (vault) →
-// most-recent vault entry of the flavor's oauthVaultProvider → host
-// autodetect file — and writes it to dir/<secretFileName>. No refresh, no
+// most-recent vault entry of the kind it takes → host
+// autodetect file — and writes it to dir/<its name>. No refresh, no
 // onboarding stub, no hard refuse: if no source produces a payload the
 // agent simply boots without this file (key-path or in-container OAuth
 // applies). Best-effort; logs which source won.
-func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) {
+func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
 	if r.vault != nil {
 		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != noAccount {
@@ -4014,12 +3838,12 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 			}
 		}
 		if payload == "" {
-			creds := r.vault.ListByProvider(fs.oauthVaultProvider)
+			creds := r.vault.ListByProvider(fs.From)
 			if len(creds) > 0 {
 				latest := creds[len(creds)-1]
 				if v, err := r.vault.GetValue(latest.ID); err == nil {
 					payload = v
-					src = "vault:fallback-most-recent-" + fs.oauthVaultProvider + ":" + latest.ID
+					src = "vault:fallback-most-recent-" + fs.From + ":" + latest.ID
 				}
 			}
 		}
@@ -4037,24 +3861,24 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 	}
 	if payload == "" {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: no %s OAuth credential available (vault=%v provider=%q host=%q) — skipping %s mount; agent may use key-path or in-container OAuth\n",
-			spec.Name, fs.flavor, r.vault != nil, fs.oauthVaultProvider, hostOAuthCredsPath(fs), fs.secretFileName)
+			spec.Name, fs.program, r.vault != nil, fs.From, hostOAuthCredsPath(fs), fs.Secret)
 		return
 	}
-	dst := filepath.Join(dir, fs.secretFileName)
+	dst := filepath.Join(dir, fs.Secret)
 	if err := os.WriteFile(dst, []byte(payload), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
 		return
 	}
 	if !r.sharedHome() { // where nobody reads this copy
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.flavor, src, len(payload), dst)
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s payload from %s (%d bytes) → %s\n", spec.Name, fs.program, src, len(payload), dst)
 	}
 }
 
-// materializeClaudeSecrets is the claude-code row of agentOAuthCredsTable: it
+// materializeClaudeSecrets is the same for Claude Code: it
 // writes the sign-in of chooseSignIn, without its refresh token, and the
 // onboarding stub into dir, and refuses the start when there is none.
-func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs agentOAuthCredsSpec) (account string, err error) {
-	dst := filepath.Join(dir, fs.secretFileName)
+func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs signInFile) (account string, err error) {
+	dst := filepath.Join(dir, fs.Secret)
 
 	// noAccount is a sentinel set by the OAuth login-capture flow (R5):
 	// the ephemeral agent must have NO credentials so claude-code falls
@@ -4143,16 +3967,13 @@ func (r *Runtime) refreshClaudeCredsOnce() {
 	}
 	r.mu.Unlock()
 
-	fs := oauthCredsSpecFor("claude-code")
-	if fs == nil {
-		return // no claude-code OAuth row (should never happen)
-	}
+	fs := &claudeSignInFile
 
 	nowMs := time.Now().UnixMilli()
 	for _, ref := range refs {
 		// claude-flavor = AgentSlug "claude-code" OR empty (empty defaults
 		// to claude-code, same as materializeAgentSecrets).
-		if ref.slug != "" && ref.slug != "claude-code" {
+		if ref.slug != "" && !register.IsClaude(ref.slug) {
 			continue
 		}
 		if ref.account == "" {
@@ -4828,27 +4649,12 @@ func envSliceToMap(env []string) map[string]string {
 	return m
 }
 
-// opencodeModelOverrideEnv returns the per-agent OPENCODE_MODEL override for an
-// opencode agent whose operator picked a model in the spawn wizard, or nil.
-// opencode resolves its model from OPENCODE_MODEL (a "provider/model" string,
-// e.g. "groq/llama-3.3-70b-versatile" / "cerebras/gpt-oss-120b" / "google/…"),
-// NOT a --model flag — so the per-agent pick can't ride the model_tier→--model
-// path the other flavors use. Returned to be appended AFTER the global vault
-// OPENCODE_MODEL overlay so envSliceToMap's last-wins dedup makes the operator's
-// per-agent selection win over the vault default (operator-reported 2026-06-20:
-// picked groq/cerebras for opencode but every agent ran on the hardcoded
-// vault gemini). Only opencode is affected; other slugs return nil.
-func opencodeModelOverrideEnv(slug, modelTier string) []string {
-	// A whitespace-only model_tier ("  ") is NOT a real pick — a malformed
-	// client can set it verbatim from JSON with no trim on the path. Treat it
-	// as empty so the global vault OPENCODE_MODEL default applies, rather than
-	// emitting OPENCODE_MODEL="  " (which opencode would try to resolve as a
-	// provider/model and fail).
-	modelTier = strings.TrimSpace(modelTier)
-	if slug == "opencode" && modelTier != "" {
-		return []string{"OPENCODE_MODEL=" + modelTier}
+// modelEnv is the variable with the model that somebody chose, for a program that takes it so.
+func modelEnv(p register.Program, model string) []string {
+	if model = strings.TrimSpace(model); model == "" || p.Model.Env == "" {
+		return nil
 	}
-	return nil
+	return []string{p.Model.Env + "=" + model}
 }
 
 // claudeOAuthClientID is the public client_id claude-code uses in its

@@ -33,7 +33,7 @@ func TestBuiltin_AllFlavorsHaveSubmitSequence(t *testing.T) {
 	// sequence (default CR is fine; explicit override also OK).
 	// 7 flavors: aider, claude-code, cursor-agent, little-coder,
 	// opencode, qwen-code, sovereign-shell.
-	for _, a := range Builtin {
+	for _, a := range load() {
 		got := a.EffectiveSubmitSequence()
 		if len(got) == 0 {
 			t.Errorf("%s: EffectiveSubmitSequence is empty", a.Slug)

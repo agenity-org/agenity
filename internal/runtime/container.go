@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // extractEnv pulls one KEY out of a "KEY=VAL" slice. Returns "" if not
@@ -903,30 +905,16 @@ func hostClaudeCredentialsPath() string {
 	return p
 }
 
-// hostOAuthCredsPath resolves an agentOAuthCredsSpec's host fallback path
-// to an absolute path on the chepherd host, returning "" if no file exists
-// there. claude-code is delegated to hostClaudeCredentialsPath() so its
-// CHEPHERD_CLAUDE_CREDS_PATH override + exact semantics are preserved
-// byte-for-byte (#440). Other flavors resolve a ~-prefixed path under the
-// operator's $HOME and Stat it.
-func hostOAuthCredsPath(spec agentOAuthCredsSpec) string {
-	if spec.flavor == "claude-code" {
+// hostOAuthCredsPath is the sign-in that the person has on this machine, or "".
+func hostOAuthCredsPath(spec signInFile) string {
+	if spec.program == register.ClaudeCode {
 		return hostClaudeCredentialsPath()
-	}
-	rel := spec.hostFallbackPath
-	if rel == "" {
-		return ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	if strings.HasPrefix(rel, "~/") {
-		rel = rel[2:]
-	} else if rel == "~" {
-		rel = ""
-	}
-	p := filepath.Join(home, rel)
+	p := filepath.Join(home, spec.File)
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}

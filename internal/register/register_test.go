@@ -1,0 +1,112 @@
+package register
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// again lets the next look at the folder happen now.
+func again() *Set {
+	mu.Lock()
+	looked = time.Time{}
+	mu.Unlock()
+	return Current()
+}
+
+func put(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWhatIsShipped(t *testing.T) {
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	s := again()
+	if len(s.Problems) > 0 || len(s.Programs) < 11 || len(s.Providers) < 10 || len(s.Places) < 2 {
+		t.Fatalf("%d programs, %d providers, %d places, problems %v", len(s.Programs), len(s.Providers), len(s.Places), s.Problems)
+	}
+	accounts := map[string]bool{}
+	for _, p := range s.Providers {
+		accounts[p.Account] = true
+	}
+	for _, p := range s.Programs {
+		if p.Name == "" || p.About == "" {
+			t.Errorf("%s has no name or says nothing about itself", p.ID)
+		}
+		for _, k := range p.Keys {
+			if !accounts[k.From] {
+				t.Errorf("%s takes a key from %s, and no provider has that kind of account", p.ID, k.From)
+			}
+		}
+	}
+}
+
+func TestWhatFitsTogether(t *testing.T) {
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	s := again()
+	for _, c := range []struct{ program, provider, want string }{
+		{"claude-code", "claude", Own},
+		{"claude-code", "deepseek", Anthropic},
+		{"claude-code", "groq", ""},
+		{"opencode", "deepseek", OpenAIChat},
+		{"opencode", "claude", ""}, // a subscription works in Claude Code only
+		{"qwen-code", "qwen-login", Own},
+		{"copilot", "copilot-login", Own},
+		{"copilot", "claude", ""},
+		{"sovereign-shell", "deepseek", ""},
+	} {
+		p, _ := s.Program(c.program)
+		q, ok := s.Provider(c.provider)
+		if got := Fits(p, q); !ok || got != c.want {
+			t.Errorf("%s with %s: %q, want %q", c.program, c.provider, got, c.want)
+		}
+	}
+}
+
+// An installation adds a source of models and changes a program, both without a restart; a
+// mistake leaves the last good state and says where it is.
+func TestTheFolderOfTheInstallation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	if _, ok := again().Provider("gateway"); ok {
+		t.Fatal("there is a gateway already")
+	}
+	file := filepath.Join(dir, "models", "gateway.yaml")
+	gateway := "version: agenity.org/v1\nkind: provider\nid: gateway\nname: Our gateway\naccount: gateway-api\noffers: {openai-chat: \"http://gateway.example:8080/v1\"}\nmodels:\n  - {id: glm-5, context: 200000}\n"
+	put(t, file, gateway)
+	put(t, filepath.Join(dir, "..data", "models", "gateway.yaml"), "not: read")
+	put(t, filepath.Join(dir, "opencode.yml"), "version: agenity.org/v1\nkind: program\nid: opencode\nname: Mine\ncommand: {binary: /opt/opencode}\nspeaks: [openai-chat]\n")
+	s := again()
+	g, ok := s.Provider("gateway")
+	p, _ := s.Program("opencode")
+	if !ok || g.Models[0].Context != 200000 || p.Command.Binary != "/opt/opencode" || Fits(p, g) != OpenAIChat || len(s.Problems) > 0 {
+		t.Fatalf("gateway %+v, opencode %+v, problems %v", g, p, s.Problems)
+	}
+	for _, wrong := range []string{
+		strings.Replace(gateway, "context", "contxt", 1),
+		strings.Replace(gateway, "agenity.org/v1", "agenity.org/v9", 1),
+		strings.Replace(gateway, "openai-chat", "telepathy", 1),
+		strings.Replace(gateway, "http://", "http://me:secret@", 1),
+		strings.Replace(gateway, "id: gateway", "id: ../gateway", 1),
+		"{",
+	} {
+		put(t, file, wrong)
+		s = again()
+		if g, ok = s.Provider("gateway"); !ok || g.Models[0].Context != 200000 || len(s.Problems) != 1 || !strings.Contains(s.Problems[0], file) {
+			t.Errorf("after %q: found %v %+v, problems %v", wrong, ok, g, s.Problems)
+		}
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok = again().Provider("gateway"); ok {
+		t.Error("the file is gone, and its entry is not")
+	}
+}

@@ -25,6 +25,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Marker is the §10 step-12 wire format. fmt verbs are %s/%s; pass
@@ -54,7 +56,7 @@ func FormatKnock(taskID, from string) string {
 // lost. They get the old name until such images are gone (docs/adr/0001).
 func FormatKnockFor(agentSlug, taskID, from string) string {
 	line := FormatKnock(taskID, from)
-	if agentSlug == "lean-coder" || agentSlug == "tool-coder" {
+	if register.Adapter(agentSlug) == "agenity" {
 		return oldMarkerPrefix + strings.TrimPrefix(line, MarkerPrefix)
 	}
 	return line

@@ -12,6 +12,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // SignInHelperName and a number are the name of a sign-in helper.
@@ -28,7 +29,7 @@ var aSignInHelper = regexp.MustCompile("^" + SignInHelperName + `\d+$`)
 // with containers claude-code leaves the whole sign-in in its home, also the part
 // that no agent gets, with which it can be renewed.
 func (r *Runtime) StartSignInHelper(name, cwd string) (sess *session.Session, stop func(), err error) {
-	agent, err := agentcatalog.Lookup("claude-code")
+	agent, err := agentcatalog.Lookup(register.ClaudeCode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sign-in helper: %w", err)
 	}

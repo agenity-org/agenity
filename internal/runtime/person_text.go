@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // A message is typed into the terminal in which a person types too. Behind the half
@@ -45,7 +46,7 @@ func (unread) RingSnapshot() []byte { return nil }
 func (r *Runtime) typist(sess *session.Session) typist {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if info := r.info[sess.ID]; info != nil && info.AgentSlug != "" && info.AgentSlug != "claude-code" {
+	if info := r.info[sess.ID]; info != nil && info.AgentSlug != "" && !register.IsClaude(info.AgentSlug) {
 		return unread{sess}
 	}
 	return sess

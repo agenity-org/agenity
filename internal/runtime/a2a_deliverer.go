@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime/agentpatterns"
 	"github.com/agenity-org/agenity/internal/runtime/knock"
 )
@@ -215,7 +216,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// the delay AND the task is still "working", re-inject the marker once
 	// (bounded by CHEPHERD_REKNOCK_MAX). claude-code follows the bare marker
 	// reliably (it has the briefing pattern-detector), so it's excluded.
-	if info.AgentSlug != "" && info.AgentSlug != "claude-code" {
+	if info.AgentSlug != "" && !register.IsClaude(info.AgentSlug) {
 		go d.reKnockWatch(sess, info.AgentSlug, task.ID, from)
 	}
 	if waits { // only the sender hears it: by the time somebody reads the stored task it may be typed
@@ -269,7 +270,7 @@ func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }
 	// explores/reasons with its builtins instead of calling the MCP get_task.
 	// Append an explicit, inline directive so the model calls get_task FIRST.
 	// claude-code keeps the exact bare marker (it follows the briefing already).
-	if agentSlug != "" && agentSlug != "claude-code" {
+	if agentSlug != "" && !register.IsClaude(agentSlug) {
 		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read this message, then reply by calling agenity.send_to_session to \"%s\". Do this now as your first tool call; do not read files, list directories, or plan first.", taskID, from)
 	}
 	if _, err := sess.Inject([]byte(markerForPTY)); err != nil {
@@ -312,7 +313,7 @@ func callerSIDFromMessage(_ a2a.Message) string { return "" }
 // both fire — the user has to satisfy auth before clarifying
 // questions become answerable.
 func makeDecideStateFn(agentSlug string) decideStateFn {
-	flavor := agentpatterns.ByAgentSlug(agentSlug)
+	flavor := agentpatterns.ByAgentSlug(register.Adapter(agentSlug))
 	return func(buf []byte) a2a.TaskState {
 		if flavor.IsAuthRequired(buf).Match {
 			return a2a.TaskStateAuthRequired
@@ -328,7 +329,7 @@ func (d *A2ADeliverer) taskCompleter(agentSlug string) func(taskID, response str
 	if d.taskStore == nil {
 		return nil
 	}
-	flavor := agentpatterns.ByAgentSlug(agentSlug)
+	flavor := agentpatterns.ByAgentSlug(register.Adapter(agentSlug))
 	return func(taskID, response string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
