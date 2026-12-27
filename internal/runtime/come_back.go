@@ -297,7 +297,7 @@ func (r *Runtime) startAgain(d *desired, goesOn bool) (*SessionInfo, *session.Se
 		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
 		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
 	})
-	r.tellWhatIsOpen(info)
+	r.tellWhatIsOpen(info, spec.storedAccount())
 	r.mu.Lock()
 	loop := r.shepherdLoops[spec.Name]
 	if loop == nil && d.rounds {
@@ -335,8 +335,8 @@ var (
 )
 
 // notStarted says when an agent that is wanted and could not be started is tried
-// again. Without an account, or while the service that renews it gives no answer,
-// the start was not counted, and it is tried until there is one.
+// again. While nobody is signed in to its account, the start was not counted, and it is
+// tried until somebody is.
 func (r *Runtime) notStarted(d *desired, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

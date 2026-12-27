@@ -93,7 +93,8 @@ type Key struct {
 	From string `yaml:"from"` // the kind of the stored account
 }
 
-// SignIn puts a stored sign-in into a file.
+// SignIn puts a stored sign-in into a file. Claude Code has only From: it keeps its sign-in
+// itself, in a folder of the account.
 type SignIn struct {
 	From   string `yaml:"from"`
 	Secret string `yaml:"secret"`
@@ -560,7 +561,7 @@ func (p Program) check() error {
 			return fmt.Errorf("%s: %q does not lie in its home", p.ID, f)
 		}
 	}
-	if s := p.SignIn; s != nil && (s.From == "" || !filepath.IsLocal(s.Secret) || !filepath.IsLocal(s.File)) {
+	if s := p.SignIn; s != nil && (s.From == "" || p.Adapter != ClaudeCode && (!filepath.IsLocal(s.Secret) || !filepath.IsLocal(s.File))) {
 		return fmt.Errorf("%s: sign_in needs from, secret and file, both files without a folder above", p.ID)
 	}
 	return nil

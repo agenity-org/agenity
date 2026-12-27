@@ -18,11 +18,9 @@
 //
 //	T3 — Two agents in the same team have a REAL A2A conversation;
 //	     responder cites peers by name + role.
-//	     GATED: requires CHEPHERD_TEST_LIVE_CLAUDE=1 + a host
-//	     ~/.claude/.credentials.json (the agent container reuses
-//	     the operator's OAuth token via the production /run/secrets
-//	     bind-mount). Skips cleanly otherwise — running ungated is
-//	     a no-op rather than a fake-green.
+//	     GATED: requires CHEPHERD_TEST_LIVE_CLAUDE=<folder of an
+//	     account that is signed in to>. Skips cleanly otherwise —
+//	     running ungated is a no-op rather than a fake-green.
 //
 //	T4 — agenity.get_peer_card MCP tool returns correct role +
 //	     skills + agent slug for every peer in a 4-role team.
@@ -56,27 +54,26 @@ import (
 // ─── Live-claude harness extension ───────────────────────────────
 
 // liveClaudeAvailable returns true when:
-//  1. CHEPHERD_TEST_LIVE_CLAUDE=1 is set (operator opt-in — these
-//     tests burn the host's real Anthropic OAuth token quota)
-//  2. The host ~/.claude/.credentials.json exists (chepherd's spawn
-//     pipeline reuses it via /run/secrets/claude-credentials bind
-//     mount per #227 + #371)
-//  3. The chepherd-agent:latest image is present (same check as PR1)
+//  1. CHEPHERD_TEST_LIVE_CLAUDE names the folder of an account that a
+//     person signed in to in Agenity's dashboard, for example
+//     ~/.local/state/chepherd/claude-accounts/claude-0a1b2c3d (operator
+//     opt-in — these tests burn the quota of that subscription)
+//  2. The chepherd-agent:latest image is present (same check as PR1)
 //
 // Skip message tells the operator exactly how to enable. Returning
 // true here MUST mean "this test will run a real claude container
-// + use the host's real OAuth token" — no half-states.
+// on that subscription" — no half-states.
 func liveClaudeAvailable(t *testing.T) string {
 	t.Helper()
-	if os.Getenv("CHEPHERD_TEST_LIVE_CLAUDE") != "1" {
-		return "CHEPHERD_TEST_LIVE_CLAUDE=1 not set — skipping live-claude E2E. This gate prevents accidental quota burn on CI. To enable locally: `CHEPHERD_TEST_LIVE_CLAUDE=1 go test ./internal/e2e/...`"
+	account := os.Getenv("CHEPHERD_TEST_LIVE_CLAUDE")
+	if account == "" {
+		return "CHEPHERD_TEST_LIVE_CLAUDE not set — skipping live-claude E2E. This gate prevents accidental quota burn on CI. To enable locally: `CHEPHERD_TEST_LIVE_CLAUDE=<state folder>/claude-accounts/<id> go test ./internal/e2e/...`"
 	}
 	if !chepherdAgentImageAvailable() {
 		return "chepherd-agent:latest image absent — run `make agent-image`"
 	}
-	home, _ := os.UserHomeDir()
-	if _, err := os.Stat(home + "/.claude/.credentials.json"); err != nil {
-		return "host ~/.claude/.credentials.json missing — claude-code container needs an OAuth token. Run `claude /login` on the host first, OR populate a test credential vault."
+	if _, err := os.Stat(account + "/account.json"); err != nil {
+		return "CHEPHERD_TEST_LIVE_CLAUDE names no account of Agenity: " + err.Error()
 	}
 	return ""
 }

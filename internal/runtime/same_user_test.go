@@ -259,41 +259,6 @@ func TestNoConversationIsLeftBehindInAClosedHome(t *testing.T) {
 	}
 }
 
-// The renewed sign-in reaches a running agent with podman and with docker, and stands on
-// no command line. A process in the container writes it, so the file is the agent's.
-func TestARenewedSignInIsWrittenInTheContainer(t *testing.T) {
-	const renewed = `{"claudeAiOauth":{"accessToken":"leakme"}}`
-	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
-		dir := t.TempDir()
-		file, line := filepath.Join(dir, "home", ".credentials.json"), filepath.Join(dir, "line")
-		put(t, file, "a longer sign-in from before, which is replaced as a whole, not in part")
-		other := map[string]string{"podman": "docker", "docker": "podman"}[engine.Name()]
-		enginesDoing(t, map[string]string{ // exec -i <container> <command with the path at its end>
-			engine.Name(): `echo "$@" > '` + line + `'; [ "$3" = chepherd-agent-ann ] || { echo 'no such container' >&2; exit 125; }; exec "$4" "$5" "$6" "$7" '` + file + `'`,
-			other:         "exit 125",
-		})
-		r := &Runtime{containerRuntime: engine}
-		if err := r.pushCredToContainer("ann", "chepherd-agent-ann", renewed); err != nil {
-			t.Errorf("%s: %v", engine.Name(), err)
-		}
-		if got(t, file) != renewed {
-			t.Errorf("%s: the agent has %s", engine.Name(), got(t, file))
-		}
-		if is, err := os.Stat(file); err != nil || is.Mode().Perm() != 0o600 {
-			t.Errorf("%s: %v, %v", engine.Name(), is, err)
-		}
-		if left, _ := os.ReadDir(filepath.Dir(file)); len(left) != 1 {
-			t.Errorf("%s: %d files are left", engine.Name(), len(left))
-		}
-		if l := got(t, line); strings.Contains(l, "leakme") || !strings.Contains(l, " /home/agent/.claude/.credentials.json") {
-			t.Errorf("%s got %s", engine.Name(), l)
-		}
-		if err := r.pushCredToContainer("bob", "chepherd-agent-bob", renewed); err == nil || !strings.Contains(err.Error(), "no such container") {
-			t.Errorf("%s: a container that is gone: %v", engine.Name(), err)
-		}
-	}
-}
-
 // docker leaves a folder to whoever has it. Root gives an agent a home where the agent,
 // which is never root, cannot write.
 func TestAsRootDockerSaysWhatToDo(t *testing.T) {

@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
 import { teamByHand } from './start';
 
 let api: StandIn;
@@ -10,6 +11,7 @@ let pageErrors: string[];
 
 test.beforeEach(async ({ page }) => {
   api = await standIn();
+  await claudeCode(page, api);
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 });
@@ -91,13 +93,11 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.locator('.stage4 .err')).toBeVisible();
     await look('5-accounts-missing');
     await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-    await page.getByPlaceholder('e.g. abc123#xyz789').fill('bad');
-    await page.getByRole('button', { name: 'Save + Connect' }).click();
-    await expect(page.locator('.connect-error')).toBeVisible();
+    await typesCode(page, 'bad');
+    await expect(signInWindow(page).getByRole('alert')).toBeVisible();
     await look('5-accounts-sign-in-failed');
-    await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
-    await page.getByRole('button', { name: 'Save + Connect' }).click();
-    await expect(page.locator('.claude-connect')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await signsIn(page);
     // A type with one agent and a type with two: back to one type for all.
     await page.getByRole('button', { name: '← Back' }).click();
     await page.getByLabel('Agent type for qa').selectOption('claude-code');
@@ -124,52 +124,73 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test.describe('the sign-in helper ends when the person leaves', () => {
-  const cancels = () => api.calls.filter((c) => c.includes('/login-cancel/'));
+test.describe('the window of a sign-in to Claude', () => {
+  const ended = () => api.calls.filter((c) => c.startsWith('DELETE /api/v1/claude-logins/'));
   const connect = async (page: Page) => {
     await open(page);
     await toAccounts(page);
     await page.getByRole('button', { name: '+ Connect Claude account' }).click();
   };
-  const cancelled = (name: string) => expect.poll(cancels).toEqual(['POST /api/v1/claude-tokens/login-cancel/' + name]);
+  const asks = (page: Page) => expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
+  const isEnded = () => expect.poll(ended).toEqual(['DELETE /api/v1/claude-logins/login-1']);
 
-  test('by closing the wizard', async ({ page }) => {
+  test('shows Claude Code, and its link opens in a tab', async ({ page, context }) => {
     await connect(page);
-    await expect(page.locator('.url-block a')).toBeVisible();
-    await page.getByLabel('close', { exact: true }).click();
-    await cancelled('helper-1');
+    await asks(page);
+    await context.route(LINK, (route) => route.fulfill({ body: 'the page of Anthropic' }));
+    const opens = context.waitForEvent('page');
+    await signInWindow(page).locator('.xterm-rows > div', { hasText: LINK.slice(0, 20) }).click({ position: { x: 60, y: 5 } });
+    expect((await opens).url()).toBe(LINK);
   });
-  test('by going back a step', async ({ page }) => {
+  test('ends when the person cancels, and the wizard stays', async ({ page }) => {
     await connect(page);
-    await expect(page.locator('.url-block a')).toBeVisible();
-    await page.getByRole('button', { name: '← Back' }).click();
-    await cancelled('helper-1');
+    await asks(page);
+    await page.keyboard.press('Escape'); // a key of the program in it
+    await expect(signInWindow(page)).toBeVisible();
+    expect(ended()).toEqual([]);
+    await signInWindow(page).getByRole('button', { name: 'Cancel' }).click();
+    await isEnded();
+    await expect(signInWindow(page)).toHaveCount(0);
+    await expect(page.locator('.stage4 .state')).toBeVisible();
   });
-  test('by leaving the page', async ({ page }) => {
+  test('ends when the person leaves the page', async ({ page }) => {
     await connect(page);
-    await expect(page.locator('.url-block a')).toBeVisible();
+    await asks(page);
     await page.goto(api.url + '/favicon.svg');
-    await cancelled('helper-1');
+    await isEnded();
   });
-  test('before the daemon answered', async ({ page }) => {
+  test('ends when the person left before the daemon answered', async ({ page }) => {
     let answer = () => {};
     api.beginWaits = new Promise((done) => { answer = done; });
     await connect(page);
-    await expect.poll(() => api.calls).toContain('POST /api/v1/claude-tokens/login-begin');
-    await page.getByLabel('close', { exact: true }).click();
-    await expect(page.getByLabel('close', { exact: true })).toHaveCount(0);
-    expect(cancels()).toEqual([]);
+    await expect.poll(() => api.logins.length).toBe(1);
+    await signInWindow(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(signInWindow(page)).toHaveCount(0);
+    expect(ended()).toEqual([]);
     answer();
-    await cancelled('helper-1');
+    await isEnded();
   });
-  test('but a finished sign-in is left alone', async ({ page }) => {
+  test('closes by itself after a sign-in, and gives the account its name', async ({ page }) => {
     await connect(page);
-    await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
-    await page.getByRole('button', { name: 'Save + Connect' }).click();
+    await asks(page);
+    await page.getByLabel('Name (optional)').fill('For work');
+    await signInWindow(page).locator('.xterm').click();
+    await signsIn(page);
     await expect(page.locator('.state.ok')).toBeVisible();
+    await expect(page.locator('.stage4 .row', { hasText: 'claude-code' })).toContainText('For work');
     await page.getByLabel('close', { exact: true }).click();
     await page.waitForTimeout(300);
-    expect(cancels()).toEqual([]);
+    expect(ended()).toEqual([]);
+    expect(api.asked.filter((a) => a.includes('good')), 'the code in a request').toEqual([]);
+  });
+  test('stays when nobody is signed in, and says so', async ({ page }) => {
+    await connect(page);
+    await typesCode(page, 'late');
+    await expect(signInWindow(page).getByRole('alert')).toContainText('Nobody is signed in');
+    await expect(signInWindow(page).locator('.xterm-rows')).toContainText("Couldn't log in");
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await signsIn(page);
+    expect(api.logins).toHaveLength(2);
   });
 });
 
@@ -450,7 +471,7 @@ test.describe('a changed choice', () => {
     await next(page);
     await expect(page.locator('.skills-grid')).toBeVisible();
   };
-  const claude = [{ id: 'a', label: 'A', provider: 'claude-oauth' }, { id: 'b', label: 'B', provider: 'claude-oauth' }];
+  const claude = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
   const launch = async (page: Page, n: number) => {
     await page.locator('.next.launch').click();
     await expect.poll(() => api.launched.length).toBe(n);
@@ -459,7 +480,7 @@ test.describe('a changed choice', () => {
   const started = (key: string) => Object.fromEntries(api.launched.map((b) => [b.name, b[key]]));
 
   test('of the shape starts the agents of the new shape', async ({ page }) => {
-    api.vault = [claude[0]];
+    api.claude = [claude[0]];
     await toSkills(page, 'Trio');
     await expect(teamName(page)).toHaveValue('trio');
     await back(page); await back(page);
@@ -474,7 +495,8 @@ test.describe('a changed choice', () => {
   });
 
   test('of the shape resets the skills, the type, the model and the account of a member that both shapes have', async ({ page }) => {
-    api.vault = [...claude, { id: 'q', label: 'Q', provider: 'dashscope-api' }];
+    api.claude = [...claude];
+    api.vault = [{ id: 'q', label: 'Q', provider: 'dashscope-api' }];
     await toSkills(page, 'Trio');
     await skill(page, 0, 2).click();
     await expect(skill(page, 0, 2)).toHaveText('✓');
@@ -557,7 +579,7 @@ test.describe('a changed choice', () => {
   });
 
   test('of the token drops the repo that the old token found', async ({ page }) => {
-    api.vault = [claude[0]];
+    api.claude = [claude[0]];
     await toRepo(page, 'Solo');
     await card(page, 'GitHub').click();
     await page.locator('.repo', { hasText: 'two' }).click();
@@ -577,7 +599,7 @@ test.describe('a changed choice', () => {
   });
 
   test('of the type drops the account, and the account on the screen is the one that is used', async ({ page }) => {
-    api.vault = [...claude];
+    api.claude = [...claude];
     await toSkills(page, 'Trio');
     await next(page); await next(page);
     for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('b');
@@ -605,19 +627,17 @@ test.describe('a changed choice', () => {
   test('of the account by a new sign-in reaches every agent, unless there was a choice', async ({ page }) => {
     const connect = async () => {
       await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-      await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
-      await page.getByRole('button', { name: 'Save + Connect' }).click();
-      await expect(page.locator('.claude-connect')).toHaveCount(0);
+      await signsIn(page);
     };
     const labels = ['backend', 'frontend', 'qa'];
-    api.vault = [claude[0]]; // used up, or the wrong one
+    api.claude = [claude[0]]; // used up, or the wrong one
     await toSkills(page, 'Trio');
     await next(page); await next(page);
     for (const label of labels) await expect(account(page, label)).toHaveValue('a');
     await connect();
     for (const label of labels) await expect(account(page, label)).toHaveValue('account-1');
 
-    api.vault = [...claude];
+    api.claude = [...claude];
     await page.reload();
     await toSkills(page, 'Trio');
     await next(page); await next(page);
@@ -695,7 +715,7 @@ test.describe('a changed choice', () => {
   });
 
   test('of the last step is kept when a person goes back', async ({ page }) => {
-    api.vault = [claude[0]];
+    api.claude = [claude[0]];
     await open(page);
     await toAccounts(page);
     await next(page);
@@ -709,7 +729,7 @@ test.describe('a changed choice', () => {
   });
 
   test('is not possible while the agents start', async ({ page }) => {
-    api.vault = [claude[0]];
+    api.claude = [claude[0]];
     api.launchTakes = 700;
     await open(page);
     await toAccounts(page);
@@ -721,39 +741,10 @@ test.describe('a changed choice', () => {
   });
 });
 
-test('a key that is saved during a sign-in leaves the sign-in alone', async ({ page }) => {
-  await open(page);
-  await toAccounts(page, 'Trio');
-  await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByLabel('Agent type for qa').selectOption('qwen-code');
-  await next(page);
-  await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-  const code = page.getByPlaceholder('e.g. abc123#xyz789');
-  await code.fill('half');
-  await page.getByRole('button', { name: '+ Add key' }).click();
-  await page.locator('.keyfield').fill('good');
-  await page.getByRole('button', { name: 'Save key' }).click();
-  await expect(page.locator('.row', { hasText: 'qwen-code' }).locator('select')).toHaveValue('key-dashscope-api');
-  await expect(code).toHaveValue('half');
-  expect(api.calls.filter((c) => /login-(begin|cancel)/.test(c))).toEqual(['POST /api/v1/claude-tokens/login-begin']);
-});
-
-test('a sign-in that ended by itself can be started again', async ({ page }) => {
-  await open(page);
-  await toAccounts(page);
-  await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-  await page.getByPlaceholder('e.g. abc123#xyz789').fill('late');
-  await page.getByRole('button', { name: 'Save + Connect' }).click();
-  await expect(page.locator('.claude-connect .connect-error')).toContainText('this sign-in has ended');
-  await expect(page.locator('.claude-connect')).not.toContainText('Submitting');
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.url-block a')).toContainText('helper-2');
-});
-
 for (const [runtime, says] of [['bare', /git repository on this machine/], ['podman', /Gitea container, started with podman/]] as const) {
   test(`the wizard says what the sandbox is with the runtime ${runtime}`, async ({ page }) => {
     api.runtime = runtime;
-    api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+    api.claude = [{ id: 'account-1', label: 'work' }];
     await open(page);
     await toAccounts(page);
     await next(page);
@@ -770,7 +761,7 @@ for (const [runtime, says] of [['bare', /git repository on this machine/], ['pod
 }
 
 test('a refused start is told to the end', async ({ page }) => {
-  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.claude = [{ id: 'a', label: 'A' }];
   api.failLaunchOf = 'generalist';
   api.launchError = 'the account has expired: ' + 'the service gives no answer. '.repeat(8) + 'Remove this account under Settings.';
   await open(page);
@@ -781,7 +772,7 @@ test('a refused start is told to the end', async ({ page }) => {
 });
 
 test('a folder whose settings start programs is asked about once, for all agents', async ({ page }) => {
-  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.claude = [{ id: 'a', label: 'A' }];
   api.untrusted = '/work/repo';
   api.launchError = 'the settings in this folder start programs: hooks (/work/repo/.claude/settings.json, line 4). Such a program can read your sign-in for Claude and send it away.';
   await open(page);
@@ -905,16 +896,23 @@ test.describe('the wizard on a phone', () => {
     });
   }
 
-  test('brings the link to Claude and the field for the code into sight', async ({ page }) => {
+  test('shows the whole window of a sign-in to Claude, and a finger opens the link', async ({ page, context }, info) => {
     await open(page);
     await toAccounts(page);
     await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-    const body = page.locator('.wiz .body');
-    for (const l of [page.locator('.url-block a'), page.getByLabel('Step 2')]) await expect.poll(() => inside(l, body)).toBe(true);
+    await expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
+    await page.screenshot({ path: info.outputPath('claude.png') });
+    for (const name of ['Cancel', 'Paste the code']) await expect(signInWindow(page).getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await context.route(LINK, (route) => route.fulfill({ body: 'the page of Anthropic' }));
+    const opens = context.waitForEvent('page');
+    const line = await box(signInWindow(page).locator('.xterm-rows > div', { hasText: LINK.slice(0, 20) }));
+    await page.touchscreen.tap(line.x + 60, line.y + line.height / 2);
+    expect((await opens).url()).toBe(LINK);
   });
 
   test('says in which step one is, and why an agent did not start', async ({ page }) => {
-    api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+    api.claude = [{ id: 'a', label: 'A' }];
     api.failLaunchOf = 'generalist';
     api.launchError = 'the account has expired. Remove this account under Settings.';
     await open(page);
@@ -934,7 +932,7 @@ test.describe('the wizard on a phone', () => {
   });
 
   test('ends at the agent it started', async ({ page }) => {
-    api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+    api.claude = [{ id: 'a', label: 'A' }];
     await open(page);
     await toAccounts(page);
     await next(page);
@@ -951,7 +949,8 @@ test.describe('a lead decides', () => {
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
     test(`work begins with a message to a lead, and the conversation goes on in Talk, ${size.width} wide`, async ({ page }, info) => {
       await page.setViewportSize(size);
-      api.vault = [{ id: 'c1', label: 'my account', provider: 'claude-oauth' }, { id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+      api.claude = [{ id: 'c1', label: 'my account' }];
+      api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
       await open(page, 'light');
       const start = page.getByTestId('ws-start'), send = start.getByRole('button', { name: 'Send' });
       // Nothing has to be chosen: the strongest model that is connected leads.
@@ -981,9 +980,7 @@ test.describe('a lead decides', () => {
     await page.screenshot({ path: info.outputPath('connect.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
     await start.getByRole('button', { name: '+ Connect Claude account' }).click();
-    await expect(start.locator('.url-block a')).toBeVisible();
-    await start.getByLabel('Step 2').fill('good');
-    await start.getByRole('button', { name: 'Save + Connect' }).click();
+    await signsIn(page);
     await expect(start.getByText('First connect your account')).toHaveCount(0);
     await start.getByRole('button', { name: 'Send' }).click();
     await expect.poll(() => api.launched.length).toBe(1);
@@ -1013,7 +1010,7 @@ test.describe('a lead decides', () => {
     await start.getByRole('textbox').press('Enter');
     await expect.poll(() => api.launched.length).toBe(1);
     expect(api.launched[0]).toMatchObject({ stat_sheet: { model_tier: 'house/opus' }, claude_token_id: 'h1' });
-    api.vault = [{ id: 'c1', label: 'my account', provider: 'claude-oauth' }];
+    api.claude = [{ id: 'c1', label: 'my account' }];
     await page.reload();
     await page.getByRole('button', { name: '✦ New work' }).click();
     await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');

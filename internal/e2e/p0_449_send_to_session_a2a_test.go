@@ -31,7 +31,7 @@
 // + asserts the submit-happened ❯ marker as the load-bearing
 // signal.
 //
-// GATED by CHEPHERD_TEST_LIVE_CLAUDE=1 + valid host creds +
+// GATED by CHEPHERD_TEST_LIVE_CLAUDE=<folder of an account> +
 // chepherd-agent:latest image. Burns ~3-5 min of real claude
 // quota per run. Skips cleanly without the env gate.
 //

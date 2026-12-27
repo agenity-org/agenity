@@ -44,8 +44,9 @@ export async function standIn() {
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
-    claude: { tokens: [] as any[], shared: false }, // the Claude accounts and what is known of them
-    submitted: [] as any[], // bodies of the calls that bring the code of a Claude sign-in
+    claude: [] as any[], // the Claude accounts
+    logins: [] as any[], // the windows in which a person signs in to one
+    accountInUse: '', // why the daemon does not remove a Claude account
     messages: [] as any[], // of the team, in Talk
     speech: { name: '', listens: false, speaks: false, languages: [] as string[] }, // the service that listens and speaks
     views: {} as Record<string, unknown>, // the saved ones, by name
@@ -73,7 +74,16 @@ export async function standIn() {
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
     refuses: null as { code: number; error: string } | null, // answers all that is done with an agent
-    beginWaits: undefined as Promise<void> | undefined, // login-begin answers after that
+    beginWaits: undefined as Promise<void> | undefined, // the window of a sign-in opens after that
+    /** The command in the window of a sign-in ends, and somebody is signed in or not. */
+    ends(id: string, signedIn: boolean) {
+      const login = s.logins.find((l) => l.id === id);
+      Object.assign(login, { over: true, signed_in: signedIn });
+      if (!signedIn) return;
+      const before = s.claude.find((a) => a.id === login.account);
+      if (before) delete before.ended;
+      else s.claude.push({ id: login.account, label: 'work' });
+    },
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
     /** Says to every open Talk that there is something new. */
@@ -84,7 +94,6 @@ export async function standIn() {
   };
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const ticks: ServerResponse<IncomingMessage>[] = [];
-  let helpers = 0;
   let runs = 1; // the number of the last run of an agent
   let accounts = 1;
   let held: { text: string; until: Promise<void> } | null = null;
@@ -92,7 +101,7 @@ export async function standIn() {
   function setup() {
     const models = [...REGISTER.providers, ...s.installed, ...s.ownModels];
     const subscriptions = [
-      ...s.claude.tokens.filter((t) => t.id === 'host').map((t) => ({ id: 'host', name: 'Claude subscription', label: t.address, ended: t.ended })),
+      ...s.claude.map((a) => ({ id: a.id, name: 'Claude subscription', label: a.label, ended: a.ended })),
       ...s.vault.flatMap((v) => models.filter((p) => p.account === v.provider).map((p) => ({ id: v.id, name: p.name, label: v.label }))),
       ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
     ];
@@ -202,16 +211,18 @@ export async function standIn() {
       return json(s.sessions.find((x) => x.name === one) ?? {});
     }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
-    if (path === '/api/v1/claude-tokens/login-begin') { const name = 'helper-' + ++helpers; await s.beginWaits; return json({ name }, 202); }
-    if (path.startsWith('/api/v1/claude-tokens/login-url/')) return json({ url: 'https://claude.ai/oauth/authorize?code=true&state=' + path.split('/').pop() });
-    if (path.startsWith('/api/v1/claude-tokens/login-submit/')) {
-      s.submitted.push(body);
-      if (body.code === 'late') return text('this sign-in has ended; start it again', 404);
-      if (body.code !== 'good') return text('Claude has not answered yet. Try the same code once more, or cancel and start again', 504);
-      s.vault.push({ id: 'account-1', label: 'work', provider: 'claude-oauth' });
-      return json({ id: 'account-1', label: 'work' });
+    if (path === '/api/v1/claude-logins') {
+      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || 'account-1', over: false, signed_in: false };
+      s.logins.push(login);
+      await s.beginWaits;
+      return json({ id: login.id, account: login.account });
     }
-    if (path.startsWith('/api/v1/claude-tokens/login-cancel/')) return json({ cancelled: path.split('/').pop() });
+    const [, window] = path.match(/^\/api\/v1\/claude-logins\/([^/]+)$/) ?? [];
+    if (window) return json(s.logins.find((l) => l.id === window) ?? { error: 'This window has ended. Start again.' }, s.logins.some((l) => l.id === window) ? 200 : 404);
+    const [, whom] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)$/) ?? [];
+    if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (whom && s.accountInUse) return json({ error: s.accountInUse }, 409);
+    if (whom) { s.claude = s.claude.filter((a) => a.id !== whom); return json({ id: whom }); }
     if (path === '/api/v1/git-providers' && method === 'POST') {
       if (body.repo_url.includes('nowhere')) return json({ error: 'nowhere.example.com does not answer.' }, 422);
       const login = ({ good: 'ada', 'good of bob': 'bob' } as Record<string, string>)[body.token]; // a token is that of a person
@@ -228,7 +239,7 @@ export async function standIn() {
     if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
-      const accounts = (kind: string) => s.vault.filter((v) => v.provider === kind).map(({ id, label }) => ({ id, label }));
+      const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
       return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
@@ -249,7 +260,7 @@ export async function standIn() {
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,
-      '/api/v1/claude-tokens': s.claude,
+      '/api/v1/claude-accounts': { accounts: s.claude },
       [`/api/v1/teams/${talk}/messages`]: { channel: { name: talk, members: s.sessions.filter((x) => x.team === talk && talk !== 'default').map((x) => x.name) }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };

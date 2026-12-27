@@ -1,41 +1,23 @@
 #!/bin/bash
 # chepherd agent container entrypoint.
 #
-# claude-code needs TWO files to start without a question:
-#   1) ~/.claude/.credentials.json   — the OAuth tokens (accessToken etc.)
-#   2) ~/.claude.json                — its settings and what it was told: that
-#      the first run is done, that the mode without permissions is accepted,
-#      and which folders it may trust. Without hasCompletedOnboarding it asks
-#      for a sign-in even with valid credentials.
+# claude-code needs two things to start without a question: the sign-in of its account, and
+# what it was told in .claude.json. The first one is not here: it lies in a folder that is
+# mounted, where claude-code reads and renews it itself (internal/runtime/claude_accounts.go).
 #
-# chepherd's materializeAgentSecrets writes per-flavor OAuth blobs to
-# /run/secrets/. This script copies each one into the location its CLI
-# reads at startup. The vault entry the operator chose is the source of
-# truth.
+# For the other programs materializeAgentSecrets puts their sign-in into /run/secrets/.
+# This script copies each one to where its program reads it at the start.
 set -e
 
 mkdir -p "$HOME/.claude/projects"
 
-# #254 — ALWAYS overwrite the sign-ins from /run/secrets/ on every container boot,
-# regardless of whether the target file exists in $HOME. The per-agent
-# HOME directory persists across spawns (rootless podman bind-mount of
-# agents/<name>/home/), so the first spawn's credential files survive
-# subsequent spawns. The prior `[ ! -e ... ]` guard caused claude-code to
-# wake with a 23h-stale accessToken — past the (~minutes-to-hours)
-# Anthropic OAuth expiry — which triggered claude-code's login UI on
-# container boot (operator-perceived as a Stripe-ish redirect on the
-# fullstack agent in #254).
+# #254 — ALWAYS overwrite the sign-ins from /run/secrets/ on every container boot: the home
+# of an agent stays, and what lies there from an earlier start is older.
 #
-# Safe to overwrite: chepherd's runtime.materializeAgentSecrets calls
-# refreshClaudeOAuthIfNeeded BEFORE writing /run/secrets/, so the
-# materialized file is always at least as fresh as any in-process refresh
-# claude-code may have done previously.
-#
-# #741 — generalize the historically claude-only copy into a per-flavor
-# table of "<secret-file> <dest-path>" rows. Each row: if
+# #741 — a table of "<secret-file> <dest-path>" rows. Each row: if
 # /run/secrets/<secret-file> exists, mkdir -p its destination dir, copy,
-# and chmod 600. Adding a flavor = append a row here
-# AND a matching agentOAuthCredsTable row in internal/runtime/runtime.go.
+# and chmod 600. Adding a program = append a row here AND its sign_in in
+# internal/register/shipped/programs.yaml.
 #
 # NOTE: a leading "~/" in the dest is expanded to "$HOME/" below; we keep
 # the table values readable rather than pre-resolving in Go.
@@ -50,18 +32,18 @@ copy_secret() {
     fi
 }
 
-# secret-file → dest-path table. The claude row MUST stay first + unchanged.
-copy_secret claude-credentials "~/.claude/.credentials.json"
+# secret-file → dest-path table.
 copy_secret gemini-creds       "~/.gemini/oauth_creds.json"
 copy_secret qwen-creds         "~/.qwen/oauth_creds.json"
 copy_secret copilot-creds      "~/.config/gh/hosts.yml"
 
-# The daemon's note for claude-code goes INTO the agent's own ~/.claude.json: what
+# The daemon's note for claude-code goes INTO the agent's own .claude.json: what
 # the agent keeps there, such as the tool servers it added, stays. When that is not
 # possible the note alone is better than an agent that does not start.
 if [ -f /run/secrets/claude-onboarding ]; then
-    /usr/local/bin/chepherd merge-claude-note /run/secrets/claude-onboarding "$HOME/.claude.json" \
-        || copy_secret claude-onboarding "~/.claude.json"
+    settings="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+    /usr/local/bin/chepherd merge-claude-note /run/secrets/claude-onboarding "$settings" \
+        || copy_secret claude-onboarding "$settings"
 fi
 
 # #741 — opencode.json (model + MCP) is written by the DAEMON

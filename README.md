@@ -89,13 +89,15 @@ podman exec chepherd rm /home/chepherd/.local/state/chepherd/auth.printed
 scripts/stop.sh && scripts/start.sh
 ```
 
+To use a Claude subscription, press "Claude" in the first step of the setup, or later in the settings, under "Accounts & Providers". A window opens with Claude Code itself: open its link, sign in, and paste the code that you get. Agenity does not read or copy your sign-in; Claude Code keeps it in a folder for this account, and all agents on the account use it there. You can connect several subscriptions side by side. An agent stays on the one it started with. Agents on an account can read its sign-in, so they are as trusted as your own Claude Code ([why it is so](docs/adr/0005-only-claude-code-signs-in-to-claude.md)).
+
 When Agenity stops or is replaced, the agents that ran come back at its next start, one after another, in the teams they were in, and Claude Code goes on with its conversation, also with one that you began with `/clear` (unless its settings switch all hooks off). Agenity sends them no message before somebody writes to them; Claude Code itself asks its model one word at every start. What an agent was working on stops; write to it to go on. Only a schedule that it has in Claude Code, as with `/loop 5m`, goes on by itself: then the agent works, and sends its whole conversation, without anybody writing to it. With the first message Claude Code sends the whole conversation from before to its model again, which can cost much. An agent that cannot come back is in the list with the reason. `agenity run --agents-come-back=false`, or `AGENITY_AGENTS_COME_BACK=false`, switches that off.
 
 ### The first start
 
 The first page is a setup in four steps. Each one shows what is connected and has a way to add more.
 
-1. **Subscriptions.** Claude, a key for another source of models, or the address of a model server of your own. One is enough.
+1. **Subscriptions.** Claude, or the address of a model server of your own; other services that take a key are there too. One is enough.
 2. **Git accounts.** GitHub, GitLab, Gitea or Bitbucket, with a token that the page helps you make. The Git server keeps the code, the tasks and the board, so Agenity needs one. With `scripts/start.sh` it brings one of its own, which is connected already. You can connect several, also two of the same server, such as one for work and one of your own.
 3. **Where agents run.** This installation is chosen already. Your lead uses only the places that you allow.
 4. **Voice.** You can skip it.
@@ -139,7 +141,7 @@ An agent in a container works with your user number, so that it can write in the
 
 In its container an agent gets only a few variables of the environment in which you start `agenity run`: the language, the time zone, the proxy (with its password, if the address holds one), the names of the models, and the address of a model server together with its key, such as `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`. When it needs others, name them: `AGENITY_AGENT_ENV=NAME,NAME agenity run`. What you name there goes to the agents as it is, an address without its key too, and a program sends to that address whatever it can sign in with. With `scripts/start.sh` and `compose.yaml` Agenity runs in a container itself and does not have the variables of your shell. There, store what your agents need in the dashboard, or add the variable and `AGENITY_AGENT_ENV` to the container's environment.
 
-Without podman or Docker, agents run directly on your machine, with your files, your sign-in and all variables of your shell, and are not separated from each other. An agent there can read all that you can read, also your sign-in token for Agenity, the keys that you stored in it, and the files and credentials of the other agents. When `ANTHROPIC_BASE_URL` is set without a key for it, Claude Code agents send your sign-in for Claude to that server, as Claude Code does when you start it yourself. Use podman or Docker when agents work on something that you do not trust.
+Without podman or Docker, agents run directly on your machine, with your files, your sign-ins and all variables of your shell, and are not separated from each other. If you are signed in to Claude Code there, that is an account of its own, "This computer". Claude Code agents have their own settings and conversations, and do not read what is in your `~/.claude`; on a Mac those on "This computer" do. An agent there can read all that you can read, also your sign-in token for Agenity, the keys that you stored in it, and the files and credentials of the other agents. When `ANTHROPIC_BASE_URL` is set without a key for it, Claude Code agents send your sign-in for Claude to that server, as Claude Code does when you start it yourself. Use podman or Docker when agents work on something that you do not trust.
 
 The settings in a repository act on the agents that work there, as when you start such a program yourself. Two things are different:
 

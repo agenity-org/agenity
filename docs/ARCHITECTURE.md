@@ -22,7 +22,6 @@ flowchart LR
     daemon --> files[(SQLite, vault, agent homes)]
   end
   agents --> models[Model vendors]
-  daemon --> login[Claude sign-in service]
   daemon --> git[Git hosts]
   daemon -. "optional" .-> hub[Hub]
   other[Daemon on another host] -.-> hub
@@ -42,6 +41,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Registers: programs, sources of models, places, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
 | Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
+| Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
@@ -111,7 +111,7 @@ without the image no agent starts, and the answer says how to build it.
 | | A container for each agent | Without containers | One Pod on Kubernetes |
 |---|---|---|---|
 | When | podman has the agent image, or Docker runs | Neither | Daemon and agents in one container |
-| Home | Its own, `agents/<place>/home` | The person's real home, shared by all agents | One home, shared by all agents |
+| Home | Its own, `agents/<place>/home` | The person's real home, shared by all agents. Claude Code has its settings and conversations in a folder of its own, `agents/<place>/home/.claude` | One home, shared by all agents; Claude Code as on the left |
 | Files it sees | Its home, its secrets, its work folder, a volume at `/workspace` | Everything the person can read | Everything in the container |
 | User | `agenity run` on Linux: your own user number. `scripts/start.sh`: a user of the image | The daemon's | The daemon's |
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
@@ -207,12 +207,13 @@ life. Another Agenity cannot join this way, because its `/jsonrpc` answers 410.
 
 The daemon keeps its state in one folder. The default is `~/.local/state/chepherd-v05`; the image and `scripts/start.sh` use
 `~/.local/state/chepherd`; `--state-dir` changes it. Outside it lie a link `.mcp.json` in the work folder; with containers, a volume for each
-agent at `/workspace`; without containers, sign-ins and conversations in the person's own home. The main things in the folder:
+agent at `/workspace`; without containers, sign-ins and conversations of the other programs in the person's own home. The main things in the folder:
 
 | What | Where in the folder | In clear? |
 |---|---|---|
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
-| Keys and accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
+| Keys and the other accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
+| Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, date), `.claude/` belongs to Claude Code | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
@@ -239,13 +240,13 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 | somebody deleted it, or it had arguments that Agenity does not keep and ended without an error: its task is done | It is gone |
 | it failed three times in a row; Agenity was told to stop soon after its start ten times in a row; or its folder is gone | It is listed with the reason, and a person can start or remove it |
 | it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
-| there is no working Claude account | It waits until there is one |
+| nobody is signed in to its Claude account | It waits until somebody is. It does not change to another account, unless a person removed its own |
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
 notes, connected peers, and grants made with the tool `agenity.grant_channel`. **The end** ends the agents too and waits for them, up to 15
-seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and the live state (terminals, the
-lock for renewing an account) is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`),
+seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and the live state, such as the
+terminals, is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`),
 where the file system has locks.
 
 ## 6. Who may reach what
@@ -296,7 +297,7 @@ where the file system has locks.
 With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the
 gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then. Two rules
 hold only with `none`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
-cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host or Claude with a stored key, or reads many files, is open to
+cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host with a stored key, or reads many files, is open to
 programs ten times a minute.
 
 ### The way to a model
@@ -333,8 +334,8 @@ daemon asks with the account that the person has connected, and a token goes to 
 
 ### The vault file
 
-`internal/vault/vault.go`. It holds what a person adds in the dashboard: Claude sign-ins with their refresh token, API keys of model
-vendors, git tokens and free entries.
+`internal/vault/vault.go`. It holds what a person adds in the dashboard: API keys of model vendors, git tokens and free entries. It takes
+no sign-in for Claude.
 - Provider, label, variable name and dates are in clear. The value is encrypted with AES-256-GCM and a new random nonce each time. The key
   is 32 random bytes in `vault.key`, **in the same folder** as `vault.json`. Both files have mode 0600.
 - So whoever can read the state folder can read every value: the user the daemon runs as, root, anyone with the volume or a backup of it,
@@ -350,15 +351,29 @@ vendors, git tokens and free entries.
 
 ### Claude accounts
 
-A Claude sign-in is an access token that lives for hours and a refresh token that works **once**: whoever renews gets a new pair, and the
-old refresh token is dead. So each account needs exactly one renewer.
-- **With containers** it is the daemon. The agent gets a copy without the refresh token. The daemon looks every five minutes, renews the
-  account that the agent runs on, under one lock, puts the new pair back where it came from, and writes the access token into the container.
-- `scripts/start.sh` mounts the person's `~/.claude` read-only and can use its sign-in, unless `CHEPHERD_NO_HOST_CLAUDE=1` is set. The
-  daemon does not renew a file it cannot write: start `claude` once on the machine, or add an account in the dashboard.
-- **Without containers** Claude Code renews the file in the home itself, and the daemon never does. All agents use that one sign-in; an
-  account chosen from the vault has no effect.
-- The daemon renews no sign-in of Gemini, Qwen or Copilot.
+Only Claude Code signs in to Claude, and only it reads and renews a sign-in. The daemon never opens the file with one, holds no copy and
+asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md); `internal/runtime/claude_accounts.go`).
+- **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
+  renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
+  put a new file in the place of the old one.
+- **All else of an agent is its own:** settings, conversations, history. `CLAUDE_SECURESTORAGE_CONFIG_DIR` leads Claude Code to the folder of
+  the account. No page of Anthropic names that variable, so the daemon tries it once at its start, with a made-up sign-in in an empty
+  folder. When it does not work, the agents work in the whole folder of their account (`CLAUDE_CONFIG_DIR`), and the output says so.
+- **The window** (`internal/runtime/claude_login.go`) is the terminal of `claude auth login`: in a container of the agents' image, or beside
+  the daemon. There is no shell behind it, and it gets no variable of the daemon but the language, the way to the network and what
+  `claudeNeeds` lists. It ends with the command, when the person cancels or leaves the page, and after 15 minutes. The folder of a new account
+  to which nobody signed in then goes away.
+- Who is signed in, the mail address and the plan are what `claude auth status` says. The daemon asks again when the file with the sign-in
+  has a new date. The page says that an account needs a new sign-in when Claude Code says so, or when an agent on it was refused.
+- **An agent stays on the account that it started with.** Only when a person removed that one does it get another: the newest that is signed
+  in.
+- **"This computer"** is the sign-in of the person's own Claude Code, used where it lies. It is there only without containers, not on
+  Kubernetes and not with `CHEPHERD_NO_HOST_CLAUDE=1`. On a Mac an agent on it works in the person's `~/.claude`, because the keychain knows
+  the sign-in under a name that belongs to that folder.
+- **From before 0.18.0:** an agent goes on in the place where its conversation is. A sign-in in the vault is not used any more. Its account
+  asks for a new one, which removes the old entry.
+- Every agent on an account can read its sign-in, and so can whoever reads the state folder. Removing an account signs it out.
+- The daemon renews no sign-in of Gemini, Qwen or Copilot either.
 
 ## 7. Ports, outside connections, settings
 
@@ -373,7 +388,7 @@ old refresh token is dead. So each account needs exactly one renewer.
 | Goes out to | Who | Why |
 |---|---|---|
 | The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents; for OpenCode the daemon | Model calls |
-| `console.anthropic.com`, `api.anthropic.com` | The daemon | Renewing a Claude sign-in; the name of the account |
+| Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub, and public STUN servers | The daemon | With `--hub-url` |
@@ -381,7 +396,7 @@ old refresh token is dead. So each account needs exactly one renewer.
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
-`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent) and `CHEPHERD_CLAUDE_CREDS_PATH` (where the machine's Claude sign-in is).
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent) and `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer").
 
 ## 8. Departures from the engineering standards
 

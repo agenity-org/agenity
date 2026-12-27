@@ -8,7 +8,7 @@
     Workspace : Appearance (incl. text size), About
     Fleet     : Accounts & Providers (the parts of the setup), Roles, Grants
     Agent     : Prompts, Skills (full catalogue), Canon (org default), Review axes
-    Runtime   : Runtime / Global config (global-md + claude-profile + claude-status)
+    Runtime   : Runtime / Global config (global-md)
 
   Notes:
     · Skills (#8)   → GET /api/v1/skills shows the WHOLE catalogue, not just
@@ -51,21 +51,13 @@
 
   // ---- Runtime / Global config ----
   let globalMd = $state('');
-  let claudeProfile = $state(null);
-  let claudeStatus = $state(null);
   let runtimeErr = $state('');
   let runtimeLoaded = $state(false);
   async function loadRuntime() {
     runtimeErr = '';
     try {
-      const [g, p, st] = await Promise.all([
-        fetch(`${API}/runtime/global-md`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`${API}/runtime/claude-profile`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`${API}/runtime/claude-status`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      ]);
-      globalMd = g?.body ?? '';
-      claudeProfile = p;
-      claudeStatus = st;
+      const r = await fetch(`${API}/runtime/global-md`);
+      globalMd = (r.ok && (await r.json()).body) || '';
       runtimeLoaded = true;
     } catch (e) { runtimeErr = String(e); }
   }
@@ -237,23 +229,8 @@
 
       {:else if section === 'runtime'}
         <h2>Runtime / Global config</h2>
-        <p class="lede">The operator's global instructions + Claude login state (read-only).</p>
+        <p class="lede">What you wrote for your own Claude Code (read-only). The agents have instructions of their own.</p>
         {#if runtimeErr}<div class="hollow">Note: {runtimeErr}</div>{/if}
-        <div class="acct-cards">
-          <div class="acct-card">
-            <div class="acct-title">Claude account</div>
-            {#if claudeProfile || claudeStatus}
-              <div class="kv"><span>Logged in</span><b>{(claudeProfile?.logged_in ?? claudeStatus?.logged_in) ? 'yes' : 'no'}</b></div>
-              {#if claudeProfile?.email}<div class="kv"><span>Email</span><b>{claudeProfile.email}</b></div>{/if}
-              <div class="kv"><span>Subscription</span><b>{claudeProfile?.subscription_type || claudeStatus?.subscription_type || '—'}</b></div>
-              <div class="kv"><span>Rate limit</span><b>{claudeProfile?.rate_limit_tier || claudeStatus?.rate_limit_tier || '—'}</b></div>
-              {#if claudeStatus?.expires_at}<div class="kv"><span>Expires</span><b>{fmtTime(claudeStatus.expires_at)}</b></div>{/if}
-              {#if claudeStatus?.scopes?.length}<div class="kv"><span>Scopes</span><b class="mono">{claudeStatus.scopes.join(', ')}</b></div>{/if}
-            {:else}
-              <div class="hollow sm">No Claude profile reported.</div>
-            {/if}
-          </div>
-        </div>
         <div class="field">
           <div class="field-label">Global CLAUDE.md <span class="fs-val">~/.claude/CLAUDE.md</span></div>
           {#if globalMd}<pre class="codeblock">{globalMd}</pre>{:else}<div class="hollow sm">Empty or unavailable.</div>{/if}
@@ -448,13 +425,6 @@
   .act { padding: 0.45rem 0.8rem; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
   .act:hover:not(:disabled) { background: var(--calm-chip-hover); }
   .act:disabled { opacity: 0.5; cursor: progress; }
-
-  .acct-cards { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 1.4rem; }
-  .acct-card { flex: 1 1 16rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 8px; padding: 0.8rem; }
-  .acct-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--calm-fg-faint); font-weight: 700; margin-bottom: 0.5rem; }
-  .kv { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.18rem 0; font-size: 0.82rem; }
-  .kv span { color: var(--calm-fg-faint); }
-  .kv b { font-weight: 600; text-align: right; word-break: break-word; }
 
   .codeblock { background: var(--calm-input); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; font-family: ui-monospace, monospace; font-size: 0.74rem; color: var(--calm-fg-muted); white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; margin: 0; }
 

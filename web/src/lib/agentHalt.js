@@ -11,7 +11,7 @@ export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
-    : 'Its Claude sign-in has ended. The agent goes on after you connect again.';
+    : 'Its Claude sign-in has ended. The agent goes on after you sign in again.';
 }
 
 // Which agents have got the message m of Talk and not answered it, and why. halt.answered
@@ -23,7 +23,7 @@ export function notAnswered(m, sessions) {
     if (!m.delivered?.includes(s.name) || !agentHalt(s) || Date.parse(s.halt.answered) >= at) continue;
     const why = s.halt.kind === 'limit'
       ? `the limit of the Claude plan is reached, free again ${clock(s.halt.until)}.`
-      : 'the Claude sign-in has ended. Connect again to get it.';
+      : 'the Claude sign-in has ended. Sign in again to get it.';
     (who[why] ??= []).push(s.name);
   }
   return Object.entries(who).map(([why, names]) => `No answer yet from ${names.join(', ')}: ${why}`);

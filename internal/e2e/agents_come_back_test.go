@@ -80,7 +80,7 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 	work := filepath.Join(home, "work")
 	for path, body := range map[string]string{
 		filepath.Join(work, "README"):                    "",
-		filepath.Join(home, ".claude/.credentials.json"): fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"x","refreshToken":"y","expiresAt":%d}}`, time.Now().Add(9*time.Hour).UnixMilli()),
+		filepath.Join(home, ".claude/.credentials.json"): "made-up",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)

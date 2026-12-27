@@ -35,7 +35,6 @@ type place struct {
 	folder string
 	db     string
 	store  *sqlite.Store
-	vault  *inMemoryVault
 	bin    string
 }
 
@@ -49,7 +48,8 @@ func newPlace(t *testing.T) *place {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CHEPHERD_DEFAULT_MODEL", "")
 	p := &place{t: t, state: t.TempDir(), folder: t.TempDir(), db: filepath.Join(t.TempDir(), "test.db"), bin: t.TempDir()}
-	p.vault = &inMemoryVault{data: map[string]string{"test-token": signIn("newest", time.Hour), "work": signIn("work", time.Hour)}}
+	signedIn(t, p.state, "work")
+	signedIn(t, p.state, "newest")
 	store, err := sqlite.NewStore(context.Background(), p.db)
 	if err != nil {
 		t.Fatal(err)
@@ -62,10 +62,9 @@ func newPlace(t *testing.T) *place {
 // daemon is a new daemon there. Nothing has told the ones before that they end.
 func (p *place) daemon() *Runtime {
 	p.t.Helper()
-	r, _ := withFakeClaude(p.t, p.state, p.store, p.vault)
+	r := withFakeClaude(p.t, p.state, p.store)
 	// In one write, so that the lines of two do not mix. A file says how it ends.
-	write(p.t, filepath.Join(p.bin, "claude"), `#!/bin/sh
-printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
+	write(p.t, filepath.Join(p.bin, "claude"), asClaude+`printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes" ] && { read -r talk at < "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes"; ln -sfn "$(echo "$*" | sed -n 's/.*ln -sfn \([0-9a-f-]*\).*/\1/p')/$talk" "$at"; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends"; exit 7; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks"; read -r line; printf '%s: answer %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> `+p.bin+`/heard; sleep 1; }
@@ -570,7 +569,9 @@ type watching struct {
 }
 
 func (w watching) Spawn(ctx context.Context, req SpawnRequest) (*SpawnArtifact, error) {
-	w.look()
+	if ofAnAgent(req.Name) {
+		w.look()
+	}
 	return w.AgentSpawner.Spawn(ctx, req)
 }
 
@@ -601,10 +602,7 @@ func TestTheyWaitForAnAccount(t *testing.T) {
 	p.start(first, SpawnSpec{Name: "a"})
 	first.Shutdown(10 * time.Second)
 
-	newTokenEndpoint(t) // renews nobody
-	for _, id := range []string{"test-token", "work"} {
-		_ = p.vault.UpdateValue(id, signIn(id, -time.Hour))
-	}
+	signedOut(t, p.state, "newest")
 	second := p.daemon()
 	loop(t, second)
 	until(t, "it was tried a few times", func() bool {
@@ -612,11 +610,10 @@ func TestTheyWaitForAnAccount(t *testing.T) {
 		defer second.mu.Unlock()
 		return second.wantedLocked("a").tries > maxAttempts+1
 	})
-	if a := waiting(second, "a"); a == nil || a.State == stateFailed || !strings.HasPrefix(a.Reason, "no Claude sign-in works here") {
+	if a := waiting(second, "a"); a == nil || a.State == stateFailed || a.Reason != "the account newest needs a new sign-in. Sign in again in the dashboard" {
 		t.Errorf("it is %+v", a)
 	}
-	_ = p.vault.UpdateValue("work", signIn("work", time.Hour))
-	_ = p.vault.UpdateValue("test-token", signIn("newest", time.Hour))
+	signedIn(t, p.state, "newest")
 	until(t, "a is back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 1 })
 	if n := len(p.starts("a", 2)); n != 2 {
 		t.Errorf("%d starts, want 2", n)
@@ -642,10 +639,7 @@ func TestAQuestionStaysOpenWhileTheyWaitForAnAccount(t *testing.T) {
 	}
 	first.Shutdown(10 * time.Second)
 
-	newTokenEndpoint(t) // renews nobody
-	for _, id := range []string{"test-token", "work"} {
-		_ = p.vault.UpdateValue(id, signIn(id, -time.Hour))
-	}
+	signedOut(t, p.state, "newest")
 	second := p.daemon()
 	loop(t, second)
 	halts := func() map[string]*Halt {
@@ -669,15 +663,8 @@ func TestAQuestionStaysOpenWhileTheyWaitForAnAccount(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if got := second.EndedAccounts(); !second.sharedHome() && len(got) == 0 {
-		t.Error("no account has ended, and both agents wait for one")
-	}
-	_ = p.vault.UpdateValue("work", signIn("work", time.Hour))
-	_ = p.vault.UpdateValue("test-token", signIn("newest", time.Hour))
-	if got := second.EndedAccounts(); len(got) != 0 {
-		t.Errorf("%q have ended, and both have a new sign-in", got)
-	}
-	second.SignedInAgain("test-token", "test-token")
+	wantLabels(t, second, "work=ann@example.org", "newest=Claude account*")
+	signedIn(t, p.state, "newest")
 	until(t, "both are back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 2 })
 	until(t, "the one with an open question is told", func() bool { return len(p.heard("asked")) > 0 })
 	time.Sleep(300 * time.Millisecond)
@@ -1121,14 +1108,14 @@ func TestAnotherAccountIsNamed(t *testing.T) {
 	p.talked(p.start(first, SpawnSpec{Name: "a", ClaudeTokenID: "work"}))
 	p.talked(p.start(first, SpawnSpec{Name: "b"}))
 	first.Shutdown(10 * time.Second)
-	p.vault.mu.Lock()
-	delete(p.vault.data, "work")
-	p.vault.mu.Unlock()
+	if err := first.forgetAccount("work"); err != nil {
+		t.Fatal(err)
+	}
 	second := p.daemon()
 	comeBack(t, second, 2)
 	_, a := second.Get("a")
 	_, b := second.Get("b")
-	if a.ClaudeAccount != "test-token" || !a.Resumed || !strings.Contains(a.Note, "runs on the account test-token now, because the account work cannot") {
+	if a.ClaudeAccount != "newest" || !a.Resumed || !strings.Contains(a.Note, "runs on the account \"ann@example.org\" now, because the account work is not here any more") {
 		t.Errorf("a runs on %s, and its note says %q", a.ClaudeAccount, a.Note)
 	}
 	if b.Note != "" {
@@ -1261,7 +1248,7 @@ func TestATargetThatEndsBeforeItRanIsWanted(t *testing.T) {
 	p.talked(a)
 	claude := filepath.Join(p.bin, "claude")
 	works := mustRead(t, claude)
-	write(t, claude, "#!/bin/sh\necho 'create keyring: Disk quota exceeded'\nexit 0\n")
+	write(t, claude, asClaude+"echo 'create keyring: Disk quota exceeded'\nexit 0\n")
 	if _, err := r.Handoff("a", "b"); err != nil {
 		t.Fatal(err)
 	}
@@ -1352,7 +1339,7 @@ func TestASourceThatStillRunsIsNamed(t *testing.T) {
 func TestAllAgentsAreStoppedTogether(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	write(t, filepath.Join(p.bin, "claude"), "#!/bin/sh\ntrap '' TERM HUP\necho ready\nwhile :; do sleep 1; done\n")
+	write(t, filepath.Join(p.bin, "claude"), asClaude+"trap '' TERM HUP\necho ready\nwhile :; do sleep 1; done\n")
 	for i := range 20 {
 		p.start(r, SpawnSpec{Name: fmt.Sprintf("a%d", i)})
 	}
@@ -1384,7 +1371,7 @@ func TestAnAgentThatIsToldToStopWithTheDaemonIsWanted(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
 	r.pace.grace = 300 * time.Millisecond
-	write(t, filepath.Join(p.bin, "claude"), "#!/bin/sh\ntrap 'exit 0' TERM\necho ready\nwhile :; do sleep 0.02; done\n")
+	write(t, filepath.Join(p.bin, "claude"), asClaude+"trap 'exit 0' TERM\necho ready\nwhile :; do sleep 0.02; done\n")
 	info := p.start(r, SpawnSpec{Name: "a"})
 	if err := syscall.Kill(info.PID, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -1397,18 +1384,16 @@ func TestAnAgentThatIsToldToStopWithTheDaemonIsWanted(t *testing.T) {
 	}
 }
 
-// The helper for a sign-in is no agent, and never comes back.
-func TestASignInHelperDoesNotComeBack(t *testing.T) {
+// The window for a sign-in is no agent, and never comes back.
+func TestAWindowForASignInDoesNotComeBack(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	_, stop, err := r.StartSignInHelper("claude-login-1", p.folder)
-	if err != nil {
+	if _, err := r.StartClaudeLogin(""); err != nil {
 		t.Fatal(err)
 	}
-	defer stop()
 	rows, err := p.store.DesiredAgents().List(context.Background())
-	if err != nil || len(rows) != 0 || len(r.Waiting()) != 0 {
-		t.Errorf("%d rows, %v", len(rows), err)
+	if err != nil || len(rows) != 0 || len(r.Waiting()) != 0 || len(r.List()) != 0 {
+		t.Errorf("%d rows, %d agents, %v", len(rows), len(r.List()), err)
 	}
 }
 
@@ -1916,6 +1901,9 @@ type slowEngine struct {
 }
 
 func (e *slowEngine) StopContainer(name string) error {
+	if !ofAnAgent(name) {
+		return nil
+	}
 	e.ended.Store(true)
 	time.Sleep(e.takes)
 	return e.fakeContainerRuntime.StopContainer(name)
@@ -1990,7 +1978,7 @@ func TestOneThatEndsBeforeItRanIsWanted(t *testing.T) {
 		engine := &slowEngine{fakeContainerRuntime: next.containerRuntime.(*fakeContainerRuntime)}
 		engine.ended.Store(true)
 		next.containerRuntime = engine
-		write(t, filepath.Join(p.bin, "claude"), fmt.Sprintf("#!/bin/sh\necho 'create keyring: Disk quota exceeded'\nexit %d\n", code))
+		write(t, filepath.Join(p.bin, "claude"), fmt.Sprintf(strings.ReplaceAll(asClaude, "%", "%%")+"echo 'create keyring: Disk quota exceeded'\nexit %d\n", code))
 		loop(t, next)
 		until(t, "a is given up", func() bool { a := waiting(next, "a"); return a != nil && a.State == stateFailed })
 		if a := waiting(next, "a"); a.Attempts != maxAttempts || !strings.Contains(a.Reason, fmt.Sprintf("with code %d: create keyring: Disk quota exceeded", code)) {
@@ -2102,8 +2090,7 @@ func TestTheNextOneWaitsForThePrompt(t *testing.T) {
 	}
 	first.Shutdown(10 * time.Second)
 	second := p.daemon()
-	write(t, filepath.Join(p.bin, "claude"), `#!/bin/sh
-echo loading
+	write(t, filepath.Join(p.bin, "claude"), asClaude+`echo loading
 [ $CHEPHERD_AGENT_NAME = a ] && sleep 2
 [ $CHEPHERD_AGENT_NAME = b ] && { printf 'Is this right?\n\n❯ 1. No\n  2. Yes\n'; sleep 60; }
 echo 'bypass permissions on'

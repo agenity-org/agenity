@@ -54,6 +54,7 @@ type desired struct {
 	paused       bool
 	home         string // the name whose home it has: a rename does not move the home
 	place        string // see placeLocked
+	claudeHome   string // in the state folder, "" for its home; see Runtime.claudeHome
 	created      time.Time
 	argsLost     bool // see savedSpec
 	stopped      bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
@@ -122,6 +123,7 @@ type savedSpec struct {
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
 	Home          string          `json:"home"`
+	ClaudeHome    string          `json:"claude_home,omitempty"`
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -178,7 +180,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
 	}
 	if d.spent.Calls > 0 {
@@ -251,7 +253,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
-		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
+		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
@@ -565,7 +567,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			return nil, fmt.Errorf("the last agent called %q is still being stopped; %w", spec.Name, ErrBusy)
 		}
 		d.home = cmp.Or(d.home, d.place)
-		d.spec.ByPerson, d.spec.signIn = false, nil
+		d.spec.ByPerson, d.spec.account = false, ""
 		if spec.Goal != "" {
 			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal}, ""
 		}
@@ -783,7 +785,8 @@ type talk struct {
 	note  string   // why not, for the person
 }
 
-// conversation is what the next start of d does about it. again says that the
+// conversation is what the next start of d does about it. home is where claude-code has it,
+// see Runtime.claudeHome. again says that the
 // agent ran before and should go on. claude-code gets the ID of a new
 // conversation from us, so that it is known from the start. An agent that got no
 // message yet has none that could go on: claude-code writes it with the first one.
@@ -1026,7 +1029,7 @@ func (r *Runtime) transcript(home, id, cwd string, f folder) (string, error) {
 // copy stays whole when a later one fails.
 func (r *Runtime) copyTalk(from, to string) error {
 	if from == to {
-		return nil // without containers all agents have one home
+		return nil // two agents of the person's home, or of one account; see claudeHome
 	}
 	return r.copyFile(from, to, mostOfATalk, 0o700, 0o600)
 }

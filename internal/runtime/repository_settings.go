@@ -583,7 +583,7 @@ func (s repositorySettings) held(has map[string]string) (env map[string]string, 
 func (r *Runtime) holdSettings(spec SpawnSpec, argv, env []string, home, file string) ([]string, error) {
 	repository := r.settingsOf(spec.folder, spec.Cwd)
 	has := envSliceToMap(env)
-	personal := filepath.Join(home, ".claude")
+	personal := filepath.Join(cmp.Or(spec.claudeHome, home), ".claude")
 	if r.sharedHome() && has["CLAUDE_CONFIG_DIR"] != "" {
 		personal = has["CLAUDE_CONFIG_DIR"]
 	}

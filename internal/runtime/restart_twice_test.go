@@ -19,11 +19,18 @@ import (
 type startHook struct {
 	AgentSpawner
 	during func() error
+	asking func() // while Claude Code is asked who is signed in; it starts as an agent does
 }
 
 func (s startHook) Spawn(ctx context.Context, req SpawnRequest) (*SpawnArtifact, error) {
-	if err := s.during(); err != nil {
-		return nil, err
+	if !ofAnAgent(req.Name) {
+		if s.asking != nil {
+			s.asking()
+		}
+	} else if s.during != nil {
+		if err := s.during(); err != nil {
+			return nil, err
+		}
 	}
 	return s.AgentSpawner.Spawn(ctx, req)
 }
@@ -32,7 +39,7 @@ func (s startHook) Spawn(ctx context.Context, req SpawnRequest) (*SpawnArtifact,
 var moments = []string{"the account is chosen", "the old one stops", "the new one starts"}
 
 // at runs what once when the next restart or handoff of a crew reaches the moment.
-func at(t *testing.T, moment string, r *Runtime, vault listedVault, what func()) {
+func at(t *testing.T, moment string, r *Runtime, what func()) {
 	t.Helper()
 	var done atomic.Bool
 	during := func() {
@@ -42,12 +49,12 @@ func at(t *testing.T, moment string, r *Runtime, vault listedVault, what func())
 	}
 	switch moment {
 	case moments[0]:
-		newTokenEndpoint(t, "work").during = during
-		_ = vault.UpdateValue("work", signIn("work", -time.Minute))
+		signedIn(t, r.stateDir, "work") // so Claude Code is asked once more
+		r.spawner = startHook{AgentSpawner: r.spawner, asking: during}
 	case moments[1]:
 		whileStopping(r, during)
 	case moments[2]:
-		r.spawner = startHook{r.spawner, func() error { during(); return nil }}
+		r.spawner = startHook{AgentSpawner: r.spawner, during: func() error { during(); return nil }}
 	}
 }
 
@@ -118,10 +125,10 @@ func TestASecondRestartLeavesTheFirstAlone(t *testing.T) {
 	} {
 		for _, moment := range moments[first.from:] {
 			t.Run(name+", "+moment, func(t *testing.T) {
-				r, _, vault := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker, "c": RoleWorker})
+				r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker, "c": RoleWorker})
 				was := map[string][]string{"a": ids(r, "a"), "b": ids(r, "b"), "c": ids(r, "c")}
 				reached := false
-				at(t, moment, r, vault, func() {
+				at(t, moment, r, func() {
 					reached = true
 					for _, agent := range first.busy {
 						for what, second := range map[string]func() error{
@@ -173,9 +180,9 @@ func TestAFailedRestartKeepsNobodyBusy(t *testing.T) {
 	} {
 		for name, call := range newB {
 			t.Run(name+", "+why, func(t *testing.T) {
-				r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+				r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 				works := r.spawner
-				r.spawner = startHook{works, fails}
+				r.spawner = startHook{AgentSpawner: works, during: fails}
 				func() {
 					defer func() { _ = recover() }() // as the web server does
 					if call(r) == nil {
@@ -205,10 +212,10 @@ func TestAStopDuringARestart(t *testing.T) {
 	for name, call := range newB {
 		for _, moment := range moments {
 			t.Run(name+", "+moment, func(t *testing.T) {
-				r, _, vault := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+				r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 				source := ids(r, "a")
 				var stop error
-				at(t, moment, r, vault, func() { stop = r.Stop("b") })
+				at(t, moment, r, func() { stop = r.Stop("b") })
 				err := call(r)
 				if moment == moments[0] {
 					if stop != nil || err == nil || len(ids(r, "b")) != 0 {
@@ -238,11 +245,11 @@ func TestAStopDuringARestart(t *testing.T) {
 func TestAnotherAgentOfThatNameIsLeftAlone(t *testing.T) {
 	for name, call := range newB {
 		t.Run(name, func(t *testing.T) {
-			r, _, vault := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+			r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 			want := map[string][]string{"a": ids(r, "a")}
-			at(t, moments[0], r, vault, func() {
+			at(t, moments[0], r, func() {
 				_ = r.Stop("b")
-				if _, _, err := r.Spawn(SpawnSpec{Name: "b", AgentSlug: "claude-code", ClaudeTokenID: noAccount}); err != nil {
+				if _, _, err := r.Spawn(SpawnSpec{Name: "b", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "private")}); err != nil {
 					t.Error(err)
 				}
 				want["b"] = ids(r, "b")
@@ -263,8 +270,8 @@ func TestAnotherAgentOfThatNameIsLeftAlone(t *testing.T) {
 // then nobody has replaced it. So the replacement is tried again, with the account
 // that works by then.
 func TestTheReplacementWaitsForARestart(t *testing.T) {
-	r, _, vault := crew(t, map[string]Role{"boss": RoleShepherd})
-	r.shepherdHandoffTime, r.credRefreshInterval = 0, 20*time.Millisecond
+	r, _ := crew(t, map[string]Role{"boss": RoleShepherd})
+	r.shepherdHandoffTime, r.accountsEvery = 0, 20*time.Millisecond
 	sess, old := r.Get("boss")
 	_, release, err := r.claim("boss")
 	if err != nil {
@@ -279,8 +286,10 @@ func TestTheReplacementWaitsForARestart(t *testing.T) {
 	if is := ids(r, "boss"); !slices.Equal(is, []string{old.ID}) {
 		t.Errorf("the shepherd was %s and is now %v", old.ID, is)
 	}
-	_ = vault.UpdateValue("work", "{}") // it dies meanwhile
-	_ = vault.UpdateValue("private", signIn("private", time.Hour))
+	if err := r.forgetAccount("work"); err != nil { // it goes meanwhile
+		t.Fatal(err)
+	}
+	signedIn(t, r.stateDir, "private")
 	release()
 	<-done
 	_, info := r.Get("boss")
@@ -305,7 +314,7 @@ func noted(r *Runtime, kind string) (out []string) {
 // The source of a handoff works until it is stopped itself, and the target stops
 // before it and takes its time. The target goes on with all that the source did.
 func TestAHandoffTakesTheWholeConversation(t *testing.T) {
-	r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+	r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 	_, a := r.Get("a")
 	_, b := r.Get("b")
 	source, copied := conversation(a, "a"), conversation(b, "a")
@@ -339,7 +348,7 @@ func more(t *testing.T, path string, r *Runtime) {
 // got before, the source's own file stays, and the inbox and the events name it.
 func TestAHandoffThatCannotCopy(t *testing.T) {
 	t.Run("before the stop", func(t *testing.T) {
-		r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+		r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 		_, a := r.Get("a")
 		if err := os.Remove(conversation(a, "a")); err != nil {
 			t.Fatal(err)
@@ -356,7 +365,7 @@ func TestAHandoffThatCannotCopy(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes anywhere")
 		}
-		r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
+		r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker})
 		_, a := r.Get("a")
 		_, b := r.Get("b")
 		source, copied := conversation(a, "a"), conversation(b, "a")
@@ -394,7 +403,7 @@ func TestAHandoffThatCannotCopy(t *testing.T) {
 // same ones, and what these get is sent to the dashboard. It is the race detector
 // that fails here. At the end no name has two sessions.
 func TestARenameBesideOtherCalls(t *testing.T) {
-	r, _, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker, "c": RoleWorker})
+	r, _ := crew(t, map[string]Role{"a": RoleWorker, "b": RoleWorker, "c": RoleWorker})
 	end := time.Now().Add(4 * time.Second)
 	start := func(name string) any {
 		info, _, _ := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", Team: "crew", ClaudeTokenID: "work"})
@@ -438,10 +447,10 @@ func TestARenameBesideOtherCalls(t *testing.T) {
 // The name of an agent is taken before there is an agent. Whoever asks for it by
 // name until then gets an error. It was a panic, most of them with the lock held.
 func TestAnAgentThatStillStarts(t *testing.T) {
-	r, _, _ := crew(t, map[string]Role{"a": RoleWorker})
+	r, _ := crew(t, map[string]Role{"a": RoleWorker})
 	works := r.spawner
 	r.shepherdHandoffTime = 0
-	r.spawner = startHook{works, func() error {
+	r.spawner = startHook{AgentSpawner: works, during: func() error {
 		for what, call := range map[string]func() error{
 			"Assign":          func() error { return r.Assign("new", "crew", RoleWorker) },
 			"SetScorecard":    func() error { return r.SetScorecard("a", "new", Scorecard{}) },

@@ -180,9 +180,9 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	agent, agents := filepath.Join(i.home, "agent"), filepath.Join(i.home, "agents.json")
 	mkdir(t, filepath.Join(i.home, ".claude"))
 	for file, content := range map[string]string{
-		agent:  "#!/bin/sh\necho 'bypass permissions on'\nexec sleep 600\n",
+		agent:  saysWhoIsSignedIn + "echo 'bypass permissions on'\nexec sleep 600\n",
 		agents: `[{"slug":"claude-code","binary":"` + agent + `"}]`,
-		filepath.Join(i.home, ".claude/.credentials.json"): `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`,
+		filepath.Join(i.home, ".claude/.credentials.json"): "made-up",
 	} {
 		if err := os.WriteFile(file, []byte(content), 0o700); err != nil {
 			t.Fatal(err)

@@ -15,8 +15,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/agenity-org/agenity/internal/register"
 )
 
 // extractEnv pulls one KEY out of a "KEY=VAL" slice. Returns "" if not
@@ -244,7 +242,7 @@ var daemonUser = func() (uid, gid int) { return os.Getuid(), os.Getgid() }
 
 // asDaemon gives an agent in its container the number of the person who runs the daemon.
 // So what lies in its home and in a clone belongs to both: the daemon brings a new
-// briefing and a renewed sign-in there and finds the conversation, and the agent can work
+// briefing there and finds the conversation, and the agent can work
 // in the person's own folder. Without it podman gives an agent a number that nobody else
 // has, and docker the one of the image's user, 1000. It is not for root, which an agent
 // never is, nor where the daemon runs beside the agents and has their number.
@@ -356,13 +354,11 @@ func podmanArgs() []string {
 //
 //	CHEPHERD_HOST_STATE_DIR  ← inside: /home/chepherd/.local/state/chepherd
 //	CHEPHERD_HOST_REPOS_DIR  ← inside: /home/chepherd/repos
-//	CHEPHERD_HOST_CLAUDE_DIR ← inside: /home/chepherd/.claude
 func toHostPath(p string) string {
 	type mapping struct{ in, env string }
 	maps := []mapping{
 		{"/home/chepherd/.local/state/chepherd", "CHEPHERD_HOST_STATE_DIR"},
 		{"/home/chepherd/repos", "CHEPHERD_HOST_REPOS_DIR"},
-		{"/home/chepherd/.claude", "CHEPHERD_HOST_CLAUDE_DIR"},
 	}
 	for _, m := range maps {
 		host := os.Getenv(m.env)
@@ -396,7 +392,8 @@ func (r *PodmanRuntime) Available() error {
 // AgentHomeDir returns (and creates) the per-agent state directory on the
 // host. v0.8 design: chepherd no longer copies credentials into the home
 // dir directly — credentials are delivered via /run/secrets bind-mount,
-// and the entrypoint script in the agent image links them into place.
+// and the entrypoint script in the agent image copies them into place. The
+// sign-in for Claude is in a folder of its own, see claude_accounts.go.
 // The home dir is just persistent storage (projects/, session files,
 // claude-code's auto-save state). Whose it is: see asDaemon.
 func (r *PodmanRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
@@ -487,18 +484,12 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	}
 
 	// Per-agent secrets — mounted at /run/secrets so the entrypoint script
-	// in the agent image can link /run/secrets/claude-credentials into the
-	// agent's home (R4). Once the token vault (#131) lands, all token
-	// material is written here from the vault at spawn time.
+	// in the agent image can copy them into the agent's home (R4).
 	if agentSecretsDir != "" {
 		podArgs = append(podArgs, "-v", hostSecrets+":/run/secrets:ro,U")
 		// #273 — log the actual bind-mount so the operator's bastion log
-		// shows the host path being mapped into /run/secrets and can
-		// confirm via `podman inspect ... HostConfig.Binds` that the
-		// chosen path matches an existing claude-credentials file.
+		// shows the host path being mapped into /run/secrets.
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-mount] %s: -v %s:/run/secrets:ro,U\n", agentName, hostSecrets)
-	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-mount] %s: agentSecretsDir empty — /run/secrets NOT mounted (claude-code will fall into OAuth login)\n", agentName)
 	}
 
 	// Mount MCP infrastructure: the session dir (contains .mcp.json), the
@@ -880,36 +871,8 @@ func workspaceMountFlags(cwd, stateDir string) string {
 	return ":rw,U"
 }
 
-// hostClaudeCredentialsPath returns the path to the host's Claude credentials
-// file if it exists, or "" if not found. Used to pre-authenticate containers.
-//
-// Honors the CHEPHERD_CLAUDE_CREDS_PATH env override (#440 CI follow-up) so
-// the e2e harness can point at a synthetic credentials file without
-// clobbering the operator's real ~/.claude/.credentials.json or hijacking
-// HOME (which would break podman's user-mode storage lookup).
-func hostClaudeCredentialsPath() string {
-	if p := os.Getenv("CHEPHERD_CLAUDE_CREDS_PATH"); p != "" {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-		return ""
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	p := filepath.Join(home, ".claude", ".credentials.json")
-	if _, err := os.Stat(p); err != nil {
-		return ""
-	}
-	return p
-}
-
 // hostOAuthCredsPath is the sign-in that the person has on this machine, or "".
 func hostOAuthCredsPath(spec signInFile) string {
-	if spec.program == register.ClaudeCode {
-		return hostClaudeCredentialsPath()
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""

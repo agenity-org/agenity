@@ -1,14 +1,9 @@
 package runtime
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
@@ -47,7 +42,7 @@ const latestLimit = 32 * 24 * time.Hour
 // stillHalted is h while it holds. A new sign-in does not end a limit: claude-code renews
 // its own all the time.
 func (r *Runtime) stillHalted(info *SessionInfo, h *Halt) *Halt {
-	if h == nil || h.Kind == HaltLimit && !h.Until.After(time.Now()) || h.Kind == HaltSignIn && r.signedInSince(info, h.at) {
+	if h == nil || h.Kind == HaltLimit && !h.Until.After(time.Now()) || h.Kind == HaltSignIn && r.signedInSince(info.ClaudeAccount, h.at) {
 		return nil
 	}
 	return h
@@ -98,8 +93,8 @@ func lastHalt(info *SessionInfo, lines []string) (h *Halt) {
 			return h
 		case !line.Refused || h != nil:
 		// A key of a person's own is refused in the same way, but no sign-in helps there.
-		// Only one whose sign-in the daemon gave has an account.
-		case line.Error == "authentication_failed" && (line.Params.LoginExpired || line.Status == 401 && info.ClaudeAccount != ""):
+		// Without containers an agent can have one from the environment.
+		case line.Error == "authentication_failed" && (line.Params.LoginExpired || line.Status == 401 && info.ClaudeAccount != "" && info.ContainerRuntime != "bare"):
 			h = &Halt{Kind: HaltSignIn, at: line.Timestamp}
 		case line.Error == "rate_limit":
 			end := time.Unix(max(line.Limit.ResetsAt, line.Params.Limit.ResetsAt), 0)
@@ -112,28 +107,6 @@ func lastHalt(info *SessionInfo, lines []string) (h *Halt) {
 		}
 	}
 	return h
-}
-
-// signInOf is the file that claude-code reads the sign-in of info from.
-func (r *Runtime) signInOf(info *SessionInfo) string {
-	if r.sharedHome() {
-		return hostOAuthCredsPath(claudeSignInFile)
-	}
-	return filepath.Join(info.AgentHomeDir, ".claude", ".credentials.json")
-}
-
-// signedInSince says whether info got a sign-in that works after at. claude-code empties
-// the file when the service refuses to renew it.
-func (r *Runtime) signedInSince(info *SessionInfo, at time.Time) bool {
-	path := r.signInOf(info)
-	files, _ := r.ReadDir(filepath.Dir(path))
-	return slices.ContainsFunc(files, func(f os.FileInfo) bool {
-		if f.Name() != filepath.Base(path) || !f.ModTime().After(at) {
-			return false
-		}
-		payload, err := r.ReadFile(path)
-		return err == nil && workingClaudeCreds(string(payload))
-	})
 }
 
 // halted are the agents whose last request was refused, each with why, also those that got
@@ -157,135 +130,28 @@ func (r *Runtime) halted() map[*SessionInfo]*Halt {
 	return is
 }
 
-// EndedAccounts are the Claude accounts whose sign-in has ended, as agents report it:
-// the id of a vault entry, or "host" for the sign-in of this machine.
-func (r *Runtime) EndedAccounts() (ids []string) {
-	if r.sharedHome() {
-		// claude-code leaves an empty sign-in behind.
-		if b, err := r.ReadFile(hostOAuthCredsPath(claudeSignInFile)); err == nil && strings.Contains(string(b), "claudeAiOauth") && !signInLeft(string(b)) {
-			return []string{hostAccount}
-		}
-	}
+// refusedAccounts are the accounts whose sign-in the service refused, as agents report it, and
+// that nobody signed in to again since.
+func (r *Runtime) refusedAccounts() (ids []string) {
 	for info, h := range r.halted() {
-		id := info.ClaudeAccount
-		if r.sharedHome() {
-			id = hostAccount
-		}
-		if h.Kind == HaltSignIn && id != "" && !slices.Contains(ids, id) && !r.signedInSince(info, h.at) {
+		if id := info.ClaudeAccount; h.Kind == HaltSignIn && id != "" && !slices.Contains(ids, id) && !r.signedInSince(id, h.at) {
 			ids = append(ids, id)
 		}
 	}
-	for _, id := range r.awaited() {
-		if !slices.Contains(ids, id) && !workingClaudeCreds(r.storedClaudeCreds(id, claudeSignInFile)) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
 	return ids
-}
-
-// awaited are the accounts of the agents that wait for a sign-in to start.
-func (r *Runtime) awaited() (ids []string) {
-	if r.sharedHome() {
-		return nil // there is only the one of this machine
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, d := range r.desired {
-		if d.halt != nil && d.state != stateStopped && d.spec.ClaudeAccount != "" && !slices.Contains(ids, d.spec.ClaudeAccount) {
-			ids = append(ids, d.spec.ClaudeAccount)
-		}
-	}
-	return ids
-}
-
-// signInLeft says whether there is a token in payload at all.
-func signInLeft(payload string) bool {
-	var doc struct {
-		ClaudeAiOauth struct {
-			AccessToken string `json:"accessToken"`
-		} `json:"claudeAiOauth"`
-	}
-	return json.Unmarshal([]byte(payload), &doc) == nil && doc.ClaudeAiOauth.AccessToken != ""
 }
 
 // claudeIsBack is what an agent is told, so that it goes on by itself: claude-code sends
 // what had no answer along with the next message, and asks nothing on its own.
 const claudeIsBack = "Claude is connected again. Answer the messages above that have no answer yet, and go on with your work."
 
-// SignedInAgain lets agents go on with a new Claude sign-in. account is the one that has it,
-// and before the one whose place it takes, "" for none; they are the same when its sign-in was
-// replaced. Without containers there is only the one of this machine.
-func (r *Runtime) SignedInAgain(before, account string) {
-	halted := r.halted()
-	if !r.sharedHome() && before != "" {
-		r.handOver(before, account)
-	}
-	for info := range halted {
-		if r.sharedHome() || before != "" && info.ClaudeAccount == before {
-			r.typeTo(info.ID, claudeIsBack)
-		}
-	}
-	// Those that could not start without a sign-in are tried now.
-	r.mu.Lock()
-	for _, d := range r.desired {
-		if d.state == stateWaiting {
-			d.next = time.Now()
-		}
-	}
-	r.mu.Unlock()
-	select {
-	case r.wake <- struct{}{}:
-	default:
-	}
-}
-
-// handOver gives every agent on the account before the sign-in of account. All of them, not
-// only those that asked something since: the next question of the others would fail.
-func (r *Runtime) handOver(before, account string) {
-	payload := blankClaudeRefreshToken(r.storedClaudeCreds(account, claudeSignInFile))
-	r.mu.Lock()
-	var on []SessionInfo
-	for _, info := range r.info {
-		if register.IsClaude(info.AgentSlug) && !info.Exited && info.ClaudeAccount == before {
-			on = append(on, *info)
-		}
-	}
-	for _, d := range r.desired { // one that does not run starts with it later
-		if before != account && d.state != stateRuns && d.spec.ClaudeAccount == before {
-			d.spec.ClaudeTokenID, d.spec.ClaudeAccount = "", account
-			_ = r.saveLocked(d)
-		}
-	}
-	r.mu.Unlock()
-	for _, info := range on {
-		container := containerNamePrefix(r.instanceUUID) + cmp.Or(info.container, info.Name)
-		if err := r.credPusher(info.Name, container, payload); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: the new sign-in did not reach it: %v\n", info.Name, err)
-			continue
-		}
-		if before == account {
-			continue
-		}
-		r.mu.Lock()
-		if now := r.info[info.ID]; now != nil {
-			now.ClaudeTokenID, now.ClaudeAccount = "", account
-			_ = r.persistInfoLocked(now)
-			if d := r.desired[now.AgentID]; d != nil {
-				d.spec.ClaudeTokenID, d.spec.ClaudeAccount = "", account
-				_ = r.saveLocked(d)
-			}
-		}
-		r.mu.Unlock()
-	}
-}
-
 // waitsForSignIn notes why d, which could not start, does not answer: the page then says
 // the same about it as about one whose sign-in ended while it ran. The last answer is read
 // from the conversation it goes on with; without one nothing is open.
 func (r *Runtime) waitsForSignIn(d *desired, home string, spec SpawnSpec) {
 	r.mu.Lock()
-	info := &SessionInfo{AgentSlug: spec.AgentSlug, AgentHomeDir: home, Cwd: spec.Cwd, folder: spec.folder, ClaudeUUID: d.conversation, ClaudeAccount: spec.storedAccount()}
+	info := &SessionInfo{AgentSlug: spec.AgentSlug, AgentHomeDir: home, claudeHome: r.claudeHome(d, home), Cwd: spec.Cwd, folder: spec.folder,
+		ClaudeUUID: d.conversation, ClaudeAccount: spec.storedAccount(), ContainerRuntime: r.containerRuntime.Name()}
 	r.mu.Unlock()
 	now := time.Now()
 	h := &Halt{Kind: HaltSignIn, Answered: &now, at: now}
@@ -301,13 +167,13 @@ func (r *Runtime) waitsForSignIn(d *desired, home string, spec SpawnSpec) {
 
 // tellWhatIsOpen tells an agent that goes on after a start that Claude is connected again,
 // when its conversation ends with a request that was refused for want of a sign-in. Nothing
-// else is typed into one that came back.
-func (r *Runtime) tellWhatIsOpen(info *SessionInfo) {
+// else is typed into one that came back. before is the account that it had then.
+func (r *Runtime) tellWhatIsOpen(info *SessionInfo, before string) {
 	if !info.Resumed {
 		return
 	}
 	h := r.claudeRuntimeExtras(info).halt
-	if h != nil && h.Kind == HaltSignIn && (!r.sharedHome() || r.signedInSince(info, h.at)) {
+	if h != nil && h.Kind == HaltSignIn && (info.ClaudeAccount != before || r.signedInSince(info.ClaudeAccount, h.at)) {
 		r.typeTo(info.ID, claudeIsBack)
 	}
 }

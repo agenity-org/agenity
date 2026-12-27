@@ -4,12 +4,14 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { teamByHand } from './start';
 import { paleTexts } from './contrast';
+import { claudeCode, signsIn } from './claude';
 
 let api: StandIn;
 let pageErrors: string[];
 
 test.beforeEach(async ({ page }) => {
   api = await standIn();
+  await claudeCode(page, api);
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 });
@@ -24,7 +26,7 @@ function isNew() {
   api.builtin = false;
   api.providers = [];
 }
-const CLAUDE = { id: 'c1', label: 'my account', provider: 'claude-oauth' };
+const CLAUDE = { id: 'c1', label: 'my account' };
 const GITHUB = 'https://github.com';
 const ada = { id: 'github-ada', kind: 'github', repo_url: GITHUB, login: 'ada', display_name: 'ada at github.com', registered_at: '2026-01-01T00:00:00Z' };
 const bob = { ...ada, id: 'github-bob', login: 'bob', display_name: 'bob at github.com' };
@@ -41,11 +43,6 @@ const part = (page: Page, name: string) => setup(page).getByRole('region', { nam
 const press = (page: Page, name: string) => setup(page).getByRole('button', { name, exact: true }).click();
 const isOpen = (page: Page, name: string) => expect(step(page, name)).toHaveAttribute('aria-expanded', 'true');
 
-/** Signs in to Claude. This is the one place of these tests that knows how. */
-async function signIn(where: Locator) {
-  await where.getByPlaceholder('e.g. abc123#xyz789').fill('good');
-  await where.getByRole('button', { name: 'Save + Connect' }).click();
-}
 async function connectGit(where: Locator, kind: string, token = 'good') {
   await where.getByRole('group').getByRole('button', { name: kind }).click();
   await where.getByLabel('Token', { exact: true }).fill(token);
@@ -73,7 +70,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await expect(setup(page).getByRole('alert')).toHaveText('Connect a subscription first. Without one no agent can start.');
     await look('subscriptions');
     await part(page, 'Subscriptions').getByRole('button', { name: 'Claude' }).click();
-    await signIn(part(page, 'Subscriptions'));
+    await signsIn(page);
     await expect(setup(page).getByRole('status').filter({ hasText: 'Claude is connected.' })).toBeVisible();
     await expect(step(page, 'Subscriptions')).toContainText('Claude subscription (work)');
     await look('connected');
@@ -155,7 +152,7 @@ test('what was typed in a step is still there after a look at another one', asyn
 
 test('the setup goes on after a reload when all that a lead needs is there', async ({ page }) => {
   isNew();
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.providers = [ada];
   await open(page, 'dark', '/app/?setup=places');
   await isOpen(page, 'Where agents run');
@@ -213,7 +210,7 @@ test('what an installation says beforehand is filled in, and the rest is asked',
 
 test('an update never sees the setup', async ({ page }) => {
   isNew();
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.providers = [ada];
   await open(page);
   await expect(lead(page)).toBeVisible();
@@ -222,7 +219,7 @@ test('an update never sees the setup', async ({ page }) => {
 
 test('an installation with agents and no Git account is asked for one with the next work', async ({ page }) => {
   isNew();
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.sessions = [agent('one')];
   await open(page);
   await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
@@ -244,7 +241,7 @@ test('an installation with agents and no Git account is asked for one with the n
 
 test('two accounts of one server stand side by side, and a project is chosen from both', async ({ page }, info) => {
   isNew();
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   await open(page);
   const git = part(page, 'Git accounts');
   await connectGit(git, 'GitHub');
@@ -285,7 +282,7 @@ test('two accounts of one server stand side by side, and a project is chosen fro
 });
 
 test('a new project is made on the account that the person chooses, once', async ({ page }) => {
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.builtin = false;
   api.providers = [ada, bob];
   api.repos = { 'github-ada': ['ada/repair-login'], 'github-bob': ['bob/shop'] };
@@ -317,7 +314,7 @@ test('a new project is made on the account that the person chooses, once', async
 });
 
 test('an account that does not answer hides no other one, and an address needs an account', async ({ page }) => {
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.builtin = false;
   api.providers = [ada, bob];
   api.repos = { 'github-ada': ['ada/shop'] };
@@ -424,7 +421,7 @@ test('a lead gets only the places that are ticked, and one stays', async ({ page
 });
 
 test('the settings have the same parts, and the page of the lead follows them', async ({ page }) => {
-  api.vault = [CLAUDE];
+  api.claude = [CLAUDE];
   api.builtin = false;
   api.providers = [ada];
   await open(page);

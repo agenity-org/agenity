@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // inheritedBy returns the variables of an agent for which set was chosen.
@@ -102,7 +101,7 @@ func TestTheServerOfSomebodyElseIsKnownByItsHost(t *testing.T) {
 func TestWhatClaudeCodeSendsToAnotherServer(t *testing.T) {
 	const address, token, key = "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"
 	const there, own, long = "https://ann:secret@gateway.example/v1", "https://API.anthropic.com:443/", "the-key-is-longer-than-twenty-signs"
-	const goes, orKey, not = "it sends your sign-in for Claude to", "it sends your sign-in for Claude, or your ANTHROPIC_API_KEY", "it does not get the ANTHROPIC_BASE_URL"
+	const goes, not = "it sends your sign-in for Claude to", "it does not get the ANTHROPIC_BASE_URL"
 	type vars map[string]string
 	for what, c := range map[string]struct {
 		bare          bool
@@ -117,7 +116,7 @@ func TestWhatClaudeCodeSendsToAnotherServer(t *testing.T) {
 		"without containers: Anthropic's own":                        {true, "", vars{address: own, key: long}, nil, own, "No", ""},
 		"without containers: no address":                             {true, "", vars{key: long}, nil, "", "No", ""},
 		"without containers: one from the dashboard":                 {true, "", nil, vars{address: there}, there, "", goes},
-		"without containers: one from the dashboard, and a key here": {true, "", vars{key: long}, vars{address: there}, there, "No", orKey},
+		"without containers: one from the dashboard, and a key here": {true, "", vars{key: long}, vars{address: there}, there, "No", goes},
 		"both are named": {false, address + "," + key, vars{address: there, key: long}, nil, there, "Yes", ""},
 		"both are named, and a token beside them":             {false, address + "," + key, vars{address: there, token: "t", key: long}, nil, there, "No", ""},
 		"both are named, Anthropic's own":                     {false, address + "," + key, vars{address: own, key: long}, nil, own, "No", ""},
@@ -132,7 +131,7 @@ func TestWhatClaudeCodeSendsToAnotherServer(t *testing.T) {
 			p := newPlace(t)
 			r := p.daemon()
 			if c.bare {
-				machineSignIn(t, signIn("machine", time.Hour))
+				machineSignIn(t)
 				r.containerRuntime = &BareExecRuntime{}
 				r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
 			}
@@ -152,8 +151,7 @@ func TestWhatClaudeCodeSendsToAnotherServer(t *testing.T) {
 			for i, step := range recorded(t, "2.1.357", "api-key") {
 				write(t, filepath.Join(p.bin, []string{"question", "yes-is-marked", "ready"}[i]), step[1])
 			}
-			write(t, filepath.Join(p.bin, "claude"), `#!/bin/sh
-cd "`+p.bin+`"
+			write(t, filepath.Join(p.bin, "claude"), asClaude+`cd "`+p.bin+`"
 echo "$ANTHROPIC_BASE_URL" > address
 if [ -n "$ANTHROPIC_API_KEY" ]; then
 	stty raw -echo
@@ -168,7 +166,7 @@ exec sleep 60
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, says, _ := strings.Cut(said.String(), "[chepherd-spawn-env] ann: "); !strings.HasPrefix(says, c.says) || strings.Contains(says, "unset ANTHROPIC_API_KEY") != (c.says == orKey) || c.says == "" && says != "" || strings.Contains(says, "secret") {
+			if _, says, _ := strings.Cut(said.String(), "[chepherd-spawn-env] ann: "); !strings.HasPrefix(says, c.says) || c.says == "" && says != "" || strings.Contains(says, "secret") {
 				t.Errorf("the log says %q, want %q", says, c.says)
 			}
 			until(t, "claude-code takes messages", func() bool { _, starts := answering.Load(s); return !starts })
@@ -182,9 +180,6 @@ exec sleep 60
 			}
 			if want := map[string]string{"": "", "Yes": down + enter, "No": enter}[c.uses]; keys != want {
 				t.Errorf("it hears %q, want %q for %q", keys, want, c.uses)
-			}
-			if c.bare {
-				return // there is no note, and the person's own ~/.claude.json stays as it is
 			}
 			// The agent of an earlier start with this name was told the opposite.
 			notes, _ := filepath.Glob(filepath.Join(p.state, "agents", "ann", "secrets", "*", "claude-onboarding"))
@@ -206,6 +201,20 @@ exec sleep 60
 				t.Errorf("its settings say %s about the key, want %s", got, want)
 			}
 		})
+	}
+}
+
+// An agent from before version 0.18 works with the person's own ~/.claude.json, where an answer
+// about the key can stand that nobody remembers.
+func TestAnEarlierAnswerAboutTheKeyIsNamed(t *testing.T) {
+	r := &Runtime{containerRuntime: &BareExecRuntime{}}
+	set := map[string]string{"ANTHROPIC_BASE_URL": "https://gateway.example/v1"}
+	env := []string{"ANTHROPIC_BASE_URL=https://gateway.example/v1", "ANTHROPIC_API_KEY=made-up"}
+	for persons, want := range map[bool]bool{true: true, false: false} {
+		_, _, says := r.keepSignIn(env, set, persons)
+		if got := strings.HasPrefix(says, "it sends your sign-in for Claude, or your ANTHROPIC_API_KEY") && strings.Contains(says, "unset ANTHROPIC_API_KEY"); got != want {
+			t.Errorf("with the person's settings %v it says %q", persons, says)
+		}
 	}
 }
 
@@ -255,9 +264,9 @@ func TestTheStartNamesWhatTheAgentsDoNotGet(t *testing.T) {
 		{"an address without its key", "", map[string]string{"ANTHROPIC_BASE_URL": "secret"},
 			[]string{"Your agents do not get ANTHROPIC_BASE_URL: its key is not set here (ANTHROPIC_AUTH_TOKEN)"}, []string{sends}},
 		{"an address that is named without its key", "ANTHROPIC_BASE_URL", map[string]string{"ANTHROPIC_BASE_URL": "secret", "ANTHROPIC_API_KEY": "secret"},
-			[]string{sends, "Your agents do not get ANTHROPIC_API_KEY."}, []string{uses + " But ~/.claude.json"}},
+			[]string{sends, "Your agents do not get ANTHROPIC_API_KEY."}, []string{uses + " But an agent from before version 0.18 works with your ~/.claude.json"}},
 		{"an address that is named with another key", "ANTHROPIC_BASE_URL ANTHROPIC_API_KEY", map[string]string{"ANTHROPIC_BASE_URL": "secret", "ANTHROPIC_API_KEY": "secret"},
-			[]string{uses}, []string{uses + " But ~/.claude.json"}},
+			[]string{uses}, []string{uses + " But an agent from before version 0.18 works with your ~/.claude.json"}},
 		{"Anthropic's own address", "", map[string]string{"ANTHROPIC_BASE_URL": "https://api.anthropic.com/"}, nil, nil},
 		{"another one of Anthropic", "", map[string]string{"ANTHROPIC_BASE_URL": "https://api-eu.anthropic.com/"}, []string{"Your agents do not get ANTHROPIC_BASE_URL. If they need it"}, nil},
 		{"what else an agent can miss", "", map[string]string{"GITHUB_TOKEN": "secret", "AWS_PROFILE": "secret", "API_TIMEOUT_MS": "secret", "QWEN_MODEL": "secret",

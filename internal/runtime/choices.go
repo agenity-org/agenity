@@ -78,16 +78,17 @@ func (r *Runtime) accountsOf(kind string) []AccountChoice {
 	if kind == "" {
 		return all
 	}
-	if r.vault != nil {
+	if kind == claudeAccountKind {
+		for _, a := range r.ClaudeAccounts() {
+			all = append(all, AccountChoice{a.ID, a.Label})
+		}
+	} else if r.vault != nil {
 		for _, a := range r.vault.ListByProvider(kind) {
 			all = append(all, AccountChoice{a.ID, a.Label})
 		}
 	}
 	if keyOfInstallation(kind) != "" {
 		all = append(all, AccountChoice{ofInstallation(kind), "The key of this installation"})
-	}
-	if kind == claudeSignInFile.From && hostOAuthCredsPath(claudeSignInFile) != "" {
-		all = append(all, AccountChoice{hostAccount, "The sign-in of this machine"})
 	}
 	return all
 }

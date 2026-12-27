@@ -18,7 +18,7 @@ type starting struct {
 
 func (s starting) Spawn(ctx context.Context, req SpawnRequest) (*SpawnArtifact, error) {
 	a, err := s.AgentSpawner.Spawn(ctx, req)
-	if err == nil {
+	if err == nil && ofAnAgent(req.Name) {
 		err = s.look(req, a)
 	}
 	return a, err

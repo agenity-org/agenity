@@ -35,12 +35,11 @@
     const type = (m) => selection?.agentTypeOverrides?.[m.label] || m.agent_type || 'claude-code';
     const chosen = (selection?.members || []).filter((m) => type(m) === 'claude-code').map((m) => selection?.accounts?.[m.label]);
     try {
-      const { tokens, shared } = await (await fetch('/api/v1/claude-tokens')).json();
-      const used = tokens.filter((t) => chosen.includes(t.id));
+      const { accounts } = await (await fetch('/api/v1/claude-accounts')).json();
+      const used = accounts.filter((a) => chosen.includes(a.id));
       if (!used.length) return null;
-      const ended = shared ? tokens.some((t) => t.id === 'host' && t.ended) : used.some((t) => t.ended);
-      return ended
-        ? { kind: 'accounts', label: 'The Claude sign-in has ended', state: 'fail', detail: 'go back to Accounts and connect again' }
+      return used.some((a) => a.ended)
+        ? { kind: 'accounts', label: 'The Claude sign-in has ended', state: 'fail', detail: 'go back to Accounts and sign in again' }
         : { kind: 'accounts', label: 'Claude account connected', state: 'pass' };
     } catch { return null; }
   }

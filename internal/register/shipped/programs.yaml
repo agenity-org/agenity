@@ -8,7 +8,7 @@ adapter: claude-code
 command: {binary: /usr/bin/claude, args: [--dangerously-skip-permissions]}
 speaks: [own]
 helpers: true
-sign_in: {from: claude-oauth, secret: claude-credentials, file: .claude/.credentials.json}
+sign_in: {from: claude-oauth} # Claude Code keeps it itself
 model: {arg: --model}
 prompt_arg: --append-system-prompt
 ---

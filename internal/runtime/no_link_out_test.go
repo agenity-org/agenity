@@ -408,11 +408,9 @@ func TestNoFolderIsMadeThroughALinkInAnAgentsHome(t *testing.T) {
 func TestAPipeInAnAgentsHomeHoldsNothingUp(t *testing.T) {
 	r := withContainers(t)
 	home := filepath.Join(r.stateDir, "agents/a/home")
-	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"CLAUDE.md", ".credentials.json"} {
-		if err := syscall.Mkfifo(filepath.Join(home, ".claude", name), 0o600); err != nil {
+	write(t, filepath.Join(r.accountFolder("work"), "account.json"), "{}")
+	for _, pipe := range []string{filepath.Join(home, ".claude/CLAUDE.md"), filepath.Join(r.signInFolder("work"), signInFileName)} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(pipe), 0o755), syscall.Mkfifo(pipe, 0o600)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -422,7 +420,7 @@ func TestAPipeInAnAgentsHomeHoldsNothingUp(t *testing.T) {
 	done := make(chan bool)
 	go func() {
 		r.writeBriefing(SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}, home, nil)
-		r.refreshClaudeCredsOnce()
+		r.ClaudeAccounts()
 		close(done)
 	}()
 	select {

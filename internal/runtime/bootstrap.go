@@ -234,9 +234,8 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 
 // ReplaceShepherd stops the shepherd that runs in old and starts it again as it is
 // wanted, with a new conversation. The account for the new one is chosen first.
-// While there is none that works, the old one stays, and it is tried again every
-// few minutes, as often as the background looks at the accounts: nobody else would
-// replace it.
+// While nobody is signed in to it, the old one stays, and it is tried again as often as
+// the background looks at the accounts: nobody else would replace it.
 func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionInfo, *session.Session, error) {
 	var spec SpawnSpec
 	var release func()
@@ -250,7 +249,7 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 			return nil, nil, err
 		}
 		if err = r.settleFolder(&spec); err == nil {
-			err = r.chooseSignIn(&spec)
+			err = r.chooseAccount(&spec)
 		}
 		if err == nil {
 			// Claimed only now: a person may restart it during the wait.
@@ -264,10 +263,10 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 		if !said {
 			r.RecordEvent(Event{
 				Kind: "shepherd_respawn_failed", Actor: "runtime",
-				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", name, err, r.credRefreshInterval),
+				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", name, err, r.accountsEvery),
 			})
 		}
-		time.Sleep(r.credRefreshInterval)
+		time.Sleep(r.accountsEvery)
 	}
 	defer release()
 	// The stop also unmaps the name, so that the new one can take it.

@@ -24,7 +24,7 @@ func claudeStandIn(t *testing.T) (r *Runtime, home string, started func(name str
 		t.Skip("a real claude is installed at the catalog's path")
 	}
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\nn=\"$HOME/$CHEPHERD_AGENT_NAME\"\nenv > \"$n.env\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$n.part\"\nmv \"$n.part\" \"$n.args\"\nsleep 30\n")
+	write(t, filepath.Join(bin, "claude"), asClaude+"n=\"$HOME/$CHEPHERD_AGENT_NAME\"\nenv > \"$n.env\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$n.part\"\nmv \"$n.part\" \"$n.args\"\nsleep 30\n")
 	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,8 @@ func TestTheServerOfARepositoryDoesNotGetTheSignIn(t *testing.T) {
 		t.Errorf("nobody learns which line does not count: %s", says)
 	}
 
-	// The person's own address stays, from the environment and from their settings.
+	// The person's own address stays, from the environment and from the settings of the agent.
+	// It does not read those of the person's own claude-code.
 	t.Setenv("ANTHROPIC_BASE_URL", "https://mine.example")
 	if err := start(t, r, "b", repo); err != nil {
 		t.Fatal(err)
@@ -115,12 +116,13 @@ func TestTheServerOfARepositoryDoesNotGetTheSignIn(t *testing.T) {
 	if env, _ := started("b"); env["ANTHROPIC_BASE_URL"] != "https://mine.example" {
 		t.Errorf("with an address of the person its requests go to %q", env["ANTHROPIC_BASE_URL"])
 	}
-	write(t, filepath.Join(home, ".claude", "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://my-settings.example"}}`)
+	write(t, filepath.Join(home, ".claude", "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://the-persons.example"}}`)
+	write(t, filepath.Join(agentHome("c", r.stateDir), ".claude", "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://its-own.example"}}`)
 	if err := start(t, r, "c", repo); err != nil {
 		t.Fatal(err)
 	}
-	if env, _ := started("c"); env["ANTHROPIC_BASE_URL"] != "https://my-settings.example" {
-		t.Errorf("with an address in the person's settings its requests go to %q", env["ANTHROPIC_BASE_URL"])
+	if env, _ := started("c"); env["ANTHROPIC_BASE_URL"] != "https://its-own.example" {
+		t.Errorf("with an address in its settings its requests go to %q", env["ANTHROPIC_BASE_URL"])
 	}
 	// So does what the person writes for this agent.
 	write(t, filepath.Join(home, "own.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://this-one.example"},"hooks":{"SessionStart":[1]}}`)

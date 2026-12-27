@@ -45,7 +45,7 @@ func (f *fakeVault) GetValue(id string) (string, error) {
 	return c.value, c.err
 }
 
-func (f *fakeVault) UpdateValue(_, _ string) error { return nil }
+func (f *fakeVault) Delete(id string) error { delete(f.creds, id); return nil }
 
 // TestRuntime_AgentAuthEnv_ClaudeCodeReturnsNil — #227 regression
 // gate. Even when a fully-populated vault carries a claude-oauth

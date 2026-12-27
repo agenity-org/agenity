@@ -25,8 +25,9 @@ services:
     volumes:
       # Persist runtime state — bind-mount to host path so state is inspectable
       - ${HOME}/.local/state/chepherd-v08:/home/chepherd/.local/state/chepherd:rw
-      # Mount host ~/.claude so agents share your existing Claude auth + CLAUDE.md
-      - ${HOME}/.claude:/home/chepherd/.claude:ro
+      # The conversations with your own Claude Code, so that an agent can go on with one.
+      # Your sign-in stays yours: connect an account in the dashboard.
+      - ${HOME}/.claude/projects:/home/chepherd/.claude/projects:ro
       # Mount your repos read-write so agents can checkout / commit inside
       - ${HOME}/repos:/home/chepherd/repos:rw
     command:
