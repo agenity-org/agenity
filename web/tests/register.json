@@ -1,0 +1,453 @@
+{
+ "programs": [
+  {
+   "id": "aider",
+   "name": "Aider",
+   "about": "An open pair programmer. It needs an API key.",
+   "speaks": [
+    "openai-chat",
+    "anthropic-messages"
+   ],
+   "helpers": false,
+   "installed": true,
+   "providers": {
+    "anthropic": "anthropic-messages",
+    "openai": "openai-chat"
+   }
+  },
+  {
+   "id": "claude-code",
+   "name": "Claude Code",
+   "about": "Anthropic's coding agent. It needs a Claude subscription.",
+   "speaks": [
+    "own"
+   ],
+   "helpers": true,
+   "installed": true,
+   "providers": {
+    "claude": "own"
+   }
+  },
+  {
+   "id": "copilot",
+   "name": "GitHub Copilot",
+   "about": "GitHub's coding agent. It needs a GitHub sign-in with Copilot.",
+   "speaks": [
+    "own"
+   ],
+   "helpers": false,
+   "installed": true,
+   "providers": {
+    "copilot-login": "own",
+    "copilot-token": "own"
+   }
+  },
+  {
+   "id": "cursor-agent",
+   "name": "Cursor Agent",
+   "about": "Cursor's coding agent. It needs a Cursor sign-in.",
+   "speaks": [
+    "own"
+   ],
+   "helpers": false,
+   "hidden": true,
+   "installed": true,
+   "providers": {}
+  },
+  {
+   "id": "gemini-cli",
+   "name": "Gemini CLI",
+   "about": "Google's coding agent. It needs a Google sign-in or a Gemini API key.",
+   "speaks": [
+    "gemini"
+   ],
+   "helpers": false,
+   "installed": true,
+   "providers": {
+    "google": "gemini",
+    "google-login": "own"
+   }
+  },
+  {
+   "id": "lean-coder",
+   "name": "Lean Coder",
+   "about": "Agenity's own small agent for models with low limits. It only talks and has no tools for files.",
+   "speaks": [
+    "openai-chat"
+   ],
+   "helpers": false,
+   "installed": true,
+   "providers": {
+    "cerebras": "openai-chat",
+    "groq": "openai-chat"
+   }
+  },
+  {
+   "id": "little-coder",
+   "name": "Little Coder",
+   "about": "A small open coding agent. It needs an address with OpenAI's API and a key.",
+   "speaks": [
+    "openai-chat"
+   ],
+   "helpers": false,
+   "hidden": true,
+   "installed": true,
+   "providers": {}
+  },
+  {
+   "id": "opencode",
+   "name": "OpenCode",
+   "about": "An open coding agent for models of many makers. It needs an API key.",
+   "speaks": [
+    "openai-chat",
+    "anthropic-messages",
+    "gemini"
+   ],
+   "any_source": true,
+   "helpers": true,
+   "memory_mib": 600,
+   "installed": true,
+   "providers": {
+    "anthropic": "anthropic-messages",
+    "cerebras": "openai-chat",
+    "dashscope": "openai-chat",
+    "deepseek": "openai-chat",
+    "google": "gemini",
+    "groq": "openai-chat",
+    "openai": "openai-chat",
+    "openrouter": "openai-chat"
+   }
+  },
+  {
+   "id": "qwen-code",
+   "name": "Qwen Code",
+   "about": "Alibaba's open coding agent. It needs a Qwen sign-in or an API key.",
+   "speaks": [
+    "openai-chat"
+   ],
+   "helpers": false,
+   "installed": true,
+   "providers": {
+    "dashscope": "openai-chat",
+    "openai": "openai-chat",
+    "qwen-login": "own"
+   }
+  },
+  {
+   "id": "sovereign-shell",
+   "name": "Raw Shell",
+   "about": "A shell without an agent, to look into things.",
+   "speaks": null,
+   "helpers": false,
+   "installed": true,
+   "providers": {}
+  },
+  {
+   "id": "tool-coder",
+   "name": "Tool Coder",
+   "about": "Agenity's own small agent for models with low limits. It can read and write files and run commands.",
+   "speaks": [
+    "openai-chat"
+   ],
+   "helpers": false,
+   "hidden": true,
+   "installed": true,
+   "providers": {
+    "cerebras": "openai-chat",
+    "groq": "openai-chat"
+   }
+  }
+ ],
+ "providers": [
+  {
+   "id": "anthropic",
+   "name": "Anthropic API",
+   "account": "anthropic-api",
+   "offers": {
+    "anthropic-messages": "https://api.anthropic.com"
+   },
+   "env": "ANTHROPIC_API_KEY",
+   "get_key": "https://console.anthropic.com/settings/keys",
+   "models": [
+    {
+     "id": "claude-opus-5-6",
+     "limits": {}
+    },
+    {
+     "id": "claude-sonnet-5-6",
+     "limits": {}
+    },
+    {
+     "id": "claude-haiku-5-5",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "cerebras",
+   "name": "Cerebras",
+   "account": "cerebras-api",
+   "offers": {
+    "openai-chat": "https://api.cerebras.ai/v1"
+   },
+   "env": "CEREBRAS_API_KEY",
+   "get_key": "https://cloud.cerebras.ai",
+   "models": [
+    {
+     "id": "gpt-oss-120b",
+     "context": 131072,
+     "limits": {
+      "tokens_per_minute": 30000
+     }
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "claude",
+   "name": "Claude subscription",
+   "account": "claude-oauth",
+   "offers": {
+    "own": ""
+   },
+   "models": [
+    {
+     "id": "claude-opus-5-6",
+     "limits": {}
+    },
+    {
+     "id": "claude-sonnet-5-6",
+     "limits": {}
+    },
+    {
+     "id": "claude-haiku-5-5",
+     "limits": {}
+    },
+    {
+     "id": "claude-fable-5-2",
+     "limits": {}
+    },
+    {
+     "id": "claude-opus-4-7",
+     "limits": {}
+    },
+    {
+     "id": "claude-sonnet-4-6",
+     "limits": {}
+    },
+    {
+     "id": "claude-haiku-4-5",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "copilot-login",
+   "name": "GitHub Copilot sign-in",
+   "account": "copilot-oauth",
+   "offers": {
+    "own": ""
+   },
+   "get_key": "https://github.com/settings/copilot",
+   "login": "gh auth login",
+   "models": [],
+   "accounts": []
+  },
+  {
+   "id": "copilot-token",
+   "name": "GitHub token with the account permission \"Copilot Requests\"",
+   "account": "github-pat",
+   "offers": {
+    "own": ""
+   },
+   "env": "GITHUB_TOKEN",
+   "get_key": "https://github.com/settings/personal-access-tokens",
+   "models": [],
+   "accounts": []
+  },
+  {
+   "id": "dashscope",
+   "name": "Alibaba DashScope (Qwen)",
+   "account": "dashscope-api",
+   "offers": {
+    "openai-chat": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+   },
+   "env": "DASHSCOPE_API_KEY",
+   "get_key": "https://dashscope.console.aliyun.com",
+   "models": [
+    {
+     "id": "qwen3-coder-plus",
+     "limits": {}
+    },
+    {
+     "id": "qwen3-coder",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "deepseek",
+   "name": "DeepSeek",
+   "account": "deepseek-api",
+   "offers": {
+    "anthropic-messages": "https://api.deepseek.com/anthropic",
+    "openai-chat": "https://api.deepseek.com/v1"
+   },
+   "env": "DEEPSEEK_API_KEY",
+   "get_key": "https://platform.deepseek.com/api_keys",
+   "models": [
+    {
+     "id": "deepseek-flash",
+     "name": "DeepSeek V4.1 Flash",
+     "context": 1000000,
+     "answer": 384000,
+     "price": {
+      "in": 0.15,
+      "cached": 0.003,
+      "out": 0.6
+     },
+     "limits": {
+      "together": 2500
+     }
+    },
+    {
+     "id": "deepseek-v4-pro",
+     "name": "DeepSeek V4 Pro",
+     "context": 1000000,
+     "answer": 384000,
+     "price": {
+      "in": 0.66,
+      "cached": 0.022,
+      "out": 1.98
+     },
+     "limits": {
+      "together": 500
+     }
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "google",
+   "name": "Google Gemini API",
+   "account": "google-api",
+   "offers": {
+    "gemini": "https://generativelanguage.googleapis.com"
+   },
+   "env": "GEMINI_API_KEY",
+   "get_key": "https://aistudio.google.com/app/apikey",
+   "models": [
+    {
+     "id": "gemini-2.5-pro",
+     "limits": {}
+    },
+    {
+     "id": "gemini-2.5-flash",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "google-login",
+   "name": "Google sign-in (Gemini CLI)",
+   "account": "gemini-oauth",
+   "offers": {
+    "own": ""
+   },
+   "login": "gemini",
+   "models": [],
+   "accounts": []
+  },
+  {
+   "id": "groq",
+   "name": "Groq",
+   "account": "groq-api",
+   "offers": {
+    "openai-chat": "https://api.groq.com/openai/v1"
+   },
+   "env": "GROQ_API_KEY",
+   "get_key": "https://console.groq.com/keys",
+   "models": [
+    {
+     "id": "llama-3.3-70b-versatile",
+     "context": 131072,
+     "limits": {
+      "tokens_per_minute": 12000
+     }
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI API",
+   "account": "openai-api",
+   "offers": {
+    "openai-chat": "https://api.openai.com/v1"
+   },
+   "env": "OPENAI_API_KEY",
+   "get_key": "https://platform.openai.com/api-keys",
+   "models": [
+    {
+     "id": "gpt-5",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  },
+  {
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "account": "openrouter",
+   "offers": {
+    "openai-chat": "https://openrouter.ai/api/v1"
+   },
+   "env": "OPENROUTER_API_KEY",
+   "get_key": "https://openrouter.ai/keys",
+   "models": [],
+   "accounts": []
+  },
+  {
+   "id": "qwen-login",
+   "name": "Qwen sign-in",
+   "account": "qwen-oauth",
+   "offers": {
+    "own": ""
+   },
+   "get_key": "https://chat.qwen.ai",
+   "login": "qwen",
+   "models": [
+    {
+     "id": "qwen3-coder-plus",
+     "limits": {}
+    },
+    {
+     "id": "qwen3-coder",
+     "limits": {}
+    }
+   ],
+   "accounts": []
+  }
+ ],
+ "places": [
+  {
+   "id": "here",
+   "name": "This installation",
+   "about": "Beside Agenity, or in a container on the same machine.",
+   "trust": "own",
+   "ready": true
+  },
+  {
+   "id": "iogrid",
+   "name": "ioGrid",
+   "about": "Computers of other people, for little money. The owner of such a computer can read what runs there, so only work that may be public goes there.",
+   "trust": "stranger",
+   "account": "iogrid-api",
+   "ready": false
+  }
+ ]
+}

@@ -35,11 +35,13 @@ file state/sessions/a1/.mcp.json
 arg /usr/local/bin/lean-coder
 arg --model
 arg source/model-1
+env CEREBRAS_API_KEY=value-of-cerebras-api
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
+env GROQ_API_KEY=value-of-groq-api
 text state/agents/a1/home/.claude/CLAUDE.md (5417 bytes, b97a7247c491054a38d5d074caf)
 text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
 text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
@@ -102,12 +104,14 @@ file state/sessions/a1/.mcp.json
 arg /usr/local/bin/lean-coder
 arg --model
 arg source/model-1
+env CEREBRAS_API_KEY=value-of-cerebras-api
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_FORCE_BAREEXEC=1
 env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
+env GROQ_API_KEY=value-of-groq-api
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT

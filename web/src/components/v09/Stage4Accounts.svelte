@@ -19,6 +19,7 @@
 -->
 <script>
   import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
+  import { accountKinds, keySource, loginOf } from '../../lib/register.js';
 
   let {
     agents = [],
@@ -34,113 +35,20 @@
     // already-chosen model instead of offering an unrelated free choice
     // (operator-reported 2026-06-19).
     agentModelOverrides = {},
+    register,
+    changed = async () => {}, // a key was added, so the register has one more account
     accounts = $bindable({}),
     loading = $bindable(false),
   } = $props();
 
   // Resolves the effective agent type for the per-agent row, honoring
   // Stage 4 overrides first (#237) then falling back to the template
-  // default. Used by `entriesForType` lookups in the per-agent UI.
+  // default.
   function effectiveTypeFor(a) {
     return agentTypeOverrides[a.label] || a.agent_type || 'claude-code';
   }
 
   const API = '/api/v1';
-
-  // agentType → human-readable class label for the dropdown placeholder
-  // ("— pick anthropic account —"). The actual eligibility filter uses
-  // PROVIDER_COMPATIBILITY below, NOT this map. Centralised here so
-  // adding a new agent type only needs one touch site.
-  const TYPE_TO_CLASS = {
-    'claude-code': 'anthropic',
-    'codex-cli':   'openai',
-    'gemini-cli':  'google',
-    'qwen-code':   'qwen',
-    'copilot':     'github',
-  };
-
-  // Source of truth for which vault providers can drive which agent
-  // types (#232). Replaces the prior brittle exact-match filter
-  // (`v.account_class === cls || v.provider === cls`) that excluded
-  // `claude-oauth` vault entries from `claude-code` dropdowns because
-  // their provider string isn't `anthropic`. Locks the compatibility
-  // map at the source so the v0.9.3 Accounts-redesign (#225 section E)
-  // inherits a single canonical table rather than re-inventing one.
-  //
-  // Reading direction: keys = vault provider IDs; values = the agent
-  // types compatible with that provider. To add a new provider, add a
-  // row here; to add a new agent type, add it to every compatible
-  // provider's list. Providers absent from this map are treated as
-  // compatible with NOTHING (safer default than the prior unknown-
-  // type wildcard).
-  const PROVIDER_COMPATIBILITY = {
-    'claude-oauth':   ['claude-code', 'aider'],
-    'anthropic-api':  ['claude-code', 'aider', 'opencode'],
-    'openai-api':     ['codex-cli', 'aider', 'opencode'],
-    'openrouter':     ['claude-code', 'codex-cli', 'aider', 'opencode'],
-    'newapi':         ['claude-code', 'codex-cli', 'aider', 'opencode'],
-    'dashscope-api':  ['qwen-code', 'aider'],
-    'qwen-oauth':     ['qwen-code'],
-    'google-api':     ['gemini-cli', 'aider'],
-    'gemini-oauth':   ['gemini-cli'],
-    'groq-api':       ['opencode'],
-    'cerebras-api':   ['opencode'],
-    'copilot-oauth':  ['copilot'],
-    // copilot authenticates with a fine-grained GitHub PAT that has the
-    // 'Copilot Requests' Account permission (env GITHUB_TOKEN) — live-verified
-    // 2026-06-19. Without this row the working github-pat vault entry was
-    // "compatible with nothing" and never showed in copilot's dropdown.
-    'github-pat':     ['copilot'],
-    'ollama':         ['aider', 'opencode'],
-  };
-
-  // #741 — guided no-credit-card signup. Per agent-type guidance shown
-  // alongside the account dropdown so a brand-new user with an empty
-  // vault is steered to a free credential instead of hitting a dead end.
-  //
-  //   getFree[]  — one-or-more "Get it free →" links (free, no card)
-  //   oauth      — host-mount OAuth flavor: backend auto-mounts the host
-  //                login dir; show the sign-in-once instruction + cmd, and
-  //                make the dropdown OPTIONAL (Launch isn't blocked when
-  //                host creds exist). { cmd } is the host command to run.
-  //   keyAdd     — inline "+ Add key" path: provider+env_var POSTed to the
-  //                vault VERBATIM (must match the Go's canonical ids), plus
-  //                the free-key link. Lets a fresh user add a key right here.
-  //                (Reused from the now-deleted v06 FlavorSetup link map.)
-  const TYPE_GUIDANCE = {
-    'gemini-cli': {
-      getFree: [{ label: 'Get it free →', url: 'https://aistudio.google.com/app/apikey' }],
-      oauth: { cmd: 'gemini' },
-      keyAdd: { provider: 'google-api', env_var: 'GEMINI_API_KEY', keyLabel: 'AI Studio API key', getKeyUrl: 'https://aistudio.google.com/app/apikey' },
-    },
-    'qwen-code': {
-      getFree: [
-        { label: 'Free OAuth (qwen.ai account) →', url: 'https://chat.qwen.ai' },
-        { label: 'API key (DashScope) →', url: 'https://dashscope.console.aliyun.com' },
-      ],
-      oauth: { cmd: 'qwen' },
-      keyAdd: { provider: 'dashscope-api', env_var: 'DASHSCOPE_API_KEY', keyLabel: 'DashScope API key', getKeyUrl: 'https://dashscope.console.aliyun.com' },
-    },
-    'copilot': {
-      getFree: [{ label: 'Get it free →', url: 'https://github.com/settings/copilot' }],
-      oauth: { cmd: 'gh auth login' },
-      // Primary path (live-verified 2026-06-19): a fine-grained GitHub PAT with
-      // the 'Copilot Requests' Account permission, injected as GITHUB_TOKEN.
-      keyAdd: { provider: 'github-pat', env_var: 'GITHUB_TOKEN', keyLabel: 'GitHub fine-grained PAT — needs the "Copilot Requests" Account permission', getKeyUrl: 'https://github.com/settings/personal-access-tokens' },
-    },
-    'opencode': {
-      getFree: [
-        { label: 'Groq (free) →', url: 'https://console.groq.com/keys' },
-        { label: 'Cerebras (free) →', url: 'https://cloud.cerebras.ai' },
-      ],
-      keyAdd: { provider: 'groq-api', env_var: 'GROQ_API_KEY', keyLabel: 'Groq API key', getKeyUrl: 'https://console.groq.com/keys' },
-    },
-  };
-
-  // Agent types whose credential the backend can satisfy via host-mount
-  // (~/.gemini / ~/.qwen / ~/.config/gh). For these the per-type account
-  // dropdown is OPTIONAL — Launch must not block when host creds exist.
-  function isOauthHostMount(t) { return !!TYPE_GUIDANCE[t]?.oauth; }
 
   let vaultEntries = $state([]);    // [{ id, label, provider, account_class, ... }]
   let showConnect = $state(false);  // inline Connect Claude flow
@@ -159,9 +67,12 @@
     keyError = { ...keyError, [t]: '' };
   }
 
+  // The source of models that a new key of a type is for: that of the first agent's model.
+  const keyFor = (t) => keySource(register, t, agentModelOverrides[agentsOfType(t)[0]?.label]);
+
   async function saveKey(t) {
-    const cfg = TYPE_GUIDANCE[t]?.keyAdd;
-    if (!cfg) return;
+    const source = keyFor(t);
+    if (!source) return;
     const val = (keyValue[t] || '').trim();
     if (!val) { keyError = { ...keyError, [t]: 'Paste your key first.' }; return; }
     keySaving = { ...keySaving, [t]: true };
@@ -171,9 +82,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          provider: cfg.provider,        // VERBATIM — must match backend canonical id
-          env_var: cfg.env_var,          // explicit so injection works pre-registration
-          label: cfg.keyLabel,
+          provider: source.account,
+          label: source.name,
           value: val,
         }),
       });
@@ -185,7 +95,7 @@
       // the new entry shows in the dropdown and can auto-select.
       keyValue = { ...keyValue, [t]: '' };
       keyAddOpen = { ...keyAddOpen, [t]: false };
-      await loadVault();
+      await Promise.all([changed(), loadVault()]);
     } catch (e) {
       keyError = { ...keyError, [t]: e?.message || String(e) };
     } finally {
@@ -235,52 +145,13 @@
     return agents.filter(a => effectiveTypeFor(a) === t);
   }
 
-  function classOf(t) { return TYPE_TO_CLASS[t] || ''; }
-
-  // entriesForType returns vault entries whose provider is declared
-  // compatible with agent type `t` per PROVIDER_COMPATIBILITY (#232).
-  // Backward-compatible: if a vault entry carries an `account_class`
-  // field that matches the type's class string, it's also included —
-  // covers older vault entries from the v0.8/v0.9.0 schema before
-  // provider was the canonical key.
-  function entriesForType(t) {
-    const legacyCls = classOf(t);
-    return vaultEntries.filter(v => {
-      if (v.id === 'host') return t === 'claude-code'; // a file only claude-code reads
-      const compat = PROVIDER_COMPATIBILITY[v.provider] || [];
-      if (compat.includes(t)) return true;
-      // Legacy fallback for pre-v0.9.2 entries that may set account_class
-      // explicitly (e.g. 'anthropic', 'openai', 'google').
-      if (legacyCls && v.account_class === legacyCls) return true;
-      return false;
-    });
-  }
-
-  // Map a "provider/model" prefix (opencode/lean-coder models) to the vault
-  // provider id, so each agent's account picker can be narrowed to the model
-  // it was already assigned in the Agents step.
-  const MODEL_PREFIX_TO_PROVIDER = {
-    cerebras:  'cerebras-api',
-    groq:      'groq-api',
-    gemini:    'google-api',
-    google:    'google-api',
-    openai:    'openai-api',
-    anthropic: 'anthropic-api',
-  };
-  function providerForModel(model) {
-    if (!model || model.indexOf('/') < 0) return null;
-    return MODEL_PREFIX_TO_PROVIDER[model.slice(0, model.indexOf('/')).toLowerCase()] || null;
-  }
-
-  // entriesForAgent — account options for ONE agent. If its chosen model
-  // dictates a provider (e.g. opencode "cerebras/…"), show ONLY that provider's
-  // vault entries so the credential matches the model (operator-reported
-  // 2026-06-19). Otherwise fall back to the agent-type compatibility list.
+  // The accounts for one agent: those of the source that its model names, else all that work
+  // for its program. The sign-in of this machine is a file that only Claude Code reads.
   function entriesForAgent(a) {
-    const prov = providerForModel(agentModelOverrides[a.label]);
-    if (prov) return vaultEntries.filter(v => v.provider === prov);
-    return entriesForType(effectiveTypeFor(a));
+    const kinds = accountKinds(register, effectiveTypeFor(a), agentModelOverrides[a.label]);
+    return vaultEntries.filter((v) => kinds.includes(v.provider));
   }
+  const isClaude = (t) => accountKinds(register, t).includes('claude-oauth');
 
   // After every load: a choice that no longer fits its agent goes (another type,
   // another model, an account that was removed). An agent without one gets the only
@@ -290,12 +161,12 @@
   function settle() {
     const next = {};
     for (const a of agents) {
-      if (accounts[a.label] === '' && isOauthHostMount(effectiveTypeFor(a))) { next[a.label] = ''; continue; }
+      if (accounts[a.label] === '' && loginOf(register, effectiveTypeFor(a))) { next[a.label] = ''; continue; }
       const fit = entriesForAgent(a);
       const added = fit.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
       const best = added.length ? added : fit;
       const entry = fit.find((v) => v.id === accounts[a.label])
-        || ((best.length === 1 || providerForModel(agentModelOverrides[a.label])) && best[0]);
+        || ((best.length === 1 || agentModelOverrides[a.label]?.includes('/')) && best[0]);
       if (entry) next[a.label] = entry.id;
     }
     accounts = next;
@@ -303,13 +174,10 @@
 
   function pick(label, id) { accounts = { ...accounts, [label]: id }; }
 
-  // #741 — an agent is "resolved" if it has a picked account OR its type is
-  // an OAuth host-mount flavor (gemini-cli / qwen-code / copilot), whose
-  // credential the backend supplies from the host login dir. Those don't
-  // need a vault entry, so they must NOT block Launch. claude-code et al.
-  // keep requiring a concrete account. Mirrors SpawnWizardV9.
+  // An agent is ready with an account, and a program that can use the sign-in of the machine
+  // without one. The wizard looks at the same.
   function isResolved(a) {
-    return !!accounts[a.label] || isOauthHostMount(effectiveTypeFor(a));
+    return !!accounts[a.label] || loginOf(register, effectiveTypeFor(a));
   }
   const allResolved = $derived.by(() =>
     agents.length > 0 && agents.every(a => isResolved(a))
@@ -324,9 +192,10 @@
   // choose from: settle() had set it, and the new one takes its place too.
   async function onClaudeConnected(newID) {
     showConnect = false;
-    const chose = entriesForType('claude-code').filter((v) => v.id !== 'host').length > 1;
+    const chose = vaultEntries.filter((v) => v.provider === 'claude-oauth' && v.id !== 'host').length > 1;
     await loadVault();
-    const all = agentsOfType('claude-code');
+    await changed();
+    const all = agents.filter((a) => isClaude(effectiveTypeFor(a)));
     const next = { ...accounts };
     for (const { label } of all) {
       if (!chose || all.length === 1 || !next[label] || next[label] === 'host') next[label] = newID;
@@ -343,10 +212,10 @@
     onchange={(e) => pick(a.label, e.currentTarget.value)}
   >
     <option value="">
-      {isOauthHostMount(effectiveTypeFor(a)) ? '— optional (host login) —' : `— pick ${classOf(effectiveTypeFor(a)) || 'account'} —`}
+      {loginOf(register, effectiveTypeFor(a)) ? '— optional (host login) —' : '— pick an account —'}
     </option>
     {#each entriesForAgent(a) as v}
-      <option value={v.id}>{v.label || v.id} {ended.includes(v.id) ? '(sign-in ended)' : v.provider ? `(${v.provider})` : ''}</option>
+      <option value={v.id}>{v.label || v.id} {ended.includes(v.id) ? '(sign-in ended)' : v.provider ? `(${v.provider_label || v.provider})` : ''}</option>
     {/each}
   </select>
 {/snippet}
@@ -355,7 +224,7 @@
   <h2>Which accounts do they use?</h2>
   <p class="lead">
     Your agents work with your account. Connect it once, then it is there for all of them.
-    <strong>You can launch when every agent has one.</strong> Only gemini-cli, qwen-code and copilot can do without.
+    <strong>You can launch when every agent has one.</strong> A program that is signed in on this machine can do without.
   </p>
 
   {#if loading}
@@ -363,7 +232,8 @@
   {:else}
     <div class="rows">
       {#each teamTypes as t}
-        {@const g = TYPE_GUIDANCE[t]}
+        {@const source = keyFor(t)}
+        {@const login = loginOf(register, t)}
         <div class="row">
           <div class="type">
             <span class="type-name">{t}</span>
@@ -374,22 +244,12 @@
           {:else}
             <span class="multi-hint">↓ pick an account per agent</span>
           {/if}
-          {#if t === 'claude-code'}
+          {#if isClaude(t)}
             {#if !showConnect}
               <button type="button" class="link" onclick={() => showConnect = true}>{ended.length ? 'The Claude sign-in has ended. Connect again' : '+ Connect Claude account'}</button>
             {/if}
-          {:else if g}
-            <!-- #741 — guided free-signup affordances per agent type -->
-            <div class="guide">
-              {#each g.getFree as gl}
-                <a class="getfree" href={gl.url} target="_blank" rel="noreferrer">{gl.label}</a>
-              {/each}
-              {#if g.keyAdd}
-                <button type="button" class="link" onclick={() => toggleKeyAdd(t)}>
-                  {keyAddOpen[t] ? '× Cancel' : '+ Add key'}
-                </button>
-              {/if}
-            </div>
+          {:else if source}
+            <button type="button" class="link" onclick={() => toggleKeyAdd(t)}>{keyAddOpen[t] ? '× Cancel' : '+ Add key'}</button>
           {/if}
         </div>
 
@@ -411,41 +271,34 @@
           </div>
         {/if}
 
-        {#if g}
+        {#if login || keyAddOpen[t]}
           <div class="guide-detail">
-            {#if g.oauth}
+            {#if login}
               <p class="ghint">
-                <strong>Free:</strong> sign in once on the host
-                (run <code>{g.oauth.cmd}</code>) — Agenity captures your login.
-                No account pick needed; this credential is optional.
+                It can also use the sign-in of this machine: run <code>{login}</code> there once. Then no account is needed here.
               </p>
             {/if}
-            {#if g.keyAdd}
-              {#if !g.oauth}
-                <p class="ghint">Free key — <strong>no credit card</strong>.</p>
-              {/if}
-              {#if keyAddOpen[t]}
-                <div class="keyadd">
-                  <input
-                    type="password"
-                    class="keyfield"
-                    placeholder={`paste ${g.keyAdd.keyLabel}…`}
-                    autocomplete="off"
-                    value={keyValue[t] || ''}
-                    oninput={(e) => keyValue = { ...keyValue, [t]: e.currentTarget.value }}
-                  />
-                  <a class="link" href={g.keyAdd.getKeyUrl} target="_blank" rel="noreferrer">Get a free key →</a>
-                  <button
-                    type="button"
-                    class="save"
-                    onclick={() => saveKey(t)}
-                    disabled={keySaving[t] || !(keyValue[t] || '').trim()}
-                  >
-                    {keySaving[t] ? 'Saving…' : 'Save key'}
-                  </button>
-                </div>
-                {#if keyError[t]}<div class="err" role="alert">⚠ {keyError[t]}</div>{/if}
-              {/if}
+            {#if keyAddOpen[t] && source}
+              <div class="keyadd">
+                <input
+                  type="password"
+                  class="keyfield"
+                  placeholder={`paste the key: ${source.name}…`}
+                  autocomplete="off"
+                  value={keyValue[t] || ''}
+                  oninput={(e) => keyValue = { ...keyValue, [t]: e.currentTarget.value }}
+                />
+                {#if source.get_key}<a class="link" href={source.get_key} target="_blank" rel="noreferrer">Get a key →</a>{/if}
+                <button
+                  type="button"
+                  class="save"
+                  onclick={() => saveKey(t)}
+                  disabled={keySaving[t] || !(keyValue[t] || '').trim()}
+                >
+                  {keySaving[t] ? 'Saving…' : 'Save key'}
+                </button>
+              </div>
+              {#if keyError[t]}<div class="err" role="alert">⚠ {keyError[t]}</div>{/if}
             {/if}
           </div>
         {/if}
@@ -528,13 +381,6 @@
   .state.miss { background: color-mix(in srgb, var(--warn, #ffa500) 8%, transparent); border: 1px solid color-mix(in srgb, var(--warn, #ffa500) 30%, transparent); color: var(--warn, #ffa500); }
 
   /* #741 — guided free-signup affordances */
-  .guide { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
-  .getfree {
-    color: var(--accent-2, #87ceeb); font-size: 0.8rem; text-decoration: none;
-    border: 1px solid color-mix(in srgb, var(--accent-2, #87ceeb) 40%, transparent); border-radius: 999px;
-    padding: 0.18rem 0.6rem; white-space: nowrap;
-  }
-  .getfree:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 12%, transparent); color: var(--fg, #fff); }
   .guide-detail { margin: -0.15rem 0 0.25rem 8.1rem; }
   .ghint {
     color: var(--fg-muted, #888); font-size: 0.76rem; line-height: 1.5; margin: 0.1rem 0;

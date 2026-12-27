@@ -39,6 +39,7 @@
   import Stage3Skills from './Stage3Skills.svelte';
   import Stage4AgentTypes from './Stage4AgentTypes.svelte';
   import Stage4Accounts from './Stage4Accounts.svelte';
+  import { EMPTY, loadRegister, loginOf } from '../../lib/register.js';
   import Stage5Launch from './Stage5Launch.svelte';
 
   let { onclose, team = '' } = $props();   // team: the agents join this one
@@ -82,17 +83,18 @@
     return agentTypeOverrides[a.label] || a.agent_type || 'claude-code';
   }
 
-  // #741 — OAuth host-mount flavors (gemini-cli / qwen-code / copilot) get
-  // their credential from the host login dir the backend auto-mounts
-  // (~/.gemini / ~/.qwen / ~/.config/gh), so they need NO vault account and
-  // must NOT block Launch. Keep this list in sync with Stage4Accounts'
-  // TYPE_GUIDANCE oauth entries. claude-code / codex-cli / aider / opencode
-  // still require a concrete account.
-  const OAUTH_HOST_MOUNT_TYPES = new Set(['gemini-cli', 'qwen-code', 'copilot']);
+  // The daemon says what an agent can be made of; both steps below choose from it. The
+  // accounts are read again after one was added.
+  let register = $state(EMPTY);
+  let registerError = $state('');
+  async function readRegister() {
+    try { register = await loadRegister(); registerError = ''; } catch (e) { registerError = e?.message || String(e); }
+  }
+  $effect(() => { readRegister(); });
 
   const allAgentsHaveAccount = $derived.by(() =>
     agents.length > 0 &&
-    agents.every(a => !!accounts[a.label] || OAUTH_HOST_MOUNT_TYPES.has(agentTypeFor(a)))
+    agents.every(a => !!accounts[a.label] || !!loginOf(register, agentTypeFor(a)))
   );
 
   const canAdvance = $derived.by(() => {
@@ -100,7 +102,7 @@
       case 1: return !!templateId;
       case 2: return !!repo;
       case 3: return agents.length > 0 && !!teamName;
-      case 4: return agents.length > 0;       // Agent Types & Models — defaults satisfy
+      case 4: return agents.length > 0 && register.programs.length > 0;
       case 5: return !accountsLoading && allAgentsHaveAccount;    // block Launch until all accounts set
       case 6: return true;
       default: return false;
@@ -189,12 +191,14 @@
       />
     {:else if current === 4}
       <Stage4AgentTypes
+        {register} error={registerError} again={readRegister}
         agents={agents}
         bind:agentTypeOverrides
         bind:agentModelOverrides
       />
     {:else if current === 5}
       <Stage4Accounts
+        {register} changed={readRegister}
         agents={agents}
         agentTypeOverrides={agentTypeOverrides}
         agentModelOverrides={agentModelOverrides}

@@ -16,6 +16,7 @@
 -->
 <script>
   import ClaudeAccountConnect from '../../v09/ClaudeAccountConnect.svelte';
+  import { EMPTY, loadRegister, takesKey } from '../../../lib/register.js';
 
   let claude = $state(null);     // {tokens, shared} of /claude-tokens; null: not known
   let connecting = $state(null); // the id of the Claude account that is connected again, '' for a first one
@@ -43,6 +44,41 @@
       error = String(e?.message || e);
     } finally {
       loading = false;
+    }
+  }
+
+  // A key for a source of models, or the account for a place where agents run. Which ones
+  // there are says the register; a copilot token is a token for GitHub, which has its own way.
+  let register = $state(EMPTY);
+  let adding = $state(false);
+  let kind = $state('');
+  let key = $state('');
+  let saving = $state(false);
+  let refused = $state('');
+  const kinds = $derived([
+    ...register.providers.filter((p) => takesKey(p) && p.account !== 'github-pat'),
+    ...register.places.filter((p) => p.account),
+  ].sort((a, b) => a.name.localeCompare(b.name)));
+  const chosen = $derived(kinds.find((k) => k.account === kind));
+
+  async function openAdd() {
+    adding = true; refused = '';
+    try { register = await loadRegister(API); } catch (e) { refused = e?.message || String(e); }
+  }
+  async function saveKey() {
+    saving = true; refused = '';
+    try {
+      const r = await fetch(`${API}/vault`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: kind, label: chosen.name, value: key.trim() }),
+      });
+      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      key = ''; kind = ''; adding = false;
+      await load();
+    } catch (e) {
+      refused = e?.message || String(e);
+    } finally {
+      saving = false;
     }
   }
 
@@ -161,8 +197,28 @@
 <div class="accounts">
   <header class="row top">
     <h4>Accounts</h4>
+    <button type="button" class="link" onclick={() => (adding ? (adding = false) : openAdd())}>{adding ? '× Cancel' : '+ Add a key'}</button>
     <button type="button" class="link" onclick={load} title="reload">↻</button>
   </header>
+
+  {#if adding}
+    <form class="add" onsubmit={(e) => { e.preventDefault(); saveKey(); }}>
+      <select aria-label="What the key is for" bind:value={kind}>
+        <option value="">— what is it for? —</option>
+        {#each kinds as k (k.id)}<option value={k.account}>{k.name}</option>{/each}
+      </select>
+      {#if chosen}
+        {#if chosen.about}<p class="hint">{chosen.about}</p>{/if}
+        {#if chosen.ready === false}<p class="hint">Agenity keeps the account. No agent runs there yet.</p>{/if}
+        <input type="password" autocomplete="off" aria-label={`The key for ${chosen.name}`} placeholder="paste the key" bind:value={key} />
+        <div class="sub-line">
+          {#if chosen.get_key}<a class="link" href={chosen.get_key} target="_blank" rel="noreferrer">Get a key →</a>{/if}
+          <button type="submit" class="save" disabled={saving || !key.trim()}>{saving ? 'Saving…' : 'Save key'}</button>
+        </div>
+      {/if}
+      {#if refused}<p class="err" role="alert">⚠ {refused}</p>{/if}
+    </form>
+  {/if}
 
   {#if connecting !== null}
     <ClaudeAccountConnect autostart replaces={connecting}
@@ -181,8 +237,8 @@
     <button class="link" onclick={load}>Try again</button>
   {:else if sections.length === 0}
     <p class="hint">
-      No accounts connected yet. Connect Claude or a git provider via the
-      <strong>+ new</strong> wizard — saved tokens will appear here.
+      No accounts yet. Connect Claude or a git provider with <strong>+ new</strong>, or add a key for another
+      source of models here.
     </p>
   {:else}
     {#each sections as section (section.k)}
@@ -254,6 +310,16 @@
     cursor: pointer; font: inherit; font-size: 0.86rem; padding: 0;
   }
   .link:hover { text-decoration: underline; }
+  .add { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.8rem; }
+  .add select, .add input {
+    width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; border-radius: 4px; font: inherit; font-size: 0.86rem;
+    border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5);
+  }
+  .save {
+    margin-left: auto; padding: 0.3rem 0.8rem; border-radius: 4px; cursor: pointer; font: inherit; font-size: 0.82rem;
+    border: 1px solid var(--border, #2a2a2a); background: var(--bg-elevated, #1a1a1a); color: var(--fg, #f5f5f5);
+  }
+  .save:disabled { opacity: 0.55; cursor: default; }
   .hint { color: var(--fg-muted, #888); font-size: 0.84rem; line-height: 1.45; margin: 0.4rem 0; }
   .hint strong { color: var(--accent-2, #87ceeb); }
   .err { color: var(--danger, #e74c3c); font-size: 0.84rem; margin: 0.4rem 0; }

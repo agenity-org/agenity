@@ -1,79 +1,33 @@
 <!--
-  Stage 4 — Agent Types & Models (NEW per #237 / operator 2026-05-30).
+  Step 4: which program each agent is, and with which model it works. Both come from the
+  register (lib/register.js). The template says the program to begin with; the first model
+  of a source with an account is chosen at the start.
 
-  Per-agent override of:
-    - agent type: claude-code / codex-cli / aider / qwen-code / gemini-cli / opencode
-    - model: list filtered by the selected agent type
-
-  Sits between Stage 3 (Skills) and the renumbered Stage 5 (Accounts).
-  Defaults each row to the template's `agent_type_default` (already
-  rendered into `agent.agent_type` by Stage 3's hydration) + the first
-  model in MODELS_BY_TYPE for that type. Operator can override per
-  agent.
-
-  Output (bindable to SpawnWizardV9):
-    agentTypeOverrides[agentLabel]  → agent type string
-    agentModelOverrides[agentLabel] → model string
-
-  Stage 5 Accounts reads agentTypeOverrides to filter the vault entries
-  per agent (`entriesForType(agentTypeOverrides[label] || agent.agent_type)`).
-  Stage 6 Launch reads both to populate the POST body:
-    body.agent = agentTypeOverrides[label] || agent.agent_type
-    body.stat_sheet.model_tier = agentModelOverrides[label]
-
-  Hardcoded model lists for v0.9.2. v0.9.3 will federate per-provider
-  via the provider's /v1/models endpoint — out of scope for #237.
-
-  Refs #237 #232.
+  agentTypeOverrides[agentLabel]  → program
+  agentModelOverrides[agentLabel] → model, "source/model" unless the program has its own
 -->
 <script>
+  import { models, offered } from '../../lib/register.js';
+
   let {
     agents = [],
+    register,
+    error = '',
+    again = () => {},
     agentTypeOverrides = $bindable({}),
     agentModelOverrides = $bindable({}),
   } = $props();
 
-  // Source of truth for agent-type slugs the wizard exposes. Order
-  // matches the dropdown UI; first entry is the fallback default when
-  // an agent has no `agent_type` set.
-  const AGENT_TYPES = [
-    { slug: 'claude-code', label: 'claude-code' },
-    { slug: 'codex-cli',   label: 'codex-cli' },
-    { slug: 'aider',       label: 'aider' },
-    { slug: 'qwen-code',   label: 'qwen-code' },
-    { slug: 'gemini-cli',  label: 'gemini-cli' },
-    { slug: 'opencode',    label: 'opencode' },
-    { slug: 'copilot',     label: 'copilot' },
-    { slug: 'lean-coder',  label: 'lean-coder (free: Cerebras/Groq/Gemini/Qwen)' },
-  ];
-
-  // The models that the wizard offers for each kind of agent; the first one is chosen
-  // at the start. For claude-code the full name with its version: the API refuses the
-  // short ones, such as `claude-opus-4` (#244). scripts/check-stage4-model-ids.sh
-  // looks after this list.
-  const MODELS_BY_TYPE = {
-    'claude-code': ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
-    'codex-cli':   ['gpt-5-codex', 'gpt-4-codex'],
-    'aider':       ['claude-opus-4-7', 'claude-sonnet-4-6', 'gpt-5', 'gpt-4', 'gpt-4-turbo'],
-    'qwen-code':   ['qwen3-coder-plus', 'qwen3-coder'],
-    'gemini-cli':  ['gemini-2.5-pro', 'gemini-2.5-flash'],
-    'opencode':    ['groq/llama-3.3-70b-versatile', 'cerebras/llama-3.3-70b', 'chepherd-managed'],
-    'copilot':     ['gpt-4.1', 'claude-sonnet-4-6', 'gemini-2.5-pro'],
-    // lean-coder: provider/model — the agent self-configures base-url + key from the prefix.
-    'lean-coder':  ['cerebras/gpt-oss-120b', 'groq/llama-3.3-70b-versatile', 'gemini/gemini-2.5-flash', 'groq/qwen/qwen3-32b'],
-  };
+  const programs = $derived(offered(register));
 
   function typeOf(a) {
     return agentTypeOverrides[a.label] || a.agent_type || 'claude-code';
   }
-  function modelOf(a) {
-    const cur = agentModelOverrides[a.label];
-    if (cur) return cur;
-    const t = typeOf(a);
-    return MODELS_BY_TYPE[t]?.[0] || '';
-  }
   function modelsFor(a) {
-    return MODELS_BY_TYPE[typeOf(a)] || [];
+    return models(register, typeOf(a));
+  }
+  function modelOf(a) {
+    return agentModelOverrides[a.label] || modelsFor(a)[0]?.value || '';
   }
 
   function pickType(a, slug) {
@@ -88,22 +42,14 @@
     agentModelOverrides = { ...agentModelOverrides, [a.label]: model };
   }
 
-  // Hydrate defaults — for each agent that has no model override, set
-  // one to the first allowed for its current type. Lets the Launch POST
-  // body always carry a concrete model_tier rather than empty.
+  // Every agent begins with the first model for it, so that the last step always says one.
   $effect(() => {
-    const updates = {};
-    let any = false;
+    const first = {};
     for (const a of agents) {
-      if (agentModelOverrides[a.label]) continue;
-      const t = typeOf(a);
-      const models = MODELS_BY_TYPE[t] || [];
-      if (models.length > 0) {
-        updates[a.label] = models[0];
-        any = true;
-      }
+      const m = !agentModelOverrides[a.label] && modelsFor(a)[0];
+      if (m) first[a.label] = m.value;
     }
-    if (any) agentModelOverrides = { ...agentModelOverrides, ...updates };
+    if (Object.keys(first).length) agentModelOverrides = { ...agentModelOverrides, ...first };
   });
 </script>
 
@@ -111,12 +57,14 @@
   <header class="head">
     <div class="title">
       <h2>Which agents + which models?</h2>
-      <p class="lead">Pick the CLI flavor for each agent and the model it runs on. Defaults inherit from the template; override per-agent here.</p>
+      <p class="lead">Choose the program for each agent and the model it works with. The ones that you have an account for come first.</p>
     </div>
   </header>
 
   {#if agents.length === 0}
     <p class="hint">No agents in this team — add some on Stage 3.</p>
+  {:else if error}
+    <p class="hint" role="alert">⚠ Agenity did not say which programs there are: {error} <button type="button" onclick={again}>Try again</button></p>
   {:else}
     <div class="rows" role="list">
       {#each agents as a (a.label)}
@@ -129,17 +77,14 @@
               onchange={(e) => pickType(a, e.currentTarget.value)}
               aria-label={`Agent type for ${a.label}`}
             >
-              {#each AGENT_TYPES as t (t.slug)}
-                <option value={t.slug}>{t.label}</option>
+              {#each programs as p (p.id)}
+                <option value={p.id} title={p.about}>{p.name}</option>
               {/each}
             </select>
           </label>
           <label class="picker">
             <span class="picker-label">
               Model
-              {#if typeOf(a) !== 'claude-code' && typeOf(a) !== 'opencode'}
-                <span class="picker-note" title="v0.9.2 only wires the model flag for claude-code; other flavors fall back to their CLI default until v0.9.3 federates per-flavor model env">(default only for this flavor)</span>
-              {/if}
             </span>
             <select
               value={modelOf(a)}
@@ -147,8 +92,10 @@
               aria-label={`Model for ${a.label}`}
               disabled={modelsFor(a).length <= 1}
             >
-              {#each modelsFor(a) as m (m)}
-                <option value={m}>{m}</option>
+              {#each modelsFor(a) as m (m.value)}
+                <option value={m.value}>{m.label}</option>
+              {:else}
+                <option value="">its own choice</option>
               {/each}
             </select>
           </label>

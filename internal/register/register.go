@@ -56,13 +56,16 @@ type Program struct {
 		Binary string   `yaml:"binary"`
 		Args   []string `yaml:"args"`
 	} `yaml:"command" json:"-"`
-	Needs     []string `yaml:"needs" json:"-"` // variables it does not work without
-	Speaks    []string `yaml:"speaks" json:"speaks"`
-	Helpers   bool     `yaml:"helpers" json:"helpers"` // it starts helpers of its own
-	MemoryMiB int      `yaml:"memory_mib" json:"memory_mib,omitempty"`
-	Hidden    bool     `yaml:"hidden" json:"hidden,omitempty"` // it can be started, and is not offered
-	Keys      []Key    `yaml:"keys" json:"-"`
-	SignIn    *SignIn  `yaml:"sign_in" json:"-"`
+	Needs  []string `yaml:"needs" json:"-"` // variables it does not work without
+	Speaks []string `yaml:"speaks" json:"speaks"`
+	// AnySource: Agenity can give it the address of any source that offers what it speaks.
+	// Without it the program knows only the sources whose key it takes.
+	AnySource bool    `yaml:"any_source" json:"any_source,omitempty"`
+	Helpers   bool    `yaml:"helpers" json:"helpers"` // it starts helpers of its own
+	MemoryMiB int     `yaml:"memory_mib" json:"memory_mib,omitempty"`
+	Hidden    bool    `yaml:"hidden" json:"hidden,omitempty"` // it can be started, and is not offered
+	Keys      []Key   `yaml:"keys" json:"-"`
+	SignIn    *SignIn `yaml:"sign_in" json:"-"`
 	Model     struct {
 		Arg string `yaml:"arg"`
 		Env string `yaml:"env"`
@@ -179,12 +182,11 @@ func Fits(p Program, s Provider) string {
 	if p.SignIn != nil && p.SignIn.From == s.Account {
 		return Own
 	}
+	if !p.AnySource && !slices.ContainsFunc(p.Keys, func(k Key) bool { return k.From == s.Account }) {
+		return ""
+	}
 	for _, i := range p.Speaks {
-		_, ok := s.Offers[i]
-		if i == Own { // only with a key that the program takes
-			ok = ok && slices.ContainsFunc(p.Keys, func(k Key) bool { return k.From == s.Account })
-		}
-		if ok {
+		if _, ok := s.Offers[i]; ok {
 			return i
 		}
 	}
