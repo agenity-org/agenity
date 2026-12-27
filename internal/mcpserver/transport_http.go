@@ -137,6 +137,9 @@ func (s *Server) AddHTTPListener(addr string) error {
 
 func (s *Server) buildMux() *http.ServeMux {
 	mux := http.NewServeMux()
+	if s.rt != nil {
+		mux.HandleFunc("/model/", s.handleModel)
+	}
 	mux.HandleFunc("/mcp/ws", s.handleWS)
 	mux.HandleFunc("/mcp/rpc", s.handleRPC)
 	// #478 Wave M2 — Anthropic MCP Streamable HTTP transport. POST

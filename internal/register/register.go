@@ -121,8 +121,30 @@ type Model struct {
 // Price is what a model costs.
 type Price struct {
 	In     float64 `yaml:"in" json:"in"`
-	Cached float64 `yaml:"cached" json:"cached"`
+	Cached float64 `yaml:"cached" json:"cached"` // what comes from the maker's cache; 0 is like In
 	Out    float64 `yaml:"out" json:"out"`
+	Peak   *Peak   `yaml:"peak" json:"peak,omitempty"`
+}
+
+// Peak are hours of the working days, Monday to Friday, in which a model costs more.
+type Peak struct {
+	Times float64  `yaml:"times" json:"times"`
+	UTC   []string `yaml:"utc" json:"utc"` // "01:00-04:00"
+}
+
+// Of is what so many tokens cost at that moment, in US dollars. in includes cached.
+func (p Price) Of(in, cached, out int64, at time.Time) float64 {
+	usd := (float64(in-cached)*p.In + float64(cached)*cmp.Or(p.Cached, p.In) + float64(out)*p.Out) / 1e6
+	at = at.UTC()
+	if p.Peak == nil || at.Weekday() == time.Saturday || at.Weekday() == time.Sunday {
+		return usd
+	}
+	for _, hours := range p.Peak.UTC {
+		if from, to, _ := strings.Cut(hours, "-"); at.Format("15:04") >= from && at.Format("15:04") < to {
+			return usd * p.Peak.Times
+		}
+	}
+	return usd
 }
 
 // Place is where an agent can run.
@@ -401,6 +423,7 @@ func strictly(node *yaml.Node, into any) error {
 var (
 	isID       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	isVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	isHours    = regexp.MustCompile(`^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$`)
 )
 
 func (p Program) check() error {
@@ -455,6 +478,12 @@ func (p Provider) check() error {
 	for _, m := range p.Models {
 		if m.ID == "" || strings.ContainsAny(m.ID, " \t\n") {
 			return fmt.Errorf("%s: a model with the id %q", p.ID, m.ID)
+		}
+		if m.Price != nil && min(m.Price.In, m.Price.Cached, m.Price.Out) < 0 {
+			return fmt.Errorf("%s: the price of %s is below zero", p.ID, m.ID)
+		}
+		if m.Price != nil && m.Price.Peak != nil && (m.Price.Peak.Times <= 0 || slices.ContainsFunc(m.Price.Peak.UTC, func(h string) bool { return !isHours.MatchString(h) })) {
+			return fmt.Errorf("%s: the peak of %s needs times and utc, such as [\"01:00-04:00\"]", p.ID, m.ID)
 		}
 	}
 	return nil
