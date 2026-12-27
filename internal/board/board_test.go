@@ -187,6 +187,31 @@ func TestATicketGoesTheSameWayAtARealGitea(t *testing.T) {
 	refused(t, reader.Move(context.Background(), 1, "status/uat"), http.StatusUnprocessableEntity, "may not change the issues of this repository. Connect one that may, with a token for “issue: read and write”")
 }
 
+// The real GitHub: AGENITY_TEST_GITHUB is the address of a repository, AGENITY_TEST_GITHUB_TOKEN may
+// write its issues, AGENITY_TEST_GITHUB_USER is one to whom they can be given. It leaves a closed issue.
+func TestATicketGoesTheSameWayAtTheRealGitHub(t *testing.T) {
+	address := os.Getenv("AGENITY_TEST_GITHUB")
+	if address == "" {
+		t.Skip("AGENITY_TEST_GITHUB names no repository")
+	}
+	b, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: "https://github.com", Token: os.Getenv("AGENITY_TEST_GITHUB_TOKEN")}), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { // also when the walk ends early
+		list, _, err := b.List(context.Background(), "")
+		for _, i := range list {
+			if i.Title == "It opens" || i.Title == "The door opens" || i.Title == "The door does not open" {
+				err = errors.Join(err, b.Change(context.Background(), i.Number, Change{Closed: ptr(true)}))
+			}
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}()
+	walk(t, b, os.Getenv("AGENITY_TEST_GITHUB_USER"))
+}
+
 // Pull requests are no tickets, and more than one page is read. The newest come first.
 func TestAllIssuesAreListed(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
