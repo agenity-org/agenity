@@ -6,10 +6,14 @@ id: claude
 name: Claude subscription
 account: claude-oauth
 offers: {own: ""}
-models:
-  - {id: opus, name: Claude Opus}
-  - {id: sonnet, name: Claude Sonnet}
-  - {id: haiku, name: Claude Haiku}
+models: # the full names: the API refuses short ones such as claude-opus-4
+  - {id: claude-opus-5-6}
+  - {id: claude-sonnet-5-6}
+  - {id: claude-haiku-5-5}
+  - {id: claude-fable-5-2}
+  - {id: claude-opus-4-7}
+  - {id: claude-sonnet-4-6}
+  - {id: claude-haiku-4-5}
 ---
 version: agenity.org/v1
 kind: provider
@@ -19,7 +23,7 @@ account: anthropic-api
 offers: {anthropic-messages: "https://api.anthropic.com"}
 env: ANTHROPIC_API_KEY
 get_key: https://console.anthropic.com/settings/keys
-models: []
+models: [{id: claude-opus-5-6}, {id: claude-sonnet-5-6}, {id: claude-haiku-5-5}]
 ---
 version: agenity.org/v1
 kind: provider
@@ -29,7 +33,7 @@ account: openai-api
 offers: {openai-chat: "https://api.openai.com/v1"}
 env: OPENAI_API_KEY
 get_key: https://platform.openai.com/api-keys
-models: []
+models: [{id: gpt-5}]
 ---
 version: agenity.org/v1
 kind: provider
@@ -63,13 +67,14 @@ account: google-api
 offers: {gemini: "https://generativelanguage.googleapis.com"}
 env: GEMINI_API_KEY
 get_key: https://aistudio.google.com/app/apikey
-models: []
+models: [{id: gemini-2.5-pro}, {id: gemini-2.5-flash}]
 ---
 version: agenity.org/v1
 kind: provider
 id: google-login
 name: Google sign-in (Gemini CLI)
 account: gemini-oauth
+login: gemini
 offers: {own: ""}
 models: []
 ---
@@ -103,16 +108,17 @@ account: dashscope-api
 offers: {openai-chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"}
 env: DASHSCOPE_API_KEY
 get_key: https://dashscope.console.aliyun.com
-models: []
+models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
 ---
 version: agenity.org/v1
 kind: provider
 id: qwen-login
 name: Qwen sign-in
 account: qwen-oauth
+login: qwen
 offers: {own: ""}
 get_key: https://chat.qwen.ai
-models: []
+models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
 ---
 version: agenity.org/v1
 kind: provider
@@ -129,6 +135,17 @@ kind: provider
 id: copilot-login
 name: GitHub Copilot sign-in
 account: copilot-oauth
+login: gh auth login
 offers: {own: ""}
 get_key: https://github.com/settings/copilot
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: copilot-token
+name: GitHub token with the account permission "Copilot Requests"
+account: github-pat
+offers: {own: ""}
+env: GITHUB_TOKEN
+get_key: https://github.com/settings/personal-access-tokens
 models: []

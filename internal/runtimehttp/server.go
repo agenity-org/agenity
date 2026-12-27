@@ -320,6 +320,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 
 	// Credential vault
+	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
 	mux.HandleFunc("/api/v1/vault", s.vaultRoot)
 	mux.HandleFunc("/api/v1/vault/", s.vaultByID)
 	mux.HandleFunc("/api/v1/vault/providers", s.vaultProviders)
@@ -3040,9 +3041,11 @@ func (s *Server) vaultProviders(w http.ResponseWriter, r *http.Request) {
 		DefaultEnv  string `json:"default_env"`
 		Description string `json:"description"`
 	}
-	out := make([]providerResp, 0, len(vault.KnownProviders))
-	order := []string{"claude-oauth", "anthropic-api", "openrouter", "newapi", "github-pat", "gitlab-pat", "gitea", "custom"}
-	for _, id := range order {
+	out := []providerResp{}
+	for _, p := range register.Current().Providers {
+		out = append(out, providerResp{ID: p.Account, Label: p.Name, DefaultEnv: p.Env, Description: p.About})
+	}
+	for _, id := range []string{"newapi", "github-pat", "gitlab-pat", "gitea", "custom"} {
 		pm := vault.KnownProviders[id]
 		out = append(out, providerResp{ID: id, Label: pm.Label, DefaultEnv: pm.DefaultEnv, Description: pm.Description})
 	}

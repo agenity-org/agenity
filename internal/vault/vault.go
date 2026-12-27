@@ -24,6 +24,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // ProviderMeta describes a known credential provider.
@@ -33,63 +35,9 @@ type ProviderMeta struct {
 	Description string
 }
 
-// KnownProviders lists the providers the UI exposes by default.
+// KnownProviders are the kinds of accounts that are no source of models. Those are in
+// internal/register.
 var KnownProviders = map[string]ProviderMeta{
-	"claude-oauth": {
-		Label:       "Claude OAuth (subscription)",
-		DefaultEnv:  "", // delivered via /run/secrets/claude-credentials file mount
-		Description: "Full claude-code OAuth credentials JSON (paste from ~/.claude/.credentials.json or auto-captured via spawn-wizard login flow).",
-	},
-	"anthropic-api": {
-		Label:       "Anthropic API Key",
-		DefaultEnv:  "ANTHROPIC_API_KEY",
-		Description: "sk-ant-... — used by claude-code for direct API access",
-	},
-	"openai-api": {
-		Label:       "OpenAI API Key",
-		DefaultEnv:  "OPENAI_API_KEY",
-		Description: "sk-... — OpenAI-compatible API access",
-	},
-	"google-api": {
-		Label:       "Google Gemini API Key",
-		DefaultEnv:  "GEMINI_API_KEY",
-		Description: "Free key: https://aistudio.google.com/app/apikey (no credit card)",
-	},
-	"groq-api": {
-		Label:       "Groq API Key",
-		DefaultEnv:  "GROQ_API_KEY",
-		Description: "Free key: https://console.groq.com/keys (no credit card)",
-	},
-	"cerebras-api": {
-		Label:       "Cerebras API Key",
-		DefaultEnv:  "CEREBRAS_API_KEY",
-		Description: "Free key: https://cloud.cerebras.ai (no credit card)",
-	},
-	"dashscope-api": {
-		Label:       "Alibaba DashScope (Qwen) API Key",
-		DefaultEnv:  "DASHSCOPE_API_KEY",
-		Description: "https://dashscope.console.aliyun.com",
-	},
-	"gemini-oauth": {
-		Label:       "Gemini CLI login (Google OAuth)",
-		DefaultEnv:  "", // delivered via creds-file mount (mirrors claude-oauth)
-		Description: "Free, no credit card — sign in with a Google account",
-	},
-	"qwen-oauth": {
-		Label:       "Qwen Code login (Qwen OAuth)",
-		DefaultEnv:  "", // delivered via creds-file mount (mirrors claude-oauth)
-		Description: "Free, no credit card — https://chat.qwen.ai",
-	},
-	"copilot-oauth": {
-		Label:       "GitHub Copilot login",
-		DefaultEnv:  "", // delivered via creds-file mount (mirrors claude-oauth)
-		Description: "GitHub OAuth — enable Copilot Free at https://github.com/settings/copilot",
-	},
-	"openrouter": {
-		Label:       "OpenRouter API Key",
-		DefaultEnv:  "OPENROUTER_API_KEY",
-		Description: "sk-or-... — route via openrouter.ai",
-	},
 	"newapi": {
 		Label:       "NewAPI / qwen key",
 		DefaultEnv:  "NEW_API_KEY",
@@ -115,6 +63,19 @@ var KnownProviders = map[string]ProviderMeta{
 		DefaultEnv:  "",
 		Description: "Arbitrary key=value injected verbatim",
 	},
+}
+
+// metaOf describes a kind of account.
+func metaOf(kind string) ProviderMeta {
+	if m, ok := KnownProviders[kind]; ok {
+		return m
+	}
+	for _, p := range register.Current().Providers {
+		if p.Account == kind {
+			return ProviderMeta{Label: p.Name, DefaultEnv: p.Env, Description: p.About}
+		}
+	}
+	return ProviderMeta{}
 }
 
 // Cred is one stored credential.
@@ -183,7 +144,7 @@ func (v *Vault) List() []CredMeta {
 	defer v.mu.RUnlock()
 	out := make([]CredMeta, len(v.creds))
 	for i, c := range v.creds {
-		pm := KnownProviders[c.Provider]
+		pm := metaOf(c.Provider)
 		envVar := c.EnvVar
 		if envVar == "" {
 			envVar = pm.DefaultEnv
@@ -307,7 +268,7 @@ func (v *Vault) ListByProvider(provider string) []CredMeta {
 		if c.Provider != provider {
 			continue
 		}
-		pm := KnownProviders[c.Provider]
+		pm := metaOf(c.Provider)
 		envVar := c.EnvVar
 		if envVar == "" {
 			envVar = pm.DefaultEnv
@@ -349,9 +310,7 @@ func (v *Vault) EnvFor(providers []string) (map[string]string, error) {
 		}
 		env := c.EnvVar
 		if env == "" {
-			if pm, ok := KnownProviders[c.Provider]; ok {
-				env = pm.DefaultEnv
-			}
+			env = metaOf(c.Provider).DefaultEnv
 		}
 		if env != "" {
 			out[env] = plain

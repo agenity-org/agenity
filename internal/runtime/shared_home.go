@@ -41,9 +41,11 @@ func (r *Runtime) sharedHome() bool {
 // writeBriefing gives the agent its briefing as files in its home.
 func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) {
 	canon := r.teamCanonBody(spec.Team)
+	program, _ := register.Current().Program(spec.AgentSlug)
+	source, _ := sourceOf(program, r.modelOf(program, spec))
 	spec.Team = cmp.Or(spec.Team, "none")
 	if !r.sharedHome() {
-		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon))
+		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon, source.lowLimit()))
 		return
 	}
 	rel := flavorContextFile(spec.AgentSlug)
@@ -53,7 +55,7 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 	homeFiles.Lock()
 	defer homeFiles.Unlock()
 	path := filepath.Join(home, rel)
-	body := []byte(renderFlavorBriefing(spec, peers, spec.AgentSlug, canon))
+	body := []byte(renderFlavorBriefing(spec, peers, canon, source.lowLimit()))
 	if err := r.replaceInHome(path, body, true); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, path, err)
 	}
@@ -348,8 +350,8 @@ func (r *Runtime) saySharedSignIn(spec SpawnSpec) {
 
 // pickToKeep is the pick that a session goes on with: none when it gave way to
 // the account the agent runs on, and none where no pick has an effect.
-func (r *Runtime) pickToKeep(picked, runsOn string) string {
-	if picked != noAccount && (r.sharedHome() || runsOn != "" && runsOn != picked) {
+func (r *Runtime) pickToKeep(program, picked, runsOn string) string {
+	if picked != noAccount && register.IsClaude(program) && (r.sharedHome() || runsOn != "" && runsOn != picked) {
 		return ""
 	}
 	return picked

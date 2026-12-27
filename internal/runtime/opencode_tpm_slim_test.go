@@ -138,49 +138,14 @@ func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
 	}
 }
 
-func TestOpencodeProviderOutputCap_DerivesProviderFromModel(t *testing.T) {
-	for _, tc := range []struct{ model, provider, modelID string }{
-		{"groq/llama-3.3-70b-versatile", "groq", "llama-3.3-70b-versatile"},
-		{"cerebras/gpt-oss-120b", "cerebras", "gpt-oss-120b"},
-	} {
-		cap := opencodeProviderOutputCap(tc.model)
-		p, ok := cap[tc.provider].(map[string]any)
-		if !ok {
-			t.Errorf("%s: provider %q not in cap map %#v", tc.model, tc.provider, cap)
-			continue
-		}
-		models := p["models"].(map[string]any)
-		if _, ok := models[tc.modelID]; !ok {
-			t.Errorf("%s: model %q not in cap models %#v", tc.model, tc.modelID, models)
-		}
-	}
-	// Bare / malformed model → nil (no provider segment).
-	if opencodeProviderOutputCap("noslash") != nil {
-		t.Error("model without a provider segment should yield nil cap")
-	}
-}
-
-// buildOpencodeConfigForTest reproduces writeFlavorMCPConfig's opencode
-// cfg assembly so the test can assert on the map without touching the
-// filesystem or needing a live MCP URL. Kept in lock-step with the
-// production switch case (both read opencodeModelFromEnv → the same
-// model-keyed levers). If writeFlavorMCPConfig's opencode branch changes,
-// this helper must mirror it.
+// buildOpencodeConfigForTest is what an agent in OpenCode with this model gets.
 func buildOpencodeConfigForTest(t *testing.T, model, name string) map[string]any {
 	t.Helper()
-	cfg := map[string]any{
-		"$schema":      "https://opencode.ai/config.json",
-		"mcp":          map[string]any{"agenity": map[string]any{}},
-		"tools":        opencodeToolSlim(),
-		"instructions": []string{},
+	source, ok := sourceOf(programNamed("opencode"), model)
+	if !ok {
+		t.Fatalf("no source for %s", model)
 	}
-	cfg["model"] = model
-	cfg["small_model"] = model
-	cfg["agent"] = map[string]any{"build": map[string]any{"prompt": opencodeMeshPrompt(name)}}
-	if prov := opencodeProviderOutputCap(model); prov != nil {
-		cfg["provider"] = prov
-	}
-	return cfg
+	return openCodeSettings(name, model, source, map[string]any{})
 }
 
 // Groq is now the preferred opencode default over Cerebras: the output
@@ -205,7 +170,7 @@ func TestCompactFlavorBriefing_IsSmallAndHasPeersAndCanon(t *testing.T) {
 	canon := "Team charter: ship the mesh."
 
 	compact := renderCompactFlavorBriefing(spec, peers, canon)
-	full := renderFlavorBriefing(SpawnSpec{Name: "x", AgentSlug: "gemini-cli", Team: "p0", Role: RoleWorker}, peers, "gemini-cli", canon)
+	full := renderFlavorBriefing(SpawnSpec{Name: "x", AgentSlug: "gemini-cli", Team: "p0", Role: RoleWorker}, peers, canon, false)
 
 	// Compact must be dramatically smaller than the full briefing.
 	if len(compact) >= len(full)/3 {
@@ -219,8 +184,8 @@ func TestCompactFlavorBriefing_IsSmallAndHasPeersAndCanon(t *testing.T) {
 	if !strings.Contains(compact, "ship the mesh") {
 		t.Error("compact briefing missing team canon")
 	}
-	// renderFlavorBriefing dispatches opencode → compact.
-	if got := renderFlavorBriefing(spec, peers, "opencode", canon); got != compact {
-		t.Error("renderFlavorBriefing should route opencode to renderCompactFlavorBriefing")
+	// renderFlavorBriefing gives the short one.
+	if got := renderFlavorBriefing(spec, peers, canon, true); got != compact {
+		t.Error("the short briefing is another one than renderCompactFlavorBriefing")
 	}
 }

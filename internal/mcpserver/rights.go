@@ -19,7 +19,7 @@ import (
 // changes or stops a shepherd or an orchestrator. A person may do everything.
 var rights = map[string]right{
 	"get_task": {}, "send_to_session": {}, "alert_human": {},
-	"list": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
+	"list": {}, "choices": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
