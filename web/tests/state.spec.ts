@@ -218,6 +218,7 @@ test.describe('Settings, Accounts & Providers', () => {
     await open(page);
     await accounts(page);
     const models = page.getByRole('region', { name: 'Subscriptions' }), places = page.getByRole('region', { name: 'Where agents run' });
+    await models.getByRole('button', { name: 'Other model services' }).click();
     await models.getByRole('button', { name: 'DeepSeek' }).click();
     await models.getByLabel('The key for DeepSeek').fill('bad');
     await models.getByRole('button', { name: 'Save key' }).click();
