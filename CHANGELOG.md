@@ -39,6 +39,7 @@ You give one agent a goal, and it decides which others it needs.
 
 - **Several OpenCode agents without containers** no longer take over the credential, the settings and the briefing of the one that started first.
 - **The first message to an OpenCode agent arrives at once.** It was lost while the program still loaded, and came again after 30 seconds.
+- **OpenCode 2 also takes settings from the folders above a repository**, for example those of a project that contains it, and they can start programs. Agenity now asks you about these too before an OpenCode agent starts there.
 - **The menu of a narrow pane stays open.**
 
 ## [0.14.1] — 2026-12-27
