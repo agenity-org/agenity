@@ -8,6 +8,7 @@
   import { agentIdentity } from '../lib/agentIdentity.js';
   import { notAnswered } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
+  import TalkAloud from './ws/TalkAloud.svelte';
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
@@ -30,7 +31,7 @@
   }
   let selectedScope = $state(chosen || 'default');
   let teams = $state([]);            // list of teams from /api/v1/teams
-  let transcript = $state({ channel: null, messages: [] });
+  let transcript = $state({ scope: '', channel: null, messages: [] });
   let composeBody = $state('');
   let composeSending = $state(false);
   let composeError = $state('');
@@ -96,7 +97,7 @@
       // selectedScope is always a single real team (the "all" aggregate was
       // removed from the picker in 991e700 and consumers no longer pass it).
       const scope = selectedScope;
-      let merged = { channel: { name: scope, members: [] }, messages: [] };
+      let merged = { scope, channel: { name: scope, members: [] }, messages: [] };
       const r = await fetch(`${API}/teams/${encodeURIComponent(scope)}/messages`);
       if (scope !== selectedScope) return; // the person went on to another team
       if (r.ok) {
@@ -162,6 +163,12 @@
     } finally {
       composeSending = false;
     }
+  }
+
+  let typed = null; // what stood there before the person began to speak
+  function dictated(words) {
+    typed ??= composeBody.trim();
+    composeBody = [typed, words].filter(Boolean).join(' ');
   }
 
   // Who gets the message, as the server reads it: every name that is there.
@@ -638,6 +645,7 @@
       {:else}
         <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
       {/if}
+      <TalkAloud scope={transcript.scope} messages={sortedMessages} onWords={dictated} onSaid={(w) => { dictated(w); typed = null; send(); }} />
       <button
         class="primary"
         onclick={send}
@@ -727,7 +735,7 @@
   }
   .mention-popup li { padding: 0.25rem 0.7rem; cursor: pointer; color: var(--fg, #f5f5f5); }
   .mention-popup li.active, .mention-popup li:hover { background: rgba(135,206,235,0.18); color: var(--accent-2, #87ceeb); }
-  .compose-meta { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
+  .compose-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
   .cost-preview { color: var(--fg-muted, #888); font-size: 0.78rem; flex: 1; }
   .cost-preview.muted { color: var(--fg-muted, #666); }
   .cost-preview .muted { color: var(--fg-muted, #666); margin-left: 0.3rem; }

@@ -63,11 +63,14 @@ export async function standIn() {
     beginWaits: undefined as Promise<void> | undefined, // login-begin answers after that
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
+    /** Says to every open Talk that there is something new. */
+    news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\n')),
     /** Ends every connection, the streams too. */
     cut: () => server.closeAllConnections(),
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
   };
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const ticks: ServerResponse<IncomingMessage>[] = [];
   let helpers = 0;
   let runs = 1; // the number of the last run of an agent
   let accounts = 1;
@@ -167,6 +170,7 @@ export async function standIn() {
     }
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
+    if (/^\/api\/v1\/teams\/[^/]+\/stream$/.test(path)) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }
     if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
