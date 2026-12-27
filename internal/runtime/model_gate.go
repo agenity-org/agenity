@@ -1,0 +1,146 @@
+package runtime
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// The way of an agent to its model goes through the daemon (mcpserver/model_gate.go passes
+// the calls on). The agent shows its own credential there, so the key of the account never
+// reaches it, and what it uses is counted and ends at its limit.
+
+// ErrSpent is why an agent gets no answer of a model any more: its money, or that of an agent
+// above it, is used up.
+var ErrSpent = errors.New("the money is used up")
+
+// Spent is what an agent has used, in tokens and in US dollars. In includes Cached.
+type Spent struct {
+	Calls   int64   `json:"calls"`
+	In      int64   `json:"in"`
+	Cached  int64   `json:"cached"`
+	Out     int64   `json:"out"`
+	USD     float64 `json:"usd"`
+	Guessed int64   `json:"guessed,omitempty"` // calls whose answer did not say how much it was
+	NoPrice int64   `json:"no_price,omitempty"`
+}
+
+func (s Spent) plus(o Spent) Spent {
+	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice}
+}
+
+// ModelCall is the way of one call to the maker of a model.
+type ModelCall struct {
+	Address string // what the path of the call is added to
+	Via     string // the interface, see register.Fits
+	Key     string
+	Model   register.Model
+	agent   string
+}
+
+// ModelFor is the way for a call of an agent to a source of models. It gets the one that it
+// was started with and no other: what an agent costs is decided when it starts.
+func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	if by.ID == "" || d == nil {
+		r.mu.Unlock()
+		return ModelCall{}, fmt.Errorf("there is no agent %q any more", by.Name)
+	}
+	program, choice, picked, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, r.spentLocked(d)
+	r.mu.Unlock()
+	if err != nil {
+		return ModelCall{}, err
+	}
+	p, _ := register.Current().Program(program)
+	s, ok := sourceOf(p, choice)
+	if !ok || s.provider.ID != provider {
+		return ModelCall{}, fmt.Errorf("%q was started with the model %q and with no other", by.Name, choice)
+	}
+	key := r.gateKey(s, picked)
+	if key == "" {
+		return ModelCall{}, fmt.Errorf("%w for %s any more. Add one under Accounts", ErrNoKey, s.provider.Name)
+	}
+	_, address := s.kit()
+	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, agent: by.ID}, nil
+}
+
+// gateKey is the key that the daemon has for a source: a stored one, else that of its own
+// variables when an agent would get it too.
+func (r *Runtime) gateKey(s modelSource, picked string) string {
+	if key := r.keyFor(s.provider.Account, picked); key != "" || !inherits(s.env, nil, !r.sharedHome()) {
+		return key
+	}
+	return strings.TrimSpace(os.Getenv(s.env))
+}
+
+// gated says whether an agent reaches its model through the daemon. Not so with a program
+// that knows only the maker's own address, and with a key that came with the start and that
+// the daemon does not have.
+func (r *Runtime) gated(p register.Program, s modelSource, spec SpawnSpec) bool {
+	return p.AnySource && r.gateKey(s, spec.ClaudeTokenID) != ""
+}
+
+// spentLocked is an error when d or an agent above it has used its money. The caller holds mu.
+func (r *Runtime) spentLocked(d *desired) error {
+	for _, id := range append([]string{d.id}, d.above()...) {
+		if a := r.desired[id]; a != nil {
+			most, used := a.spec.StatSheet.TokenBudgetUSD, a.spent.USD+a.below.USD
+			if most > 0 && used >= most {
+				return fmt.Errorf("%w: %q and its helpers have used $%.2f of $%.2f. A person can give it more in its settings", ErrSpent, a.spec.Name, used, most)
+			}
+		}
+	}
+	return nil
+}
+
+// above are the IDs of the agents above d, the one that started it first.
+func (d *desired) above() []string {
+	if d.spec.startedBy == "" {
+		return nil
+	}
+	return append([]string{d.spec.startedBy}, d.spec.further...)
+}
+
+// CountModel adds a call to what its agent and those above it have used.
+func (r *Runtime) CountModel(c ModelCall, used Spent) {
+	used.Calls = 1
+	if p := c.Model.Price; p != nil {
+		used.USD = p.Of(used.In, used.Cached, used.Out, time.Now())
+	} else {
+		used.NoPrice = 1
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[c.agent]
+	if d == nil {
+		return
+	}
+	d.spent = d.spent.plus(used)
+	rows := []*desired{d}
+	for _, id := range d.above() {
+		if a := r.desired[id]; a != nil && !slices.Contains(rows, a) {
+			a.below = a.below.plus(used)
+			rows = append(rows, a)
+		}
+	}
+	_ = r.changeLocked(changed{agents: rows}) // what is not saved is saved with the next change
+}
+
+// gateURL is where an agent reaches the way to its model: beside the tools of Agenity.
+func (r *Runtime) gateURL() string {
+	tools := cmp.Or(os.Getenv("CHEPHERD_AGENT_MCP_URL"), os.Getenv("CHEPHERD_MCP_URL"), r.deriveAgentMCPURL())
+	u, err := url.Parse(tools)
+	if err != nil {
+		return ""
+	}
+	u.Scheme = strings.Replace(u.Scheme, "ws", "http", 1)
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/model"}).String()
+}

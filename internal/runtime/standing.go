@@ -185,6 +185,9 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 	if c != nil {
 		is, _ := r.standingLocked(c.Name)
 		c.Team, c.Role = is.Team, is.Role
+		if d := r.desired[c.AgentID]; d != nil && d.spent.Calls+d.below.Calls > 0 {
+			c.Spent, c.SpentBelow = new(d.spent), new(d.below)
+		}
 	}
 	return c
 }

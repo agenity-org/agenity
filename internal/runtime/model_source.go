@@ -76,8 +76,11 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	if !ok {
 		return r.agentAuthEnv(spec), nil
 	}
-	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID); key != "" {
+	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID); key != "" && !p.AnySource {
 		return []string{s.env + "=" + key}, nil
+	}
+	if r.gated(p, s, spec) {
+		return nil, nil // it shows its own credential, see model_gate.go
 	}
 	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || inherits(s.env, nil, !r.sharedHome()) && os.Getenv(s.env) != "" {
 		return nil, nil // it comes with the start, or from the daemon's own variables
@@ -87,12 +90,12 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 
 // withoutOtherKeys takes the keys of the other makers out of env: whoever starts an agent
 // gives it all that is stored.
-func (s modelSource) withoutOtherKeys(env []string) []string {
+func (s modelSource) withoutOtherKeys(env []string, gated bool) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return name != s.env && slices.ContainsFunc(register.Current().Providers, func(p register.Provider) bool {
+		return (gated || name != s.env) && slices.ContainsFunc(register.Current().Providers, func(p register.Provider) bool {
 			_, own := p.Offers[register.Own]
-			return !own && p.Env == name
+			return !own && p.Env == name || name == s.env
 		})
 	})
 }
@@ -107,14 +110,25 @@ func (r *Runtime) modelOf(p register.Program, spec SpawnSpec) string {
 	return opencodeModelFromEnv(spec, !r.sharedHome())
 }
 
-// openCodeProvider is the entry of a source in the settings of OpenCode.
-func (s modelSource) openCodeProvider() map[string]any {
-	kit, address := "@ai-sdk/openai-compatible", s.provider.Offers[s.via]
+// kit is the package with which OpenCode speaks to a source, and the address for it.
+func (s modelSource) kit() (kit, address string) {
+	kit, address = "@ai-sdk/openai-compatible", s.provider.Offers[s.via]
 	switch s.via {
 	case register.Anthropic:
 		kit, address = "@ai-sdk/anthropic", strings.TrimRight(address, "/")+"/v1"
 	case register.Gemini:
 		kit, address = "@ai-sdk/google", strings.TrimRight(address, "/")+"/v1beta"
+	}
+	return kit, address
+}
+
+// openCodeProvider is the entry of a source in the settings of OpenCode. gate is the address
+// of the way through the daemon, "" for an agent that has the key itself.
+func (s modelSource) openCodeProvider(gate string) map[string]any {
+	kit, address := s.kit()
+	key := s.env
+	if gate != "" {
+		address, key = gate+"/"+s.provider.ID, "CHEPHERD_TOKEN"
 	}
 	model := map[string]any{"name": cmp.Or(s.model.Name, s.model.ID)}
 	if s.lowLimit() {
@@ -127,7 +141,7 @@ func (s modelSource) openCodeProvider() map[string]any {
 	return map[string]any{s.provider.ID: map[string]any{
 		"npm":     kit,
 		"name":    s.provider.Name,
-		"options": map[string]any{"baseURL": address, "apiKey": "{env:" + s.env + "}"},
+		"options": map[string]any{"baseURL": address, "apiKey": "{env:" + key + "}"},
 		"models":  map[string]any{s.model.ID: model},
 	}}
 }

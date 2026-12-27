@@ -41,15 +41,15 @@ func lookIn(t *testing.T, v any, path ...string) any {
 }
 
 // An agent of OpenCode works with the models of any source in the register: it gets the
-// address, the key of that source and no other, and all its tools.
+// address of the way through the daemon, no key at all, and all its tools.
 func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	write(t, filepath.Join(dir, "gateway.yaml"), "version: agenity.org/v1\nkind: provider\nid: house\nname: The house\naccount: house-api\noffers: {openai-chat: \"http://models.example:8080/v1\"}\nmodels: [{id: glm-5, context: 200000, answer: 128000}]\n")
-	for _, c := range []struct{ model, key, env, address string }{
-		{"deepseek/deepseek-flash", "value-of-deepseek-api", "DEEPSEEK_API_KEY", "https://api.deepseek.com/v1"},
-		{"house/glm-5", "value-of-house-api", "AGENITY_MODEL_KEY", "http://models.example:8080/v1"},
-		{"house/maker/a-model-nobody-listed", "value-of-house-api", "AGENITY_MODEL_KEY", "http://models.example:8080/v1"},
+	for _, c := range []struct{ model, key, address string }{
+		{"deepseek/deepseek-flash", "value-of-deepseek-api", "https://api.deepseek.com/v1"},
+		{"house/glm-5", "value-of-house-api", "http://models.example:8080/v1"},
+		{"house/maker/a-model-nobody-listed", "value-of-house-api", "http://models.example:8080/v1"},
 	} {
 		t.Run(c.model, func(t *testing.T) {
 			r, home := sharedHomeRuntime(t)
@@ -63,21 +63,25 @@ func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Contains(got.Env, c.env+"="+c.key) {
-				t.Errorf("it does not get %s", c.env)
-			}
 			if !slices.Contains(got.Env, "GITHUB_TOKEN=for-git") {
 				t.Error("its token for git is gone")
 			}
 			for _, kv := range got.Env {
-				if strings.Contains(kv, "value-of-") && !strings.HasSuffix(kv, c.key) {
-					t.Errorf("it gets the key of another source: %s", strings.SplitN(kv, "=", 2)[0])
+				if strings.Contains(kv, "value-of-") {
+					t.Errorf("it gets a key: %s", strings.SplitN(kv, "=", 2)[0])
 				}
 			}
 			id, model, _ := strings.Cut(c.model, "/")
-			if lookIn(t, cfg, "model") != c.model || lookIn(t, cfg, "small_model") != c.model || lookIn(t, cfg, "provider", id, "options", "baseURL") != c.address ||
-				lookIn(t, cfg, "provider", id, "options", "apiKey") != "{env:"+c.env+"}" || lookIn(t, cfg, "provider", id, "models", model) == nil {
+			if lookIn(t, cfg, "model") != c.model || lookIn(t, cfg, "small_model") != c.model || lookIn(t, cfg, "provider", id, "options", "baseURL") != "http://127.0.0.1:9090/model/"+id ||
+				lookIn(t, cfg, "provider", id, "options", "apiKey") != "{env:CHEPHERD_TOKEN}" || lookIn(t, cfg, "provider", id, "models", model) == nil {
 				t.Errorf("its settings: %v", cfg)
+			}
+			by := Caller{ID: "x", Name: "a1"} // the start above ends before there is a process
+			r.mu.Lock()
+			r.desired[by.ID] = &desired{id: by.ID, runsOn: c.model, spec: SpawnSpec{Name: "a1", AgentSlug: "opencode"}}
+			r.mu.Unlock()
+			if call, err := r.ModelFor(by, id); err != nil || call.Address != c.address || call.Key != c.key || call.Model.ID != model {
+				t.Errorf("the daemon passes it on to %s for %s: %v", call.Address, call.Model.ID, err)
 			}
 			if only, _ := lookIn(t, cfg, "enabled_providers").([]any); len(only) != 1 || only[0] != id {
 				t.Errorf("it can go to other makers too: %v", only)
@@ -121,7 +125,8 @@ func TestTheKeyOfAModel(t *testing.T) {
 	r.SetVault(&fakeVault{creds: map[string]fakeCred{"mine": {meta: VaultCredMeta{ID: "mine", Provider: "deepseek-api"}, value: "k-mine"}, "other": {meta: VaultCredMeta{ID: "other", Provider: "openai-api"}, value: "k-other"}}})
 	for _, picked := range []string{"", "mine", "other"} {
 		pick.ClaudeTokenID = picked
-		if got, _, err := startsWith(t, r, home, pick); err != nil || !slices.Contains(got.Env, "DEEPSEEK_API_KEY=k-mine") {
+		s, _ := sourceOf(register.Program{Speaks: []string{register.OpenAIChat}, AnySource: true}, pick.StatSheet.ModelTier)
+		if _, _, err := startsWith(t, r, home, pick); err != nil || r.gateKey(s, picked) != "k-mine" {
 			t.Errorf("with %q picked: %v", picked, err)
 		}
 	}

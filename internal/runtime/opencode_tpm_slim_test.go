@@ -145,7 +145,7 @@ func buildOpencodeConfigForTest(t *testing.T, model, name string) map[string]any
 	if !ok {
 		t.Fatalf("no source for %s", model)
 	}
-	return openCodeSettings(name, model, source, map[string]any{})
+	return openCodeSettings(name, model, source, "", map[string]any{})
 }
 
 // Groq is now the preferred opencode default over Cerebras: the output

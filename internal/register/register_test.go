@@ -1,6 +1,7 @@
 package register
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,8 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 		strings.Replace(gateway, "openai-chat", "telepathy", 1),
 		strings.Replace(gateway, "http://", "http://me:secret@", 1),
 		strings.Replace(gateway, "id: gateway", "id: ../gateway", 1),
+		strings.Replace(gateway, "context: 200000", "price: {in: -1}", 1),
+		strings.Replace(gateway, "context: 200000", "price: {in: 1, peak: {times: 2, utc: [1-4]}}", 1),
 		"{",
 	} {
 		put(t, file, wrong)
@@ -129,5 +132,29 @@ func TestTheModelsOfClaude(t *testing.T) {
 				t.Errorf("%s: %q has no version", id, m.ID)
 			}
 		}
+	}
+}
+
+func TestWhatTokensCost(t *testing.T) {
+	p := Price{In: 1, Cached: 0.1, Out: 10, Peak: &Peak{Times: 2, UTC: []string{"01:00-04:00", "06:00-10:00"}}}
+	for at, want := range map[string]float64{
+		"2026-12-28T06:00:00Z":      11 * 2, // a Monday
+		"2026-12-28T10:00:00+04:00": 11 * 2,
+		"2026-12-28T10:00:00Z":      11,
+		"2026-12-27T06:00:00Z":      11, // a Sunday
+	} {
+		when, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Of(1_000_000, 0, 1_000_000, when); math.Abs(got-want) > 1e-9 {
+			t.Errorf("at %s it costs %v, want %v", at, got, want)
+		}
+	}
+	if got := p.Of(1_000_000, 500_000, 0, time.Unix(0, 0)); math.Abs(got-0.55) > 1e-9 {
+		t.Errorf("half of it from the cache costs %v", got)
+	}
+	if got := (Price{In: 1}).Of(1_000_000, 500_000, 0, time.Unix(0, 0)); got != 1 {
+		t.Errorf("without a price for the cache it costs %v", got)
 	}
 }

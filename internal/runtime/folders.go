@@ -114,6 +114,9 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	}
 	me, known := r.standingLocked(name)
 	spec.startedBy = me.id
+	if d := r.desired[me.id]; d != nil {
+		spec.further = d.above()
+	}
 	r.mu.Unlock()
 	if by.ID != "" && !known {
 		return nil, nil, fmt.Errorf("there is no agent %q any more", by.Name)

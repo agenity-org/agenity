@@ -45,18 +45,20 @@ offers:
   anthropic-messages: https://api.deepseek.com/anthropic
 env: DEEPSEEK_API_KEY
 get_key: https://platform.deepseek.com/api_keys
-models: # 27 December 2026; twice as much from 01:00 to 04:00 and 06:00 to 10:00 UTC on working days
+models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0002)
   - id: deepseek-flash
     name: DeepSeek V4.1 Flash
     context: 1000000
     answer: 384000
-    price: {in: 0.15, cached: 0.003, out: 0.60}
+    price: {in: 0.15, cached: 0.003, out: 0.60, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
+    measured: {feature: 1, fix: 1, review: 0.96, lead: 1}
     limits: {together: 2500}
   - id: deepseek-v4-pro
     name: DeepSeek V4 Pro
     context: 1000000
     answer: 384000
-    price: {in: 0.66, cached: 0.022, out: 1.98}
+    price: {in: 0.66, cached: 0.022, out: 1.98, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
+    measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95}
     limits: {together: 500}
 ---
 version: agenity.org/v1

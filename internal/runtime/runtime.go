@@ -127,6 +127,11 @@ type SessionInfo struct {
 	// when absent.
 	Scorecard *Scorecard `json:"scorecard,omitempty"`
 
+	// What it has used of its models, and what the agents that it started have used. Known
+	// for programs whose calls go through the daemon; see model_gate.go.
+	Spent      *Spent `json:"spent,omitempty"`
+	SpentBelow *Spent `json:"spent_below,omitempty"`
+
 	// TrustBand is derived from Scorecard.D at scorecard-update time.
 	// Drives the shepherd's adaptive tick interval.
 	TrustBand TrustBand `json:"trust_band,omitempty"`
@@ -1065,7 +1070,8 @@ type SpawnSpec struct {
 	place  string // see placeLocked
 	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
 
-	startedBy string // the ID of the agent that asked for it, "" when a person did
+	startedBy string   // the ID of the agent that asked for it, "" when a person did
+	further   []string // the IDs of those above that one, the nearest first
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -1202,7 +1208,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		fmt.Fprintf(os.Stderr, "runtime: warning: mcp config write failed for %s: %v\n", spec.Name, err)
 	}
 	if source, ok := sourceOf(program, r.modelOf(program, spec)); ok {
-		spec.Env = source.withoutOtherKeys(spec.Env)
+		spec.Env = source.withoutOtherKeys(spec.Env, r.gated(program, source, spec))
 	}
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
@@ -1214,6 +1220,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Without this, claude-code's start-up auth check could race with
 	// the file-mount entrypoint script + the container could idle-exit
 	// before any operator interaction lands.
+	r.mu.Lock()
+	d.runsOn = r.modelOf(program, spec)
+	r.mu.Unlock()
 	keys, err := r.modelKeys(program, spec)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
@@ -3477,8 +3486,12 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			chepEntry = map[string]any{"type": "remote", "url": httpURL, "enabled": true, "headers": headers}
 		}
 		model := r.modelOf(program, spec)
-		source, _ := sourceOf(program, model)
-		cfg = openCodeSettings(spec.Name, model, source, chepEntry)
+		source, ok := sourceOf(program, model)
+		gate := ""
+		if ok && r.gated(program, source, spec) {
+			gate = r.gateURL()
+		}
+		cfg = openCodeSettings(spec.Name, model, source, gate, chepEntry)
 	default:
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: no native MCP schema for flavor %q — skipping (#741)\n", spec.Name, flavor)
 		return
@@ -3524,7 +3537,7 @@ var opencodeMeshTools = []string{
 // such an agent gets 4 tools instead of 37, an instruction of its own of 1,257 characters
 // instead of 21,850, no rules from files, and answers of at most 1,024 tokens. Then the same
 // request has 730, and to fetch, do and answer a message fits into a minute of both.
-func openCodeSettings(name, model string, s modelSource, ours map[string]any) map[string]any {
+func openCodeSettings(name, model string, s modelSource, gate string, ours map[string]any) map[string]any {
 	ours["codemode"] = false // else version 2 offers our tools only to a script that the model writes
 	cfg := map[string]any{
 		"$schema":    "https://opencode.ai/config.json",
@@ -3536,7 +3549,7 @@ func openCodeSettings(name, model string, s modelSource, ours map[string]any) ma
 		cfg["model"], cfg["small_model"] = model, model // small_model writes the titles
 	}
 	if s.model.ID != "" {
-		cfg["provider"] = s.openCodeProvider()
+		cfg["provider"] = s.openCodeProvider(gate)
 		cfg["enabled_providers"] = []string{s.provider.ID} // nothing goes to another maker
 	}
 	if s.lowLimit() {
