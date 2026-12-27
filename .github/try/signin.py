@@ -65,8 +65,8 @@ print('RESULT', CASE, 'claude-code', sh('docker exec work claude --version').std
 with sync_playwright() as p:
     page = p.chromium.launch().new_page(viewport={'width': 1440, 'height': 900}); page.set_default_timeout(15000)
     errors = []; page.on('pageerror', lambda e: errors.append(str(e)[:200]))
-    dlg = page.locator('.wiz'); nxt = dlg.locator('button.next'); n = [0]
-    said = lambda: ' '.join(dlg.locator('.body').inner_text().split())
+    dlg = page.get_by_test_id("ws-start") if CASE == "lead" else page.locator('.wiz'); nxt = dlg.get_by_role("button", name="Send") if CASE == "lead" else dlg.locator('button.next'); n = [0]
+    said = lambda: ' '.join(dlg.inner_text().split())
 
     def shot(name): n[0] += 1; page.screenshot(path=f'shots/{CASE}-{n[0]:02d}-{name}.png')
 
@@ -90,16 +90,14 @@ with sync_playwright() as p:
         return time.time() - t, 'NOTHING HAPPENED: ' + said()[-300:]
 
     page.goto(B + '/?token=sso'); page.wait_for_timeout(3000)  # the bare address, as a person types it
-    out(urllib.parse.urlsplit(page.url).path == '/app/' and page.locator('button[title="Spawn agents"]').count() > 0, 'the bare address opens the workspace', page.url)
-    page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(1500)
-    dlg.locator('.template-grid .card').nth(0 if CASE == 'lead' else 1).click()
-    if CASE == 'lead':
-        page.wait_for_timeout(500); out('A lead decides' in dlg.locator('.template-grid .card').first.inner_text() and nxt.is_disabled(), 'the first card asks for a goal'); dlg.get_by_label('What should be done?').fill('Make a one-page website for a coffee shop')
-    nxt.click(); page.wait_for_timeout(1500)
-    dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(1500); dlg.locator('#new-sb').fill('first'); page.wait_for_timeout(800)
-    if CASE == 'lead':
-        nxt.click(); page.wait_for_timeout(1500); shot('agent-type'); kind = dlg.locator('select').first.input_value(); out(kind == 'claude-code', 'the lead is Claude Code', kind); nxt.click(); page.wait_for_timeout(1500)
+    out(urllib.parse.urlsplit(page.url).path == '/app/' and page.get_by_test_id("ws-start").count() > 0, 'the bare address opens the workspace', page.url)
+    if CASE == "lead":
+        dlg.wait_for(); out("What do you want to get done?" in dlg.inner_text() and "Claude Code" in dlg.locator(".runs").inner_text(), "it begins with a question, not with a form", " ".join(dlg.inner_text().split())[:400])
+        dlg.get_by_role("textbox").first.fill("Make a one-page website for a coffee shop")
     else:
+        page.get_by_role("button", name="Put a team together yourself").click(); page.wait_for_timeout(1500); dlg.locator(".template-grid .card").first.click()
+        nxt.click(); page.wait_for_timeout(1500)
+        dlg.locator(".repo-providers-grid button").first.click(); page.wait_for_timeout(1500); dlg.locator("#new-sb").fill("first"); page.wait_for_timeout(800)
         for _ in range(3): nxt.click(); page.wait_for_timeout(1500)
     out(nxt.is_disabled(), 'without an account "Next" waits'); shot('accounts')
     dlg.get_by_text('Connect Claude account').first.click(); state = link(); shot('link')
@@ -118,7 +116,8 @@ with sync_playwright() as p:
             o = [x for x in sel.nth(i).locator('option').all() if x.get_attribute('value') and not x.is_disabled()]
             if o: sel.nth(i).select_option(o[0].get_attribute('value'))
         page.wait_for_timeout(800)
-    nxt.click(); page.wait_for_timeout(2000); shot('launch'); nxt.click()
+    nxt.click(); page.wait_for_timeout(2000); shot('launch')
+    if CASE != "lead": nxt.click()
 
     screen = lambda: ' '.join(page.locator('.xterm-rows').first.inner_text().split()) if page.locator('.xterm-rows').count() else ''
 
@@ -147,10 +146,13 @@ with sync_playwright() as p:
 
     if CASE == 'lead':
         all_ = lambda: {s['name']: s for s in api('/api/v1/sessions')['sessions']}
+        talk_ = page.get_by_test_id("team-transcript"); heard = lambda w: w in talk_.inner_text()
+        s, ok = until(120, lambda: heard("Make a one-page website for a coffee shop")); out(ok, f"the conversation stands there {s:.0f} s after Send"); s, ok = until(120, lambda: heard("What is the name of the shop?")); shot("asks"); out(ok, f"the lead asks back after {s:.0f} s", " ".join(talk_.inner_text().split())[-300:])
+        page.get_by_test_id("transcript-compose").fill("Cafe Blue. The rest you decide."); page.get_by_test_id("transcript-send").click()
         read = page.get_by_role('button', name='Read the plan'); s, ok = until(240, lambda: read.count()); shot('plan-line'); out(ok, f'the plan waits for the person {s:.0f} s after the start', '' if ok else screen()[-400:])
         if ok:
             out(len(all_()) == 1, 'before the yes nobody else is there', sorted(all_())); me = next(iter(all_()))
-            read.first.click(); page.wait_for_timeout(1000); shot('plan'); d = page.locator('dialog[open]'); text = ' '.join(d.inner_text().split()); out('coffee shop' in text and 'writes the page' in text, 'the plan can be read', text[:500])
+            read.first.click(); page.wait_for_timeout(1000); shot('plan'); d = page.locator('dialog[open]'); text = ' '.join(d.inner_text().split()); out('coffee shop Cafe Blue' in text and 'writes the page' in text, 'the plan can be read', text[:500])
             d.get_by_role('button', name='Approve').click(); s, ok = until(60, lambda: 'helper-1' in all_()); page.wait_for_timeout(3000); shot('helper'); out(ok, f'a helper comes {s:.0f} s after the yes', sorted(all_()))
             if not ok: print(sh('docker exec work sh -c "head -c 9000 /tmp/said.txt; echo; echo ....; tail -n 6 /tmp/said.txt"').stdout); print(sh('docker logs work 2>&1 | grep -v eyJ | grep -iE "spawn|plan|refus|mcp" | cut -c1-260 | tail -30').stdout); print('RESULT', CASE, 'BAD: ' + '; '.join(bad)); sys.exit(1)
             cwd = all_()[me]['cwd']; s, ok = until(240, lambda: sh(f'docker exec work cat {cwd}/index.html').returncode == 0); out(ok, f'the helper wrote the page after {s:.0f} s', cwd)

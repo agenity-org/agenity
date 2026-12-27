@@ -26,7 +26,8 @@ def calls(name, given_, model):
 # With the word lead behind it the stand-in plays an agent that leads a helper: what the last message asks, one tool after another.
 MODEL = 'claude-sonnet-5-6'
 WAYS = [
-    (r'Your goal:', lambda _: [('choices', {}), ('propose_plan', dict(how='One helper writes the page. I look at it.', agents=[dict(program='claude-code', model=MODEL, does='writes the page')], together=1, usd=1.5))]),
+    (r'Make a one-page website', lambda _: [('choices', {}), ('send_to_session', dict(name='operator', body='What is the name of the shop? I suggest Morning Cup.'))]),
+    (r'Cafe Blue', lambda _: [('propose_plan', dict(goal='A one-page website for the coffee shop Cafe Blue', how='One helper writes the page. I look at it.', agents=[dict(program='claude-code', model=MODEL, does='writes the page')], together=1, usd=1.5))]),
     (r'I agree to the plan', lambda _: [('spawn', dict(name='helper-1', agent='claude-code', model=MODEL)), ('send_to_session', dict(name='helper-1', body='Write the page into index.html'))]),
     (r'Write the page into', lambda who: [('Bash', dict(command='echo "<h1>Coffee</h1>" > index.html', description='writes the page')), ('send_to_session', dict(name=who, body='index.html is written'))]),
     (r'is written', lambda _: [('Bash', dict(command='cat index.html', description='looks at it')), ('stop_session', dict(name='helper-1')), ('send_to_session', dict(name='operator', body='Finished: index.html is there.'))]),
