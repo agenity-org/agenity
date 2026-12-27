@@ -40,8 +40,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# claude-code
-RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_VERSION}
+# claude-code. These settings go above all others. An agent in a container is reached through
+# Agenity and in no other way, so claude-code opens no way of its own (Remote Control).
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_VERSION} \
+ && mkdir -p /etc/claude-code \
+ && echo '{"disableRemoteControl": true}' > /etc/claude-code/managed-settings.json
 
 # qwen-code — npm pkg @qwen-code/qwen-code ships binary `qwen`, but the
 # agentcatalog slug expects /usr/local/bin/qwen-code. Pin + symlink to

@@ -66,6 +66,14 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if .Values.elsewhere.kubernetes.enabled }}
+            - name: AGENITY_PODS_URL
+              value: http://{{ include "chepherd.fullname" . }}-pods.{{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }}.svc:9091
+            - name: AGENITY_PODS_TOKEN_FILE
+              value: /var/run/agenity/pods/token
+            - name: AGENITY_LINE_URL
+              value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.chepherd.listenPort }}
@@ -82,13 +90,28 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /home/chepherd/.local/state/chepherd-v05
+            {{- if .Values.elsewhere.kubernetes.enabled }}
+            - name: pods-token
+              mountPath: /var/run/agenity/pods
+              readOnly: true
+            {{- end }}
             {{- if .Values.tls.enabled }}
             - name: tls-server
               mountPath: /etc/chepherd/tls
               readOnly: true
             {{- end }}
-      {{- if .Values.tls.enabled }}
+      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled }}
       volumes:
+        {{- if .Values.elsewhere.kubernetes.enabled }}
+        - name: pods-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: agenity-pods
+                  expirationSeconds: 600 # nobody can call it back before that
+        {{- end }}
+        {{- if .Values.tls.enabled }}
         - name: tls-server
           projected:
             sources:
@@ -106,6 +129,7 @@ spec:
                     - key: ca.crt
                       path: ca.crt
               {{- end }}
+        {{- end }}
       {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

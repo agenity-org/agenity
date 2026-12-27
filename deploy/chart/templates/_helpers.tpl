@@ -35,6 +35,17 @@ app.kubernetes.io/name: {{ include "chepherd.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/*
+An image with a tag that stays the same, else the chart does not render.
+*/}}
+{{- define "chepherd.pinned" -}}
+{{- $last := last (splitList "/" .) }}
+{{- if and (not (contains "@" $last)) (or (not (contains ":" $last)) (hasSuffix ":latest" $last)) }}
+{{- fail (printf "the image %q needs a fixed tag or a digest" .) }}
+{{- end }}
+{{- . }}
+{{- end }}
+
 {{- define "chepherd.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "chepherd.fullname" .) .Values.serviceAccount.name }}

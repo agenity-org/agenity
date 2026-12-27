@@ -1,0 +1,201 @@
+// Package places starts programs somewhere else: agents, and what else Agenity needs a computer
+// for, such as a program that listens and speaks. Each place is an adapter behind one interface.
+// How an agent then talks with its Agenity is no matter of the place: see internal/line.
+package places
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"time"
+)
+
+// Level is how much of what runs in a place its owner can see. The names are those of ioGrid,
+// which can still change them: they stand here and nowhere else.
+type Level string
+
+const (
+	// Standard: the owner of the computer can read what runs there.
+	Standard Level = "standard"
+	// Sealed: on computers that were checked, and the owner has no way in.
+	Sealed Level = "sealed"
+	// EncryptedMemory: the processor keeps the memory from the owner too.
+	EncryptedMemory Level = "encrypted-memory"
+)
+
+var levels = []Level{Standard, Sealed, EncryptedMemory}
+
+// Covers says whether l keeps at least as much from the owner as need.
+func (l Level) Covers(need Level) bool {
+	has, wants := slices.Index(levels, l), slices.Index(levels, need.or())
+	return wants >= 0 && has >= wants
+}
+
+func (l Level) or() Level {
+	if l == "" {
+		return Standard
+	}
+	return l
+}
+
+// Order is a program that somebody wants to run.
+type Order struct {
+	// ID names the order. The same ID twice is one program.
+	ID string `json:"id"`
+	// Name is what people call it.
+	Name string `json:"name,omitempty"`
+	// Image is empty for an agent: the place knows the image of agents.
+	Image     string `json:"image,omitempty"`
+	Processor string `json:"processor,omitempty"` // amd64, arm64, or any
+	CPUs      int    `json:"cpus"`
+	MemoryMiB int    `json:"memory_mib"`
+	// Stays: until somebody stops it. Else it has EndsAfter.
+	Stays     bool          `json:"stays,omitempty"`
+	EndsAfter time.Duration `json:"ends_after,omitempty"`
+	// Level is what the place has to keep from the owner of the computer. An order that no
+	// computer can fulfil is refused, and never put on a weaker one.
+	Level Level `json:"level,omitempty"`
+	// Internet: the program reaches other computers. An agent needs that to call home.
+	Internet bool `json:"internet,omitempty"`
+	// Port is where the program takes requests, 0 when it takes none. Ready is a path that
+	// answers when it can.
+	Port  int    `json:"port,omitempty"`
+	Ready string `json:"ready,omitempty"`
+	// Arguments take the place of those of the image. Settings are its environment.
+	Arguments []string          `json:"arguments,omitempty"`
+	Settings  map[string]string `json:"settings,omitempty"`
+}
+
+// State is where a program is.
+type State string
+
+const (
+	Waiting  State = "waiting"  // for a computer
+	Fetching State = "fetching" // its image
+	Starting State = "starting"
+	Ready    State = "ready"
+	Stopping State = "stopping"
+	Ended    State = "ended"   // by itself
+	Stopped  State = "stopped" // by us, or because its time or the credit is used up
+	Gone     State = "gone"    // its computer went away with it
+	Failed   State = "failed"
+)
+
+// Over says that nothing of the program runs any more, and nothing comes after it.
+func (s State) Over() bool { return s == Ended || s == Stopped || s == Gone || s == Failed }
+
+// Status is a program as its place knows it.
+type Status struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	State    State  `json:"state"`
+	Reason   string `json:"reason,omitempty"` // for people
+	ExitCode *int   `json:"exit_code,omitempty"`
+	// Runs is how often it was begun. Where a computer goes away, the program begins anew on
+	// another one, and what was on the first one is gone.
+	Runs int `json:"runs,omitempty"`
+	// Address is where the program takes requests, when it has a port and is ready.
+	Address string `json:"address,omitempty"`
+	// Header is what a request to Address needs so that the place lets it through.
+	Header http.Header `json:"-"`
+}
+
+// same: somebody who knows a knows b.
+func (a Status) same(b Status) bool {
+	return a.State == b.State && a.Reason == b.Reason && a.Runs == b.Runs && a.Address == b.Address
+}
+
+// Place is where programs run. All its methods can be called at the same time.
+type Place interface {
+	// Start takes an order and does not wait until the program runs. The error is a *Refusal
+	// when the place says no.
+	Start(ctx context.Context, o Order) (Status, error)
+	// State returns once the program is not (any more) as known, or ctx ends.
+	State(ctx context.Context, id string, known Status) (Status, error)
+	// Stop ends a program. One that is not there is no error.
+	Stop(ctx context.Context, id string) error
+	// List are the programs that this Agenity has there.
+	List(ctx context.Context) ([]Status, error)
+	// Log is the end of what a program has written, as far as the place tells. On Kubernetes it
+	// is there once the program failed.
+	Log(ctx context.Context, id string) (string, error)
+	// Cost is what the program of an order costs in an hour, in US dollars.
+	Cost(o Order) float64
+	// Offers is an error when this order cannot be taken now, whatever it is about.
+	Offers(ctx context.Context, o Order) error
+}
+
+// Refusal is why a place does not take an order, or does not do something else.
+type Refusal struct {
+	Code    string `json:"error"`
+	Message string `json:"message"` // a sentence for people
+	Field   string `json:"field,omitempty"`
+	// Later: the same can work after a while.
+	Later bool `json:"later,omitempty"`
+}
+
+func (r *Refusal) Error() string { return r.Message }
+
+// The codes that Agenity itself does something about. A place has more of them.
+const (
+	Off         = "programs_off"         // the place takes nothing (yet)
+	NoInternet  = "no_internet"          // programs there reach nobody, so an agent cannot call home
+	NoLevel     = "level_not_offered"    // no computer keeps enough from its owner
+	NotThere    = "not_found"            //
+	BadOrder    = "bad_order"            //
+	NoAccount   = "invalid_api_key"      // the key is missing or not valid (any more)
+	NoCredit    = "insufficient_credit"  //
+	NotReached  = "not_reached"          // the place does not answer
+	NotAllowed  = "image_not_allowed"    // the place starts only the images of its settings
+	NotPossible = "not_possible"         // the installation has not what this place needs
+	Conflict    = "idempotency_conflict" // another order had this ID
+	TooMany     = "too_many"             //
+	NoRegistry  = "registry_unavailable" // the image could not be looked up
+	NoBilling   = "billing_unavailable"  // the credit could not be held
+)
+
+// CodeOf is the code of a refusal, "" for another error.
+func CodeOf(err error) string {
+	var r *Refusal
+	if errors.As(err, &r) {
+		return r.Code
+	}
+	return ""
+}
+
+// ErrNotThere: the place does not know the program (any more).
+var ErrNotThere = &Refusal{Code: NotThere, Message: "There is no such program."}
+
+// check finds what no place can take.
+func (o Order) check() error {
+	bad := func(field, message string) error { return &Refusal{Code: BadOrder, Message: message, Field: field} }
+	switch {
+	case !validID.MatchString(o.ID):
+		return bad("id", "The order has no usable ID.")
+	case o.CPUs < 1:
+		return bad("cpus", "A program needs at least one processor.")
+	case o.MemoryMiB < 128:
+		return bad("memory_mib", "A program needs at least 128 MB of memory.")
+	case o.Stays == (o.EndsAfter > 0):
+		return bad("stays", "A program stays, or it has a time after which it ends.")
+	case !slices.Contains(levels, o.Level.or()):
+		return bad("level", fmt.Sprintf("Nobody knows the level %q.", o.Level))
+	}
+	return nil
+}
+
+// Check is check for the program that takes orders for a place.
+func (o Order) Check() error { return o.check() }
+
+// validID: a part of a host name, so that it can be the name of a Pod.
+var validID = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`)
+
+// lastOf reads the last bytes of a log.
+func lastOf(r io.Reader, most int) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, 4<<20))
+	return string(b[max(0, len(b)-most):]), err
+}

@@ -409,6 +409,25 @@ test('models at an address of one\'s own', async ({ page }) => {
   expect(api.ownModels).toEqual([]);
 });
 
+test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
+  isNew();
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192 }];
+  await open(page, 'light');
+  await step(page, 'Where agents run').click();
+  const place = (name: string) => part(page, 'Where agents run').locator('.place', { has: page.getByRole('checkbox', { name }) });
+  await expect(place('This installation')).toContainText('Nobody else can read what runs there. It costs nothing more.');
+  await expect(place('This installation')).not.toContainText('No agent runs there yet');
+  await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
+  await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
+  await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
+  await expect(place('ioGrid')).toContainText('The owner of such a computer can read what runs there');
+  await expect(place('ioGrid')).toContainText('No agent runs there yet.');
+  await place('ioGrid').getByRole('button', { name: 'Connect your ioGrid account' }).click();
+  await expect(place('ioGrid').getByLabel('The key for ioGrid')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });
+  expect(await paleTexts(page, '[data-testid="setup"]')).toEqual([]);
+});
+
 test('a lead gets only the places that are ticked, and one stays', async ({ page }) => {
   isNew();
   api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.5 }];

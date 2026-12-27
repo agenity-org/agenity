@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,7 +124,13 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	}
 	spec.Goal = "" // a person gives it
 	var err error
-	if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
+	spec.Where = cmp.Or(spec.Where, r.PlaceFor(spec.AgentSlug), "here")
+	if !slices.ContainsFunc(r.Choices().ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
+		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
+	}
+	if spec.Where != "here" {
+		spec.RepoURL, spec.GitProvider, spec.noAccount = r.farRepositoryFor(name)
+	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
 		return nil, nil, err
 	}
 	if err := r.checkSkills(spec.Skills); err != nil {

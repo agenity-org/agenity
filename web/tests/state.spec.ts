@@ -90,6 +90,21 @@ test.describe('the Claude sign-in of an agent has ended', () => {
   });
 });
 
+test('an agent on another computer shows its place, and what it waits for', async ({ page }) => {
+  const at = (state: string, says = '') => ({ where: 'kubernetes', branch: 'agenity/one', far: { place: 'Kubernetes', state, says } });
+  const says = 'Somebody has to sign in to Claude in its terminal.';
+  api.sessions = [agent('one', at('sign_in', says)), agent('two')];
+  await open(page);
+  await expect(row(page, 'one')).toContainText('Sign in to Claude');
+  await expect(row(page, 'two')).not.toContainText('Kubernetes');
+  await details(page, 'one');
+  await expect(inspector(page)).toContainText(says);
+  api.sessions = [agent('one', at('runs')), agent('two')];
+  await expect(row(page, 'one')).toContainText('· Kubernetes');
+  await expect(inspector(page)).toContainText('Runs on');
+  await expect(inspector(page)).not.toContainText(says);
+});
+
 test('the limit of the plan is told in the time of the person, until the agent goes on', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-06-01T08:00:00Z'));
   const limit = (until: string) => ({ halt: { kind: 'limit', until, answered: '2026-06-01T07:30:00Z' } });

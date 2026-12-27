@@ -77,6 +77,9 @@ type underWay struct {
 	sync.Mutex        // two that answer at a time would press keys for each other
 	gateway    bool   // the agent may use its ANTHROPIC_API_KEY
 	words      string // of a program that asks nothing: what it shows when it takes messages
+	// begins is closed when the program of the agent starts, after what comes before it in the
+	// same terminal. It is nil when nothing does.
+	begins <-chan struct{}
 }
 
 // AnswerFirstQuestions answers what claude-code asks at its start, and waits for the words
@@ -91,6 +94,13 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 	defer one.Unlock()
 	defer answering.Delete(sess)
 	defer sess.Starting(false)
+	if one.begins != nil {
+		select {
+		case <-one.begins:
+		case <-sess.Done():
+			return false
+		}
+	}
 	if one.words != "" {
 		return waitForWords(sess, one.words, longestLoad)
 	}

@@ -159,6 +159,7 @@ func TestTheSetupOfANewInstallation(t *testing.T) {
 func TestWhatAPersonChoosesInTheSetup(t *testing.T) {
 	const kubernetes = "version: agenity.org/v1\nkind: place\nid: cluster\nname: Our cluster\ntrust: checked\nready: true\n"
 	s, state := setupServer(t, kubernetes)
+	wayTo(t, s, "cluster")
 	if can := s.rt.Choices().ForAgents().Places; len(can) != 1 || can[0].ID != "here" {
 		t.Errorf("before a person chose, a lead can choose from %+v", can)
 	}
@@ -229,6 +230,7 @@ name: Our cluster
 trust: own
 ready: true
 `)
+	wayTo(t, s, "cluster")
 	v := missing(t, s)
 	if a := v.Subscriptions.Accounts; len(a) != 1 || !a[0].Installation || a[0].Name != "Our models" {
 		t.Errorf("the models: %+v", a)

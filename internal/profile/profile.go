@@ -4,8 +4,8 @@
 // always override the preset's values. Three presets are shipped today:
 //
 //	minimal     — hobby Podman (local container, local JWT auth)
-//	standard    — generic K8s (operator spawner, local JWT auth, PVC)
-//	enterprise  — OpenOvan OpenOva instance (operator spawner, Keycloak OIDC, Cilium)
+//	standard    — generic K8s (local JWT auth, PVC)
+//	enterprise  — OpenOvan OpenOva instance (Keycloak OIDC, Cilium)
 //
 // The daemon does not check OIDC sign-ins and refuses to start with that mode:
 // enterprise needs CHEPHERD_AUTH_MODE=none and a sign-in gate in front.
@@ -23,7 +23,7 @@ import (
 // Profile is the materialised set of options for one chepherd deployment.
 type Profile struct {
 	Name        string // "minimal" | "standard" | "enterprise" | "" (none)
-	Spawner     string // "podman-sidecar" | "operator" | "direct"
+	Spawner     string // "podman-sidecar": how agents start that run here
 	AuthMode    string // "local" | "none"; "oidc" stops the start (auth.New)
 	OIDCIssuer  string // shown on /healthz, not used
 	StorageType string // "local-volume" | "pvc"
@@ -35,36 +35,27 @@ type Profile struct {
 //
 //  1. Individual CHEPHERD_SPAWNER / CHEPHERD_AUTH_MODE / etc.
 //  2. CHEPHERD_PROFILE preset
-//  3. Auto-detection (KUBERNETES_SERVICE_HOST present → operator/local)
-//  4. Built-in default (minimal)
+//  3. Built-in default (minimal)
 func Resolve() Profile {
 	name := strings.ToLower(strings.TrimSpace(os.Getenv("CHEPHERD_PROFILE")))
-	p := Profile{Name: name}
+	p := Profile{Name: name, Spawner: "podman-sidecar"}
 
 	// Step 1: preset values
 	switch name {
 	case "minimal":
-		p.Spawner = "podman-sidecar"
 		p.AuthMode = "local"
 		p.StorageType = "local-volume"
 		p.TLSMode = "none"
 	case "standard":
-		p.Spawner = "operator"
 		p.AuthMode = "local"
 		p.StorageType = "pvc"
 		p.TLSMode = "none"
 	case "enterprise":
-		p.Spawner = "operator"
 		p.AuthMode = "oidc"
 		p.StorageType = "pvc"
 		p.TLSMode = "mesh"
 	default:
-		// No profile → auto-detect K8s / fall through to minimal.
-		if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-			p.Spawner = "operator"
-		} else {
-			p.Spawner = "podman-sidecar"
-		}
+		// No profile → as minimal.
 		p.AuthMode = "local"
 		p.StorageType = "local-volume"
 		p.TLSMode = "none"

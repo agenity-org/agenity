@@ -83,6 +83,11 @@ type SessionInfo struct {
 	// Set non-empty only when Role == RoleShepherd. Teams this shepherd oversees.
 	Shepherding []string `json:"shepherding,omitempty"`
 
+	// Where is the place in which it runs when that is not this installation, and Far how it
+	// is there; see elsewhere.go.
+	Where string    `json:"where,omitempty"`
+	Far   *FarState `json:"far,omitempty"`
+
 	// PID of the spawned child process (the actual agent CLI — claude,
 	// qwen-code, etc). Surfaces in the dashboard right pane "Process" card.
 	PID int `json:"pid,omitempty"`
@@ -309,6 +314,7 @@ type Runtime struct {
 	teamTexts     sync.Mutex     // held while the text of a team is replaced; whoever takes mu too takes it after this one
 	comeBack      bool           // BringBack runs
 	stopping      bool           // the daemon ends
+	far           elsewhere      // agents on other computers
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
@@ -331,7 +337,7 @@ type Runtime struct {
 	stateName        string           // the same as the person named it
 	stateLinks       []string         // the links on the way from there, as they were at the start
 	containerRuntime ContainerRuntime // podman | docker | bare
-	spawner          AgentSpawner     // podman-sidecar | operator | direct (#127)
+	spawner          AgentSpawner
 
 	programs map[string]programStarter // by the place, see programs.go
 	voice    voices
@@ -823,11 +829,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if err := os.MkdirAll(filepath.Join(stateDir, "agents"), 0o700); err != nil {
 		return nil, err
 	}
-	// AgentSpawner is the pluggable strategy that decides how the agent
-	// container/Pod is brought up (#127). Today's default is the local
-	// container runtime; setting CHEPHERD_SPAWNER=operator switches to
-	// the K8s CRD path when bp-chepherd-operator is installed.
-	spawner, err := NewAgentSpawner(DefaultSpawnerMode(), cr)
+	spawner, err := NewAgentSpawner(os.Getenv("CHEPHERD_SPAWNER"), cr)
 	if err != nil {
 		return nil, fmt.Errorf("spawner init: %w", err)
 	}
@@ -1008,6 +1010,10 @@ type SpawnSpec struct {
 	// approved it. See plan.go.
 	Goal string
 
+	// Where is the place in which it runs, by its ID in the register. "" is this installation.
+	Where     string
+	noAccount bool // see farRun.NoAccount
+
 	startedBy string   // the ID of the agent that asked for it, "" when a person did
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
@@ -1049,6 +1055,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
 		spec.StatSheet.TokenBudgetUSD = firstUSD
+	}
+	if spec.Where == "here" {
+		spec.Where = "" // one word for it from here on, also in what is saved
+	}
+	if spec.Where != "" {
+		return r.spawnFar(spec)
 	}
 	if err := r.settleFolder(&spec); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w: %w", ErrFolder, err)
@@ -1253,9 +1265,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// SessionRef gets appended after we know the session ID below.
 	ag := r.agentRecord(d, spec)
 	env = append(env, "CHEPHERD_PVC_HANDLE="+ag.PVCHandle)
-	// Delegate to the configured AgentSpawner (#127). The local path
-	// returns argv ready for ptyhost to exec; future K8s paths return a
-	// PodName instead and the ptyhost streams from there.
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn ENTER (mode=%s argv=%v)\n", spec.Name, r.spawner.Mode(), forLog(argv))
 	mounts, err := r.mounts(spec.place, spec.folder)
 	if err != nil {
@@ -1276,9 +1285,6 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn OK (LocalArgv=%v)\n", spec.Name, forLog(artifact.LocalArgv))
-	if artifact.PodName != "" {
-		return nil, nil, fmt.Errorf("runtime.Spawn: PodName attach path not yet implemented (set CHEPHERD_SPAWNER=podman-sidecar)")
-	}
 	spawnArgv, spawnEnv := artifact.LocalArgv, artifact.LocalEnv
 
 	// Spawn the PTY child via ptyhost
@@ -1377,6 +1383,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		info.RepoURL = r.deriveRepoURL(spec.Cwd)
 	}
 
+	return r.started(d, spec, info, s, ag, spawnEnv, &registered)
+}
+
+// started is the end of every start: from here on the agent is one of the list.
+func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *session.Session, ag *agententity.Agent, spawnEnv []string, registered *bool) (*SessionInfo, *session.Session, error) {
+	id := info.ID
 	act := &sessionActivity{created: time.Now()}
 
 	// #172 — link this session to the Agent record created above
@@ -1396,7 +1408,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 			_ = r.saveLocked(d)
 		}
 		r.mu.Unlock()
-		_ = r.stopContainer(spec.place, closeClient(s))
+		if run := r.farOf(id); run != nil {
+			_ = r.stopFar(run, s)
+		} else {
+			_ = r.stopContainer(spec.place, closeClient(s))
+		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errStopping)
 	}
 	info.Icon, info.Paused = d.icon, d.paused
@@ -1415,7 +1431,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	is, _ := r.standingLocked(spec.Name)
 	hooks := append([]func(*session.Session, string){}, r.spawnHooks...)
 	r.mu.Unlock()
-	registered = true
+	*registered = true
 
 	if spec.ByPerson && spec.folder.real != "" {
 		if err := r.addPersonsFolder(spec.folder.real); err != nil {
@@ -1442,10 +1458,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// the OCI runtime silently fails to start it — the session looks
 	// healthy from the spawn pipeline's perspective but the PTY is
 	// forever silent.
-	go func() {
-		r.postSpawnContainerCheck(kept, spec.Name, 2*time.Second)
-		r.fetchClone(kept, spec.Name, spec.folder.real, spawnEnv)
-	}()
+	if spec.Where == "" {
+		go func() {
+			r.postSpawnContainerCheck(kept, spec.Name, 2*time.Second)
+			r.fetchClone(kept, spec.Name, spec.folder.real, spawnEnv)
+		}()
+	}
 	for _, h := range hooks {
 		h(s, spec.Name)
 	}
@@ -1689,7 +1707,7 @@ func (r *Runtime) markExited(id string) {
 	// Failed exits (non-zero) stay visible so the operator can see
 	// what went wrong and inspect the final pane content. One that is started
 	// again after an early end is shown with the reason meanwhile.
-	if again && r.containerRuntime != nil {
+	if again && r.containerRuntime != nil && info.Where == "" {
 		_ = r.containerRuntime.StopContainer(container) // docker keeps its name else
 	}
 	if code == 0 || again {
@@ -2526,8 +2544,8 @@ func (r *Runtime) stop(name, only string) error {
 	}
 	r.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: removed from registry (session id %s)\n", name, id)
-	stayed := false
-	if s != nil {
+	stayed, far := false, r.farOf(id)
+	if s != nil && far == nil {
 		stayed = closeClient(s)
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: PTY closed\n", name)
 	}
@@ -2537,7 +2555,11 @@ func (r *Runtime) stop(name, only string) error {
 	// before broadcast so the next List() doesn't include a row whose
 	// container is still up (small race avoided).
 	var still error
-	if r.containerRuntime != nil {
+	if far != nil {
+		if err := r.stopFar(far, s); err != nil {
+			still = fmt.Errorf("%q: %w", name, err)
+		}
+	} else if r.containerRuntime != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: calling containerRuntime.StopContainer\n", name)
 		if err := r.stopContainer(place, stayed); err != nil {
 			still = fmt.Errorf("%q: %w: %v", name, errStillRuns, err)
@@ -2756,7 +2778,7 @@ type claudeExtras struct {
 func (info *SessionInfo) talksIn() string { return cmp.Or(info.claudeHome, info.AgentHomeDir) }
 
 func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
-	if !register.IsClaude(info.AgentSlug) {
+	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
 		return claudeExtras{}
 	}
 	var bestPath string
@@ -2997,6 +3019,9 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	}
 	defer release()
 	src, dst := agents[0], agents[1]
+	if src.Where != "" || dst.Where != "" {
+		return nil, fmt.Errorf("runtime.Handoff: a conversation stays on its computer, and %q and %q run on two. Start another agent of the same name there: it goes on from the branch", source, target)
+	}
 	from := ""
 	if src.ClaudeUUID != "" {
 		if from, err = r.transcript(src.talksIn(), src.ClaudeUUID, src.Cwd, src.folder); err != nil {

@@ -23,29 +23,36 @@ To verify JWKS publication (#225 row B2 + #296):
   curl -s http://localhost:8080/.well-known/jwks.json | jq '.keys[0].kty'
   # Expected: "EC"
 
-For agent spawning:
-  With the settings of this chart no agent starts. On Kubernetes chepherd
-  looks for an operator that is not built yet, and each start ends with
-  "operator spawner not yet wired". Agents in pods of their own are not
-  built either.
+Where the agents run:
+{{- if .Values.elsewhere.kubernetes.enabled }}
+  Each in a Pod of its own, in the namespace "{{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }}". A small
+  second program creates them. Agenity itself has no right in the cluster.
+  Choose "Kubernetes" in the setup of the page.
 
-  What works is one Pod, with the agents beside the daemon. They are not
-  separated from it: they share its resources, and they can use all that
-  the Pod's account may do in the cluster. It needs:
+    kubectl --namespace {{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }} get pods -l agenity.org/pods-of={{ include "chepherd.fullname" . }}
 
-  1. `--set rbac.agentSpawn=false`. With true the Pod's account may read,
-     change and delete the Secrets of the namespace and create Pods there,
-     so the agents could too. False is the default, but an upgrade with
-     `--reuse-values` keeps the true of an earlier version;
-{{- if and .Values.serviceAccount.create .Values.rbac.agentSpawn }}
-     IN THIS RELEASE IT IS TRUE.
+{{- if not .Values.elsewhere.kubernetes.admissionPolicy }}
+
+  This chart brings no admission policy for these Pods (elsewhere.kubernetes.admissionPolicy).
+  The cluster needs one of its own: without any, the second program can create
+  every Pod in that namespace, also one that reads its Secrets.
 {{- end }}
-  2. an image that also holds the agents' programs (image.repository);
-     the default image does not;
-  3. two settings, for which the chart has no value:
+
+  The network rules around them count only when the network of the cluster
+  keeps to NetworkPolicies. They hold no Claude sign-in: a person signs in for
+  each agent, in a window of the page.
+{{- else }}
+  Nowhere yet: this image holds no program of an agent. Give each agent a Pod
+  of its own with
+
+    --set elsewhere.kubernetes.enabled=true
+{{- end }}
+
+  The other way is one Pod, with the agents beside the daemon. They are not
+  separated from it and share its resources. That needs an image that also
+  holds the agents' programs (image.repository), and one setting:
 
   kubectl --namespace {{ .Release.Namespace }} set env statefulset/{{ include "chepherd.fullname" . }} \
-    CHEPHERD_SPAWNER=podman-sidecar \
     CHEPHERD_MCP_URL=ws://127.0.0.1:{{ .Values.chepherd.mcpListenPort }}/mcp/ws
 
 Configure further via `helm upgrade --set ...` or a values.yaml override.

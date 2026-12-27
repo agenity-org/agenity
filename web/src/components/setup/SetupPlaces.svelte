@@ -1,5 +1,7 @@
 <!--
   SetupPlaces: where agents may run. The lead chooses only from the places that are ticked here.
+  Each says what it costs, who can read what runs there, and what it still needs. The daemon asks
+  the places themselves, so that is what is so now.
 
   Props:
     onchange()   a place was allowed or taken away, or its account came or went
@@ -58,6 +60,9 @@
       busy = false;
     }
   }
+  const price = (p) => (p.usd_per_hour ? `About $${Number(p.usd_per_hour.toFixed(2))} for each hour.` : p.trust === 'own' ? 'It costs nothing more.' : '');
+  const readers = { own: 'Nobody else can read what runs there.', checked: 'Somebody checked these computers.' };
+
   const remove = (v) => async () => {
     await ask(`/vault/${encodeURIComponent(v.id)}`, 'DELETE');
     await load();
@@ -80,7 +85,10 @@
             <input type="checkbox" checked={p.chosen} disabled={!p.ready} aria-describedby={`about-${p.id}`} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = p.chosen; allow(p.id, on); }} />
             <b>{p.name}</b>{#if p.installation}<span class="mark">from your installation</span>{/if}
           </label>
-          <p id={`about-${p.id}`}>{p.about} {p.usd_per_hour ? `About $${p.usd_per_hour} for each hour.` : ''} {p.ready ? '' : 'No agent runs there yet.'}</p>
+          <div id={`about-${p.id}`}>
+            <p>{p.about} {readers[p.trust] ?? ''} {price(p)}</p>
+            {#if !p.ready}<p class="needs">No agent runs there yet. {entry?.missing ?? ''}</p>{/if}
+          </div>
           {#if entry?.account}
             {#each vault.filter((v) => v.provider === entry.account) as v (v.id)}
               <ul class="entries"><Entry name={v.label || p.name} says="Connected" remove={remove(v)} /></ul>
@@ -107,5 +115,6 @@
 <style>
   .place { padding: 0.55rem 0.8rem; background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
   .place p { margin: 0.1rem 0 0.2rem 1.65rem; }
+  .place .needs { color: var(--warn); }
   .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; color: var(--calm-fg-muted); font-size: 0.85rem; }
 </style>
