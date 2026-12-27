@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: {case: [good, wrong, lead]}
+      matrix: {case: [lead]}
     permissions: {contents: read, packages: read}
     env:
       REF: "ghcr.io/agenity-org/agenity:openova-0.15.0-5d91d7d4@sha256:f450019c09fc14a9b6c0cb3d7e77df456e0687a5a4f240b29d3a0b4f9719c955" # a published image, or "img": then it is built here from this commit

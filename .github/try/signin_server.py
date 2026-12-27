@@ -37,11 +37,14 @@ PLAIN = 'The stand-in answers.'
 def texts(c): return [c] if isinstance(c, str) else [t for p in c or [] for t in ([p.get('text', '')] if p.get('type') == 'text' else [])]
 
 
+def said(c): return [t for t in texts(c) if not t.lstrip().startswith('<')]  # not what Claude Code itself puts in between, which names the older messages again
+
+
 def leads(b):
     told, tools = b.get('messages') or [], [t.get('name', '') for t in b.get('tools') or []]
-    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(texts(m.get('content')))), default=-1)
+    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(said(m.get('content')))), default=-1)
     if not tools or at < 0: return PLAIN
-    knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(texts(told[at]['content'])))
+    knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(told[at]['content'])))
     got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
     if not knock: return PLAIN
     name = lambda n: next((t for t in tools if t == n or t.endswith('_' + n)), n)
