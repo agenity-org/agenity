@@ -14,7 +14,7 @@ func (r *Runtime) OnAnswer(keep func(HumanInboxEntry) bool) {
 func (r *Runtime) NameNow(id string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d := r.desired[id]; d != nil && d.led != "" { // for the person there is one lead all the time
+	for d := r.desired[id]; d != nil && d.led != ""; d = r.desired[id] { // for the person there is one lead all the time
 		id = d.led
 	}
 	return r.nowLocked(Caller{ID: id})

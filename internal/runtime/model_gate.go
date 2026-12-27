@@ -135,7 +135,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	}
 	for _, id := range c.above {
 		a := r.desired[id]
-		if a != nil && a.led != "" { // the money is that of the next lead by now
+		for a != nil && a.led != "" { // the money is that of the next lead by now
 			a = r.desired[a.led]
 		}
 		if a != nil && !slices.Contains(rows, a) {
