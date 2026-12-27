@@ -1,0 +1,134 @@
+##### in a container, no account, no model
+arg /usr/local/bin/lean-coder
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+text state/agents/a1/home/.claude/CLAUDE.md (5417 bytes, b97a7247c491054a38d5d074caf)
+text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
+text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
+text state/agents/a1/home/.claude/skills/role/SKILL.md (635 bytes, 31eb865ff52275c9d63eff92e5c9)
+text state/agents/a1/home/.claude/skills/team-orientation/SKILL.md (1166 bytes, 6dd84e82c4ca4dfc3bf0ba805a6)
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in a container, every account, a model and a prompt
+arg /usr/local/bin/lean-coder
+arg --model
+arg source/model-1
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+text state/agents/a1/home/.claude/CLAUDE.md (5417 bytes, b97a7247c491054a38d5d074caf)
+text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
+text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
+text state/agents/a1/home/.claude/skills/role/SKILL.md (635 bytes, 31eb865ff52275c9d63eff92e5c9)
+text state/agents/a1/home/.claude/skills/team-orientation/SKILL.md (1166 bytes, 6dd84e82c4ca4dfc3bf0ba805a6)
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in the person's home, no account, no model
+arg /usr/local/bin/lean-coder
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
+##### in the person's home, every account, a model and a prompt
+arg /usr/local/bin/lean-coder
+arg --model
+arg source/model-1
+env CHEPHERD_AGENT_NAME=a1
+env CHEPHERD_FORCE_BAREEXEC=1
+env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
+env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
+env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
+env CHEPHERD_TOKEN=SECRET
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
+also state/agents-folders.json
+also state/agents-passwd
+also state/agents-registry/UUID.json
+file state/sessions/a1/.mcp.json
+{
+  "mcpServers": {
+    "agenity": {
+      "args": [
+        "mcp",
+        "--url",
+        "ws://127.0.0.1:1/mcp"
+      ],
+      "command": "PROGRAM",
+      "env": {
+        "CHEPHERD_AGENT_NAME": "a1",
+        "CHEPHERD_TOKEN": "${CHEPHERD_TOKEN}"
+      }
+    }
+  }
+}
+
