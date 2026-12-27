@@ -139,7 +139,7 @@
     </div>
     <label class="field">
       <span>Team name</span>
-      <input type="text" bind:value={teamName} placeholder="my-team" />
+      <input type="text" bind:value={teamName} placeholder="my-team" autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
   </header>
 
@@ -233,4 +233,8 @@
   .cell.on:hover { background: color-mix(in srgb, var(--accent-2, #87ceeb) 12%, transparent); }
   .skills-grid tbody tr:hover { background: color-mix(in srgb, var(--fg, #f5f5f5) 3%, transparent); }
   .hint { color: var(--fg-muted, #888); font-size: 0.85rem; }
+  @media (max-width: 719px) {
+    .head { flex-direction: column; align-items: stretch; }
+    .field { flex: none; }
+  }
 </style>

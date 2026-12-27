@@ -18,12 +18,13 @@
     onselect(sel): callback when operator finalises a selection
 -->
 <script>
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import DiscoveryTree from './DiscoveryTree.svelte';
   import RepoByAddress from './RepoByAddress.svelte';
   import { NO_ANSWER, wordsOf } from '../../lib/answer.js';
 
-  let { selectedRepo = $bindable(null), onselect } = $props();
+  // need: what this step still waits for, in one line; '' when a repo is chosen.
+  let { selectedRepo = $bindable(null), need = $bindable(''), onselect } = $props();
 
   // Per-provider PAT-create helper links. #235 architect-locked
   // 2026-05-30 (operator quote *"we need to ask for github go
@@ -150,11 +151,14 @@
     selectedRepo = null; // the other account found it
   }
 
-  function openCard(id) {
+  let stage = $state(null);
+  async function openCard(id) {
     if (id === mode) return;
     mode = id;
     selectedRepo = null;
     newSandboxName = ''; pasteToken = ''; pasteURL = ''; connectError = ''; chosen = ''; // typed for the other card
+    await tick(); // on a phone the rest of the step begins below the screen
+    stage?.querySelector('.below')?.scrollIntoView({ block: 'nearest' });
   }
 
   const builtinProvider = $derived(providers.find(p => (p.kind || '') === 'embedded' || p.id === 'embedded'));
@@ -170,13 +174,22 @@
     };
     onselect?.(selectedRepo);
   }
+  // A phone begins a line with a capital letter, and people write spaces: the name is made
+  // of what was typed, and "Selected" shows it.
+  const asName = (typed) => typed.trim().toLowerCase().replace(/[\s_]+/g, '-');
   // #682 — with every key, so Next is enabled as soon as the name is valid, and
   // off again when it is not.
   function typeName() {
-    const name = newSandboxName.trim();
+    const name = asName(newSandboxName);
     if (SANDBOX_NAME.test(name)) pickBuiltin(name);
     else selectedRepo = null;
   }
+  $effect(() => {
+    need = selectedRepo ? '' : !mode ? 'Choose where the code is to go on.'
+      : mode === 'builtin' ? (newSandboxName.trim() ? 'Change the name to go on.' : 'Give the repo a name to go on.')
+      : mode === 'address' ? 'Give the address of the repository to go on.'
+      : account && !showPasteFor[mode] ? 'Choose a repository to go on.' : 'Connect the account to go on.';
+  });
   function pickRemote(repo) {
     selectedRepo = {
       kind: mode,
@@ -265,7 +278,7 @@
   }
 </script>
 
-<div class="stage2">
+<div class="stage2" bind:this={stage}>
   <h2>Where's the code?</h2>
   <p class="lead">Choose where your repository lies. An account that is connected shows its repositories below.</p>
 
@@ -313,10 +326,14 @@
           type="text"
           bind:value={newSandboxName}
           placeholder="my-repo"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
           oninput={typeName}
         />
-        {#if newSandboxName && !SANDBOX_NAME.test(newSandboxName.trim())}
-          <p class="hint name-hint">Use lowercase letters, digits, hyphens — 3 to 40 chars.</p>
+        {#if newSandboxName && !SANDBOX_NAME.test(asName(newSandboxName))}
+          <p class="hint name-hint">Use 3 to 40 letters, digits or hyphens.</p>
         {/if}
         <p class="hint">A new name makes a new repo on launch. A name you used before opens that repo again.</p>
       </div>

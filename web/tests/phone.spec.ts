@@ -63,24 +63,35 @@ test('a tap opens the menu of an agent, and what one taps is 40 px', async ({ pa
   expect(menu.y + menu.height).toBeLessThanOrEqual(844);
 });
 
-test('the keyboard of a phone does not hide the line one writes in', async ({ page }) => {
+for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the line one writes in, on a screen of ${tall}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: tall });
   // A real keyboard makes only the visible part of the page smaller.
-  await page.addInitScript(() => {
-    const v = Object.assign(new EventTarget(), { height: 844, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1 });
+  await page.addInitScript((tall) => {
+    const v = Object.assign(new EventTarget(), { height: tall, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1 });
     Object.defineProperty(window, 'visualViewport', { value: v });
-    Object.assign(window, { keyboard: (height: number) => { v.height = 844 - height; v.dispatchEvent(new Event('resize')); } });
-  });
+    Object.assign(window, { keyboard: (height: number) => { v.height = tall - height; v.dispatchEvent(new Event('resize')); } });
+  }, tall);
+  const takes = Math.round(tall * 0.42);
   const keyboard = (height: number) => page.evaluate((h) => (window as any).keyboard(h), height);
   const a = await agenity('none');
   await opens(page, a);
   await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Talk' }).click();
   const write = page.getByTestId('transcript-compose'), send = page.getByTestId('transcript-send');
   await write.fill('written on a phone');
-  await keyboard(336);
-  for (const l of [write, send]) await expect.poll(async () => { const b = await box(l); return b.y + b.height; }).toBeLessThanOrEqual(508);
+  await keyboard(takes);
+  for (const l of [write, send]) await expect.poll(async () => { const b = await box(l); return b.y + b.height; }).toBeLessThanOrEqual(tall - takes);
   expect((await box(page.getByTestId('phone-tabs'))).y).toBeGreaterThanOrEqual(0);
   await send.click();
   await expect(page.getByTestId('transcript-row').filter({ hasText: 'written on a phone' })).toBeVisible();
   await keyboard(0);
-  await expect.poll(async () => { const b = await box(send); return b.y + b.height; }).toBeGreaterThan(700);
+  await expect.poll(async () => { const b = await box(send); return b.y + b.height; }).toBeGreaterThan(tall - 144);
+  // In a terminal what is left above the keyboard belongs to the agent.
+  await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Work' }).click();
+  await tab(page, 'mine').click();
+  await page.locator('.xterm').click();
+  await keyboard(takes);
+  await expect(page.locator('.topbar')).toBeHidden();
+  await expect.poll(async () => (await box(page.locator('.term-pane'))).height).toBeGreaterThan(tall - takes - 80);
+  await keyboard(0); // the cursor stays in the terminal
+  await expect(page.locator('.topbar')).toBeVisible();
 });

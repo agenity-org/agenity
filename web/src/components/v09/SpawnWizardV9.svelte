@@ -47,6 +47,7 @@
   let templateId = $state('');
   let template = $state(null);
   let repo = $state(null);
+  let repoNeed = $state(''); // what Stage 2 still waits for
   let agents = $state([]);
   let teamName = $state(team);
   let saveAsRecipe = $state(false);
@@ -122,7 +123,21 @@
     if (!teamName || teamName === defaultTeamName(before)) teamName = defaultTeamName(t); // a name that the person wrote stays
   }
 
-  function launchedThenClose() { onclose?.(); }
+  function launchedThenClose(first) { onclose?.(first); }
+
+  let body = $state(null);
+  // Every step begins at its top.
+  $effect(() => { current; if (body) body.scrollTop = 0; });
+  // The keyboard of a phone takes half of the screen: the field one writes in stays in sight.
+  $effect(() => {
+    if (!body) return;
+    const watch = new ResizeObserver(() => {
+      const field = document.activeElement;
+      if (body?.contains(field) && field.matches('input, textarea')) field.scrollIntoView({ block: 'center' });
+    });
+    watch.observe(body);
+    return () => watch.disconnect();
+  });
 
   // #252 — Launch primary CTA hoisted from Stage 6's body into the
   // outer wizard footer so it's always visible regardless of stage
@@ -160,11 +175,11 @@
 
   <WizardStepper steps={stepLabels} current={current} locked={current === 6 && launchController.launching} onnavigate={jumpTo} />
 
-  <div class="body">
+  <div class="body" bind:this={body}>
     {#if current === 1}
       <Stage1Shape bind:selectedId={templateId} onselect={selectTemplate} />
     {:else if current === 2}
-      <Stage2Repo bind:selectedRepo={repo} />
+      <Stage2Repo bind:selectedRepo={repo} bind:need={repoNeed} />
     {:else if current === 3}
       <Stage3Skills
         template={template}
@@ -203,7 +218,7 @@
     <button type="button" class="back" onclick={back} disabled={current === 1}>← Back</button>
     <button type="button" class="cancel" onclick={() => onclose?.()}>Cancel</button>
     {#if current < 6}
-      {#if current === 2 && !canAdvance}<span class="why-not">Choose where the code is to go on.</span>{/if}
+      {#if current === 2 && !canAdvance && repoNeed}<span class="why-not">{repoNeed}</span>{/if}
       <button type="button" class="next" onclick={next} disabled={!canAdvance}>Next →</button>
     {:else}
       <!-- #252 — Launch CTA hoisted into outer footer, always visible regardless of stage body scroll. -->
@@ -250,4 +265,19 @@
   .why-not { margin-left: auto; align-self: center; font-size: 0.82rem; color: var(--fg-muted, #888); }
   .why-not + .next { margin-left: 0; }
   .back:disabled, .next:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
+
+  /* A phone: the buttons stay on one line, and what the step waits for has a line of its own. */
+  @media (max-width: 719px) {
+    .foot { flex-wrap: wrap; gap: 0.35rem; padding: 0.6rem; }
+    .back, .cancel, .next { padding: 0.5rem 0.65rem; white-space: nowrap; min-height: 40px; }
+    .cancel { padding: 0.5rem 0.3rem; }
+    .why-not { order: -1; flex: 0 0 100%; margin: 0; }
+    .why-not + .next { margin-left: auto; }
+    /* Safari enlarges the whole page when one taps into a field with smaller letters. */
+    .wiz :global(:is(input:not([type='checkbox']), select, textarea)) { font-size: 16px !important; }
+  }
+  /* Little height is left above the keyboard of a phone: it belongs to the field. */
+  @container wizard (max-height: 420px) {
+    .head, .wiz :global(.stepper) { display: none; }
+  }
 </style>

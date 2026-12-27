@@ -27,7 +27,7 @@
                          agents share one sign-in it always takes that place.
 -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick as drawn } from 'svelte';
 
   // autostart=true: begin the OAuth flow on mount so the parent's
   // "+ Connect Claude account" click goes straight to "Spawning
@@ -103,6 +103,7 @@
     }
   }
 
+  let card = $state(null);
   function pollForOAuthURL() {
     let attempts = 0;
     const tick = async () => {
@@ -116,6 +117,8 @@
           oauthURL = d.url;
           oauthStatus = 'Click the link below to authorise, then paste the code that Claude shows you.';
           oauthBusy = false;
+          await drawn(); // on a phone the link and the field for the code stand below the screen
+          card?.scrollIntoView({ block: matchMedia('(max-width: 719px)').matches ? 'start' : 'nearest' });
           return;
         }
       } catch {}
@@ -182,7 +185,7 @@
   }
 </script>
 
-<div class="claude-connect">
+<div class="claude-connect" bind:this={card}>
   {#if !oauthMode && !autostart}
     <header>
       <h4>Connect a Claude account</h4>
@@ -224,7 +227,7 @@
       </div>
       <label class="onprem-row">
         <span>Step 2 — Paste the code Claude showed you</span>
-        <input type="text" bind:value={oauthCode} placeholder="e.g. abc123#xyz789" autocomplete="off" />
+        <input type="text" bind:value={oauthCode} placeholder="e.g. abc123#xyz789" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
       </label>
       <label class="onprem-row">
         <span>Label <em class="optional">(optional)</em></span>
