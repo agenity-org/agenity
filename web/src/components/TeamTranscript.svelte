@@ -6,7 +6,7 @@
 -->
 <script>
   import { agentIdentity } from '../lib/agentIdentity.js';
-  import { notAnswered } from '../lib/agentHalt.js';
+  import { notAnswered, timesHere } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
   import { aloud } from '../lib/aloud.svelte.js';
 
@@ -547,6 +547,9 @@
         <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
              Consecutive same-author messages (3-min window) suppress the chip;
              recipient appears inline (▸ name) ONLY when not a broadcast. -->
+        {#if m.kind === 'alert:shift'}
+          <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
+        {:else}
         <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>
           <span class="chip-col">
             <!-- #709.9 — chip always rendered; grouped rows reveal it on
@@ -585,6 +588,7 @@
           </span>
           <span class="ts" title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</span>
         </article>
+        {/if}
       {/each}
     {/each}
     {#if !transcript.messages?.length}
@@ -691,6 +695,7 @@
   .msg.alert-question { border-left-color: #f1c40f; background: rgba(241,196,15,0.04); }
   .msg.alert-accomplishment { border-left-color: #5cd57f; background: rgba(92,213,127,0.04); }
   .row1 { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
+  .shift { margin: 0.5rem 0; text-align: center; color: var(--fg-muted, #666); font-size: 0.8rem; }
   .kind-label { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.4rem; border-radius: 3px; text-transform: lowercase; }
   .kind-label.kind-failure { background: rgba(231,76,60,0.18); color: #e74c3c; }
   .kind-label.kind-stuck { background: rgba(243,156,18,0.18); color: #f39c12; }

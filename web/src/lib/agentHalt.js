@@ -14,6 +14,9 @@ export function haltAdvice(s) {
     : 'Its Claude sign-in has ended. The agent goes on after you sign in again.';
 }
 
+// timesHere writes the times in a line of Agenity as the person's clock shows them.
+export const timesHere = (line) => line.replace(/at (\d{4}-\d\d-\d\dT[\d:]+Z)/g, (_, t) => clock(t));
+
 // Which agents have got the message m of Talk and not answered it, and why. halt.answered
 // is when an agent answered last.
 export function notAnswered(m, sessions) {
@@ -30,7 +33,7 @@ export function notAnswered(m, sessions) {
 }
 
 // "at 15:08" where the person is, with the day when that is not today.
-function clock(until) {
+export function clock(until) {
   const t = new Date(until);
   const time = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (t.toDateString() === new Date().toDateString()) return `at ${time}`;

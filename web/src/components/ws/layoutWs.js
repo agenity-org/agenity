@@ -105,10 +105,11 @@ export function gridOf(configs) {
 // paneAgents names the agents that a terminal pane may be given without a person
 // choosing them: workers that run, oldest first. This is the only such rule. A
 // supervising agent, or one that no longer runs, is shown only when picked. One that
-// is being started again keeps its pane.
+// is being started again keeps its pane. The lead before and the one after it have none: for
+// the person there is one lead.
 export function paneAgents(sessions) {
   return (sessions || [])
-    .filter((s) => !s.exited && (s.live !== false || s.coming_back?.state === 'starting') && s.role !== 'shepherd')
+    .filter((s) => !s.exited && (s.live !== false || s.coming_back?.state === 'starting') && s.role !== 'shepherd' && !['next', 'before'].includes(s.shift))
     .sort(byAge)
     .map((s) => s.name);
 }
@@ -219,10 +220,12 @@ export function setLeafConfig(tree, leafId, config) {
   return rec(tree);
 }
 
-// newNames are the agents that have another name than before: the old name to the new.
+// newNames are the agents that have another name than before: the old name to the new. When
+// another agent has the old name now, as the next lead does, what belongs to the name stays.
 export function newNames(before, now) {
+  const taken = new Set((now || []).map((s) => s.name));
   const was = new Map((before || []).filter((s) => s.agent_id).map((s) => [s.agent_id, s.name]));
-  return new Map((now || []).filter((s) => was.has(s.agent_id) && was.get(s.agent_id) !== s.name).map((s) => [was.get(s.agent_id), s.name]));
+  return new Map((now || []).filter((s) => was.has(s.agent_id) && was.get(s.agent_id) !== s.name && !taken.has(was.get(s.agent_id))).map((s) => [was.get(s.agent_id), s.name]));
 }
 // followNames gives each pane of a renamed agent its new name. A pane finds its agent by it.
 export function followNames(layout, names) {

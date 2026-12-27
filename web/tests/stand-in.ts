@@ -47,6 +47,7 @@ export async function standIn() {
     vault: [] as any[],
     claude: [] as any[], // the Claude accounts
     logins: [] as any[], // the windows in which a person signs in to one
+    handOver: true, // agents hand over to the next subscription by themselves
     accountInUse: '', // why the daemon does not remove a Claude account
     messages: [] as any[], // of the team, in Talk
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
@@ -242,7 +243,11 @@ export async function standIn() {
     const [, window] = path.match(/^\/api\/v1\/claude-logins\/([^/]+)$/) ?? [];
     if (window) return json(s.logins.find((l) => l.id === window) ?? { error: 'This window has ended. Start again.' }, s.logins.some((l) => l.id === window) ? 200 : 404);
     const [, whom] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)$/) ?? [];
-    if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), 'use' in body ? { use: body.use } : { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (path === '/api/v1/claude-accounts' && method === 'PATCH') { s.handOver = body.hand_over; return json({}); }
+    const [, moves] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)\/hand-over$/) ?? [];
+    if (moves && s.accountInUse) return json({ error: s.accountInUse }, 400);
+    if (moves) { s.claude.find((a) => a.id === moves).moves = true; return json({ id: moves }); }
     if (whom && s.accountInUse) return json({ error: s.accountInUse }, 409);
     if (whom) { s.claude = s.claude.filter((a) => a.id !== whom); return json({ id: whom }); }
     if (path === '/api/v1/git-providers' && method === 'POST') {
@@ -282,7 +287,7 @@ export async function standIn() {
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,
-      '/api/v1/claude-accounts': { accounts: s.claude },
+      '/api/v1/claude-accounts': { accounts: s.claude, hand_over: s.handOver },
       [`/api/v1/teams/${talk}/messages`]: { channel: { name: talk, members: s.sessions.filter((x) => x.team === talk && talk !== 'default').map((x) => x.name) }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };

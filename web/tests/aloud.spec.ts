@@ -73,7 +73,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(page.getByTestId("transcript-compose")).toHaveValue("");
     expect(await read(page), "neither the old message nor the own one").toEqual([]);
 
-    await comes(page, { ...from("lead", "Write the page"), delivered: ["helper"] }, from("lead", "**What** is the name of the shop?\n\n- I suggest `Blue`."));
+    await comes(page, { ...from("lead", "Write the page"), delivered: ["helper"] }, from("lead", "A new lead goes on with this.", { kind: "alert:shift" }), from("lead", "**What** is the name of the shop?\n\n- I suggest `Blue`."));
     await expect(state(page)).toHaveText("Reading what lead wrote.");
     expect(await read(page), "only what is for the person").toEqual(["What is the name of the shop?"]);
     expect(await listening(page), "it does not hear itself").toBe(0);
