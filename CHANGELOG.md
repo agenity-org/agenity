@@ -16,12 +16,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **An installation can bring its Git server** ([example](README.md)), with an account or for each person to connect their own.
 - **The Board works with GitLab and Gitea too,** also with Forgejo and with the Gitea that Agenity starts itself. You see the issues of your repository and move them as you do on GitHub. It shows up to 500 of them, not 100, and says when there are more.
 - **Agents read and write tickets.** They see the issues of the repository that they work in, on all three servers, and need no token for it. A lead makes tickets, changes them and gives them to its helpers; a helper writes only in the one that it was given. Each text says which agent wrote it.
+- **You choose the voice.** Under "Settings", "Voice", you say first how good it should be, then where it runs, and try it right there: your browser; small models on your own machine, where what you say stays; better ones at ioGrid, as soon as ioGrid offers them; or a service of your own by its address. One can listen and another speak. You can also switch it off, and on again later.
+- **The small voice needs no account.** Agenity fetches it once, about 1 GB, and runs it in a container of its own with up to 2 GB of memory. It understands 14 languages and speaks English. It needs podman or Docker; without them the choice says what to do.
+- **An installation can bring its own voices** as files of `kind: voice` ([example](README.md)).
 
 ### Changed
 
 - **New work always has a repository on a Git server.** A folder that only Agenity knows is not offered any more.
-- **The settings show the same four parts** under "Accounts & Providers".
+- **The settings show the same four parts,** under "Accounts & Providers" and "Voice".
 - **A lead keeps the state of its work in tickets,** one for each piece. Where the repository has none, it writes a file as before.
+- **The settings can be read on a phone.** Their sections lie in a row at the top there.
 
 ### Fixed
 

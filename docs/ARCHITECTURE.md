@@ -38,8 +38,9 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Daemon | `cmd/run.go` | Built and used: `agenity run` |
 | Runtime: agents, teams, secrets | `internal/runtime/` | Built and used |
 | Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
-| Registers: programs, sources of models, places, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
+| Registers: programs, sources of models, places, voices, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
 | Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
+| Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
@@ -65,7 +66,7 @@ the secret files and the briefing (role, peers, skills, canon), makes a credenti
 agent.
 
 **What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
-with which models and prices, which places, which Git servers the installation brings. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
+with which models and prices, which places, which voices, which Git servers the installation brings. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
 entries and replaces them by their `id`; it counts without a restart, and an entry that is wrong is refused with the reason. An entry can
 start any program and name any address for a key, so nobody but the installation writes there. The fields are described in
 `internal/register/register.go`.
@@ -92,11 +93,19 @@ one that a person connected, or the `key_file` of a source, which the installati
 stored account goes before it. An agent of OpenCode never sees that key, its calls go through the daemon; another program gets it as it gets
 a stored one. Where agents run without containers they share the daemon's user and can read the file.
 
-**Talking aloud** is done by the page (`web/src/lib/voice.js`), with the browser or with a source of the register that has `speech`. Such a
-source is not for agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to
-`POST /api/v1/speech/listen`; `POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key
-(`internal/runtimehttp/speech.go`) and keeps neither the sound nor the words. When the source does not answer, the browser does it for a
-minute, and the page says so.
+**Talking aloud** is done by the page (`web/src/lib/voice.js`), with the browser or with a voice of the register. A person chooses it in the
+setup or in the settings (`web/src/components/setup/SetupVoice.svelte`, `GET` and `PUT /api/v1/voice`), listening and speaking apart from
+each other if they want. Until then it is a source of the register that has `speech`, and without one the browser. Such a source is not for
+agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to `POST /api/v1/speech/listen`;
+`POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
+neither the sound nor the words. When the voice does not answer, the browser does it for a minute, and the page says so once.
+
+**A voice that Agenity starts itself** (`internal/runtime/voice.go`) is a container beside the agents, `agenity-voice-<id>-<daemon>`, made
+by `StartProgram` in `internal/runtime/programs.go` with the image, the arguments and the limits that stand in the register. It has no
+rights and no log, it answers only with a key that is new at each start, and its port is open to this machine only. It counts as ready when
+it has said a word and written it down. When it ends it is started again, four times in a row at most; then the choice shows the reason.
+After another choice it may finish the sentence under way, for a minute at most. Without containers Agenity starts none; an installation
+names the address of a service that it runs itself.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
@@ -117,7 +126,7 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic. The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
@@ -224,6 +233,8 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
 | Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
+| What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
@@ -244,10 +255,10 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
-notes, connected peers, and grants made with the tool `agenity.grant_channel`. **The end** ends the agents too and waits for them, up to 15
-seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and the live state, such as the
-terminals, is in the memory of one process. A second daemon on the same folder ends at once and says so (`daemon.lock`),
-where the file system has locks.
+notes, connected peers, and grants made with the tool `agenity.grant_channel`. **The end** ends the agents and the program of a voice too
+and waits for them, up to 15 seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and
+the live state, such as the terminals, is in the memory of one process. A second daemon on the same folder ends at once and says so
+(`daemon.lock`), where the file system has locks.
 
 ## 6. Who may reach what
 

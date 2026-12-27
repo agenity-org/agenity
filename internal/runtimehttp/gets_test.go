@@ -82,6 +82,7 @@ func everythingKept(t *testing.T, dir, db string) map[string]string {
 func TestAGETChangesNothing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("CHEPHERD_REGISTER_DIR", noVoiceOutside(t))
 	state, db := t.TempDir(), filepath.Join(t.TempDir(), "agenity.db")
 	store, err := sqlite.NewStore(t.Context(), db)
 	if err != nil {

@@ -6,12 +6,11 @@
 -->
 <script>
   import { onMount } from "svelte";
-  import { aloud } from "../../lib/aloud.svelte.js";
+  import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { askService } from "../../lib/speech.js";
-  import { listenerSays, spokenLanguage, waysOf } from "../../lib/voice.js";
+  import { listenerSays, spokenLanguage } from "../../lib/voice.js";
 
-  let ways = $state.raw(null); // after the daemon has said whether there is a service
+  const ways = $derived(waysNow());
   let hearing = $state(""); // what the service does with the sound: listens, hears or writes
   let listener = $state("");
   let note = $state("");
@@ -28,11 +27,14 @@
 
   onMount(() => {
     ({ all: languages, now: language } = spokenLanguage());
-    askService().then((s) => { ways = waysOf(s); });
+    askWays();
     aloud.start = start;
     return stop;
   });
-  $effect(() => { aloud.listens = can.listen; aloud.reads = can.read; });
+  $effect(() => {
+    aloud.listens = can.listen; aloud.reads = can.read;
+    if (aloud.team && ways?.off.listen && ways.off.read) stop();
+  });
 
   const nameOf = (l) => { try { return new Intl.DisplayNames([navigator.language], { type: "language" }).of(l); } catch { return l; } };
   const at = (what) => `/api/v1/teams/${encodeURIComponent(aloud.team)}/${what}`;
@@ -51,9 +53,15 @@
     stream = new EventSource(at("stream") + (token ? "?token=" + encodeURIComponent(token) : ""));
     stream.addEventListener("tick", load);
     stream.onopen = load; // what came while it was not there, at the start and after a break
-    poll = setInterval(load, 15000); // for a stream that broke
+    poll = setInterval(() => { load(); if (ways.waits) askWays(); }, 15000); // for a stream that broke
     load();
-    hear();
+    hear(); // in the click: some browsers listen only then
+    const mine = run, before = ways.hears(language);
+    // Another one may have been chosen, or be ready now. It takes over as long as nobody has spoken.
+    askWays().then(() => {
+      if (mine !== run || words || hearing === "hears" || ways.hears(language) === before) return;
+      note = ""; deaf(); hear();
+    });
   }
   function stop() {
     run++;
@@ -109,7 +117,7 @@
     while (line.length) {
       const m = line.shift();
       reads = m.author;
-      voice = ways.read(m.body, language);
+      voice = ways.read(m.body, language, (w) => { note = w; });
       await voice.done;
       if (mine !== run) return;
     }
@@ -130,7 +138,7 @@
   <section class="aloud" aria-label="Talking aloud" data-testid="talk-aloud-state">
     <span>Aloud with <strong>{aloud.team}</strong></span>
     <span role="status">
-      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
+      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
     </span>
     {#if words && !reads}<q>{words}</q>{/if}
     {#if unsent}<button type="button" onclick={() => { note = ""; send(unsent); }}>Send it again</button>{/if}

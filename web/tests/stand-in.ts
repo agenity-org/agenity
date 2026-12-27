@@ -12,6 +12,7 @@ const TYPES: Record<string, string> = {
 };
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
+const VOICES = JSON.parse(readFileSync(new URL('./voices.json', import.meta.url), 'utf8')); // before anybody has chosen
 const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
 const TEMPLATES = [
   { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
@@ -48,7 +49,8 @@ export async function standIn() {
     logins: [] as any[], // the windows in which a person signs in to one
     accountInUse: '', // why the daemon does not remove a Claude account
     messages: [] as any[], // of the team, in Talk
-    speech: { name: '', listens: false, speaks: false, languages: [] as string[] }, // the service that listens and speaks
+    voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
+    voices: [] as any[], // bodies of the calls that choose a voice
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
@@ -116,7 +118,7 @@ export async function standIn() {
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: accounts.find((a) => a.id === s.chosen.git_account)?.id ?? accounts[0]?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
-      voice: { on: !!s.speech.name, name: s.speech.name },
+      voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
   }
 
@@ -178,7 +180,18 @@ export async function standIn() {
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
-    if (path === '/api/v1/speech') return json(s.speech);
+    if (path === '/api/v1/speech') return json({ listen: s.voice.listen, speak: s.voice.speak });
+    if (path === '/api/v1/voice' && method === 'PUT') {
+      s.voices.push(body);
+      const who = (half: 'listens' | 'speaks', p: any) => {
+        if (!p.voice) return { ...p, name: '', languages: [], state: 'off' };
+        const v = s.voice.voices.find((v: any) => v.id === p.voice);
+        return { ...p, name: p.voice === 'browser' ? '' : v.name, languages: v[half].languages ?? [], ...(p.place === 'here' ? { state: 'starting', reason: 'It fetches its models, only this once: 12 of 708 MB are here.' } : { state: 'ready' }) };
+      };
+      const { key, ...own } = body.own ?? {};
+      s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };
+    }
+    if (path === '/api/v1/voice') return json(s.voice);
     if (path === '/api/v1/folders/trusted') {
       if (body.folder !== s.untrusted) return json({ error: 'no such folder' }, 400);
       s.untrusted = '';

@@ -19,6 +19,7 @@ program needs a new release. An agent that is to choose other agents has nothing
 | `providers` | a source of models: its address, the interface it speaks, how it takes a key, its models with context, longest answer, price and limits |
 | `places` | where an agent can run: beside the daemon, in a container, in a Pod, on a computer of somebody else; its price, how far it is trusted, whether it is ready |
 | `skills` and `roles` | what an agent is told to be. They are files already |
+| `voices`, since 28 December 2026 | who writes down what a person says and reads the answers out, and where that can run ([ADR 0006](0006-voices-to-choose-from.md)) |
 
 Added on 28 December 2026: `git`, a Git server that the installation brings, with a token in a file or without one.
 

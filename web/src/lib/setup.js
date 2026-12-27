@@ -27,7 +27,10 @@ export function holds(setup, step) {
     case 'subscriptions': return some(setup.subscriptions.accounts.map((a) => (a.label && !a.installation && a.label !== a.name ? `${a.name} (${a.label})` : a.name)));
     case 'git': return some(setup.git.accounts.map((a) => a.name));
     case 'places': return some(setup.places.all.filter((p) => p.chosen).map((p) => p.name));
-    default: return setup.voice.on ? setup.voice.name || 'On' : 'Your browser';
+    default: {
+      const { listen, speak } = setup.voice, name = (h) => (h.state === 'off' ? '' : h.name || 'Your browser');
+      return [...new Set([name(listen), name(speak)])].filter(Boolean).join(', ') || 'Off';
+    }
   }
 }
 

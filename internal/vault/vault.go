@@ -58,6 +58,10 @@ var KnownProviders = map[string]ProviderMeta{
 		DefaultEnv:  "GITEA_TOKEN",
 		Description: "Gitea personal access token",
 	},
+	"voice-service": {
+		Label:       "Your own voice service",
+		Description: "The key of the service that listens and speaks for you, see Voice in the settings",
+	},
 	"custom": {
 		Label:       "Custom env var",
 		DefaultEnv:  "",

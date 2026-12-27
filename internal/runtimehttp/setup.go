@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/speech"
 )
 
 // The first steps of a person: an account for the models, a Git account, the places where
@@ -85,8 +86,8 @@ type setupView struct {
 		All  []setupPlace `json:"all"`
 	} `json:"places"`
 	Voice struct {
-		On   bool   `json:"on"`
-		Name string `json:"name,omitempty"`
+		Listen runtime.VoiceNow `json:"listen"`
+		Speak  runtime.VoiceNow `json:"speak"`
 	} `json:"voice"`
 }
 
@@ -139,8 +140,10 @@ func (s *Server) setupNow() (v setupView, err error) {
 	}
 	v.Places.Done = len(can.Places) > 0
 
-	if service, ok := s.rt.SpeechService(); ok {
-		v.Voice.On, v.Voice.Name = true, service.Name
+	for half, now := range map[string]*runtime.VoiceNow{speech.Listens: &v.Voice.Listen, speech.Speaks: &v.Voice.Speak} {
+		voice, _, done := s.rt.Speech(half)
+		done()
+		*now = voice
 	}
 	for step, done := range map[string]bool{"subscriptions": v.Subscriptions.Done, "git": v.Git.Done, "places": v.Places.Done} {
 		if !done {

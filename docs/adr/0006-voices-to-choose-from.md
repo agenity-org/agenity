@@ -1,0 +1,71 @@
+# 0006: Voices to choose from
+
+- Status: accepted, 28 December 2026
+- Patterns: configuration as data (registers); ports and adapters; supervision with bounded restarts; graceful degradation
+
+## The problem
+
+A person talks with their lead aloud. Until now the browser did the listening and the reading, or a speech service that the
+installation had to bring. Browsers differ: Firefox cannot listen, Chrome sends the sound to its maker, and many voices sound like a
+machine. A person could choose nothing, and could not switch it off.
+
+## The decision
+
+**1. Voice is an extra that a person chooses, or leaves out.** First how good it should be, then where it runs. Listening and speaking
+can be chosen apart from each other. Until somebody chooses, it is as before: the speech service of the installation, else the browser.
+
+**2. The voices are a register** ([ADR 0002](0002-registers-instead-of-lists-in-the-code.md)), `kind: voice`. An entry says in words for
+a person what the voice is good at, what it needs and what it costs, and for the daemon which model listens and which speaks, in which
+languages, and in which places it can run: `browser`, `here`, `kubernetes`, `iogrid`, `service`. What a place needs on this machine, and
+whether an address answers, is measured when somebody looks. What cannot be used says why in one line.
+
+**3. One interface to all of them: OpenAI's audio API.** The daemon speaks it, adds the key and passes the sound through. So the small
+models, ioGrid and a service of one's own differ in an address only, and the lead speaks with its own answers: no second model stands
+between it and the person.
+
+**4. Agenity starts a program through one small interface,** `StartProgram(place, order)` in `internal/runtime/programs.go`. The order
+stands in the register: the image by its digest, its arguments, its limits and what it keeps. `here` is a container beside the agents,
+with the podman or docker that they use, without rights, on a file system that it cannot write, with a key of its own, and only this
+machine reaches its port. For a cluster there is only the refusal so far. At ioGrid nothing is started, its service is there already.
+
+**5. Ready means that it has spoken and listened.** The server says that it is well before its models are there. So the daemon lets it
+say one word and write that down. A program that ends is started again, four times in a row at most, then the choice says why it does not
+work. After another choice it finishes the sentence that it is working on.
+
+**6. When the chosen voice does not answer, the browser does it,** and the page says so once.
+
+**7. No sound and no word is kept.** The log of the container is switched off, and an error names the status of the service and never its
+answer, which could repeat what was said.
+
+## The small models: which program
+
+Looked for on 28 December 2026: an open image with a licence that allows to pass it on, kept up by its makers, for amd64 and arm64, that
+listens and speaks on a processor over this interface.
+
+| Program | Licence | amd64 and arm64 | Kept up | Why, or why not |
+|---|---|---|---|---|
+| **Server of llama.cpp**, `ghcr.io/ggml-org/llama.cpp`, `server-b13728` | MIT | both | every day | **Taken.** It listens and speaks in one program, takes a key, keeps no sound, is small (about 310 MB packed), and runs the bigger models too where there is a graphics card |
+| LocalAI 5.3.1 | MIT | both | every week | It does both, but keeps each sound that it makes as a file, and fetches its engines apart, by names that move |
+| Speaches 0.9.0-rc.3 | MIT | both | last change in April 2026 | It does both, but nobody has worked on it for eight months |
+| Kokoro-FastAPI | Apache-2.0 | both | yes | It only speaks, and has 1.5 GB |
+| whisper-server and kokoro-server of hwdsl2 | MIT | both | yes | Two containers, and they report their use to their maker unless one switches that off |
+| Server of whisper.cpp | MIT | amd64 | yes | It only listens |
+| openedai-speech | AGPL-3.0 | not looked at | archived | Nobody works on it any more |
+
+**The models** are Cohere Transcribe 2.0 Nano for listening (14 languages) and Kokoro 82M for speaking, both under Apache-2.0, in the
+form that the makers of llama.cpp publish. The register names each file by the commit of its repository, so nobody can put another one in
+its place. They have 708 MB, come once and stay in the folder of the daemon.
+
+**Measured** with the released program of that build outside of a container, on four cores of a server: ready five seconds after the start,
+download included; about 1.3 GB of memory with both models; a sentence of 3.6 seconds is spoken in 2.8 seconds and written down in 0.3, word
+for word. In silence it hears a few words that nobody said, so it matters that the page sends only what is loud enough.
+
+## What follows
+
+- Another voice, another model or a newer image is a change of a file, not a release.
+- An entry can start any image and send a key to any address, so only the installation writes registers, as before.
+- Without containers, as in one Pod, Agenity starts no program. The installation starts the service itself and writes its address as the
+  place `here` ([README](../../README.md)).
+- The small voice speaks English only. In another language the browser reads.
+- Rejected: an engine inside of Agenity (cgo, and a release for each model); a second language model that talks with the person in place of
+  the lead (it would answer for somebody who does the work); the newest image by its tag (it could be another one tomorrow).

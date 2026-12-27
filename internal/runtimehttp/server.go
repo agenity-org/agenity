@@ -318,6 +318,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
+	mux.HandleFunc("GET /api/v1/voice", s.voiceNow)
+	mux.HandleFunc("PUT /api/v1/voice", s.voiceChoose)
 	mux.HandleFunc("/api/v1/vault", s.vaultRoot)
 	mux.HandleFunc("/api/v1/vault/", s.vaultByID)
 	mux.HandleFunc("/api/v1/vault/providers", s.vaultProviders)

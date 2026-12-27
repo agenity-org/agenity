@@ -49,6 +49,9 @@
   const API = '/api/v1';
   let section = $state('appearance');
 
+  // The parts of the setup that stand together; the voice has a section of its own.
+  const PARTS = [SetupModels, SetupGit, SetupPlaces];
+
   // ---- Runtime / Global config ----
   let globalMd = $state('');
   let runtimeErr = $state('');
@@ -152,6 +155,7 @@
   const GROUPS = [
     { title: 'Workspace', items: [
       { id: 'appearance', label: 'Appearance', glyph: '◐' },
+      { id: 'voice', label: 'Voice', glyph: '♪' },
       { id: 'about', label: 'About', glyph: 'ⓘ' },
     ] },
     { title: 'Fleet', items: [
@@ -215,6 +219,11 @@
           </div>
           <p class="aaa">Scales every pane, the roster, the inspector, and the live terminal alike.</p>
         </div>
+
+      {:else if section === 'voice'}
+        <h2>Voice</h2>
+        <p class="lede">Speak with your lead, and let its answers be read to you.</p>
+        <SetupVoice onchange={setupChanged} />
 
       {:else if section === 'about'}
         <h2>workspaces</h2>
@@ -302,8 +311,8 @@
 
       {:else if section === 'accounts'}
         <h2>Accounts & Providers</h2>
-        {#each STEPS as s, i (s.id)}
-          {@const Part = [SetupModels, SetupGit, SetupPlaces, SetupVoice][i]}
+        {#each STEPS.slice(0, PARTS.length) as s, i (s.id)}
+          {@const Part = PARTS[i]}
           <section class="setup-part" aria-labelledby={`settings-${s.id}`}>
             <h3 id={`settings-${s.id}`}>{s.name}</h3>
             <Part onchange={setupChanged} />
@@ -448,4 +457,15 @@
   .skill-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.3rem; }
   .tag { font-size: 0.62rem; color: var(--calm-fg-muted); background: var(--calm-chip); border: 1px solid var(--calm-border); border-radius: 5px; padding: 0.05rem 0.35rem; }
   .canon-host { min-height: 22rem; }
+
+  @media (max-width: 700px) { /* the sections lie in a row above: beside them there is no room to read */
+    .settings-overlay { padding: 0; }
+    .settings-card { flex-direction: column; max-height: none; border: 0; border-radius: 0; }
+    .settings-nav { width: auto; flex-direction: row; align-items: center; padding: 0.4rem; border-right: 0; border-bottom: 1px solid var(--calm-border); }
+    .nav-title, .nav-group { display: none; }
+    .nav-scroll { flex-direction: row; overflow: auto hidden; }
+    .nav-item, .nav-close { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
+    .nav-close { margin: 0 0 0 0.4rem; }
+    .settings-body { padding: 1rem 0.9rem; }
+  }
 </style>
