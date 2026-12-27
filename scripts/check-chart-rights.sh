@@ -49,4 +49,15 @@ for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images=
 	fi
 done
 
+# The small voice has no rights either, and only Agenity gets to it.
+voice() { helm template chepherd deploy/chart --set voice.small.enabled=true; }
+if voice | grep -E '^kind: (Cluster)?Role(Binding)?$'; then
+	echo "FAIL: the voice comes with rights in the cluster"
+	exit 1
+fi
+if [ "$(voice | grep -c '^kind: NetworkPolicy$')" != 1 ] || ! voice | grep -A1 'name: AGENITY_VOICE_SMALL_URL' | grep -q 'value: http://chepherd-voice.default.svc:8080$'; then
+	echo "FAIL: the voice is open to everybody, or Agenity does not know where it is"
+	exit 1
+fi
+
 echo "OK: the daemon has no rights in the cluster, and the program that creates Pods has the few that it needs"

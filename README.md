@@ -50,7 +50,7 @@ You can talk with your lead aloud. Until you choose something else, your browser
 | Voice | What it is good for | Where it runs |
 |---|---|---|
 | Your browser | Trying it. Some browsers cannot listen, and some send what you say to their maker | In your browser |
-| The small voice | Good enough on any computer. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there |
+| The small voice | Good enough on any computer. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
 | The better voice | It sounds like a person | At ioGrid, for credit that you have there. As long as ioGrid does not offer it, the choice says so |
 | Your own service | What you make of it | At an address that you give. Every service with the interface of OpenAI's audio API will do |
 

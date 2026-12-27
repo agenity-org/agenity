@@ -568,19 +568,6 @@ func (p *Projects) tell(ctx context.Context, project string, in *inbox, aboutLoc
 	}
 }
 
-// Private says that others may not see the code of a repository: a project of it says so. Its
-// agents may then run only where the owner of the computer cannot read it either.
-func (p *Projects) Private(repo string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, l := range p.led {
-		if l.Repo == repo && !l.Code && l.Ended.IsZero() {
-			return true
-		}
-	}
-	return false
-}
-
 // List are the projects for the page.
 func (p *Projects) List() []Shown {
 	all := p.list()

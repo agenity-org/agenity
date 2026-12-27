@@ -65,7 +65,7 @@ esac
 
 func (e *engine) takes(r *Runtime, name string) {
 	r.containerRuntime = map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[name]
-	r.voice.pace = voicePace{look: 10 * time.Millisecond, still: 10 * time.Second, pause: 10 * time.Millisecond, settled: time.Hour, lastWord: 10 * time.Second}
+	r.voice.pace = voicePace{look: 10 * time.Millisecond, still: 10 * time.Second, pause: 10 * time.Millisecond, unseen: 10 * time.Second, settled: time.Hour, lastWord: 10 * time.Second}
 }
 
 // nobodyThere is a register in which no test asks a service outside.
@@ -201,13 +201,13 @@ func TestTheVoicesToChoose(t *testing.T) {
 		t.Error("whoever only looks starts nothing")
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-	if o, ok := option(t, r, "small", register.OnKubernetes); !ok || !strings.Contains(o.Missing, "on a cluster yet") {
+	if o, ok := option(t, r, "small", register.OnKubernetes); !ok || !strings.Contains(o.Missing, "voice.small.enabled") {
 		t.Errorf("on a cluster: %+v", o)
 	}
 	if _, ok := option(t, r, "small", register.Here); ok {
 		t.Error("a daemon on a cluster has no machine of its own")
 	}
-	if err := r.ChooseVoice(VoiceChoice{Listen: VoicePick{"small", register.OnKubernetes}}); err == nil || !strings.Contains(err.Error(), "on a cluster yet") {
+	if err := r.ChooseVoice(VoiceChoice{Listen: VoicePick{"small", register.OnKubernetes}}); err == nil || !strings.Contains(err.Error(), "voice.small.enabled") {
 		t.Errorf("chosen all the same: %v", err)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
@@ -695,5 +695,43 @@ esac
 		if strings.HasSuffix(f, ".wav") || f == filepath.Join(dir, "tmp") && sizeOf(f) > 0 {
 			t.Errorf("a file is left: %s", f)
 		}
+	}
+}
+
+// On a cluster the installation has set the program up, and Agenity neither starts nor ends it.
+func TestTheSmallVoiceOfACluster(t *testing.T) {
+	r, e := voiceEngine(t, "podman")
+	calls := make(chan string, 100)
+	ear := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		calls <- q.URL.Path + " " + q.Header.Get("Authorization")
+		if strings.HasSuffix(q.URL.Path, "/speech") {
+			_, _ = w.Write(speech.Silence)
+			return
+		}
+		_, _ = w.Write([]byte(`{"text":"Hello."}`))
+	}))
+	defer ear.Close()
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+	t.Setenv("CHEPHERD_VOICE_SMALL_URL", ear.URL)
+	if o, ok := option(t, r, "small", register.OnKubernetes); !ok || o.Missing != "" {
+		t.Fatalf("it is there, and the page says %q", o.Missing)
+	}
+	small := VoicePick{"small", register.OnKubernetes}
+	if err := r.ChooseVoice(VoiceChoice{Listen: small, Speak: small}); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(10 * time.Second); how(r) != "ready ready"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatalf("it is %s", how(r))
+		}
+	}
+	if call := <-calls; call != "/v1/audio/speech " {
+		t.Errorf("the first call is %q", call)
+	}
+	if err := r.ChooseVoice(VoiceChoice{}); err != nil {
+		t.Fatal(err)
+	}
+	if e.starts() > 0 {
+		t.Error("a container was started here")
 	}
 }
