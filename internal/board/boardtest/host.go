@@ -44,6 +44,7 @@ type Host struct {
 
 	mu     sync.Mutex
 	issues []*Issue
+	before []*Issue // what a list shows, when it stands
 	labels []string // of the repository; the number of one is its place and 101
 	asked  []string // method, path and body of each change
 	came   int      // requests of any kind
@@ -270,9 +271,25 @@ func page[T any](r *http.Request, size string, largest int, all []T) []T {
 	return all[from:min(from+per, len(all))]
 }
 
+// ListStands lets the lists show from now on what there is now, as the one of GitHub does for a while.
+func (h *Host) ListStands() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.before = []*Issue{}
+	for _, i := range h.issues {
+		copied := *i
+		copied.Labels, copied.Assignees = slices.Clone(i.Labels), slices.Clone(i.Assignees)
+		h.before = append(h.before, &copied)
+	}
+}
+
 // list has the newest issues first, as all three do.
 func (h *Host) list(state, open string, pulls bool) (found []*Issue) {
-	for _, i := range slices.Backward(h.issues) {
+	issues := h.issues
+	if h.before != nil {
+		issues = h.before
+	}
+	for _, i := range slices.Backward(issues) {
 		if (state == "all" || i.Closed == (state != open)) && (pulls || !i.Pull) {
 			found = append(found, i)
 		}
