@@ -23,7 +23,10 @@ account: anthropic-api
 offers: {anthropic-messages: "https://api.anthropic.com"}
 env: ANTHROPIC_API_KEY
 get_key: https://console.anthropic.com/settings/keys
-models: [{id: claude-opus-5-6, leads: true}, {id: claude-sonnet-5-6}, {id: claude-haiku-5-5}]
+models: # 27 December 2026, https://platform.claude.com/docs/en/about-claude/pricing
+  - {id: claude-opus-5-6, leads: true, price: {in: 4, cached: 0.20, out: 20}}
+  - {id: claude-sonnet-5-6, price: {in: 2, cached: 0.10, out: 10}}
+  - {id: claude-haiku-5-5, price: {in: 0.10, cached: 0.01, out: 0.50, long: {over: 100000, in: 0.50, cached: 0.05, out: 2.50}}}
 ---
 version: agenity.org/v1
 kind: provider

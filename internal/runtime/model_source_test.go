@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -186,6 +187,57 @@ func TestTheKeyOfAModel(t *testing.T) {
 	pick.ClaudeTokenID, pick.Env = "", []string{"DEEPSEEK_API_KEY=k-given"}
 	if got, _, err := startsWith(t, r, home, pick); err != nil || !slices.Contains(got.Env, "DEEPSEEK_API_KEY=k-given") {
 		t.Errorf("with a key that comes with the start: %v", err)
+	}
+}
+
+// The key that the installation brings is an account like any other: agents and the page find it,
+// and one that a person stores goes before it.
+func TestTheKeyOfTheInstallation(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "opencode"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(bin, "opencode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	write(t, filepath.Join(dir, "house.yaml"), "version: agenity.org/v1\nkind: provider\nid: house\nname: Our models\naccount: house-api\nkey_file: "+filepath.Join(dir, "key")+
+		"\noffers: {openai-chat: \"https://models.example.com/v1\"}\nmodels: [{id: big, leads: true}]\n")
+	register.Current()
+	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
+	spec := SpawnSpec{AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "house/big"}}
+	if _, _, err := startsWith(t, r, home, spec); !errors.Is(err, ErrNoKey) {
+		t.Errorf("before its key is there: %v", err)
+	}
+	write(t, filepath.Join(dir, "key"), "k-house\n")
+	program, _ := register.Current().Program("opencode")
+	s, _ := sourceOf(program, "house/big")
+	c := r.Choices().ForAgents()
+	if len(c.Providers) != 1 || c.Providers[0].ID != "house" || c.Providers[0].Accounts[0].ID != "installation:house-api" || len(c.Programs) != 1 {
+		t.Errorf("a lead hears: %+v", c)
+	}
+	if got := r.firstModel(program); got != "house/big" {
+		t.Errorf("an agent for which nobody chose a model gets %q", got)
+	}
+	for _, picked := range []string{"", "installation:house-api"} {
+		spec.ClaudeTokenID = picked
+		got, _, err := startsWith(t, r, home, spec)
+		if err != nil || r.gateKey(s, picked) != "k-house" || strings.Contains(strings.Join(got.Env, " "), "k-house") {
+			t.Errorf("with %q picked: %v, the agent has %v", picked, err, got.Env)
+		}
+	}
+	r.SetVault(&fakeVault{creds: map[string]fakeCred{"mine": {meta: VaultCredMeta{ID: "mine", Provider: "house-api"}, value: "k-mine"}}})
+	for picked, want := range map[string]string{"": "k-mine", "mine": "k-mine", "installation:house-api": "k-house"} {
+		if got := r.gateKey(s, picked); got != want {
+			t.Errorf("with a stored key and %q picked: %q", picked, got)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.keyFor("house-api", "installation:house-api"); got != "" {
+		t.Errorf("its file is gone, and the key is %q", got)
 	}
 }
 

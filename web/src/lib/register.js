@@ -38,6 +38,19 @@ export function models(reg, program) {
 /** The source that a choice of a model names, else undefined. */
 export const sourceOf = (reg, program, model) => sources(reg, program).find((s) => !s.own && model?.startsWith(s.id + '/'));
 
+/** What a person reads for a choice of a model. */
+export function modelName(reg, program, model) {
+  const named = sourceOf(reg, program, model);
+  const id = named ? model.slice(named.id.length + 1) : model;
+  const known = (named ? [named] : sources(reg, program)).flatMap((s) => s.models ?? []).find((m) => m.id === id);
+  return known?.name || model;
+}
+
+/** The keys that the installation brings, in the form of the stored ones. */
+export const ofInstallation = (reg) => [...new Map(reg.providers.flatMap((p) => p.accounts
+  .filter((a) => a.id.startsWith('installation:'))
+  .map((a) => [a.id, { ...a, provider: p.account, provider_label: p.name }]))).values()];
+
 /** The kinds of accounts that work for a program with that model. */
 export function accountKinds(reg, program, model) {
   const named = sourceOf(reg, program, model);

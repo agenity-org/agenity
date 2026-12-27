@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"os"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/register"
@@ -16,18 +15,13 @@ type SpeechService struct {
 }
 
 // SpeechService is the first source of the register that listens or speaks and that has a
-// key: one stored under Accounts, else the one of the installation.
+// key.
 func (r *Runtime) SpeechService() (SpeechService, bool) {
 	for _, p := range register.Current().Providers {
 		if p.Speech == nil {
 			continue
 		}
-		key := r.keyFor(p.Account, "")
-		if key == "" && p.Speech.KeyFile != "" {
-			b, _ := os.ReadFile(p.Speech.KeyFile) // it can come later than the register
-			key = strings.TrimSpace(string(b))
-		}
-		if key != "" {
+		if key := r.keyFor(p.Account, ""); key != "" {
 			return SpeechService{*p.Speech, p.Name, strings.TrimRight(p.Offers[register.OpenAIAudio], "/"), key}, true
 		}
 	}

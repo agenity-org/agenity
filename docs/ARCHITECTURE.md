@@ -68,6 +68,12 @@ entries and replaces them by their `id`; it counts without a restart, and an ent
 start any program and name any address for a key, so nobody but the installation writes there. The fields are described in
 `internal/register/register.go`.
 
+**The first agent** starts with the first message of a person. The daemon itself needs no model. `leadOn` in `web/src/lib/register.js` picks
+the program and the model: of the sources that have an account, the model with `leads`, then the one that did best at leading. An account is
+one that a person connected, or the `key_file` of a source, which the installation brings: then the first person has nothing to connect. A
+stored account goes before it. An agent of OpenCode never sees that key, its calls go through the daemon; another program gets it as it gets
+a stored one. Where agents run without containers they share the daemon's user and can read the file.
+
 **Talking aloud** is done by the page (`web/src/lib/voice.js`), with the browser or with a source of the register that has `speech`. Such a
 source is not for agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to
 `POST /api/v1/speech/listen`; `POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key
