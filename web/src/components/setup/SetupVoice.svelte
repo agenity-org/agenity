@@ -5,6 +5,7 @@
 
   Props:
     onchange(state)   after a choice, with the state that the daemon answers
+  finish() takes what is picked and not used yet, for who goes on without "Use this"; false: it cannot
 -->
 <script>
   import { onDestroy, onMount } from "svelte";
@@ -102,6 +103,13 @@
       error = why.message;
       look(); // it goes on as before, and a key that was stored can be a wrong one
     } finally { busy = false; }
+  }
+
+  export async function finish() {
+    if (!now || same) return true;
+    if (!complete) { error = "Fill in what is missing for this voice, or choose “Skip for now”."; return false; }
+    await save();
+    return !error;
   }
 
   // Trying it: the person hears a sentence, and sees one that they said.
@@ -251,10 +259,10 @@
   .fields input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
   .fields input::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   .fields input:focus-visible, .go:focus-visible, .link:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; font: inherit; font-weight: 700; cursor: pointer; }
+  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; font: inherit; font-weight: 700; cursor: pointer; }
   .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
   .now { margin: 1rem 0 0.4rem; }
-  p { margin: 0 0 0.3rem; }
+  p { margin: 0 0 0.3rem; color: inherit; }
   .try { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; }
   .bad { color: var(--calm-danger-text, #e74c3c); margin: 0 0 0.8rem; }
   .link { padding: 0.35rem 0.2rem; border: 0; background: none; color: var(--calm-accent-2-text, #87ceeb); font: inherit; text-decoration: underline; cursor: pointer; }

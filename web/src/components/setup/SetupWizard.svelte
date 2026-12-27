@@ -30,6 +30,7 @@
   let error = $state('');
   let busy = $state(false);
   let heads = $state({});
+  let parts = $state({});
 
   const last = $derived(open === STEPS.at(-1).id);
   const need = (step) => STEPS.find((s) => s.id === step).need;
@@ -50,6 +51,7 @@
   async function next() {
     if (busy) return;
     if (missing(open)) { error = need(open); return; }
+    if (await parts[open]?.finish?.() === false) return;
     if (!last) return show(STEPS[STEPS.findIndex((s) => s.id === open) + 1].id, 'pushState');
     if (setup.missing.length) {
       const back = setup.missing[0];
@@ -98,7 +100,7 @@
           <div id={`setup-${s.id}-part`} role="region" aria-labelledby={`setup-${s.id}`} hidden={!now} onsubmit={() => (error = '')}>
             {#if opened.includes(s.id)}
               <p class="why">{s.why}</p>
-              <Part onchange={reread} />
+              <Part bind:this={parts[s.id]} onchange={reread} />
               {#if now}
                 {#if error}<p class="bad" role="alert">{error}</p>{/if}
                 <div class="foot">
