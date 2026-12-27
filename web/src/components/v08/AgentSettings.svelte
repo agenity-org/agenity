@@ -9,6 +9,7 @@
 -->
 <script>
   import { onMount } from 'svelte';
+  import { EMPTY, loadRegister, models } from '../../lib/register.js';
   import { sentence } from '../../lib/lifecycle.js';
   let { agent, teams, onClose } = $props();
   const API = '/api-v08/v1';
@@ -152,6 +153,7 @@
   }
 
   onMount(() => {
+    loadRegister(API).then((r) => (register = r), () => {});
     promptDraft = agent?.system_prompt || '';
     renameDraft = agent?.name || '';
     const s = agent?.stat_sheet || {};
@@ -290,24 +292,24 @@
     skillsSaving = false;
   }
 
-  const MODEL_IDS = {
-    haiku:  'claude-haiku-5-5',
-    sonnet: 'claude-sonnet-5-6',
-    opus:   'claude-opus-5-6',
-    qwen:   'qwen-coder',  // non-claude; just show notice
-  };
+  // The models for this agent's program. One that is set and not among them stays a choice.
+  let register = $state(EMPTY);
+  const choices = $derived.by(() => {
+    const all = models(register, agent?.agent);
+    const now = skills.model_tier;
+    return now && !all.some((m) => m.value === now) ? [{ value: now, label: now }, ...all] : all;
+  });
+  // Every program reads its model when it starts. The conversation goes on after a restart.
+  let modelErr = $state('');
   async function applyModel() {
-    if (!skills.model_tier) return;
-    const modelId = MODEL_IDS[skills.model_tier] || skills.model_tier;
-    if (skills.model_tier === 'qwen') {
-      alert('Model change for qwen-code requires a restart. Save + restart from the right-click menu.');
-      return;
+    modelApplying = true; modelErr = '';
+    try {
+      await saveSkills();
+      const r = await fetch(`${API}/sessions/${encodeURIComponent(agent.name)}/restart`, { method: 'POST' });
+      if (!r.ok) modelErr = sentence((await r.json().catch(() => ({}))).error) || `This did not work (${r.status}). Try again.`;
+    } catch {
+      modelErr = 'No connection to Agenity. Try again.';
     }
-    modelApplying = true;
-    await fetch(`${API}/sessions/${agent.name}/send`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: `/model ${modelId}` }),
-    });
     modelApplying = false;
   }
 
@@ -436,13 +438,10 @@
           <p class="hint">Per-agent stat sheet — defaults shipped per role; override only what you want. Save patches the runtime.</p>
         <div class="settings-grid">
           <label>Context budget<input type="number" min="0" step="10000" bind:value={skills.context_budget} /></label>
-          <label>Model tier
+          <label>Model
             <select bind:value={skills.model_tier}>
               <option value="">(role default)</option>
-              <option value="haiku">haiku</option>
-              <option value="sonnet">sonnet</option>
-              <option value="opus">opus</option>
-              <option value="qwen">qwen</option>
+              {#each choices as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
             </select>
           </label>
           <label>Discipline weight<input type="number" min="0" max="3" step="0.1" bind:value={skills.discipline_weight} /></label>
@@ -457,9 +456,10 @@
           <label>Token budget $/session<input type="number" min="0" step="0.5" bind:value={skills.token_budget_usd} /></label>
         </div>
         <div class="row">
-          <button class="ghost" on:click={applyModel} disabled={!skills.model_tier || modelApplying} title="Send /model command to agent PTY — takes effect immediately for claude-code">{modelApplying ? 'Applying…' : '↪ Apply model now'}</button>
+          <button class="ghost" on:click={applyModel} disabled={!skills.model_tier || modelApplying} title="Another model counts from the next start. The conversation goes on.">{modelApplying ? 'Restarting…' : 'Save and restart'}</button>
           <button class="primary" on:click={saveSkills} disabled={skillsSaving}>{skillsSaving ? 'Saving…' : 'Save'}</button>
         </div>
+        {#if modelErr}<p class="err" role="alert">⚠ {modelErr}</p>{/if}
         </section>
       {:else if tab === 'canon'}
         <p class="hint">Team CLAUDE.md — every member reads this each tick (the Scrum Master via <code>read_canon</code> MCP). Shared across the whole team.</p>
