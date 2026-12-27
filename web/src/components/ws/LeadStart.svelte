@@ -19,6 +19,8 @@
   import Stage4Accounts from '../v09/Stage4Accounts.svelte';
   import { EMPTY, leadOn, loadRegister, loginOf } from '../../lib/register.js';
   import { NO_ANSWER } from '../../lib/answer.js';
+  import { onDestroy } from 'svelte';
+  import { aloud, canListen, listen, mayRead, spokenLanguage } from '../../lib/voice.js';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
@@ -85,6 +87,8 @@
     if (!ready || busy) return;
     busy = true;
     error = trust = '';
+    const spoke = !!ear;
+    quiet();
     try {
       const [all, folders, teams] = await Promise.all([read('/sessions'), read('/git-providers'), read('/teams')]);
       const there = all.sessions || [];
@@ -111,6 +115,7 @@
         try { trust = JSON.parse(text).trust || ''; } catch {}
         throw new Error(reason(text) || `HTTP ${r.status}`);
       }
+      aloud.wanted = spoke; // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);
@@ -124,6 +129,21 @@
     if (r?.ok) return start();
     error = r ? reason(await r.text()) : NO_ANSWER;
   }
+
+  // Speaking instead of typing. The words stand in the field, and the person sends them.
+  let ear = $state(null);
+  let deafWhy = $state('');
+  const canSpeak = canListen();
+  function speak() {
+    if (ear) return quiet();
+    let typed = says.trim();
+    const write = (words) => { says = [typed, words].filter(Boolean).join(' '); };
+    deafWhy = '';
+    mayRead();
+    ear = listen({ language: spokenLanguage().now, onWords: write, onSaid: (words) => { write(words); typed = says; }, onQuiet: () => { ear = null; }, onTrouble: (why) => { ear = null; deafWhy = why; } });
+  }
+  function quiet() { ear?.(); ear = null; }
+  onDestroy(quiet);
 
   function onkeydown(e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); start(); }
@@ -142,6 +162,13 @@
 
     <textarea rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy}
       placeholder="For example: a website for my coffee shop, with the menu and the opening hours"></textarea>
+
+    {#if canSpeak}
+      <p class="speak">
+        <button class="link" type="button" aria-pressed={!!ear} onclick={speak} disabled={busy}>{ear ? 'Stop listening' : 'Speak instead of typing'}</button>
+        <span role="status">{#if ear}Listening. Your browser turns your speech into text; Chrome, for example, sends the sound to Google for that.{:else}{deafWhy}{/if}</span>
+      </p>
+    {/if}
 
     <label class="tick"><input type="checkbox" bind:checked={existing} disabled={busy} /> It is about code that I already have</label>
     {#if existing}<div class="part"><Stage2Repo bind:selectedRepo={repo} /></div>{/if}
@@ -193,6 +220,7 @@
   .part :global(:is(.stage2, .stage4, .stage4at)) { padding: 0; }
   .part :global(:is(.stage2, .stage4, .stage4at) > :is(h2, .lead, .head)) { display: none; }
   .part :global(::placeholder) { color: var(--fg-muted, #888); opacity: 1; }
+  .speak { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
   .runs { margin-bottom: 1rem; font-size: 0.9rem; }
   .bad { color: var(--danger); }
   .link { padding: 0.35rem 0.2rem; border: 0; background: none; color: var(--accent-2); font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }

@@ -10,7 +10,7 @@
 -->
 <script>
   import { onDestroy, onMount, untrack } from "svelte";
-  import { canListen, canRead, listen, mayRead, read } from "../../lib/voice.js";
+  import { aloud, canListen, canRead, listen, mayRead, read, spokenLanguage } from "../../lib/voice.js";
 
   let { scope, messages, onWords, onSaid } = $props();
   let can = $state({ listen: false, read: false });
@@ -24,10 +24,7 @@
 
   onMount(() => {
     can = { listen: canListen(), read: canRead() };
-    languages = [...new Set(navigator.languages || [navigator.language])];
-    let last = "";
-    try { last = localStorage.getItem("ws-voice-language") || ""; } catch {}
-    language = languages.includes(last) ? last : languages[0] || "";
+    ({ all: languages, now: language } = spokenLanguage());
   });
   onDestroy(off);
 
@@ -74,6 +71,7 @@
   $effect(() => {
     const all = messages, team = scope;
     untrack(() => {
+      if (aloud.wanted && !on) { aloud.wanted = false; return start(); }
       if (!on) return;
       const fresh = team === of ? all.filter((m) => !known.has(m.id)) : [];
       of = team;

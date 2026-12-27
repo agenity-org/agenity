@@ -5,6 +5,17 @@ const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRe
 export const canListen = () => !!Listener();
 export const canRead = () => !!globalThis.speechSynthesis;
 
+/** Whoever begins by speaking goes on aloud in Talk. */
+export const aloud = { wanted: false };
+
+/** The language that a person speaks here: what they chose last, else the one of the browser. */
+export function spokenLanguage() {
+  const all = [...new Set(navigator.languages || [navigator.language])];
+  let last = "";
+  try { last = localStorage.getItem("ws-voice-language") || ""; } catch {}
+  return { all, now: all.includes(last) ? last : all[0] || "" };
+}
+
 const PAUSE = 1400; // so long nobody speaks, then a sentence is finished
 const QUIET = 60000; // so long nobody speaks, then it does not listen any more
 const EARLY = 1000; // a browser that ends sooner after its start does not listen

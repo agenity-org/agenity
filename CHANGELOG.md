@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **You can speak your first message too.** On the first screen, press "Speak instead of typing". Nothing is sent before you press Send, and the conversation in Talk then goes on aloud.
+
 ## [0.17.0] — 2026-12-27
 
 You talk with your lead aloud, and it gives its helpers skills that suit their model.
