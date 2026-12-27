@@ -82,4 +82,12 @@
   .step.current .dot { background: var(--accent-2, #87ceeb); color: var(--bg-elevated, #0a0a0a); border-color: var(--accent-2, #87ceeb); }
   .num { font-weight: 600; }
   .sep { color: var(--fg-faint, #555); font-size: 0.9rem; padding: 0 0.1rem; }
+  /* On a phone all steps are in sight: only the one that is open is written out. */
+  @media (max-width: 719px) {
+    .stepper { justify-content: space-between; gap: 0; }
+    .step { padding: 0.2rem 0.1rem; min-height: 40px; }
+    .step:not(.current) { min-width: 40px; justify-content: center; }
+    .step:not(.current) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .sep { display: none; }
+  }
 </style>

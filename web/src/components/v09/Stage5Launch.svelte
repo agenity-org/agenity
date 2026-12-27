@@ -377,7 +377,7 @@
 
     // All done + zero failures → call onlaunch.
     const failedCount = Object.values(launchResults).filter(r => r.status === 'failed').length;
-    if (failedCount === 0) onlaunch?.();
+    if (failedCount === 0) onlaunch?.(nameOf(selection.members[0]));
   }
 
   async function launch() {
@@ -489,7 +489,7 @@
           <td class="col-label">
             {#if canName(m)}
               {@const fault = nameFault(m)}
-              <input class="name" class:bad={fault} type="text" spellcheck="false" autocomplete="off"
+              <input class="name" class:bad={fault} type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
                 aria-label={`Name of the ${m.label} agent`} aria-invalid={!!fault}
                 value={names[m.label] ?? suggested[m.label] ?? ''}
                 oninput={(e) => (names[m.label] = e.currentTarget.value)} />
@@ -730,6 +730,17 @@
   .preflight-details[open] summary::before { transform: rotate(90deg); }
   .pf-summary-label { font-weight: 500; color: var(--fg-muted, #888); }
   .pf-summary-state { color: var(--fg, #f5f5f5); }
+
+  /* A phone has no room for all columns: the name and why an agent did not start come first. */
+  @media (max-width: 719px) {
+    .name { min-width: 0; }
+    .col-type, .launching .col-role, .launching .col-model { display: none; }
+    .col-label { width: 44%; }
+    .launching .col-label { width: 34%; }
+    .launching .col-status { width: 66%; }
+    .agents-table tbody td.col-status .status-failed { max-width: 100%; }
+    .agents-table tbody td.col-status .row-retry { display: block; margin: 0.4rem 0 0; min-height: 40px; }
+  }
 
   .recipe {
     display: inline-flex; align-items: center; gap: 0.4rem;

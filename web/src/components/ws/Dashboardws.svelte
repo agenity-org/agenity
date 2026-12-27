@@ -43,7 +43,7 @@
   Owns its own --calm-* tokens (two full palettes) so it never collides.
 -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import '@xterm/xterm/css/xterm.css';
   import WsPane from './WsPane.svelte';
   import WsStrip from './WsStrip.svelte';
@@ -1129,7 +1129,16 @@
     const v = window.visualViewport;
     phoneFit = tight && v && v.scale < 1.05 && v.height < window.innerHeight - 40
       ? `top:${Math.round(v.offsetTop)}px;height:${Math.round(v.height)}px;bottom:auto` : '';
+    if (window.innerWidth !== wide) { wide = window.innerWidth; tallest = 0; } // turned around
+    if (v) tallest = Math.max(tallest, v.height);
+    low = tight && !!v && v.scale < 1.05 && v.height < tallest * 0.75;
   }
+  let wide = 0, tallest = 0; // the page without the keyboard
+  // While one writes with the keyboard of a phone, what is left of the screen belongs to the
+  // agent: the workspaces and the head of the pane come back when the keyboard goes.
+  let low = $state(false);
+  let inBar = $state(false); // one writes inside of what would go
+  const seesField = () => { inBar = !!document.activeElement?.closest('.topbar, .leaf-head'); };
 
   // The one pane a phone shows. A desktop with a talk opens on the talk.
   let phoneLeaf = $derived.by(() => {
@@ -1280,10 +1289,16 @@
     else { needLogin = true; loginError = wrong; }
   }
 
-  function onWizardClose() { showWizard = false; wizardTeam = ''; refresh(); }
+  // first: the first agent that the wizard started. A phone shows it at once, a desktop has its pane.
+  function onWizardClose(first = '') { showWizard = false; wizardTeam = ''; if (tight) firstNew = first; refresh(); }
+  let firstNew = $state('');
+  $effect(() => {
+    const pane = firstNew && activeWs && terminalOf(activeWs.layout, firstNew);
+    if (pane) untrack(() => { firstNew = ''; phonePane(pane); });
+  });
 </script>
 
-<div class="ws-root" data-calm-theme={theme} class:narrow class:tight style={phoneFit}>
+<div class="ws-root" data-calm-theme={theme} class:narrow class:tight class:writing={low && !inBar} style={phoneFit} onfocusin={seesField}>
   {#if takesToken === null}
     <div class="boot">
       <span class="boot-mark">workspaces</span>
@@ -1512,7 +1527,7 @@
     {/if}
 
     {#if showWizard}
-      <div class="wizard-overlay" role="dialog" aria-label="Spawn agents"><SpawnWizardV9 team={wizardTeam} onclose={onWizardClose} /></div>
+      <div class="wizard-overlay" role="dialog" aria-label="Spawn agents" style={phoneFit}><SpawnWizardV9 team={wizardTeam} onclose={onWizardClose} /></div>
     {/if}
 
     <!-- #11 reuse v08 editors, opened from agent/team right-click menus -->
@@ -1659,7 +1674,8 @@
   .login-err { color: var(--calm-danger); font-size: 0.84rem; }
   .login-btn { padding: 0.6rem; border: 0; border-radius: 8px; cursor: pointer; background: linear-gradient(135deg, var(--calm-accent), var(--calm-accent-2)); color: #06121f; font-weight: 700; font-size: 0.92rem; }
   .login-btn:hover { filter: brightness(1.06); }
-  .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 70%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; }
+  .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 70%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
+  .wizard-overlay :global(.wiz) { max-height: min(92vh, 100%); }
 
   /* ===================== SCROLLBARS ===================== */
   .ws-root :global(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
@@ -1672,6 +1688,7 @@
      and a menu comes up from below. */
   .tight .topbar { padding: 0.25rem 0.4rem; }
   .tight .brand { display: none; }
+  .writing .topbar, .writing :global(.leaf-head) { display: none; }
   .tight .icon-btn { width: 40px; height: 40px; }
   .tight .center { padding: 0; }
   .tight .um-item, .tight .view-save-input, .tight .view-save-go { min-height: 44px; }

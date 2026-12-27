@@ -1,6 +1,6 @@
 // The dashboard and its wizard in a real browser (#770). It needs only the built
 // page: `npm run build && npm run test:page`.
-import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 
@@ -26,7 +26,7 @@ const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).clic
 
 /** Opens the wizard and goes to the step with the accounts. */
 async function toAccounts(page: Page, shape = 'Solo') {
-  await page.getByTitle('Spawn agents').click();
+  await page.getByTitle('Spawn agents').or(page.getByRole('button', { name: 'Start agents' })).first().click(); // a phone has only the second
   await page.locator('.card', { hasText: shape }).click();
   await next(page);
   await page.locator('.card', { hasText: 'Built-in' }).click();
@@ -509,9 +509,11 @@ test.describe('a changed choice', () => {
     await card(page, 'GitHub').click();
     await page.locator('.repo', { hasText: 'two' }).click();
     await expect(nextButton(page)).toBeEnabled();
-    for (const other of ['Built-in', 'GitLab', 'Bitbucket', 'Gitea', 'By address', 'GitHub']) {
+    for (const [other, needs] of [['Built-in', 'Give the repo a name'], ['GitLab', 'Connect the account'], ['Bitbucket', 'Connect the account'],
+      ['Gitea', 'Connect the account'], ['By address', 'Give the address of the repository'], ['GitHub', 'Choose a repository']]) {
       await card(page, other).click();
       await expect(nextButton(page), other).toBeDisabled();
+      await expect(page.locator('.why-not')).toHaveText(`${needs} to go on.`);
     }
   });
 
@@ -521,11 +523,16 @@ test.describe('a changed choice', () => {
     await page.locator('.repo', { hasText: 'two' }).click();
     await card(page, 'Built-in').click();
     const name = page.locator('#new-sb');
-    for (const [typed, valid] of [['My Repo', false], ['my-repo', true], ['my', false], ['my-repo', true], ['', false]] as const) {
+    for (const [typed, valid] of [['My Repo!', false], ['my-repo', true], ['my', false], ['my-repo', true], ['', false]] as const) {
       await name.fill(typed);
       await (valid ? expect(nextButton(page), typed).toBeEnabled() : expect(nextButton(page), typed).toBeDisabled());
       await expect(page.locator('.picked')).toHaveCount(valid ? 1 : 0);
     }
+    for (const [typed, name2] of [['First', 'first'], ['My Repo ', 'my-repo'], ['my_repo', 'my-repo']]) { // as a phone writes it
+      await name.fill(typed);
+      await expect(page.locator('.picked')).toHaveText(`Selected: ${name2}`);
+    }
+    await name.fill('');
     await name.pressSequentially('my-repo.v2');
     await expect(nextButton(page)).toBeDisabled();
   });
@@ -822,4 +829,88 @@ test('an agent that did not come back is shown with the reason, and can be start
   await expect(inspector).toContainText('so it began anew');
   expect(api.calls).toContain('POST /api/v1/sessions/failed/start');
   expect(api.calls).toContain('DELETE /api/v1/sessions/low');
+});
+
+// Found on a real phone: the keyboard left the name of the repo a strip of a few pixels, and
+// what the step waited for stood below the screen.
+test.describe('the wizard on a phone', () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const inside = async (l: Locator, frame: Locator) => {
+    const a = await box(l), b = await box(frame);
+    return a.y >= b.y && a.y + a.height <= b.y + b.height;
+  };
+  // Safari and Chrome make only the visible part of the page smaller, an app's page is itself smaller.
+  for (const kind of ['over the page', 'beside the page']) {
+    test(`shows the field one writes in, with the keyboard ${kind}`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const v = Object.assign(new EventTarget(), { height: 640, width: 360, offsetTop: 0, offsetLeft: 0, scale: 1 });
+        Object.defineProperty(window, 'visualViewport', { value: v });
+        Object.assign(window, { sees: (height: number) => { v.height = height; v.dispatchEvent(new Event('resize')); } });
+      });
+      const sees = async (height: number) => {
+        if (kind === 'beside the page') await page.setViewportSize({ width: 360, height });
+        await page.evaluate((h) => (window as any).sees(h), height);
+      };
+      const body = page.locator('.wiz .body'), name = page.locator('#new-sb');
+      await open(page);
+      await page.getByRole('button', { name: 'Start agents' }).click();
+      await next(page);
+      await page.locator('.card', { hasText: 'Built-in' }).click();
+      await expect.poll(() => inside(name, body)).toBe(true);
+      await expect(page.locator('.why-not')).toHaveText('Give the repo a name to go on.');
+      await name.click();
+      await sees(233);
+      await expect.poll(() => inside(name, body)).toBe(true);
+      expect((await box(page.locator('.foot'))).y + (await box(page.locator('.foot'))).height).toBeLessThanOrEqual(233);
+      await name.pressSequentially('First');
+      await expect(page.locator('.picked')).toHaveText('Selected: first');
+      await sees(640);
+      await next(page);
+      await expect(page.locator('.skills-grid')).toBeVisible();
+      expect(await body.evaluate((b) => b.scrollTop)).toBe(0); // a step begins at its top
+      const lead = await box(page.locator('.stage3 .lead'));
+      expect(lead.width).toBeGreaterThan(220);
+      expect(await inside(page.getByLabel('Team name'), body)).toBe(true);
+    });
+  }
+
+  test('brings the link to Claude and the field for the code into sight', async ({ page }) => {
+    await open(page);
+    await toAccounts(page);
+    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
+    const body = page.locator('.wiz .body');
+    for (const l of [page.locator('.url-block a'), page.getByLabel('Step 2')]) await expect.poll(() => inside(l, body)).toBe(true);
+  });
+
+  test('says in which step one is, and why an agent did not start', async ({ page }) => {
+    api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+    api.failLaunchOf = 'generalist';
+    api.launchError = 'the account has expired. Remove this account under Settings.';
+    await open(page);
+    await toAccounts(page);
+    const step = page.locator('.stepper .current .label');
+    await expect(step).toHaveText('Accounts');
+    const s = await box(step), all = await box(page.locator('.stepper'));
+    expect(s.width).toBeGreaterThan(40);
+    expect(s.x + s.width).toBeLessThanOrEqual(all.x + all.width);
+    await next(page);
+    const oneLine = async () => new Set((await page.locator('.foot button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().y))))).size;
+    expect(await oneLine()).toBe(1);
+    await page.locator('.next.launch').click();
+    await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
+    expect((await box(page.locator('.status-failed'))).width).toBeGreaterThan(140);
+    expect(await oneLine()).toBe(1);
+  });
+
+  test('ends at the agent it started', async ({ page }) => {
+    api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+    await open(page);
+    await toAccounts(page);
+    await next(page);
+    await page.locator('.next.launch').click();
+    await expect(page.locator('.wiz')).toHaveCount(0);
+    await expect(page.getByTestId('phone-tabs').getByRole('tab', { name: 'generalist' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.xterm')).toBeVisible();
+  });
 });
