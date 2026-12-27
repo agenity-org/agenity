@@ -66,7 +66,7 @@ func notTheLead(tool string, args json.RawMessage, me runtime.Standing) string {
 		}
 		return fmt.Sprintf("%s leads this work now, on another subscription. You only answer what it asks you, with agenity.send_to_session. Everything else is its work, so end your turn", me.Led)
 	case me.Takes != "":
-		if slices.Contains(beforeItLeads, tool) && !(tool == "send_to_session" && runtime.IsPerson(a.Name)) {
+		if slices.Contains(beforeItLeads, tool) && (tool != "send_to_session" || !runtime.IsPerson(a.Name)) {
 			return ""
 		}
 		return fmt.Sprintf("%s still leads this work. Call agenity.take_over first", me.Takes)

@@ -227,7 +227,7 @@ test('of several subscriptions a person sees how full they are, who works on the
   await expect(row('Work')).toContainText('At work: helper, lead.');
   await expect(row('Home')).toContainText('It is next');
   await expect(row('Home').getByRole('button', { name: /Hand over/ })).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('subscriptions.png') });
+  await page.screenshot({ path: info.outputPath('how-full.png') });
   expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
 
   await row('Home').getByLabel('What Home is for').selectOption({ label: 'helpers' });

@@ -289,6 +289,9 @@ func TestTheAgentsOfOneSubscriptionHandOverToThoseOfTheNext(t *testing.T) {
 	}
 	h.uses("lead", 98.5, 3*time.Hour)
 	h.shift("work")
+	if got := h.r.NameNow(next.ID); got != "lead" {
+		t.Errorf("what the second one said is by %q", got)
+	}
 	back := h.one("lead")
 	if back.plan.Term != 2 || back.home != lead.home || back.id == lead.id || len(back.before) != 2 {
 		t.Errorf("the third lead: number %d, home %s, before it %d", back.plan.Term, back.home, len(back.before))
