@@ -69,7 +69,7 @@ with sync_playwright() as p:
     step('close settings', lambda: page.goto(B + '/app/') and None)
     step('open the wizard without an account', lambda: page.locator('button[title="Spawn agents"]').first.click())
     step('shapes offered', lambda: ' | '.join(' '.join(t.split()) for t in dlg.locator('.template-grid .card').all_inner_texts()))
-    step('choose the first shape', lambda: dlg.locator('.template-grid .card').first.click())
+    step('choose the first shape', lambda: dlg.locator('.template-grid .card').nth(1).click())
     step('to step 2', go)
     step('places for code', lambda: ' | '.join(' '.join(t.split()) for t in dlg.locator('.repo-providers-grid button').all_inner_texts()))
     step('choose built-in', lambda: (dlg.locator('.repo-providers-grid button').first.click(), page.wait_for_timeout(1500), ' '.join(dlg.locator('.body').inner_text().split())[:600])[-1])
@@ -100,7 +100,7 @@ with sync_playwright() as p:
     def again():
         page.goto(B + '/app/'); page.wait_for_timeout(1500)
         page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(900)
-        dlg.locator('.template-grid .card').first.click(); nxt().click(); page.wait_for_timeout(600)
+        dlg.locator('.template-grid .card').nth(1).click(); nxt().click(); page.wait_for_timeout(600)
         dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(900); sandbox()
         nxt().click(); page.wait_for_timeout(500); nxt().click(); page.wait_for_timeout(500); nxt().click(); page.wait_for_timeout(1200)
         s = dlg.locator('select')
@@ -119,7 +119,7 @@ with sync_playwright() as p:
 
     def team():
         page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(900)
-        dlg.locator('.template-grid .card').nth(2).click(); nxt().click(); page.wait_for_timeout(600)
+        dlg.locator('.template-grid .card').nth(3).click(); nxt().click(); page.wait_for_timeout(600)
         dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(900)
         dlg.locator('#new-sb').fill('proof'); page.wait_for_timeout(400)
         for w in (500, 500, 1200): nxt().click(); page.wait_for_timeout(w)
@@ -153,10 +153,10 @@ with sync_playwright() as p:
     def changed_mind():
         before = names()
         page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(900)
-        dlg.locator('.template-grid .card').nth(2).click(); nxt().click(); page.wait_for_timeout(600)
+        dlg.locator('.template-grid .card').nth(3).click(); nxt().click(); page.wait_for_timeout(600)
         dlg.locator('button.back').click(); page.wait_for_timeout(600)
-        dlg.locator('.template-grid .card').first.click(); page.wait_for_timeout(300)
-        chosen = ' '.join(dlg.locator('.template-grid .card').first.inner_text().split())[:60]
+        dlg.locator('.template-grid .card').nth(1).click(); page.wait_for_timeout(300)
+        chosen = ' '.join(dlg.locator('.template-grid .card').nth(1).inner_text().split())[:60]
         nxt().click(); page.wait_for_timeout(600)
         dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(900)
         dlg.locator('#new-sb').fill('changed'); page.wait_for_timeout(400)
@@ -184,7 +184,7 @@ with sync_playwright() as p:
 
     def light_wizard():
         page.keyboard.press('Escape'); page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(900)
-        dlg.locator('.template-grid .card').first.click(); page.screenshot(path='shots/dark-1.png')
+        dlg.locator('.template-grid .card').nth(1).click(); page.screenshot(path='shots/dark-1.png')
         nxt().click(); page.wait_for_timeout(600); dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(900)
         dlg.locator('#new-sb').fill('light'); page.wait_for_timeout(400); page.screenshot(path='shots/dark-2.png')
         for i, w in enumerate((500, 500, 1200)): nxt().click(); page.wait_for_timeout(w); page.screenshot(path=f'shots/dark-{i + 3}.png')
