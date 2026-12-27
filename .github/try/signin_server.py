@@ -15,6 +15,41 @@ def stream(text, model):
     return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
 
 
+def calls(name, given_, model):
+    """one tool, as Claude asks for it"""
+    i = f'toolu_{time.time_ns()}'; m = {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+    ev = [('message_start', {'message': m}), ('content_block_start', {'index': 0, 'content_block': {'type': 'tool_use', 'id': i, 'name': name, 'input': {}}}), ('content_block_delta', {'index': 0, 'delta': {'type': 'input_json_delta', 'partial_json': json.dumps(given_)}}),
+          ('content_block_stop', {'index': 0}), ('message_delta', {'delta': {'stop_reason': 'tool_use', 'stop_sequence': None}, 'usage': {'output_tokens': 1}}), ('message_stop', {})]
+    return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
+
+
+# With the word lead behind it the stand-in plays an agent that leads a helper: what the last message asks, one tool after another.
+MODEL = 'claude-sonnet-5-6'
+WAYS = [
+    (r'Your goal:', lambda _: [('choices', {}), ('propose_plan', dict(how='One helper writes the page. I look at it.', agents=[dict(program='claude-code', model=MODEL, does='writes the page')], together=1, usd=1.5))]),
+    (r'I agree to the plan', lambda _: [('spawn', dict(name='helper-1', agent='claude-code', model=MODEL)), ('send_to_session', dict(name='helper-1', body='Write the page into index.html'))]),
+    (r'Write the page into', lambda who: [('Bash', dict(command='echo "<h1>Coffee</h1>" > index.html', description='writes the page')), ('send_to_session', dict(name=who, body='index.html is written'))]),
+    (r'is written', lambda _: [('Bash', dict(command='cat index.html', description='looks at it')), ('stop_session', dict(name='helper-1')), ('send_to_session', dict(name='operator', body='Finished: index.html is there.'))]),
+]
+PLAIN = 'The stand-in answers.'
+
+
+def texts(c): return [c] if isinstance(c, str) else [t for p in c or [] for t in ([p.get('text', '')] if p.get('type') == 'text' else [])]
+
+
+def leads(b):
+    told, tools = b.get('messages') or [], [t.get('name', '') for t in b.get('tools') or []]
+    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(texts(m.get('content')))), default=-1)
+    if not tools or at < 0: return PLAIN
+    knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(texts(told[at]['content'])))
+    got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
+    if not knock: return PLAIN
+    name = lambda n: next((t for t in tools if t == n or t.endswith('_' + n)), n)
+    if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
+    way = next((w(knock[-1][1]) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
+    return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
+
+
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -39,7 +74,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.endswith('/count_tokens'): return self.give(200, {'input_tokens': 1})
         if path.endswith('/v1/messages'):
             if not a: return self.give(401, {'type': 'error', 'error': {'type': 'authentication_error', 'message': 'no sign-in'}})
-            t = 'The stand-in answers.'; m = b.get('model', 'claude')
+            t = leads(b) if 'lead' in sys.argv else PLAIN; m = b.get('model', 'claude')
+            if isinstance(t, tuple) and b.get('stream'): return self.give(200, calls(*t, m), 'text/event-stream')
+            if isinstance(t, tuple): t = PLAIN
             if b.get('stream'): return self.give(200, stream(t, m), 'text/event-stream')
             return self.give(200, {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': m, 'content': [{'type': 'text', 'text': t}], 'stop_reason': 'end_turn', 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}})
         self.give(200 if self.command != 'GET' else 404, {})

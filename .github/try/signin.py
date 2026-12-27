@@ -1,6 +1,6 @@
 """The first person on a new workspace, in a real browser: connect a Claude account, start an agent, talk to it, restart the workspace.
 The image is the published one and starts as the chart of OpenOva starts it: half a processor, and what is not allowed out gets no answer.
-Claude Code is the real one of the image; only the servers of Claude are a stand-in. signin.py <image> <good|wrong>"""
+Claude Code is the real one of the image; only the servers of Claude are a stand-in. signin.py <image> <good|wrong|lead>"""
 import json, os, re, subprocess, sys, time, urllib.parse, urllib.request
 from playwright.sync_api import sync_playwright
 
@@ -44,7 +44,7 @@ must('docker cp .github/try/signin_server.py work:/tmp/signin_server.py')
 
 def around():
     """the stand-in, and the closed way out: no answer, as a network rule drops it"""
-    must('docker exec -u 0 -d work python3 /tmp/signin_server.py')
+    must('docker exec -u 0 -d work python3 /tmp/signin_server.py ' + CASE)
     pid = must("docker inspect -f '{{.State.Pid}}' work")
     for rule in ('-p tcp --syn', '-p udp --dport 443'): must(f'sudo nsenter -t {pid} -n iptables -A OUTPUT -o eth0 {rule} -j DROP')
     for _ in range(120):
@@ -92,9 +92,15 @@ with sync_playwright() as p:
     page.goto(B + '/?token=sso'); page.wait_for_timeout(3000)  # the bare address, as a person types it
     out(urllib.parse.urlsplit(page.url).path == '/app/' and page.locator('button[title="Spawn agents"]').count() > 0, 'the bare address opens the workspace', page.url)
     page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(1500)
-    dlg.locator('.template-grid .card').nth(1).click(); nxt.click(); page.wait_for_timeout(1500)
+    dlg.locator('.template-grid .card').nth(0 if CASE == 'lead' else 1).click()
+    if CASE == 'lead':
+        page.wait_for_timeout(500); out('A lead decides' in dlg.locator('.template-grid .card').first.inner_text() and nxt.is_disabled(), 'the first card asks for a goal'); dlg.get_by_label('What should be done?').fill('Make a one-page website for a coffee shop')
+    nxt.click(); page.wait_for_timeout(1500)
     dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(1500); dlg.locator('#new-sb').fill('first'); page.wait_for_timeout(800)
-    for _ in range(3): nxt.click(); page.wait_for_timeout(1500)
+    if CASE == 'lead':
+        nxt.click(); page.wait_for_timeout(1500); shot('agent-type'); kind = dlg.locator('select').first.input_value(); out(kind == 'claude-code', 'the lead is Claude Code', kind); nxt.click(); page.wait_for_timeout(1500)
+    else:
+        for _ in range(3): nxt.click(); page.wait_for_timeout(1500)
     out(nxt.is_disabled(), 'without an account "Next" waits'); shot('accounts')
     dlg.get_by_text('Connect Claude account').first.click(); state = link(); shot('link')
     if CASE == 'wrong':
@@ -129,6 +135,33 @@ with sync_playwright() as p:
             if word in s and 'The stand-in answers.' in s.split(word)[-1]: break
         shot(title + '-answer'); out(word in s and 'The stand-in answers.' in s.split(word)[-1], f'{title}: it answers after {time.time() - t:.0f} s', '' if 'stand-in answers' in s else s[-300:])
         return s
+
+    def until(seconds, what):
+        t = time.time()
+        while time.time() - t < seconds:
+            try: r = what()
+            except Exception: r = None
+            if r: return time.time() - t, r
+            page.wait_for_timeout(1000)
+        return time.time() - t, None
+
+    if CASE == 'lead':
+        all_ = lambda: {s['name']: s for s in api('/api/v1/sessions')['sessions']}
+        read = page.get_by_role('button', name='Read the plan'); s, ok = until(240, lambda: read.count()); shot('plan-line'); out(ok, f'the plan waits for the person {s:.0f} s after the start', '' if ok else screen()[-400:])
+        if ok:
+            out(len(all_()) == 1, 'before the yes nobody else is there', sorted(all_())); me = next(iter(all_()))
+            read.first.click(); page.wait_for_timeout(1000); shot('plan'); d = page.locator('dialog[open]'); text = ' '.join(d.inner_text().split()); out('coffee shop' in text and 'writes the page' in text, 'the plan can be read', text[:500])
+            d.get_by_role('button', name='Approve').click(); s, ok = until(120, lambda: 'helper-1' in all_()); page.wait_for_timeout(3000); shot('helper'); out(ok, f'a helper comes {s:.0f} s after the yes', sorted(all_()))
+            cwd = all_()[me]['cwd']; s, ok = until(240, lambda: sh(f'docker exec work cat {cwd}/index.html').returncode == 0); out(ok, f'the helper wrote the page after {s:.0f} s', cwd)
+            s, ok = until(120, lambda: sorted(all_()) == [me]); out(ok, f'the helper is gone after {s:.0f} s', sorted(all_())); shot('done')
+            s, ok = until(60, lambda: 'Finished: index.html is there.' in page.locator('body').inner_text()); out(ok, 'the person sees that it is finished'); shot('finished')
+            page.get_by_role('tab', name='Changes').first.click(); page.wait_for_timeout(2500); shot('changes'); pane = page.locator('.changes:visible').first; out('index.html' in pane.inner_text(), 'Changes lists the page', ' '.join(pane.inner_text().split())[:300])
+            try:
+                with page.expect_download(timeout=20000) as f: pane.get_by_role('button', name='Download all').click()
+                import zipfile; z = zipfile.ZipFile(f.value.path()); out(any(n.endswith('index.html') for n in z.namelist()), 'all files are downloaded', z.namelist())
+            except Exception as e: out(False, 'the download', str(e)[:300])
+            must('docker restart -t 30 work'); around(); page.goto(B + '/app/'); s, ok = until(120, lambda: (all_().get(me) or {}).get('plan', {}).get('state') == 'approved'); out(ok, f'after a restart the lead is back with its plan, {s:.0f} s'); page.wait_for_timeout(5000); shot('after-restart')
+        out(not errors, 'no error on the page', ' | '.join(errors[:3])); print(sh('docker logs work 2>&1 | grep -v eyJ | cut -c1-240 | tail -25').stdout); print('RESULT', CASE, 'BAD: ' + '; '.join(bad) if bad else 'nothing BAD'); sys.exit(bool(bad))
 
     page.wait_for_timeout(5000); talk('hello-one', 'first agent')
     asked = sh('docker exec work cat /tmp/asked.txt').stdout; seen = set(re.findall(r'model=claude\S* token=(\S+)', asked))
