@@ -6,6 +6,7 @@ export const canListen = () => !!Listener();
 export const canRead = () => !!globalThis.speechSynthesis;
 
 const PAUSE = 1400; // so long nobody speaks, then a sentence is finished
+const QUIET = 60000; // so long nobody speaks, then it does not listen any more
 const EARLY = 1000; // a browser that ends sooner after its start does not listen
 const START = 3000; // so long a voice may take to begin
 const LETTER = 150; // slower than any voice speaks
@@ -18,12 +19,28 @@ const WHY = {
   network: "The browser cannot reach the service that turns speech into text.",
 };
 
+// Phones and tablets repeat words when one recording goes on over several sentences.
+const oneByOne = () => navigator.maxTouchPoints > 1 && /Android|iPhone|iPad|Macintosh/.test(navigator.userAgent);
+
+/** The words of the results. Some browsers say a result again, longer: then the longer one counts. */
+function together(results) {
+  const all = [];
+  for (const r of results) {
+    const words = r[0].transcript.trim(), last = all.at(-1);
+    if (last && words.toLowerCase().startsWith(last.toLowerCase())) all.pop();
+    if (words) all.push(words);
+  }
+  return all.join(" ");
+}
+
 /**
  * Listens until the returned function is called. onWords gets the words of the sentence while
- * somebody speaks it, onSaid the whole sentence after a pause, onTrouble why it has ended.
+ * somebody speaks it, onSaid the whole sentence after a pause, onQuiet comes when nobody has
+ * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
  */
-export function listen({ language, onWords, onSaid, onTrouble }) {
+export function listen({ language, onWords, onSaid, onQuiet, onTrouble }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
+  let quiet = setTimeout(() => { end(); onQuiet(); }, QUIET);
   const words = () => `${before} ${now}`.replace(/\s+/g, " ").trim();
   const said = () => {
     const all = words();
@@ -34,18 +51,21 @@ export function listen({ language, onWords, onSaid, onTrouble }) {
   const stopEar = () => { const e = ear; ear = null; try { e?.abort(); } catch {} };
   const end = (why) => {
     if (over) return;
-    over = true; clearTimeout(pause); stopEar();
+    over = true; clearTimeout(pause); clearTimeout(quiet); stopEar();
     if (why) onTrouble(why);
   };
   function begin() {
     const me = new (Listener())(), at = Date.now();
     ear = me;
-    me.continuous = me.interimResults = true;
+    me.interimResults = true;
+    me.continuous = !oneByOne();
     if (language) me.lang = language;
     me.onresult = (e) => {
       if (ear !== me) return;
-      now = [...e.results].map((r) => r[0].transcript).join(" ");
+      now = together(e.results);
+      if (!words()) return;
       onWords(words());
+      clearTimeout(quiet); quiet = setTimeout(() => { end(); onQuiet(); }, QUIET);
       clearTimeout(pause); pause = setTimeout(said, PAUSE);
     };
     me.onerror = (e) => { if (ear === me && WHY[e.error]) end(WHY[e.error]); };

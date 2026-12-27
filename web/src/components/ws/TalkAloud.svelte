@@ -17,6 +17,7 @@
   let on = $state(false);
   let reads = $state(""); // who is read out at the moment
   let trouble = $state("");
+  let rests = $state(false); // nobody has spoken for a while
   let language = $state("");
   let languages = $state([]);
   let stopEar = null, voice = null, line = [], known = new Set(), of = "";
@@ -36,7 +37,8 @@
 
   function hear() {
     if (!on || !can.listen || stopEar || voice) return;
-    stopEar = listen({ language, onWords, onSaid, onTrouble: (why) => { stopEar = null; trouble = why; if (!can.read) off(); } });
+    rests = false;
+    stopEar = listen({ language, onWords, onSaid, onQuiet: () => { stopEar = null; rests = true; }, onTrouble: (why) => { stopEar = null; trouble = why; if (!can.read) off(); } });
   }
   function deaf() { stopEar?.(); stopEar = null; }
 
@@ -91,10 +93,10 @@
 {#if on}
   <div class="state" data-testid="talk-aloud-state">
     <span role="status">
-      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if can.listen}Listening. A short pause sends what you said.{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
+      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}Listening. A short pause sends what you said.{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
     </span>
     {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
-    {#if !reads && trouble && can.listen}<button type="button" onclick={() => { trouble = ""; hear(); }}>Try again</button>{/if}
+    {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
     {#if languages.length > 1}
       <label>Language
         <select value={language} onchange={(e) => speaks(e.currentTarget.value)}>
