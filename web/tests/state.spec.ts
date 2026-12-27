@@ -188,6 +188,27 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
 });
 
 test.describe('Settings, Accounts & Providers', () => {
+  test('a key for a source of models and an ioGrid account are stored here', async ({ page }) => {
+    await open(page);
+    await accounts(page);
+    await page.getByRole('button', { name: '+ Add a key' }).click();
+    const what = page.getByLabel('What the key is for');
+    await what.selectOption({ label: 'DeepSeek' });
+    await page.getByLabel('The key for DeepSeek').fill('bad');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('.accounts [role=alert]')).toContainText('the key was refused');
+    await page.getByLabel('The key for DeepSeek').fill('good');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('.accounts .entry', { hasText: 'DeepSeek' })).toBeVisible();
+    await page.getByRole('button', { name: '+ Add a key' }).click();
+    await what.selectOption({ label: 'ioGrid' });
+    await expect(page.locator('.accounts .add')).toContainText('No agent runs there yet');
+    await page.getByLabel('The key for ioGrid').fill('good');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('.accounts .entry', { hasText: 'ioGrid' })).toBeVisible();
+    expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api', 'iogrid-api']);
+  });
+
   const entry = (page: Page, text: string) => page.locator('.entry', { hasText: text });
 
   test('has the account that all agents share, and says whose place a second one takes', async ({ page }) => {

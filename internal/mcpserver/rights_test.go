@@ -35,7 +35,7 @@ var whoMay = map[string]string{
 	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "list": everybody, "get_peer_card": everybody,
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
-	"graph_explain": everybody, "graph_path": everybody,
+	"choices": everybody, "graph_explain": everybody, "graph_path": everybody,
 	"spawn":           everybody,
 	"pause":           "orchestrator shepherd",
 	"stop_session":    "orchestrator shepherd",

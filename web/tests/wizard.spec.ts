@@ -199,8 +199,10 @@ test.describe('terminals', () => {
     await expect(page.locator('.term-pane .xterm')).toHaveCount(2);
     await expect.poll(connections).toEqual({ one: 1, three: 1 });
 
-    // Change the agent of a pane.
+    // Change the agent of a pane. What an agent writes meanwhile does not close the menu.
     await page.locator('.agent-pill', { hasText: 'one' }).click();
+    for (const ws of connected.keys()) ws.send(Buffer.from('a line\r\n'.repeat(200)));
+    await expect(page.locator('.term-pane').first()).toContainText('a line');
     await page.locator('.agent-menu .menu-item', { hasText: 'three' }).click();
     await expect.poll(connections).toEqual({ three: 2 });
 
@@ -645,6 +647,32 @@ test.describe('a changed choice', () => {
     await next(page);
     await launch(page, 1);
     expect(started('account_id')).toEqual({ generalist: 'g2' });
+  });
+
+  test('of a key for DeepSeek lets OpenCode work with its models', async ({ page }) => {
+    await toSkills(page, 'Solo');
+    await next(page);
+    await page.getByLabel('Agent type for generalist').selectOption('opencode');
+    await page.getByLabel('Model for generalist').selectOption('deepseek/deepseek-flash');
+    await next(page);
+    await expect(nextButton(page)).toBeDisabled();
+    await page.getByRole('button', { name: '+ Add key' }).click();
+    await expect(page.getByRole('link', { name: 'Get a key →' })).toHaveAttribute('href', /deepseek\.com/);
+    await page.locator('.keyfield').fill('good');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('.stage4 .state.ok')).toBeVisible();
+    await next(page);
+    await launch(page, 1);
+    expect(started('agent')).toEqual({ generalist: 'opencode' });
+    expect(started('account_id')).toEqual({ generalist: 'key-deepseek-api' });
+    expect(api.launched[0].stat_sheet.model_tier).toBe('deepseek/deepseek-flash');
+
+    // The next time its models come first.
+    await page.reload();
+    await toSkills(page, 'Solo');
+    await next(page);
+    await page.getByLabel('Agent type for generalist').selectOption('opencode');
+    await expect(page.getByLabel('Model for generalist')).toHaveValue('deepseek/deepseek-flash');
   });
 
   test('of no account, for a type with the sign-in of the machine, is kept when a person goes back', async ({ page }) => {
