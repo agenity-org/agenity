@@ -151,7 +151,8 @@ with sync_playwright() as p:
         if ok:
             out(len(all_()) == 1, 'before the yes nobody else is there', sorted(all_())); me = next(iter(all_()))
             read.first.click(); page.wait_for_timeout(1000); shot('plan'); d = page.locator('dialog[open]'); text = ' '.join(d.inner_text().split()); out('coffee shop' in text and 'writes the page' in text, 'the plan can be read', text[:500])
-            d.get_by_role('button', name='Approve').click(); s, ok = until(120, lambda: 'helper-1' in all_()); page.wait_for_timeout(3000); shot('helper'); out(ok, f'a helper comes {s:.0f} s after the yes', sorted(all_()))
+            d.get_by_role('button', name='Approve').click(); s, ok = until(60, lambda: 'helper-1' in all_()); page.wait_for_timeout(3000); shot('helper'); out(ok, f'a helper comes {s:.0f} s after the yes', sorted(all_()))
+            if not ok: print(sh('docker exec work sh -c "head -c 9000 /tmp/said.txt; echo; echo ....; tail -n 6 /tmp/said.txt"').stdout); print(sh('docker logs work 2>&1 | grep -v eyJ | grep -i "spawn\|plan\|refus\|mcp" | cut -c1-260 | tail -30').stdout); print('RESULT', CASE, 'BAD: ' + '; '.join(bad)); sys.exit(1)
             cwd = all_()[me]['cwd']; s, ok = until(240, lambda: sh(f'docker exec work cat {cwd}/index.html').returncode == 0); out(ok, f'the helper wrote the page after {s:.0f} s', cwd)
             s, ok = until(120, lambda: sorted(all_()) == [me]); out(ok, f'the helper is gone after {s:.0f} s', sorted(all_())); shot('done')
             s, ok = until(60, lambda: 'Finished: index.html is there.' in page.locator('body').inner_text()); out(ok, 'the person sees that it is finished'); shot('finished')

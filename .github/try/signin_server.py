@@ -78,6 +78,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.endswith('/v1/messages'):
             if not a: return self.give(401, {'type': 'error', 'error': {'type': 'authentication_error', 'message': 'no sign-in'}})
             t = leads(b) if 'lead' in sys.argv else PLAIN; m = b.get('model', 'claude')
+            if 'lead' in sys.argv:
+                last = (b.get('messages') or [{}])[-1]; c = last.get('content')
+                with lock: open('/tmp/said.txt', 'a').write(json.dumps({'at': time.strftime('%H:%M:%S'), 'n': len(b.get('messages') or []), 'last': [last.get('role'), [c[:400]] if isinstance(c, str) else [(x.get('type'), str(x.get('text') or x.get('content') or x.get('input') or '')[:400]) for x in c or []]], 'says': t}) + '\n')
             if isinstance(t, tuple) and b.get('stream'): return self.give(200, calls(*t, m), 'text/event-stream')
             if isinstance(t, tuple): t = PLAIN
             if b.get('stream'): return self.give(200, stream(t, m), 'text/event-stream')
