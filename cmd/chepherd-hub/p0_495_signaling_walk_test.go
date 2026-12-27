@@ -43,7 +43,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 		"--listen", fmt.Sprintf("127.0.0.1:%d", port),
 		"--stun-listen", "",
 		"--turn-listen", "",
-		"--allowed-orgs", "alice.example,bob.example",
+		"--allowed-orgs", "alice.example,alice.example~bob",
 	)
 	logFile, _ := os.CreateTemp("", "hub-f5-live-*.log")
 	cmd.Stdout = logFile
@@ -98,7 +98,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 
 	sdpOfferPayload := []byte(`{"sdp":"v=0\r\no=- 7 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=fingerprint:sha-256 AB:CD:EF\r\n"}`)
 	offerBody, _ := json.Marshal(map[string]any{
-		"toOrgId":   "bob.example",
+		"toOrgId":   "alice.example~bob",
 		"sessionId": "f5-walk",
 		"payload":   json.RawMessage(sdpOfferPayload),
 	})
@@ -112,7 +112,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 
 	spoofBody, _ := json.Marshal(map[string]any{
 		"fromOrgId": "carol.example",
-		"toOrgId":   "bob.example",
+		"toOrgId":   "alice.example~bob",
 		"sessionId": "f5-walk",
 		"payload":   json.RawMessage(`{}`),
 	})
@@ -122,7 +122,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 	}
 	rs.Body.Close()
 
-	bp := get("/v1/signaling/pending?orgId=bob.example", "bob.example")
+	bp := get("/v1/signaling/pending?orgId=alice.example~bob", "alice.example~bob")
 	defer bp.Body.Close()
 	if bp.StatusCode != http.StatusOK {
 		t.Fatalf("bob pending = %d, want 200", bp.StatusCode)
@@ -148,7 +148,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 		"sessionId": "f5-walk",
 		"payload":   json.RawMessage(`{"sdp":"bob-answer"}`),
 	})
-	r = post("/v1/signaling/answer", "bob.example", string(answerBody))
+	r = post("/v1/signaling/answer", "alice.example~bob", string(answerBody))
 	if r.StatusCode != http.StatusAccepted {
 		t.Fatalf("answer = %d, want 202", r.StatusCode)
 	}
@@ -164,12 +164,12 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 		t.Errorf("alice pending = %+v, want 1 answer", aPend.Frames)
 	}
 
-	r = post("/v1/signaling/ice", "alice.example", `{"toOrgId":"bob.example","sessionId":"f5-walk","payload":{"candidate":"alice-ice"}}`)
+	r = post("/v1/signaling/ice", "alice.example", `{"toOrgId":"alice.example~bob","sessionId":"f5-walk","payload":{"candidate":"alice-ice"}}`)
 	r.Body.Close()
-	r = post("/v1/signaling/ice", "bob.example", `{"toOrgId":"alice.example","sessionId":"f5-walk","payload":{"candidate":"bob-ice"}}`)
+	r = post("/v1/signaling/ice", "alice.example~bob", `{"toOrgId":"alice.example","sessionId":"f5-walk","payload":{"candidate":"bob-ice"}}`)
 	r.Body.Close()
 
-	bp2 := get("/v1/signaling/pending?orgId=bob.example", "bob.example")
+	bp2 := get("/v1/signaling/pending?orgId=alice.example~bob", "alice.example~bob")
 	var bPend2 struct {
 		Frames []*SignalingFrame `json:"frames"`
 	}
@@ -189,7 +189,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 	}
 
 	rej := post("/v1/signaling/offer", "carol.example",
-		`{"toOrgId":"bob.example","sessionId":"x","payload":{}}`)
+		`{"toOrgId":"alice.example~bob","sessionId":"x","payload":{}}`)
 	if rej.StatusCode != http.StatusForbidden {
 		t.Errorf("carol (non-allowlisted) offer = %d, want 403", rej.StatusCode)
 	}

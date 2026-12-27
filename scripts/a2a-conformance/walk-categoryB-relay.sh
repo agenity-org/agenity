@@ -55,7 +55,7 @@ HUB_LOG="${LOG_DIR}/hub-relay.log"
   "${HUB}" \
     -listen "127.0.0.1:${PORT_HUB}" \
     -stun-listen "" -turn-listen "" \
-    -allowed-orgs "alice.example,bob.example" \
+    -allowed-orgs "alice.example,alice.example~bob" \
     > "${HUB_LOG}" 2>&1 &
   echo $! > "${LOG_DIR}/hub-relay.pid"
 )
@@ -83,7 +83,7 @@ echo "  sessionId: ${SESSION_ID}"
 # PROBE 1 — alice posts offer to bob
 echo "--- B.3 PROBE 1: alice POSTs offer to bob (1 KB random payload) ---"
 OFFER_REQ=$(jq -nc --arg sid "${SESSION_ID}" --arg payload "$(cat ${PAYLOAD_IN_B64})" \
-  '{fromOrgId:"alice.example",toOrgId:"bob.example",sessionId:$sid,payload:{opaque:$payload}}')
+  '{fromOrgId:"alice.example",toOrgId:"alice.example~bob",sessionId:$sid,payload:{opaque:$payload}}')
 echo "${OFFER_REQ}" > "${EVIDENCE_DIR}/B3-offer.req.json"
 curl -sS -X POST -o "${EVIDENCE_DIR}/B3-offer.resp.json" -w "http=%{http_code}\n" \
   -H "Content-Type: application/json" \
@@ -96,8 +96,8 @@ echo "  $(cat ${EVIDENCE_DIR}/B3-offer.meta) body=$(cat ${EVIDENCE_DIR}/B3-offer
 # PROBE 2 — bob fetches pending frames
 echo "--- B.3 PROBE 2: bob fetches pending ---"
 curl -sS -X GET -o "${EVIDENCE_DIR}/B3-pending.resp.json" -w "http=%{http_code}\n" \
-  -H "X-Chepherd-Org: bob.example" \
-  "${HUB_URL}/v1/signaling/pending?orgId=bob.example" \
+  -H "X-Chepherd-Org: alice.example~bob" \
+  "${HUB_URL}/v1/signaling/pending?orgId=alice.example~bob" \
   > "${EVIDENCE_DIR}/B3-pending.meta"
 echo "  $(cat ${EVIDENCE_DIR}/B3-pending.meta)"
 echo "  pending body (first 200 chars): $(head -c 200 ${EVIDENCE_DIR}/B3-pending.resp.json)..."
@@ -121,11 +121,11 @@ echo "--- B.3 PROBE 3: bob POSTs answer to alice (reverse direction) ---"
 ANS_PAYLOAD=$(head -c 512 /dev/urandom | base64 -w 0)
 ANS_SHA=$(echo -n "${ANS_PAYLOAD}" | base64 -d | sha256sum | cut -d' ' -f1)
 ANS_REQ=$(jq -nc --arg sid "${SESSION_ID}" --arg payload "${ANS_PAYLOAD}" \
-  '{fromOrgId:"bob.example",toOrgId:"alice.example",sessionId:$sid,payload:{opaque:$payload}}')
+  '{fromOrgId:"alice.example~bob",toOrgId:"alice.example",sessionId:$sid,payload:{opaque:$payload}}')
 echo "${ANS_REQ}" > "${EVIDENCE_DIR}/B3-answer.req.json"
 curl -sS -X POST -o "${EVIDENCE_DIR}/B3-answer.resp.json" -w "http=%{http_code}\n" \
   -H "Content-Type: application/json" \
-  -H "X-Chepherd-Org: bob.example" \
+  -H "X-Chepherd-Org: alice.example~bob" \
   -d @"${EVIDENCE_DIR}/B3-answer.req.json" \
   "${HUB_URL}/v1/signaling/answer" \
   > "${EVIDENCE_DIR}/B3-answer.meta"
@@ -143,7 +143,7 @@ echo "  answer body-blind: in=${ANS_SHA} out=${ANS_OUT_SHA}"
 
 # PROBE 4 — ICE candidate
 echo "--- B.3 PROBE 4: ICE candidate exchange ---"
-ICE_REQ=$(jq -nc --arg sid "${SESSION_ID}" '{fromOrgId:"alice.example",toOrgId:"bob.example",sessionId:$sid,payload:{candidate:"candidate:842163049 1 udp 1677729535 192.0.2.1 50000 typ srflx raddr 10.0.0.1 rport 50000"}}')
+ICE_REQ=$(jq -nc --arg sid "${SESSION_ID}" '{fromOrgId:"alice.example",toOrgId:"alice.example~bob",sessionId:$sid,payload:{candidate:"candidate:842163049 1 udp 1677729535 192.0.2.1 50000 typ srflx raddr 10.0.0.1 rport 50000"}}')
 curl -sS -X POST -o "${EVIDENCE_DIR}/B3-ice.resp.json" -w "http=%{http_code}\n" \
   -H "Content-Type: application/json" \
   -H "X-Chepherd-Org: alice.example" \
@@ -154,7 +154,7 @@ echo "  $(cat ${EVIDENCE_DIR}/B3-ice.meta) body=$(cat ${EVIDENCE_DIR}/B3-ice.res
 
 # PROBE 5 — spoof fromOrgId
 echo "--- B.3 PROBE 5: spoof fromOrgId (alice claims to be bob) ---"
-SPOOF_REQ=$(jq -nc '{fromOrgId:"bob.example",toOrgId:"alice.example",sessionId:"spoof",payload:{opaque:"x"}}')
+SPOOF_REQ=$(jq -nc '{fromOrgId:"alice.example~bob",toOrgId:"alice.example",sessionId:"spoof",payload:{opaque:"x"}}')
 curl -sS -X POST -o "${EVIDENCE_DIR}/B3-spoof.resp.json" -w "http=%{http_code}\n" \
   -H "Content-Type: application/json" \
   -H "X-Chepherd-Org: alice.example" \
@@ -167,7 +167,7 @@ echo "  $(cat ${EVIDENCE_DIR}/B3-spoof.meta) body=$(cat ${EVIDENCE_DIR}/B3-spoof
 echo "--- B.3 PROBE 6: orgId-mismatch on pending (snoop attempt) ---"
 curl -sS -X GET -o "${EVIDENCE_DIR}/B3-snoop.resp.json" -w "http=%{http_code}\n" \
   -H "X-Chepherd-Org: alice.example" \
-  "${HUB_URL}/v1/signaling/pending?orgId=bob.example" \
+  "${HUB_URL}/v1/signaling/pending?orgId=alice.example~bob" \
   > "${EVIDENCE_DIR}/B3-snoop.meta"
 echo "  $(cat ${EVIDENCE_DIR}/B3-snoop.meta) body=$(cat ${EVIDENCE_DIR}/B3-snoop.resp.json)"
 

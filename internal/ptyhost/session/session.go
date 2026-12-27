@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"os"
@@ -106,8 +107,7 @@ type Session struct {
 	ID        string
 	CreatedAt time.Time
 
-	cmd     *exec.Cmd
-	ptyFile *os.File
+	program Program
 	ring    *RingBuffer
 
 	mu          sync.Mutex
@@ -195,6 +195,46 @@ type Spec struct {
 	RingBytes int
 }
 
+// Program is what runs in the terminal of a session: a child of this process (New), or a
+// program on another computer whose terminal comes over a line (Of).
+type Program interface {
+	// Read gives what it prints, and an error when it has ended and all of that was read.
+	// Write types.
+	io.ReadWriteCloser
+	Resize(rows, cols uint16) error
+	Signal(sig syscall.Signal) error
+	// PID is 0 when it runs on another computer.
+	PID() int
+	// Wait returns when it has ended, with the error of that.
+	Wait() error
+	// ExitCode counts after Wait.
+	ExitCode() int
+}
+
+// child is a program that this process started.
+type child struct {
+	*os.File
+	cmd *exec.Cmd
+}
+
+func (c child) Resize(rows, cols uint16) error {
+	return pty.Setsize(c.File, &pty.Winsize{Rows: rows, Cols: cols})
+}
+
+// Signal reaches the whole process group, so children
+// spawned by the agent (e.g. shell tools) also receive the
+// signal. The PTY allocated by creack/pty is the controlling
+// terminal, so pid == pgid.
+func (c child) Signal(sig syscall.Signal) error { return syscall.Kill(-c.cmd.Process.Pid, sig) }
+func (c child) PID() int                        { return c.cmd.Process.Pid }
+func (c child) Wait() error                     { return c.cmd.Wait() }
+func (c child) ExitCode() int {
+	if c.cmd.ProcessState == nil {
+		return -1
+	}
+	return c.cmd.ProcessState.ExitCode()
+}
+
 // New spawns the command in a fresh PTY and returns a started
 // Session. The PTY read loop runs in its own goroutine; subscribers
 // can be added immediately.
@@ -202,15 +242,7 @@ func New(id string, spec Spec) (*Session, error) {
 	if len(spec.Command) == 0 {
 		return nil, errors.New("session: empty Command")
 	}
-	if spec.Rows == 0 {
-		spec.Rows = 24
-	}
-	if spec.Cols == 0 {
-		spec.Cols = 80
-	}
-	if spec.RingBytes == 0 {
-		spec.RingBytes = DefaultRingBytes
-	}
+	spec.Rows, spec.Cols = cmp.Or(spec.Rows, 24), cmp.Or(spec.Cols, 80)
 
 	cmd := exec.Command(spec.Command[0], spec.Command[1:]...)
 	if spec.Env != nil {
@@ -226,25 +258,31 @@ func New(id string, spec Spec) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Of(id, child{f, cmd}, spec), nil
+}
 
+// Of is the session of a program that runs already. Of spec only the size and RingBytes count.
+func Of(id string, program Program, spec Spec) *Session {
 	s := &Session{
 		ID:          id,
 		CreatedAt:   time.Now().UTC(),
-		cmd:         cmd,
-		ptyFile:     f,
-		ring:        NewRingBuffer(spec.RingBytes),
+		program:     program,
+		ring:        NewRingBuffer(cmp.Or(spec.RingBytes, DefaultRingBytes)),
 		subscribers: make(map[*Subscriber]struct{}),
 		done:        make(chan struct{}),
 		readDone:    make(chan struct{}),
 		told:        make(chan struct{}),
 	}
 
-	s.ring.Resize(spec.Rows, spec.Cols)
+	s.ring.Resize(cmp.Or(spec.Rows, 24), cmp.Or(spec.Cols, 80))
+	if far, ok := program.(interface{ OnSize(func(rows, cols uint16)) }); ok {
+		far.OnSize(s.hasSize)
+	}
 
 	go s.readLoop()
 	go s.waitLoop()
 
-	return s, nil
+	return s
 }
 
 // readLoop drains the PTY master fd, mirrors every chunk into the
@@ -255,7 +293,7 @@ func (s *Session) readLoop() {
 	defer close(s.readDone)
 	buf := make([]byte, 32*1024)
 	for {
-		n, err := s.ptyFile.Read(buf)
+		n, err := s.program.Read(buf)
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
@@ -282,7 +320,7 @@ func (s *Session) readLoop() {
 // CI flake at ~27% in the runtime suite under -race; deterministic
 // in PR #375's build.
 func (s *Session) waitLoop() {
-	err := s.cmd.Wait()
+	err := s.program.Wait()
 	// Wait for readLoop to drain the PTY master naturally. The
 	// kernel closes the slave when the child process exits, which
 	// causes master Read to return remaining buffered bytes then
@@ -297,7 +335,7 @@ func (s *Session) waitLoop() {
 	if !s.closed {
 		s.closed = true
 		s.exitErr = err
-		_ = s.ptyFile.Close()
+		_ = s.program.Close()
 		close(s.done)
 		for sub := range s.subscribers {
 			close(sub.Done)
@@ -393,7 +431,6 @@ func (s *Session) Write(p []byte) (int, error) {
 		s.mu.Unlock()
 		return 0, ErrClosed
 	}
-	f := s.ptyFile
 	s.mu.Unlock()
 
 	s.writeMu.Lock()
@@ -403,11 +440,11 @@ func (s *Session) Write(p []byte) (int, error) {
 	if bytes.ContainsRune(p, '\r') && !s.starting.Load() {
 		s.Tell()
 	}
-	return s.typeLocked(f, p)
+	return s.typeLocked(p)
 }
 
-func (s *Session) typeLocked(f *os.File, p []byte) (int, error) {
-	n, err := f.Write(p)
+func (s *Session) typeLocked(p []byte) (int, error) {
+	n, err := s.program.Write(p)
 	if bytes.ContainsRune(p, '\r') {
 		s.lastEnter = time.Now()
 	}
@@ -446,12 +483,11 @@ func (s *Session) Inject(p []byte) (int, error) {
 		s.mu.Unlock()
 		return 0, ErrClosed
 	}
-	f := s.ptyFile
 	s.mu.Unlock()
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	return s.typeLocked(f, p)
+	return s.typeLocked(p)
 }
 
 // LastOperatorWrite returns the time the operator last wrote keystrokes.
@@ -472,6 +508,11 @@ func (s *Session) Resize(rows, cols uint16) error {
 		return ErrClosed
 	}
 	// Before the child knows it: what it draws for the new size belongs behind it.
+	s.sizeLocked(rows, cols)
+	return s.program.Resize(rows, cols)
+}
+
+func (s *Session) sizeLocked(rows, cols uint16) {
 	s.ring.Resize(rows, cols)
 	for sub := range s.subscribers {
 		select {
@@ -479,7 +520,15 @@ func (s *Session) Resize(rows, cols uint16) error {
 		default:
 		}
 	}
-	return pty.Setsize(s.ptyFile, &pty.Winsize{Rows: rows, Cols: cols})
+}
+
+// hasSize notes the size of a program that ran before this session was made.
+func (s *Session) hasSize(rows, cols uint16) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.sizeLocked(rows, cols)
+	}
 }
 
 // Rows is the height of the terminal, in lines.
@@ -493,10 +542,10 @@ func (s *Session) Rows() int {
 func (s *Session) PID() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.cmd == nil || s.cmd.Process == nil {
+	if s.closed {
 		return 0
 	}
-	return s.cmd.Process.Pid
+	return s.program.PID()
 }
 
 // Signal delivers a UNIX signal to the child process group. The
@@ -504,17 +553,12 @@ func (s *Session) PID() int {
 // "user-driven abort" set from architecture.md §2).
 func (s *Session) Signal(sig syscall.Signal) error {
 	s.mu.Lock()
-	if s.closed || s.cmd == nil || s.cmd.Process == nil {
+	if s.closed {
 		s.mu.Unlock()
 		return ErrClosed
 	}
-	pid := s.cmd.Process.Pid
 	s.mu.Unlock()
-	// Negative pid → send to the whole process group, so children
-	// spawned by the agent (e.g. shell tools) also receive the
-	// signal. The PTY allocated by creack/pty is the controlling
-	// terminal, so pid == pgid.
-	return syscall.Kill(-pid, sig)
+	return s.program.Signal(sig)
 }
 
 // CloseWait is how long Close waits for the child after SIGTERM.
@@ -560,10 +604,10 @@ func (s *Session) ExitError() error {
 func (s *Session) ExitCode() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.closed || s.cmd == nil || s.cmd.ProcessState == nil {
+	if !s.closed {
 		return -1
 	}
-	return s.cmd.ProcessState.ExitCode()
+	return s.program.ExitCode()
 }
 
 // Compile-time assertion that *Session implements io.Writer for any

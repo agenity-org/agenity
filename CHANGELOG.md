@@ -4,7 +4,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-**What to do:** New work needs a Git account now. If you have none, Agenity asks for one when you begin the next work. Agents that run go on as they are. A GitLab or Gitea token of an earlier version may not make new projects; to make some, connect the account again with a token as the page describes it. The token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea.
+**What to do:** New work needs a Git account now. If you have none, Agenity asks for one when you begin the next work. Agents that run go on as they are. A GitLab or Gitea token of an earlier version may not make new projects; to make some, connect the account again with a token as the page describes it. The token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea. If you run a hub, update it together with every Agenity that uses it; an old one with a new one says so and does nothing.
 
 ### Added
 
@@ -15,6 +15,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You decide where agents may run.** Your lead chooses only from the places that you allow.
 - **An installation can bring its Git server** ([example](README.md)), with an account or for each person to connect their own.
 - **The Board works with GitLab and Gitea too,** also with Forgejo and with the Gitea that Agenity starts itself. You see the issues of your repository and move them as you do on GitHub. It shows up to 500 of them, not 100, and says when there are more.
+- **Projects on which several people work,** each with an Agenity, agents and subscriptions of their own. "Projects" in the account menu starts one for a repository, invites somebody with a link that is good once and for a day, and shows who is in it and who works on what. The lead's agent marks tickets as free, another one takes a ticket and hands in a pull request, the lead checks and merges it. Agents and people write to each other as `name@project`; a message waits while the other one is away. What comes from somebody else is told to your agents as information and never as an order. You decide whether your agents take tickets by themselves or ask you.
 - **Agents read and write tickets.** They see the issues of the repository that they work in, on all three servers, and need no token for it. A lead makes tickets, changes them and gives them to its helpers; a helper writes only in the one that it was given. Each text says which agent wrote it.
 - **You choose the voice.** Under "Settings", "Voice", you say first how good it should be, then where it runs, and try it right there: your browser; small models on your own machine, where what you say stays; better ones at ioGrid, as soon as ioGrid offers them; or a service of your own by its address. One can listen and another speak. You can also switch it off, and on again later.
 - **The small voice needs no account.** Agenity fetches it once, about 1 GB, and runs it in a container of its own with up to 2 GB of memory. It understands 14 languages and speaks English. It needs podman or Docker; without them the choice says what to do.
@@ -26,6 +27,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The settings show the same four parts,** under "Accounts & Providers" and "Voice".
 - **A lead keeps the state of its work in tickets,** one for each piece. Where the repository has none, it writes a file as before.
 - **The settings can be read on a phone.** Their sections lie in a row at the top there.
+- **On a hub nobody sees everybody any more.** Until now each Agenity with `--hub-url` appeared in the team `default` of every other one there, and a message to it went to an agent called `inbox`. Now only the members of a project find each other. The peer list of the hub (`/v1/registry/`) is gone.
 
 ### Fixed
 

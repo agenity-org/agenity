@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -39,7 +40,8 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is and the agent that has it. Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
+		projectTool(),
+		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"state": map[string]any{"type": "string", "enum": []string{"open", "closed", "all"}}, "column": column, "text": text,
@@ -49,11 +51,12 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), comment (adds one), column, closed (true closes the ticket, false opens it again), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), comment (adds one), column, closed (true closes the ticket, false opens it again), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "column": column,
 				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text,
+				"free": map[string]any{"type": "boolean"}, "hours": map[string]any{"type": "integer"},
 			},
 		}},
 	}
@@ -73,7 +76,7 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 	case me.Leads():
 	case a.Number == 0:
 		return no{why: "it changes only a ticket that it was given. " + capital(names(leading)) + " makes new ones"}
-	case a.Agent != "" || a.Assignee != nil:
+	case a.Agent != "" || a.Assignee != nil || a.Free != nil || a.Hours != 0:
 		return no{why: names(leading) + " says who has a ticket"}
 	case !slices.Contains(me.Tickets, runtime.Ticket{Repo: s.rt.TicketRepo(me), Number: a.Number}):
 		return no{why: fmt.Sprintf("ticket #%d was not given to it. %s can do that", a.Number, capital(names(leading)))}
@@ -86,7 +89,8 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	var a struct {
 		State, Column, Text, Title, Comment, Agent string
 		Number                                     int
-		Closed                                     *bool
+		Hours                                      int
+		Closed, Free                               *bool
 		Assignee                                   *string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
@@ -100,6 +104,8 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return nil, &rpcErr{Code: -32602, Message: "number is needed"}
 	case tool == "write_ticket" && a.Number < 1 && strings.TrimSpace(a.Title) == "":
 		return nil, &rpcErr{Code: -32602, Message: "a new ticket needs a title, and to change one needs its number"}
+	case a.Agent != "" && a.Free != nil && *a.Free:
+		return nil, &rpcErr{Code: -32602, Message: "a ticket is either free to take or an agent of yours has it"}
 	}
 	me, runs := s.rt.Standing(w.Name)
 	if w.agent {
@@ -139,7 +145,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			comments[i].Text = cut(comments[i].Text, mostComment)
 		}
 		issue.Text = cut(issue.Text, mostText)
-		answer := map[string]any{"ticket": issue, "comments": comments, "agent": s.rt.TicketHolders(repo)[issue.Number], "note": fromOthers}
+		answer := map[string]any{"ticket": issue, "comments": comments, "agent": s.holders(repo)[issue.Number], "note": fromOthers}
 		if older := issue.Comments - len(comments); older > 0 {
 			answer["older_comments_left_out"] = older
 		}
@@ -151,6 +157,22 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if to, is := s.rt.Standing(a.Agent); !is || s.rt.TicketRepo(to) != repo {
 			return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("there is no agent %q that works in %s, so it cannot get a ticket there. Nothing was changed", a.Agent, repo)}
 		}
+	}
+	if a.Agent != "" || a.Free != nil && *a.Free {
+		if err := s.mayChangeHands(ticket, a.Agent); err != nil {
+			return nil, &rpcErr{Code: -32000, Message: err.Error()}
+		}
+	}
+	text := func(old string) (string, error) { // with the time, and the name at the end
+		if a.Hours == 0 {
+			return signed(old, w), nil
+		}
+		timed, err := project.WithHours(signature.ReplaceAllString(strings.TrimSpace(old), ""), a.Hours)
+		return signed(timed, w), err
+	}
+	written, err := text(a.Text)
+	if err != nil {
+		return nil, &rpcErr{Code: -32602, Message: err.Error()}
 	}
 	var did []string
 	do := func(what string, err error) *rpcErr {
@@ -168,7 +190,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	var issue board.Issue
 	change := board.Change{Assignee: a.Assignee}
 	if a.Number == 0 {
-		if issue, err = b.Create(ctx, a.Title, signed(a.Text, w)); err == nil {
+		if issue, err = b.Create(ctx, a.Title, written); err == nil {
 			ticket.Number = issue.Number
 		}
 		if no := do("made", err); no != nil {
@@ -181,10 +203,17 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if a.Title != "" {
 			change.Title = &a.Title
 		}
-		if a.Text != "" {
-			text := signed(a.Text, w)
-			change.Text = &text
+		if a.Text == "" && a.Hours != 0 {
+			written, _ = text(issue.Text)
 		}
+		if a.Text != "" || a.Hours != 0 {
+			change.Text = &written
+		}
+	}
+	free := slices.ContainsFunc(issue.Labels, func(l board.Label) bool { return strings.EqualFold(l.Name, board.Free) })
+	wants := a.Agent == "" && free // whoever gets it, others cannot take it any more
+	if a.Free != nil {
+		wants = *a.Free
 	}
 	type step struct {
 		what string
@@ -197,7 +226,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		{"a comment added", a.Comment != "", func() error { return b.Comment(ctx, ticket.Number, signed(a.Comment, w)) }},
 		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, func() error { return b.Change(ctx, ticket.Number, board.Change{Closed: a.Closed}) }},
 		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, func() error { return b.Change(ctx, ticket.Number, board.Change{Closed: a.Closed}) }},
-		{"given to " + a.Agent, a.Agent != "", func() error { return s.rt.GiveTicket(a.Agent, ticket) }},
+		{"given to " + a.Agent, a.Agent != "", func() error { return s.giveTicket(a.Agent, ticket) }},
+		{"free to take", wants && !free, func() error { return b.Free(ctx, ticket.Number, true) }},
+		{"not free to take any more", !wants && free, func() error { return b.Free(ctx, ticket.Number, false) }},
 	} {
 		if !step.is {
 			continue
@@ -234,7 +265,7 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 		Labels    []string `json:"labels,omitempty"`
 		Comments  int      `json:"comments,omitempty"`
 	}
-	holders, text, rows, match := s.rt.TicketHolders(repo), strings.ToLower(text), []row{}, 0
+	holders, text, rows, match := s.holders(repo), strings.ToLower(text), []row{}, 0
 	for _, i := range issues {
 		if column != "" && i.Column != column || !strings.Contains(strings.ToLower(i.Title+"\n"+i.Text), text) {
 			continue

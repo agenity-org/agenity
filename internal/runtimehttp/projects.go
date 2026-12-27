@@ -1,0 +1,95 @@
+package runtimehttp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+
+	"github.com/agenity-org/agenity/internal/project"
+)
+
+// The projects on which other Agenities work too (internal/project), for the page. Who calls
+// here is the person: agents have the tools.
+
+type projectAsk struct {
+	Name, Repo, Team, You, Link, ID string
+	To, Text, Project               string
+	Number                          int
+	Code, Self                      *bool
+	Sure, Yes                       bool
+}
+
+func (s *Server) projectRoutes(mux *http.ServeMux) {
+	handle := func(route string, do func(r *http.Request, a projectAsk) (any, error)) {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			var a projectAsk
+			var what any
+			err := error(project.Refusal{Status: http.StatusServiceUnavailable, Words: "The projects are off. The log says why."})
+			if s.Projects != nil {
+				err = nil
+				if r.Method != http.MethodGet && r.ContentLength != 0 && json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&a) != nil {
+					err = project.Refusal{Status: http.StatusBadRequest, Words: "This cannot be read."}
+				}
+			}
+			if err == nil {
+				what, err = do(r, a)
+			}
+			var no project.Refusal
+			switch {
+			case errors.As(err, &no):
+				writeJSON(w, no.Status, map[string]any{"error": no.Words})
+			case err != nil:
+				fmt.Fprintf(os.Stderr, "projects: %v\n", err)
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "This did not work. Try again in a few minutes."})
+			case what == nil:
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			default:
+				writeJSON(w, http.StatusOK, what)
+			}
+		})
+	}
+	const at = "/api/v1/projects"
+	handle("GET "+at, func(*http.Request, projectAsk) (any, error) {
+		return map[string]any{"hub": s.Projects.Hub(), "projects": s.Projects.List()}, nil
+	})
+	handle("POST "+at, func(_ *http.Request, a projectAsk) (any, error) {
+		id, err := s.Projects.Create(a.Name, a.Repo, a.Team, a.You, a.Code == nil || *a.Code)
+		return map[string]any{"id": id}, err
+	})
+	handle("PATCH "+at+"/{id}", func(r *http.Request, a projectAsk) (any, error) {
+		var team *string
+		if a.Team != "" {
+			team = &a.Team
+		}
+		return nil, s.Projects.Change(r.PathValue("id"), a.Code, a.Self, team, a.Sure)
+	})
+	handle("DELETE "+at+"/{id}", func(r *http.Request, _ projectAsk) (any, error) { return nil, s.Projects.Stop(r.PathValue("id")) })
+	handle("POST "+at+"/{id}/invitations", func(r *http.Request, _ projectAsk) (any, error) {
+		link, one, err := s.Projects.Invite(r.Context(), r.PathValue("id"))
+		return map[string]any{"link": link, "id": one.ID, "until": one.Until}, err
+	})
+	handle("DELETE "+at+"/{id}/members/{who}", func(r *http.Request, _ projectAsk) (any, error) {
+		return nil, s.Projects.Remove(r.PathValue("id"), r.PathValue("who"))
+	})
+	handle("POST "+at+"/{id}/wishes/{number}", func(r *http.Request, a projectAsk) (any, error) {
+		number, _ := strconv.Atoi(r.PathValue("number"))
+		return nil, s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
+	})
+	handle("POST "+at+"/look", func(r *http.Request, a projectAsk) (any, error) { return s.Projects.Look(r.Context(), a.Link) })
+	handle("POST "+at+"/join", func(r *http.Request, a projectAsk) (any, error) {
+		return nil, s.Projects.Join(r.Context(), a.ID, a.You, a.Team, a.Self != nil && *a.Self)
+	})
+	handle("POST "+at+"/messages", func(_ *http.Request, a projectAsk) (any, error) {
+		waits, known, err := s.Projects.Send(project.Writer{}, a.To, a.Text)
+		if err == nil && !known {
+			err = project.Refusal{Status: http.StatusNotFound, Words: "There is nobody with this name in a project here."}
+		}
+		return map[string]any{"waits": waits}, err
+	})
+	handle("POST "+at+"/free", func(_ *http.Request, a projectAsk) (any, error) {
+		return nil, s.Projects.Release(project.Writer{}, a.Project, a.Number, a.Text)
+	})
+}

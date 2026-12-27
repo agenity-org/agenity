@@ -376,7 +376,7 @@
       <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
     {:else if node.widget === 'mesh'}
       <div class="feed">
-        <div class="feed-lede">Federation peers discovered through the hub.</div>
+        <div class="feed-lede">Other programs that have announced themselves here. People with an Agenity of their own are under Projects.</div>
         {#if peers.length === 0}
           <div class="hollow sm">No peers connected.</div>
         {:else}

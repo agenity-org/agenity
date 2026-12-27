@@ -31,6 +31,7 @@ package webrtcrtc
 import (
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 
 	"github.com/pion/webrtc/v4"
@@ -90,6 +91,9 @@ type PeerConnection struct {
 	// onOpen fires when the DataChannel transitions to Open state.
 	// Caller sets via OnOpen.
 	onOpen func()
+
+	// onStream takes a channel that carries bytes (stream.go).
+	onStream func(net.Conn)
 }
 
 // NewPeerConnection constructs a chepherd PeerConnection in the
@@ -132,6 +136,18 @@ func NewPeerConnectionForAnswerer(cfg Config) (*PeerConnection, error) {
 	p := &PeerConnection{pc: pc, pinned: cfg.PinnedFingerprints}
 	pc.OnDataChannel(func(ch *webrtc.DataChannel) {
 		p.mu.Lock()
+		if take := p.onStream; take != nil && ch.Label() == StreamLabel {
+			p.mu.Unlock()
+			s := newStream(p, ch)
+			go func() {
+				select { // before that, nothing can be sent
+				case <-s.open:
+				case <-s.closed:
+				}
+				take(s)
+			}()
+			return
+		}
 		p.ch = ch
 		p.mu.Unlock()
 		p.wireChannel()

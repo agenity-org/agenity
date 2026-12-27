@@ -1,0 +1,219 @@
+// The projects on which several people work, each with an Agenity: two pages at once with two
+// real programs and a real hub, and what the page makes of everything that it can be told.
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { paleTexts } from './contrast';
+import { agenity, endAll, listening, notBuilt, soon, type Agenity } from './program';
+import { agent, standIn, type StandIn } from './stand-in';
+
+const HUB = fileURLToPath(new URL('../../chepherd-hub', import.meta.url));
+
+let pageErrors: string[];
+test.beforeEach(() => { pageErrors = []; });
+test.afterEach(async () => { await endAll(); expect(pageErrors, 'errors on the page').toEqual([]); });
+
+const projects = async (page: Page) => {
+  await page.getByLabel('Account menu').click();
+  await page.getByRole('menuitem', { name: 'Projects' }).click();
+  return page.getByRole('dialog');
+};
+
+test.describe('two people with two Agenities', () => {
+  test.skip(notBuilt || (!process.env.CI && !existsSync(HUB)), 'the programs are not built');
+  test.describe.configure({ timeout: 180_000 });
+
+  /** The page of somebody, in a browser of their own. */
+  async function pageOf(browser: Browser, a: Agenity) {
+    const page = await (await browser.newContext()).newPage();
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+    await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token);
+    await page.goto(`http://127.0.0.1:${a.port}/app/`);
+    await expect(page.locator('.topbar')).toBeVisible(soon);
+    return page;
+  }
+
+  test('one starts a project and invites, the other joins, they write, and one is taken out', async ({ browser }) => {
+    const { createServer } = await import('node:http');
+    const free = await listening(createServer()); // a port that nobody has a moment later
+    await endAll();
+    const hub = spawn(HUB, ['--listen', `127.0.0.1:${free}`, '--stun-listen', '', '--turn-listen', ''], { stdio: 'ignore' });
+    try {
+      const address = `http://127.0.0.1:${free}`;
+      await expect.poll(() => fetch(address + '/healthz').then((r) => r.status, () => 0), soon).toBe(200);
+      const [a, b] = [await agenity('local', { AGENITY_HUB_URL: address }), await agenity('local')];
+      const [ada, ben] = [await pageOf(browser, a), await pageOf(browser, b)];
+
+      const his = await projects(ben), hers = await projects(ada);
+      await expect(hers).toContainText('Start one and invite others');
+      await hers.getByRole('button', { name: 'Start a project' }).click();
+      await hers.getByLabel('Name of the project').fill('The Shop');
+      await hers.getByLabel('Address of its repository').fill('https://git.example.org/ada/app.git');
+      await hers.getByLabel('Your team that leads it').selectOption('default');
+      await hers.getByLabel('Your name in the project').fill('ada');
+      await hers.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(hers.getByRole('alert')).toContainText('small letters');
+      await hers.getByLabel('Name of the project').fill('shop');
+      await hers.getByRole('button', { name: 'Start', exact: true }).click();
+      const shop = hers.getByRole('region', { name: 'Project shop' });
+      await expect(shop).toContainText('You lead it, and your name in it is ada');
+      await expect(shop).toContainText('No lead runs in your team default');
+      await shop.getByRole('button', { name: 'Invite somebody' }).click();
+      const invitation = await shop.getByTestId('invitation').inputValue();
+      expect(invitation).toContain(address + '/join#');
+      await expect(shop).toContainText('An open invitation');
+
+      // The address opens a page of the hub that says what to do with it.
+      const outside = await (await browser.newContext()).newPage();
+      await outside.goto(invitation);
+      await expect(outside.getByRole('heading')).toContainText('You are invited');
+      await outside.close();
+
+      await his.getByRole('button', { name: 'Join a project' }).click();
+      await his.getByLabel('The invitation that you got').fill('https://example.org/');
+      await his.getByRole('button', { name: 'Look at it' }).click();
+      await expect(his.getByRole('alert')).toContainText('This is not an invitation');
+      await his.getByLabel('The invitation that you got').fill(invitation);
+      await his.getByRole('button', { name: 'Look at it' }).click();
+      await expect(his.getByTestId('invited')).toContainText('ada invites you to the project shop. Its repository is https://git.example.org/ada/app.', soon);
+      await expect(shop, 'nobody else can use it now').toContainText('Somebody has opened an invitation', soon);
+      await expect(shop.getByTestId('invitation')).toHaveCount(0);
+      await his.getByLabel('Your name in the project').fill('ada');
+      await his.getByLabel('Your team that works on it').selectOption('default');
+      await his.getByRole('button', { name: 'Join', exact: true }).click();
+      await expect(his.getByRole('alert')).toContainText('The Agenity of the lead says', soon);
+      await his.getByLabel('Your name in the project').fill('ben');
+      await his.getByRole('button', { name: 'Join', exact: true }).click();
+      const same = his.getByRole('region', { name: 'Project shop' });
+      await expect(same).toContainText('ada leads it, and your name in it is ben', soon);
+      await expect(same).toContainText('Your agents ask you before they take a ticket');
+      await expect(same.locator('li', { hasText: 'ada' }).first()).toContainText('there now', soon);
+      await expect(shop.locator('li', { hasText: 'ben' }).first()).toContainText('there now', soon);
+
+      // Each sees at once what the other one writes, as text and nothing more.
+      await same.getByLabel('Write to ada').fill('Hello <b>Ada</b>');
+      await same.getByRole('button', { name: 'Send' }).click();
+      await expect(shop.getByTestId('messages')).toContainText('Hello <b>Ada</b>', soon);
+      await expect(shop.getByTestId('messages').locator('li', { hasText: 'Hello' })).toContainText('ben');
+      await shop.getByLabel('Write to ben').fill('Hello Ben');
+      await shop.getByRole('button', { name: 'Send' }).click();
+      await expect(same.getByTestId('messages')).toContainText('Hello Ben', soon);
+      await expect(shop.getByLabel('Write to ben')).toHaveValue('');
+
+      // What one is writing stays while the list is read again.
+      await same.getByLabel('Write to ada').fill('half a sent');
+      await shop.getByRole('button', { name: 'Take ben out' }).click();
+      await expect(shop).toContainText('Take ben out? Their tickets are free again.');
+      await expect(same.getByLabel('Write to ada')).toHaveValue('half a sent');
+      await shop.getByRole('button', { name: 'Take out', exact: true }).click();
+      await expect(shop.locator('ul').first()).not.toContainText('ben');
+      await expect(same).toContainText('ended the project, or taken', soon);
+      await expect(same.getByLabel('Write to ada')).toHaveCount(0);
+      await same.getByRole('button', { name: 'Take it off the list' }).click();
+      await expect(same).toHaveCount(0);
+
+      await shop.getByText('Settings', { exact: true }).click();
+      await shop.getByRole('button', { name: 'Do not let them see it' }).click();
+      await expect(shop).toContainText('so nobody else can join', soon);
+      await expect(shop.getByRole('button', { name: 'Invite somebody' })).toHaveCount(0);
+    } finally {
+      hub.kill();
+    }
+  });
+});
+
+test.describe('what the page shows', () => {
+  let api: StandIn;
+  test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
+  test.beforeEach(async ({ page }) => { api = await standIn(); page.on('pageerror', (e) => pageErrors.push(e.message)); });
+  test.afterEach(async () => { await api.close(); });
+
+  const shop = (extra: object = {}) => ({
+    id: 'p1', state: 'in', local: 'shop', team: 'default', agent: 'boss', name: 'shop', repo: 'https://git.example.org/ada/app', lead: 'ada', you: 'ben', code: true, self: false, waiting: 0,
+    people: [{ name: 'ada', lead: true, here: true }, { name: 'ben', here: true, you: true }, { name: 'cem', here: false }], work: [], messages: [], ...extra,
+  });
+  async function open(page: Page) {
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.goto(api.url + '/app/');
+    await expect(page.locator('.topbar')).toBeVisible();
+  }
+
+  test('an agent wants a ticket, and the person decides on the line', async ({ page }) => {
+    api.sessions = [agent('boss')];
+    api.projects = [shop({ wishes: [{ number: 3, agent: 'boss', at: '2026-06-01T07:30:00Z' }] })];
+    await open(page);
+    const line = page.getByTestId('wish-line');
+    await expect(line).toContainText('boss wants to take ticket #3 of the project shop.');
+    api.projectNo = 'The lead says: it is taken.';
+    await line.getByRole('button', { name: 'Yes' }).click();
+    await expect(line.getByRole('alert')).toContainText('it is taken');
+    api.projectNo = '';
+    api.projects = [shop()];
+    await line.getByRole('button', { name: 'No' }).click();
+    await expect(line).toHaveCount(0);
+    expect(api.projectCalls).toEqual([
+      { method: 'POST', path: '/p1/wishes/3', yes: true }, { method: 'POST', path: '/p1/wishes/3', yes: false }]);
+  });
+
+  test('who works on what, and no address that others write runs anything', async ({ page }) => {
+    api.sessions = [agent('boss')];
+    api.projects = [shop({
+      state: 'led', you: 'ada', trouble: 'The hub does not answer.', repo: 'javascript:alert(1)',
+      people: [{ name: 'ada', lead: true, here: true, you: true }, { id: 'm1', name: 'ben', here: true }],
+      work: [{ number: 1, title: '<img src=x onerror=alert(1)>', who: 'ben', until: '2026-06-02T07:30:00Z' },
+        { number: 2, title: 'Paint it', who: 'ben', until: '2026-06-02T07:30:00Z', handed: true, pull: 9, url: 'https://git.example.org/ada/app/pull/9' },
+        { number: 4, title: 'Nail it', who: 'ben', until: '2026-06-02T07:30:00Z', handed: true, pull: 10, url: 'javascript:alert(2)' }],
+      messages: [{ seq: 1, news: true, text: '“ben” has joined.', at: '2026-06-01T07:30:00Z' }, { seq: 2, from: 'ben', by: 'boss', text: 'one\ntwo', at: '2026-06-01T07:31:00Z' }, { seq: 3, mine: true, from: 'ada', to: 'ben', text: 'three', at: '2026-06-01T07:32:00Z' }],
+    })];
+    await open(page);
+    const dialog = await projects(page);
+    await expect(dialog).toContainText('The hub does not answer.');
+    await expect(dialog).not.toContainText('No lead runs');
+    const work = dialog.getByTestId('work').locator('li');
+    await expect(work.nth(0)).toContainText('<img src=x onerror=alert(1)>');
+    await expect(work.nth(0)).toContainText('ben, free again on 2 Jun, 11:30 if nothing is heard');
+    await expect(work.nth(1).getByRole('link')).toHaveAttribute('href', 'https://git.example.org/ada/app/pull/9');
+    await expect(work.nth(2)).toContainText('handed in');
+    await expect(dialog.locator('a[href^="javascript"], img')).toHaveCount(0);
+    await expect(dialog.getByTestId('messages').locator('li')).toContainText([/^Agenity, 1 Jun, 11:30/, /^ben \(boss\), 1 Jun, 11:31/, /^You to ben/]);
+    await expect(dialog, 'without a hub it says how to get one').toContainText('--hub-url');
+    await work.nth(0).getByRole('button', { name: 'Take ticket 1 back' }).click();
+    await expect.poll(() => api.projectCalls).toEqual([{ method: 'POST', path: '/free', project: 'shop', number: 1 }]);
+    for (const theme of ['light', 'dark']) {
+      await page.locator('[data-calm-theme]').evaluate((el, t) => el.setAttribute('data-calm-theme', t), theme);
+      expect(await paleTexts(page, 'dialog'), theme).toEqual([]);
+    }
+  });
+
+  test('a message to one of several, also to somebody who is away', async ({ page }) => {
+    api.sessions = [agent('boss')];
+    api.projects = [shop()];
+    api.projectSays = { waits: true };
+    await open(page);
+    const dialog = await projects(page);
+    await dialog.getByLabel('To', { exact: true }).selectOption('cem');
+    await dialog.getByLabel('Write to them').fill('Do you have a brush?');
+    await dialog.getByRole('button', { name: 'Send' }).click();
+    await expect(dialog.getByRole('status')).toContainText('The Agenity of cem is not there at the moment');
+    expect(api.projectCalls).toEqual([{ method: 'POST', path: '/messages', to: 'cem@shop', text: 'Do you have a brush?' }]);
+    await dialog.getByText('Settings', { exact: true }).click();
+    await dialog.getByRole('button', { name: 'Leave the project' }).click();
+    await dialog.getByRole('button', { name: 'Stay' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(api.projectCalls.length).toBe(1);
+  });
+
+  test('on a phone nothing is wider than the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    api.sessions = [agent('boss')];
+    api.projects = [shop({ repo: 'https://git.example.org/' + 'a'.repeat(120), work: [{ number: 1, title: 'x'.repeat(200), who: 'cem', until: '2026-06-02T07:30:00Z' }] })];
+    await open(page);
+    await page.getByRole('button', { name: /more|menu/i }).first().click();
+    await page.getByRole('menuitem', { name: 'Projects' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('region', { name: 'Project shop' })).toBeVisible();
+    expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  });
+});

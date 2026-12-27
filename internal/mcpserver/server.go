@@ -39,6 +39,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -89,6 +90,8 @@ type Server struct {
 	// so agents can fetch tasks emitted via knock markers. nil
 	// disables the tool (returns -32000 "task store not wired").
 	taskStore persistence.TaskRepository
+
+	projects *project.Projects // with other Agenities, see SetProjects
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -731,7 +734,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 				})
 			}
 		}
-		resp.Result = map[string]any{"sessions": out}
+		resp.Result = map[string]any{"sessions": append(out, s.peers(w)...)}
 	case "list_peers":
 		// #474 Wave K3 — V0.9.2-ARCHITECTURE §10 Pattern 1 step 1.
 		// Returns the §12.2 Agent Card directory shape
@@ -948,6 +951,12 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if runtime.IsPerson(a.Name) {
 			s.rt.HumanInbox(caller, strings.TrimRight(a.Body, "\r\n"))
 			resp.Result = map[string]any{"ok": true, "routed": "operator-inbox"}
+			return resp
+		}
+		if result, is, no := s.sendToProject(w, a.Name, a.Body); is {
+			if resp.Error = no; no == nil {
+				resp.Result = result
+			}
 			return resp
 		}
 		if s.deliverer == nil {
@@ -1210,6 +1219,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
+	case "project_ticket":
+		resp.Result, resp.Error = s.projectTicket(args, w)
 	default:
 		resp.Error = &rpcErr{Code: -32601, Message: "unknown tool: " + name}
 	}

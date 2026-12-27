@@ -38,6 +38,7 @@ var whoMay = map[string]string{
 	"choices": everybody, "graph_explain": everybody, "graph_path": everybody,
 	"tickets": everybody, "ticket": everybody,
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
+	"project_ticket":  "orchestrator",
 	"spawn":           everybody,
 	"pause":           "orchestrator shepherd",
 	"stop_session":    "orchestrator shepherd",

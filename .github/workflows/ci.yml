@@ -95,6 +95,8 @@ jobs:
         working-directory: .
       - run: go build -tags dashboard -o chepherd .
         working-directory: .
+      - run: go build ./cmd/chepherd-hub # for the test with two of them
+        working-directory: .
       - run: go run ./scripts/third-party-notices -check chepherd
         working-directory: .
       # The page and the wizard in a real browser, against a stand-in for the

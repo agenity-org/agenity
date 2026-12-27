@@ -41,6 +41,11 @@ type Host struct {
 	Private bool   // a request without a token sees nothing
 	Off     bool   // the issues are switched off
 	Largest int    // how many a page has at most
+	// Guests have a token of their own each. They see the repository, and may make a fork and
+	// a pull request, and change nothing else.
+	Guests map[string]string // the name by the token
+	Stuck  bool              // no pull request can be merged
+	Slow   int               // so many times a Gitea wants more time before it merges
 
 	mu     sync.Mutex
 	issues []*Issue
@@ -49,6 +54,10 @@ type Host struct {
 	asked  []string // method, path and body of each change
 	came   int      // requests of any kind
 	down   int      // the status of all answers
+	pulls  []*Pull
+	forks  map[string]fork // by the name of the owner
+	own    fork            // the branches of the repository itself
+	pushed int             // commits
 }
 
 // People are those who work in the repository.
@@ -89,9 +98,10 @@ func (h *Host) Label(name string) {
 }
 
 // See returns what an issue is now.
-func (h *Host) See(number int) Issue {
+func (h *Host) See(number int) (seen Issue) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	defer func() { seen.Labels, seen.Comments = slices.Clone(seen.Labels), slices.Clone(seen.Comments) }()
 	return *h.issues[number-1]
 }
 
@@ -187,12 +197,14 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain, _ := base64.StdEncoding.DecodeString(basic)
 		_, token, _ = strings.Cut(string(plain), ":")
 	}
+	who, known := h.login(token)
 	switch {
-	case token != "" && token != h.Token && token != h.Reads:
+	case !known:
 		a.no(401)
 		return
 	case r.URL.Path == user[h.Kind]:
-		a.say(200, map[string]any{"id": 7, "login": "ada", "username": "ada", "name": "Ada Lovelace", "full_name": "Ada Lovelace"})
+		name := map[string]string{"ada": "Ada Lovelace"}[who]
+		a.say(200, map[string]any{"id": 7, "login": who, "username": who, "name": name, "full_name": name})
 		return
 	case h.Kind == "gitlab" && r.URL.Path == "/api/v4/users": // https://docs.gitlab.com/api/users/
 		found := []any{}
@@ -202,17 +214,22 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.say(200, found)
 		return
 	}
+	var sent map[string]any
+	_ = json.Unmarshal(body, &sent)
+	if at := fmt.Sprintf("/api/v4/projects/%d/merge_requests", h.labID(who)); h.Kind == "gitlab" && r.Method == http.MethodPost && r.URL.Path == at {
+		h.open(a, who, fmt.Sprint(sent["source_branch"]), fmt.Sprint(sent["target_branch"]), fmt.Sprint(sent["title"]), fmt.Sprint(sent["description"]))
+		return
+	}
 	rest, there := strings.CutPrefix(r.URL.EscapedPath(), base[h.Kind])
 	if !there || token == "" && (h.Private || r.Method != http.MethodGet) {
 		a.no(404)
 		return
 	}
-	if r.Method != http.MethodGet && token != h.Token {
-		a.no(403)
+	if (token != h.Reads || r.Method == http.MethodGet) && h.answerPull(a, r, who, rest, token == h.Token, sent) {
 		return
 	}
-	if rest == "" {
-		a.say(200, map[string]any{"id": 1, "has_issues": !h.Off, "issues_enabled": !h.Off})
+	if r.Method != http.MethodGet && token != h.Token {
+		a.no(403)
 		return
 	}
 	if h.Off {
@@ -236,8 +253,6 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		issue = h.issues[number-1]
 	}
-	var sent map[string]any
-	_ = json.Unmarshal(body, &sent)
 	last, _ := url.PathUnescape(m[3])
 	switch h.Kind {
 	case "github":
@@ -393,6 +408,9 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 		a.say(200, page(r, "per_page", 100, comments("github", i.Comments)))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
+		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
+			h.pulls[at].Comments = i.Comments
+		}
 		a.say(201, map[string]any{"id": 1})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))
@@ -564,6 +582,9 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		a.say(200, comments("gitea", i.Comments))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
+		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
+			h.pulls[at].Comments = i.Comments
+		}
 		a.say(201, map[string]any{"id": 1})
 	case part == "/labels" && r.Method == http.MethodGet:
 		a.say(200, h.hubLabels(i.Labels))

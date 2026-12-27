@@ -46,11 +46,13 @@ gitea() { env GITEA_WORK_DIR="$dir/work" HOME="$dir/home" "$dir/$file" --config 
 password="made-up-$RANDOM$RANDOM"
 gitea migrate > "$dir/log" 2>&1 || { tail -20 "$dir/log"; exit 1; }
 gitea admin user create --username ada --email ada@example.org --password "$password" --must-change-password=false > /dev/null
-token() { gitea admin user generate-access-token --username ada --token-name "$1" --scopes "$2" --raw | tail -1; }
+gitea admin user create --username ben --email ben@example.org --password "$password" --must-change-password=false > /dev/null
+token() { gitea admin user generate-access-token --username "${3:-ada}" --token-name "$1" --scopes "$2" --raw | tail -1; }
 all="$(token all all)"
 # What the page tells a person to choose (Stage2Repo.svelte), and one that only reads.
 writes="$(token writes read:user,read:organization,write:repository,write:issue)"
 reads="$(token reads read:user,read:repository,read:issue)"
+guest="$(token writes read:user,read:organization,write:repository,write:issue ben)" # somebody else, who only reads the project
 
 GITEA_WORK_DIR="$dir/work" HOME="$dir/home" "$dir/$file" web --config "$dir/app.ini" >> "$dir/log" 2>&1 &
 server=$!
@@ -62,7 +64,9 @@ api() { curl -fsS -o /dev/null -H "Authorization: token $all" -H "Content-Type: 
 api POST /user/repos '{"name":"app","private":true}'
 api POST /user/repos '{"name":"no-issues","private":true}'
 api PATCH /repos/ada/no-issues '{"has_issues":false}'
+api POST /user/repos '{"name":"shared","private":true,"auto_init":true,"default_branch":"main"}'
+api PUT /repos/ada/shared/collaborators/ben '{"permission":"read"}'
 echo "Gitea says: $(curl -fsS "http://127.0.0.1:$port/api/v1/version")"
 
-AGENITY_TEST_GITEA="http://127.0.0.1:$port" AGENITY_TEST_GITEA_TOKEN="$writes" AGENITY_TEST_GITEA_READS="$reads" AGENITY_TEST_GITEA_PASSWORD="$password" \
+AGENITY_TEST_GITEA="http://127.0.0.1:$port" AGENITY_TEST_GITEA_TOKEN="$writes" AGENITY_TEST_GITEA_READS="$reads" AGENITY_TEST_GITEA_PASSWORD="$password" AGENITY_TEST_GITEA_GUEST="$guest" \
     go test -count=1 -v -run 'ARealGitea' ./internal/board/

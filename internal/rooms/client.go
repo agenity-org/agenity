@@ -1,0 +1,360 @@
+package rooms
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
+)
+
+var (
+	// ErrOldHub is a hub of a version before 0.18.
+	ErrOldHub = errors.New("the hub is of a version before 0.18 and has no rooms, so nobody can meet there. Whoever runs it has to update it")
+	// ErrNotThere: the room is not there for this key at the moment.
+	ErrNotThere = errors.New("the other Agenity is not on the hub at the moment")
+	// ErrFarewell: the owner of the room has written that this key may not come in any more.
+	ErrFarewell = errors.New("the owner of the room lets this key in no more")
+)
+
+// Refused is another no of the hub, in its own words.
+type Refused struct {
+	Status int
+	Words  string
+}
+
+func (r *Refused) Error() string { return "the hub says: " + r.Words }
+
+// Room is a room on a hub, as the one with this key sees it.
+type Room struct {
+	Hub  string // its address
+	Name string // of the owner's key, see Of
+	Key  ed25519.PrivateKey
+	// Home is how a hub that allows only some Agenities knows this one. An owner needs it there.
+	Home string
+	// ICE are the servers that help two computers to find a way to each other, those of
+	// webrtcrtc when there are none.
+	ICE []webrtc.ICEServer
+}
+
+var asks = &http.Client{
+	Timeout: longest + 20*time.Second,
+	// Nobody but the hub that the person named is asked.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// CheckHub says whether the text is the address of a hub.
+func CheckHub(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("this is not the address of a hub, such as https://hub.example.org")
+	}
+	return nil
+}
+
+func (r Room) ask(ctx context.Context, method, path string, send, out any) error {
+	var body []byte
+	if send != nil {
+		var err error
+		if body, err = json.Marshal(send); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.Hub, "/")+"/v2/rooms/"+r.Name+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if r.Home != "" {
+		req.Header.Set("X-Chepherd-Org", r.Home)
+	}
+	// A hub can be in a folder of its address, and does not know that. So its part is not signed.
+	seen := req.Clone(ctx)
+	seen.URL.Path, seen.URL.RawPath = "/v2/rooms/"+r.Name+strings.SplitN(path, "?", 2)[0], ""
+	sign(seen, r.Key, body)
+	req.Header = seen.Header
+	resp, err := asks.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var why *url.Error // it has the whole address, with the name of the room
+		if errors.As(err, &why) {
+			err = why.Err
+		}
+		return fmt.Errorf("the hub %s does not answer: %w", host(r.Hub), err)
+	}
+	defer resp.Body.Close()
+	if resp.Header.Get(speaks) == "" {
+		// What somebody else answers there is not shown: it can be any computer.
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
+			return ErrOldHub
+		}
+		return fmt.Errorf("there is no hub at %s, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
+	}
+	text, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return fmt.Errorf("the answer of the hub broke off: %w", err)
+	}
+	if resp.StatusCode/100 == 2 {
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(text, out)
+	}
+	var said refusal
+	_ = json.Unmarshal(text, &said)
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrNotThere
+	case resp.StatusCode == http.StatusGone && isFarewell(said.Note, r.Name, Name(r.Key.Public().(ed25519.PublicKey))):
+		return ErrFarewell
+	}
+	return &Refused{resp.StatusCode, cmp.Or(said.Error, http.StatusText(resp.StatusCode))}
+}
+
+func host(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Host
+	}
+	return address
+}
+
+// ice are the servers with which two computers find each other, and the relay of the hub
+// when it has one. The error is that this key may not come into the room: looking for the own
+// addresses takes seconds, and is not needed then.
+func (r Room) ice(ctx context.Context) (webrtcrtc.Config, error) {
+	cfg := webrtcrtc.Config{ICEServers: r.ICE}
+	var relay webrtcrtc.HubTURNCredentials
+	err := r.ask(ctx, http.MethodGet, "/relay", nil, &relay)
+	switch {
+	case err == nil:
+		cfg = webrtcrtc.MergeTURN(cfg, relay)
+	case errors.Is(err, ErrNotThere), errors.Is(err, ErrFarewell):
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func (r Room) frames(ctx context.Context, wait time.Duration) ([]frame, error) {
+	var got frames
+	err := r.ask(ctx, http.MethodGet, fmt.Sprintf("/frames?wait=%d", int(wait.Seconds())), nil, &got)
+	return got.Frames, err
+}
+
+// Dial opens a connection to the owner of the room. It goes from computer to computer, or
+// over the relay of the hub.
+func (r Room) Dial(ctx context.Context) (net.Conn, error) {
+	cfg, err := r.ice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return webrtcrtc.DialStream(ctx, cfg, offers{r}, "")
+}
+
+// offers brings an offer to the owner and waits for the answer.
+type offers struct{ Room }
+
+func (o offers) ExchangeOffer(ctx context.Context, _ string, offer webrtc.SessionDescription) (answer webrtc.SessionDescription, err error) {
+	payload, err := json.Marshal(offer)
+	if err != nil {
+		return answer, err
+	}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	talk := base64.RawURLEncoding.EncodeToString(b)
+	if err := o.ask(ctx, http.MethodPost, "/frames", frame{Talk: talk, Payload: payload}, nil); err != nil {
+		return answer, err
+	}
+	for {
+		got, err := o.frames(ctx, longest)
+		if err != nil {
+			if ctx.Err() != nil {
+				err = ErrNotThere // the offer lies there, and nobody took it
+			}
+			return answer, err
+		}
+		if at := slices.IndexFunc(got, func(f frame) bool { return f.Talk == talk }); at >= 0 {
+			return answer, json.Unmarshal(got[at].Payload, &answer)
+		}
+	}
+}
+
+// SendICECandidate is not needed: the offer has all addresses.
+func (o offers) SendICECandidate(context.Context, string, webrtc.ICECandidateInit) error { return nil }
+
+// Owner keeps a room of its own on a hub.
+type Owner struct {
+	room  Room
+	serve func(net.Conn)
+
+	putting sync.Mutex
+	mu      sync.Mutex
+	list    List
+	opening map[string]*webrtcrtc.PeerConnection // of whom it waits, by the key
+}
+
+// NewOwner makes the owner of the room of its key. serve gets each connection that a guest
+// opens, and returns when it has ended.
+func NewOwner(room Room, serve func(net.Conn)) *Owner {
+	room.Name = Name(room.Key.Public().(ed25519.PublicKey))
+	return &Owner{room: room, serve: serve, opening: map[string]*webrtcrtc.PeerConnection{}}
+}
+
+// Let says who may come in from now on. When it returns nil the hub knows it.
+func (o *Owner) Let(ctx context.Context, list List) error {
+	o.mu.Lock()
+	o.list = list
+	for key, pc := range o.opening {
+		if !slices.Contains(list.Guests, key) {
+			_ = pc.Close()
+			delete(o.opening, key)
+		}
+	}
+	o.mu.Unlock()
+	return o.put(ctx)
+}
+
+func (o *Owner) put(ctx context.Context) error {
+	o.putting.Lock() // the newest list goes last
+	defer o.putting.Unlock()
+	o.mu.Lock()
+	list := o.list
+	o.mu.Unlock()
+	if list.Guests == nil {
+		list.Guests = []string{}
+	}
+	return o.room.ask(ctx, http.MethodPut, "", list, nil)
+}
+
+// The pauses between two tries to reach a hub. Tests shorten them.
+var (
+	firstPause = time.Second
+	mostPause  = time.Minute
+)
+
+// Keep keeps the room until ctx ends: it answers the guests, and brings the room back after
+// the hub has started again. note hears nil when the hub answers, and otherwise why not.
+func (o *Owner) Keep(ctx context.Context, note func(error)) {
+	defer func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		for key, pc := range o.opening {
+			_ = pc.Close()
+			delete(o.opening, key)
+		}
+	}()
+	pause, there := firstPause, false
+	for ctx.Err() == nil {
+		var got []frame
+		var err error
+		if !there {
+			err = o.put(ctx)
+		}
+		if err == nil {
+			there = true
+			note(nil)
+			got, err = o.room.frames(ctx, longest)
+		}
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, ErrNotThere): // the hub has started again
+			there = false
+		case err != nil:
+			note(err)
+		}
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
+			pause = min(2*pause, mostPause)
+			continue
+		}
+		pause = firstPause
+		for _, f := range got {
+			go o.answer(ctx, f)
+		}
+	}
+}
+
+// patient is how long a guest that got an answer has until its connection stands.
+const patient = 40 * time.Second
+
+// answer opens the connection that a guest asks for. One guest gets one at a time.
+func (o *Owner) answer(ctx context.Context, f frame) {
+	ctx, cancel := context.WithTimeout(ctx, patient)
+	defer cancel()
+	var offer webrtc.SessionDescription
+	if json.Unmarshal(f.Payload, &offer) != nil || offer.Type != webrtc.SDPTypeOffer {
+		return
+	}
+	cfg, err := o.room.ice(ctx)
+	if err != nil {
+		return
+	}
+	pc, err := webrtcrtc.NewPeerConnectionForAnswerer(cfg)
+	if err != nil {
+		return
+	}
+	o.mu.Lock()
+	if before := o.opening[f.From]; before != nil {
+		_ = before.Close()
+	}
+	if !slices.Contains(o.list.Guests, f.From) {
+		o.mu.Unlock()
+		_ = pc.Close()
+		return
+	}
+	o.opening[f.From] = pc
+	o.mu.Unlock()
+	mine := func() bool { // it does not wait any more
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.opening[f.From] != pc {
+			return false
+		}
+		delete(o.opening, f.From)
+		return true
+	}
+	late := time.AfterFunc(patient, func() {
+		if mine() {
+			_ = pc.Close()
+		}
+	})
+	pc.OnStream(func(c net.Conn) {
+		defer c.Close()
+		late.Stop()
+		if mine() {
+			o.serve(c)
+		}
+	})
+	answer, err := pc.SetRemoteOfferGathered(offer)
+	if err == nil {
+		var payload []byte
+		if payload, err = json.Marshal(answer); err == nil {
+			err = o.room.ask(ctx, http.MethodPost, "/frames", frame{To: f.From, Talk: f.Talk, Payload: payload}, nil)
+		}
+	}
+	if err != nil && mine() {
+		late.Stop()
+		_ = pc.Close()
+	}
+}

@@ -20,7 +20,6 @@ package cmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -47,7 +46,6 @@ import (
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/vault"
-	"github.com/agenity-org/agenity/internal/webrtcrtc"
 	"github.com/agenity-org/agenity/web"
 )
 
@@ -71,7 +69,7 @@ var (
 	runFlagOpenBaoAddr              string // #322 H6.1 — OpenBao server URL
 	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file // #318 (#225 row E1) — iogrid recipe-dispatch endpoint URL
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
-	runFlagHubURL                   string // #672 — central chepherd-hub URL for hub-relayed WebRTC A2A (empty = disabled)
+	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
 	runFlagOrgID                    string // #672 — this daemon's org identity on the hub (X-Chepherd-Org)
@@ -140,17 +138,12 @@ func init() {
 		"shared bearer token sent on every cross-instance SendMessage POST (use B3 trust-list + ES256 JWT in production; this flag is the §DoD walk-friendly bootstrap path).")
 	runCmd.Flags().StringVar(&runFlagScrumMasterName, "scrummaster-name", "shepherd",
 		"name for the auto-spawned Scrum Master session (back-compat default: 'shepherd'; set to 'scrummaster' for canonical naming).")
-	// #672 — hub-relayed WebRTC A2A. When --hub-url is set the daemon
-	// reaches no-inbound peers through the central chepherd-hub: it dials
-	// out via the hub's signaling queue + answers inbound offers the same
-	// way, with NO inbound HTTP required on either side. --org-id is this
-	// daemon's identity on the hub (X-Chepherd-Org header). Both default
-	// from env so container operators can enable hub-relay without
-	// editing the flag list.
+	// The projects with other Agenities (internal/project). Nobody has to reach this one from
+	// outside: both sides ask the hub.
 	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", os.Getenv("CHEPHERD_HUB_URL"),
-		"#672 — central chepherd-hub URL for hub-relayed WebRTC A2A (empty = disabled; default from $CHEPHERD_HUB_URL). When set, the daemon dials + answers peers through the hub with zero inbound HTTP.")
+		"The address of a hub, such as https://hub.example.org, over which other Agenities can join your projects (default from $CHEPHERD_HUB_URL). Without one you can still join theirs: an invitation names its hub.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
-		"#672 — this daemon's org identity on the hub (X-Chepherd-Org header; default from $CHEPHERD_ORG_ID). Required when --hub-url is set.")
+		"The name of this Agenity for a hub that lets only some of them in (default from $CHEPHERD_ORG_ID)")
 	rootCmd.AddCommand(runCmd)
 }
 
@@ -398,6 +391,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnAnswer(runtimehttp.KeepAnswers(rt, store.Channels()))
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	projects, err := openProjects(rt, daemonDeliverer, store.Tasks(), stateDir, runFlagHubURL, runFlagOrgID)
+	if err != nil {
+		return err
+	}
+	mcpSrv.SetProjects(projects)
 	mcpSrv.SetAuthToken(authToken) // of the person; each agent has a credential of its own
 	if err := mcpSrv.StartHTTP(mcpListen); err != nil {
 		return fmt.Errorf("mcp server: %w", err)
@@ -465,6 +463,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// drives both the mTLS cert CN AND the JWT issuer. Empty
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
+		rs.Projects = projects
 		rs.OrgID = runFlagFederationOrgID
 		if rs.OrgID == "" {
 			rs.OrgID = os.Getenv("CHEPHERD_ORG_ID")
@@ -539,64 +538,6 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Printf("✓ Federation peer discovery via %s (announce as %s)\n",
 				runFlagFederationRegistryURL, selfURL)
 			rs.Federation = fed
-		}
-
-		// #672 — HUB-RELAYED WEBRTC A2A. When --hub-url is set the daemon
-		// reaches no-inbound peers through the central chepherd-hub:
-		//   · HubSignaler-backed PCStore dials OUT via the hub queue
-		//   · HubAnswerer answers inbound offers (also OUT-only)
-		//   · HubDiscovery announces self + discovers peers
-		//   · TURN creds fetched from the hub + merged into ICE config
-		// Everything is outbound to the hub; ZERO inbound HTTP required.
-		// Unset → no behavioral change (block skipped entirely).
-		if runFlagHubURL != "" {
-			hubOrg := runFlagOrgID
-			if hubOrg == "" {
-				hubOrg = "org-" + rt.InstanceUUID()
-			}
-			hubClient := &http.Client{Timeout: 30 * time.Second}
-			hubCtx, hubCancel := context.WithCancel(context.Background())
-			defer hubCancel()
-
-			// Base ICE config = STUN defaults; merge hub TURN creds when
-			// the hub serves them (503 = TURN disabled → STUN-only).
-			iceCfg := webrtcrtc.Config{}
-			if creds, terr := webrtcrtc.FetchHubTURN(hubCtx, hubClient, runFlagHubURL, hubOrg); terr != nil {
-				fmt.Fprintf(os.Stderr, "warn: hub TURN creds: %v (STUN-only)\n", terr)
-			} else {
-				iceCfg = webrtcrtc.MergeTURN(iceCfg, creds)
-			}
-
-			// Outbound: HubSignaler-backed PCStore (non-trickle bundled ICE).
-			hubSignaler := webrtcrtc.NewHubSignaler(runFlagHubURL, hubOrg, hubClient)
-			hubPCStore := webrtcrtc.NewPCStore(iceCfg, hubSignaler)
-			hubPCStore.GatherBeforeOffer = true
-			rs.Deliverer = &federation.HubDeliverer{
-				Fallback: daemonDeliverer,
-				Cards:    store.AgentCards(),
-				PCStore:  hubPCStore,
-				SelfSID:  rt.InstanceUUID(),
-			}
-
-			// Inbound: HubAnswerer drains offer frames + serves A2A onto
-			// each answerer DataChannel, delivering to the local deliverer.
-			hubAnswerer := federation.NewHubAnswerer(runFlagHubURL, hubOrg, iceCfg, daemonDeliverer, hubClient)
-			go hubAnswerer.Start(hubCtx)
-
-			// Discovery: announce self + poll peers into the AgentCard cache
-			// + PeerRegistry (external=true via agenity.list / list_peers).
-			selfCard, _ := json.Marshal(map[string]any{
-				"protocolVersion": "1.0",
-				"name":            hubOrg,
-				"url":             webrtcrtc.HubPeerScheme + hubOrg,
-			})
-			hubDiscovery := federation.NewHubDiscovery(
-				runFlagHubURL, hubOrg, "default", selfCard,
-				store.AgentCards(), rt.Peers(), hubClient)
-			go hubDiscovery.Start(hubCtx)
-
-			fmt.Printf("✓ Hub-relay A2A via %s (org=%s) — dial+answer through hub, zero inbound HTTP\n",
-				runFlagHubURL, hubOrg)
 		}
 
 		// #466 Wave R5 — DAEMON DE-A2A CUTOVER. The A2A surface
@@ -736,6 +677,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			_ = httpSrv.Close()
 		}
 		rt.EndClaudeLogins()
+		if projects != nil {
+			projects.Close()
+		}
 		mcpSrv.Stop()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container

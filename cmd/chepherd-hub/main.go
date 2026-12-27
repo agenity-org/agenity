@@ -19,6 +19,9 @@
 //	│    POST /v1/signaling/offer       ┐                          │
 //	│    POST /v1/signaling/answer      ├─ WebRTC SDP relay (F5)   │
 //	│    POST /v1/signaling/ice         ┘                          │
+//	│    /v2/rooms/{room}               — where Agenities of one   │
+//	│                                     project meet (rooms.go)  │
+//	│    GET  /join                     — what an invitation says  │
 //	│    GET  /v1/relay/*               — reverse-proxy fallback   │
 //	│                                     (F7 + F8 fill)           │
 //	│                                                              │
@@ -50,6 +53,7 @@ import (
 	"time"
 
 	_ "github.com/agenity-org/agenity/internal/envalias" // AGENITY_* is read as CHEPHERD_*
+	"github.com/agenity-org/agenity/internal/rooms"
 )
 
 // hubVersion is the embedded version string surfaced via /healthz.
@@ -191,7 +195,6 @@ func serve(cfg *config, until <-chan os.Signal) error {
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
 	srv.signaling.CloseAll()
-	srv.registry.CloseAll()
 	srv.tunnels.closeAll()
 	stunStop()
 	turnStop()
@@ -261,20 +264,21 @@ func envOrInt(key string, fallback int) int {
 type server struct {
 	cfg        *config
 	signaling  *signalingQueue
-	registry   *registryStore                // #672 — peer-discovery directory
+	rooms      *rooms.Hub                    // where the Agenities of a project meet
 	turn       *turnRelay                    // nil when TURN disabled (no --turn-secret)
 	tunnels    *tunnelManager                // #497 Wave F7 — reverse-proxy tunnels
 	federation *federationRegistryWithClient // #498 Wave F8 — cross-org JWT relay
 }
 
 func newServer(cfg *config) *server {
-	return &server{
+	s := &server{
 		cfg:        cfg,
 		signaling:  newSignalingQueue(),
-		registry:   newRegistryStore(),
 		tunnels:    newTunnelManager(),
 		federation: loadFederationTargetsFromConfig(cfg),
 	}
+	s.rooms = s.newRooms()
+	return s
 }
 
 func (s *server) mux() http.Handler {
@@ -287,10 +291,10 @@ func (s *server) mux() http.Handler {
 	mux.HandleFunc("/v1/signaling/answer", s.makeSignalingHandler(SignalingAnswer))
 	mux.HandleFunc("/v1/signaling/ice", s.makeSignalingHandler(SignalingICE))
 	mux.HandleFunc("/v1/signaling/pending", s.handleSignalingPending)
-	// #672 — peer-discovery directory. Daemons announce/heartbeat
-	// their presence; peers list live orgs for cross-party discovery.
-	mux.HandleFunc("/v1/registry/announce", s.handleRegistryAnnounce)
-	mux.HandleFunc("/v1/registry/peers", s.handleRegistryPeers)
+	// Nobody sees everybody any more: the Agenities of a project meet in its room.
+	mux.HandleFunc("/v1/registry/", old)
+	mux.Handle("/v2/rooms/", s.rooms)
+	mux.HandleFunc("GET /join", join)
 	// #496 Wave F6 — TURN credentials mint endpoint.
 	mux.HandleFunc("/v1/turn/credentials", s.handleTURNCredentials)
 	// #497 Wave F7 — reverse-proxy tunnel + tunnel control.
@@ -320,6 +324,7 @@ func (s *server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 			"relay":      "F7 #497",
 			"federation": "F8 #498",
 		},
+		"rooms":      s.rooms.Count(),
 		"turn":       s.turnStatus(),
 		"tunnels":    s.tunnelsStatus(),
 		"federation": s.federationStatus(),
@@ -334,11 +339,11 @@ func (s *server) handleCards(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusNotImplemented)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error":     "not implemented",
-		"todo_ref":  "F5 #495",
-		"detail":    notImplCardsF5,
-		"method":    r.Method,
-		"path":      r.URL.Path,
+		"error":    "not implemented",
+		"todo_ref": "F5 #495",
+		"detail":   notImplCardsF5,
+		"method":   r.Method,
+		"path":     r.URL.Path,
 	})
 }
 
