@@ -11,11 +11,34 @@
 
 - **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
 - **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and with these tools no agent makes an orchestrator.
+- **Or lets one of them decide.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and proposes how to go about it, with how many helpers and for how much money. You say yes once and set the limits; Agenity holds them. Then helpers come and go as the work needs them.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
 - **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, a board and settings. Agents can ask for a person when they are stuck.
 - **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
 
 Agents that completed a full message round trip in the last test (June 2026): Claude Code, GitHub Copilot CLI, Gemini CLI, opencode, and `lean-coder`, a small agent of our own for free model tiers. See the [capability matrix](docs/AGENT-CAPABILITY-MATRIX.md) and [free agents](docs/FREE-AGENTS.md).
+
+## Models and money
+
+OpenCode agents work with any model behind an OpenAI, Anthropic or Gemini interface. Agenity knows Anthropic, OpenAI, Google, DeepSeek, Groq, Cerebras, Alibaba and OpenRouter; store a key under "Accounts", and the wizard offers the models with their price. The key stays in Agenity: such an agent calls its model through Agenity, which puts in the key, counts what it costs and stops when the money that you gave is used. The sum holds for an agent and all that it starts. It is the price list times the tokens that the provider reports, not the provider's bill.
+
+Another model, your own model server or another program needs no new version of Agenity, only a file. For example `/etc/agenity/register/my-models.yaml`:
+
+```yaml
+version: agenity.org/v1
+kind: provider
+id: house
+name: Our own models
+account: house-api
+offers: {openai-chat: "https://models.example.com/v1"}
+env: HOUSE_API_KEY
+models:
+  - {id: big-coder, context: 128000, price: {in: 0.40, out: 1.20}}
+```
+
+`AGENITY_REGISTER_DIR` names another folder. A changed file counts at once. Agenity refuses a wrong entry and says why.
+
+The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker themselves with your sign-in or key, and Agenity does not count what they use.
 
 ## Quick start
 
@@ -81,7 +104,7 @@ The settings in a repository act on the agents that work there, as when you star
 
 An agent also runs what it finds in a repository, such as its build, its tests and what its skills and agents bring, and nobody asks before that. So start agents only on repositories that you trust.
 
-Without podman or Docker, Gemini, Qwen, opencode and Copilot agents get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`.
+Without podman or Docker, Gemini, Qwen, opencode and Copilot agents get their instructions and tools through the settings files in your home; Agenity adds its settings to yours, and keeps a copy of a file it has to replace beside it, as `<file>.before-agenity-<number>`. OpenCode reads yours and gets Agenity's in a file of its own for each agent.
 
 A proxy in front of Agenity must pass on the address that is in the browser, in the header `Host` or `X-Forwarded-Host`; for nginx that is `proxy_set_header Host $http_host;`. By it Agenity knows its own page: other pages in your browser can start nothing, open no terminal and not show the dashboard in a frame. Without the sign-in token (`AGENITY_AUTH_MODE=none`, for a sign-in gate of your own) open the dashboard over https, in a browser that keeps cookies for it. Over plain http it then works at `localhost`, at an IP address, and at a name without a dot or one that ends in `.local`, `.lan`, `.internal`, `.home.arpa` or `.test`; at another name, such as the full name of a machine in a tailnet, it opens no terminal and starts no agent.
 
@@ -91,6 +114,7 @@ Such a gate is asked only when a connection opens. So Agenity ends every termina
 
 Good for demos and internal use. Known limits:
 
+- A lead with helpers is new. It was tried with OpenCode and a stand-in for the model, and with a real model in a pretended repository, not yet with a real model on real work. A source with a small limit per minute (the free tiers of Groq and Cerebras) cannot lead.
 - One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. The gate has to pass `/healthz` on too. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody who comes to the dashboard, so its port must be reachable only through the gate. An agent can reach that port behind the gate, and there it can do all that you can do.
 - On Kubernetes no agent starts by default: Agenity then looks for an operator that is not built, and agents in pods of their own are not built either ([#653](https://github.com/agenity-org/agenity/issues/653)). What works is one Pod with the agents beside the daemon, not separated from it. Give that Pod's account no rights in the cluster, because the agents could use them too. Set `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, and use an image that also holds the agents' programs; ours does not.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).

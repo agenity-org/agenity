@@ -122,6 +122,9 @@ func (s modelSource) kit() (kit, address string) {
 	return kit, address
 }
 
+// shownModel is the name that a person sees for the model.
+func (s modelSource) shownModel() string { return cmp.Or(s.model.Name, s.model.ID) }
+
 // openCodeProvider is the entry of a source in the settings of OpenCode. gate is the address
 // of the way through the daemon, "" for an agent that has the key itself.
 func (s modelSource) openCodeProvider(gate string) map[string]any {
@@ -130,7 +133,7 @@ func (s modelSource) openCodeProvider(gate string) map[string]any {
 	if gate != "" {
 		address, key = gate+"/"+s.provider.ID, "CHEPHERD_TOKEN"
 	}
-	model := map[string]any{"name": cmp.Or(s.model.Name, s.model.ID)}
+	model := map[string]any{"name": s.shownModel()}
 	if s.lowLimit() {
 		// OpenCode asks for the longest answer that a model can give, and some makers count
 		// that against the limit of the minute before a word is written.

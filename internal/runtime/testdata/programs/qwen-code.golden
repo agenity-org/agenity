@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.qwen/QWEN.md (10362 bytes, 18423c1301be2c7d6d1143ba0d)
+text state/agents/a1/home/.qwen/QWEN.md (10401 bytes, 7e295ad2c503608a4afc9cb18c)
 file state/agents/a1/home/.qwen/settings.json
 {
   "mcpServers": {
@@ -65,7 +65,7 @@ env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env DASHSCOPE_API_KEY=value-of-dashscope-api
 env OPENAI_API_KEY=value-of-openai-api
-text state/agents/a1/home/.qwen/QWEN.md (10362 bytes, 18423c1301be2c7d6d1143ba0d)
+text state/agents/a1/home/.qwen/QWEN.md (10401 bytes, 7e295ad2c503608a4afc9cb18c)
 file state/agents/a1/home/.qwen/settings.json
 {
   "mcpServers": {
@@ -124,7 +124,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.qwen/QWEN.md (10362 bytes, 18423c1301be2c7d6d1143ba0d)
+text home/.qwen/QWEN.md (10401 bytes, 7e295ad2c503608a4afc9cb18c)
 file home/.qwen/settings.json
 {
   "mcpServers": {
@@ -189,7 +189,7 @@ env HOME=ROOT/home
 env OPENAI_API_KEY=value-of-openai-api
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.qwen/QWEN.md (10362 bytes, 18423c1301be2c7d6d1143ba0d)
+text home/.qwen/QWEN.md (10401 bytes, 7e295ad2c503608a4afc9cb18c)
 file home/.qwen/settings.json
 {
   "mcpServers": {

@@ -44,6 +44,11 @@ this kind of work.
 runs on it. Work goes only to a place that is trusted at least as far as the work demands. No key of an account ever goes to a place
 that is not `own`: an agent there gets a token for itself alone, with an end and a money limit.
 
+**7. How well a model does is measured, not believed.** The field `measured` of a model says which share of the points it reached at a
+kind of work: repair a fault, build a feature, review a change, lead. Each kind is a small task with hidden tests or a list of faults that
+somebody put in, done three times from a clean start by the same small agent program. The number says how models compare at these tasks,
+and nothing about work that is much larger. A model without the field has not been measured.
+
 ## What follows
 
 - Step by step, with the behaviour kept: before a list goes, a test holds the exact command, variables and files that each program
