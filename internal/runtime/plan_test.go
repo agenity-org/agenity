@@ -169,6 +169,35 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 	_ = r.Stop("by-hand")
 }
 
+// What nobody can count is named, and a sum that would hold for nobody is not there.
+func TestAPlanSaysWhatNobodyCounts(t *testing.T) {
+	planHouse(t)
+	house, own := PlannedAgent{Program: "coder", Model: "house/small"}, PlannedAgent{Program: "claude-code", Model: "claude-sonnet-5-6"}
+	keys := PlannedAgent{Program: "qwen-code", Model: "dashscope/qwen3-coder"} // it calls the source itself
+	for _, c := range []struct {
+		lead   PlannedAgent
+		agents []PlannedAgent
+		usd    float64
+		says   string
+	}{
+		{house, []PlannedAgent{house}, 3, ""},
+		{house, []PlannedAgent{house, own, own}, 3, "Claude Code"},
+		{own, []PlannedAgent{house}, 3, "Claude Code"},
+		{own, []PlannedAgent{own, keys}, 0, "Claude Code, Qwen Code"},
+		{own, nil, 0, "Claude Code"},
+	} {
+		d := &desired{runsOn: c.lead.Model, spec: SpawnSpec{AgentSlug: c.lead.Program}}
+		p := Plan{USD: 3, Agents: c.agents, Uncounted: []string{"what an agent says"}}
+		d.count(&p)
+		if got := strings.Join(p.Uncounted, ", "); p.USD != c.usd || got != c.says || !d.enough(p) {
+			t.Errorf("%+v: $%v, not counted %q, enough %v", c, p.USD, got, d.enough(p))
+		}
+		if p.USD = 0; d.enough(p) != (c.usd == 0) {
+			t.Errorf("%+v without money: enough %v", c, d.enough(p))
+		}
+	}
+}
+
 func TestOnlyTheBriefingOfALeadSaysHowToLead(t *testing.T) {
 	for _, short := range []bool{true, false} {
 		spec := SpawnSpec{Name: "lead", AgentSlug: "opencode", Role: Role(RoleMemberOrchestrator), Goal: "Make it\nfaster"}

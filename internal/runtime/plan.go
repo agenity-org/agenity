@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -31,9 +32,14 @@ type Plan struct {
 	How      string         `json:"how,omitempty"` // in the lead's words, for the person
 	Agents   []PlannedAgent `json:"agents,omitempty"`
 	Together int            `json:"together,omitempty"` // so many agents below the lead at the same time
-	USD      float64        `json:"usd,omitempty"`      // for the lead and all below it
-	At       time.Time      `json:"at,omitzero"`        // the last change of State
-	Before   *Plan          `json:"before,omitempty"`   // what a person approved holds until they approve another one
+	USD      float64        `json:"usd,omitempty"`      // for the lead and all below it, 0 when nothing of it is counted
+	// Uncounted are the programs of the plan that call their maker themselves. Nobody here
+	// sees what they cost, so USD does not hold for them.
+	Uncounted []string  `json:"uncounted,omitempty"`
+	At        time.Time `json:"at,omitzero"`      // the last change of State
+	Before    *Plan     `json:"before,omitempty"` // what a person approved holds until they approve another one
+
+	needsMoney bool // something in it is counted
 }
 
 // holds is what a person approved, nil when there is nothing.
@@ -70,21 +76,37 @@ func (r *Runtime) ProposePlan(by Caller, p Plan) error {
 	if d == nil || d.plan == nil {
 		return fmt.Errorf("%w: only an agent that a person gave a goal proposes a plan", ErrPlan)
 	}
-	if err := d.enough(p); err != nil {
-		return err
+	if d.count(&p); !d.enough(p) {
+		return d.moreThan()
 	}
 	p.Goal, p.State, p.At, p.Before = d.plan.Goal, PlanWaits, time.Now().UTC(), d.plan.holds()
 	return r.planLocked(d, &p)
 }
 
-// enough says whether the money of a plan is more than what is used already. A plan without a
-// source whose cost is counted needs none.
-func (d *desired) enough(p Plan) error {
-	counted := strings.Contains(d.runsOn, "/") || slices.ContainsFunc(p.Agents, func(a PlannedAgent) bool { return strings.Contains(a.Model, "/") })
-	if used := d.spent.USD + d.below.USD; counted && p.USD <= used {
-		return fmt.Errorf("usd: how much money may it cost in all, for the lead and all its helpers together? $%.2f are used already", used)
+// count notes which programs of a plan nobody here can count. When that is all of them, a sum
+// of money would promise a limit that does not hold.
+func (d *desired) count(p *Plan) {
+	p.Uncounted = nil
+	counted := false
+	for _, a := range append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: d.runsOn}}, p.Agents...) {
+		program, _ := register.Current().Program(a.Program)
+		if program.AnySource && strings.Contains(a.Model, "/") {
+			counted = true
+		} else if name := cmp.Or(program.Name, a.Program); !slices.Contains(p.Uncounted, name) {
+			p.Uncounted = append(p.Uncounted, name)
+		}
 	}
-	return nil
+	if !counted {
+		p.USD = 0
+	}
+	p.needsMoney = counted
+}
+
+// enough says whether the money of a plan is more than what is used already.
+func (d *desired) enough(p Plan) bool { return !p.needsMoney || p.USD > d.spent.USD+d.below.USD }
+
+func (d *desired) moreThan() error {
+	return fmt.Errorf("usd: how much money may it cost in all, for the lead and all its helpers together? $%.2f are used already", d.spent.USD+d.below.USD)
 }
 
 // checkPlan says what in a plan cannot work, so that its lead can repair it before a person
@@ -150,17 +172,17 @@ func (r *Runtime) AnswerPlan(lead string, yes bool, together int, usd float64) (
 	if together < 0 || together > mostTogether || together == 0 && len(p.Agents) > 0 {
 		return Plan{}, fmt.Errorf("how many agents at the same time? Between 1 and %d", mostTogether)
 	}
-	if err := d.enough(p); err != nil {
-		return Plan{}, err
+	if d.count(&p); !d.enough(p) {
+		return Plan{}, d.moreThan()
 	}
 	before := d.spec.StatSheet.TokenBudgetUSD
-	d.spec.StatSheet.TokenBudgetUSD = usd
+	d.spec.StatSheet.TokenBudgetUSD = p.USD
 	if err := r.planLocked(d, &p); err != nil {
 		d.spec.StatSheet.TokenBudgetUSD = before
 		return Plan{}, err
 	}
 	if info := r.info[r.byName[d.spec.Name]]; info != nil {
-		info.StatSheet.TokenBudgetUSD = usd
+		info.StatSheet.TokenBudgetUSD = p.USD
 	}
 	return p, nil
 }

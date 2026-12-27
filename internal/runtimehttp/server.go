@@ -1543,10 +1543,10 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtim
 	if req.Yes {
 		says = "I agree to the plan"
 		if p.Together > 0 {
-			says += fmt.Sprintf(". At most %d helpers at the same time", p.Together)
+			says += fmt.Sprintf(". Helpers at the same time: at most %d", p.Together)
 		}
 		if p.USD > 0 {
-			says += fmt.Sprintf(", and at most $%.2f for you and all of them", p.USD)
+			says += fmt.Sprintf(". Money in all: at most $%.2f", p.USD)
 		}
 		says += ". Begin."
 	}
