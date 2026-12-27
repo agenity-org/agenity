@@ -49,6 +49,12 @@ for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images=
 	fi
 done
 
+# What the installation brings lies where Agenity looks for it.
+if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --set register.keysSecret=k | grep -cE 'mountPath: /etc/agenity/(register|keys)$|^  a.yaml: x$|secretName: k$')" != 4 ]; then
+	echo "FAIL: the files of the installation do not get to Agenity"
+	exit 1
+fi
+
 # The small voice has no rights either, and only Agenity gets to it.
 voice() { helm template chepherd deploy/chart --set voice.small.enabled=true; }
 if voice | grep -E '^kind: (Cluster)?Role(Binding)?$'; then

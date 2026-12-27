@@ -140,8 +140,8 @@ func init() {
 		"name for the auto-spawned Scrum Master session (back-compat default: 'shepherd'; set to 'scrummaster' for canonical naming).")
 	// The projects with other Agenities (internal/project). Nobody has to reach this one from
 	// outside: both sides ask the hub.
-	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", os.Getenv("CHEPHERD_HUB_URL"),
-		"The address of a hub, such as https://hub.example.org, over which other Agenities can join your projects (default from $CHEPHERD_HUB_URL). Without one you can still join theirs: an invitation names its hub.")
+	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", hubFromStart(),
+		"The address of the hub over which other Agenities can join your projects, first from $AGENITY_HUB_URL. Nothing goes there before you invite somebody. With an empty address you can still join the projects of others: an invitation names its hub.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
 		"The name of this Agenity for a hub that lets only some of them in (default from $CHEPHERD_ORG_ID)")
 	rootCmd.AddCommand(runCmd)

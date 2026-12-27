@@ -15,6 +15,18 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
+// commonHub is where Agenities find each other when nobody names another hub. It cannot read
+// what they say to each other.
+const commonHub = "https://signal.openova.io"
+
+// hubFromStart is the hub without a flag. Whoever sets the variable to nothing has none.
+func hubFromStart() string {
+	if hub, set := os.LookupEnv("CHEPHERD_HUB_URL"); set {
+		return hub
+	}
+	return commonHub
+}
+
 // openProjects opens the projects that this Agenity shares with others. home is how a hub
 // knows it that lets only some of them in, "" for one that asks nobody for it.
 func openProjects(rt *runtime.Runtime, to a2a.Deliverer, tasks persistence.TaskRepository, stateDir, hub, home string) (*project.Projects, error) {

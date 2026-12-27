@@ -36,6 +36,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+The tag of the images that were made with this version.
+*/}}
+{{- define "chepherd.tag" -}}
+v{{ .Chart.AppVersion }}
+{{- end }}
+
+{{/*
 An image with a tag that stays the same, else the chart does not render.
 */}}
 {{- define "chepherd.pinned" -}}

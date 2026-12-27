@@ -16,7 +16,8 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags '-s -w' \
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-s -w -X main.hubVersion=${VERSION}" \
     -o /chepherd-hub ./cmd/chepherd-hub
 
 # ─── stage 2: runtime ─────────────────────────────────────────────────────

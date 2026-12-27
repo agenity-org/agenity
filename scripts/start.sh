@@ -236,7 +236,8 @@ podman run \
   ${CHEPHERD_FEDERATION_REGISTRY_URL:+-e CHEPHERD_FEDERATION_REGISTRY_URL="${CHEPHERD_FEDERATION_REGISTRY_URL}"} \
   `# The hub over which others can join your projects. CHEPHERD_ORG_ID only for a hub that` \
   `# lets only some of them in.` \
-  ${CHEPHERD_HUB_URL:+-e CHEPHERD_HUB_URL="${CHEPHERD_HUB_URL}"} \
+  ${CHEPHERD_HUB_URL+-e CHEPHERD_HUB_URL="${CHEPHERD_HUB_URL}"} \
+  ${AGENITY_HUB_URL+-e AGENITY_HUB_URL="${AGENITY_HUB_URL}"} \
   ${CHEPHERD_ORG_ID:+-e CHEPHERD_ORG_ID="${CHEPHERD_ORG_ID}"} \
   "${IMAGE}" \
   run \

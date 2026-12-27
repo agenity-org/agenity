@@ -56,9 +56,8 @@ import (
 	"github.com/agenity-org/agenity/internal/rooms"
 )
 
-// hubVersion is the embedded version string surfaced via /healthz.
-// Bumped per release; lockstep with the parent chepherd repo.
-const hubVersion = "0.9.4-f1"
+// hubVersion is shown at /healthz. The build of the image sets it.
+var hubVersion = "dev"
 
 // config carries all chepherd-hub knobs. Each field documents its
 // env var fallback so the deploy unit (Dockerfile + k8s manifest)
