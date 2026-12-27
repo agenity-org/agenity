@@ -51,12 +51,10 @@
   //     admin:org_hook (niche org-level) · admin:public_key (SSH key mgmt) ·
   //     admin:ssh_signing_key (niche) · codespace (orthogonal).
   //
-  //   GitLab:    read_api + read_repository + write_repository
-  //              - read_api:           org/project enumeration + PRs
-  //              - read_repository:    clone
-  //              - write_repository:   push branches + commits
-  //              (api scope is "full access" — too broad; use the
-  //              three least-privilege scopes instead)
+  //   GitLab:    api. It is broad, but GitLab has no smaller scope that
+  //              writes issues, which the Board and the agents' tickets do.
+  //              read_api, read_repository and write_repository are enough
+  //              to clone, push and see the issues.
   //   Bitbucket: app passwords don't accept scope params via URL —
   //              instruct operators inline below the link.
   //   Gitea: a server of one's own, so the page is known only from its address.
@@ -75,8 +73,8 @@
       label: 'Create a GitHub PAT — broad scopes + no-expiry pre-selected; uncheck any you want to exclude',
     },
     gitlab: {
-      url:   'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=read_api,read_repository,write_repository',
-      label: 'Create a GitLab PAT (scopes: read_api + read_repository + write_repository)',
+      url:   'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=api',
+      label: 'Create a GitLab token with the scope api. Without it, issues can be seen on the Board but not moved',
     },
     bitbucket: {
       url:   'https://bitbucket.org/account/settings/app-passwords/',
@@ -84,7 +82,7 @@
     },
     gitea: {
       url:   '',
-      label: 'Create a token on your server, under Settings, Applications. It may read your user and your organizations, and read and write repositories',
+      label: 'Create a token on your server, under Settings, Applications. It may read your user and your organizations, and read and write repositories and issues',
     },
   };
 
@@ -280,7 +278,7 @@
 
 <div class="stage2" bind:this={stage}>
   <h2>Where's the code?</h2>
-  <p class="lead">Choose where your repository lies. An account that is connected shows its repositories below.</p>
+  <p class="lead">Choose where your repository lies. An account that is connected shows its repositories below. The Board shows the issues of GitHub, GitLab and Gitea.</p>
 
   <div class="repo-providers-grid" role="radiogroup" aria-label="provider">
     {#each CARDS as c}

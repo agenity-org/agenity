@@ -157,10 +157,11 @@
   let cur = $derived(paneMeta(node.widget));
 
   // Pick a repo-bearing agent for a kanban pane when none bound.
+  const hasRepo = (s) => !!(s?.repo_url || s?.github_url);
   let kanbanAgent = $derived(
-    (boundSession?.github_url ? boundSession : null) ||
-    (focusedSession?.github_url ? focusedSession : null) ||
-    (sessions || []).find((s) => s.github_url && !s.exited) ||
+    (hasRepo(boundSession) ? boundSession : null) ||
+    (hasRepo(focusedSession) ? focusedSession : null) ||
+    (sessions || []).find((s) => hasRepo(s) && !s.exited) ||
     focusedSession || boundSession || null
   );
 
@@ -340,10 +341,10 @@
         <WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />
       {/key}
     {:else if node.widget === 'kanban'}
-      {#if kanbanAgent?.github_url}
+      {#if hasRepo(kanbanAgent)}
         <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
       {:else}
-        <div class="hollow">No agent works in a repository on GitHub yet. Start one on a repository to see its issues here.</div>
+        <div class="hollow">No agent works in a repository on GitHub, GitLab or Gitea yet. Start one there to see its issues here.</div>
       {/if}
     {:else if node.widget === 'events'}
       <div class="events">

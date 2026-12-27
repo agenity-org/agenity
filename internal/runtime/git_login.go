@@ -64,6 +64,21 @@ func giteaLogin(stateDir string) gitLogin {
 	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN"}
 }
 
+// GitAccounts are the accounts at git servers that the daemon can ask with: those that a
+// person connected, the newest first, and that of the embedded Gitea.
+func GitAccounts(stateDir string) ([]*GitProvider, error) {
+	accounts, err := LoadGitProviders(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	accounts = slices.DeleteFunc(accounts, func(p *GitProvider) bool { return p.Token == "" })
+	slices.SortStableFunc(accounts, func(a, b *GitProvider) int { return b.RegisteredAt.Compare(a.RegisteredAt) })
+	if l := giteaLogin(stateDir); l.password != "" {
+		accounts = append(accounts, &GitProvider{Kind: GitProviderGitea, RepoURL: l.address, User: l.user, Token: l.password})
+	}
+	return accounts, nil
+}
+
 // gitLogins are the logins that the daemon has: that of the embedded Gitea, and
 // those of the stored git servers.
 func gitLogins(stateDir string) []gitLogin {

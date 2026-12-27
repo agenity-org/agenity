@@ -34,6 +34,21 @@ const (
 	KindGitea     Kind = "gitea"
 )
 
+// Name is what a person calls a git server of this kind.
+func Name(kind Kind) string {
+	switch kind {
+	case KindGitHub:
+		return "GitHub"
+	case KindGitLab:
+		return "GitLab"
+	case KindBitbucket:
+		return "Bitbucket"
+	case KindGitea:
+		return "Gitea"
+	}
+	return "The git server"
+}
+
 // DiscoveryResult is the canonical shape returned to the UI.
 type DiscoveryResult struct {
 	Provider  Kind      `json:"provider"`

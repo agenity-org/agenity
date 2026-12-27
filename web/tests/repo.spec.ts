@@ -188,6 +188,41 @@ test('the Board shows the issues, or what to connect', async ({ page }) => {
   await expect(page.getByText('The first issue')).toBeVisible();
 });
 
+for (const [server, repo, name] of [
+  ['Gitea at git.example.org', 'https://git.example.org/ada/app.git', 'git.example.org/ada/app'],
+  ['GitLab', 'https://gitlab.com/group/team/app', 'gitlab.com/group/team/app'],
+]) {
+  test(`the Board moves the issues of a repository on ${server}`, async ({ page }) => {
+    api.sessions = [agent('dev', { repo_url: repo })]; // as the daemon says it: github_url is only for GitHub
+    api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'kanban', config: {} } }] };
+    api.board = { server, more: true, issues: [
+      { number: 4, title: 'The door does not open', column: 'uat', labels: [{ name: 'status/uat' }, { name: 'bug', color: '00aabb' }, { name: 'plain' }] },
+      { number: 5, title: 'Oil the door', column: 'backlog', labels: [] },
+    ] };
+    await page.addInitScript(() => localStorage.setItem('ws-default-view-v4', 'mine'));
+    await open(page);
+    const column = (title: string) => page.locator('.kanban .col').filter({ has: page.locator('.col-label', { hasText: new RegExp(`^${title}$`) }) });
+    const door = page.getByTestId('kanban-card').filter({ hasText: 'The door does not open' });
+    await expect(column('UAT').getByTestId('kanban-card')).toHaveText(/The door does not open\s*#4\s*bug\s*plain/);
+    await expect(column('Backlog').getByText('Oil the door')).toBeVisible();
+    await expect(page.locator('.repo-hint')).toHaveText(name);
+    await expect(page.getByTestId('kanban-more')).toHaveText(`These are the newest 2 open issues. The older ones are only at ${server}.`);
+
+    await door.dragTo(column('UAT').locator('.col-head')); // where it is already
+    await door.dragTo(column('In Progress'));
+    await expect(column('In Progress').getByText('The door does not open')).toBeVisible();
+    await expect(column('UAT').getByTestId('kanban-card')).toHaveCount(0);
+    expect(api.moved).toEqual([{ repo, issue_number: 4, status_label: 'status/in-progress' }]);
+
+    // A refusal says why, and the card stays where it was.
+    api.boardError = `The connected account at ${server} (Ada) may not change the issues of this repository.`;
+    await door.dragTo(column('Backlog'));
+    await expect(page.getByTestId('kanban-error')).toHaveText(api.boardError);
+    await expect(column('In Progress').getByText('The door does not open')).toBeVisible();
+    expect(api.moved[1]).toEqual({ repo, issue_number: 4, status_label: null });
+  });
+}
+
 for (const theme of ['dark', 'light'] as const) {
   test(`the words about a repository can be read in the ${theme} theme`, async ({ page }, info) => {
     api.addresses = { 'git@github.com:example/mine.git': { error: 'This address needs an ssh key.', meant: 'https://github.com/example/mine.git' } };

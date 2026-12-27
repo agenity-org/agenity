@@ -108,10 +108,10 @@ func Ask(ctx context.Context, kind Kind, method, address, token string, body io.
 	}
 	switch {
 	case token == "":
+	case (kind == KindBitbucket || kind == KindGitea) && strings.Contains(token, ":"): // a name and a password
+		req.Header.Set("Authorization", "Basic "+basicAuthEncode(token))
 	case kind == KindGitea:
 		req.Header.Set("Authorization", "token "+token)
-	case kind == KindBitbucket && strings.Contains(token, ":"):
-		req.Header.Set("Authorization", "Basic "+basicAuthEncode(token))
 	default:
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
