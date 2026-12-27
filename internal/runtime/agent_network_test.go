@@ -442,9 +442,7 @@ func TestAnAgentRunsTheProgramOfTheImageAndHasAName(t *testing.T) {
 	programInContainer = programIn
 	t.Cleanup(func() { programInContainer = was })
 	asPerson(t, 1001, 100)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	put(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`)
+	t.Setenv("HOME", t.TempDir())
 	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
 		ran := filepath.Join(t.TempDir(), "ran")
 		does := `case "$1" in run) echo "$(echo "$@" | tr '\n' ' ')" >> '` + ran + `'; exec sleep 3;; info) uname -r;; esac` // a briefing has lines
@@ -459,14 +457,14 @@ func TestAnAgentRunsTheProgramOfTheImageAndHasAName(t *testing.T) {
 		}
 		t.Cleanup(r.Close)
 		r.containerRuntime, r.spawner = engine, &LocalRuntimeSpawner{cr: engine}
+		connected(t, r, "work")
 		if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", Cwd: t.TempDir()}); err != nil {
 			t.Fatalf("%s: %v", engine.Name(), err)
 		}
-		_, stop, err := r.StartSignInHelper("claude-login-1", t.TempDir())
-		if err != nil {
+		if _, err := r.StartClaudeLogin(""); err != nil {
 			t.Fatalf("%s: %v", engine.Name(), err)
 		}
-		t.Cleanup(stop)
+		t.Cleanup(r.EndClaudeLogins)
 		var lines []string
 		for limit := time.Now().Add(10 * time.Second); len(lines) < 2 && time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
 			b, _ := os.ReadFile(ran)

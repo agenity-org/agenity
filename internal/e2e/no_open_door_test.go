@@ -447,14 +447,14 @@ func TestAnAgentHasItsOwnCredentialAndNotThePersonsToken(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			const old = "the-token-that-a-version-before-gave-to-every-agent"
 			dir, stub, work, home := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-			seen, creds, printed := filepath.Join(stub, "seen"), filepath.Join(stub, "credentials.json"), filepath.Join(dir, "auth.printed")
+			seen, printed := filepath.Join(stub, "seen"), filepath.Join(dir, "auth.printed")
 			before := filepath.Join(dir, "sessions/another/.mcp.json")
-			if err := os.MkdirAll(filepath.Dir(before), 0o700); err != nil {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(before), 0o700), os.Mkdir(filepath.Join(home, ".claude"), 0o700)); err != nil {
 				t.Fatal(err)
 			}
 			for file, body := range map[string]string{
-				filepath.Join(stub, "claude"):     "#!/bin/sh\n{ printf '%s\\n' \"$CHEPHERD_TOKEN\" \"$@\"; env; } > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n",
-				creds:                             `{"claudeAiOauth":{"accessToken":"placeholder","expiresAt":4102444800000}}`,
+				filepath.Join(stub, "claude"):                    saysWhoIsSignedIn + "{ printf '%s\\n' \"$CHEPHERD_TOKEN\" \"$@\"; env; } > '" + seen + ".part'\nmv '" + seen + ".part' '" + seen + "'\nsleep 60\n",
+				filepath.Join(home, ".claude/.credentials.json"): "made-up",
 				printed:                           old,
 				filepath.Join(dir, "auth.secret"): strings.Repeat("x", 32),
 				before:                            `{"mcpServers":{"agenity":{"headers":{"Authorization":"Bearer ` + old + `"}}}}`,
@@ -467,7 +467,7 @@ func TestAnAgentHasItsOwnCredentialAndNotThePersonsToken(t *testing.T) {
 			var d *startedDaemon
 			start := func() {
 				t.Helper()
-				d = startDaemon(t, bin, dir, append([]string{"HOME=" + home, "PATH=" + stub + ":" + os.Getenv("PATH"), "CHEPHERD_CLAUDE_CREDS_PATH=" + creds, "AGENITY_TOKEN=" + old}, env...))
+				d = startDaemon(t, bin, dir, append([]string{"HOME=" + home, "PATH=" + stub + ":" + os.Getenv("PATH"), "AGENITY_TOKEN=" + old}, env...))
 				d.serves(d.http, "/healthz")
 				b, err := os.ReadFile(printed)
 				if err != nil {

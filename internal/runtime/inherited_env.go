@@ -117,7 +117,9 @@ type apiKey struct {
 //
 // The key is for the server when the address comes from the daemon's environment as
 // well. An ANTHROPIC_API_KEY of the dashboard never reaches claude-code.
-func (r *Runtime) keepSignIn(env []string, set map[string]string) (kept []string, key apiKey, says string) {
+//
+// persons says that it works with the person's own ~/.claude.json, see claudeHome.
+func (r *Runtime) keepSignIn(env []string, set map[string]string, persons bool) (kept []string, key apiKey, says string) {
 	has := envSliceToMap(env)
 	key.value = has["ANTHROPIC_API_KEY"]
 	if !keylessGateway(has) {
@@ -130,7 +132,7 @@ func (r *Runtime) keepSignIn(env []string, set map[string]string) (kept []string
 	const repair = "Store the key of that server in the dashboard too, under the name ANTHROPIC_AUTH_TOKEN"
 	if r.sharedHome() || slices.Contains(alsoInherits(), "ANTHROPIC_BASE_URL") {
 		sends, and := "your sign-in for Claude", ""
-		if r.sharedHome() && key.value != "" { // Agenity does not write into the person's ~/.claude.json
+		if persons && key.value != "" { // Agenity does not write into the person's ~/.claude.json
 			sends += ", or your ANTHROPIC_API_KEY if Claude Code was ever told that it may use that key,"
 			and = ", and unset ANTHROPIC_API_KEY: after a Yes it goes beside that one too"
 		}
@@ -208,8 +210,8 @@ func (r *Runtime) EnvironmentNotes() (notes []string) {
 				"Claude Code does the same when you start it yourself. If ANTHROPIC_AUTH_TOKEN is stored in the dashboard, they send that instead.")
 		} else {
 			earlier := ""
-			if r.sharedHome() { // in a container the note has the answer, see apiKey.answer
-				earlier = " But ~/.claude.json keeps an earlier answer about that key, under customApiKeyResponses: after a No they send your sign-in for Claude in its place, " +
+			if r.sharedHome() { // for the others the note has the answer, see apiKey.answer
+				earlier = " But an agent from before version 0.18 works with your ~/.claude.json, which keeps an earlier answer about that key, under customApiKeyResponses: after a No they send your sign-in for Claude in its place, " +
 					"and after a Yes that key in any case. To be sure, set ANTHROPIC_AUTH_TOKEN to the key of that server and unset ANTHROPIC_API_KEY."
 			}
 			add("Claude Code agents use ANTHROPIC_API_KEY for the server in ANTHROPIC_BASE_URL, unless ANTHROPIC_AUTH_TOKEN is stored in the dashboard.%s", earlier)

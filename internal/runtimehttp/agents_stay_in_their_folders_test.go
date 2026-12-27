@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,6 @@ import (
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // An agent reaches the daemon through its tools, also from inside a container.
@@ -56,7 +56,7 @@ func newHousehold(t *testing.T) *household {
 		h.mkdir(filepath.Join(home, dir))
 	}
 	// Each agent only waits.
-	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$1\" in\nrun) printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
+	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
 		"inspect) printf 'running\\t\\n' ;;\nesac\n")
 	if err := os.Chmod(filepath.Join(bin, "podman"), 0o700); err != nil {
 		t.Fatal(err)
@@ -795,28 +795,26 @@ func TestAnAgentStartedInACloneGetsItsLogin(t *testing.T) {
 	}
 }
 
-// The helper that signs in to Claude is no agent and is not started like one. Its
-// container has its folder all the same, begins in it, and shows nothing else.
-func TestTheSignInHelperHasItsFolder(t *testing.T) {
+// The window in which a person signs in to Claude is no agent. Of the state folder its container
+// has the folder of the account, and the name of its user as every container has it.
+func TestTheWindowOfASignInHasOneFolder(t *testing.T) {
 	h := newHousehold(t)
-	v, err := vault.Open(filepath.Join(h.state, "vault.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.person.Vault = v
-	h.t.Cleanup(h.person.EndSignIns)
-	if rec := h.ask(h.person.claudeLoginBegin, http.MethodPost, "/api/v1/claude-tokens/login-begin", nil); rec.Code != http.StatusAccepted {
-		t.Fatalf("%d %s", rec.Code, rec.Body)
-	}
+	h.t.Cleanup(h.rt.EndClaudeLogins)
+	login := answered(t, h.person, http.MethodPost, "/api/v1/claude-logins", "{}")
 	container := h.container()
-	folder := filepath.Join(h.state, "oauth-cwd")
-	if at := slices.Index(container, "--workdir"); at < 0 || container[at+1] != folder {
-		t.Errorf("it does not begin in %s: %q", folder, container)
+	want := map[string][2]string{
+		"/home/agent": {filepath.Join(h.state, "claude-accounts", login["account"].(string)), "rw,U"},
+		"/etc/passwd": {filepath.Join(h.state, "agents-passwd"), "ro"},
 	}
-	if got := mounts(container)[folder]; got != [2]string{folder, "rw"} {
-		t.Errorf("its folder is %q", got)
+	got := mounts(container)
+	maps.DeleteFunc(got, func(_ string, m [2]string) bool { return m == [2]string{os.Args[0], "ro"} }) // the program itself
+	if !maps.Equal(got, want) {
+		t.Errorf("it has %q, want %q", got, want)
 	}
-	h.seesNoSecret("the helper of a sign-in", container)
+	if got := container[len(container)-2:]; !slices.Equal(got, []string{"auth", "login"}) {
+		t.Errorf("it runs %q", got)
+	}
+	h.seesNoSecret("the window of a sign-in", container)
 }
 
 // A name that is refused is refused before anything is made for it: no clone, no

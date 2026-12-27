@@ -54,7 +54,7 @@ func TestAMessageWaitsForTheStart(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	r.otherStartTime = 0
 	keys, terminal := printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
-	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()})
+	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAMessageWaitsForTheStart(t *testing.T) {
 func TestMessagesKeepTheirOrder(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	keys, _ := printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
-	if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+	if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
@@ -226,7 +226,7 @@ func TestTheSenderHearsThatAMessageWaits(t *testing.T) {
 	printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
 	d := NewA2ADeliverer(r)
 	for name, waits := range map[string]bool{"claude-code": true, "sovereign-shell": false} {
-		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: name, ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: name, ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = r.Stop(name) })
@@ -258,7 +258,7 @@ func TestASlowStartIsSaidOnce(t *testing.T) {
 func TestAnAgentThatNobodyWritesTo(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	keys, _ := printsRecorded(t, recorded(t, "2.1.357", "folder-yes", "bypass"), "cat >> keys")
-	if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+	if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("ann") })
@@ -285,7 +285,7 @@ func TestAMessageThatWaitedIsSent(t *testing.T) {
 			r, _ := sharedHomeRuntime(t)
 			steps := recorded(t, "2.1.357", recording)
 			keys, _ := printsRecorded(t, steps, "cat >> keys")
-			if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()}); err != nil {
+			if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()}); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = r.Stop("ann") })
@@ -307,7 +307,7 @@ func TestNoEnterForWhatAPersonTypes(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	steps := recorded(t, "2.1.357", "typed-first")[:2] // the message stands there and stays
 	keys, _ := printsRecorded(t, steps, "cat >> keys")
-	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir()})
+	_, sess, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestAShepherdThatIsNotReadyGetsNothing(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
 	r.shepherdStartTime, r.otherStartTime = 0, 0
 	keys, _ := printsRecorded(t, recorded(t, "2.1.357", "two-tool-servers")[:1], "stty min 0 time 20; cat >> keys") // it ends after 2 s without a key
-	_, sess, err := r.Spawn(SpawnSpec{Name: "shepherd", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Role: RoleShepherd, Cwd: t.TempDir()})
+	_, sess, err := r.Spawn(SpawnSpec{Name: "shepherd", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Role: RoleShepherd, Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

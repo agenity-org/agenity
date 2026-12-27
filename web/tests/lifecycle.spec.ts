@@ -219,7 +219,7 @@ test.describe('with a stand-in for the daemon', () => {
     }
 
     test('the person gives the name, and a taken one is said', async ({ page }) => {
-      api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+      api.claude = [{ id: 'account-1', label: 'work' }];
       api.sessions = [agent('generalist', { live: false, coming_back: { state: 'stopped' } })];
       await open(page);
       await toLaunch(page, 'Solo');
@@ -247,7 +247,7 @@ test.describe('with a stand-in for the daemon', () => {
     });
 
     test('two agents have not the same, and one that was refused can be changed', async ({ page }) => {
-      api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }];
+      api.claude = [{ id: 'account-1', label: 'work' }];
       api.failLaunchOf = 'backend';
       await open(page);
       await toLaunch(page, 'Duo');

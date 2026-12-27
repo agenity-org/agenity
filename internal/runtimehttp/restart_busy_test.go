@@ -21,7 +21,7 @@ func TestAStopWhileAnAgentRestarts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// Each agent only waits, and its container stops when the test says so.
-	podman := "#!/bin/sh\ncase \"$1\" in\nrun) exec sleep 60 ;;\ninspect) printf 'running\\t\\n' ;;\n" +
+	podman := "#!/bin/sh\n" + asClaude + "case \"$*\" in *.claude-*) exit ;; esac\ncase \"$1\" in\nrun) exec sleep 60 ;;\ninspect) printf 'running\\t\\n' ;;\n" +
 		"stop) : > '" + stopping + "'; while [ ! -e '" + goOn + "' ]; do sleep 0.05; done ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte(podman), 0o700); err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestAStopWhileAnAgentRestarts(t *testing.T) {
 	}
 	t.Cleanup(rt.Close)
 	t.Cleanup(func() { _ = os.WriteFile(goOn, nil, 0o600); _ = rt.Stop("m1"); _ = rt.Stop("m2") })
-	rt.SetVault(&accounts{ids: []string{"picked"}, ends: map[string]int64{"picked": 9999999999999}})
+	signedInTo(t, state, "picked")
 	s := New(rt)
 	for _, name := range []string{"m1", "m2"} {
 		if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: name, AgentSlug: "claude-code", Cwd: t.TempDir()}); err != nil {

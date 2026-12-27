@@ -29,8 +29,8 @@ func long(t *testing.T, path string, size int64, end string) {
 	}
 }
 
-// An agent can make a file of a terabyte in a moment. The daemon looks into the
-// sign-in and the conversation of each agent again and again.
+// An agent can make a file of a terabyte in a moment. The daemon looks at the
+// sign-in and into the conversation of each agent again and again.
 func TestALongFileOfAnAgentTakesNoMemory(t *testing.T) {
 	r := withContainers(t)
 	home := os.Getenv("HOME") // the person's; an agent works there
@@ -39,7 +39,8 @@ func TestALongFileOfAnAgentTakesNoMemory(t *testing.T) {
 	}
 	const giant = 1 << 30
 	agents := filepath.Join(r.stateDir, "agents/a/home")
-	long(t, filepath.Join(agents, ".claude/.credentials.json"), giant, "}")
+	signedIn(t, r.stateDir, "work")
+	long(t, filepath.Join(r.signInFolder("work"), signInFileName), giant, "}")
 	long(t, filepath.Join(home, ".claude/projects/-x/talk.jsonl"), giant,
 		"\n"+`{"message":{"model":"the-model","usage":{"input_tokens":7}}}`+"\n")
 	r.mu.Lock()
@@ -55,7 +56,7 @@ func TestALongFileOfAnAgentTakesNoMemory(t *testing.T) {
 			t.Errorf("%s takes %d MiB", what, mib)
 		}
 	}
-	takes("the renewal of the sign-ins", r.refreshClaudeCredsOnce)
+	takes("the list of the accounts", func() { r.ClaudeAccounts() })
 	takes("the list of agents", func() { r.List() })
 	if got := r.claudeRuntimeExtras(&SessionInfo{AgentSlug: "claude-code", Cwd: "/x"}); got.Model != "the-model" || got.ContextTokens != 7 {
 		t.Errorf("the end of the conversation was not read: %+v", got)

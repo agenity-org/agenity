@@ -75,75 +75,54 @@ func TestWhyAnAgentDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// It goes away with the next sign-in that works, before the agent asks again. claude-code
-// itself writes the file too: it empties it when the sign-in cannot be renewed.
+// It goes away with the next sign-in that works, before the agent asks again. When claude-code
+// cannot renew the sign-in it writes into its folder too, and then nobody is signed in.
 func TestANewSignInEndsIt(t *testing.T) {
 	refused := time.Now().Add(-time.Minute)
 	for name, c := range map[string]struct {
-		signIn  string
 		written time.Time
+		is      bool // what Claude Code says
 		ended   bool
 	}{
-		"a new one":         {signIn("new", time.Hour), time.Now(), false},
-		"the one before":    {signIn("old", time.Hour), refused.Add(-time.Minute), true},
-		"claude emptied it": {`{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0}}`, refused.Add(time.Second), true},
+		"a new one":           {time.Now(), true, false},
+		"the one before":      {refused.Add(-time.Minute), true, true},
+		"nobody can renew it": {time.Now(), false, true},
 	} {
-		for _, mode := range []string{"containers", "one home"} {
-			t.Run(name+", "+mode, func(t *testing.T) {
+		for _, account := range []string{"work", hostAccount} {
+			t.Run(name+", "+account, func(t *testing.T) {
 				r := withContainers(t)
-				info := &SessionInfo{ID: "1", Name: "ann", AgentSlug: "claude-code", AgentHomeDir: filepath.Join(r.stateDir, "agents/ann/home"), Cwd: "/x"}
-				path, account := filepath.Join(info.AgentHomeDir, ".claude/.credentials.json"), "work"
-				if mode == "one home" {
+				info := &SessionInfo{ID: "1", Name: "ann", AgentSlug: "claude-code", AgentHomeDir: filepath.Join(r.stateDir, "agents/ann/home"), Cwd: "/x", ClaudeAccount: account}
+				if account == hostAccount {
 					r.containerRuntime = &BareExecRuntime{}
-					info.AgentHomeDir = os.Getenv("HOME")
-					path, account = filepath.Join(info.AgentHomeDir, ".claude/.credentials.json"), hostAccount
-				} else {
-					info.ClaudeAccount = account
 				}
 				write(t, filepath.Join(info.AgentHomeDir, ".claude/projects/-x/talk.jsonl"), fmt.Sprintf(ended, refused.Format(time.RFC3339Nano))+"\n")
-				write(t, path, c.signIn)
+				write(t, filepath.Join(r.accountFolder("work"), "account.json"), "{}")
+				path := filepath.Join(r.signInFolder(account), signInFileName)
+				write(t, path, "made up")
 				if err := os.Chtimes(path, c.written, c.written); err != nil {
 					t.Fatal(err)
 				}
+				_, stamp := r.signInFileOf(account)
+				r.claude.said = map[string]signInState{account: {signedIn: c.is, stamp: stamp}}
 				r.info["1"] = info
 				if got := r.List()[0].Halt; (got != nil) != c.ended {
 					t.Errorf("it says %+v, want ended %v", got, c.ended)
 				}
-				if got := r.EndedAccounts(); slices.Contains(got, account) != c.ended {
-					t.Errorf("the ended accounts are %v, want ended %v", got, c.ended)
+				if all := r.ClaudeAccounts(); all[len(all)-1].ID != account || all[len(all)-1].Ended != c.ended {
+					t.Errorf("the accounts are %+v, want ended %v", all, c.ended)
 				}
 			})
 		}
 	}
 }
 
-// After a new sign-in the same agents go on: each on the account gets it, and those whose
-// request was refused are told, as claude-code asks nothing again by itself.
+// After a new sign-in the agents on the account whose request was refused are told, as
+// claude-code asks nothing again by itself. When a person signed in it can be another plan, so
+// one that has reached its limit tries again too.
 func TestAgentsGoOnWithANewSignIn(t *testing.T) {
-	for name, c := range map[string]struct {
-		before, account string
-		pushed          string // to the agents on the account before
-	}{
-		"the same account":                 {"work", "work", "AT-new"},
-		"the machine's is replaced":        {hostAccount, "work", "AT-new"},
-		"one more account":                 {"", "work", ""},
-		"without containers there is one ": {hostAccount, hostAccount, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
+	for _, person := range []bool{true, false} {
+		t.Run(fmt.Sprint("a person ", person), func(t *testing.T) {
 			r := withContainers(t)
-			shared := c.account == hostAccount
-			if shared {
-				r.containerRuntime = &BareExecRuntime{}
-			}
-			r.vault = &inMemoryVault{data: map[string]string{"work": signIn("new", time.Hour)}}
-			pushed := map[string]string{}
-			r.credPusher = func(agent, _, payload string) error {
-				pushed[agent] = accessTokenIn(payload)
-				if strings.Contains(payload, "RT-") {
-					t.Errorf("%s got the refresh token", agent)
-				}
-				return nil
-			}
 			now := time.Now().UTC().Format(time.RFC3339Nano)
 			heard := map[string]string{}
 			for name, line := range map[string]string{
@@ -152,12 +131,9 @@ func TestAgentsGoOnWithANewSignIn(t *testing.T) {
 				"limit":   fmt.Sprintf(limited, now, time.Now().Add(time.Hour).Unix()),
 				"other":   fmt.Sprintf(ended, now),
 			} {
-				home, account := filepath.Join(r.stateDir, "agents", name, "home"), c.before
+				home, account := filepath.Join(r.stateDir, "agents", name, "home"), "work"
 				if name == "other" {
 					account = "another"
-				}
-				if shared {
-					account = ""
 				}
 				write(t, filepath.Join(home, ".claude/projects/-x/talk.jsonl"), line+"\n")
 				heard[name] = filepath.Join(t.TempDir(), "heard")
@@ -172,10 +148,9 @@ func TestAgentsGoOnWithANewSignIn(t *testing.T) {
 				r.mu.Unlock()
 			}
 
-			r.SignedInAgain(c.before, c.account)
+			r.signedIn("work", person)
 
-			told := map[string]bool{"refused": c.before != "", "limit": c.before != "", "other": shared, "idle": false}
-			for name, want := range told {
+			for name, want := range map[string]bool{"refused": true, "limit": person, "other": false, "idle": false} {
 				got := ""
 				for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !strings.HasSuffix(got, "\n"); time.Sleep(20 * time.Millisecond) {
 					b, _ := os.ReadFile(heard[name])
@@ -187,31 +162,7 @@ func TestAgentsGoOnWithANewSignIn(t *testing.T) {
 					t.Errorf("%s was told %q, want told %v", name, got, want)
 				}
 			}
-			for name, want := range map[string]string{"refused": c.pushed, "limit": c.pushed, "idle": c.pushed, "other": ""} {
-				if pushed[name] != want {
-					t.Errorf("%s got the sign-in %q, want %q", name, pushed[name], want)
-				}
-				if account := r.info[name].ClaudeAccount; c.pushed != "" && name != "other" && account != c.account {
-					t.Errorf("%s is on %q, want %s", name, account, c.account)
-				}
-			}
 		})
-	}
-}
-
-// One that is stopped meanwhile does not start later on the account that has ended.
-func TestAStoppedAgentTakesTheNewAccount(t *testing.T) {
-	r := withContainers(t)
-	r.vault = &inMemoryVault{data: map[string]string{"new": signIn("new", time.Hour)}}
-	for id, account := range map[string]string{"stopped": "old", "other": "third"} {
-		r.desired[id] = &desired{id: id, state: stateStopped, stopped: true, spec: SpawnSpec{Name: id, ClaudeTokenID: account, ClaudeAccount: account}}
-	}
-	r.SignedInAgain("old", "new")
-	for id, want := range map[string]string{"stopped": "new", "other": "third"} {
-		if s := r.desired[id].spec; s.ClaudeAccount != want || s.ClaudeTokenID == "old" || !r.desired[id].stopped {
-			t.Errorf("%s starts on %q (picked %q), want %s", id, s.ClaudeAccount, s.ClaudeTokenID, want)
-		}
-		delete(r.desired, id)
 	}
 }
 
@@ -220,7 +171,7 @@ func TestANewSignInStartsThoseThatWaitForOne(t *testing.T) {
 	r := withContainers(t)
 	d := &desired{id: "1", state: stateWaiting, next: time.Now().Add(time.Hour)}
 	r.desired["1"] = d
-	r.SignedInAgain("", "work")
+	r.signedIn("work", false)
 	if time.Until(d.next) > 0 {
 		t.Errorf("the next try is at %v, want now", d.next)
 	}

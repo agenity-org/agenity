@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"time"
@@ -30,7 +31,7 @@ var doctorCmd = &cobra.Command{
 	Long: `Checks what Agenity depends on:
 
   - git  (for the repositories that agents work in)
-  - claude (Claude Code CLI + subscription credentials at ~/.claude/.credentials.json)
+  - claude (Claude Code CLI, and whether somebody is signed in to it on this machine)
   - the agent image, with podman or docker: whether it is of this version, and
     whether agents in containers reach Agenity's tools
 
@@ -211,21 +212,16 @@ func checkClaudeAndCreds() checkResult {
 	if !bin.ok {
 		return bin
 	}
-	home, _ := os.UserHomeDir()
-	credPath := filepath.Join(home, ".claude", ".credentials.json")
-	if st, err := os.Stat(credPath); err == nil {
+	// It says itself whether somebody is signed in: exit 0 when so. Nobody else opens its file.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "claude", "auth", "status").Run(); err != nil {
 		return checkResult{
-			name:    "claude + credentials",
-			ok:      true,
-			version: fmt.Sprintf("%s · creds %db at %s", bin.version, st.Size(),
-				st.ModTime().Format("2006-01-02 15:04")),
+			name: "claude, signed in",
+			hint: "connect an account in the dashboard, or run `claude auth login` for the one of this machine",
 		}
 	}
-	return checkResult{
-		name:    "claude + credentials",
-		ok:      false,
-		hint:    "run `claude auth login` to authenticate (subscription, not API-key)",
-	}
+	return checkResult{name: "claude, signed in", ok: true, version: bin.version}
 }
 
 // installCmdFor returns a platform-appropriate install command for `name`.

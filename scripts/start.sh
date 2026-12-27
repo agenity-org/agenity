@@ -94,24 +94,20 @@ fi
 # persists across chepherd releases.
 STATE_DIR="${HOME}/.local/state/chepherd"
 REPOS_DIR="${HOME}/repos"
-CLAUDE_DIR="${HOME}/.claude"
 
-# Host Claude account auto-detect (~/.claude/.credentials.json +
-# ~/.claude.json) is normally bind-mounted into chepherd so agents
-# can spawn claude-code immediately using the operator's existing
-# account. Set CHEPHERD_NO_HOST_CLAUDE=1 to disable — chepherd will
-# then start with NO Claude credentials, forcing the operator to
-# paste a token via the dashboard's vault before any spawn works.
-# Use this for "fresh-from-scratch" testing or when running chepherd
-# on a host that should not auto-leak its operator's PAT.
+# The conversations that the person had with their own Claude Code, and what they
+# wrote for it, are mounted read-only: an agent can go on with one of them. Their
+# sign-in is not. A person connects an account in the dashboard, and only Claude
+# Code itself keeps it, in the state folder (docs/adr/0005).
+# CHEPHERD_NO_HOST_CLAUDE=1 mounts nothing of the person's.
 NO_HOST_CLAUDE="${CHEPHERD_NO_HOST_CLAUDE:-}"
 CLAUDE_MOUNTS=()
 if [ -z "${NO_HOST_CLAUDE}" ]; then
-  if [ -d "${CLAUDE_DIR}" ]; then
-    CLAUDE_MOUNTS+=(-v "${CLAUDE_DIR}:/home/chepherd/.claude:ro")
+  if [ -d "${HOME}/.claude/projects" ]; then
+    CLAUDE_MOUNTS+=(-v "${HOME}/.claude/projects:/home/chepherd/.claude/projects:ro")
   fi
-  if [ -f "${HOME}/.claude.json" ]; then
-    CLAUDE_MOUNTS+=(-v "${HOME}/.claude.json:/home/chepherd/.claude.json:ro")
+  if [ -f "${HOME}/.claude/CLAUDE.md" ]; then
+    CLAUDE_MOUNTS+=(-v "${HOME}/.claude/CLAUDE.md:/home/chepherd/.claude/CLAUDE.md:ro")
   fi
 fi
 
@@ -202,13 +198,7 @@ else
   echo "" >&2
 fi
 
-if [ -z "${NO_HOST_CLAUDE}" ] && [ ${#CLAUDE_MOUNTS[@]} -gt 0 ]; then
-  echo "→ Starting chepherd (sibling-container architecture, host ~/.claude auto-detected)..."
-elif [ -n "${NO_HOST_CLAUDE}" ]; then
-  echo "→ Starting chepherd (sibling-container architecture, CHEPHERD_NO_HOST_CLAUDE — no host creds)..."
-else
-  echo "→ Starting chepherd (sibling-container architecture, no host ~/.claude found)..."
-fi
+echo "→ Starting chepherd (sibling-container architecture)..."
 # Path translation: bind-mount paths chepherd constructs (using its
 # /home/chepherd/... view) must be rewritten to HOST paths before they
 # reach the host podman daemon. We pass the host paths as env vars so
@@ -234,7 +224,6 @@ podman run \
   -e CONTAINER_HOST="unix:///run/host-podman/podman.sock" \
   -e CHEPHERD_HOST_STATE_DIR="${STATE_DIR}" \
   -e CHEPHERD_HOST_REPOS_DIR="${REPOS_DIR}" \
-  -e CHEPHERD_HOST_CLAUDE_DIR="${CLAUDE_DIR}" \
   -e CHEPHERD_MCP_LISTEN=0.0.0.0:9090 \
   -e CHEPHERD_AGENT_MCP_URL=${CHEPHERD_AGENT_MCP_URL:-http://127.0.0.1:9090/mcp} \
   `# ↑ make agents use the canonical Streamable-HTTP MCP transport (#478) instead` \

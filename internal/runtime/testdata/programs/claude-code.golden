@@ -1,5 +1,5 @@
 ##### in a container, no account, no model
-does not start: runtime.Spawn: agent secrets: no Claude sign-in works here. Connect Claude again in the dashboard, or sign in with claude on the machine where Agenity runs
+does not start: runtime.Spawn: agent secrets: no Claude account is signed in. Connect one in the dashboard
 also state/agents-folders.json
 
 ##### in a container, every account, a model and a prompt
@@ -20,18 +20,19 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
+env CLAUDE_SECURESTORAGE_CONFIG_DIR=/run/claude-login
 text state/agents/a1/home/.claude/CLAUDE.md (5457 bytes, 53e335302dd0fcdf46bf145f5de)
 text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
 text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
 text state/agents/a1/home/.claude/skills/role/SKILL.md (635 bytes, 31eb865ff52275c9d63eff92e5c9)
 text state/agents/a1/home/.claude/skills/team-orientation/SKILL.md (1166 bytes, 6dd84e82c4ca4dfc3bf0ba805a6)
-file state/agents/a1/secrets/spawn-N/claude-credentials
-{"claudeAiOauth":{"accessToken":"a","expiresAt":4102444800000,"refreshToken":""}}
 file state/agents/a1/secrets/spawn-N/claude-onboarding
 {"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"ROOT/work":{"hasTrustDialogAccepted":true}}}
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
+also state/claude-accounts/work/.claude/.credentials.json
+also state/claude-accounts/work/account.json
 file state/sessions/a1/.mcp.json
 {
   "mcpServers": {
@@ -53,8 +54,16 @@ file state/sessions/a1/settings.json
 {"env":{"ANTHROPIC_AWS_BASE_URL":"","ANTHROPIC_BASE_URL":"https://api.anthropic.com","ANTHROPIC_BEDROCK_BASE_URL":"","ANTHROPIC_BEDROCK_MANTLE_BASE_URL":"","ANTHROPIC_FOUNDRY_BASE_URL":"","ANTHROPIC_FOUNDRY_RESOURCE":"","ANTHROPIC_GOOGLE_CLOUD_BASE_URL":"","ANTHROPIC_VERTEX_BASE_URL":"","NODE_EXTRA_CA_CERTS":"","NODE_TLS_REJECT_UNAUTHORIZED":""},"hooks":{"SessionStart":[{"hooks":[{"command":"id=$(sed -n 's/.*\"session_id\" *: *\"\\([0-9a-fA-F-]*\\)\".*/\\1/p'); umask 022; [ -n \"$id\" ] \u0026\u0026 mkdir -p '/home/agent/.agenity' \u0026\u0026 ln -sfn UUID/\"$id\" '/home/agent/.agenity/UUID'; exit 0","timeout":60,"type":"command"}]}]}}
 
 ##### in the person's home, no account, no model
-does not start: runtime.Spawn: agent secrets: no Claude sign-in works here. Connect Claude again in the dashboard, or sign in with claude on the machine where Agenity runs
+does not start: runtime.Spawn: agent secrets: no Claude account is signed in. Connect one in the dashboard
+arg /usr/bin/claude
+arg auth
+arg status
+env DISABLE_AUTOUPDATER=1
+env HOME=ROOT/home
+env PATH=/nowhere
+env TMPDIR=ROOT
 also state/agents-folders.json
+also state/agents-passwd
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/bin/claude
@@ -75,16 +84,19 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
+env CLAUDE_CONFIG_DIR=ROOT/state/agents/a1/home/.claude
+env CLAUDE_SECURESTORAGE_CONFIG_DIR=ROOT/state/claude-accounts/work/.claude
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-file state/agents/a1/secrets/spawn-N/claude-credentials
-{"claudeAiOauth":{"accessToken":"a","expiresAt":4102444800000,"refreshToken":""}}
+also state/agents/a1/home/.claude/.claude.json
 file state/agents/a1/secrets/spawn-N/claude-onboarding
 {"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"ROOT/work":{"hasTrustDialogAccepted":true}}}
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
+also state/claude-accounts/work/.claude/.credentials.json
+also state/claude-accounts/work/account.json
 file state/sessions/a1/.mcp.json
 {
   "mcpServers": {

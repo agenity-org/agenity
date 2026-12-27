@@ -35,11 +35,7 @@ func (r recorder) Spawn(_ context.Context, req SpawnRequest) (*SpawnArtifact, er
 func everyAccount() *fakeVault {
 	v := &fakeVault{creds: map[string]fakeCred{}}
 	for _, p := range []string{"claude-oauth", "anthropic-api", "openai-api", "google-api", "groq-api", "cerebras-api", "dashscope-api", "gemini-oauth", "qwen-oauth", "copilot-oauth", "github-pat", "openrouter", "newapi"} {
-		value := "value-of-" + p
-		if p == "claude-oauth" {
-			value = `{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":4102444800000}}`
-		}
-		v.creds[p] = fakeCred{meta: VaultCredMeta{ID: p, Provider: p, Label: p}, value: value}
+		v.creds[p] = fakeCred{meta: VaultCredMeta{ID: p, Provider: p, Label: p}, value: "value-of-" + p}
 	}
 	return v
 }
@@ -121,6 +117,9 @@ func startOf(t *testing.T, slug string, bare, full bool) string {
 	spec := SpawnSpec{Name: "a1", AgentSlug: slug, Team: "team-x", Role: "worker", Cwd: work}
 	if full {
 		r.SetVault(everyAccount())
+		if slug == "claude-code" {
+			connected(t, r, "work")
+		}
 		spec.StatSheet.ModelTier, spec.SystemPrompt = "source/model-1", "OWN PROMPT"
 	}
 	_, _, err = r.Spawn(spec)

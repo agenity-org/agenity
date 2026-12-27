@@ -33,7 +33,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -65,16 +64,12 @@ import (
 // listening on a port + calling http.Serve(listener, server.Handler()).
 type Server struct {
 	rt        *runtime.Runtime
-	Dashboard fs.FS        // optional: the built web part
-	Vault     *vault.Vault // optional: credential vault (nil = vault API returns 503)
-	// tokenBefore: sign-in session without a container → the access token that
-	// was in the shared home when the sign-in began.
-	tokenBefore sync.Map
-	signIns     signIns           // running sign-in helpers (sign_in_helper.go)
-	cloning     sync.Map          // folder → *cloneRun
-	Auth        auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
-	AuthToken   string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
-	Profile     *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
+	Dashboard fs.FS             // optional: the built web part
+	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
+	cloning   sync.Map          // folder → *cloneRun
+	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
+	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
+	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
 	// v0.9.2 (#208): A2A endpoints — GET /.well-known/agent-card.json and
 	// POST /jsonrpc. Wired by cmd/run.go before ServeOn; nil disables
@@ -307,8 +302,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/templates", s.templatesHandler)
 	mux.HandleFunc("/api/v1/templates/", s.templateApply)
 	mux.HandleFunc("/api/v1/prompts/", s.promptsHandler) // /api/v1/prompts/{role}
-	mux.HandleFunc("/api/v1/runtime/claude-status", s.claudeStatusHandler)
-	mux.HandleFunc("/api/v1/runtime/claude-profile", few(s.claudeProfileHandler))
 	mux.HandleFunc("/api/v1/runtime/global-md", s.globalMDHandler)
 	mux.HandleFunc("/api/v1/folders/git-info", few(s.gitInfoHandler))
 	mux.HandleFunc("/api/v1/folders/git-setup", s.gitSetupHandler)
@@ -419,16 +412,11 @@ func (s *Server) Handler() http.Handler {
 	_ = s.A2ARouter
 	_ = s.StreamBroker
 
-	// Claude OAuth credentials (the "Claude account" picker — see R5 / #136)
-	mux.HandleFunc("/api/v1/claude-tokens", s.claudeTokensHandler)
-	mux.HandleFunc("/api/v1/claude-tokens/paste", s.claudeTokensPaste)
-	mux.HandleFunc("/api/v1/claude-tokens/harvest", s.claudeTokensHarvest)
-	// R5 redo (#136): full OAuth capture flow — spawn ephemeral agent,
-	// expose its OAuth URL, accept the auth code, harvest credentials.
-	mux.HandleFunc("/api/v1/claude-tokens/login-begin", s.claudeLoginBegin)
-	mux.HandleFunc("/api/v1/claude-tokens/login-url/", s.claudeLoginURL)
-	mux.HandleFunc("/api/v1/claude-tokens/login-submit/", s.claudeLoginSubmit)
-	mux.HandleFunc("/api/v1/claude-tokens/login-cancel/", s.claudeLoginCancel)
+	// The accounts of Claude, and the window to sign in to one: claude_accounts.go.
+	mux.HandleFunc("/api/v1/claude-accounts", s.claudeAccounts)
+	mux.HandleFunc("/api/v1/claude-accounts/", s.claudeAccounts)
+	mux.HandleFunc("/api/v1/claude-logins", s.claudeLogins)
+	mux.HandleFunc("/api/v1/claude-logins/", s.claudeLogins)
 
 	// /api-v08/ prefix alias — strips to /api/ so the Astro static build
 	// (which uses the versioned dev-proxy path) works against this server
@@ -564,85 +552,6 @@ func constantTimeEqualString(a, b string) bool {
 		diff |= a[i] ^ b[i]
 	}
 	return diff == 0
-}
-
-// claudeProfileHandler — proxy to Anthropic's OAuth profile endpoint to
-// surface the operator's account email. Best-effort: if Anthropic doesn't
-// respond or the endpoint shape has changed, returns logged_in=true with
-// email="".  Never returns the access token itself.
-func (s *Server) claudeProfileHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	home, _ := os.UserHomeDir()
-	b, err := s.rt.ReadFile(filepath.Join(home, ".claude", ".credentials.json"))
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false})
-		return
-	}
-	var creds struct {
-		ClaudeAiOauth struct {
-			AccessToken      string `json:"accessToken"`
-			SubscriptionType string `json:"subscriptionType"`
-			RateLimitTier    string `json:"rateLimitTier"`
-		} `json:"claudeAiOauth"`
-	}
-	if err := json.Unmarshal(b, &creds); err != nil || creds.ClaudeAiOauth.AccessToken == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false})
-		return
-	}
-	// Try Anthropic's OAuth profile endpoint. Path is the canonical OAuth
-	// userinfo path used by their internal API. Best-effort — if the
-	// endpoint shape changes or the call is rate-limited we silently
-	// return the parts we can derive locally.
-	out := map[string]any{
-		"logged_in":    true,
-		"subscription": creds.ClaudeAiOauth.SubscriptionType,
-		"rate_tier":    creds.ClaudeAiOauth.RateLimitTier,
-		"email":        "",
-		"name":         "",
-	}
-	for _, url := range []string{
-		"https://api.anthropic.com/api/oauth/profile",
-		"https://api.anthropic.com/v1/oauth/profile",
-		"https://api.anthropic.com/api/oauth/user",
-	} {
-		req, _ := http.NewRequest("GET", url, nil)
-		req.Header.Set("Authorization", "Bearer "+creds.ClaudeAiOauth.AccessToken)
-		req.Header.Set("User-Agent", "chepherd-v06")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil || resp == nil {
-			continue
-		}
-		body, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if resp.StatusCode != 200 {
-			continue
-		}
-		var profile map[string]any
-		if err := json.Unmarshal(body, &profile); err != nil {
-			continue
-		}
-		// Capture whatever fields the response gives us, regardless of
-		// the exact shape (defensive against Anthropic API churn).
-		for _, k := range []string{"email", "email_address", "primary_email"} {
-			if v, ok := profile[k].(string); ok && v != "" {
-				out["email"] = v
-				break
-			}
-		}
-		for _, k := range []string{"name", "full_name", "display_name"} {
-			if v, ok := profile[k].(string); ok && v != "" {
-				out["name"] = v
-				break
-			}
-		}
-		if out["email"] != "" || out["name"] != "" {
-			break
-		}
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 // savedTeamsHandler — list every team apply on disk that's now dormant
@@ -889,54 +798,6 @@ func (s *Server) gitProviderByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// claudeStatusHandler returns the operator's Claude login info — read from
-// ~/.claude/.credentials.json — so the AgentDetails widget can surface
-// "Login method: Claude Max account" etc. The OAuth access token + refresh
-// token are NEVER returned; only the subscription type + rate-limit tier
-// + token-expiry timestamp.
-func (s *Server) claudeStatusHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".claude", ".credentials.json")
-	b, err := s.rt.ReadFile(path)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false})
-		return
-	}
-	var creds struct {
-		ClaudeAiOauth struct {
-			ExpiresAt        int64    `json:"expiresAt"`
-			Scopes           []string `json:"scopes"`
-			SubscriptionType string   `json:"subscriptionType"`
-			RateLimitTier    string   `json:"rateLimitTier"`
-		} `json:"claudeAiOauth"`
-	}
-	if err := json.Unmarshal(b, &creds); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"logged_in": false, "error": err.Error()})
-		return
-	}
-	loginMethod := "Claude account"
-	switch creds.ClaudeAiOauth.SubscriptionType {
-	case "max":
-		loginMethod = "Claude Max account"
-	case "pro":
-		loginMethod = "Claude Pro account"
-	case "team":
-		loginMethod = "Claude Team account"
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"logged_in":    true,
-		"login_method": loginMethod,
-		"subscription": creds.ClaudeAiOauth.SubscriptionType,
-		"rate_tier":    creds.ClaudeAiOauth.RateLimitTier,
-		"expires_at":   creds.ClaudeAiOauth.ExpiresAt,
-		"scopes":       creds.ClaudeAiOauth.Scopes,
-	})
 }
 
 // MemberOverrideReq lets the operator specialize a single template member
@@ -1955,37 +1816,37 @@ func (s *Server) inboxReadAll(w http.ResponseWriter, r *http.Request) {
 // latestClaudeSessionUUID returns the UUID of the most-recently-modified
 // Claude session whose canonical cwd matches `cwd`, or "" if none. Used
 // by templateApply's "resume_strategy=latest-in-cwd" path so a Council /
-// Pair template can auto-resume each member's prior session.
-func (s *Server) latestClaudeSessionUUID(cwd string) string {
+// Pair template can auto-resume each member's prior session. It looks where the
+// last agent called name had its own, and at those of the person.
+func (s *Server) latestClaudeSessionUUID(name, cwd string) string {
 	home, _ := os.UserHomeDir()
-	root := filepath.Join(home, ".claude", "projects")
-	entries, err := s.rt.ReadDir(root)
-	if err != nil {
-		return ""
-	}
 	type cand struct {
 		uuid string
 		mod  time.Time
 	}
 	var best cand
-	for _, projDir := range entries {
-		if !projDir.IsDir() {
-			continue
-		}
-		if decodeClaudeProjectDir(projDir.Name()) != cwd {
-			continue
-		}
-		files, err := s.rt.ReadDir(filepath.Join(root, projDir.Name()))
-		if err != nil {
-			continue
-		}
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
+	for _, home := range []string{filepath.Join(s.rt.StateDir(), "agents", name, "home"), home} {
+		root := filepath.Join(home, ".claude", "projects")
+		entries, _ := s.rt.ReadDir(root)
+		for _, projDir := range entries {
+			if !projDir.IsDir() {
 				continue
 			}
-			if f.ModTime().After(best.mod) {
-				best.mod = f.ModTime()
-				best.uuid = strings.TrimSuffix(f.Name(), ".jsonl")
+			if decodeClaudeProjectDir(projDir.Name()) != cwd {
+				continue
+			}
+			files, err := s.rt.ReadDir(filepath.Join(root, projDir.Name()))
+			if err != nil {
+				continue
+			}
+			for _, f := range files {
+				if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
+					continue
+				}
+				if f.ModTime().After(best.mod) {
+					best.mod = f.ModTime()
+					best.uuid = strings.TrimSuffix(f.Name(), ".jsonl")
+				}
 			}
 		}
 	}
@@ -2685,7 +2546,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		if register.IsClaude(m.Agent) && !ov.Fresh {
 			resumeUUID := ov.ResumeUUID
 			if resumeUUID == "" && req.ResumeStrategy == "latest-in-cwd" {
-				if latest := s.latestClaudeSessionUUID(memberCwd); !s.rt.InConversation(latest) { // one of them has it
+				if latest := s.latestClaudeSessionUUID(m.Name, memberCwd); !s.rt.InConversation(latest) { // one of them has it
 					resumeUUID = latest
 				}
 			}
@@ -3075,7 +2936,8 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.Vault.List())
+		// A sign-in for Claude from a version before 0.18 is shown as an account.
+		writeJSON(w, http.StatusOK, slices.DeleteFunc(s.Vault.List(), func(c vault.CredMeta) bool { return c.Provider == "claude-oauth" }))
 	case http.MethodPost:
 		var body struct {
 			ID       string `json:"id"`
@@ -3090,6 +2952,10 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Provider == "" || body.Value == "" {
 			http.Error(w, "provider and value required", http.StatusBadRequest)
+			return
+		}
+		if body.Provider == "claude-oauth" {
+			http.Error(w, "Agenity keeps no sign-in for Claude. Connect the account in the dashboard", http.StatusBadRequest)
 			return
 		}
 		id, err := s.Vault.Set(body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
@@ -3137,156 +3003,15 @@ func (s *Server) vaultProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []providerResp{}
 	for _, p := range register.Current().Providers {
-		out = append(out, providerResp{ID: p.Account, Label: p.Name, DefaultEnv: p.Env, Description: p.About})
+		if p.Account != "claude-oauth" { // the vault takes no sign-in of Claude
+			out = append(out, providerResp{ID: p.Account, Label: p.Name, DefaultEnv: p.Env, Description: p.About})
+		}
 	}
 	for _, id := range []string{"newapi", "github-pat", "gitlab-pat", "gitea", "custom"} {
 		pm := vault.KnownProviders[id]
 		out = append(out, providerResp{ID: id, Label: pm.Label, DefaultEnv: pm.DefaultEnv, Description: pm.Description})
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// ─── Claude OAuth token handlers (R5 / #136) ────────────────────────────────
-//
-// The spawn wizard needs to: (a) list available Claude accounts, (b) accept a
-// pasted credentials.json for the "manual login" path, (c) harvest the
-// credentials that claude-code writes into a freshly-OAuth'd agent's home
-// directory back into the vault so the next agent reuses them automatically.
-
-func (s *Server) claudeTokensHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	type tokenView struct {
-		ID        string    `json:"id"`
-		Label     string    `json:"label"`
-		CreatedAt time.Time `json:"created_at"`
-		UpdatedAt time.Time `json:"updated_at"`
-		Address   string    `json:"address,omitempty"`
-		Ended     bool      `json:"ended,omitempty"` // it needs a new sign-in
-	}
-	out := []tokenView{}
-	ended := s.rt.EndedAccounts()
-	if s.Vault != nil {
-		for _, c := range s.Vault.ListByProvider("claude-oauth") {
-			out = append(out, tokenView{ID: c.ID, Label: c.Label, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Ended: slices.Contains(ended, c.ID)})
-		}
-	}
-	// Also surface a synthetic "host" token if the host filesystem has
-	// claude-code logged in — lets the wizard show "Use host login" as an
-	// option even before the vault is seeded.
-	if home, err := os.UserHomeDir(); err == nil {
-		if _, statErr := os.Stat(filepath.Join(home, ".claude", ".credentials.json")); statErr == nil {
-			out = append(out, tokenView{ID: "host", Label: "Host login (~/.claude/.credentials.json)",
-				Address: signedInAs(os.ReadFile(filepath.Join(home, ".claude.json"))), Ended: slices.Contains(ended, "host")})
-		}
-	}
-	// shared: all agents use the one of the host.
-	_, shared := s.signInFile("")
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": out, "shared": shared})
-}
-
-// claudeTokensPaste accepts a raw credentials.json payload (the contents
-// the operator copied from their own ~/.claude/.credentials.json) and
-// stores it in the vault as a claude-oauth credential. Used when the
-// operator is on a fresh chepherd install + has the JSON handy.
-func (s *Server) claudeTokensPaste(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.Vault == nil {
-		http.Error(w, "vault not initialised", http.StatusServiceUnavailable)
-		return
-	}
-	var body struct {
-		Label string `json:"label"`
-		Value string `json:"value"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if body.Value == "" {
-		http.Error(w, "value required", http.StatusBadRequest)
-		return
-	}
-	// Sanity-check it's the expected shape — must parse as JSON with a
-	// "claudeAiOauth" or "anthropic" key.
-	var probe map[string]any
-	if err := json.Unmarshal([]byte(body.Value), &probe); err != nil {
-		http.Error(w, "value is not valid JSON", http.StatusBadRequest)
-		return
-	}
-	if _, hasOAuth := probe["claudeAiOauth"]; !hasOAuth {
-		// Don't reject outright — future claude-code versions may rename
-		// the field. Warn via a 200 with a "warning" key.
-	}
-	label := body.Label
-	if label == "" {
-		label = "pasted-" + time.Now().UTC().Format("2006-01-02-15:04")
-	}
-	id, err := s.Vault.Set("", "claude-oauth", label, "", body.Value)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"id": id})
-}
-
-// claudeTokensHarvest reads the .claude/.credentials.json file inside an
-// agent's home directory (which claude-code writes after a successful
-// OAuth login from within the container) and stores it into the vault.
-// Called by the spawn wizard after the operator completes the OAuth flow
-// — closes the loop so subsequent agents reuse the captured token.
-//
-// Body: {"agent_name": "<session-name>", "label": "<optional label>"}
-func (s *Server) claudeTokensHarvest(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.Vault == nil {
-		http.Error(w, "vault not initialised", http.StatusServiceUnavailable)
-		return
-	}
-	var body struct {
-		AgentName string `json:"agent_name"`
-		Label     string `json:"label"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if body.AgentName == "" {
-		http.Error(w, "agent_name required", http.StatusBadRequest)
-		return
-	}
-	if err := runtime.CheckName(body.AgentName); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	home := filepath.Join(s.rt.StateDir(), "agents", body.AgentName, "home")
-	if _, info := s.rt.Get(body.AgentName); info != nil && filepath.Dir(filepath.Dir(info.AgentHomeDir)) == filepath.Join(s.rt.StateDir(), "agents") {
-		home = info.AgentHomeDir // an agent of this name can have another one: see placeLocked
-	}
-	credPath := filepath.Join(home, ".claude", ".credentials.json")
-	data, err := s.rt.ReadFile(credPath)
-	if err != nil {
-		http.Error(w, "no credentials at "+credPath+": "+err.Error(), http.StatusNotFound)
-		return
-	}
-	label := body.Label
-	if label == "" {
-		label = "harvested-from-" + body.AgentName + "-" + time.Now().UTC().Format("2006-01-02-15:04")
-	}
-	id, err := s.Vault.Set("", "claude-oauth", label, "", string(data))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"id": id, "label": label})
 }
 
 // agentsCatalog surfaces the compiled-in + override agent registry so the
@@ -3330,415 +3055,8 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-// ─── Claude OAuth login-capture flow (R5 redo / #136) ───────────────────────
-//
-// Spawns an ephemeral agent with NO claude credentials in the vault path.
-// claude-code's first-run logic prints an OAuth URL; chepherd reads it
-// off the agent's ring buffer and surfaces it to the operator as a
-// clickable link. After the operator authenticates in their browser and
-// pastes the code, chepherd injects the code into the agent's PTY stdin
-// and harvests the credentials.json claude-code writes to ~/.claude/
-// into the vault. The ephemeral agent is then terminated.
-
-// claudeOAuthURLRegex captures the canonical claude.com/cai/oauth login
-// URL claude-code prints (longest match wins — claude-code first prints
-// a shorter claude.ai link then overwrites with the full one via \r).
-var claudeOAuthURLRegex = regexp.MustCompile(`https://claude\.(?:ai|com)/[^\s"'<>\x1b\r\n]+`)
-
-// ansiAndCRStrip is the same scrubber the terminal widget uses to
-// reassemble PTY-wrapped URLs into one matchable string.
-var ansiAndCRStrip = regexp.MustCompile(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))`)
-
-// claudeOAuthLink is the same address as the target of a terminal's link (OSC 8).
-// claude-code 2.1.357 prints it so, and it is whole there: beside it the address is
-// broken into lines and has the next text of the screen at its end.
-var claudeOAuthLink = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://claude\.(?:ai|com)/[^\x07\x1b]*oauth/[^\x07\x1b]+)(?:\x07|\x1b\\)`)
-
-func scanForClaudeOAuthURL(data []byte) string {
-	if link := claudeOAuthLink.FindSubmatch(data); link != nil {
-		return string(link[1])
-	}
-	// Strip ANSI escapes, then \r and \n, so wrapped URLs reassemble.
-	clean := ansiAndCRStrip.ReplaceAll(data, nil)
-	clean = []byte(strings.ReplaceAll(strings.ReplaceAll(string(clean), "\r", ""), "\n", ""))
-	all := claudeOAuthURLRegex.FindAll(clean, -1)
-	if len(all) == 0 {
-		return ""
-	}
-	best := all[0]
-	for _, m := range all[1:] {
-		if len(m) > len(best) {
-			best = m
-		}
-	}
-	// #600 — claude-code prints TUI helper text "Paste code here if
-	// prompted" immediately after the OAuth URL using ANSI cursor
-	// positioning (no \n or \r separator). After ansiAndCRStrip
-	// removes the cursor escape, the helper text concatenates
-	// directly onto the URL (no whitespace, no stop char the regex
-	// catches), corrupting the final query param (typically state=).
-	// Result: PKCE flow validation fails when chepherd echoes back
-	// 'state=<random>Paste...' vs stored '<random>'.
-	return sanitizeOAuthCallbackURL(string(best))
-}
-
-// sanitizeOAuthCallbackURL parses the captured URL and trims each
-// query param value at any TUI-helper-text suffix (e.g. claude-code's
-// "Paste code here if prompted" string that got ANSI-cursor-glued onto
-// the URL's tail end). Conservative: if URL parse fails, return input
-// unchanged.
-//
-// Per #600.
-func sanitizeOAuthCallbackURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
-	}
-	// Only sanitize base64url PKCE params (state, code_challenge).
-	// Never touch scope, client_id, redirect_uri etc. — they are
-	// human-readable strings that legitimately exceed 64 chars and
-	// contain no TUI helper-text suffix. (#613)
-	pkceParams := map[string]bool{"state": true, "code_challenge": true}
-	q := u.Query()
-	changed := false
-	for k, vs := range q {
-		if !pkceParams[k] {
-			continue
-		}
-		for i, v := range vs {
-			cleaned := trimTUIHelperSuffix(v)
-			if cleaned != v {
-				vs[i] = cleaned
-				changed = true
-			}
-		}
-		q[k] = vs
-	}
-	if !changed {
-		return raw
-	}
-	u.RawQuery = q.Encode()
-	return u.String()
-}
-
-// trimTUIHelperSuffix removes a trailing TUI helper text suffix
-// that's been concatenated onto a base64url value via ANSI cursor
-// positioning. First tries known helper-text strings, then falls
-// back to length-cap (PKCE state from 32 random bytes ≈ 43
-// base64url chars; cap at 64 for headroom). For over-cap values,
-// truncates at first CamelCase boundary (uppercase followed by 3+
-// lowercase) — strong signal of human-readable text glued onto
-// the base64url payload.
-//
-// Per #600.
-func trimTUIHelperSuffix(v string) string {
-	knownHelperSuffixes := []string{
-		"Pastecodehereifprompted",
-		"Pastethecodehere",
-		"Paste", // very conservative — drops any trailing "Paste..." run
-	}
-	for _, suffix := range knownHelperSuffixes {
-		if idx := strings.Index(v, suffix); idx > 0 {
-			return v[:idx]
-		}
-	}
-	// CamelCase boundary defense: scan for an uppercase letter
-	// followed by 3+ lowercase — a strong CamelCase signal of
-	// human-readable TUI text glued onto the base64url payload.
-	// It begins behind the payload: 32 random bytes are 43 base64url
-	// chars, and one in five of them has such letters by chance.
-	const payload = 43
-	if len(v) > payload+4 {
-		for i := payload; i < len(v)-4; i++ {
-			if v[i] >= 'A' && v[i] <= 'Z' &&
-				v[i+1] >= 'a' && v[i+1] <= 'z' &&
-				v[i+2] >= 'a' && v[i+2] <= 'z' &&
-				v[i+3] >= 'a' && v[i+3] <= 'z' {
-				return v[:i]
-			}
-		}
-	}
-	// Length-cap fallback (PKCE state from 32 random bytes ≈ 43
-	// base64url chars; cap at 64 for any provider extension).
-	const maxBase64URLValueLen = 64
-	if len(v) > maxBase64URLValueLen {
-		return v[:maxBase64URLValueLen]
-	}
-	return v
-}
-
-// claudeLoginBegin starts a sign-in helper: claude-code with NO Claude
-// credentials in its secrets dir. Its first-run prompt prints the OAuth
-// URL within seconds; the URL is captured via /login-url polling.
-func (s *Server) claudeLoginBegin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.Vault == nil {
-		http.Error(w, "vault not initialised", http.StatusServiceUnavailable)
-		return
-	}
-	name := fmt.Sprintf("%s%d", runtime.SignInHelperName, time.Now().UnixNano())
-	// Use a small dedicated cwd to avoid mounting the operator's full
-	// home dir + interfering with their .mcp.json symlink.
-	cwd := filepath.Join(s.rt.StateDir(), "oauth-cwd")
-	_ = os.MkdirAll(cwd, 0o755)
-	if path, bare := s.signInFile(name); bare {
-		s.tokenBefore.Store(name, signInToken(path))
-	}
-	sess, stop, err := s.rt.StartSignInHelper(name, cwd)
-	if err != nil {
-		s.tokenBefore.Delete(name)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.signIns.add(name, sess, func() { stop(); s.tokenBefore.Delete(name) })
-	// The questions before the address, and what comes after the code. It ends with
-	// the helper.
-	go runtime.AnswerFirstQuestions(sess)
-	writeJSON(w, http.StatusAccepted, map[string]string{"name": name})
-}
-
-// claudeLoginURL polls the ephemeral agent's ring buffer for the OAuth URL.
-// Returns 202 with {} if not yet visible; 200 with {url} once seen.
-func (s *Server) claudeLoginURL(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	name := strings.TrimPrefix(r.URL.Path, "/api/v1/claude-tokens/login-url/")
-	if name == "" {
-		http.Error(w, "name required", http.StatusBadRequest)
-		return
-	}
-	sess, done := s.signIns.use(name)
-	defer done()
-	if sess == nil {
-		http.Error(w, signInEnded, http.StatusNotFound)
-		return
-	}
-	sub, replay, err := sess.Subscribe(1)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	sess.Unsubscribe(sub)
-	url := scanForClaudeOAuthURL(replay)
-	if url == "" {
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": url})
-}
-
-// claudeLoginSubmit accepts the auth code the operator pasted, injects
-// it into the ephemeral agent's PTY stdin, polls for the credentials
-// file to appear, harvests it into the vault, and terminates the agent.
-//
-// Body: {"code": "...", "label": "optional vault label"}
-func (s *Server) claudeLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	name := strings.TrimPrefix(r.URL.Path, "/api/v1/claude-tokens/login-submit/")
-	if name == "" {
-		http.Error(w, "name required", http.StatusBadRequest)
-		return
-	}
-	var body struct {
-		Code     string `json:"code"`
-		Label    string `json:"label"`
-		Replaces string `json:"replaces"` // the account that is connected again
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if body.Code == "" {
-		http.Error(w, "code required", http.StatusBadRequest)
-		return
-	}
-	sess, done := s.signIns.use(name)
-	defer done()
-	if sess == nil {
-		http.Error(w, signInEnded, http.StatusNotFound)
-		return
-	}
-	// Without containers the agent signs in to the daemon's own home. That
-	// file may hold an earlier sign-in, so only a changed one counts.
-	// The earlier token is the one from when the sign-in began: a second submit
-	// after a slow first one finds the new sign-in already there.
-	credPathHost, bare := s.signInFile(name)
-	before := ""
-	if bare {
-		v, _ := s.tokenBefore.LoadOrStore(name, signInToken(credPathHost))
-		before = v.(string)
-	}
-
-	earlier, at := sess.OutputSince(0)
-	typed := at + int64(len(earlier)) // what comes after it answers this code
-	// Inject the auth code into the agent's stdin + Enter.
-	_, _ = sess.Inject([]byte(body.Code))
-	time.Sleep(150 * time.Millisecond)
-	_, _ = sess.Inject([]byte("\r"))
-
-	// Poll for the credentials, with podman in the container too: elsewhere than on
-	// Linux its files can be closed for the person here.
-	containerName := agentContainerName(s.rt.InstanceUUID(), name)
-	deadline := time.Now().Add(40 * time.Second)
-	var data []byte
-	var lastErr string
-	ended := false
-	for time.Now().Before(deadline) {
-		if !bare {
-			out, err := exec.Command("podman", "exec", containerName, "cat", "/home/agent/.claude/.credentials.json").Output()
-			if err == nil && accessToken(out) != "" {
-				data = out
-				break
-			}
-			if err != nil {
-				lastErr = "podman exec: " + err.Error()
-			}
-		}
-		if b, err := s.rt.ReadFile(credPathHost); err == nil {
-			if token := accessToken(b); token != "" && token != before {
-				data = b
-				break
-			}
-		}
-		if ended {
-			break
-		}
-		answer, _ := sess.OutputSince(typed)
-		refused, notWhole := refusedCode(answer)
-		if notWhole { // the link is still good, and it waits for the next code
-			http.Error(w, signInNotWhole, http.StatusUnprocessableEntity)
-			return
-		}
-		if refused {
-			ended = true
-			break
-		}
-		select {
-		case <-sess.Done():
-			ended = true // it may have written the sign-in just before: one more look
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	if data == nil && ended {
-		s.signIns.end(name)
-		http.Error(w, signInRefused, http.StatusNotFound) // the page offers a new sign-in
-		return
-	}
-	if data == nil {
-		fmt.Fprintf(os.Stderr, "[agenity] sign-in helper %s: no sign-in after the code. %s\n", name, lastErr)
-		http.Error(w, signInSlow, http.StatusGatewayTimeout)
-		return
-	}
-	if bare {
-		// Every agent uses this same file, and claude-code renews it there.
-		// A copy in the vault would be renewed too, and each renewal ends the
-		// other copy's sign-in. "host" is the id claudeTokens lists for it.
-		waitForFirstRun(filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"), 30*time.Second)
-		s.signIns.end(name)
-		s.rt.SignedInAgain("host", "host")
-		writeJSON(w, http.StatusOK, map[string]string{"id": "host", "label": "Host login"})
-		return
-	}
-	id, label, err := s.keepSignIn(body.Replaces, body.Label, string(data), filepath.Join(filepath.Dir(filepath.Dir(credPathHost)), ".claude.json"))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	// Terminate the helper — its job is done.
-	s.signIns.end(name)
-	s.rt.SignedInAgain(body.Replaces, id)
-	writeJSON(w, http.StatusOK, map[string]string{"id": id, "label": label})
-}
-
-// signInFile returns where claude-code of this session keeps its sign-in, and
-// whether that is the home all agents share because there are no containers.
-func (s *Server) signInFile(session string) (string, bool) {
-	if cr := s.rt.ContainerRuntime(); cr != nil && cr.Name() == "bare" {
-		if home, err := cr.AgentHomeDir(session, s.rt.StateDir()); err == nil {
-			return filepath.Join(home, ".claude", ".credentials.json"), true
-		}
-	}
-	return filepath.Join(s.rt.StateDir(), "agents", session, "home", ".claude", ".credentials.json"), false
-}
-
-// accessToken returns the access token of a claude-code sign-in, or "" when the
-// text holds none.
-func accessToken(credentials []byte) string {
-	var c struct {
-		OAuth struct {
-			AccessToken string `json:"accessToken"`
-		} `json:"claudeAiOauth"`
-	}
-	if json.Unmarshal(credentials, &c) != nil {
-		return ""
-	}
-	return c.OAuth.AccessToken
-}
-
-func signInToken(path string) string {
-	b, _ := os.ReadFile(path)
-	return accessToken(b)
-}
-
-// waitForFirstRun gives claude-code time to note in ~/.claude.json who signed
-// in. It writes the sign-in first; stopped before the second step, it would ask
-// the next agent to sign in again. Between the two it asks a few things, which
-// AnswerFirstQuestions answers.
-func waitForFirstRun(path string, limit time.Duration) {
-	for start := time.Now(); time.Since(start) < limit; time.Sleep(200 * time.Millisecond) {
-		var c struct {
-			Account json.RawMessage `json:"oauthAccount"`
-			Done    bool            `json:"hasCompletedOnboarding"`
-		}
-		if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &c) == nil && len(c.Account) > 0 && c.Done {
-			return
-		}
-	}
-}
-
-// claudeLoginCancel ends a sign-in helper without saving anything. Idempotent.
-func (s *Server) claudeLoginCancel(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	name := strings.TrimPrefix(r.URL.Path, "/api/v1/claude-tokens/login-cancel/")
-	if name == "" {
-		http.Error(w, "name required", http.StatusBadRequest)
-		return
-	}
-	s.signIns.end(name)
-	// #646 — versions before #770 ran the helper as an agent and may have
-	// left its row in the SessionStore, which listSessionsMerged shows
-	// with live=false. Delete it.
-	if s.SessionStore != nil && strings.HasPrefix(name, runtime.SignInHelperName) {
-		_ = s.SessionStore.Delete(r.Context(), name)
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"cancelled": name})
-}
-
-// agentContainerName returns the podman/docker container name for an agent
-// session. When uuid is non-empty (#270 instance-UUID scoping) the name
-// is "chepherd-agent-<uuid>-<sessionName>"; otherwise "chepherd-agent-<sessionName>".
-// Extracted from claudeLoginSubmit so it can be unit-tested independently.
-func agentContainerName(uuid, sessionName string) string {
-	prefix := "chepherd-agent-"
-	if uuid != "" {
-		prefix += uuid + "-"
-	}
-	return prefix + sessionName
-}
-
 // stripEnvKey returns env with all KEY=... entries matching key removed.
-// Used to keep ANTHROPIC_API_KEY out of OAuth-mode agent containers.
+// Used to keep ANTHROPIC_API_KEY out of agents that work with a subscription.
 func stripEnvKey(env []string, key string) []string {
 	prefix := key + "="
 	out := env[:0]

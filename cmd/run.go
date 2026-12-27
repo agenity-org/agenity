@@ -427,22 +427,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "shepherd Run: %v\n", err)
 		}
 	}()
-	// #744 — daemon is the SOLE refresher of every running claude-flavor
-	// agent's bind-mounted ~/.claude/.credentials.json. The container's clone
-	// has its refreshToken blanked at spawn (it must never self-refresh, or it
-	// would rotate the operator's own host token away); this loop keeps the
-	// accessToken fresh on the daemon's behalf. Bound to the process-lifetime
-	// context so ctrl-C / SIGTERM stops it cleanly.
-	go rt.StartClaudeCredRefresher(shepCtx)
+	go rt.FollowClaudeAccounts(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
 	// and remote-TUI clients. Disabled when --listen "".
 	var httpSrv *http.Server
-	endSignIns := func() {}
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
-		endSignIns = rs.EndSignIns
 		rs.Dashboard = web.Dashboard()
 		if runFlagWebDir != "" {
 			rs.Dashboard = os.DirFS(runFlagWebDir)
@@ -656,8 +648,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: vault: %v (credential vault disabled)\n", err)
 		} else {
 			rs.Vault = vlt
-			// Wire vault into the runtime so /run/secrets/claude-credentials
-			// is sourced from the vault on every spawn (TV1 / R4).
+			// The agents get their keys from it.
 			rt.SetVault(newRuntimeVaultAdapter(vlt))
 		}
 		rs.Auth = authProvider
@@ -743,7 +734,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		if httpSrv != nil {
 			_ = httpSrv.Close()
 		}
-		endSignIns()
+		rt.EndClaudeLogins()
 		mcpSrv.Stop()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
@@ -906,9 +897,7 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 
 func (a *runtimeVaultAdapter) GetValue(id string) (string, error) { return a.v.GetValue(id) }
 
-func (a *runtimeVaultAdapter) UpdateValue(id, plaintext string) error {
-	return a.v.UpdateValue(id, plaintext)
-}
+func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
 
 // bootstrapShepherd brings a freshly-spawned shepherd session into its
 // watch cycle: answer the first questions of claude-code + send a mission

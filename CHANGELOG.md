@@ -29,9 +29,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.18.0] — 2026-12-27
 
-An installation can bring its own model, so the first person connects nothing. The conversation aloud goes on in every tab, and a speech service can listen and read.
+An installation can bring its own model, so the first person connects nothing. Claude Code itself signs you in to Claude, in a window. The conversation aloud goes on in every tab, and a speech service can listen and read.
 
-**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+**What to do:** update Agenity, start it again, and **sign in to Claude once more**, for each account: under Settings, Accounts & Providers, press "Sign in again", or "Connect a Claude account" when none is there. Your agents wait for that and then go on with their conversations. Agents without containers that use the sign-in of your computer come back at once. If you come from a version before 0.12.0, read "What to do" there first.
 
 - **You start Agenity with `scripts/start.sh`.** In your clone:
 
@@ -53,8 +53,16 @@ An installation can bring its own model, so the first person connects nothing. T
 
 ### Changed
 
+- **You sign in to Claude in a window with Claude Code itself.** Open its link, sign in, and paste the code there. Agenity does not read, copy, keep or renew a sign-in for Claude any more; Claude Code does all of it, in one folder for each account ([why](docs/adr/0005-only-claude-code-signs-in-to-claude.md)).
+- **Several Claude subscriptions work side by side,** without containers too. An agent stays on the one it started with, and waits when that one needs a new sign-in.
+- **`scripts/start.sh` does not use the sign-in in your `~/.claude` any more.** Connect an account in the dashboard. Agenity still finds your earlier conversations.
+- **Without containers, new Claude Code agents have settings of their own.** What is in your `~/.claude`, such as `CLAUDE.md`, skills and `settings.json`, does not act on them. Agents that you had before keep their place.
 - **What Claude costs is counted for agents of OpenCode** with a key for the Anthropic API, so a limit of money holds for them too.
 - **The conversation aloud goes on in every tab.** It has a line of its own at the bottom of the page, with what you said and a button to stop. You can look at the changes while you talk. What you say goes to the lead; to write to another agent, type in Talk.
+
+### Removed
+
+- The field for pasting a Claude token or a file with a sign-in, `POST /api/v1/claude-tokens` and all below it, and the variables `CHEPHERD_CLAUDE_CREDS_PATH` and `CHEPHERD_HOST_CLAUDE_DIR`.
 
 ## [0.17.0] — 2026-12-27
 

@@ -8,7 +8,6 @@
 package runtime
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -16,10 +15,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -169,13 +166,12 @@ type SessionInfo struct {
 	// AgentHomeDir is the per-agent persistent home directory on the host.
 	AgentHomeDir string `json:"agent_home_dir,omitempty"`
 
-	// ClaudeTokenID is the Claude account that was picked, as in SpawnSpec. Empty
-	// when it gave way to another, and without containers, where it has no effect.
+	// ClaudeTokenID is the account that was picked, as in SpawnSpec. Empty when it
+	// gave way to another.
 	ClaudeTokenID string `json:"claude_token_id,omitempty"`
-	// ClaudeAccount is the one the agent runs on, and the only one the daemon
-	// renews for it: the id of a vault entry, or hostAccount. Empty when the
-	// daemon gave it none, or when claude-code renews its own (no containers).
+	// ClaudeAccount is the Claude account that the agent runs on, see ClaudeAccounts.
 	ClaudeAccount string `json:"claude_account,omitempty"`
+	claudeHome    string // see Runtime.claudeHome
 
 	// CameBack: the daemon started it by itself. Resumed: it goes on with an
 	// earlier conversation. Note is what the person should know about that.
@@ -355,36 +351,13 @@ type Runtime struct {
 	// NewWithStore + propagated to containerRuntime via SetInstanceUUID.
 	instanceUUID string
 
-	// vault is the token vault used to materialize /run/secrets/
-	// for agent containers. Nil → fall back to host ~/.claude/.credentials.json.
-	// Set via SetVault after vault.Open succeeds in main.
+	// vault has the keys of the person, see SetVault. nil: there are none.
 	vault VaultProvider
 
-	// claudeRefreshMu serializes Claude-OAuth refresh-token POSTs in
-	// materializeAgentSecrets. #264 — when N agents spawn concurrently
-	// (operator launches a 5-agent team from the wizard), all N call
-	// refreshClaudeOAuthIfNeeded with the SAME stale refresh_token.
-	// Anthropic's OAuth endpoint invalidates the refresh_token on
-	// FIRST use, so calls 2…N get HTTP 401 and the spawned containers
-	// inherit a stale accessToken → claude-code OAuth-login UI on
-	// boot for 4/5 agents. The lock + re-read pattern ensures only
-	// the first racer hits Anthropic; the others read the vault entry
-	// that the first racer just wrote back, see it's now fresh, and
-	// skip the refresh. One mutex covers all token-ids — the spawn
-	// rate is bounded by operator clicks (single-digits per minute)
-	// so cross-token contention is irrelevant; per-token mutexes
-	// would add complexity for zero observable benefit.
-	claudeRefreshMu sync.Mutex
-
-	// #744 — the daemon is the SOLE refresher of every running claude-flavor
-	// agent's bind-mounted ~/.claude/.credentials.json. credRefreshInterval
-	// is how often startClaudeCredRefresher scans; credRefreshThreshold is
-	// how close to expiry a credential must be before the daemon re-resolves
-	// + rewrites it (with the refreshToken blanked). Production defaults are
-	// set in NewWithStore; same-package tests overwrite them directly for
-	// fast, deterministic ticks.
-	credRefreshInterval  time.Duration
-	credRefreshThreshold time.Duration
+	claude claudeAccounts // see claude_accounts.go
+	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
+	// loginLimit how long a window for one stays open. Tests shorten both.
+	accountsEvery, loginLimit time.Duration
 
 	ports sync.Map // the start of a container → the session; see hearPorts
 
@@ -395,12 +368,6 @@ type Runtime struct {
 	// settings and tool servers, before its first message. otherStartTime is the
 	// whole start of an agent that is no claude-code. Tests shorten both.
 	shepherdStartTime, otherStartTime time.Duration
-
-	// credPusher writes the given credentials.json bytes into the named agent's
-	// running container at ~/.claude/.credentials.json. Default is
-	// r.pushCredToContainer (set in NewWithStore); overridable in tests so
-	// the unit test doesn't require a live podman. #744.
-	credPusher func(agentName, containerName, payload string) error
 
 	// credentials are those of the running agents, by their hash; see credentials.go.
 	credentials map[[sha256.Size]byte]*credential
@@ -577,10 +544,7 @@ type AxisReview struct {
 type VaultProvider interface {
 	ListByProvider(provider string) []VaultCredMeta
 	GetValue(id string) (string, error)
-	// UpdateValue re-encrypts the stored value for an existing id
-	// (preserves provider/label/envVar). Used by the refresh-on-spawn
-	// path to persist the rotated OAuth pair back to the vault.
-	UpdateValue(id, plaintext string) error
+	Delete(id string) error
 }
 
 // VaultCredMeta is the safe (value-less) view of one credential the vault
@@ -593,9 +557,8 @@ type VaultCredMeta struct {
 	EnvVar        string
 }
 
-// SetVault wires the token vault into the runtime so AgentSecretsDir
-// pulls Claude OAuth credentials from the vault instead of the host
-// filesystem. Safe to call before or after Spawn. Pass nil to detach.
+// SetVault gives the runtime the vault with the keys of the person. Safe to call before or
+// after Spawn. Pass nil to detach.
 func (r *Runtime) SetVault(v VaultProvider) {
 	r.vault = v
 }
@@ -651,37 +614,9 @@ func mcpPortFromListenAddr(addr string) string {
 	return "9090"
 }
 
-// agentAuthEnv returns the per-flavor Anthropic-auth env-var slice for
-// the given agent slug. Scaffolded as an extension point for future
-// flavors (qwen-code, aider, gemini-cli, opencode) whose credentials
-// need to land in env vars; today returns nil for every slug.
-//
-// **claude-code returns nil on purpose** (#227). The claude-code CLI's
-// canonical credential source is the per-spawn file mount at
-// `/run/secrets/claude-credentials` → linked to
-// `~/.claude/.credentials.json` inside the container by the agent
-// image's entrypoint. That file carries the full OAuth pair
-// {accessToken, refreshToken, expiresAt} and claude-code rotates the
-// access_token in-process when it sees the file's expiresAt is past.
-//
-// PR #221 originally added a `CLAUDE_CODE_OAUTH_TOKEN=<vault.accessToken>`
-// env injection here, intending it as a redundant credential channel.
-// Operator-reported #227: when that env var is set, claude-code v2.1.153+
-// uses it instead of the file path. The env-var value is a STATIC
-// snapshot of the access_token at spawn time — no refresh metadata —
-// so as soon as the token expires (minutes to hours) the spawned worker
-// hits HTTP 401 from the Anthropic API. The file-mount path doesn't
-// have this problem because claude-code can read the refreshToken next
-// to the access_token and rotate in-place.
-//
-// Reverted in #227. The file-mount + refresh-on-spawn chain in
-// `materializeAgentSecrets` (which already calls
-// `refreshClaudeOAuthIfNeeded` to pre-refresh stale snapshots) is the
-// sole credential source for claude-code. Operator's pre-PR-#221
-// workflow (which has been running fine for hours on the same
-// credential) is preserved.
-//
-// Refs #208 #218 #221 #227 #225 row H1.
+// agentAuthEnv are the variables with the keys that the program of an agent takes. Claude
+// Code takes none: its sign-in is in the folder of its account (claude_accounts.go). A token in
+// CLAUDE_CODE_OAUTH_TOKEN would go before that one, and nobody could renew it (#227).
 func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
@@ -694,14 +629,11 @@ func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 }
 
 // signInFile is where the sign-in of a program comes from and which file it goes into.
+// Claude Code has none: see claude_accounts.go.
 type signInFile struct {
 	program string
 	register.SignIn
 }
-
-// claudeSignInFile is that of Claude Code. Its code renews the sign-in, so it is no value of
-// the register.
-var claudeSignInFile = signInFile{register.ClaudeCode, register.SignIn{From: "claude-oauth", Secret: "claude-credentials", File: ".claude/.credentials.json"}}
 
 // StateDir returns the root state directory for this runtime
 // (~/.local/state/chepherd-v0X). Used by HTTP server for workspace
@@ -928,22 +860,17 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		instanceUUID:     instUUID,
 		inVM:             nameInVM(cr),
 		peers:            NewPeerRegistry(),
-		// #744 — daemon cred-refresher cadence. Production defaults; tests
-		// overwrite directly (same package) for fast ticks.
-		credRefreshInterval:  5 * time.Minute,
-		credRefreshThreshold: 15 * time.Minute,
-		shepherdHandoffTime:  15 * time.Second,
-		shepherdStartTime:    15 * time.Second,
-		otherStartTime:       8 * time.Second,
+		accountsEvery:    30 * time.Second,
+		loginLimit:       loginLimit,
+
+		shepherdHandoffTime: 15 * time.Second,
+		shepherdStartTime:   15 * time.Second,
+		otherStartTime:      8 * time.Second,
 
 		desired: make(map[string]*desired),
 		wake:    make(chan struct{}, 1),
 		pace:    usualPace,
 	}
-	// #744 — default the container-write seam to the real implementation.
-	// Tests inject a fake credPusher to capture (containerName, payload)
-	// without requiring a live container runtime.
-	r.credPusher = r.pushCredToContainer
 	// #216 closes the Spawn ↔ SessionRepository seam left open by
 	// PR #211 (runtime migration) + PR #213 (daemon retire). With a
 	// store wired, Spawn writes the initial session row so shepherd's
@@ -1060,22 +987,18 @@ type SpawnSpec struct {
 	// RingBytes overrides ptyhost.Session default (1 MiB).
 	RingBytes int
 
-	// ClaudeTokenID picks which Claude OAuth credential from the vault
-	// gets mounted at /run/secrets/claude-credentials. "" = pick the most
-	// recently updated claude-oauth credential, or fall back to host
-	// ~/.claude/.credentials.json when none exists in the vault. Lets
-	// operators run agents under different Claude accounts. (R5, R4.)
+	// ClaudeTokenID picks the account: for Claude Code one of ClaudeAccounts, for the
+	// others a key of the vault. "" takes the newest one that works.
 	ClaudeTokenID string
 
-	// ClaudeAccount is the account a restored session ran on
-	// (SessionInfo.ClaudeAccount). It counts when none was picked, so that a
-	// restart of the daemon moves nobody to another account.
+	// ClaudeAccount is the account that the agent ran on (SessionInfo.ClaudeAccount).
+	// It counts when none was picked, so that no start moves it to another account.
 	ClaudeAccount string
 
-	// signIn is set once the account for this start is chosen. See chooseSignIn.
-	signIn *claudeSignIn
-	place  string // see placeLocked
-	key    apiKey // set once the variables of the agent are settled. See keepSignIn.
+	account    string // the Claude account for this start, once it is chosen. See chooseAccount.
+	claudeHome string // see Runtime.claudeHome
+	place      string // see placeLocked
+	key        apiKey // set once the variables of the agent are settled. See keepSignIn.
 
 	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
 	// approved it. See plan.go.
@@ -1172,14 +1095,21 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent home dir: %w", err)
 	}
-	if err := r.chooseSignIn(&spec); err != nil {
+	if err := r.chooseAccount(&spec); err != nil {
 		if errors.Is(err, errNoClaudeAccount) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
 	r.followTalks()
-	talk, err := r.conversation(d, agentHomeDir, spec.goesOn)
+	var claudeEnv []string
+	var claudeMounts []Mount
+	if spec.account != "" {
+		if claudeEnv, claudeMounts, err = r.settleClaude(d, &spec, agentHomeDir); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: the folder of its Claude account: %w", err)
+		}
+	}
+	talk, err := r.conversation(d, cmp.Or(spec.claudeHome, agentHomeDir), spec.goesOn)
 	if err == nil {
 		err = r.willStart(d, talk)
 	}
@@ -1230,13 +1160,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	envWithMCP := append(append([]string(nil), spec.Env...), mcpEnv...)
 	envWithMCP = append(envWithMCP, r.prepareWorkspace(spec.folder.real)...)
 	r.prepareIdentity(spec.folder.real, agentHomeDir)
-	// #218: append per-flavor Anthropic-auth env. For claude-code this
-	// surfaces vault.claude-oauth.accessToken as CLAUDE_CODE_OAUTH_TOKEN
-	// so the spawned worker has a valid token from process-start —
-	// independent of the /run/secrets/claude-credentials file mount.
-	// Without this, claude-code's start-up auth check could race with
-	// the file-mount entrypoint script + the container could idle-exit
-	// before any operator interaction lands.
+	envWithMCP = append(envWithMCP, claudeEnv...)
 	r.mu.Lock()
 	d.runsOn = spec.runsOn
 	r.mu.Unlock()
@@ -1280,7 +1204,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	env = r.inherited(env, set)
 	if register.IsClaude(spec.AgentSlug) {
 		var says string
-		if env, spec.key, says = r.keepSignIn(env, set); says != "" {
+		if env, spec.key, says = r.keepSignIn(env, set, r.sharedHome() && spec.claudeHome == agentHomeDir); says != "" {
 			log.Printf("[chepherd-spawn-env] %s: %s", spec.Name, says)
 		}
 		if argv, err = r.holdSettings(spec, argv, env, agentHomeDir, filepath.Join(r.stateDir, "sessions", spec.place, "settings.json")); err != nil {
@@ -1290,8 +1214,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	// Resolve the per-agent secrets dir, then wrap argv in container.
 	// The secrets dir is bind-mounted at /run/secrets inside the container
-	// and the agent image's entrypoint links claude-credentials into place.
-	agentSecretsDir, claudeAccount, err := r.materializeAgentSecrets(spec)
+	// and the agent image's entrypoint copies what is in it into place.
+	agentSecretsDir, err := r.materializeAgentSecrets(spec)
+	if err == nil && spec.account != "" {
+		err = r.noteForClaude(spec, agentSecretsDir, agentHomeDir)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
@@ -1330,7 +1257,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
-	mounts, argv = r.withTools(r.withName(mounts), argv, id)
+	mounts, argv = r.withTools(append(r.withName(mounts), claudeMounts...), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.place,
 		AgentHomeDir: agentHomeDir,
@@ -1399,8 +1326,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	note := talk.note
-	if had := spec.storedAccount(); spec.desired != nil && had != "" && had != noAccount && claudeAccount != "" && claudeAccount != had {
-		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s cannot be used any more.", note, r.accountName(claudeAccount), r.accountName(had)))
+	if had := spec.storedAccount(); spec.desired != nil && had != "" && spec.account != "" && spec.account != had {
+		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s is not here any more.", note, r.accountName(spec.account), r.accountName(had)))
 	}
 
 	note = strings.TrimSpace(note + " " + r.closedFolder(spec.Cwd))
@@ -1420,8 +1347,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		StatSheet:        statSheet,
 		ContainerRuntime: r.containerRuntime.Name(),
 		AgentHomeDir:     agentHomeDir,
-		ClaudeTokenID:    r.pickToKeep(spec.AgentSlug, spec.ClaudeTokenID, claudeAccount),
-		ClaudeAccount:    claudeAccount,
+		ClaudeTokenID:    pickToKeep(spec.AgentSlug, spec.ClaudeTokenID, spec.account),
+		ClaudeAccount:    spec.account,
+		claudeHome:       spec.claudeHome,
 		ClaudeUUID:       talk.id,
 		CameBack:         spec.cameBack,
 		Resumed:          talk.goes,
@@ -2745,7 +2673,7 @@ func (r *Runtime) ContainerRuntime() ContainerRuntime { return r.containerRuntim
 // (no UUID infix) are also invisible to the new filter and age out
 // naturally via operator-side cleanup.
 //
-// What sign-in helpers left goes too, after their containers.
+// What is left of sign-ins to Claude goes too, after their containers.
 func (r *Runtime) ReapOrphanContainers() int {
 	defer r.removeOldSignIns()
 	if r.containerRuntime == nil {
@@ -2820,13 +2748,16 @@ type claudeExtras struct {
 	halt          *Halt // why its last request was refused; see stillHalted
 }
 
+// talksIn is the folder whose .claude has the conversations of a claude-code.
+func (info *SessionInfo) talksIn() string { return cmp.Or(info.claudeHome, info.AgentHomeDir) }
+
 func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
 	if !register.IsClaude(info.AgentSlug) {
 		return claudeExtras{}
 	}
 	var bestPath string
 	var bestMod time.Time
-	for _, dir := range talkDirs(info.AgentHomeDir, info.Cwd, info.folder) {
+	for _, dir := range talkDirs(info.talksIn(), info.Cwd, info.folder) {
 		if info.ClaudeUUID != "" {
 			if path := filepath.Join(dir, info.ClaudeUUID+".jsonl"); r.isFile(path) == nil {
 				bestPath = path
@@ -2993,8 +2924,8 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // was changed since: name, team, role, type, folder, briefing, model, account and
 // git access. It goes on with its conversation; StartFresh begins a new one. Used for
 // re-priming an agent after editing its prompt/skills (when poke-prompt isn't strong
-// enough). Returns the new SessionInfo on success. When no account works for the start, the agent is
-// not stopped. When the start fails, it is tried again like one that comes back.
+// enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
+// agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
 func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true) }
 
@@ -3011,7 +2942,7 @@ func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
 		err = r.settleFolder(&spec)
 	}
 	if err == nil {
-		err = r.chooseSignIn(&spec)
+		err = r.chooseAccount(&spec)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %q was not stopped: %w", name, err)
@@ -3043,7 +2974,7 @@ func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
 // into the home of the target, another one, and starts the target with it, so that
 // it goes on where the source left off.
 //
-// Neither agent is stopped when no account works for the start or the conversation
+// Neither agent is stopped when nobody is signed in for the start or the conversation
 // cannot be copied. The target is stopped before the source, and has all that the
 // source did until its end. Then the source is not wanted any more and the target
 // has its conversation, in one step: whatever ends the daemon, one agent goes on
@@ -3064,7 +2995,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	src, dst := agents[0], agents[1]
 	from := ""
 	if src.ClaudeUUID != "" {
-		if from, err = r.transcript(src.AgentHomeDir, src.ClaudeUUID, src.Cwd, src.folder); err != nil {
+		if from, err = r.transcript(src.talksIn(), src.ClaudeUUID, src.Cwd, src.folder); err != nil {
 			return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
 		}
 	}
@@ -3080,7 +3011,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 		err = r.settleFolder(&spec)
 	}
 	if err == nil {
-		err = r.chooseSignIn(&spec)
+		err = r.chooseAccount(&spec)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Handoff: neither %q nor %q was stopped: %w", source, target, err)
@@ -3088,9 +3019,9 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 
 	// claude-code looks in the folder that is named after where it runs.
 	copySession := func() error {
-		to := filepath.Join(talkDirs(dst.AgentHomeDir, dst.Cwd, dst.folder)[0], filepath.Base(from))
+		to := filepath.Join(talkDirs(dst.talksIn(), dst.Cwd, dst.folder)[0], filepath.Base(from))
 		if src.Cwd == dst.Cwd {
-			to = filepath.Join(dst.AgentHomeDir, ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
+			to = filepath.Join(dst.talksIn(), ".claude", "projects", filepath.Base(filepath.Dir(from)), filepath.Base(from))
 		}
 		return r.copyTalk(from, to)
 	}
@@ -3122,7 +3053,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	}
 	r.mu.Unlock()
 	if last != src.ClaudeUUID {
-		if path, err := r.transcript(src.AgentHomeDir, last, src.Cwd, src.folder); path != "" {
+		if path, err := r.transcript(src.talksIn(), last, src.Cwd, src.folder); path != "" {
 			src.ClaudeUUID, from = last, path
 		} else {
 			why := "nothing was said in it"
@@ -3168,8 +3099,7 @@ func (r *Runtime) Handoff(source, target string) (*SessionInfo, error) {
 	return newInfo, nil
 }
 
-// specAgain is how a person starts an agent again: as it is wanted, and with the
-// account that would be chosen today when none was picked.
+// specAgain is how a person starts an agent again: as it is wanted, and on its account.
 func (r *Runtime) specAgain(info *SessionInfo) (SpawnSpec, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -3179,7 +3109,7 @@ func (r *Runtime) specAgain(info *SessionInfo) (SpawnSpec, error) {
 	}
 	d.attempts, d.stops, d.tries = 0, 0, 0
 	spec := d.spec
-	spec.desired, spec.ClaudeAccount = d, ""
+	spec.desired = d
 	return spec, nil
 }
 
@@ -3731,81 +3661,54 @@ func opencodeModelFromEnv(spec SpawnSpec, inContainer bool) string {
 	return ""
 }
 
+// claudeNote is the file with the answers to the first questions of Claude Code.
+const claudeNote = "claude-onboarding"
+
 // materializeAgentSecrets prepares the per-agent secrets directory that
 // will be bind-mounted at /run/secrets inside the agent container, and
-// returns its host path. Source priority for the Claude credentials:
-//
-//  1. spec.ClaudeTokenID, or else spec.ClaudeAccount, as long as that account
-//     works or can be renewed.
-//  2. Else the newest claude-oauth credential of the vault (R4: shared default
-//     token across all agents), or the host's ~/.claude/.credentials.json when
-//     that lives longer or is the only one, so a fresh install on a machine
-//     that already has claude-code logged in just works. See claudeAccounts.
-//
-// The agent image's entrypoint script links the file into
-// ~/.claude/.credentials.json on container start (see scripts/agent-entrypoint.sh).
-//
-// account is the Claude account the agent got, as in SessionInfo.ClaudeAccount.
-func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir, account string, err error) {
+// returns its host path. The entrypoint of the agent image copies what is in it into the
+// home of the agent (scripts/agent-entrypoint.sh). A sign-in for Claude never lies there.
+func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error) {
 	// Per-spawn UNIQUE secrets dir under agents/<place>/secrets: a container of the
 	// agent that is still ending keeps its own. The older ones are removed below.
 	parent, err := agentSecretsDirPath(cmp.Or(spec.place, spec.Name), r.stateDir)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	dir = filepath.Join(parent, fmt.Sprintf("spawn-%d", time.Now().UnixNano()))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", "", err
+		return "", err
 	}
-
-	// Dispatch on flavor. claude-code is the first row of
-	// materializeClaudeSecrets and keeps its full, byte-identical behaviour
-	// (refresh-on-spawn, host-vs-vault freshness compare, the
-	// ~/.claude.json onboarding stub, and the hard "Spawn will refuse"
-	// when no credential is found). Every other OAuth-file flavor
-	// (gemini-cli, qwen-code, copilot) runs the generic resolve→write
-	// using the SAME source-priority chain but WITHOUT the claude-only
-	// extras, and skips silently when no credential is available (its
-	// key-path or in-container OAuth may apply instead). Key-only flavors
-	// (aider, opencode) have no OAuth-file row → no file is written here.
-	//
-	// An empty AgentSlug defaults to claude-code: the historical
-	// (pre-#741) materializeAgentSecrets did Claude resolution
-	// unconditionally, so legacy callers + tests that omit AgentSlug keep
-	// the exact same behaviour.
-	program, _ := register.Current().Program(cmp.Or(spec.AgentSlug, register.ClaudeCode))
-	if program.SignIn != nil && r.sharedHome() {
-		r.saySharedSignIn(spec)
-	}
-	if program.Adapter != register.ClaudeCode {
-		if program.SignIn != nil {
-			r.materializeGenericOAuthSecrets(spec, dir, signInFile{program.ID, *program.SignIn})
+	program, _ := register.Current().Program(spec.AgentSlug)
+	switch {
+	case program.Adapter == register.ClaudeCode:
+		// Without the note claude-code asks for another sign-in, and in each new
+		// folder whether it may work there.
+		if err := os.WriteFile(filepath.Join(dir, claudeNote), []byte(noteOfAnswers(spec.Cwd, spec.key)), 0o644); err != nil {
+			return "", err
 		}
-		// Best-effort GC of prior per-spawn dirs (see below).
-		go cleanupStaleSecretsDirs(parent, dir)
-		return dir, "", nil
-	}
-
-	if account, err = r.materializeClaudeSecrets(spec, dir, claudeSignInFile); err != nil {
-		return "", "", err
+	case program.SignIn != nil:
+		if r.sharedHome() {
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: without containers all agents share the sign-in of this machine for %s\n", spec.Name, program.Name)
+		}
+		r.materializeGenericOAuthSecrets(spec, dir, signInFile{program.ID, *program.SignIn})
 	}
 	// Best-effort GC of prior per-spawn dirs.
 	go cleanupStaleSecretsDirs(parent, dir)
-	return dir, account, nil
+	return dir, nil
 }
 
 // materializeGenericOAuthSecrets resolves an OAuth-file flavor's
-// credential blob (gemini-cli, qwen-code, copilot) using the same
-// source-priority chain claude-code uses — spec.ClaudeTokenID (vault) →
+// credential blob (gemini-cli, qwen-code, copilot): spec.ClaudeTokenID (vault) →
 // most-recent vault entry of the kind it takes → host
-// autodetect file — and writes it to dir/<its name>. No refresh, no
-// onboarding stub, no hard refuse: if no source produces a payload the
+// autodetect file — and writes it to dir/<its name>. No refresh and
+// no hard refuse: if no source produces a payload the
 // agent simply boots without this file (key-path or in-container OAuth
 // applies). Best-effort; logs which source won.
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" && spec.ClaudeTokenID != noAccount {
+		if spec.ClaudeTokenID != "" {
 			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
@@ -3848,235 +3751,22 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 	}
 }
 
-// materializeClaudeSecrets is the same for Claude Code: it
-// writes the sign-in of chooseSignIn, without its refresh token, and the
-// onboarding stub into dir, and refuses the start when there is none.
-func (r *Runtime) materializeClaudeSecrets(spec SpawnSpec, dir string, fs signInFile) (account string, err error) {
-	dst := filepath.Join(dir, fs.Secret)
-
-	// noAccount is a sentinel set by the OAuth login-capture flow (R5):
-	// the ephemeral agent must have NO credentials so claude-code falls
-	// into its OAuth prompt and prints the URL we'll capture. Skip both
-	// vault and host fallbacks in that case.
-	if spec.storedAccount() == noAccount {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: ClaudeTokenID=__none__ — empty creds dir intentional (OAuth-capture)\n", spec.Name)
-		return "", nil
-	}
-	if err := r.chooseSignIn(&spec); err != nil {
-		return "", fmt.Errorf("materializeAgentSecrets: %w", err)
-	}
-	// #744 — blank the refreshToken in the CONTAINER copy only. The
-	// vault UpdateValue above kept the UN-blanked refreshed payload (the
-	// vault is the master store and DOES need the refreshToken so the
-	// daemon can keep refreshing). But the container must NEVER hold a
-	// usable refreshToken: Anthropic rotates the refresh token on use, so
-	// a container that self-refreshes would invalidate the operator's own
-	// host claude-code (~1hr after spawn → HTTP 401 → "/login"). The
-	// daemon's background refresher (startClaudeCredRefresher) becomes the
-	// SOLE refresher. Blank AFTER the vault write, just before WriteFile.
-	containerPayload := blankClaudeRefreshToken(spec.signIn.payload)
-	if err := os.WriteFile(dst, []byte(containerPayload), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: WRITE FAILED to %s: %v\n", spec.Name, dst, err)
-		return "", err
-	}
-	fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: wrote %d-byte credentials.json to %s (refreshToken blanked, #744)\n", spec.Name, len(containerPayload), dst)
-	// Without the note claude-code asks for another sign-in, and in each new
-	// folder whether it may work there.
-	if err := os.WriteFile(filepath.Join(dir, "claude-onboarding"), []byte(r.buildClaudeOnboardingStub(spec.Cwd, spec.key)), 0o644); err != nil {
-		return "", err
-	}
-	return spec.signIn.account, nil
-}
-
-// startClaudeCredRefresher runs until ctx is cancelled. Every
-// r.credRefreshInterval it scans running claude-flavor agents; for each whose
-// bind-mounted ~/.claude/.credentials.json expiresAt is within
-// r.credRefreshThreshold of now, it renews the account the agent started with
-// (under claudeRefreshMu, as spawn does), blanks the refreshToken, and overwrites
-// the agent's credential file. This makes the daemon the SOLE refresher (#744).
-func (r *Runtime) startClaudeCredRefresher(ctx context.Context) {
-	interval := r.credRefreshInterval
-	if interval <= 0 {
-		interval = 5 * time.Minute
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			r.refreshClaudeCredsOnce()
-		}
-	}
-}
-
-// refreshClaudeCredsOnce is one scan-and-refresh pass over the running
-// claude-flavor agents. Factored out of the loop so tests can drive a single
-// deterministic tick without racing a ticker. Refs #744.
-func (r *Runtime) refreshClaudeCredsOnce() {
-	threshold := r.credRefreshThreshold
-	if threshold <= 0 {
-		threshold = 15 * time.Minute
-	}
-
-	// Snapshot the running agents' names+slugs+accounts under the lock; do
-	// the file/network work outside it.
-	type agentRef struct {
-		name      string
-		slug      string
-		account   string
-		home      string
-		container string
-	}
-	r.mu.Lock()
-	refs := make([]agentRef, 0, len(r.info))
-	for _, info := range r.info {
-		refs = append(refs, agentRef{
-			name: info.Name, slug: info.AgentSlug, account: info.ClaudeAccount,
-			// Both keep the name of the start when somebody renames the agent.
-			home:      cmp.Or(info.AgentHomeDir, filepath.Join(r.stateDir, "agents", info.Name, "home")),
-			container: cmp.Or(info.container, info.Name),
-		})
-	}
-	r.mu.Unlock()
-
-	fs := &claudeSignInFile
-
-	nowMs := time.Now().UnixMilli()
-	for _, ref := range refs {
-		// claude-flavor = AgentSlug "claude-code" OR empty (empty defaults
-		// to claude-code, same as materializeAgentSecrets).
-		if ref.slug != "" && !register.IsClaude(ref.slug) {
-			continue
-		}
-		if ref.account == "" {
-			continue // the daemon gave it no account, so there is none to renew
-		}
-		credPath := filepath.Join(ref.home, ".claude", ".credentials.json")
-		b, err := r.ReadFile(credPath)
-		if err != nil {
-			continue // file missing (agent not booted yet / non-claude) — skip
-		}
-		exp := claudeCredsExpiresAt(string(b))
-		if exp > nowMs+threshold.Milliseconds() {
-			continue // still comfortably fresh — nothing to do
-		}
-
-		// Refresh under claudeRefreshMu (same serialization as spawn, #264)
-		// and put the UN-blanked refreshed pair back where it came from. Only
-		// the account the agent runs on: it never moves to another one while
-		// it works (#765).
-		r.claudeRefreshMu.Lock()
-		payload, err := r.freshClaudeCreds(ref.account, *fs)
-		r.claudeRefreshMu.Unlock()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: %v\n", ref.name, err)
-			continue
-		}
-		if !validClaudeCreds(payload) {
-			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: the account %s has no token that lives and cannot be renewed; the agent keeps what it has\n", ref.name, ref.account)
-			continue
-		}
-
-		// Blank the refreshToken in the container copy (#744) and push it
-		// INTO the running container.
-		out := blankClaudeRefreshToken(payload)
-		containerName := containerNamePrefix(r.instanceUUID) + ref.container
-		if err := r.credPusher(ref.name, containerName, out); err != nil {
-			fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: push failed: %v\n", ref.name, err)
-			continue
-		}
-		newExp := claudeCredsExpiresAt(out)
-		minsLeft := (newExp - time.Now().UnixMilli()) / 60000
-		fmt.Fprintf(os.Stderr, "[chepherd-cred-refresh] %s: refreshed accessToken (exp in %dm), refreshToken blanked\n", ref.name, minsLeft)
-	}
-}
-
-// pushCredToContainer is the real (production) credPusher. A process in the RUNNING
-// container writes the file, in one step, so it belongs to the agent there, whoever
-// runs the daemon: root too. The payload goes through its standard input, not
-// through a file or a command line. #744.
-func (r *Runtime) pushCredToContainer(_, containerName, payload string) error {
-	command := podmanArgs()
-	if r.containerRuntime.Name() == "docker" {
-		command = []string{"docker"}
-	}
-	command = append(command, "exec", "-i", containerName, "/bin/sh", "-c", writeSignInScript, "sh", "/home/agent/.claude/.credentials.json")
-	ctx, cancel := context.WithTimeout(context.Background(), replyTime)
-	defer cancel()
-	write := exec.CommandContext(ctx, command[0], command[1:]...)
-	write.Stdin, write.WaitDelay = strings.NewReader(payload), time.Second
-	if out, err := write.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s exec: %w (%s)", command[0], err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-const writeSignInScript = `umask 077 && cat > "$1.new" && mv -f "$1.new" "$1"`
-
-// buildClaudeOnboardingStub returns the bytes that should go to
-// /run/secrets/claude-onboarding (→ into ~/.claude.json inside the agent
-// container, see MergeClaudeNote). It answers what claude-code would ask at its
+// noteOfAnswers is what goes into the .claude.json of an agent (MergeClaudeNote). It answers
+// what claude-code would ask at its
 // start, for the person who started the agent with this folder and with
 // --dangerously-skip-permissions: the first run is done, the mode without
 // permissions is accepted, and cwd, the agent's folder as the agent sees it, is
-// trusted. No other folder is. It also says whether claude-code may use the key.
-//
-// To that comes what the list below allows of the operator's own ~/.claude.json,
-// if there is one. Everything else (project-history, per-cwd state, MCP server
-// registry for the host machine, etc.) is NOT propagated — it'd leak operator
-// project state into every agent and bloat the file.
-func (r *Runtime) buildClaudeOnboardingStub(cwd string, key apiKey) string {
-	var host map[string]any
-	if home, err := os.UserHomeDir(); err == nil {
-		path := filepath.Join(home, ".claude.json")
-		raw, err := r.readUpTo(path, 16*mostOfAFile) // it grows with each project
-		if err == nil {
-			err = json.Unmarshal(raw, &host)
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] the settings in %s do not reach the agents: %v\n", path, err)
-		}
-	}
-	allow := []string{
-		"userID",
-		"oauthAccount",
-		"firstStartTime",
-		"changelogLastFetched",
-		"migrationVersion",
-		"opusProMigrationComplete",
-		"sonnet1m45MigrationComplete",
-		"tipsHistory",
-		"theme",
-		"installMethod",
-		"isQualifiedForDataSharing",
-		"autoPermissionsNotificationCount",
-		"lastOnboardingVersion",
-		"numStartups",
-		"claudeCodeFirstTokenDate",
-		"opus47LaunchSeenCount",
-		"remoteControlUpsellSeenCount",
-		"remoteDialogSeen",
-		"officialMarketplaceAutoInstallAttempted",
-		"officialMarketplaceAutoInstalled",
-	}
-	stub := map[string]any{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}
+// trusted. No other folder is. It also says whether claude-code may use the key. Nothing of
+// the person's own ~/.claude.json is in it.
+func noteOfAnswers(cwd string, key apiKey) string {
+	note := map[string]any{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}
 	if cwd != "" {
-		stub["projects"] = map[string]any{filepath.Clean(cwd): map[string]any{"hasTrustDialogAccepted": true}}
-	}
-	for _, k := range allow {
-		if v, ok := host[k]; ok {
-			stub[k] = v
-		}
+		note["projects"] = map[string]any{filepath.Clean(cwd): map[string]any{"hasTrustDialogAccepted": true}}
 	}
 	if key.value != "" {
-		stub["customApiKeyResponses"] = key.answer()
+		note["customApiKeyResponses"] = key.answer()
 	}
-	b, err := json.Marshal(stub)
-	if err != nil {
-		return ""
-	}
+	b, _ := json.Marshal(note)
 	return string(b)
 }
 
@@ -4633,204 +4323,6 @@ func modelEnv(p register.Program, model string) []string {
 		return nil
 	}
 	return []string{p.Model.Env + "=" + model}
-}
-
-// claudeOAuthClientID is the public client_id claude-code uses in its
-// PKCE OAuth flow against Anthropic's IdP. Surfaced in every login URL
-// claude-code prints (operator confirmed by inspecting the OAuth URL
-// in their PTY). Stable across operators — there is no per-installation
-// secret here.
-const claudeOAuthClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
-
-// claudeOAuthTokenEndpoint is Anthropic's OAuth /token endpoint that
-// accepts grant_type=refresh_token. Same one claude-code itself uses
-// for its background refresh. Confirmed reachable from agent containers
-// (HTTP 200 on /; HTTP 400 on POST {} = endpoint exists, validates body).
-//
-// `claudeOAuthTokenEndpointOverride` is a test-seam: when non-empty,
-// refreshClaudeOAuthIfNeeded POSTs there instead of the canonical URL.
-// Production code never sets it; the #264 concurrency regression test
-// points it at an httptest.Server that COUNTS requests so we can
-// assert claudeRefreshMu serialised the N racers down to 1 POST.
-const claudeOAuthTokenEndpoint = "https://console.anthropic.com/v1/oauth/token"
-
-var claudeOAuthTokenEndpointOverride string
-
-// blankClaudeRefreshToken returns the credentials.json payload with
-// claudeAiOauth.refreshToken set to "" while preserving EVERY other field
-// byte-for-byte-semantically (accessToken, expiresAt, scopes,
-// subscriptionType, rateLimitTier, and ANY unknown future fields). The
-// container must never hold a usable refreshToken: Anthropic rotates refresh
-// tokens on use, so a container that self-refreshes would invalidate the
-// operator's own host claude-code (issue #744). Parse into map[string]any —
-// NOT a fixed struct — so unknown fields survive (a fixed struct silently
-// drops rateLimitTier etc; see the json.Marshal-over-handcoded-maps lesson).
-// On any parse error return the input unchanged (fail-safe: better a working
-// token than a corrupted file).
-func blankClaudeRefreshToken(payload string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return payload // fail-safe: leave the bytes untouched
-	}
-	switch {
-	case isMap(doc["claudeAiOauth"]):
-		// Wrapped shape (the canonical credentials.json claude-code writes):
-		// {"claudeAiOauth":{"accessToken":...,"refreshToken":...,...}}
-		inner := doc["claudeAiOauth"].(map[string]any)
-		inner["refreshToken"] = ""
-	case hasKey(doc, "refreshToken"):
-		// Unwrapped shape: refreshToken sits at the top level.
-		doc["refreshToken"] = ""
-	default:
-		// Unexpected shape — neither a claudeAiOauth map nor a top-level
-		// refreshToken. Leave it unchanged (fail-safe).
-		return payload
-	}
-	out, err := json.Marshal(doc)
-	if err != nil {
-		return payload // fail-safe
-	}
-	return string(out)
-}
-
-// isMap reports whether v is a JSON object (map[string]any). Helper for
-// blankClaudeRefreshToken's shape dispatch.
-func isMap(v any) bool {
-	_, ok := v.(map[string]any)
-	return ok
-}
-
-// hasKey reports whether the JSON object m contains key k. Helper for
-// blankClaudeRefreshToken's shape dispatch.
-func hasKey(m map[string]any, k string) bool {
-	_, ok := m[k]
-	return ok
-}
-
-// claudeCredsExpiresAt extracts the expiresAt epoch-ms from a
-// credentials.json payload. Returns 0 on any parse failure (caller
-// treats as 'unknown / oldest possible' → host source preferred).
-// Refs #369 P0.
-func claudeCredsExpiresAt(payload string) int64 {
-	var doc struct {
-		ClaudeAiOauth struct {
-			ExpiresAt int64 `json:"expiresAt"`
-		} `json:"claudeAiOauth"`
-	}
-	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return 0
-	}
-	return doc.ClaudeAiOauth.ExpiresAt
-}
-
-// claudeOAuthTimeout is how long one renewal may take, while other starts wait.
-// Tests shorten it.
-var claudeOAuthTimeout = 10 * time.Second
-
-// refreshClaudeOAuthIfNeeded inspects a credentials.json payload (the
-// JSON shape claude-code writes to ~/.claude/.credentials.json). If
-// the accessToken inside is already expired OR within 60s of expiring,
-// posts the refreshToken to Anthropic's OAuth endpoint, splices the
-// fresh access+refresh pair back into the same JSON shape, and returns
-// it. ok is false when the input comes back as it was: the token is still
-// comfortably valid, there is nothing to renew it with, or the service
-// refused the token. err is errNoAnswer when it said nothing about the token.
-//
-// This is the permanent fix for the "agent shows OAuth login screen
-// even though credentials are present" bug (operator walk 2026-05-28,
-// experimentally verified — see commit log).
-//
-// Note: this function is intentionally NOT goroutine-safe by itself —
-// the caller (`Runtime.materializeAgentSecrets`) serialises it via
-// `claudeRefreshMu` to prevent the #264 refresh-token race where N
-// concurrent spawns each POST the same refresh_token and Anthropic
-// 401s all but the first.
-func refreshClaudeOAuthIfNeeded(payload string) (renewed string, ok bool, err error) {
-	var doc struct {
-		ClaudeAiOauth struct {
-			AccessToken      string   `json:"accessToken"`
-			RefreshToken     string   `json:"refreshToken"`
-			ExpiresAt        int64    `json:"expiresAt"`
-			SubscriptionType string   `json:"subscriptionType,omitempty"`
-			Scopes           []string `json:"scopes,omitempty"`
-		} `json:"claudeAiOauth"`
-	}
-	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return payload, false, nil
-	}
-	if doc.ClaudeAiOauth.RefreshToken == "" {
-		return payload, false, nil
-	}
-	// Skip if comfortably valid (>60s of life left).
-	const safetyMargin = 60 * 1000 // 60 seconds in ms
-	nowMs := time.Now().UnixMilli()
-	if doc.ClaudeAiOauth.ExpiresAt > nowMs+safetyMargin {
-		return payload, false, nil
-	}
-
-	body := map[string]string{
-		"grant_type":    "refresh_token",
-		"refresh_token": doc.ClaudeAiOauth.RefreshToken,
-		"client_id":     claudeOAuthClientID,
-	}
-	bodyBytes, _ := json.Marshal(body)
-	endpoint := claudeOAuthTokenEndpoint
-	if claudeOAuthTokenEndpointOverride != "" {
-		endpoint = claudeOAuthTokenEndpointOverride
-	}
-	noAnswer := func(why any) (string, bool, error) {
-		return payload, false, fmt.Errorf("%w (%v)", errNoAnswer, why)
-	}
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return noAnswer(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
-	client := &http.Client{Timeout: claudeOAuthTimeout}
-	resp, err := client.Do(req)
-	if err != nil {
-		return noAnswer(err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
-	if err != nil {
-		return noAnswer(err)
-	}
-	var tokRes struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"` // seconds
-		Error        string `json:"error"`
-	}
-	readable := json.Unmarshal(raw, &tokRes) == nil
-	switch code := resp.StatusCode; {
-	case code >= 200 && code < 300:
-	case (code == http.StatusBadRequest || code == http.StatusUnauthorized) && readable && tokRes.Error == "invalid_grant":
-		return payload, false, nil // refused: the token is spent, revoked or expired
-	default:
-		// Also a 400 or 401 without a readable error: its meaning is not known. A wrong "refused" takes the agent off its account for good, a wrong "no answer" refuses its starts until a person removes the account.
-		return noAnswer(resp.Status)
-	}
-	if !readable || tokRes.AccessToken == "" {
-		return noAnswer("an answer without a token") // the login page of a network, for one
-	}
-
-	// Splice the refreshed pair back into the credentials.json shape.
-	doc.ClaudeAiOauth.AccessToken = tokRes.AccessToken
-	if tokRes.RefreshToken != "" {
-		doc.ClaudeAiOauth.RefreshToken = tokRes.RefreshToken
-	}
-	if tokRes.ExpiresIn > 0 {
-		doc.ClaudeAiOauth.ExpiresAt = time.Now().Add(time.Duration(tokRes.ExpiresIn) * time.Second).UnixMilli()
-	}
-
-	out, err := json.Marshal(doc)
-	if err != nil {
-		return payload, false, nil
-	}
-	return string(out), true, nil
 }
 
 // persistInitialSessionState writes the initial session row into the

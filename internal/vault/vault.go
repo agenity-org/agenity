@@ -214,28 +214,6 @@ func (v *Vault) Set(id, provider, label, envVar, plaintext string) (string, erro
 	return newID, v.save()
 }
 
-// UpdateValue re-encrypts the credential value for an existing id,
-// preserving provider / label / envVar / created_at. Used by the
-// runtime's refresh-on-spawn path so the rotated OAuth pair lands
-// back in the vault without losing the operator's label. Returns
-// nil even if the id doesn't exist (no-op).
-func (v *Vault) UpdateValue(id, plaintext string) error {
-	ciphertext, err := v.encrypt(plaintext)
-	if err != nil {
-		return fmt.Errorf("encrypt: %w", err)
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	for i, c := range v.creds {
-		if c.ID == id {
-			v.creds[i].Cipher = ciphertext
-			v.creds[i].UpdatedAt = time.Now().UTC()
-			return v.save()
-		}
-	}
-	return nil
-}
-
 // Delete removes a credential by ID.
 func (v *Vault) Delete(id string) error {
 	v.mu.Lock()
@@ -250,8 +228,7 @@ func (v *Vault) Delete(id string) error {
 }
 
 // GetValue returns the decrypted plaintext of one credential by ID.
-// Used by AgentSecretsDir to materialize Claude OAuth credentials at the
-// /run/secrets bind-mount path. Returns "not found" if id is unknown.
+// Returns "not found" if id is unknown.
 func (v *Vault) GetValue(id string) (string, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
@@ -294,9 +271,8 @@ func (v *Vault) ListByProvider(provider string) []CredMeta {
 // EnvFor returns the env-var map for the given providers (nil = all).
 // Returned values are decrypted plaintext — callers inject into process env.
 //
-// Note: providers with an empty DefaultEnv (e.g. claude-oauth, where the
-// credential is delivered via a file mount rather than env) are filtered
-// out automatically — they never produce an env-var entry.
+// Note: providers with an empty DefaultEnv are filtered out
+// automatically — they never produce an env-var entry.
 func (v *Vault) EnvFor(providers []string) (map[string]string, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()

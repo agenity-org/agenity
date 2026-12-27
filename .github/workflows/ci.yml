@@ -27,9 +27,9 @@ jobs:
         # itself doesn't trip the very check it enforces).
         run: bash scripts/banned-vocab-212.sh
       - name: Agent entrypoint refresh-on-spawn guard (#254)
-        # Asserts agent-entrypoint.sh ALWAYS overwrites
-        # ~/.claude/.credentials.json from /run/secrets/ and puts the
-        # daemon's note into the agent's own ~/.claude.json.
+        # Asserts agent-entrypoint.sh ALWAYS overwrites the sign-ins
+        # in $HOME from /run/secrets/ and puts the daemon's note into
+        # claude-code's own .claude.json.
         # The prior `[ ! -e ]` skip-if-exists guard pinned a first-spawn
         # snapshot across subsequent spawns; the per-agent HOME volume
         # persists across spawns so the existing-file check fires every

@@ -126,7 +126,7 @@ func TestAPersonSeesWhoWaits(t *testing.T) {
 // conversation the source has.
 func TestAHandoffOverTheWebAPI(t *testing.T) {
 	h := newHousehold(t)
-	h.write(filepath.Join(h.home, ".claude/.credentials.json"), fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"x","refreshToken":"y","expiresAt":%d}}`, time.Now().Add(9*time.Hour).UnixMilli()))
+	signedInTo(t, h.state, "work")
 	folder := filepath.Join(h.repos, "a")
 	projects := func(agent string) string {
 		return filepath.Join(h.state, "agents", agent, "home/.claude/projects", strings.NewReplacer("/", "-", ".", "-", "_", "-").Replace(folder))

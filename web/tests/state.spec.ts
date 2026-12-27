@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { teamByHand } from './start';
 import { paleTexts } from './contrast';
+import { claudeCode, signInWindow, signsIn } from './claude';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -13,6 +14,7 @@ test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
 
 test.beforeEach(async ({ page }) => {
   api = await standIn();
+  await claudeCode(page, api);
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 });
@@ -24,8 +26,8 @@ test.afterEach(async () => {
 const ENDED = 'The Claude sign-in has ended.';
 const SILENT = 'The workspace does not answer, trying again';
 const ADDRESS = 'person@example.com';
-const host = (extra: object = {}) => ({ id: 'host', label: 'Host login', address: ADDRESS, ...extra });
-const signIn = { halt: { kind: 'sign_in', answered: '2026-06-01T07:30:00Z' } };
+const work = (extra: object = {}) => ({ id: 'account-1', label: ADDRESS, email: ADDRESS, plan: 'max', ...extra });
+const signIn = { claude_account: 'account-1', halt: { kind: 'sign_in', answered: '2026-06-01T07:30:00Z' } };
 
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
@@ -34,10 +36,6 @@ async function open(page: Page) {
 }
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
 const line = (page: Page) => page.locator('.top-line');
-async function connect(page: Page) {
-  await page.getByPlaceholder('e.g. abc123#xyz789').fill('good');
-  await page.getByRole('button', { name: 'Save + Connect' }).click();
-}
 async function accounts(page: Page) {
   await page.getByLabel('Account menu').click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
@@ -45,27 +43,23 @@ async function accounts(page: Page) {
 }
 
 test.describe('the Claude sign-in of an agent has ended', () => {
-  test('the page says it, connects again right there, and the words go away by themselves', async ({ page }) => {
+  test('the page says it, the person signs in again right there, and the words go away by themselves', async ({ page }) => {
     api.sessions = [agent('one', signIn), agent('three')];
-    api.claude = { tokens: [host({ ended: true })], shared: true };
+    api.claude = [work({ ended: true })];
     await open(page);
     await expect(row(page, 'one')).toContainText('Sign-in ended');
     await expect(row(page, 'three')).not.toContainText('Sign-in ended');
     await expect(page.locator('.sess-count')).toContainText('1 live');
     await expect(line(page)).toContainText(ENDED);
 
-    await line(page).getByRole('button', { name: 'Connect again' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Claude again' });
-    await expect(dialog.locator('.url-block a')).toHaveAttribute('href', /^https:\/\/claude\.ai\//);
-    await expect(dialog.locator('.instead'), 'one that has ended is no loss').toHaveCount(0);
-    await connect(page);
+    await line(page).getByRole('button', { name: 'Sign in again' }).click();
+    await expect(signInWindow(page)).toContainText(`Sign in to the same account: ${ADDRESS}`);
+    await signsIn(page);
     api.sessions = [agent('one'), agent('three')];
-    await expect(dialog).toHaveCount(0);
     await expect(line(page)).toHaveCount(0);
     await expect(page.getByText('Sign-in ended')).toHaveCount(0);
     await expect(page.locator('.sess-count')).toContainText('2 live');
-    expect(api.submitted).toHaveLength(1);
-    expect(api.asked.filter((a) => a.includes('good')), 'the code in an address').toEqual([]);
+    expect(api.logins).toMatchObject([{ account: 'account-1', signed_in: true }]);
   });
 
   test('Details says it and what to do', async ({ page }) => {
@@ -73,12 +67,12 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await open(page);
     await details(page, 'one');
     await expect(inspector(page)).toContainText('Sign-in ended');
-    await expect(inspector(page)).toContainText('The agent goes on after you connect again.');
+    await expect(inspector(page)).toContainText('The agent goes on after you sign in again.');
     await expect(inspector(page).getByText('LIVE', { exact: true })).toHaveCount(0);
   });
 
   test('it is said about an agent that cannot start because of it, too', async ({ page }) => {
-    const waits = { ...signIn, paused: true /* by a version before 0.13.0 */, live: false, claude_account: 'account-1', coming_back: { state: 'waiting', reason: 'no Claude sign-in works here', next_try: '2099-01-01T00:00:00Z' } };
+    const waits = { ...signIn, paused: true /* by a version before 0.13.0 */, live: false, coming_back: { state: 'waiting', reason: 'no Claude sign-in works here', next_try: '2099-01-01T00:00:00Z' } };
     api.sessions = [agent('one', waits), agent('two', { live: false, coming_back: { state: 'stopped' } })];
     api.messages = [{ id: 'm', author: 'operator', body: 'are you there?', kind: 'post', mentions: [], recipients: ['one'], team: 'default', created_at: '2026-06-01T07:45:00Z', delivered: ['one'] }];
     await open(page);
@@ -86,22 +80,13 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await expect(row(page, 'one')).toContainText('Sign-in ended');
     await expect(row(page, 'two')).toContainText('Stopped');
     await details(page, 'one');
-    await expect(inspector(page)).toContainText('Connect again, then it starts by itself.');
+    await expect(inspector(page)).toContainText('Sign in again, then it starts by itself.');
     await expect(inspector(page)).toContainText('Sign-in ended');
     await page.getByRole('tab', { name: 'Talk' }).click();
     await expect(page.getByText('No answer yet from one: the Claude sign-in has ended.')).toBeVisible();
-    await line(page).getByRole('button', { name: 'Connect again' }).click();
-    await connect(page);
-    await expect.poll(() => api.submitted).toMatchObject([{ replaces: 'account-1' }]);
-  });
-
-  test('the new sign-in takes the place of the one that has ended', async ({ page }) => {
-    api.sessions = [agent('one', { ...signIn, claude_account: 'account-1' })];
-    api.claude = { tokens: [{ id: 'account-1', label: 'work', ended: true }], shared: false };
-    await open(page);
-    await line(page).getByRole('button', { name: 'Connect again' }).click();
-    await connect(page);
-    await expect.poll(() => api.submitted).toMatchObject([{ replaces: 'account-1' }]);
+    await line(page).getByRole('button', { name: 'Sign in again' }).click();
+    await signsIn(page);
+    expect(api.logins).toMatchObject([{ account: 'account-1' }]);
   });
 });
 
@@ -181,7 +166,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([
     'delivered to one, two, three, seven77',
-    'No answer yet from one, two: the Claude sign-in has ended. Connect again to get it.',
+    'No answer yet from one, two: the Claude sign-in has ended. Sign in again to get it.',
     'No answer yet from seven77: the limit of the Claude plan is reached, free again at 15:08.',
   ]);
   api.sessions = [agent('one'), agent('two'), agent('three'), agent('seven77')];
@@ -236,38 +221,49 @@ test.describe('Settings, Accounts & Providers', () => {
 
   const entry = (page: Page, text: string) => page.locator('.entry', { hasText: text });
 
-  test('has the account that all agents share, and says whose place a second one takes', async ({ page }) => {
-    api.claude = { tokens: [host()], shared: true };
+  test('has each Claude account, and says which one needs a new sign-in', async ({ page }) => {
+    api.claude = [work(), { id: 'account-2', label: 'home', name: 'home', email: 'home@example.com', ended: true }, { id: 'host', label: 'This computer' }];
     await open(page);
     await accounts(page);
     await expect(entry(page, ADDRESS)).toContainText('Connected');
-    await entry(page, ADDRESS).getByRole('button', { name: `Connect ${ADDRESS} again` }).click();
-    await expect(page.locator('.instead')).toHaveText(`This replaces ${ADDRESS} for all agents.`);
-    expect(api.submitted).toEqual([]);
-    api.claude = { tokens: [host({ address: 'second@example.com' })], shared: true };
-    await connect(page);
-    await expect(entry(page, 'second@example.com')).toContainText('Connected');
-    await expect(page.locator('.claude-connect')).toHaveCount(0);
-  });
-
-  test('says that a sign-in has ended and connects that one again', async ({ page }) => {
-    api.vault = [{ id: 'account-1', label: 'work', provider: 'claude-oauth' }, { id: 'account-2', label: 'home', provider: 'claude-oauth' }];
-    api.claude = { tokens: [{ id: 'account-1', label: 'work', ended: true }, { id: 'account-2', label: 'home' }], shared: false };
-    await open(page);
-    await accounts(page);
-    await expect(entry(page, 'work')).toContainText('Sign-in ended');
+    await expect(entry(page, ADDRESS)).toContainText('max plan');
+    await expect(entry(page, 'This computer')).toContainText('Connected');
+    await expect(entry(page, 'home')).toContainText('home@example.com');
+    await expect(entry(page, 'home')).toContainText('Sign-in ended');
+    await entry(page, 'home').getByRole('button', { name: 'Sign in to home again' }).click();
+    await expect(signInWindow(page)).toContainText('Sign in to the same account: home (home@example.com)');
+    await signsIn(page);
+    expect(api.logins).toMatchObject([{ account: 'account-2' }]);
     await expect(entry(page, 'home')).toContainText('Connected');
-    await entry(page, 'work').getByRole('button', { name: 'Connect work again' }).click();
-    await connect(page);
-    await expect.poll(() => api.submitted).toMatchObject([{ replaces: 'account-1' }]);
   });
 
-  test('has a way to connect a first one', async ({ page }) => {
-    api.claude = { tokens: [], shared: true };
+  test('has a way to connect a first one, and one more', async ({ page }) => {
     await open(page);
     await accounts(page);
-    await page.getByRole('region', { name: 'Subscriptions' }).getByRole('button', { name: 'Claude' }).click();
-    await expect(page.locator('.claude-connect .url-block')).toBeVisible();
+    const models = page.getByRole('region', { name: 'Subscriptions' });
+    await models.getByRole('button', { name: 'Claude' }).click();
+    await signsIn(page);
+    await expect(entry(page, 'work')).toContainText('Connected');
+    await models.getByRole('button', { name: 'Add a subscription' }).click();
+    await models.getByRole('button', { name: 'Claude' }).click();
+    await expect(signInWindow(page)).toBeVisible();
+  });
+
+  test('removes one, but not that of this computer, and says why one cannot go', async ({ page }) => {
+    api.claude = [work(), { id: 'host', label: 'This computer' }];
+    api.accountInUse = 'The agent anna works with it.';
+    await open(page);
+    await accounts(page);
+    await expect(entry(page, 'This computer').getByRole('button')).toHaveText(['Sign in again']);
+    const remove = async () => {
+      await entry(page, ADDRESS).getByRole('button', { name: `Remove ${ADDRESS}` }).click();
+      await entry(page, ADDRESS).getByRole('button', { name: `Yes, remove ${ADDRESS}` }).click();
+    };
+    await remove();
+    await expect(entry(page, ADDRESS).getByRole('alert')).toHaveText('The agent anna works with it.');
+    api.accountInUse = '';
+    await remove();
+    await expect(entry(page, ADDRESS)).toHaveCount(0);
   });
 });
 
@@ -291,11 +287,11 @@ test.describe('the wizard', () => {
   };
 
   test('says that the sign-in has ended, before the team starts', async ({ page }) => {
-    api.claude = { tokens: [host({ ended: true })], shared: true };
+    api.claude = [work({ ended: true })];
     await open(page);
     await toAccounts(page);
-    await expect(page.getByRole('button', { name: 'The Claude sign-in has ended. Connect again' })).toBeVisible();
-    await expect(page.locator('.state.miss')).toContainText('Connect again before you start the team');
+    await expect(page.getByRole('button', { name: 'The Claude sign-in has ended. Sign in again' })).toBeVisible();
+    await expect(page.locator('.state.miss')).toContainText('Sign in again before you start the team');
     await expect(page.getByText('have an account selected')).toHaveCount(0);
     const said = await checks(page);
     await expect(said.getByText('The Claude sign-in has ended'), 'seen without a click').toBeVisible();
@@ -303,8 +299,22 @@ test.describe('the wizard', () => {
     await expect(page.locator('.next.launch')).toBeDisabled();
   });
 
+  test('takes the account that works, and signs in to one again right there', async ({ page }) => {
+    api.claude = [work({ ended: true }), { id: 'account-2', label: 'home' }];
+    await open(page);
+    await toAccounts(page);
+    const select = page.locator('.row', { hasText: 'claude-code' }).locator('select');
+    await expect(select).toHaveValue('account-2');
+    await select.selectOption('account-1');
+    await page.getByRole('button', { name: 'The Claude sign-in has ended. Sign in again' }).click();
+    await signsIn(page);
+    expect(api.logins).toMatchObject([{ account: 'account-1' }]);
+    await expect(page.locator('.state.ok')).toBeVisible();
+    await expect(select).toHaveValue('account-1');
+  });
+
   test('says that an account is connected only when it is', async ({ page }) => {
-    api.claude = { tokens: [host()], shared: true };
+    api.claude = [work()];
     await open(page);
     await toAccounts(page);
     await expect(await checks(page)).toContainText('Claude account connected');

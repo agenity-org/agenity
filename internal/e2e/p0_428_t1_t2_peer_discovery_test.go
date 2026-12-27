@@ -54,7 +54,6 @@ type e2eHarness struct {
 	t            *testing.T
 	binPath      string
 	stateDir     string
-	credPath     string // per-test synthetic claude credentials path, fed via CHEPHERD_CLAUDE_CREDS_PATH (#440 CI fix)
 	httpAddr     string
 	mcpAddr      string
 	logPath      string
@@ -203,53 +202,20 @@ func bootE2EHarness(t *testing.T) *e2eHarness {
 	// resolves to the host network gateway → agents can reach the
 	// MCP listener bound on 0.0.0.0:mcpPort above.
 	//
-	// CHEPHERD_TEST_LIVE_CLAUDE is forwarded so the live-claude
-	// gate in liveClaudeAvailable() observes the operator's intent.
-	// Architect-confirmed CI fix 2026-05-31 (PR #440 first run):
-	// chepherd's materializeAgentSecrets refuses spawn when no
-	// Claude credential is available. Production hosts have
-	// ~/.claude/.credentials.json from a real `claude /login`; CI
-	// runners + fresh dev boxes don't. Without this seed step,
-	// every test would HTTP 500 at spawn.
-	//
-	// First-attempt fix (overrode HOME on the chepherd subprocess)
-	// broke podman's user-mode storage lookup — the spawn pipeline
-	// fell back to BareExec because podman couldn't find its
-	// ~/.config/containers/storage.conf under the fake HOME, which
-	// made AgentHomeDir return os.UserHomeDir() instead of the
-	// state-dir-rooted per-agent dir → CLAUDE.md briefing landed
-	// in the fake HOME, not where the test reads it from.
-	//
-	// Replacement: seed synthetic credentials into a per-test
-	// tempfile + point chepherd at it via the new
-	// CHEPHERD_CLAUDE_CREDS_PATH env override (added in
-	// internal/runtime/container.go hostClaudeCredentialsPath).
-	// HOME is left intact so podman keeps using the operator's real
-	// container storage. Tests still don't authenticate to
-	// Anthropic — synthetic token is meaningless to claude — but
-	// the spawn pipeline proceeds because the credentials FILE
-	// exists.
-	//
-	// EXCEPTION: when CHEPHERD_TEST_LIVE_CLAUDE=1 is set, the
-	// operator has explicitly opted into burning real Anthropic
-	// quota AND has a real ~/.claude/.credentials.json (verified
-	// by liveClaudeAvailable). Skip the synthetic override in that
-	// mode so chepherd falls back to the real $HOME path — without
-	// this, live-claude probes (#449) would write synthetic tokens
-	// into containers + claude would reply "Not logged in".
-	var credPath string
-	if os.Getenv("CHEPHERD_TEST_LIVE_CLAUDE") != "1" {
-		credPath = filepath.Join(t.TempDir(), "synthetic-claude-credentials.json")
-		syntheticCreds := `{"claudeAiOauth":{"accessToken":"e2e-test-token-not-real","refreshToken":"e2e-test-refresh","expiresAt":99999999999000,"scopes":["test"]}}`
-		if err := os.WriteFile(credPath, []byte(syntheticCreds), 0o600); err != nil {
-			t.Fatalf("seed synthetic credentials: write: %v", err)
+	// The agents here are shells and need no account of Claude. Where the
+	// person names one of theirs, its agents share the folder with those of
+	// their own installation, as two agents on one account always do.
+	if account := os.Getenv("CHEPHERD_TEST_LIVE_CLAUDE"); account != "" {
+		accounts := filepath.Join(stateDir, "claude-accounts")
+		if err := os.MkdirAll(accounts, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(account, filepath.Join(accounts, "live")); err != nil {
+			t.Fatal(err)
 		}
 	}
 
 	env := os.Environ()
-	if credPath != "" {
-		env = append(env, "CHEPHERD_CLAUDE_CREDS_PATH="+credPath)
-	}
 	env = append(env,
 		"CHEPHERD_CONTAINER_NETWORK=slirp4netns:port_handler=slirp4netns",
 		fmt.Sprintf("CHEPHERD_MCP_URL=ws://host.containers.internal:%d/mcp/ws", mcpPort),
@@ -294,7 +260,6 @@ func bootE2EHarness(t *testing.T) *e2eHarness {
 
 	h := &e2eHarness{
 		t: t, binPath: binPath, stateDir: stateDir,
-		credPath: credPath,
 		httpAddr: httpAddr, mcpAddr: mcpAddr,
 		logPath: logFile.Name(), cmd: cmd,
 	}

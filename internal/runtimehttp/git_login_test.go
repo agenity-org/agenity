@@ -68,9 +68,9 @@ func TestEveryStartFetchesAndPushes(t *testing.T) {
 			writeFile(t, filepath.Join(state, "catalog", "t.yaml"), "apiVersion: chepherd.io/v1\nkind: TeamProfile\nname: one-shell\ntopology: hub\nmembers:\n  - name: from-template\n    agent: sovereign-shell\n    role: worker\n")
 			writeFile(t, filepath.Join(home, ".profile"), atItsStart)
 			// A stand-in for claude, the only agent that is resumed, and its sign-in.
-			writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"made-up","expiresAt":9999999999999}}`)
+			writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), "made-up")
 			bin := t.TempDir()
-			writeFile(t, filepath.Join(bin, "claude"), "#!/bin/bash\n. \"$HOME/.profile\"\nsleep 30\n")
+			writeFile(t, filepath.Join(bin, "claude"), "#!/bin/bash\n"+asClaude+". \"$HOME/.profile\"\nsleep 30\n")
 			if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
 				t.Fatal(err)
 			}

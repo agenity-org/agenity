@@ -239,7 +239,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   test(`a person speaks to the lead from the first screen on, ${size.width} wide`, async ({ page }, info) => {
     await page.setViewportSize(size);
     api.sessions = []; api.messages = [];
-    api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+    api.claude = [{ id: "c1", label: "my account" }];
     await opens(page);
     const start = page.getByTestId("ws-start"), field = start.getByRole("textbox");
     await field.fill("A website.");
@@ -265,7 +265,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
 
 test("who typed the first message is not read to", async ({ page }) => {
   api.sessions = []; api.messages = [];
-  api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+  api.claude = [{ id: "c1", label: "my account" }];
   await opens(page);
   await page.getByTestId("ws-start").getByRole("textbox").fill("A website");
   await page.getByTestId("ws-start").getByRole("button", { name: "Send" }).click();
@@ -375,7 +375,7 @@ test("without a microphone, or without the right to use it, the page says so", a
 
 test("the first message is spoken to the service", async ({ page }) => {
   api.sessions = []; api.messages = [];
-  api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+  api.claude = [{ id: "c1", label: "my account" }];
   await service(page, "It is for my shop.");
   await opens(page, { hears: false });
   const start = page.getByTestId("ws-start");

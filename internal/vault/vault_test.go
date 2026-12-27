@@ -397,7 +397,7 @@ func TestTheFilesAreReplacedInOneStep(t *testing.T) {
 	must(t, os.Chmod(values, 0o644))
 	before := read(t, values)
 	must(t, os.Link(values, old))
-	must(t, open(t, values).UpdateValue(id, "changed"))
+	must(t, open(t, values).Delete(id))
 	if bytes.Equal(read(t, values), before) {
 		t.Error("vault.json did not change")
 	}
@@ -454,7 +454,8 @@ func TestALinkStaysALink(t *testing.T) {
 		id := set(t, open(t, filepath.Join(store, "vault.json")), "kept")
 		before, second := read(t, filepath.Join(store, "vault.json")), filepath.Join(t.TempDir(), "second")
 		must(t, os.Link(filepath.Join(store, "vault.json"), second))
-		must(t, open(t, filepath.Join(state, "vault.json")).UpdateValue(id, "changed"))
+		_, err := open(t, filepath.Join(state, "vault.json")).Set(id, "custom", "", "", "changed")
+		must(t, err)
 		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")
 		if got, err := open(t, filepath.Join(store, "vault.json")).GetValue(id); err != nil || got != "changed" {
 			t.Errorf("the storage holds %q (%v), want the new value", got, err)
@@ -471,7 +472,7 @@ func TestALinkStaysALink(t *testing.T) {
 		id := set(t, open(t, filepath.Join(state, "vault.json")), "kept")
 		must(t, os.Chmod(store, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
-		if err := open(t, filepath.Join(state, "vault.json")).UpdateValue(id, "renewed"); err != nil {
+		if _, err := open(t, filepath.Join(state, "vault.json")).Set(id, "custom", "", "", "renewed"); err != nil {
 			t.Errorf("storing the value: %v", err)
 		}
 		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")

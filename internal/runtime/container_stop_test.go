@@ -63,11 +63,25 @@ func (f *fakeContainerRuntime) AgentHomeDir(agentName, stateDir string) (string,
 	return dir, os.MkdirAll(dir, 0o755)
 }
 func (f *fakeContainerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
+	// Its programs run on this machine, so claude-code gets the folders by their names here.
+	env = slices.Clone(env)
+	for i, kv := range env {
+		if name, at, _ := strings.Cut(kv, "="); name == configFolderEnv || name == signInFolderEnv {
+			for _, m := range append(mounts, Mount{agentHomeDir, "/home/agent", "rw"}) {
+				if inside(at, m.At) {
+					env[i] = name + "=" + m.From + strings.TrimPrefix(at, m.At)
+				}
+			}
+		}
+	}
 	return argv, env
 }
 // #270 — interface compliance; existing tests don't assert on UUID.
 func (f *fakeContainerRuntime) SetInstanceUUID(string) {}
 func (f *fakeContainerRuntime) StopContainer(name string) error {
+	if !ofAnAgent(name) {
+		return nil
+	}
 	f.mu.Lock()
 	f.stopped = append(f.stopped, name)
 	during := f.during

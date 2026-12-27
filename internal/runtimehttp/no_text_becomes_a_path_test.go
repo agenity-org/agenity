@@ -201,7 +201,7 @@ func TestNoTextFromTheAPIBecomesAPath(t *testing.T) {
 		}
 		return rec
 	}
-	for _, place := range []string{"agents", "claude-tokens/login-cancel", "claude-tokens/login-submit", "claude-tokens/login-url", "git-providers", "grants", "inbox", "peers", "prompts", "reviews", "roles", "sessions", "skills", "tasks", "team-templates", "teams", "templates", "vault", "workspaces"} {
+	for _, place := range []string{"agents", "claude-accounts", "claude-logins", "git-providers", "grants", "inbox", "peers", "prompts", "reviews", "roles", "sessions", "skills", "tasks", "team-templates", "teams", "templates", "vault", "workspaces"} {
 		for _, path := range out.paths {
 			for _, more := range []string{"", "/apply", "/canon", "/fork", "/handoff", "/override", "/rename", "/restart", "/resurrect", "/visibility"} {
 				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
@@ -214,16 +214,20 @@ func TestNoTextFromTheAPIBecomesAPath(t *testing.T) {
 
 	for _, path := range out.paths {
 		for address, body := range map[string]map[string]any{
-			"sessions":              {"name": path, "agent": "sovereign-shell", "cwd": a},
-			"sessions?agent":        {"name": "p1", "agent": path, "cwd": a},
-			"sessions?team":         {"name": "p2", "agent": "sovereign-shell", "team": path, "cwd": a},
-			"sessions?role":         {"name": "p3", "agent": "sovereign-shell", "role": path, "cwd": a},
-			"memberships":           {"agent": "worker", "team": "crew", "role": path},
-			"templates/good/fork":   {"new_name": path},
-			"templates/good/apply":  {"team": path, "cwd": a},
-			"claude-tokens/harvest": {"agent_name": path},
+			"sessions":             {"name": path, "agent": "sovereign-shell", "cwd": a},
+			"sessions?agent":       {"name": "p1", "agent": path, "cwd": a},
+			"sessions?team":        {"name": "p2", "agent": "sovereign-shell", "team": path, "cwd": a},
+			"sessions?role":        {"name": "p3", "agent": "sovereign-shell", "role": path, "cwd": a},
+			"memberships":          {"agent": "worker", "team": "crew", "role": path},
+			"templates/good/fork":  {"new_name": path},
+			"templates/good/apply": {"team": path, "cwd": a},
+			"claude-logins":        {"account": path},
 		} {
-			if rec := ask(http.MethodPost, "/api/v1/"+address, body); rec.Code != http.StatusBadRequest && address != "sessions?agent" {
+			want := http.StatusBadRequest
+			if address == "claude-logins" {
+				want = http.StatusNotFound
+			}
+			if rec := ask(http.MethodPost, "/api/v1/"+address, body); rec.Code != want && address != "sessions?agent" {
 				t.Errorf("%s with %.20q is not refused: %d %.200s", address, path, rec.Code, rec.Body)
 				_ = os.Remove(h.started)
 			}

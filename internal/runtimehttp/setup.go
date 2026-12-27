@@ -96,14 +96,17 @@ func (s *Server) setupNow() (v setupView, err error) {
 	v.Finished, v.Missing = chosen.Finished, []string{}
 
 	v.Subscriptions.Accounts = []setupModels{}
-	ended := s.rt.EndedAccounts()
+	ended := map[string]bool{}
+	for _, a := range s.rt.ClaudeAccounts() {
+		ended[a.ID] = a.Ended
+	}
 	for _, p := range choices.Providers {
 		if p.Speech != nil && len(p.Models) == 0 {
 			continue // it is for the voice
 		}
 		for _, a := range p.Accounts {
 			v.Subscriptions.Accounts = append(v.Subscriptions.Accounts, setupModels{
-				brought{a.OfInstallation()}, a.ID, p.Name, a.Label, slices.Contains(ended, a.ID)})
+				brought{a.OfInstallation()}, a.ID, p.Name, a.Label, ended[a.ID]})
 		}
 	}
 	v.Subscriptions.Done = len(can.Programs) > 0

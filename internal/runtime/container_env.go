@@ -55,6 +55,8 @@ var agentOnlyEnv = map[string]bool{
 	"OPENROUTER_API_KEY": true,
 
 	"CLAUDE_CODE_RESUME_THRESHOLD_MINUTES": true,
+	configFolderEnv:                        true,
+	signInFolderEnv:                        true,
 }
 
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

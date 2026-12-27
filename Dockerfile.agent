@@ -100,11 +100,8 @@ RUN useradd -m -u 1000 -s /bin/bash agent \
 # at /usr/bin/claude → symlink keeps both paths valid + the self-check
 # happy without changing the actual install method.
 
-# Entrypoint: link /run/secrets/claude-credentials to ~/.claude/.credentials.json
-# so claude-code can find it at its hardcoded path. The mount is provided by
-# chepherd at spawn time from its token vault; claude-code may refresh the
-# token in-place but the vault remains source of truth — chepherd captures
-# fresh tokens via PTY OAuth-URL detection (R5).
+# Entrypoint: puts the sign-ins of the other programs, and what claude-code was told, where
+# each program reads it. The sign-in of claude-code itself lies in a mounted folder.
 # #367 P0 — COPY --chmod=755 sets the mode at COPY time, independent
 # of the host file's permissions, cache state, or any subsequent RUN
 # step. Defensive against the regression where the running image had

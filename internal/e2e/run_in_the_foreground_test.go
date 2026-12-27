@@ -81,6 +81,9 @@ func (d *startedDaemon) shows(want string) {
 	}
 }
 
+// saysWhoIsSignedIn begins a script in place of claude-code: Agenity asks it before a start.
+const saysWhoIsSignedIn = "#!/bin/sh\n[ \"$1 $2\" = 'auth status' ] && { echo '{\"loggedIn\": true}'; exit 0; }\n"
+
 // inPlaceOfClaude makes dir a home with a sign-in, and gives the settings for a
 // daemon that starts this script there in place of claude-code.
 func inPlaceOfClaude(t *testing.T, dir, script string) (env []string) {
@@ -89,9 +92,9 @@ func inPlaceOfClaude(t *testing.T, dir, script string) (env []string) {
 	rows, _ := json.Marshal([]map[string]string{{"slug": "claude-code", "binary": agent}})
 	mkdir(t, filepath.Dir(signIn))
 	for file, content := range map[string]string{
-		agent:  "#!/bin/sh\n" + script,
+		agent:  saysWhoIsSignedIn + script,
 		agents: string(rows),
-		signIn: `{"claudeAiOauth":{"accessToken":"x","expiresAt":9999999999999}}`,
+		signIn: "made-up",
 	} {
 		if err := os.WriteFile(file, []byte(content), 0o700); err != nil {
 			t.Fatal(err)

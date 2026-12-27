@@ -12,10 +12,10 @@ import (
 
 // The dashboard asks the person about a repository whose settings start programs, once.
 func TestThePersonTrustsAFolder(t *testing.T) {
-	s, home := signInServer(t, "sleep 60")
+	s, home := claudeServer(t, "sleep 60")
 	repo := t.TempDir()
 	for path, body := range map[string]string{
-		filepath.Join(home, ".claude", ".credentials.json"): `{"claudeAiOauth":{"accessToken":"x","expiresAt":4102444800000}}`,
+		filepath.Join(home, ".claude", ".credentials.json"): "made-up",
 		filepath.Join(repo, ".claude", "settings.json"):     `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}`,
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

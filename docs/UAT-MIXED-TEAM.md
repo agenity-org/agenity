@@ -304,7 +304,7 @@ calls(){ podman logs chepherd 2>&1 | grep "\[chepherd-mcp\] $1: tools/call"; }  
 `chepherd.get_task → OK` AND a reply tool (`alert_human` or `send_to_session`) `→ OK`.
 
 ### Pair: claude ↔ claude  — ✅ PASS
-- **Precond:** claude-oauth in vault (✓).
+- **Precond:** a Claude account is connected (✓).
 - **Steps:** `spawn tech-lead claude-code lead` → `knock tech-lead "call alert_human confirming you can run"` → `calls tech-lead`.
 - **Expected/Actual:** `get_task → OK`, `alert_human → OK`, `send_to_session→operator → OK`. **PASS.**
 

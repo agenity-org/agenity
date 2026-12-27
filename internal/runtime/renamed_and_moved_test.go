@@ -79,7 +79,7 @@ esac
 `)
 	start := func(name string) *SessionInfo {
 		t.Helper()
-		_, s, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir(), ByPerson: true})
+		_, s, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir(), ByPerson: true})
 		ok(t, err)
 		_, info := r.Get(name)
 		if s == nil || info == nil {
@@ -158,7 +158,7 @@ func TestAgenityEndsWhileANewAgentWithAnOldNameStarts(t *testing.T) {
 	podman, err := exec.LookPath("podman")
 	ok(t, err)
 	write(t, podman, "#!/bin/sh\ncase \"$1\" in\nrun) exec sleep 60 ;;\ninspect) printf 'running\\t\\n' ;;\nstop) for last; do :; done; echo \"$last\" >> "+ends+" ;;\nesac\n")
-	spec := SpawnSpec{Name: "worker", AgentSlug: "claude-code", ClaudeTokenID: noAccount, Cwd: t.TempDir(), ByPerson: true}
+	spec := SpawnSpec{Name: "worker", AgentSlug: "claude-code", ClaudeTokenID: connected(t, r, "work"), Cwd: t.TempDir(), ByPerson: true}
 	_, _, err = r.Spawn(spec)
 	ok(t, err)
 	ok(t, r.Rename("worker", "frontend"))

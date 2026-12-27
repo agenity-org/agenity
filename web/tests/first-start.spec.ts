@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import { signsIn } from './claude';
 import { endAll, listening, notBuilt, program, soon } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -25,14 +26,19 @@ test.afterEach(async () => {
 });
 
 const CLAUDE = `#!/bin/bash
-if [ ! -s "$HOME/.claude/.credentials.json" ]; then
-  echo "https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc"
-  read -r code
-  mkdir -p "$HOME/.claude"
-  echo '{"oauthAccount":{"emailAddress":"person@example.com"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
-  printf '{"claudeAiOauth":{"accessToken":"made-up-%s","expiresAt":9999999999999}}' "$code" > "$HOME/.claude/.credentials.json"
-  exec sleep 60
-fi
+at="\${CLAUDE_SECURESTORAGE_CONFIG_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/.credentials.json"
+case "$1 $2" in
+'auth status')
+  [ -s "$at" ] && { echo '{"loggedIn": true, "email": "person@example.com"}'; exit; }
+  echo '{"loggedIn": false}'
+  exit 1;;
+'auth login')
+  echo 'https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc'
+  read -r -p 'Paste code here if prompted > ' code
+  printf '{"claudeAiOauth":{"accessToken":"made-up-%s","expiresAt":9999999999999}}' "$code" > "$at"
+  exit;;
+'auth logout') rm -f "$at"; exit;;
+esac
 { git commit -q --allow-empty -m "the lead was here" && git push -q origin HEAD:refs/heads/from-the-lead; } >> "$HOME/said.txt" 2>&1
 exec cat
 `;
@@ -91,13 +97,6 @@ async function gitea() {
   };
 }
 
-/** Signs in to Claude. This is the one place of this test that knows how. */
-async function signIn(page: Page) {
-  await expect(page.locator('.claude-connect .url-block a')).toBeVisible(soon);
-  await page.getByPlaceholder('e.g. abc123#xyz789').fill('any');
-  await page.getByRole('button', { name: 'Save + Connect' }).click();
-}
-
 test('a person sets it up, works with two accounts of one server, and never sees the setup again', async ({ page }, info) => {
   test.slow();
   const bin = join(dir, 'bin');
@@ -112,7 +111,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await page.goto(`http://127.0.0.1:${a.port}/app/`);
   await expect(setup).toBeVisible(soon);
   await setup.getByRole('group').getByRole('button', { name: 'Claude' }).click();
-  await signIn(page);
+  await signsIn(page);
   await expect(setup.getByText('Claude is connected.')).toBeVisible(soon);
   await press('Next');
   await setup.getByRole('group').getByRole('button', { name: 'Gitea' }).click();

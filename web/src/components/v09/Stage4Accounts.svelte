@@ -12,7 +12,7 @@
 
   Props:
     agents    — read-only roster
-    accounts  — $bindable map (agent label → vault entry id). What a picker
+    accounts  — $bindable map (agent label → id of an account). What a picker
                 shows is what the launch uses; there is no other source.
     loading   — $bindable, true until the choices of an earlier visit were
                 checked against the vault. The wizard's "Next" waits for it.
@@ -52,7 +52,7 @@
   const API = '/api/v1';
 
   let vaultEntries = $state([]);    // [{ id, label, provider, account_class, ... }]
-  let showConnect = $state(false);  // inline Connect Claude flow
+  let connecting = $state(null);    // the Claude account that is signed in to: '' a new one, null none
   let ended = $state([]);           // Claude accounts whose sign-in has ended
 
   // #741 — inline "+ Add key" state, keyed by agent type. Mirrors the
@@ -111,13 +111,12 @@
       if (r.ok) {
         const j = await r.json();
         entries = Array.isArray(j) ? j : (j.entries || []);
-        // A sign-in to Claude in the daemon's own home is not in the vault.
+        // Those of Claude are not in the vault: only Claude Code keeps them.
         try {
-          const t = await fetch(`${API}/claude-tokens`);
-          const tokens = (t.ok && (await t.json()).tokens) || [];
-          const host = tokens.find((x) => x.id === 'host');
-          if (host) entries.push({ id: 'host', label: host.address || host.label, provider: 'claude-oauth' });
-          ended = tokens.filter((x) => x.ended).map((x) => x.id);
+          const c = await fetch(`${API}/claude-accounts`);
+          const claude = (c.ok && (await c.json()).accounts) || [];
+          entries.push(...claude.map((x) => ({ id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude' })));
+          ended = claude.filter((x) => x.ended).map((x) => x.id);
         } catch {}
       }
     } catch {}
@@ -147,7 +146,7 @@
   }
 
   // The accounts for one agent: those of the source that its model names, else all that work
-  // for its program. The sign-in of this machine is a file that only Claude Code reads.
+  // for its program.
   function entriesForAgent(a) {
     const kinds = accountKinds(register, effectiveTypeFor(a), agentModelOverrides[a.label]);
     return vaultEntries.filter((v) => kinds.includes(v.provider));
@@ -164,8 +163,9 @@
     for (const a of agents) {
       if (accounts[a.label] === '' && loginOf(register, effectiveTypeFor(a))) { next[a.label] = ''; continue; }
       const fit = entriesForAgent(a);
-      const added = fit.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
-      const best = added.length ? added : fit;
+      const works = fit.filter((v) => !ended.includes(v.id));
+      const added = works.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
+      const best = [added, works, fit].find((some) => some.length) ?? [];
       const entry = fit.find((v) => v.id === accounts[a.label])
         || ((best.length === 1 || agentModelOverrides[a.label]?.includes('/')) && best[0]);
       if (entry) next[a.label] = entry.id;
@@ -183,19 +183,24 @@
   const allResolved = $derived.by(() =>
     agents.length > 0 && agents.every(a => isResolved(a))
   );
-  const needsConnect = $derived(agents.some((a) => ended.includes(accounts[a.label])));
+  // The account of a type that needs a new sign-in.
+  const endedOf = (t) => agentsOfType(t).map((a) => accounts[a.label]).find((id) => ended.includes(id));
+  const needsConnect = $derived(teamTypes.some((t) => endedOf(t)));
   const missingCount = $derived.by(() =>
     agents.filter(a => !isResolved(a)).length
   );
 
-  // The new account is for every agent of claude-code that has none in the vault
-  // yet, and for the only one in any case. With one account there was nothing to
-  // choose from: settle() had set it, and the new one takes its place too.
+  // A new account is for every agent of claude-code that has none that was connected
+  // here yet, and for the only one in any case. With one account there was nothing to
+  // choose from: settle() had set it, and the new one takes its place too. Whoever signs
+  // in to an earlier one again changes no choice.
   async function onClaudeConnected(newID) {
-    showConnect = false;
+    const again = !!connecting;
+    connecting = null;
     const chose = vaultEntries.filter((v) => v.provider === 'claude-oauth' && v.id !== 'host').length > 1;
     await loadVault();
     await changed();
+    if (again) return;
     const all = agents.filter((a) => isClaude(effectiveTypeFor(a)));
     const next = { ...accounts };
     for (const { label } of all) {
@@ -246,9 +251,10 @@
             <span class="multi-hint">↓ pick an account per agent</span>
           {/if}
           {#if isClaude(t)}
-            {#if !showConnect}
-              <button type="button" class="link" onclick={() => showConnect = true}>{ended.length ? 'The Claude sign-in has ended. Connect again' : '+ Connect Claude account'}</button>
+            {#if endedOf(t)}
+              <button type="button" class="link" onclick={() => connecting = endedOf(t)}>The Claude sign-in has ended. Sign in again</button>
             {/if}
+            <button type="button" class="link" onclick={() => connecting = ''}>+ Connect Claude account</button>
           {:else if source}
             <button type="button" class="link" onclick={() => toggleKeyAdd(t)}>{keyAddOpen[t] ? '× Cancel' : '+ Add key'}</button>
           {/if}
@@ -306,13 +312,8 @@
       {/each}
     </div>
 
-    {#if showConnect}
-      <ClaudeAccountConnect
-        autostart={true}
-        replaces={ended[0]}
-        oncomplete={onClaudeConnected}
-        oncancel={() => showConnect = false}
-      />
+    {#if connecting !== null}
+      <ClaudeAccountConnect account={connecting} oncomplete={onClaudeConnected} oncancel={() => connecting = null} />
     {/if}
 
     <!-- Per-agent account selection is now INLINE above (one picker per agent
@@ -323,7 +324,7 @@
     {#if !bare || needsConnect}
     <div class="state" class:ok={allResolved && !needsConnect} class:miss={!allResolved || needsConnect}>
       {#if allResolved && needsConnect}
-        ⚠ The Claude sign-in has ended. Connect again before you start the team.
+        ⚠ The Claude sign-in has ended. Sign in again before you start the team.
       {:else if allResolved}
         ✓ All {agents.length} agents have an account selected. Next →
       {:else}

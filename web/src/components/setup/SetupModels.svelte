@@ -20,7 +20,7 @@
   const CLAUDE = 'claude', OWN = 'own';
   let register = $state(EMPTY);
   let vault = $state([]);
-  let claude = $state({ tokens: [], shared: false });
+  let claude = $state([]);
   let known = $state(false);
   let error = $state('');
   let news = $state('');
@@ -28,10 +28,10 @@
   async function load() {
     error = '';
     try {
-      const [r, v, c] = await Promise.all([loadRegister(), ask('/vault'), ask('/claude-tokens').catch(() => ({}))]);
+      const [r, v, c] = await Promise.all([loadRegister(), ask('/vault'), ask('/claude-accounts').catch(() => ({}))]);
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
-      claude = { shared: !!c.shared, tokens: c.tokens || [] };
+      claude = c.accounts || [];
       known = true;
     } catch (e) {
       error = e?.message || String(e);
@@ -41,13 +41,13 @@
 
   const rows = $derived.by(() => {
     const places = register.places.map((p) => p.account).filter(Boolean); // they stand in their own step
-    // Where all agents share the sign-in of this machine, the stored ones are not used.
-    const tokens = claude.tokens.filter((t) => !claude.shared || t.id === 'host');
-    const signIn = (t) => (t ? { wrong: !!t.ended, says: t.ended ? 'Sign-in ended' : 'Connected', again: t.id } : {});
     const added = (account) => account.startsWith('own-');
     return [
-      ...tokens.filter((t) => t.id === 'host').map((t) => ({
-        id: t.id, name: t.address || 'Claude account', about: claude.shared ? 'Claude, used by all agents' : 'Claude, the sign-in of this machine', ...signIn(t),
+      ...claude.map((a) => ({
+        id: a.id, name: a.label, again: a.id, wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
+        about: ['Claude', a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
+        // The one of this computer a person ends in their own terminal.
+        remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
       ...vault.filter((v) => !places.includes(v.provider)).map((v) => ({
         id: v.id, name: v.label || v.id, about: register.providers.find((p) => p.account === v.provider)?.name ?? v.provider_label ?? v.provider,
@@ -55,7 +55,6 @@
           await ask(added(v.provider) ? `/setup/models/${encodeURIComponent(v.provider)}` : `/vault/${encodeURIComponent(v.id)}`, 'DELETE');
           await changed('');
         },
-        ...signIn(tokens.find((t) => t.id === v.id)),
       })),
       ...ofInstallation(register).map((a) => ({ id: a.id, name: a.provider_label, installation: true })),
     ].map((row) => (row.about === row.name ? { ...row, about: '' } : row));
@@ -68,7 +67,7 @@
   let open = $state(false);
   let others = $state(false); // the services that take a key are shown
   let what = $state('');     // 'claude', 'own' or the id of a source
-  let replaces = $state(''); // the Claude account that is connected again
+  let again = $state(''); // the Claude account that is signed in to again
   const source = $derived(sources.find((s) => s.id === what));
   const adding = $derived(open || (known && !rows.length));
   let adder = $state(null);
@@ -79,10 +78,10 @@
   let busy = $state(false);
   let refused = $state('');
 
-  function choose(id, again = '') {
+  function choose(id, account = '') {
     open = true;
     what = id;
-    replaces = again;
+    again = account;
     key = refused = news = '';
     own = { name: '', address: '', key: '', model: '' };
     models = [];
@@ -140,7 +139,7 @@
     <ul class="entries" aria-label="Connected subscriptions">
       {#each rows as r (r.id)}
         <Entry {...r}>
-          {#if r.again}<button class="link" type="button" aria-label={`Connect ${r.name} again`} onclick={() => choose(CLAUDE, r.again)}>Connect again</button>{/if}
+          {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(CLAUDE, r.again)}>Sign in again</button>{/if}
         </Entry>
       {/each}
     </ul>
@@ -167,8 +166,8 @@
     {/if}
 
     {#if what === CLAUDE}
-      {#key replaces}
-        <ClaudeAccountConnect autostart {replaces} oncomplete={() => changed('Claude is connected.')} oncancel={() => { what = ''; open = false; }} />
+      {#key again}
+        <ClaudeAccountConnect account={again} oncomplete={() => changed('Claude is connected.')} oncancel={() => { what = ''; open = false; }} />
       {/key}
     {:else if what === OWN}
       <form class="form" onsubmit={saveOwn}>

@@ -53,7 +53,7 @@ func TestAFileThatCannotBeReplacedIsWrittenInPlace(t *testing.T) {
 				}
 
 				refuse(c.err)
-				err = v.UpdateValue(id, "renewed")
+				_, err = v.Set(id, "custom", "a value", "SOME_VALUE", "renewed")
 				want := "renewed"
 				if !c.inPlace {
 					want = "old"

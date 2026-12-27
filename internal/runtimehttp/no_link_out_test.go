@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // What an agent leaves in its home or in its folder does not lead the daemon to
@@ -52,37 +51,6 @@ func TestAnAgentWithALinkInItsHomeStarts(t *testing.T) {
 		if got := h.out(); !strings.Contains(got, want) {
 			t.Errorf("no event names %s: %s", want, got)
 		}
-	}
-}
-
-// The sign-in that an agent made is taken from its home into the vault.
-func TestOnlyASignInOfTheAgentIsTakenFromItsHome(t *testing.T) {
-	h := newHousehold(t)
-	v, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.person.Vault = v
-	home := filepath.Join(h.state, "agents/a/home")
-	take := func(agent string) *httptest.ResponseRecorder {
-		return h.ask(h.person.claudeTokensHarvest, http.MethodPost, "/api/v1/claude-tokens/harvest", map[string]any{"agent_name": agent})
-	}
-	h.write(filepath.Join(home, "kept.json"), `{"claudeAiOauth":{"accessToken":"own"}}`)
-	h.link("../kept.json", filepath.Join(home, ".claude/.credentials.json"))
-	if rec := take("a"); rec.Code != http.StatusOK || len(v.List()) != 1 {
-		t.Fatalf("the agent's own sign-in is not taken: %d %s", rec.Code, rec.Body)
-	}
-	h.link(filepath.Join(h.state, "auth.printed"), filepath.Join(h.state, "agents/b/home/.claude/.credentials.json"))
-	h.write(filepath.Join(h.home, "elsewhere/.credentials.json"), secret)
-	h.link(filepath.Join(h.home, "elsewhere"), filepath.Join(h.state, "agents/c/home/.claude"))
-	h.write(filepath.Join(h.home, "elsewhere/home/.claude/.credentials.json"), secret)
-	for _, agent := range []string{"b", "c", "../../../../elsewhere", ".."} {
-		if rec := take(agent); rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), secret) {
-			t.Errorf("%s: a file from elsewhere is stored as its sign-in: %d %s", agent, rec.Code, rec.Body)
-		}
-	}
-	if n := len(v.List()); n != 1 {
-		t.Errorf("the vault holds %d sign-ins, want the one of a", n)
 	}
 }
 

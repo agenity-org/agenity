@@ -10,7 +10,7 @@ let pageErrors: string[];
 
 test.beforeEach(async ({ page }) => {
   api = await standIn();
-  api.vault = [{ id: 'a', label: 'A', provider: 'claude-oauth' }];
+  api.claude = [{ id: 'a', label: 'A' }];
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 });

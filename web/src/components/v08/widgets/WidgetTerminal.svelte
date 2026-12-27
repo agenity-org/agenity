@@ -12,7 +12,9 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { comingBack } from '../../../lib/comingBack.js';
-  let { selectedAgent, sessions, node, refused = '' } = $props(); // refused: why the page is, and what to do
+  // refused: why the page is, and what to do. at: where the terminal is that is no agent's,
+  // the window of a sign-in to Claude (ClaudeAccountConnect).
+  let { selectedAgent, sessions, node, refused = '', at: elsewhere = '' } = $props();
 
   // Per-pane override: if node.config.agent is set, that wins; otherwise
   // fall back to the workspace-wide selectedAgent. This widget only shows an
@@ -185,6 +187,9 @@
     // stack, lineHeight/letterSpacing) drifted away from the working
     // baseline. Restored verbatim.
     term = new Terminal({ convertEol: true, fontFamily: 'ui-monospace, monospace', fontSize: currentWsFont(), theme: colours(), cursorBlink: true, cols: 120, rows: 32 });
+    // A link of an agent can say one address and lead to another, so xterm asks first. In the
+    // other window only Claude Code writes, and its link is what the person is there for.
+    if (elsewhere) term.options.linkHandler = { activate: (_, to) => { window.open(to, '_blank', 'noopener'); } };
     fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
@@ -196,7 +201,7 @@
     bar.addEventListener('scroll', () => {
       if (mine === turn && bar.scrollTop + bar.clientHeight >= bar.scrollHeight - 1) term.scrollToBottom();
     });
-    if (typing) term.focus();
+    if (typing || elsewhere) term.focus();
     measure(); requestAnimationFrame(measure); setTimeout(measure, 100); setTimeout(measure, 400);
     resizeObs = new ResizeObserver(measure);
     resizeObs.observe(termContainer);
@@ -250,7 +255,7 @@
     const openWS = () => {
       const ask = new URLSearchParams({ run, from: at < 0 ? '' : at });
       try { const token = localStorage.getItem('chepherd-token'); if (token) ask.set('token', token); } catch {}
-      const socket = ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api-v08/v1/sessions/${name}/attach?${ask}`);
+      const socket = ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api-v08/v1/${elsewhere || `sessions/${name}`}/attach?${ask}`);
       const began = Date.now();
       let asked = false; // to connect again
       ready = false;
@@ -502,6 +507,10 @@
       console.error('[chepherd-term] execCommand fallback threw:', e?.message || e);
       showToast('Copy failed: ' + (e?.message || 'unknown error'), 'err');
     }
+  }
+  export function paste() {
+    term?.focus(); // the next key is for the program
+    pasteFromClipboard();
   }
   async function pasteFromClipboard() {
     console.log('[chepherd-term] paste attempt — wsState=' + (ws ? ws.readyState : 'no-ws'));

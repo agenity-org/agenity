@@ -26,8 +26,11 @@ func doctor(t *testing.T, unit string, programs ...string) string {
 	t.Setenv("PATH", home)
 	for _, p := range programs {
 		does := "echo 1.0"
-		if p == "systemctl" {
+		switch p {
+		case "systemctl":
 			does = `echo "$@" > "$HOME/systemctl was called"`
+		case "claude": // nobody is signed in to it
+			does = `[ "$1" = --version ] && echo 1.0`
 		}
 		if err := os.WriteFile(filepath.Join(home, p), []byte("#!/bin/sh\n"+does+"\n"), 0o755); err != nil {
 			t.Fatal(err)

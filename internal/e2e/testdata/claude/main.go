@@ -1,12 +1,14 @@
 // This is a stand-in for claude-code in the tests: it takes the arguments for a
 // conversation as 2.1.185 and 2.1.357 were measured to, keeps the conversation in
 // the same file, begins a new one at /clear, runs the SessionStart hooks of
-// --settings, and asks the model at ANTHROPIC_BASE_URL about each line.
+// --settings, and asks the model at ANTHROPIC_BASE_URL about each line. Somebody is
+// signed in when there is a sign-in in the folder that the real one takes for it.
 package main
 
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,12 +29,19 @@ func main() {
 	signal.Notify(end, syscall.SIGTERM)
 	go func() { <-end; os.Exit(143) }()
 
+	config := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
+	if strings.Join(os.Args[1:], " ") == "auth status" {
+		_, err := os.Stat(filepath.Join(cmp.Or(os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"), config), ".credentials.json"))
+		fmt.Printf("{\n  \"loggedIn\": %v\n}\n", err == nil)
+		return
+	}
+
 	set := map[string]string{}
 	for i := 1; i+1 < len(os.Args); i++ {
 		set[os.Args[i]] = os.Args[i+1]
 	}
 	cwd, _ := os.Getwd()
-	project := filepath.Join(os.Getenv("HOME"), ".claude/projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
+	project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	file := func(id string) string { return filepath.Join(project, id+".jsonl") }
 	id, source := set["--session-id"], "startup"
 	var said []string

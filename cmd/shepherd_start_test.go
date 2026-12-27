@@ -24,7 +24,7 @@ func TestTheDaemonsShepherdThatIsNotReadyGetsNothing(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
 		"question": recorded["2.1.357 two-tool-servers"][0][1],
-		"claude":   "#!/bin/sh\ncd '" + dir + "'; stty raw -echo min 0 time 20; cat question; cat > keys\n", // it ends after 2 s without a key
+		"claude":   "#!/bin/sh\n[ \"$1\" = auth ] && { echo '{\"loggedIn\": true}'; exit; }\ncd '" + dir + "'; stty raw -echo min 0 time 20; cat question; cat > keys\n", // it ends after 2 s without a key
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
@@ -37,7 +37,7 @@ func TestTheDaemonsShepherdThatIsNotReadyGetsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sess, err := rt.Spawn(runtime.SpawnSpec{Name: runFlagScrumMasterName, AgentSlug: "claude-code", ClaudeTokenID: "__none__", Role: runtime.RoleShepherd, Cwd: t.TempDir()})
+	_, sess, err := rt.Spawn(runtime.SpawnSpec{Name: runFlagScrumMasterName, AgentSlug: "claude-code", Role: runtime.RoleShepherd, Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

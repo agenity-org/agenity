@@ -96,7 +96,7 @@ func TestSharedHomeKeepsEveryOwnFile(t *testing.T) {
 func TestSharedHomeClaudeGetsItsBriefingAsAnArgument(t *testing.T) {
 	r, home := sharedHomeRuntime(t)
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$HOME/args\"\nsleep 30\n")
+	write(t, filepath.Join(bin, "claude"), asClaude+"for a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$HOME/args\"\nsleep 30\n")
 	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
