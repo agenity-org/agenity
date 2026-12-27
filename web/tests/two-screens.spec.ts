@@ -16,10 +16,10 @@ stty -echo -icanon
 trap 'new=1' WINCH
 new=1 text= n=0
 while :; do
+  now=$new new= # before it asks for the size: a signal after this line draws once more
   size=$(stty size); rows=\${size% *} cols=\${size#* }
   rule=$(printf '%*s' "$cols" '' | tr ' ' -)
-  if [ "$new" ]; then
-    new=
+  if [ "$now" ]; then
     printf '\\033[H\\033[2J\\033[3J'
     for i in {1..30}; do echo "long ago $i"; done
     echo "size $cols x $rows"
