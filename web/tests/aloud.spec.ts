@@ -124,6 +124,30 @@ test("the browser ends after a silence, and the sentence goes on", async ({ page
   await expect.poll(() => sent).toEqual(["Make it blue"]);
 });
 
+test("a phone that says a result again, longer, sends the words once", async ({ page }) => {
+  await talk(page);
+  await button(page).click();
+  await hears(page, "make", "make a", "Make a page", "for the shop");
+  await expect.poll(() => sent).toEqual(["Make a page for the shop"]);
+});
+
+test("it does not listen for ever when nobody speaks, and again after an answer", async ({ page }) => {
+  await page.clock.install();
+  await talk(page);
+  await button(page).click();
+  await expect(state(page)).toHaveText(/^Listening/);
+  await page.clock.runFor(61_000);
+  await expect(state(page)).toHaveText("Not listening any more: nobody has spoken for a minute.");
+  expect(await listening(page)).toBe(0);
+  await comes(page, from("lead", "Done."));
+  await expect.poll(() => read(page)).toEqual(["Done."]);
+  await ends(page);
+  await expect(state(page)).toHaveText(/^Listening/);
+  await page.clock.runFor(61_000);
+  await page.getByRole("button", { name: "Listen again" }).click();
+  expect(await listening(page)).toBe(1);
+});
+
 test("without the right to the microphone the page says so, and still reads", async ({ page }) => {
   await talk(page);
   await button(page).click();
