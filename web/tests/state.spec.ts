@@ -188,6 +188,31 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
 });
 
 test.describe('Settings, Accounts & Providers', () => {
+  test('an agent gets another model of its program', async ({ page }) => {
+    api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
+    api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];
+    await open(page);
+    const settings = async (name: string) => {
+      await page.getByLabel(`More for ${name}`).click();
+      await page.getByRole('menuitem', { name: 'Agent settings' }).click();
+      await page.getByRole('button', { name: '🎮 Skills' }).click();
+    };
+    const model = page.locator('label', { hasText: /^Model/ }).locator('select');
+    await settings('three');
+    await expect(model).toHaveValue('groq/an-older-one'); // the register does not know it, and it stays
+    await model.selectOption('deepseek/deepseek-flash');
+    const saved = page.waitForRequest((r) => r.url().endsWith('/sessions/three/stat-sheet'));
+    const again = page.waitForRequest((r) => r.url().endsWith('/sessions/three/restart')); // it reads its model when it starts
+    await page.getByRole('button', { name: 'Save and restart' }).click();
+    expect((await saved).postDataJSON().model_tier).toBe('deepseek/deepseek-flash');
+    await again;
+    await page.locator('.modal').getByRole('button', { name: '×' }).click();
+
+    await settings('one'); // Claude Code has other ones
+    await model.selectOption('claude-sonnet-5-6');
+    await expect(model.locator('option', { hasText: 'DeepSeek' })).toHaveCount(0);
+  });
+
   test('a key for a source of models and an ioGrid account are stored here', async ({ page }) => {
     await open(page);
     await accounts(page);
