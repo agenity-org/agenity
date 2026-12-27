@@ -158,6 +158,7 @@ func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
 func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
+	b.WriteString(strings.ReplaceAll(leadsText(spec.Goal), "`agenity.", "`agenity_agenity_"))
 	b.WriteString("## Peers (snapshot — call agenity_agenity_list for the live set)\n\n")
 	if len(peers) == 0 {
 		b.WriteString("_No other agents in your team yet._\n")
@@ -211,6 +212,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	fmt.Fprintf(&b, "- **Role**: `%s`\n", spec.Role)
 	fmt.Fprintf(&b, "- **Team**: `%s`\n", spec.Team)
 	fmt.Fprintf(&b, "- **Agent type**: `%s` (claude-code flavor)\n\n", spec.AgentSlug)
+	b.WriteString(leadsText(spec.Goal))
 
 	fmt.Fprintf(&b, "## Your peers (snapshot at spawn time)\n\n")
 	if len(peers) == 0 {

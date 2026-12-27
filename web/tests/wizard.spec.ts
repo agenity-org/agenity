@@ -883,6 +883,7 @@ test.describe('the wizard on a phone', () => {
       const body = page.locator('.wiz .body'), name = page.locator('#new-sb');
       await open(page);
       await page.getByRole('button', { name: 'Start agents' }).click();
+      await page.locator('.card', { hasText: 'Solo' }).click();
       await next(page);
       await page.locator('.card', { hasText: 'Built-in' }).click();
       await expect.poll(() => inside(name, body)).toBe(true);
@@ -940,5 +941,69 @@ test.describe('the wizard on a phone', () => {
     await expect(page.locator('.wiz')).toHaveCount(0);
     await expect(page.getByTestId('phone-tabs').getByRole('tab', { name: 'generalist' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.xterm')).toBeVisible();
+  });
+});
+
+test.describe('a lead decides', () => {
+  const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code' }] };
+
+  test('a person says what should be done, and one agent starts with it', async ({ page }) => {
+    api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+    api.accounts = { 'deepseek-api': [{ id: 'k1', label: 'my key' }] };
+    await open(page);
+    await page.getByTitle('Spawn agents').click();
+    await page.locator('.card', { hasText: 'A lead decides' }).click();
+    await expect(page.getByRole('button', { name: 'Next →' })).toBeDisabled();
+    await expect(page.locator('.why-not')).toHaveText('Say what should be done');
+    await page.getByLabel('What should be done?').fill('Make the page fast');
+    expect(await paleTexts(page, '.wiz')).toEqual([]);
+    await next(page);
+    await page.locator('.card', { hasText: 'Built-in' }).click();
+    await page.locator('#new-sb').fill('my-sandbox');
+    await next(page);
+    // No step with skills, and the model that did best at leading is chosen.
+    await expect(page.getByRole('navigation', { name: 'wizard progress' })).not.toContainText('Skills');
+    await expect(page.getByLabel('Agent type for lead')).toHaveValue('opencode');
+    await expect(page.getByLabel('Model for lead')).toHaveValue('deepseek/deepseek-flash');
+    await next(page);
+    await next(page);
+    await page.locator('.next.launch').click();
+    await expect.poll(() => api.launched.length).toBe(1);
+    expect(api.launched[0]).toMatchObject({ goal: 'Make the page fast', agent: 'opencode', claude_token_id: 'k1', stat_sheet: { model_tier: 'deepseek/deepseek-flash' } });
+  });
+
+  test('the person reads the plan, changes the limits and says yes', async ({ page }, info) => {
+    api.sessions = [agent('lead', { plan, spent: { usd: 0.25 }, spent_below: { usd: 0 }, stat_sheet: { token_budget_usd: 2 } })];
+    await open(page, 'light');
+    await expect(page.locator('.cost')).toHaveText('$0.25 of $2.00');
+    await page.getByRole('button', { name: 'Read the plan' }).click();
+    const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
+    for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash', '$0.25 are used so far']) await expect(dialog).toContainText(text);
+    await page.screenshot({ path: info.outputPath('plan.png') });
+    expect(await paleTexts(page, 'dialog')).toEqual([]);
+    await expect(dialog.getByRole('button', { name: 'Ask for a change' })).toBeDisabled();
+    await dialog.getByLabel('Helpers at the same time').fill('4');
+    await dialog.getByLabel('At most, in US dollars').fill('99');
+    await dialog.getByRole('button', { name: 'Approve' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('that is too much');
+    await page.waitForTimeout(3000); // the list is read again meanwhile, and what the person wrote stays
+    await expect(dialog.getByLabel('Helpers at the same time')).toHaveValue('4');
+    await dialog.getByLabel('At most, in US dollars').fill('5');
+    await dialog.getByRole('button', { name: 'Approve' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('plan-line')).toHaveCount(0);
+    expect(api.answers.at(-1)).toEqual({ yes: true, together: 4, usd: 5, says: '' });
+  });
+
+  test('on a phone the person asks for a change', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    api.sessions = [agent('lead', { plan })];
+    await open(page);
+    await page.getByRole('button', { name: 'Read the plan' }).click();
+    await page.getByLabel(/What should be different/).fill('Only one helper');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Ask for a change' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(api.answers).toEqual([{ yes: false, together: 2, usd: 3, says: 'Only one helper' }]);
   });
 });

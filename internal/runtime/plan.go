@@ -1,0 +1,234 @@
+package runtime
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// A lead is an agent that got a goal in place of a task. It decides who works on it, with
+// which model and for how much money, and a person says yes to that once. Agenity holds it to
+// what the person approved: which programs and models, how many at the same time, how much money.
+
+// ErrPlan is why a lead, or an agent below it, cannot start another one.
+var ErrPlan = errors.New("the plan does not allow it")
+
+// The states of a plan.
+const (
+	PlanNone     = ""         // the lead is still thinking, or a person wants another one
+	PlanWaits    = "waits"    // for a person
+	PlanApproved = "approved" //
+)
+
+// Plan belongs to its lead.
+type Plan struct {
+	Goal     string         `json:"goal"` // in the person's words
+	State    string         `json:"state"`
+	How      string         `json:"how,omitempty"` // in the lead's words, for the person
+	Agents   []PlannedAgent `json:"agents,omitempty"`
+	Together int            `json:"together,omitempty"` // so many agents below the lead at the same time
+	USD      float64        `json:"usd,omitempty"`      // for the lead and all below it
+	At       time.Time      `json:"at,omitzero"`        // the last change of State
+	Before   *Plan          `json:"before,omitempty"`   // what a person approved holds until they approve another one
+}
+
+// holds is what a person approved, nil when there is nothing.
+func (p *Plan) holds() *Plan {
+	if p != nil && p.State != PlanApproved {
+		return p.Before
+	}
+	return p
+}
+
+// PlannedAgent is a kind of helper: every helper has to be of one of the kinds.
+type PlannedAgent struct {
+	Program string `json:"program"`
+	Model   string `json:"model,omitempty"` // as agenity.choices names it
+	Does    string `json:"does"`
+}
+
+const mostTogether = 50
+
+// firstUSD is what a lead may use to look around and to propose a plan, where the cost of its
+// model is counted.
+const firstUSD = 2
+
+// ProposePlan puts what a lead wants to do before a person. Whoever has no goal of a person
+// has nothing to propose.
+func (r *Runtime) ProposePlan(by Caller, p Plan) error {
+	if err := r.checkPlan(p); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	me, _ := r.standingLocked(r.nowLocked(by))
+	d := r.desired[me.id]
+	if d == nil || d.plan == nil {
+		return fmt.Errorf("%w: only an agent that a person gave a goal proposes a plan", ErrPlan)
+	}
+	if err := d.enough(p); err != nil {
+		return err
+	}
+	p.Goal, p.State, p.At, p.Before = d.plan.Goal, PlanWaits, time.Now().UTC(), d.plan.holds()
+	return r.planLocked(d, &p)
+}
+
+// enough says whether the money of a plan is more than what is used already. A plan without a
+// source whose cost is counted needs none.
+func (d *desired) enough(p Plan) error {
+	counted := strings.Contains(d.runsOn, "/") || slices.ContainsFunc(p.Agents, func(a PlannedAgent) bool { return strings.Contains(a.Model, "/") })
+	if used := d.spent.USD + d.below.USD; counted && p.USD <= used {
+		return fmt.Errorf("usd: how much money may it cost in all, for the lead and all its helpers together? $%.2f are used already", used)
+	}
+	return nil
+}
+
+// checkPlan says what in a plan cannot work, so that its lead can repair it before a person
+// reads it.
+func (r *Runtime) checkPlan(p Plan) error {
+	switch {
+	case strings.TrimSpace(p.How) == "":
+		return errors.New("how: say in a few plain sentences how the goal is reached. A person reads it")
+	case p.Together < 0 || p.Together > mostTogether:
+		return fmt.Errorf("together: between 0 and %d", mostTogether)
+	case len(p.Agents) == 0 != (p.Together == 0):
+		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
+	}
+	c := r.Choices().ForAgents()
+	for _, a := range p.Agents {
+		i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == a.Program })
+		if i < 0 {
+			return fmt.Errorf("agents: the program %q cannot be used here. agenity.choices names those that can", a.Program)
+		}
+		if err := c.Programs[i].takes(c.Providers, a.Model); err != nil {
+			return err
+		}
+		if strings.TrimSpace(a.Does) == "" {
+			return fmt.Errorf("agents: say what the %s helper does", a.Program)
+		}
+	}
+	return nil
+}
+
+// takes says whether the program works with a model of these sources: "source/model", or for
+// one with its own sign-in the name alone or none.
+func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
+	for _, s := range sources {
+		via := p.Providers[s.ID]
+		for _, m := range s.Models {
+			if via == register.Own && model == m.ID || via != "" && via != register.Own && model == s.ID+"/"+m.ID {
+				return nil
+			}
+		}
+		if via == register.Own && model == "" {
+			return nil
+		}
+	}
+	return fmt.Errorf("agents: %s cannot use the model %q here. agenity.choices names those that it can: source/model, for example deepseek/deepseek-flash", p.ID, model)
+}
+
+// AnswerPlan is a person's answer to the plan of the lead: yes with these limits, or no.
+func (r *Runtime) AnswerPlan(lead string, yes bool, together int, usd float64) (Plan, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.wantedLocked(lead)
+	if d == nil || d.plan == nil || d.plan.State != PlanWaits {
+		return Plan{}, fmt.Errorf("%q has no plan that waits for an answer", lead)
+	}
+	p := *d.plan
+	if p.At = time.Now().UTC(); !yes {
+		if p.State = PlanNone; p.Before != nil {
+			p = *p.Before
+		}
+		return p, r.planLocked(d, &p)
+	}
+	p.State, p.Together, p.USD, p.Before = PlanApproved, together, usd, nil
+	if together < 0 || together > mostTogether || together == 0 && len(p.Agents) > 0 {
+		return Plan{}, fmt.Errorf("how many agents at the same time? Between 1 and %d", mostTogether)
+	}
+	if err := d.enough(p); err != nil {
+		return Plan{}, err
+	}
+	before := d.spec.StatSheet.TokenBudgetUSD
+	d.spec.StatSheet.TokenBudgetUSD = usd
+	if err := r.planLocked(d, &p); err != nil {
+		d.spec.StatSheet.TokenBudgetUSD = before
+		return Plan{}, err
+	}
+	if info := r.info[r.byName[d.spec.Name]]; info != nil {
+		info.StatSheet.TokenBudgetUSD = usd
+	}
+	return p, nil
+}
+
+func (r *Runtime) planLocked(d *desired, p *Plan) error {
+	before := d.plan
+	d.plan = p
+	if err := r.saveLocked(d); err != nil {
+		d.plan = before
+		return err
+	}
+	return nil
+}
+
+// planAllowsLocked says whether an agent may start this new one: when it is a lead, or
+// somebody above it is, the plan of that lead decides. What a person starts is always
+// allowed. The caller holds mu.
+func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
+	if spec.startedBy == "" {
+		return nil
+	}
+	program, model := spec.AgentSlug, spec.StatSheet.ModelTier
+	for _, id := range append([]string{spec.startedBy}, spec.further...) {
+		lead := r.desired[id]
+		if lead == nil || lead.plan == nil {
+			continue
+		}
+		p := lead.plan.holds()
+		if p == nil {
+			return fmt.Errorf("%w: %q has no plan that a person approved. It proposes one with agenity.propose_plan and waits for the answer", ErrPlan, lead.spec.Name)
+		}
+		if !slices.ContainsFunc(p.Agents, func(a PlannedAgent) bool { return a.Program == program && a.Model == model }) {
+			return fmt.Errorf("%w: a person approved no helper with the program %q and the model %q. The plan of %q names those that it did", ErrPlan, program, model, lead.spec.Name)
+		}
+		runs := 0
+		for _, d := range r.desired {
+			if d.state != stateOff && slices.Contains(d.above(), lead.id) {
+				runs++
+			}
+		}
+		if runs >= p.Together {
+			return fmt.Errorf("%w: %d helpers of %q are there, and a person approved %d at the same time. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, p.Together)
+		}
+	}
+	return nil
+}
+
+// leadsText is the part of a lead's briefing that says how to lead, "" for all others.
+func leadsText(goal string) string {
+	if goal == "" {
+		return ""
+	}
+	return `## You lead this work
+
+A person gave you a goal, not a task. You decide how it is reached and who does what. The goal, in the person's words:
+
+> ` + strings.ReplaceAll(strings.TrimSpace(goal), "\n", "\n> ") + `
+
+1. **Look first.** Read the repository and its open issues, and call ` + "`agenity.choices`" + `: the programs, the models with their price and how well they did, and the places that you have.
+2. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one. What is small you do yourself, without helpers.
+3. **Propose a plan** with ` + "`agenity.propose_plan`" + `: how you go about it in a few plain sentences, the kinds of helpers, how many at the same time and how much money. For each kind of work take the cheapest model that did well at it. Then end your turn. The person's answer comes as a message; nobody can start before it.
+4. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, and what to hand in. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
+5. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped.
+6. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
+7. **Keep the state outside your head**: which piece is where, in the issues of the repository, or else with ` + "`agenity.note`" + `. You can be restarted at any time and have to go on from there.
+8. **Say when it is finished**, or when you cannot get further, in a message to ` + "`operator`" + `: what is there now, how to see it, what is missing, and what it cost.
+
+Ask the person only for what nobody else can know or decide.
+
+`
+}

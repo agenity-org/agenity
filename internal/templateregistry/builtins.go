@@ -41,6 +41,14 @@ func builtinSet() []Template {
 
 	return []Template{
 		{
+			ID: "lead", Name: "A lead decides", Icon: "Network",
+			Description: "You say what should be done. One agent looks at it and proposes who does what, with which models and for how much money. After your yes it starts the others, checks their work and sends them away again.",
+			WhenToUse:   "Work of more than one piece, when you do not want to put a team together yourself.",
+			SizeLabel:   "1+", SortOrder: -1, Visible: true, AsksGoal: true,
+			Slots:    []Slot{mk("lead", "tech-lead", []string{"planning", "code-review"}, nil)},
+			ReadOnly: true, AuthorRef: "agenity", CreatedAt: now, UpdatedAt: now,
+		},
+		{
 			ID: "solo", Name: "Solo", Icon: "User",
 			Description: "One agent for everything: a look around, a small repair, a project of your own.",
 			WhenToUse:   "Daily defaults; experimenting with a fresh repo; one-shot fixes.",

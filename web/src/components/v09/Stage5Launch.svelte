@@ -282,6 +282,7 @@
         agent: resolvedAgent,
         team: selection?.teamName,
         role: 'worker',
+        goal: selection?.goal || undefined, // it leads
         // #596 — thread Stage 2 Repo selection through to backend cwd.
         // Was hardcoded '/home/chepherd/repos' (container-only path)
         // which (per #594) breaks host-direct deploy: cwd doesn't
