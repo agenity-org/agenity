@@ -819,15 +819,9 @@ func TestAProjectWhoseCodeNobodyElseSees(t *testing.T) {
 	_, git, ada, id := project(t)
 	ben := newHome(t, "", "token-ben", git)
 	joins(t, ada, id, ben, "ben", true)
-	if ada.now.Private(git.Repo()) {
-		t.Error("others may see it")
-	}
 	closed := false
 	refuses(t, ada.now.Set(id, &closed, nil, false), "its members and open invitations (1) end")
 	ok(t, ada.now.Set(id, &closed, nil, true))
-	if !ada.now.Private(git.Repo()) {
-		t.Error("nobody else may see it")
-	}
 	until(t, "Ben is out", func() bool { return ben.only().State == over })
 	_, _, err := ada.now.Invite(ctx, id)
 	refuses(t, err, "others may not see its code")

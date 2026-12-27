@@ -37,7 +37,7 @@ type RunningProgram struct {
 // programStarter starts programs in one kind of place.
 type programStarter interface {
 	// missing says in one line why it cannot start this one, "" when it can.
-	missing(o register.ProgramOrder) string
+	missing(name string, o register.ProgramOrder) string
 	// start comes back when the program runs. It may still take a while until it answers. ctx is
 	// for the start only.
 	start(ctx context.Context, name string, o register.ProgramOrder) (*RunningProgram, error)
@@ -46,27 +46,40 @@ type programStarter interface {
 // StartProgram starts a program in a place of the register. Of each name there is one: what is
 // left of an earlier one is removed first.
 func (r *Runtime) StartProgram(ctx context.Context, place, name string, o register.ProgramOrder) (*RunningProgram, error) {
-	if why := r.NoProgram(place, o); why != "" {
+	if why := r.NoProgram(place, name, o); why != "" {
 		return nil, errors.New(why)
 	}
 	return r.programs[place].start(ctx, name, o)
 }
 
 // NoProgram says in one line why StartProgram cannot start this one there, "" when it can.
-func (r *Runtime) NoProgram(place string, o register.ProgramOrder) string {
+func (r *Runtime) NoProgram(place, name string, o register.ProgramOrder) string {
 	starter := r.programs[place]
 	if starter == nil {
 		return "Agenity cannot start a program there."
 	}
-	return starter.missing(o)
+	return starter.missing(name, o)
 }
 
-// notThere stands for a place where Agenity can start no program yet. It is why.
-type notThere string
+// onCluster are the programs of a cluster. Agenity has no right to start any there: the
+// installation has set them up beside it (voice.small of the Helm chart), and they run already.
+type onCluster struct{}
 
-func (n notThere) missing(register.ProgramOrder) string { return string(n) }
-func (n notThere) start(context.Context, string, register.ProgramOrder) (*RunningProgram, error) {
-	return nil, errors.New(string(n))
+// address is that of a program such as voice-small, "" when the installation has none.
+func (onCluster) address(name string) string {
+	return os.Getenv("CHEPHERD_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_URL")
+}
+
+func (c onCluster) missing(name string, _ register.ProgramOrder) string {
+	if c.address(name) == "" {
+		return "It is not set up on this cluster. Whoever runs this Agenity can switch it on in the Helm chart (voice.small.enabled)."
+	}
+	return ""
+}
+
+func (c onCluster) start(_ context.Context, name string, _ register.ProgramOrder) (*RunningProgram, error) {
+	// The cluster starts it again when it ends. Only the Pod of Agenity gets to it, so no key.
+	return &RunningProgram{Address: c.address(name), Ended: make(chan struct{}), Why: func() string { return "" }, Stop: func() {}}, nil
 }
 
 // besideAgenity starts programs in containers on this machine, with the podman or docker of
@@ -136,7 +149,7 @@ func (b *besideAgenity) facts() (engineFacts, error) {
 	return *b.is, nil
 }
 
-func (b *besideAgenity) missing(o register.ProgramOrder) string {
+func (b *besideAgenity) missing(_ string, o register.ProgramOrder) string {
 	if b.r.containerRuntime == nil || b.r.sharedHome() {
 		return "Agenity works without containers here, so it cannot start one. Whoever runs this Agenity can start such a service beside it and enter its address."
 	}

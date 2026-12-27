@@ -101,6 +101,21 @@ elsewhere:
       # An agent's own repository needs none: that way goes through Agenity.
       alsoTo: []
 
+# Talking aloud. A person chooses under Settings, Voice, who listens and speaks.
+voice:
+  # The small voice in a Pod of its own, so that what people say stays on the cluster. It fetches
+  # its models from huggingface.co at each start, about 700 MB.
+  small:
+    enabled: false
+    image: ghcr.io/ggml-org/llama.cpp@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        cpu: 4
+        memory: 2Gi
+
 # Resource requests/limits — chepherd itself is small. Agents beside the
 # daemon in its Pod share these, so give more when you run them there.
 resources:

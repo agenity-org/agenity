@@ -74,6 +74,10 @@ spec:
             - name: AGENITY_LINE_URL
               value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
             {{- end }}
+            {{- if .Values.voice.small.enabled }}
+            - name: AGENITY_VOICE_SMALL_URL
+              value: http://{{ include "chepherd.fullname" . }}-voice.{{ .Release.Namespace }}.svc:8080
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.chepherd.listenPort }}

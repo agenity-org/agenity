@@ -110,12 +110,13 @@ type voices struct {
 type voicePace struct {
 	look     time.Duration // from one look at a program that starts to the next
 	still    time.Duration // so long it may neither answer nor fetch anything
+	unseen   time.Duration // likewise, where nobody here sees what it fetches
 	pause    time.Duration // before the first new start; then twice as long
 	settled  time.Duration // one that ran so long counts as good again
 	lastWord time.Duration // so long one that is no longer wanted may finish a sentence
 }
 
-var usualVoicePace = voicePace{look: time.Second, still: 3 * time.Minute, pause: 5 * time.Second, settled: 10 * time.Minute, lastWord: time.Minute}
+var usualVoicePace = voicePace{look: time.Second, still: 3 * time.Minute, unseen: fetchTime, pause: 5 * time.Second, settled: 10 * time.Minute, lastWord: time.Minute}
 
 const voiceStarts = 4 // so often in a row a program is started before the daemon gives up
 
@@ -139,7 +140,7 @@ func (r *Runtime) loadVoice() {
 	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, over: make(chan struct{}), pace: usualVoicePace}
 	r.programs = map[string]programStarter{
 		register.Here:         &besideAgenity{r: r},
-		register.OnKubernetes: notThere("Agenity cannot start programs on a cluster yet. Whoever runs this Agenity can start such a service there and enter its address."),
+		register.OnKubernetes: onCluster{},
 	}
 	b, err := os.ReadFile(r.voiceFile())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -364,7 +365,7 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 	o.VoicePlace = at
 	switch {
 	case at.Program != nil:
-		o.Missing = r.NoProgram(at.Place, *at.Program)
+		o.Missing = r.NoProgram(at.Place, programOf(v), *at.Program)
 	case at.Address != "":
 		s := speech.Service{Name: serviceName(v, at), Address: at.Address, Key: r.voiceKey(at)}
 		for _, half := range []string{speech.Listens, speech.Speaks} {
@@ -536,6 +537,9 @@ func (r *Runtime) startVoicesLocked() {
 	}
 }
 
+// programOf is the name of the program of a voice.
+func programOf(v register.Voice) string { return "voice-" + v.ID }
+
 // keepVoice runs the program of a voice until ctx ends, and starts it again when it ends by
 // itself. After voiceStarts in a row it gives up.
 func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, v register.Voice, at register.VoicePlace) {
@@ -552,7 +556,7 @@ func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, v register.Voi
 	pause := pace.pause
 	for starts := 1; ctx.Err() == nil; starts++ {
 		is(VoiceStarting, cmp.Or(p.reason, "Its program is starting."), nil)
-		run, err := r.StartProgram(ctx, at.Place, "voice-"+v.ID, *at.Program)
+		run, err := r.StartProgram(ctx, at.Place, programOf(v), *at.Program)
 		why := ""
 		if err != nil {
 			why = "Its program does not start: " + strings.TrimRight(err.Error(), ".") + "."
@@ -628,7 +632,10 @@ func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s 
 			}
 		}
 	}()
-	why, most, moved := "", int64(-1), time.Now()
+	why, most, moved, still := "", int64(-1), time.Now(), r.voice.pace.still
+	if run.Kept == "" { // nobody here sees whether something comes
+		still = r.voice.pace.unseen
+	}
 	look := time.NewTicker(r.voice.pace.look)
 	defer look.Stop()
 	for {
@@ -647,12 +654,14 @@ func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s 
 				most, moved = has, time.Now()
 			}
 			mib := int(most >> 20)
-			if mib < at.Program.FetchesMiB && at.Program.FetchesMiB > 0 {
+			if run.Kept == "" {
+				says("Its program is starting. The first time that takes some minutes.")
+			} else if mib < at.Program.FetchesMiB && at.Program.FetchesMiB > 0 {
 				says(fmt.Sprintf("It fetches its models, only this once: %d of %d MB are here.", mib, at.Program.FetchesMiB))
 			} else {
 				says("Its program is starting.")
 			}
-			if time.Since(moved) > r.voice.pace.still {
+			if time.Since(moved) > still {
 				return "Its program runs, but it does not work: " + cmp.Or(why, "no answer") + "."
 			}
 		}
