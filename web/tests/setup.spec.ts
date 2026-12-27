@@ -99,10 +99,16 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await press(page, 'Next');
     await isOpen(page, 'Voice');
     await look('voice');
+    // What is picked counts, also without "Use this".
+    await part(page, 'Voice').getByRole('radio', { name: /^Your own service/ }).check();
+    await press(page, 'Go to your lead');
+    await expect(part(page, 'Voice').getByRole('alert')).toContainText('Fill in what is missing for this voice');
+    await part(page, 'Voice').getByRole('radio', { name: /^The small voice/ }).check();
     await press(page, 'Go to your lead');
 
     await expect(lead(page)).toBeVisible();
     await expect(page).not.toHaveURL(/setup=/);
+    expect(api.voices).toEqual([{ listen: { voice: 'small', place: 'here' }, speak: { voice: 'small', place: 'here' } }]);
     expect(api.chosen.finished).toBe(true);
     await lead(page).getByRole('textbox').fill('Make a website for my coffee shop');
     await expect(lead(page).locator('.project')).toContainText('A new project, website-coffee-shop, on ada at github.com.');

@@ -35,7 +35,7 @@ func (k keysOf) ListByProvider(kind string) (all []runtime.VaultCredMeta) {
 	return all
 }
 func (k keysOf) GetValue(id string) (string, error) { return k.v.GetValue(id) }
-func (k keysOf) UpdateValue(id, value string) error { return k.v.UpdateValue(id, value) }
+func (k keysOf) Delete(id string) error            { return k.v.Delete(id) }
 
 // A person chooses who listens and who speaks, apart from each other, and switches both off.
 // The key for a service of their own goes to its address and to no other, and never back.
