@@ -1001,7 +1001,7 @@ test.describe('a lead decides', () => {
     await page.screenshot({ path: info.outputPath('installed.png') });
     await start.getByRole('textbox').press('Enter');
     await expect.poll(() => api.launched.length).toBe(1);
-    expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', agent: 'opencode', model: 'house/opus', claude_token_id: 'installation:house-api' });
+    expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', agent: 'opencode', stat_sheet: { model_tier: 'house/opus' }, claude_token_id: 'installation:house-api' });
   });
 
   test('an account of the person goes before the key of the installation', async ({ page }) => {
@@ -1012,7 +1012,7 @@ test.describe('a lead decides', () => {
     await start.getByRole('textbox').fill('Repair the login');
     await start.getByRole('textbox').press('Enter');
     await expect.poll(() => api.launched.length).toBe(1);
-    expect(api.launched[0]).toMatchObject({ model: 'house/opus', claude_token_id: 'h1' });
+    expect(api.launched[0]).toMatchObject({ stat_sheet: { model_tier: 'house/opus' }, claude_token_id: 'h1' });
     api.vault = [{ id: 'c1', label: 'my account', provider: 'claude-oauth' }];
     await page.reload();
     await page.getByRole('button', { name: '✦ New work' }).click();
