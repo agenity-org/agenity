@@ -200,15 +200,25 @@ func (p Price) Of(in, cached, out int64, at time.Time) float64 {
 
 // Place is where an agent can run.
 type Place struct {
-	ID      string  `yaml:"id" json:"id"`
-	Name    string  `yaml:"name" json:"name"`
-	About   string  `yaml:"about" json:"about,omitempty"`
-	Trust   string  `yaml:"trust" json:"trust"` // own, checked or stranger
-	Account string  `yaml:"account" json:"account,omitempty"`
-	Address string  `yaml:"address" json:"address,omitempty"`
-	GetKey  string  `yaml:"get_key" json:"get_key,omitempty"`
+	ID      string `yaml:"id" json:"id"`
+	Name    string `yaml:"name" json:"name"`
+	About   string `yaml:"about" json:"about,omitempty"`
+	Trust   string `yaml:"trust" json:"trust"` // own, checked or stranger
+	Account string `yaml:"account" json:"account,omitempty"`
+	Address string `yaml:"address" json:"address,omitempty"`
+	GetKey  string `yaml:"get_key" json:"get_key,omitempty"`
+	// PerHour is for one size there: a processor or 2 GB of memory, whichever is more.
 	PerHour float64 `yaml:"usd_per_hour" json:"usd_per_hour,omitempty"`
-	Ready   bool    `yaml:"ready" json:"ready"`
+	// Ready: this Agenity knows how to start agents there. Whether the place takes one now it
+	// says itself.
+	Ready bool `yaml:"ready" json:"ready"`
+	// Image is that of the agents there, "" when the place knows it. Without a tag it is the
+	// one that was made with this Agenity.
+	Image string `yaml:"image" json:"-"`
+	// Internet: programs there reach other computers, which an agent needs to call home.
+	Internet bool `yaml:"internet" json:"-"`
+	// Levels are how much it can keep from the owners of its computers, see internal/places.
+	Levels []string `yaml:"levels" json:"levels,omitempty"`
 	// Brought: the entry is one of the installation and did not come with the program.
 	Brought bool `yaml:"-" json:"-"`
 }

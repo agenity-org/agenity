@@ -240,6 +240,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
+	far, err := runElsewhere(rt, stateDir)
+	if err != nil {
+		return fmt.Errorf("the way to agents on other computers: %w", err)
+	}
 	// #769 — before anything listens: nobody can take the name of an agent that
 	// comes back.
 	loadErr := rt.LoadAgents(context.Background(), runFlagComeBack)
@@ -397,6 +401,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	mcpSrv.SetProjects(projects)
 	mcpSrv.SetAuthToken(authToken) // of the person; each agent has a credential of its own
+	mcpSrv.Line = far
+	go far.ServeHome(rt.Home(mcpSrv.Handler()))
 	if err := mcpSrv.StartHTTP(mcpListen); err != nil {
 		return fmt.Errorf("mcp server: %w", err)
 	}
@@ -540,6 +546,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Federation = fed
 		}
 
+		if runFlagHubURL != "" && callsOverHub() {
+			hubCtx, hubCancel := context.WithCancel(context.Background())
+			defer hubCancel()
+			go answerOnHub(hubCtx, orgOnHub(rt), far)
+		}
+
 		// #466 Wave R5 — DAEMON DE-A2A CUTOVER. The A2A surface
 		// (/jsonrpc + /.well-known/agent-card.json + /a2a/stream/) is
 		// now hosted INSIDE each chepherd-runner process at
@@ -668,6 +680,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}
+	if loadErr == nil { // else nobody knows whose they are
+		rt.TidyPlaces()
+	}
 
 	shutdown := func() {
 		fmt.Println("\nShutting down...")
@@ -685,6 +700,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
 		// would go on if this left before. scripts/stop.sh waits for 20.
 		rt.Shutdown(15 * time.Second)
+		far.Close()
 	}
 
 	leave := "Press Ctrl-C to stop Agenity and its agents."

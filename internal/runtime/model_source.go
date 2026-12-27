@@ -74,6 +74,9 @@ func keyOfInstallation(kind string) string {
 	return ""
 }
 
+// KeyOf is the key that is stored for a kind of account, "" when there is none.
+func (r *Runtime) KeyOf(kind string) string { return r.keyFor(kind, "") }
+
 // keyFor is the key of an agent for a kind of account: the picked one when it is of that kind,
 // else the newest that is stored, else the one of the installation.
 func (r *Runtime) keyFor(kind, picked string) string {

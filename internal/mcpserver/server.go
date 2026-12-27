@@ -76,6 +76,9 @@ type Server struct {
 	extraListeners []net.Listener
 	extraServers   []*http.Server
 	modelCalls     sync.Map // the ID of an agent → how many calls of its model are under way
+	// Line is where agents that run on another computer call home (internal/line), nil when
+	// none does. It asks each of them for a token of its own.
+	Line http.Handler
 	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 
@@ -312,7 +315,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), skills (optional: at most three IDs of skills that agenity.choices names; the agent has them from its start on), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), skills (optional: at most three IDs of skills that agenity.choices names; the agent has them from its start on), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names, default this installation; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -322,6 +325,7 @@ func (s *Server) toolList() []map[string]any {
 				"team":   map[string]any{"type": "string"},
 				"role":   map[string]any{"type": "string"},
 				"cwd":    map[string]any{"type": "string"},
+				"place":  map[string]any{"type": "string"},
 				"usd":    map[string]any{"type": "number"},
 				"skills": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			},
@@ -650,9 +654,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	switch name {
 	case "spawn":
 		var a struct {
-			Name, Agent, Model, Team, Role, Cwd string
-			USD                                 float64
-			Skills                              []string
+			Name, Agent, Model, Team, Role, Cwd, Place string
+			USD                                        float64
+			Skills                                     []string
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -668,6 +672,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Team:      cmp.Or(a.Team, s.ownTeam(w)),
 			Role:      role,
 			Cwd:       a.Cwd,
+			Where:     a.Place,
 			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model, TokenBudgetUSD: max(a.USD, 0)},
 			Skills:    a.Skills,
 		})
@@ -710,6 +715,12 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 				"name": info.Name, "agent": info.AgentSlug, "team": info.Team,
 				"role": info.Role, "paused": info.Paused,
 				"shepherding": info.Shepherding, "created_at": info.CreatedAt,
+			}
+			if info.Where != "" {
+				one["place"] = info.Where
+				if info.Far != nil {
+					one["place_state"] = strings.TrimSpace(info.Far.State + ". " + info.Far.Says)
+				}
 			}
 			if info.Spent != nil { // in US dollars, with all that it started
 				one["usd_used"] = math.Round((info.Spent.USD+info.SpentBelow.USD)*1e4) / 1e4

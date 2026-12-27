@@ -190,6 +190,8 @@
     const most = s?.stat_sheet?.token_budget_usd;
     return used ? `$${used.toFixed(2)}${most ? ` of $${most.toFixed(2)}` : ''}` : '';
   }
+  // The place of an agent that runs on another computer. The daemon names it.
+  const placeOf = (s) => s?.far?.place ?? s?.where ?? '';
   const statusText = (s) => agentHalt(s).split(',')[0] || statusLabel(s);
   function fmtTime(t) { if (!t) return ''; try { return new Date(t).toLocaleTimeString(); } catch { return String(t); } }
 
@@ -314,12 +316,12 @@
                   onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
                   onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onpickagent(s.name); } }}
                   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}
-                  title={`${s.name} — ${s.role || 'agent'} — ${agentHalt(s) || st} · right-click for agent settings`}
+                  title={`${s.name} — ${s.role || 'agent'}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
                 >
                   <span class="srow-ic" style={`color:${sid.color}`}>{sid.icon}</span>
                   <span class="srow-text">
                     <span class="srow-name">{s.name}</span>
-                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else}<span class="srow-role">{st === 'stopped' ? 'Stopped' : s.role || 'agent'}</span>{/if}
+                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt">Sign in to Claude</span>{:else}<span class="srow-role">{st === 'stopped' ? 'Stopped' : s.role || 'agent'}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
                   </span>
                   <span class="srow-dot {st}" title={agentHalt(s) || st}></span>
                   <!-- Lifecycle (Restart, Stop, Start …) lives in the right-click

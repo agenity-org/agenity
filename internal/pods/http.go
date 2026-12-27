@@ -1,0 +1,127 @@
+package pods
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
+)
+
+// Audience is who the token of Agenity's service account has to be made for. A token of the
+// same account that somebody took for the cluster itself opens nothing here.
+const Audience = "agenity-pods"
+
+// Handler takes orders from one service account.
+type Handler struct {
+	Pods *Pods
+	// From is the account of Agenity: system:serviceaccount:<namespace>:<name>.
+	From string
+}
+
+const longest = 4 * time.Minute // that a question about a state waits for a change
+
+// allowed says whether the caller has a token of that account, made for this program.
+func (h *Handler) allowed(r *http.Request) (bool, error) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || h.From == "" {
+		return false, nil
+	}
+	who, err := h.Pods.cluster.WhoIs(r.Context(), token, Audience)
+	return err == nil && who == h.From, err
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" {
+		_, synced := h.Pods.List()
+		if !synced {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		return
+	}
+	switch ok, err := h.allowed(r); {
+	case err != nil:
+		h.Pods.Say("Nobody can be let in: %v", err)
+		refuse(w, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer.", Later: true})
+		return
+	case !ok:
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/pods")
+	id, what, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+	switch {
+	case !ok:
+		refuse(w, places.ErrNotThere)
+	case id == "" && r.Method == http.MethodPost:
+		var o places.Order
+		in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		in.DisallowUnknownFields()
+		if in.Decode(&o) != nil { // not why: it can have a value of the order in it
+			refuse(w, &places.Refusal{Code: places.BadOrder, Message: "This is no order."})
+			return
+		}
+		s, err := h.Pods.Start(r.Context(), o)
+		h.answer(w, s, err)
+	case id == "" && r.Method == http.MethodGet:
+		all, synced := h.Pods.List()
+		if !synced {
+			refuse(w, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer yet.", Later: true})
+			return
+		}
+		h.answer(w, all, nil)
+	case what == "log" && r.Method == http.MethodGet:
+		log, err := h.Pods.Log(id)
+		if err != nil {
+			h.answer(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, log)
+	case what == "" && r.Method == http.MethodGet:
+		ctx, cancel := context.WithTimeout(r.Context(), longest)
+		defer cancel()
+		s, err := h.Pods.State(ctx, id, places.State(r.URL.Query().Get("state")), r.URL.Query().Get("reason"))
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = nil // nothing new, and the caller asks again
+		}
+		h.answer(w, s, err)
+	case what == "" && r.Method == http.MethodDelete:
+		h.answer(w, struct{}{}, h.Pods.Stop(r.Context(), id))
+	default:
+		refuse(w, places.ErrNotThere)
+	}
+}
+
+func (h *Handler) answer(w http.ResponseWriter, v any, err error) {
+	var no *places.Refusal
+	switch {
+	case errors.As(err, &no):
+		refuse(w, no)
+	case err != nil:
+		h.Pods.Say("The cluster: %v", err)
+		refuse(w, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer.", Later: true})
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func refuse(w http.ResponseWriter, no *places.Refusal) {
+	status := http.StatusBadRequest
+	switch {
+	case no.Later:
+		status = http.StatusServiceUnavailable
+	case no.Code == places.NotThere:
+		status = http.StatusNotFound
+	case no.Code == places.TooMany:
+		status = http.StatusTooManyRequests
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(no)
+}

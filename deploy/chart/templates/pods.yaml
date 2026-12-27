@@ -1,0 +1,327 @@
+{{- /*
+Agents in Pods of their own: the small program that creates them, and what surrounds them.
+Agenity itself gets no right in the cluster, only a token that this program understands.
+*/}}
+{{- if .Values.elsewhere.kubernetes.enabled }}
+{{- $k := .Values.elsewhere.kubernetes }}
+{{- $name := printf "%s-pods" (include "chepherd.fullname" .) }}
+{{- $where := default .Release.Namespace $k.namespace }}
+{{- $account := printf "system:serviceaccount:%s:%s" $where $name }}
+{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default .Chart.AppVersion)) }}
+{{- $images := list $agents }}
+{{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
+{{- $secrets := list }}
+{{- range .Values.image.pullSecrets }}{{ $secrets = append $secrets .name }}{{ end }}
+{{- if and $k.admissionPolicy (semverCompare "<1.30-0" .Capabilities.KubeVersion.Version) }}
+{{- fail "elsewhere.kubernetes needs Kubernetes 1.30 or newer: an older one cannot hold the Pods to one form" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $where }}
+{{- if $k.admissionPolicy }}
+---
+# A right to create Pods does not say what is in them: by itself it reaches each Secret, volume
+# and account of the namespace. So the cluster takes from this account the one form that
+# internal/pods/pod.go writes, and nothing else, also when somebody else gets hold of it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: from-the-program-that-creates-pods
+      expression: request.userInfo.username == {{ $account | toJson }}
+  variables:
+    - name: main
+      expression: object.spec.containers[0]
+  validations:
+    - message: These Pods have the labels of Agenity and no other, so that no Service and no rule for other Pods counts for them.
+      expression: >-
+        object.metadata.labels.all(k, k in ["agenity.org/pods-of", "agenity.org/order", "agenity.org/runs", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/managed-by"])
+        && object.metadata.labels["agenity.org/pods-of"] == {{ include "chepherd.fullname" . | toJson }}
+        && object.metadata.labels["app.kubernetes.io/name"] in ["agenity-agent", "agenity-program"]
+        && object.metadata.labels[?"app.kubernetes.io/component"].orValue("") == "agent-pod"
+    - message: These Pods belong to the account that creates them, and go with it.
+      expression: >-
+        object.metadata.?ownerReferences.orValue([]).exists(o, o.kind == "ServiceAccount" && o.name == {{ $name | toJson }})
+    - message: These Pods have no account and no token of the cluster.
+      expression: >-
+        object.spec.?serviceAccountName.orValue("default") == "default" && !object.spec.?automountServiceAccountToken.orValue(true)
+    - message: These Pods have empty folders of a limited size and no other volume.
+      expression: >-
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit))
+    - message: These Pods have one container.
+      expression: >-
+        size(object.spec.containers) == 1 && size(object.spec.?initContainers.orValue([])) == 0
+    - message: The image is not one of the settings of this installation (elsewhere.kubernetes).
+      expression: >-
+        variables.main.image in {{ $images | toJson }}
+        && object.spec.?imagePullSecrets.orValue([]).all(s, s.name in {{ $secrets | toJson }})
+    - message: These Pods read no Secret and no ConfigMap.
+      expression: >-
+        size(variables.main.?envFrom.orValue([])) == 0 && variables.main.?env.orValue([]).all(e, !has(e.valueFrom))
+    - message: These Pods have nothing of their node.
+      expression: >-
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false)
+        && variables.main.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0)
+        && !has(object.spec.nodeName) && !object.spec.?priorityClassName.orValue("").startsWith("system-")
+    - message: These Pods have no rights of root and cannot get any.
+      expression: >-
+        object.spec.securityContext.runAsNonRoot && object.spec.securityContext.runAsUser == 1000
+        && object.spec.securityContext.seccompProfile.type == "RuntimeDefault"
+        && !variables.main.securityContext.allowPrivilegeEscalation && !variables.main.securityContext.?privileged.orValue(false)
+        && variables.main.securityContext.readOnlyRootFilesystem
+        && variables.main.securityContext.capabilities.drop == ["ALL"] && size(variables.main.securityContext.capabilities.?add.orValue([])) == 0
+        && !has(variables.main.securityContext.runAsUser) && !has(variables.main.securityContext.runAsNonRoot)
+        && !has(variables.main.securityContext.seccompProfile) && variables.main.securityContext.?procMount.orValue("Default") == "Default"
+    - message: These Pods say how much processor and memory they need, and the most that they get.
+      expression: >-
+        has(variables.main.resources.requests) && has(variables.main.resources.limits)
+        && ["cpu", "memory"].all(r, r in variables.main.resources.requests && r in variables.main.resources.limits)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  policyName: {{ .Release.Namespace }}-{{ $name }}
+  validationActions: ["Deny"]
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: orders
+      port: 9091
+      targetPort: orders
+  selector:
+    app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
+    app.kubernetes.io/instance: {{ .Release.Name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: pods
+          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion)) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/agenity"]
+          args:
+            - pods
+            - --listen=:9091
+            - --from=system:serviceaccount:{{ .Release.Namespace }}:{{ include "chepherd.serviceAccountName" . }}
+            - --owner={{ include "chepherd.fullname" . }}
+            - --agent-image={{ $agents }}
+            {{- range $k.images }}
+            - --image={{ . }}
+            {{- end }}
+            {{- range $secrets }}
+            - --pull-secret={{ . }}
+            {{- end }}
+            - --most-cpus={{ int $k.most.cpus }}
+            - --most-memory={{ int $k.most.memoryMiB }}
+            - --most-disk={{ $k.most.disk }}
+            - --most-pods={{ int $k.most.pods }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: orders
+              containerPort: 9091
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: orders
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: orders
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# Orders come from Agenity and from nobody else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "chepherd.name" . }}-pods
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: 9091
+---
+# The Pods with agents and programs: nobody reaches an agent, and only Agenity reaches a
+# program. They reach the line to Agenity, the names of the cluster, and what is set.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-elsewhere
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.chepherd.mcpListenPort }}
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- if $k.network.internet }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $k.network.notTo }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+    {{- end }}
+    {{- with $k.network.alsoTo }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-programs
+  namespace: {{ $where }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      agenity.org/pods-of: {{ include "chepherd.fullname" . }}
+      agenity.org/runs: program
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "chepherd.selectorLabels" . | nindent 14 }}
+{{- end }}

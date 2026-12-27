@@ -115,7 +115,7 @@ func (r *Runtime) halted() map[*SessionInfo]*Halt {
 	r.mu.Lock()
 	var all []*SessionInfo
 	for _, info := range r.info {
-		if register.IsClaude(info.AgentSlug) && !info.Exited {
+		if register.IsClaude(info.AgentSlug) && !info.Exited && info.Where == "" { // elsewhere its terminal says it
 			c := *info
 			all = append(all, &c)
 		}

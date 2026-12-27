@@ -286,8 +286,11 @@ func (t *Terminal) finish(e ended) {
 // Say puts a line of Agenity itself on the screen, such as what the container waits for.
 func (t *Terminal) Say(text string) { t.put(item{text: []byte("\x1b[2m" + text + "\x1b[0m\r\n")}) }
 
-// Fail ends a program that never came to be.
-func (t *Terminal) Fail(why string) { t.finish(ended{Code: -1, Error: why}) }
+// Fail ends a program that never came to be, or that is gone with its computer. The screen says why.
+func (t *Terminal) Fail(why string) {
+	t.Say(why)
+	t.finish(ended{Code: -1, Error: why})
+}
 
 // Leave lets the program go on without Agenity, which ends.
 func (t *Terminal) Leave() { t.finish(ended{Code: -1, Error: "Agenity has ended"}) }

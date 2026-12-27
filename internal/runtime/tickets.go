@@ -54,7 +54,10 @@ func (r *Runtime) noteRepo(d *desired, spec SpawnSpec) {
 	if known {
 		return
 	}
-	address := normalizeRepoURL(r.GitRemote(spec.folder.real))
+	address := spec.RepoURL // of an agent elsewhere, which has no folder here
+	if spec.Where == "" {
+		address = normalizeRepoURL(r.GitRemote(spec.folder.real))
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if spec.desired == nil && spec.startedBy != "" {

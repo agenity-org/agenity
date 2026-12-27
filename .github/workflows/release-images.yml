@@ -24,6 +24,64 @@ permissions:
   id-token: write    # for cosign keyless signing via GitHub OIDC
 
 jobs:
+  # The image of agents that run on another computer (docs/adr/0007): in a Pod of their own, or
+  # on ioGrid, whose computers have processors of both kinds.
+  agent-image:
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, machine: ubuntu-latest}
+          - {arch: arm64, machine: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name it
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag=$GITHUB_REF_NAME; fi
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-agent:$tag-${{ matrix.arch }}" >> "$GITHUB_ENV"
+      - name: Build it
+        run: podman build --pull -f Dockerfile.agent -t "$IMAGE" .
+      - name: Ask the programs in it, as an agent finds them
+        run: |
+          podman run --rm --network none "$IMAGE" sh -c \
+            'agenity version && agenity elsewhere --help && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
+      - uses: redhat-actions/podman-login@v1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push it
+        run: podman push "$IMAGE"
+
+  # One name for both kinds of processor.
+  agent-image-both:
+    needs: agent-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: redhat-actions/podman-login@v1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+      - name: Put both under one name and sign it
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag=$GITHUB_REF_NAME; fi
+          image=ghcr.io/${GITHUB_REPOSITORY,,}-agent
+          podman manifest create both
+          podman manifest add both "docker://$image:$tag-amd64"
+          podman manifest add both "docker://$image:$tag-arm64"
+          podman manifest push --all --digestfile digest both "docker://$image:$tag"
+          cosign sign --yes "$image@$(cat digest)"
+          echo "Image \`$image:$tag\`, $(cat digest), for amd64 and arm64" >> "$GITHUB_STEP_SUMMARY"
+
   build-sign-attest:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -8,7 +8,8 @@ document describes the code. Its sections 2, 5, 22 and 23 (ideas), 6 (A2A method
 
 Agenity runs a team of AI coding agents and shows them on one screen. Each agent is an ordinary command-line program (Claude Code, Gemini
 CLI, opencode and others) in its own terminal. One Go program, the *daemon*, starts the agents, holds their terminals, passes messages
-between them and serves the dashboard. Everything one daemon runs is one workspace.
+between them and serves the dashboard. Everything one daemon runs is one workspace. An agent runs beside the daemon, or on another
+computer, from where it calls home.
 
 ```mermaid
 flowchart LR
@@ -23,6 +24,7 @@ flowchart LR
   end
   agents --> models[Model vendors]
   daemon --> git[Git hosts]
+  far["Agents on other computers (Kubernetes, ioGrid)"] -- "one line for all" --> daemon
   daemon -. "optional" .-> hub[Hub]
   other[Agenity of somebody else] -.-> hub
 ```
@@ -52,11 +54,13 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed |
 | Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts from a template or with `--no-shepherd=false` |
 | Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
-| Runner: one process per agent with its own A2A address. The iogrid adapter on top of it; signed recipes | `cmd/runner/`, `cmd/iogrid/`, `internal/iogrid/` | Built, not used. No release or image contains the runner, the daemon never starts it, and no program uses the signed recipes |
+| Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
 | Phone apps | `mobile/ios/`, `mobile/android/` | Pre-release. They need that relay |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
-| Agents in Kubernetes Pods of their own | `internal/runtime/spawner.go` | Not built: the spawners `operator` and `direct` only return an error ([#653](https://github.com/agenity-org/agenity/issues/653)) |
+| Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
+| The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)). ioGrid takes no agents yet |
+| The program that creates Pods for them | `internal/pods/`, `cmd/pods.go` | Built, off by default. Tried against a real API server, not yet in a real cluster |
 
 ## 3. How an agent starts
 
@@ -150,13 +154,28 @@ without the image no agent starts, and the answer says how to build it.
 - On a Mac and with Docker Desktop, containers run in a virtual machine. An agent looks for the tools there under the name that containers
   have for your machine. Not tried with real containers yet.
 
-**On Kubernetes** no agent starts by default: the daemon chooses the spawner `operator`, which is not built. The presets
-`CHEPHERD_PROFILE=standard` and `enterprise` choose it too. What works is one Pod, as in the table. It needs
-- `CHEPHERD_SPAWNER=podman-sidecar` and `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`,
-- an image that also holds the agents' programs. The daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
+**On another computer** (`internal/runtime/elsewhere.go`). A lead names a place in `agenity.spawn`; whoever names none gets this
+installation, or, when agents may not run here or the program is not here, the first place that takes the agent. Such an agent is an order
+to a place (`internal/places/`), and its container runs the image of `Dockerfile.agent` with `agenity elsewhere`.
+1. The container calls home over one line (`/line` on port 9090, or the hub) with a token that works once.
+2. It fetches its first files. For Claude Code a person then signs in, in the agent's terminal. Only after that comes the repository.
+3. The agent starts. Its tools, its model and git are at `127.0.0.1:9090` in the container, and all go over the line. The daemon adds the
+   key of the model and the account of the git server. The agent pushes to its own branch, `agenity/<name>`, and to no other.
+4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
+   agent of that name goes on from the branch.
 
-So the chart in `deploy/chart/` starts no agent with its settings. `compose.yaml` gives the daemon neither the machine's podman nor the
-agents' programs.
+Claude Code and OpenCode run there. The others need a key of the person beside them. The page shows the place of such an agent and what it
+waits for. A conversation does not move between computers, so *Handoff* refuses there.
+
+**On Kubernetes** there are two ways.
+- **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
+  program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
+  ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
+  (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
+- **One Pod for all,** as in the table: `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws` and an image that also holds the agents' programs. The
+  daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
+
+With its own settings the chart starts no agent. `compose.yaml` gives the daemon neither the machine's podman nor the agents' programs.
 
 ## 4. How a message travels
 
@@ -232,6 +251,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a person chose in the setup | `setup.json` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
+| The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
 | Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
@@ -397,8 +417,9 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 | Port | What | Default |
 |---|---|---|
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
-| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`) and their way to a model (`/model/`). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
+| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
+| 9091 | The program that creates Pods: orders of Agenity, `/healthz` | Only in that program, in the cluster |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS that limits how much each address may ask | Only in that program |
 | 9889 | The relay | Only in that program |
 
@@ -409,6 +430,9 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub of `--hub-url` or of an invitation, and public STUN servers | The daemon | When this Agenity is in a project with others |
+| The hub of `--hub-url` | The daemon; the containers on ioGrid | When agents may run on ioGrid |
+| `build.iogrid.org` | The daemon | When a person connected an ioGrid workspace: what it takes, orders, states |
+| The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
@@ -424,7 +448,7 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | SQLite, not PostgreSQL | It needs no server on a laptop | One replica, no failover |
 | Vault file, not OpenBao | It works without a platform | Whoever reads the state folder reads the secrets |
 | Model calls go straight to the vendor | Claude Code signs in with a person's own plan | Every agent holds a sign-in or a key; nobody counts the use |
-| Agents in one Pod are not separated | It is the only way that works on Kubernetes | **All agents of a workspace share one trust level**, also with the daemon |
+| Agents in one Pod are not separated | It needs nothing of the cluster | **All agents of a workspace share one trust level**, also with the daemon. With `elsewhere.kubernetes.enabled` each has a Pod of its own |
 | The daemon has no company sign-in | `oidc` was started and not finished | One token, or a gate in front |
 | Python: `graphify`, `scripts/lean-coder.py`, `scripts/tool-coder.py` | They are older than the rule | The rule is about new code |
 | Logs are plain text; no metrics, no traces | Not done yet. `internal/ptyhost/server/metrics.go` exists and is not called | A prefix in brackets in the logs. `/healthz`: the version, the number of sessions, how the daemon is set up |

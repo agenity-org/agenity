@@ -1,0 +1,181 @@
+{
+ "from": "https://github.com/iogrid/iogrid/blob/main/docs/contracts/programs-v1/vectors.json",
+ "orders": [
+  {
+   "order": {
+    "image": "ghcr.io/example/app:1",
+    "stays": true,
+    "port": 8080
+   },
+   "complete": {
+    "image": "ghcr.io/example/app:1",
+    "processor": "amd64",
+    "cpus": 1,
+    "memory_mib": 2048,
+    "stays": true,
+    "port": 8080,
+    "copies": 1
+   },
+   "size": 1
+  },
+  {
+   "order": {
+    "name": "speech",
+    "image": "ghcr.io/example/speech@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "cpus": 4,
+    "memory_mib": 8192,
+    "card_memory_mib": 4096,
+    "stays": true,
+    "port": 9000,
+    "ready": "/health",
+    "copies": 2,
+    "country": "DE",
+    "settings": {
+     "MODEL": "small"
+    }
+   },
+   "complete": {
+    "name": "speech",
+    "image": "ghcr.io/example/speech@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "processor": "amd64",
+    "cpus": 4,
+    "memory_mib": 8192,
+    "card_memory_mib": 4096,
+    "stays": true,
+    "port": 9000,
+    "ready": "/health",
+    "checked": true,
+    "copies": 2,
+    "country": "DE",
+    "settings": {
+     "MODEL": "small"
+    },
+    "setting_names": [
+     "MODEL"
+    ]
+   },
+   "size": 4
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "processor": "arm64",
+    "cpus": 1,
+    "memory_mib": 5000,
+    "ends_after_secs": 600,
+    "arguments": [
+     "echo",
+     "hello"
+    ]
+   },
+   "complete": {
+    "image": "busybox",
+    "processor": "arm64",
+    "cpus": 1,
+    "memory_mib": 5000,
+    "ends_after_secs": 600,
+    "copies": 1,
+    "arguments": [
+     "echo",
+     "hello"
+    ]
+   },
+   "size": 3
+  }
+ ],
+ "wrong_orders": [
+  {
+   "order": {
+    "stays": true
+   },
+   "field": "image"
+  },
+  {
+   "order": {
+    "image": "https://example.org/app",
+    "stays": true
+   },
+   "field": "image"
+  },
+  {
+   "order": {
+    "image": "busybox"
+   },
+   "field": "stays"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "ends_after_secs": 60
+   },
+   "field": "stays"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "ends_after_secs": 100000
+   },
+   "field": "ends_after_secs"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "processor": "riscv64"
+   },
+   "field": "processor"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "cpus": 64
+   },
+   "field": "cpus"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "ready": "/health"
+   },
+   "field": "ready"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "port": 80,
+    "ready": "health"
+   },
+   "field": "ready"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "ends_after_secs": 60,
+    "copies": 2
+   },
+   "field": "copies"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "country": "Germany"
+   },
+   "field": "country"
+  },
+  {
+   "order": {
+    "image": "busybox",
+    "stays": true,
+    "settings": {
+     "A-B": "x"
+    }
+   },
+   "field": "settings"
+  }
+ ]
+}

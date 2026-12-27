@@ -9,7 +9,7 @@
 // Agenity opens terminals and runs commands in the container. The container opens nothing in
 // Agenity but the one address for its tools, its model and its repository, and who asks there
 // is decided by the line, not by what the container says. See
-// docs/adr/0006-agents-call-home.md.
+// docs/adr/0007-agents-call-home.md.
 package line
 
 import (

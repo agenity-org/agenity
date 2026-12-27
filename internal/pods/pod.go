@@ -1,0 +1,274 @@
+package pods
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
+)
+
+// The parts of a Pod that this program reads. It writes only the form below.
+type (
+	object = map[string]any
+
+	pod struct {
+		Metadata struct {
+			Name              string            `json:"name"`
+			UID               string            `json:"uid"`
+			ResourceVersion   string            `json:"resourceVersion"`
+			Labels            map[string]string `json:"labels"`
+			Annotations       map[string]string `json:"annotations"`
+			DeletionTimestamp *time.Time        `json:"deletionTimestamp"`
+		} `json:"metadata"`
+		Status struct {
+			Phase      string `json:"phase"`
+			Reason     string `json:"reason"`
+			Message    string `json:"message"`
+			PodIP      string `json:"podIP"`
+			Conditions []struct {
+				Type    string `json:"type"`
+				Status  string `json:"status"`
+				Reason  string `json:"reason"`
+				Message string `json:"message"`
+			} `json:"conditions"`
+			ContainerStatuses []struct {
+				Ready bool           `json:"ready"`
+				State containerState `json:"state"`
+			} `json:"containerStatuses"`
+		} `json:"status"`
+	}
+	containerState struct {
+		Waiting *struct {
+			Reason  string `json:"reason"`
+			Message string `json:"message"`
+		} `json:"waiting"`
+		Terminated *struct {
+			ExitCode   int       `json:"exitCode"`
+			Reason     string    `json:"reason"`
+			Message    string    `json:"message"`
+			FinishedAt time.Time `json:"finishedAt"`
+		} `json:"terminated"`
+	}
+)
+
+// What the Pods of this program are known by.
+const (
+	labelOwner = "agenity.org/pods-of" // whose Pods: the name of the installation
+	labelOrder = "agenity.org/order"   //
+	labelKind  = "agenity.org/runs"    // an agent or a program, for the network policies
+	labelPart  = "app.kubernetes.io/component"
+	partValue  = "agent-pod"        // by it a cluster tells what an agent uses from what Agenity itself does
+	noteName   = "agenity.org/name" // what people call it
+	notePort   = "agenity.org/port" //
+	prefix     = "agenity-"         // of the name of a Pod
+	workspace  = "/workspace"       //
+	homeFolder = "/home/agent"      // of the image of agents
+	claude     = homeFolder + "/.claude"
+	claudeMost = "512Mi" // its settings and conversations, besides the sign-in
+)
+
+// form is the one form that a Pod of this program has. From an order come the image out of the
+// list of the settings, the size, the arguments and the variables, and nothing else.
+func (s *Settings) form(o places.Order) (object, error) {
+	no := func(code, field, message string) (object, error) {
+		return nil, &places.Refusal{Code: code, Field: field, Message: message}
+	}
+	if err := o.Check(); err != nil {
+		return nil, err
+	}
+	image, kind := o.Image, "program"
+	if image == "" {
+		image, kind = s.AgentImage, "agent"
+	} else if !slices.Contains(s.Images, image) {
+		return no(places.NotAllowed, "image", fmt.Sprintf("The settings of this installation do not have the image %q.", o.Image))
+	}
+	switch {
+	case s.CPUs > 0 && o.CPUs > s.CPUs:
+		return no(places.BadOrder, "cpus", fmt.Sprintf("This installation gives a program at most %d processors.", s.CPUs))
+	case s.MemoryMiB > 0 && o.MemoryMiB > s.MemoryMiB:
+		return no(places.BadOrder, "memory_mib", fmt.Sprintf("This installation gives a program at most %d MB of memory.", s.MemoryMiB))
+	case o.Port < 0 || o.Port > 65535 || o.Port > 0 && o.Port < 1024:
+		return no(places.BadOrder, "port", "A program without the rights of root takes requests at a port from 1024 on.")
+	case o.Ready != "" && (o.Port == 0 || !strings.HasPrefix(o.Ready, "/")):
+		return no(places.BadOrder, "ready", "The path for ready begins with / and needs a port.")
+	}
+
+	disk := func(name, most string) object {
+		return object{"name": name, "emptyDir": object{"sizeLimit": most}}
+	}
+	container := object{
+		"name": "main", "image": image, "workingDir": workspace,
+		"resources": object{
+			"requests": object{"cpu": fmt.Sprintf("%dm", o.CPUs*250), "memory": fmt.Sprintf("%dMi", o.MemoryMiB)},
+			"limits":   object{"cpu": strconv.Itoa(o.CPUs), "memory": fmt.Sprintf("%dMi", o.MemoryMiB), "ephemeral-storage": s.disk()},
+		},
+		"securityContext": object{
+			"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "privileged": false,
+			"capabilities": object{"drop": []string{"ALL"}},
+		},
+		"volumeMounts": []object{
+			{"name": "workspace", "mountPath": workspace}, {"name": "home", "mountPath": homeFolder}, {"name": "tmp", "mountPath": "/tmp"},
+		},
+		"terminationMessagePolicy": "FallbackToLogsOnError", // see Pods.Log
+	}
+	volumes := []object{disk("workspace", s.disk()), disk("home", s.disk()), disk("tmp", s.disk())}
+	if kind == "agent" {
+		// A person signs in to Claude there. That stays in memory, and on no disk of a node.
+		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": "claude", "mountPath": claude})
+		volumes = append(volumes, object{"name": "claude", "emptyDir": object{"medium": "Memory", "sizeLimit": claudeMost}})
+	}
+	if len(o.Arguments) > 0 {
+		container["args"] = o.Arguments
+	}
+	if len(o.Settings) > 0 {
+		var env []object
+		for _, name := range slices.Sorted(maps.Keys(o.Settings)) {
+			// $(X) would put another variable there.
+			env = append(env, object{"name": name, "value": strings.ReplaceAll(o.Settings[name], "$(", "$$(")})
+		}
+		container["env"] = env
+	}
+	notes := object{noteName: o.Name}
+	if o.Port > 0 {
+		notes[notePort] = strconv.Itoa(o.Port)
+		container["ports"] = []object{{"containerPort": o.Port}}
+		probe := object{"periodSeconds": 3, "tcpSocket": object{"port": o.Port}}
+		if o.Ready != "" {
+			probe = object{"periodSeconds": 3, "httpGet": object{"port": o.Port, "path": o.Ready}}
+		}
+		container["readinessProbe"] = probe
+	}
+	spec := object{
+		"restartPolicy":                 "Never", // an agent that ended says so, and the lead decides
+		"automountServiceAccountToken":  false,
+		"enableServiceLinks":            false, // they name other services of the namespace
+		"terminationGracePeriodSeconds": 20,
+		"securityContext": object{
+			"runAsNonRoot": true, "runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000,
+			"seccompProfile": object{"type": "RuntimeDefault"},
+		},
+		"containers": []object{container},
+		"volumes":    volumes,
+	}
+	if o.Processor != "" {
+		spec["nodeSelector"] = object{"kubernetes.io/arch": o.Processor}
+	}
+	if !o.Stays {
+		spec["activeDeadlineSeconds"] = max(int(o.EndsAfter/time.Second), 1)
+	}
+	if len(s.PullSecrets) > 0 {
+		var all []object
+		for _, name := range s.PullSecrets {
+			all = append(all, object{"name": name})
+		}
+		spec["imagePullSecrets"] = all
+	}
+	return object{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": object{
+			"name": prefix + o.ID,
+			"labels": object{
+				labelOwner: s.Owner, labelOrder: o.ID, labelKind: kind, labelPart: partValue,
+				"app.kubernetes.io/name": "agenity-" + kind, "app.kubernetes.io/managed-by": "agenity",
+			},
+			"annotations": notes,
+		},
+		"spec": spec,
+	}, nil
+}
+
+func (s *Settings) disk() string { return cmp.Or(s.Disk, "10Gi") }
+
+// why is what a container of the cluster waits for, in words for people.
+var why = map[string]string{
+	"ErrImagePull":               "The cluster cannot fetch the image.",
+	"ImagePullBackOff":           "The cluster cannot fetch the image. It tries again.",
+	"InvalidImageName":           "The name of the image in the settings is wrong.",
+	"CreateContainerConfigError": "The cluster cannot start the container.",
+	"CreateContainerError":       "The cluster cannot start the container.",
+	"RunContainerError":          "The cluster cannot start the container.",
+}
+
+// status is what a Pod says about its program.
+func (p *pod) status() places.Status {
+	s := places.Status{ID: p.Metadata.Labels[labelOrder], Name: p.Metadata.Annotations[noteName], State: places.Waiting, Runs: 1}
+	var in containerState
+	ready := false
+	if len(p.Status.ContainerStatuses) > 0 {
+		in, ready = p.Status.ContainerStatuses[0].State, p.Status.ContainerStatuses[0].Ready
+	}
+	if t := in.Terminated; t != nil {
+		s.ExitCode = &t.ExitCode
+	}
+	moved := slices.Contains([]string{"Evicted", "NodeLost", "NodeShutdown", "Terminated", "Preempting", "NodeAffinity"}, p.Status.Reason)
+	scheduled := false
+	for _, c := range p.Status.Conditions {
+		moved = moved || c.Type == "DisruptionTarget" && c.Status == "True"
+		if c.Type == "PodScheduled" {
+			scheduled = c.Status == "True"
+			if !scheduled {
+				s.Reason = c.Message
+			}
+		}
+	}
+	switch {
+	case p.Metadata.DeletionTimestamp != nil: // it ends because of that, whatever its code is
+		s.State, s.ExitCode = places.Stopping, nil
+	case p.Status.Phase == "Succeeded":
+		s.State = places.Ended
+	case p.Status.Phase == "Failed":
+		switch {
+		case moved:
+			s.State, s.Reason = places.Gone, "The computer of the cluster went away with it."
+		case p.Status.Reason == "DeadlineExceeded":
+			s.State, s.Reason = places.Stopped, "Its time was up."
+		case in.Terminated != nil && in.Terminated.Reason == "OOMKilled":
+			s.State, s.Reason = places.Failed, "It needed more memory than it had."
+		case in.Terminated != nil:
+			s.State, s.Reason = places.Ended, lastLine(in.Terminated.Message)
+		default:
+			s.State, s.Reason = places.Failed, cmp.Or(p.Status.Message, p.Status.Reason)
+		}
+	case p.Status.Phase == "Running":
+		if s.State = places.Starting; ready {
+			s.State = places.Ready
+			if port := p.Metadata.Annotations[notePort]; port != "" {
+				s.Address = "http://" + net.JoinHostPort(p.Status.PodIP, port)
+			}
+		}
+	case scheduled:
+		s.State = places.Fetching
+		if w := in.Waiting; w != nil && why[w.Reason] != "" {
+			s.Reason = why[w.Reason]
+			if w.Message != "" { // else only the events of the cluster would say more
+				s.Reason += " It says: " + lastLine(w.Message)
+			}
+			if w.Reason == "InvalidImageName" || w.Reason == "CreateContainerConfigError" {
+				s.State = places.Failed
+			}
+		}
+	}
+	return s
+}
+
+// last is the end of what the program wrote, once it ended with an error.
+func (p *pod) last() string {
+	if len(p.Status.ContainerStatuses) > 0 {
+		if t := p.Status.ContainerStatuses[0].State.Terminated; t != nil {
+			return t.Message
+		}
+	}
+	return ""
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	last := lines[len(lines)-1]
+	return last[:min(len(last), 300)]
+}

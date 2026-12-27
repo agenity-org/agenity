@@ -1,9 +1,11 @@
 package runtime
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -33,10 +35,15 @@ type ProviderChoice struct {
 	Accounts []AccountChoice `json:"accounts"`
 }
 
-// PlaceChoice is a place with the accounts that are stored for it.
+// PlaceChoice is a place with the accounts that are stored for it. In it Ready says that an
+// agent can start there now, and PerHour is what the computer of one agent costs.
 type PlaceChoice struct {
 	register.Place
 	Accounts []AccountChoice `json:"accounts,omitempty"`
+	// Missing is a sentence for people about why no agent can start there, and Code the same
+	// for programs: see the codes in internal/places.
+	Missing string `json:"missing,omitempty"`
+	Code    string `json:"code,omitempty"`
 }
 
 // AccountChoice is a stored key or sign-in.
@@ -67,10 +74,40 @@ func (r *Runtime) Choices() Choices {
 	for _, s := range set.Providers {
 		c.Providers = append(c.Providers, ProviderChoice{s, r.accountsOf(s.Account)})
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	for _, p := range set.Places {
-		c.Places = append(c.Places, PlaceChoice{p, r.accountsOf(p.Account)})
+		one := PlaceChoice{Place: p, Accounts: r.accountsOf(p.Account)}
+		if p.ID != "here" {
+			one.Missing, one.Code = r.farOffer(ctx, p.ID, one.Accounts)
+			one.Ready = p.Ready && one.Missing == ""
+			var brought bool
+			one.PerHour, brought = r.farPlace(p.ID)
+			one.Brought = p.Brought || brought
+		}
+		c.Places = append(c.Places, one)
+	}
+	far := slices.ContainsFunc(c.Places, func(p PlaceChoice) bool { return p.ID != "here" && p.Ready })
+	for i, p := range c.Programs { // the containers in the other places have it
+		c.Programs[i].Installed = p.Installed || far && runsElsewhere(p.Program)
 	}
 	return c
+}
+
+// PlaceFor is where an agent starts when nobody names a place: here when agents may run here
+// and its program is here, else the first other place that takes it.
+func (r *Runtime) PlaceFor(slug string) string {
+	program, _ := register.Current().Program(slug)
+	all := r.Choices().ForAgents().Places
+	if !runsElsewhere(program) || r.installed(program) && slices.ContainsFunc(all, func(p PlaceChoice) bool { return p.ID == "here" }) {
+		return ""
+	}
+	for _, p := range all {
+		if p.ID != "here" {
+			return p.ID
+		}
+	}
+	return ""
 }
 
 func (r *Runtime) accountsOf(kind string) []AccountChoice {
@@ -140,6 +177,7 @@ func (c Choices) ForAgents() Choices {
 	}
 	for _, p := range c.Places {
 		if p.Ready && c.setup.MayRunIn(p.Place) && (p.Account == "" || len(p.Accounts) > 0) {
+			p.Address, p.GetKey = "", ""
 			out.Places = append(out.Places, p)
 		}
 	}

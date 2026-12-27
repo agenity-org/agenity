@@ -140,6 +140,9 @@ func (s *Server) buildMux() *http.ServeMux {
 	if s.rt != nil {
 		mux.HandleFunc("/model/", s.handleModel)
 	}
+	if s.Line != nil {
+		mux.Handle("/line", s.Line)
+	}
 	mux.HandleFunc("/mcp/ws", s.handleWS)
 	mux.HandleFunc("/mcp/rpc", s.handleRPC)
 	// #478 Wave M2 — Anthropic MCP Streamable HTTP transport. POST
@@ -164,6 +167,9 @@ func (s *Server) buildMux() *http.ServeMux {
 	})
 	return mux
 }
+
+// Handler is what the listeners answer with, for calls that come in another way.
+func (s *Server) Handler() http.Handler { return s.buildMux() }
 
 // stopHTTP closes every HTTP listener bound by StartHTTP +
 // AddHTTPListener. Idempotent.

@@ -1,0 +1,321 @@
+package runtime
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Git for an agent on another computer. Its container has no account of anybody: it asks the
+// daemon over its line, for one repository, and the daemon adds the account on the way to the
+// git server (an adapter in front of the server, with the least that the agent needs). It can
+// fetch all of that repository, and push to its own branch.
+
+// serveRepository passes the three requests of git on, and nothing else.
+func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run *farRun) {
+	what := strings.TrimPrefix(req.URL.Path, farRepository)
+	service := strings.TrimPrefix(what, "/")
+	if what == "/info/refs" {
+		service = req.URL.Query().Get("service")
+	}
+	encoded := req.Header.Get("Content-Encoding")
+	switch asks := what == "/info/refs" && req.Method == http.MethodGet; {
+	case run.Repo == "":
+		http.Error(w, "This agent was started without a repository.", http.StatusNotFound)
+		return
+	case !asks && (what != "/git-upload-pack" && what != "/git-receive-pack" || req.Method != http.MethodPost),
+		service != "git-upload-pack" && service != "git-receive-pack":
+		http.Error(w, "On this way an agent can fetch and push, and nothing else.", http.StatusNotFound)
+		return
+	case encoded != "" && (encoded != "gzip" || service == "git-receive-pack"):
+		http.Error(w, "Agenity cannot read this request.", http.StatusUnsupportedMediaType)
+		return
+	case what == "/git-receive-pack":
+		body, no := readPush(req.Body, "refs/heads/"+run.Branch)
+		if no != nil {
+			no.answer(w, req.Body)
+			return
+		}
+		req.Body = io.NopCloser(body)
+	}
+	to, err := url.Parse(dotGit(run.Repo) + what)
+	if err != nil {
+		http.Error(w, "The address of the repository cannot be read.", http.StatusBadGateway)
+		return
+	}
+	if what == "/info/refs" {
+		to.RawQuery = url.Values{"service": {service}}.Encode()
+	}
+	login, has := r.farLogin(run)
+	(&httputil.ReverseProxy{
+		FlushInterval: -1, // git shows how far it is
+		Transport:     gitWay,
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.Out.URL, p.Out.Host = to, to.Host
+			sent := p.Out.Header
+			p.Out.Header = http.Header{"User-Agent": {"git/agenity"}}
+			for _, name := range []string{"Accept", "Content-Type", "Content-Encoding", "Git-Protocol"} {
+				if v := sent.Values(name); len(v) > 0 {
+					p.Out.Header[name] = v
+				}
+			}
+			if has {
+				user, password, _ := strings.Cut(strings.TrimPrefix(login.env(), login.variable+"="), ":")
+				p.Out.SetBasicAuth(user, password)
+			}
+		},
+		ModifyResponse: func(res *http.Response) error {
+			for _, name := range []string{"Set-Cookie", "Www-Authenticate", "Location"} {
+				res.Header.Del(name)
+			}
+			say := ""
+			switch {
+			case res.StatusCode/100 == 3: // to somewhere that the account is not for
+				say, res.StatusCode = "The repository has another address now. Start the agent with that one.", http.StatusBadGateway
+			case (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound) && !has:
+				say, res.StatusCode = "The git server wants an account for this, and Agenity has none for this agent. A person can add one under Accounts.", http.StatusForbidden
+			case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+				// Not 401: git would ask for a password, and nobody there has one.
+				say, res.StatusCode = "The git server refuses the account that Agenity has for it.", http.StatusForbidden
+			default:
+				return nil
+			}
+			_ = res.Body.Close()
+			res.Status, res.ContentLength = "", int64(len(say)+1)
+			res.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Length": {strconv.Itoa(len(say) + 1)}}
+			res.Body = io.NopCloser(strings.NewReader(say + "\n"))
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { // the error can have the address in it
+			http.Error(w, "The git server gives no answer.", http.StatusBadGateway)
+		},
+	}).ServeHTTP(w, req)
+}
+
+// gitWay is http.DefaultTransport without its own gzip, so that all passes as it is.
+var gitWay = func() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableCompression = true
+	return t
+}()
+
+// farAccount is the account that an agent begins with elsewhere: the one that was picked, else
+// that of the project, else the one that counts for new work.
+func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
+	if spec.noAccount || spec.RepoURL == "" {
+		return boundAccount{}
+	}
+	logins, server := gitLogins(r.stateDir), GitServer(spec.RepoURL)
+	if i := slices.IndexFunc(logins, func(l gitLogin) bool { return l.id == spec.GitProvider && GitServer(l.address) == server }); i >= 0 {
+		return boundAccount{server, logins[i].id, logins[i].login}
+	}
+	if _, its, err := accountsFor(r.stateDir, spec.RepoURL); err == nil && its != nil {
+		return *its
+	}
+	if l, ok := chooseLogin(logins, spec.RepoURL, ""); ok {
+		return boundAccount{server, l.id, l.login}
+	}
+	return boundAccount{}
+}
+
+// farLogin is the login that the daemon uses for the repository of a run: that of the account
+// that it began with, and when a person removed that one, not that of somebody else.
+func (r *Runtime) farLogin(run *farRun) (gitLogin, bool) {
+	if run.NoAccount {
+		return gitLogin{}, false
+	}
+	return (&project{Accounts: []boundAccount{run.Account}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
+}
+
+// farRepositoryFor is what an agent that the agent called name starts elsewhere works on: the
+// repository of name, with the same account. noAccount says that name itself has none for its
+// server. An agent can write any address into its clone, and must not get at another repository
+// that way.
+func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount bool) {
+	r.mu.Lock()
+	info, err := r.agentLocked(name)
+	if err != nil {
+		r.mu.Unlock()
+		return "", "", true
+	}
+	repo, cwd, real := info.RepoURL, info.Cwd, info.folder.real
+	var far *farRun
+	if d := r.desired[info.AgentID]; d != nil {
+		far, account = d.far, d.spec.GitProvider
+	}
+	r.mu.Unlock()
+	if far != nil {
+		login, has := r.farLogin(far)
+		return far.Repo, login.id, !has
+	}
+	if repo == "" {
+		repo = r.deriveRepoURL(cwd)
+	}
+	all := r.sharedHome() // it works as the person, with all accounts of the person
+	clone, ok := r.cloneOf(real)
+	if !ok && all {
+		return repo, account, false
+	}
+	if !ok {
+		return repo, "", true
+	}
+	r.workspaceMu.Lock()
+	defer r.workspaceMu.Unlock()
+	servers, err := readCloneServers(r.stateDir)
+	if !all && (err != nil || !slices.Contains(servers[filepath.Base(clone)], GitServer(repo))) {
+		return repo, "", true
+	}
+	projects, err := readProjects(r.stateDir)
+	if err != nil {
+		return repo, "", true
+	}
+	login, has := projects[filepath.Base(clone)].loginOf(gitLogins(r.stateDir), repo, "")
+	return repo, login.id, !has
+}
+
+// publicRepository says whether everybody can read a repository. In doubt not.
+func publicRepository(ctx context.Context, repo string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dotGit(repo)+"/info/refs?service=git-upload-pack", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", "git/agenity") // some servers show others a page
+	res, err := (&http.Client{Transport: gitWay}).Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusOK && res.Header.Get("Content-Type") == "application/x-git-upload-pack-advertisement"
+}
+
+// farGitConfig makes git in the container ask the daemon for its repository, and names whose
+// commits these are, as in the clones of here.
+func (r *Runtime) farGitConfig(run *farRun) string {
+	id := nobody
+	if login, has := r.farLogin(run); has {
+		if providers, err := LoadGitProviders(r.stateDir); err == nil {
+			for _, p := range providers {
+				if p.CommitName != "" && p.login().variable == login.variable {
+					id = gitIdentity{p.CommitName, p.CommitEmail}
+				}
+			}
+		}
+	}
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ")
+	text := fmt.Sprintf("[user]\n\tname = \"%s\"\n\temail = \"%s\"\n[push]\n\tdefault = current\n\tautoSetupRemote = true\n[advice]\n\tdetachedHead = false\n",
+		quoted.Replace(id.name), quoted.Replace(id.email))
+	if run.Repo != "" {
+		text += fmt.Sprintf("[url \"%s\"]\n\tinsteadOf = \"%s\"\n", farAddress+farRepository, quoted.Replace(dotGit(run.Repo)))
+	}
+	return text
+}
+
+var pushLine = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$`)
+
+// noPush is a push that does not go on, and what the server would say about it.
+type noPush struct {
+	refs         []string
+	report, band bool
+	why          string
+}
+
+// readPush reads what a push asks for, which stands before the files, and returns all of it
+// again. Only one branch may change, and it may not go.
+func readPush(body io.Reader, branch string) (io.Reader, *noPush) {
+	var read bytes.Buffer
+	in := bufio.NewReader(body)
+	no := &noPush{}
+	refuse := func(why string) (io.Reader, *noPush) {
+		no.why = why
+		return nil, no
+	}
+	first, why := true, ""
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			return refuse("this is no push")
+		}
+		n, err := strconv.ParseUint(string(size[:]), 16, 16)
+		if err != nil || n > 0 && n < 5 || read.Len()+int(n) > 1<<20 {
+			return refuse("this is no push")
+		}
+		read.Write(size[:])
+		if n == 0 {
+			break
+		}
+		line := make([]byte, n-4)
+		if _, err := io.ReadFull(in, line); err != nil {
+			return refuse("this is no push")
+		}
+		read.Write(line)
+		text, can, more := strings.Cut(string(line), "\x00")
+		text = strings.TrimSuffix(text, "\n")
+		if first && more {
+			all := strings.Fields(can)
+			no.report = slices.Contains(all, "report-status") || slices.Contains(all, "report-status-v2")
+			no.band = slices.Contains(all, "side-band-64k")
+			if slices.Contains(all, "push-options") { // some servers merge when one asks for it
+				why = "an agent on another computer pushes without options"
+			}
+		} else if more {
+			return refuse("this is no push")
+		}
+		if strings.HasPrefix(text, "shallow ") {
+			continue
+		}
+		first = false
+		m := pushLine.FindStringSubmatch(text)
+		if m == nil { // a signed push, for example
+			return refuse("Agenity cannot read this push")
+		}
+		no.refs = append(no.refs, m[3])
+		switch {
+		case m[3] != branch:
+			why = "this agent pushes to " + strings.TrimPrefix(branch, "refs/heads/") + " only"
+		case strings.Trim(m[2], "0") == "":
+			why = "the branch of an agent stays: the next one goes on from it"
+		}
+	}
+	if why != "" {
+		return refuse(why)
+	}
+	return io.MultiReader(&read, in), nil
+}
+
+// answer says no as a git server does, so that git shows why.
+func (no *noPush) answer(w http.ResponseWriter, rest io.Reader) {
+	_, _ = io.Copy(io.Discard, rest) // git hears nothing before it has sent all
+	if !no.report || len(no.refs) == 0 {
+		http.Error(w, no.why, http.StatusForbidden)
+		return
+	}
+	line := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	report := line("unpack ok\n")
+	for _, ref := range no.refs {
+		report += line("ng " + ref + " " + no.why + "\n")
+	}
+	report += "0000"
+	if no.band {
+		all := report
+		for report = ""; all != ""; {
+			n := min(len(all), 60000)
+			report, all = report+line("\x01"+all[:n]), all[n:]
+		}
+		report += "0000"
+	}
+	w.Header().Set("Content-Type", "application/x-git-receive-pack-result")
+	_, _ = io.WriteString(w, report)
+}

@@ -1,0 +1,65 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/agenity-org/agenity/internal/pods"
+)
+
+var podsSettings = pods.Settings{Say: log.Printf}
+
+var podsListen, podsFrom string
+
+var podsCmd = &cobra.Command{
+	Use:    "pods",
+	Short:  "The small program that starts agents as Pods on Kubernetes (used by the Helm chart; not interactive)",
+	Hidden: true,
+	Args:   cobra.NoArgs,
+	RunE:   func(*cobra.Command, []string) error { return runPods() },
+}
+
+func init() {
+	f, s := podsCmd.Flags(), &podsSettings
+	f.StringVar(&podsListen, "listen", ":9091", "where Agenity hands in its orders")
+	f.StringVar(&podsFrom, "from", "", "the service account of Agenity, system:serviceaccount:<namespace>:<name>. Nobody else gets anything")
+	f.StringVar(&s.Owner, "owner", "agenity", "the name of the installation. It knows its Pods by it")
+	f.StringVar(&s.AgentImage, "agent-image", "", "the image of agents")
+	f.StringSliceVar(&s.Images, "image", nil, "another image that an order may name; more than once for more")
+	f.IntVar(&s.CPUs, "most-cpus", 4, "the most processors for one Pod")
+	f.IntVar(&s.MemoryMiB, "most-memory", 8192, "the most memory for one Pod, in MB")
+	f.StringVar(&s.Disk, "most-disk", "10Gi", "the most disk space for one Pod")
+	f.IntVar(&s.Pods, "most-pods", 20, "the most Pods at the same time")
+	f.StringSliceVar(&s.PullSecrets, "pull-secret", nil, "a Secret with which the cluster fetches the images")
+	rootCmd.AddCommand(podsCmd)
+}
+
+func runPods() error {
+	if podsFrom == "" || podsSettings.AgentImage == "" {
+		return errors.New("--from and --agent-image are needed: the Helm chart gives them")
+	}
+	cluster, own, err := pods.InCluster()
+	if err != nil {
+		return err
+	}
+	podsSettings.Namespace = own
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	p := pods.New(cluster, podsSettings)
+	go p.Run(ctx)
+	s := &http.Server{Addr: podsListen, Handler: &pods.Handler{Pods: p, From: podsFrom}, ReadHeaderTimeout: 10 * time.Second}
+	defer context.AfterFunc(ctx, func() { _ = s.Close() })()
+	log.Printf("Agenity starts its Pods in %s, for %s", podsSettings.Namespace, podsFrom)
+	if err := s.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

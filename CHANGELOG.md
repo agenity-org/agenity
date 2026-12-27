@@ -20,6 +20,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You choose the voice.** Under "Settings", "Voice", you say first how good it should be, then where it runs, and try it right there: your browser; small models on your own machine, where what you say stays; better ones at ioGrid, as soon as ioGrid offers them; or a service of your own by its address. One can listen and another speak. You can also switch it off, and on again later.
 - **The small voice needs no account.** Agenity fetches it once, about 1 GB, and runs it in a container of its own with up to 2 GB of memory. It understands 14 languages and speaks English. It needs podman or Docker; without them the choice says what to do.
 - **An installation can bring its own voices** as files of `kind: voice` ([example](README.md)).
+- **Agents can run on other computers.** Your lead can start a helper in a Pod of its own on Kubernetes. You see no difference: the same terminal, messages and tickets, and what it costs stands in the same list. The agent works on a branch of its own, `agenity/<its name>`, and pushes after each step. When its computer goes away, your lead hears it and starts another one, which goes on from the branch.
+- **None of your accounts goes there.** The model and the Git server are reached through Agenity. For Claude Code you sign in once in the terminal of that agent; the sign-in stays on that computer and goes away with it.
+- **The Helm chart can give each agent a Pod** (`elsewhere.kubernetes.enabled`, off by default, Kubernetes 1.30 or newer). A small second program creates them, and a rule in the cluster holds it to one harmless form of Pod.
+- **ioGrid is prepared as a place for agents.** It takes none yet; the page says what is missing.
 
 ### Changed
 
@@ -28,10 +32,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **A lead keeps the state of its work in tickets,** one for each piece. Where the repository has none, it writes a file as before.
 - **The settings can be read on a phone.** Their sections lie in a row at the top there.
 - **On a hub nobody sees everybody any more.** Until now each Agenity with `--hub-url` appeared in the team `default` of every other one there, and a message to it went to an agent called `inbox`. Now only the members of a project find each other. The peer list of the hub (`/v1/registry/`) is gone.
+- Remote Control of Claude Code is off in the image of the agents. You reach an agent through Agenity.
+- The setting `CHEPHERD_SPAWNER` knows `podman-sidecar` and `local` only. If you have `operator` or `direct` there, take it out: neither ever started an agent.
 
 ### Fixed
 
 - **A new token for the same Git server no longer replaces the account of somebody else there.**
+
+### Removed
+
+- The unused programs of `cmd/iogrid/`, and the rights in the cluster that the Helm chart could give to Agenity.
 
 ## [0.18.0] — 2026-12-27
 

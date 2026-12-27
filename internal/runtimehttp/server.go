@@ -1133,6 +1133,20 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
 }
 
+// repositoryElsewhere is the address that an agent on another computer gets its code from. A
+// folder of this machine does not go there.
+func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, error) {
+	if cloneURL != "" || providerID != string(runtime.GitProviderEmbedded) || !reachesEmbeddedGiteaFn(s.rt) {
+		return cloneURL, nil
+	}
+	name := cmp.Or(repoNameFromCwd(cwd), "workspace")
+	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
+	if err != nil {
+		return "", fmt.Errorf("embedded gitea: %w", err)
+	}
+	return info.CloneURLForRepo(name), nil
+}
+
 // cloneRun is a clone in progress.
 type cloneRun struct {
 	done chan struct{}
@@ -1300,6 +1314,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			RoleID           string                 `json:"role_id"` // see wizardRole
 			Goal             string                 `json:"goal"`    // it leads, see runtime.Plan
 			Skills           []string               `json:"owned_skills"`
+			Place            string                 `json:"place"` // where it runs, see Runtime.PlaceFor
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1316,7 +1331,12 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		cwd, err := s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
+		var cwd string
+		if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+			req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
+		} else {
+			cwd, err = s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
+		}
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1359,6 +1379,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			// lossless repo URL (dashboard repo link is exact, not decoded
 			// from the cwd-encoded path).
 			RepoURL: req.CloneURL,
+			Where:   req.Place,
 			Goal:    req.Goal,
 			Skills:  req.Skills,
 		})

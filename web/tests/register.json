@@ -498,7 +498,26 @@
    "about": "Computers of other people, for little money. The owner of such a computer can read what runs there, so only work that may be public goes there.",
    "trust": "stranger",
    "account": "iogrid-api",
-   "ready": false
+   "address": "https://build.iogrid.org",
+   "get_key": "https://iogrid.org",
+   "ready": false,
+   "levels": [
+    "standard"
+   ],
+   "missing": "This installation has no way there. Whoever runs it can set one up.",
+   "code": "not_possible"
+  },
+  {
+   "id": "kubernetes",
+   "name": "Kubernetes",
+   "about": "Each agent gets a Pod of its own in the cluster of this installation.",
+   "trust": "own",
+   "ready": false,
+   "levels": [
+    "standard"
+   ],
+   "missing": "This installation has no way there. Whoever runs it can set one up.",
+   "code": "not_possible"
   }
  ],
  "skills": [

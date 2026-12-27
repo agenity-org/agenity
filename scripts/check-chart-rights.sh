@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The Helm chart gives the daemon's Pod no rights in the cluster unless somebody
-# asks for them. Agents that run beside the daemon in that Pod could use them.
+# The Helm chart gives the daemon's Pod no rights in the cluster: agents that run beside the
+# daemon in that Pod could use them. With agents in Pods of their own, a second account may
+# create Pods, and it may do nothing else.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,11 +15,38 @@ if [ -n "$by_default" ]; then
 	exit 1
 fi
 
-# The switch still works, so the check above looks for the right thing.
-asked=$(roles --set rbac.agentSpawn=true)
-if [ "$asked" != $'kind: Role\nkind: RoleBinding' ]; then
-	printf 'FAIL: rbac.agentSpawn=true gives:\n%s\n' "$asked"
+# The rights with agents in Pods of their own, and who gets them.
+asked=$(helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true |
+	{ grep -E -A1 '^    resources: |^  - kind: ServiceAccount$' || true; } | grep -E 'resources:|verbs:|name:' | sed 's/^ *//')
+want='resources: ["pods"]
+verbs: ["create", "get", "list", "watch", "delete"]
+name: chepherd-pods'
+if [ "$asked" != "$want" ]; then
+	printf 'FAIL: with elsewhere.kubernetes.enabled=true the chart gives:\n%s\n' "$asked"
 	exit 1
 fi
 
-echo "OK: the chart gives rights in the cluster only with rbac.agentSpawn=true"
+# The right to create Pods never comes without the policy that holds it to one form, and no
+# image without a fixed tag.
+on() { helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true "$@" 2>&1; }
+if [ "$(on | grep -cE '^kind: ValidatingAdmissionPolicy(Binding)?$')" != 2 ]; then
+	echo "FAIL: elsewhere.kubernetes.enabled=true comes without the policy for the form of the Pods"
+	exit 1
+fi
+# A cluster with a policy of its own gets nothing that counts outside the namespace.
+if on --set elsewhere.kubernetes.admissionPolicy=false | grep -E '^kind: (Cluster|ValidatingAdmission)'; then
+	echo "FAIL: without its own policy the chart still has an object of the whole cluster"
+	exit 1
+fi
+if on | grep -E '^kind: Cluster'; then
+	echo "FAIL: the chart gives a right in the whole cluster"
+	exit 1
+fi
+for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images={example.org/speech}'; do
+	if on --set "$wrong" | grep -q '^kind: '; then
+		echo "FAIL: the chart takes an image without a fixed tag: $wrong"
+		exit 1
+	fi
+done
+
+echo "OK: the daemon has no rights in the cluster, and the program that creates Pods has the few that it needs"

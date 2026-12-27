@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,7 +189,7 @@ func (d *desired) infoLocked() *SessionInfo {
 		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		ComingBack: why, Halt: halt,
+		ComingBack: why, Halt: halt, Where: d.spec.Where,
 	}
 }
 
@@ -237,11 +238,17 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	}
 	// When none runs, waiting would free nothing.
 	if free, known := r.freeMemory(); known && free < memoryForOne && runs {
-		for _, d := range due {
+		due = slices.DeleteFunc(due, func(d *desired) bool {
+			if d.spec.Where != "" { // it needs none here
+				return false
+			}
 			d.state, d.next, d.output = stateWaiting, time.Now().Add(r.pace.memory), ""
 			d.lastError = fmt.Sprintf("not enough memory: %d MiB are free, one more agent needs %d", free>>20, memoryForOne>>20)
+			return true
+		})
+		if len(due) == 0 {
+			return nil, r.pace.memory
 		}
-		return nil, r.pace.memory
 	}
 	first := due[0]
 	for _, d := range due[1:] {

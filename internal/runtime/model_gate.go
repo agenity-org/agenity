@@ -21,7 +21,8 @@ import (
 // above it, is used up.
 var ErrSpent = errors.New("the money is used up")
 
-// Spent is what an agent has used, in tokens and in US dollars. In includes Cached and Written.
+// Spent is what an agent has used, in tokens and in US dollars. In includes Cached and Written,
+// and USD includes Place.
 type Spent struct {
 	Calls   int64   `json:"calls"`
 	In      int64   `json:"in"`
@@ -31,10 +32,11 @@ type Spent struct {
 	Guessed int64   `json:"guessed,omitempty"` // calls whose answer did not say how much it was
 	NoPrice int64   `json:"no_price,omitempty"`
 	Written int64   `json:"written,omitempty"` // what the maker put into its cache and takes more for
+	Place   float64 `json:"place,omitempty"`   // its computer, when that is another one
 }
 
 func (s Spent) plus(o Spent) Spent {
-	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice, s.Written + o.Written}
+	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice, s.Written + o.Written, s.Place + o.Place}
 }
 
 // ModelCall is the way of one call to the maker of a model.

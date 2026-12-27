@@ -297,9 +297,6 @@ func (r *Runtime) startClaude(home, from string, command ...string) (s *session.
 	if err != nil {
 		return nil, nil, err
 	}
-	if art.PodName != "" {
-		return nil, nil, errors.New("Claude cannot sign in from a pod of its own yet")
-	}
 	where := ""
 	if bare {
 		where = cmp.Or(home, r.stateDir)

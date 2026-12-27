@@ -176,6 +176,7 @@
 
     {#if s.coming_back}<div class="note" role="status">{comingBack(s)}</div>
     {:else if agentHalt(s)}<div class="note" role="status">{haltAdvice(s)}</div>
+    {:else if s.far?.says && !s.exited}<div class="note" role="status">{s.far.says}</div>
     {:else if s.note}<div class="note">{s.note}</div>{/if}
 
     {#if geomean != null}
@@ -197,7 +198,8 @@
       <div class="fact"><span>Idle</span><b>{fmtIdle(s.idle_seconds)}</b></div>
       <div class="fact"><span>5m I/O</span><b>{fmtBytes(s.bytes_5m)}</b></div>
       <div class="fact"><span>Total</span><b>{fmtBytes(s.total_bytes)}</b></div>
-      <div class="fact"><span>PID</span><b>{s.pid ?? '—'}</b></div>
+      {#if s.where}<div class="fact"><span>Runs on</span><b>{s.far?.place ?? s.where}</b></div>
+      {:else}<div class="fact"><span>PID</span><b>{s.pid ?? '—'}</b></div>{/if}
       {#if s.branch}<div class="fact wide"><span>Branch</span><b class="mono">{s.branch}</b></div>{/if}
       {#if repoUrl}
         <div class="fact wide">

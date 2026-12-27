@@ -47,10 +47,11 @@ type desired struct {
 	tookFrom     string // the ID of the agent that handed it over
 	rounds       bool   // it looks after its team by itself; see BootstrapShepherd
 	icon         string
-	runsOn       string // the choice of its model at its last start, see ModelFor
-	spent, below Spent  // what it has used, and what those that it started have used
-	plan         *Plan  // of a lead, see plan.go
-	leadGone     string // the name of the lead that was above it, see withoutLeadLocked
+	runsOn       string  // the choice of its model at its last start, see ModelFor
+	spent, below Spent   // what it has used, and what those that it started have used
+	plan         *Plan   // of a lead, see plan.go
+	far          *farRun // on another computer, see elsewhere.go
+	leadGone     string  // the name of the lead that was above it, see withoutLeadLocked
 	paused       bool
 	home         string // the name whose home it has: a rename does not move the home
 	place        string // see placeLocked
@@ -123,6 +124,8 @@ type savedSpec struct {
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
 	Home          string          `json:"home"`
+	Where         string          `json:"where,omitempty"`
+	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
 }
 
@@ -182,11 +185,12 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
+		Where: d.spec.Where, Far: d.far,
 	}
-	if d.spent.Calls > 0 {
+	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
 	}
-	if d.below.Calls > 0 {
+	if d.below != (Spent{}) {
 		s.Below = new(d.below)
 	}
 	if !kept(s.Agent, s.Args) {
@@ -250,7 +254,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		s.Below = &Spent{}
 	}
 	return &desired{
-		memberships: in, plan: s.Plan, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
@@ -261,7 +265,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
-			startedBy: s.StartedBy, further: s.Further,
+			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
 	}, nil
 }
