@@ -136,7 +136,7 @@ func TestTheExamplesInTheReadme(t *testing.T) {
 	if !ok || len(s.Problems) > 0 || Fits(opencode, house) != OpenAIChat || house.Models[0].Price.Out != 1.20 {
 		t.Errorf("%+v, problems %v", house, s.Problems)
 	}
-	if voice, _ := s.Provider("voice"); voice.Speech == nil || voice.Speech.Voices[0] != "anna" || voice.Speech.KeyFile == "" {
+	if voice, _ := s.Provider("voice"); voice.Speech == nil || voice.Speech.Voices[0] != "anna" || voice.KeyFile == "" {
 		t.Errorf("%+v", voice)
 	}
 }
@@ -144,12 +144,14 @@ func TestTheExamplesInTheReadme(t *testing.T) {
 func TestWhatASourceNeedsToTalk(t *testing.T) {
 	offers := map[string]string{OpenAIAudio: "https://voice.example/v1"}
 	for why, p := range map[string]Provider{
-		"speech needs offers":    {Speech: &Speech{Listen: "ear"}},
-		"the model that listens": {Offers: offers, Speech: &Speech{}},
-		"speech needs voices":    {Offers: offers, Speech: &Speech{Speak: "mouth"}},
-		"is no full path":        {Offers: offers, Speech: &Speech{Listen: "ear", KeyFile: "key"}},
-		"such as en":             {Offers: offers, Speech: &Speech{Listen: "ear", Languages: []string{"en-US"}}},
-		"":                       {Offers: offers, Speech: &Speech{Listen: "ear"}},
+		"speech needs offers":     {Speech: &Speech{Listen: "ear"}},
+		"the model that listens":  {Offers: offers, Speech: &Speech{}},
+		"speech needs voices":     {Offers: offers, Speech: &Speech{Speak: "mouth"}},
+		"want the full path":      {Offers: offers, KeyFile: "key"},
+		"a source that takes one": {Offers: map[string]string{Own: ""}, KeyFile: "/key"},
+		"needs over":              {Models: []Model{{ID: "m", Price: &Price{Long: &Long{In: 1}}}}},
+		"such as en":              {Offers: offers, Speech: &Speech{Listen: "ear", Languages: []string{"en-US"}}},
+		"":                        {Offers: offers, Speech: &Speech{Listen: "ear"}},
 	} {
 		p.ID, p.Account = "voice", "voice-key"
 		if err := p.check(); why == "" && err != nil || why != "" && (err == nil || !strings.Contains(err.Error(), why)) {
@@ -193,6 +195,12 @@ func TestWhatTokensCost(t *testing.T) {
 	}
 	if got := p.Of(1_000_000, 500_000, 0, time.Unix(0, 0)); math.Abs(got-0.55) > 1e-9 {
 		t.Errorf("half of it from the cache costs %v", got)
+	}
+	long := Price{In: 0.10, Cached: 0.01, Out: 0.50, Long: &Long{Over: 100_000, In: 0.50, Cached: 0.05, Out: 2.50}}
+	for in, want := range map[int64]float64{100_000: 0.5055, 100_001: 2.5275005} {
+		if got := long.Of(in, 50_000, 1_000_000, time.Unix(0, 0)); math.Abs(got-want) > 1e-9 {
+			t.Errorf("%d tokens in: %f", in, got)
+		}
 	}
 	if got := (Price{In: 1}).Of(1_000_000, 500_000, 0, time.Unix(0, 0)); got != 1 {
 		t.Errorf("without a price for the cache it costs %v", got)

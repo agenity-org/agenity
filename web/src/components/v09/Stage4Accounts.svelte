@@ -19,7 +19,7 @@
 -->
 <script>
   import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
-  import { accountKinds, keySource, loginOf } from '../../lib/register.js';
+  import { accountKinds, keySource, loginOf, ofInstallation } from '../../lib/register.js';
 
   let {
     agents = [],
@@ -121,7 +121,7 @@
         } catch {}
       }
     } catch {}
-    vaultEntries = entries;
+    vaultEntries = [...entries, ...ofInstallation(register)]; // one that a person added goes before
     settle();
   }
 

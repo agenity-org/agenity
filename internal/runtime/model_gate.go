@@ -119,7 +119,7 @@ const writtenMore = 0.25
 func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	used.Calls = 1
 	if p := c.Model.Price; p != nil {
-		now := time.Now()
+		now, p := time.Now(), p.For(used.In)
 		used.USD = p.Of(used.In, used.Cached, used.Out, now) + writtenMore*p.Of(used.Written, 0, 0, now)
 	} else {
 		used.NoPrice = 1

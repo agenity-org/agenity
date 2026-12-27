@@ -16,19 +16,21 @@
 -->
 <script>
   import ClaudeAccountConnect from '../../v09/ClaudeAccountConnect.svelte';
-  import { EMPTY, loadRegister, takesKey } from '../../../lib/register.js';
+  import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../../lib/register.js';
 
   let claude = $state(null);     // {tokens, shared} of /claude-tokens; null: not known
   let connecting = $state(null); // the id of the Claude account that is connected again, '' for a first one
   let vault = $state([]);
   let providers = $state([]);
   let loading = $state(true);
+  let register = $state(EMPTY);
   let error = $state('');
 
   const API = '/api-v08/v1';
 
   async function load() {
     loading = true; error = '';
+    loadRegister(API).then((r) => { register = r; }, () => {}); // without it only the keys of the installation are missing
     try {
       const cRes = await fetch(`${API}/claude-tokens`).catch(() => null);
       claude = cRes?.ok ? await cRes.json() : null;
@@ -49,7 +51,6 @@
 
   // A key for a source of models, or the account for a place where agents run. Which ones
   // there are says the register; a copilot token is a token for GitHub, which has its own way.
-  let register = $state(EMPTY);
   let adding = $state(false);
   let kind = $state('');
   let key = $state('');
@@ -156,6 +157,9 @@
         del: () => deleteVaultEntry(v.id),
         ...tokens.filter((t) => t.id === v.id).map(signIn)[0],
       });
+    }
+    for (const a of ofInstallation(register)) {
+      groups.other.entries.push({ kind: 'installation', id: a.id, label: a.provider_label, sub: a.label, state: 'Connected' });
     }
     // git-providers list — separate API but operator-equivalent.
     for (const p of providers) {

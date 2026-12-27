@@ -31,10 +31,11 @@ kind: provider
 id: house
 name: Our own models
 account: house-api
+key_file: /etc/agenity/keys/house # or each person stores a key under Accounts
 offers: {openai-chat: "https://models.example.com/v1"}
 env: HOUSE_API_KEY
 models:
-  - {id: big-coder, context: 128000, price: {in: 0.40, out: 1.20}}
+  - {id: big-coder, leads: true, context: 128000, price: {in: 0.40, out: 1.20}}
 ```
 
 You can talk with your lead aloud. By default your browser does the listening and the reading. A speech service sounds better, and works in browsers that cannot listen. Any service with the interface of OpenAI's audio API will do:
@@ -45,13 +46,13 @@ kind: provider
 id: voice
 name: Our voice
 account: voice-key
+key_file: /etc/agenity/keys/voice
 offers: {openai-audio: "http://voice.example:8080/v1"}
 speech:
   listen: whisper-large-v3
   speak: kokoro
   voices: [anna]
   languages: [en] # for others the browser does it
-  key_file: /etc/agenity/keys/voice # or store the key under Accounts
 ```
 
 `AGENITY_REGISTER_DIR` names another folder. A changed file counts at once. Agenity refuses a wrong entry and says why.

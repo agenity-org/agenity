@@ -110,6 +110,9 @@ type Provider struct {
 	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
 	Login   string            `yaml:"login" json:"login,omitempty"` // the command that signs in on the machine itself
 	Models  []Model           `yaml:"models" json:"models"`
+	// KeyFile has the key of the installation. It counts for everybody who stored none under
+	// Accounts, so the first person who opens Agenity has nothing to connect.
+	KeyFile string `yaml:"key_file" json:"-"`
 	// Speech says what it does for a conversation aloud.
 	Speech *Speech `yaml:"speech" json:"speech,omitempty"`
 }
@@ -122,8 +125,6 @@ type Speech struct {
 	Voices []string `yaml:"voices" json:"voices,omitempty"` // of Speak; the first one is taken
 	// Languages it knows, such as en. For others the page takes what the browser can do.
 	Languages []string `yaml:"languages" json:"languages,omitempty"`
-	// KeyFile has the key of the installation, for when nobody stored one under Accounts.
-	KeyFile string `yaml:"key_file" json:"-"`
 }
 
 // Model is one model of a provider. Money is in US dollars for a million tokens.
@@ -153,6 +154,24 @@ type Price struct {
 	Cached float64 `yaml:"cached" json:"cached"` // what comes from the maker's cache; 0 is like In
 	Out    float64 `yaml:"out" json:"out"`
 	Peak   *Peak   `yaml:"peak" json:"peak,omitempty"`
+	Long   *Long   `yaml:"long" json:"long,omitempty"`
+}
+
+// Long is the price of a whole call that has more tokens in than Over.
+type Long struct {
+	Over   int64   `yaml:"over" json:"over"`
+	In     float64 `yaml:"in" json:"in"`
+	Cached float64 `yaml:"cached" json:"cached"`
+	Out    float64 `yaml:"out" json:"out"`
+}
+
+// For is the price of a call with so many tokens in.
+func (p Price) For(in int64) Price {
+	if l := p.Long; l != nil && in > l.Over {
+		p.In, p.Cached, p.Out = l.In, l.Cached, l.Out
+	}
+	p.Long = nil
+	return p
 }
 
 // Peak are hours of the working days, Monday to Friday, in which a model costs more.
@@ -163,6 +182,7 @@ type Peak struct {
 
 // Of is what so many tokens cost at that moment, in US dollars. in includes cached.
 func (p Price) Of(in, cached, out int64, at time.Time) float64 {
+	p = p.For(in)
 	usd := (float64(in-cached)*p.In + float64(cached)*cmp.Or(p.Cached, p.In) + float64(out)*p.Out) / 1e6
 	at = at.UTC()
 	if p.Peak == nil || at.Weekday() == time.Saturday || at.Weekday() == time.Sunday {
@@ -497,6 +517,9 @@ func (p Provider) check() error {
 	if p.Env != "" && !isVariable.MatchString(p.Env) {
 		return fmt.Errorf("%s: env %q is no name of a variable", p.ID, p.Env)
 	}
+	if _, own := p.Offers[Own]; p.KeyFile != "" && (own || !filepath.IsAbs(p.KeyFile)) {
+		return fmt.Errorf("%s: key_file %q: want the full path of a file with a key, and a source that takes one", p.ID, p.KeyFile)
+	}
 	for i, address := range p.Offers {
 		if !slices.Contains(interfaces, i) {
 			return fmt.Errorf("%s: offers %q, want one of %s", p.ID, i, strings.Join(interfaces, ", "))
@@ -516,8 +539,6 @@ func (p Provider) check() error {
 			return fmt.Errorf("%s: speech needs the model that listens, the one that speaks, or both", p.ID)
 		case s.Speak != "" && len(s.Voices) == 0:
 			return fmt.Errorf("%s: speech needs voices for %s", p.ID, s.Speak)
-		case s.KeyFile != "" && !filepath.IsAbs(s.KeyFile):
-			return fmt.Errorf("%s: speech.key_file %q is no full path", p.ID, s.KeyFile)
 		}
 		if i := slices.IndexFunc(s.Languages, func(l string) bool { return !isLanguage.MatchString(l) }); i >= 0 {
 			return fmt.Errorf("%s: speech.languages: %q, want two or three small letters, such as en", p.ID, s.Languages[i])
@@ -529,6 +550,9 @@ func (p Provider) check() error {
 		}
 		if m.Price != nil && min(m.Price.In, m.Price.Cached, m.Price.Out) < 0 {
 			return fmt.Errorf("%s: the price of %s is below zero", p.ID, m.ID)
+		}
+		if m.Price != nil && m.Price.Long != nil && (m.Price.Long.Over <= 0 || min(m.Price.Long.In, m.Price.Long.Cached, m.Price.Long.Out) < 0) {
+			return fmt.Errorf("%s: the long price of %s needs over, the number of tokens from which it counts, and no price below zero", p.ID, m.ID)
 		}
 		if m.Price != nil && m.Price.Peak != nil && (m.Price.Peak.Times <= 0 || slices.ContainsFunc(m.Price.Peak.UTC, func(h string) bool { return !isHours.MatchString(h) })) {
 			return fmt.Errorf("%s: the peak of %s needs times and utc, such as [\"01:00-04:00\"]", p.ID, m.ID)

@@ -52,6 +52,7 @@ export async function standIn() {
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
+    installed: [] as any[], // sources of models that the installation has a key for, for OpenCode
     boardError: '', // why the Board has no issues
     runtime: 'bare',
     version: '1.2.3',
@@ -163,7 +164,8 @@ export async function standIn() {
     if (path.startsWith('/api/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => s.vault.filter((v) => v.provider === kind).map(({ id, label }) => ({ id, label }));
-      return json({ ...REGISTER, providers: REGISTER.providers.map((p: any) => ({ ...p, accounts: accounts(p.account) })), places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+      const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries(s.installed.map((i) => [i.id, 'openai-chat'])) } } : p));
+      return json({ ...REGISTER, programs, providers: [...REGISTER.providers.map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);

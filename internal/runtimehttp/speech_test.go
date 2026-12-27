@@ -87,7 +87,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		t.Errorf("without a source: %d %s", code, got)
 	}
 	file("voice.yaml", "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\noffers: {openai-audio: \""+source.URL+"/v1/\"}\n"+
-		"speech: {listen: ear, speak: mouth, voices: [anna, ben], languages: [en], key_file: "+filepath.Join(dir, "key")+"}\n")
+		"speech: {listen: ear, speak: mouth, voices: [anna, ben], languages: [en]}\nkey_file: "+filepath.Join(dir, "key")+"\n")
 	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
 	if _, got, _ := call("GET", "/api/v1/speech", ""); got != none {
 		t.Errorf("without its key: %s", got)
@@ -115,7 +115,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		}
 	}
 	file("voice.yaml", "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\noffers: {openai-audio: \""+elsewhere.URL+"\"}\n"+
-		"speech: {listen: ear, speak: mouth, voices: [anna], key_file: "+filepath.Join(dir, "key")+"}\n")
+		"speech: {listen: ear, speak: mouth, voices: [anna]}\nkey_file: "+filepath.Join(dir, "key")+"\n")
 	time.Sleep(1100 * time.Millisecond)
 	fails = false
 	if code, got, _ := call("POST", "/api/v1/speech/listen", "a sound"); code != 502 || sentOn.Load() != 1 {
@@ -141,7 +141,7 @@ func TestASoundThatBreaksOff(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	for name, body := range map[string]string{"key": "k", "voice.yaml": "version: agenity.org/v1\nkind: provider\nid: voice\nname: V\naccount: voice-key\noffers: {openai-audio: \"" + source.URL +
-		"\"}\nspeech: {speak: mouth, voices: [anna], key_file: " + filepath.Join(dir, "key") + "}\n"} {
+		"\"}\nspeech: {speak: mouth, voices: [anna]}\nkey_file: " + filepath.Join(dir, "key") + "\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

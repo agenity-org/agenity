@@ -990,6 +990,35 @@ test.describe('a lead decides', () => {
     expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', team: 'repair-login' });
   });
 
+  const HOUSE = { id: 'house', name: 'Our models', account: 'house-api', offers: { 'openai-chat': 'https://models.example.com/v1' }, models: [{ id: 'opus', name: 'Claude Opus 5.6', leads: true, limits: {} }, { id: 'sonnet', name: 'Claude Sonnet 5.6', limits: {} }] };
+  test('with a key of the installation the first person only writes', async ({ page }, info) => {
+    api.installed = [HOUSE];
+    await open(page);
+    const start = page.getByTestId('ws-start');
+    await expect(start.locator('.runs')).toContainText('Your lead is OpenCode with Claude Opus 5.6.');
+    await start.getByRole('textbox').fill('Repair the login');
+    await expect(start.getByText('First connect your account')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('installed.png') });
+    await start.getByRole('textbox').press('Enter');
+    await expect.poll(() => api.launched.length).toBe(1);
+    expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', agent: 'opencode', model: 'house/opus', claude_token_id: 'installation:house-api' });
+  });
+
+  test('an account of the person goes before the key of the installation', async ({ page }) => {
+    api.installed = [HOUSE];
+    api.vault = [{ id: 'h1', label: 'my key', provider: 'house-api' }];
+    await open(page);
+    const start = page.getByTestId('ws-start');
+    await start.getByRole('textbox').fill('Repair the login');
+    await start.getByRole('textbox').press('Enter');
+    await expect.poll(() => api.launched.length).toBe(1);
+    expect(api.launched[0]).toMatchObject({ model: 'house/opus', claude_token_id: 'h1' });
+    api.vault = [{ id: 'c1', label: 'my account', provider: 'claude-oauth' }];
+    await page.reload();
+    await page.getByRole('button', { name: '✦ New work' }).click();
+    await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+  });
+
   test('the person takes another model, code that is there, and allows its settings', async ({ page }) => {
     api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
     api.sessions = [agent('lead', { team: 'first', plan: { goal: 'x' } })];
@@ -999,7 +1028,7 @@ test.describe('a lead decides', () => {
     await page.getByRole('button', { name: '✦ New work' }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
     await expect(start.getByRole('button', { name: 'Go on with lead in first' })).toBeVisible();
-    await expect(start.locator('.runs')).toContainText('with deepseek/deepseek-flash'); // it did best at leading
+    await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
     await start.getByRole('button', { name: 'Change' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
     await start.getByRole('textbox').first().fill('Repair the login');

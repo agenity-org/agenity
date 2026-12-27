@@ -431,7 +431,8 @@ id: voice
 name: Our voice
 account: voice-key
 offers: {openai-audio: "http://127.0.0.1:${voicePort}/v1"}
-speech: {listen: ear, speak: mouth, voices: [anna], languages: [en], key_file: ${join(register, "key")}}
+speech: {listen: ear, speak: mouth, voices: [anna], languages: [en]}
+key_file: ${join(register, "key")}
 `);
     const a = await agenity("local", { AGENITY_REGISTER_DIR: register }), seen: string[] = [];
     page.on("response", async (r) => { if (/json|script|html/.test(r.headers()["content-type"] || "")) seen.push(await r.text().catch(() => "")); });

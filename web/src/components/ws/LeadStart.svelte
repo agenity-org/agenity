@@ -17,7 +17,7 @@
   import Stage2Repo from '../v09/Stage2Repo.svelte';
   import Stage4AgentTypes from '../v09/Stage4AgentTypes.svelte';
   import Stage4Accounts from '../v09/Stage4Accounts.svelte';
-  import { EMPTY, leadOn, loadRegister, loginOf } from '../../lib/register.js';
+  import { EMPTY, leadOn, loadRegister, loginOf, modelName } from '../../lib/register.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { onDestroy, onMount } from 'svelte';
   import { askService } from '../../lib/speech.js';
@@ -193,7 +193,7 @@
         {/key}
       </div>
       <p class="runs">
-        Your lead is {program.name}{models[ME] ? ` with ${models[ME]}` : ''}.
+        Your lead is {program.name}{models[ME] ? ` with ${modelName(register, types[ME], models[ME])}` : ''}.
         <button class="link" type="button" aria-expanded={options} onclick={() => (options = !options)}>{options ? 'Done' : 'Change'}</button>
       </p>
     {/if}

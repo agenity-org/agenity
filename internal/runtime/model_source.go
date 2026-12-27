@@ -54,11 +54,30 @@ func (s modelSource) lowLimit() bool {
 	return n > 0 && n < 100_000
 }
 
-// keyFor is the stored key of an agent for a kind of account: the picked one when it is of
-// that kind, else the newest.
+// ofInstallation is the ID of the key that the installation brings for a kind of account.
+func ofInstallation(kind string) string { return "installation:" + kind }
+
+// keyOfInstallation reads the key_file of the source for a kind of account. The file can come
+// later than the register, and get another key at any time.
+func keyOfInstallation(kind string) string {
+	for _, p := range register.Current().Providers {
+		if p.Account != kind || p.KeyFile == "" {
+			continue
+		}
+		b, err := os.ReadFile(p.KeyFile)
+		if key := strings.TrimSpace(string(b)); key != "" {
+			return key
+		}
+		fmt.Fprintf(os.Stderr, "[agenity-register] %s: no key in %s (%v)\n", p.ID, p.KeyFile, err)
+	}
+	return ""
+}
+
+// keyFor is the key of an agent for a kind of account: the picked one when it is of that kind,
+// else the newest that is stored, else the one of the installation.
 func (r *Runtime) keyFor(kind, picked string) string {
-	if r.vault == nil {
-		return ""
+	if r.vault == nil || picked == ofInstallation(kind) {
+		return keyOfInstallation(kind)
 	}
 	all := r.vault.ListByProvider(kind) // the newest is last
 	i := slices.IndexFunc(all, func(c VaultCredMeta) bool { return c.ID == picked })
@@ -66,7 +85,7 @@ func (r *Runtime) keyFor(kind, picked string) string {
 		i = len(all) - 1
 	}
 	if i < 0 {
-		return ""
+		return keyOfInstallation(kind)
 	}
 	key, _ := r.vault.GetValue(all[i].ID)
 	return strings.TrimSpace(key)
