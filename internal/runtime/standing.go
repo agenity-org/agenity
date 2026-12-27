@@ -197,13 +197,16 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 	return c
 }
 
-// asItIs is spec with the team, the role and the goal that the agent has now.
+// asItIs is spec with the team, the role, the goal and the place that the agent has now.
 func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 	if is, known := r.Standing(spec.Name); known {
 		spec.Team, spec.Role = is.Team, is.Role
 		r.mu.Lock()
-		if d := r.desired[is.id]; d != nil && d.plan != nil {
-			spec.Goal = d.plan.Goal
+		if d := r.desired[is.id]; d != nil {
+			spec.place = d.place
+			if d.plan != nil {
+				spec.Goal = d.plan.Goal
+			}
 		}
 		r.mu.Unlock()
 	}

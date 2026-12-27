@@ -23,12 +23,64 @@ func startsWith(t *testing.T, r *Runtime, home string, spec SpawnSpec) (SpawnReq
 		err = nil
 	}
 	var cfg map[string]any
-	if b, e := os.ReadFile(filepath.Join(home, ".config", "opencode", "opencode.json")); e == nil {
-		if e := json.Unmarshal(b, &cfg); e != nil {
+	if path := variable(got.Env, "OPENCODE_CONFIG"); path != "" {
+		if e := json.Unmarshal([]byte(mustRead(t, path)), &cfg); e != nil {
 			t.Fatal(e)
 		}
 	}
 	return got, cfg, err
+}
+
+func variable(env []string, name string) string {
+	for _, kv := range env {
+		if v, is := strings.CutPrefix(kv, name+"="); is {
+			return v
+		}
+	}
+	return ""
+}
+
+// Agents of OpenCode in the home of one person do not get into each other's way: each has its
+// own settings, briefing and server, and what the person has there stays as it is.
+func TestManyOpenCodeAgentsInOneHome(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	r.SetVault(&fakeVault{creds: map[string]fakeCred{"mine": {meta: VaultCredMeta{ID: "mine", Provider: "deepseek-api"}, value: "k-mine"}}})
+	theirs := filepath.Join(home, ".config", "opencode")
+	write(t, filepath.Join(theirs, "opencode.json"), `{"theme":"mine"}`)
+	write(t, filepath.Join(theirs, "AGENTS.md"), "# Agenity mesh worker — old (team x, role worker)\n")
+	files := map[string]string{}
+	for name, model := range map[string]string{"ann": "deepseek/deepseek-flash", "bob": "deepseek/deepseek-v4-pro"} {
+		var got SpawnRequest
+		r.spawner = recorder{&got}
+		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "opencode", Team: "x", Cwd: t.TempDir(), StatSheet: AgentStatSheet{ModelTier: model}}); !errors.Is(err, errRecorded) {
+			t.Fatal(err)
+		}
+		if !slices.Contains(got.Argv, "--standalone") {
+			t.Errorf("%s shares a server with the others: %v", name, got.Argv)
+		}
+		files[name] = variable(got.Env, "OPENCODE_CONFIG")
+	}
+	for name, model := range map[string]string{"ann": "deepseek/deepseek-flash", "bob": "deepseek/deepseek-v4-pro"} {
+		var cfg struct {
+			Model        string
+			Instructions []string
+		}
+		if err := json.Unmarshal([]byte(mustRead(t, files[name])), &cfg); err != nil || cfg.Model != model || len(cfg.Instructions) != 1 {
+			t.Fatalf("%s: %+v, %v", name, cfg, err)
+		}
+		if b := mustRead(t, cfg.Instructions[0]); !strings.Contains(b, "`"+name+"`") {
+			t.Errorf("the briefing of %s is that of somebody else: %.200s", name, b)
+		}
+	}
+	if got := mustRead(t, filepath.Join(theirs, "opencode.json")); got != `{"theme":"mine"}` {
+		t.Errorf("the person's settings are now %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(theirs, "AGENTS.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the briefing of an earlier agent is still there: %v", err)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(theirs, "AGENTS.md.before-agenity-*")); len(kept) != 1 {
+		t.Errorf("it was not kept beside: %v", kept)
+	}
 }
 
 func lookIn(t *testing.T, v any, path ...string) any {
@@ -89,7 +141,7 @@ func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 			if lookIn(t, cfg, "tools") != nil || lookIn(t, cfg, "agent") != nil {
 				t.Errorf("its tools are cut: %v", cfg)
 			}
-			if b := mustRead(t, filepath.Join(home, ".config", "opencode", "AGENTS.md")); len(b) < 5000 {
+			if b := mustRead(t, filepath.Join(filepath.Dir(variable(got.Env, "OPENCODE_CONFIG")), "AGENTS.md")); len(b) < 5000 {
 				t.Errorf("its briefing has %d bytes", len(b))
 			}
 		})
@@ -100,7 +152,7 @@ func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 func TestOpenCodeWithALowLimit(t *testing.T) {
 	r, home := sharedHomeRuntime(t)
 	r.SetVault(everyAccount())
-	_, cfg, err := startsWith(t, r, home, SpawnSpec{AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "cerebras/gpt-oss-120b"}})
+	got, cfg, err := startsWith(t, r, home, SpawnSpec{AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "cerebras/gpt-oss-120b"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +162,7 @@ func TestOpenCodeWithALowLimit(t *testing.T) {
 	if n := lookIn(t, cfg, "provider", "cerebras", "models", "gpt-oss-120b", "limit", "output"); n != float64(opencodeMaxOutputTokens) {
 		t.Errorf("its longest answer is %v", n)
 	}
-	if b := mustRead(t, filepath.Join(home, ".config", "opencode", "AGENTS.md")); len(b) > 2000 {
+	if b := mustRead(t, filepath.Join(filepath.Dir(variable(got.Env, "OPENCODE_CONFIG")), "AGENTS.md")); len(b) > 2000 {
 		t.Errorf("its briefing has %d bytes", len(b))
 	}
 }

@@ -75,10 +75,12 @@ var answering sync.Map
 type underWay struct {
 	sync.Mutex      // two that answer at a time would press keys for each other
 	gateway    bool // the agent may use its ANTHROPIC_API_KEY
+	words      string // of a program that asks nothing: what it shows when it takes messages
 }
 
-// AnswerFirstQuestions answers what claude-code asks at its start. It returns true
-// when claude-code takes messages, and false when the session has ended before. No
+// AnswerFirstQuestions answers what claude-code asks at its start, and waits for the words
+// of another program. It returns true
+// when the program takes messages, and false when the session has ended before. No
 // clock ends it: a start can be slow, and a question that Agenity cannot answer
 // is left to a person.
 func AnswerFirstQuestions(sess *session.Session) bool {
@@ -88,11 +90,36 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 	defer one.Unlock()
 	defer answering.Delete(sess)
 	defer sess.Starting(false)
+	if one.words != "" {
+		return waitForWords(sess, one.words, longestLoad)
+	}
 	if !answerFirstQuestions(sess, sess.ID, one.gateway) {
 		return false
 	}
 	fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: nothing is asked any more\n", sess.ID)
 	return true
+}
+
+// longestLoad is how long a message waits for the words of a program. Another version may have
+// other ones, and then the message is typed all the same.
+const longestLoad = 45 * time.Second
+
+var anyEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()].|[^\[\]()])|\s+`)
+
+// waitForWords returns true when the words have been printed, or after most, and false when
+// the session has ended. Neither the spaces nor the colours between them count.
+func waitForWords(t terminal, words string, most time.Duration) bool {
+	words = anyEscape.ReplaceAllString(words, "")
+	for end := time.Now().Add(most); ; {
+		if strings.Contains(anyEscape.ReplaceAllString(string(t.RingSnapshot()), ""), words) || time.Now().After(end) {
+			return true
+		}
+		select {
+		case <-t.Done():
+			return false
+		case <-time.After(lookEvery / 2):
+		}
+	}
 }
 
 // afterStart calls send at once, or while the start of claude-code is under way
@@ -105,7 +132,7 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 // waits says that it was not sent yet.
 func (r *Runtime) afterStart(sess *session.Session, text string, send func() error, lost func()) (waits bool, err error) {
 	before, done := sess.Turn()
-	_, starting := answering.Load(sess)
+	v, starting := answering.Load(sess)
 	if !starting {
 		select {
 		case <-before:
@@ -138,7 +165,7 @@ func (r *Runtime) afterStart(sess *session.Session, text string, send func() err
 			}
 			return
 		}
-		if starting && enterAgain(sess, text, since) {
+		if starting && v.(*underWay).words == "" && enterAgain(sess, text, since) {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: a message may still stand in the input of claude-code; look at the terminal of this agent, and press Enter there if it does\n", sess.ID)
 		}
 	}()

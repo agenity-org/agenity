@@ -18,7 +18,9 @@ id: opencode
 name: OpenCode
 about: An open coding agent for models of many makers. It needs an API key.
 adapter: opencode
-command: {binary: /usr/local/bin/opencode}
+# Without it, all OpenCode agents of one home share the background server of the first one, and
+# with it the credential, the keys and the settings of that agent. It is there since 2.0.
+command: {binary: /usr/local/bin/opencode, args: [--standalone]}
 speaks: [openai-chat, anthropic-messages, gemini]
 any_source: true
 helpers: true
@@ -31,6 +33,8 @@ keys:
 model: {env: OPENCODE_MODEL}
 briefing: .config/opencode/AGENTS.md
 settings: .config/opencode/opencode.json
+settings_env: OPENCODE_CONFIG
+ready: "Build ·" # the line under its input, with the model behind it. Before that it loses an Enter
 ---
 version: agenity.org/v1
 kind: program
