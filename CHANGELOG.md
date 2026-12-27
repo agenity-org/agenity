@@ -4,6 +4,32 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.14.1] — 2026-12-27
+
+You can start an agent and write to it on a phone.
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+
+### Fixed
+
+- **You can start an agent on a phone.** The keyboard covered the wizard, so that the field for the name was a strip of a few pixels. The phone began the name with a capital letter, Agenity refused it, and the reason stood out of sight. Now the field stays in sight, and "My repo" becomes `my-repo`.
+- **The wizard says what it waits for**, for example "Give the repo a name to go on." It said "Choose where the code is" also when that was chosen. What a choice opens comes into sight, also the link to Claude and the field for its code.
+- **The wizard fits a phone.** All six steps are in the bar, the buttons stand on one line, and you can read why an agent did not start.
+- **After the launch a phone shows the agent**, not the list of agents.
+- **More of the terminal is in sight while you write on a phone.** The bars above it go while the keyboard is open. On a small phone that is eleven lines, it was four.
+
 ## [0.14.0] — 2026-12-27
 
 What your agents made is yours to read and to keep.
