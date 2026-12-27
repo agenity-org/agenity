@@ -32,7 +32,12 @@ let n = 0;
 const from = (author: string, body: string, more: object = {}) => ({ id: `t${++n}`, author, body, created_at: new Date(Date.now() + n).toISOString(), ...more });
 
 /** Opens Talk in a browser that can hear and speak, or only one of them. */
-async function talk(page: Page, { hears = true, speaks = true } = {}) {
+async function talk(page: Page, can: { hears?: boolean; speaks?: boolean } = {}) {
+  await opens(page, can);
+  await page.getByRole("tab", { name: "Talk" }).click();
+  await expect(page.getByTestId("transcript-row")).toContainText("An old message.");
+}
+async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await page.addInitScript(([hears, speaks]) => {
     localStorage.setItem("chepherd-token", "x");
     const w = window as any;
@@ -50,8 +55,6 @@ async function talk(page: Page, { hears = true, speaks = true } = {}) {
     Object.defineProperty(w, "speechSynthesis", { value: speaks ? voice : undefined, configurable: true });
   }, [hears, speaks]);
   await page.goto(api.url + "/app/");
-  await page.getByRole("tab", { name: "Talk" }).click();
-  await expect(page.getByTestId("transcript-row")).toContainText("An old message.");
 }
 const button = (page: Page) => page.getByTestId("talk-aloud");
 const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
@@ -172,3 +175,41 @@ test("a browser that cannot listen reads only, and one that can do neither offer
   await other.close();
 });
 
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+  test(`a person speaks to the lead from the first screen on, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    api.sessions = []; api.messages = [];
+    api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+    await opens(page);
+    const start = page.getByTestId("ws-start"), field = start.getByRole("textbox");
+    await field.fill("A website.");
+    await start.getByRole("button", { name: "Speak instead of typing" }).click();
+    await hears(page, "It is for");
+    await expect(field).toHaveValue("A website. It is for");
+    await page.screenshot({ path: info.outputPath("aloud.png") });
+    expect(await paleTexts(page, "[data-testid=\"ws-start\"]")).toEqual([]);
+    await hears(page, "It is for my shop");
+    await expect(field).toHaveValue("A website. It is for my shop");
+    await expect.poll(() => page.evaluate(() => (window as any).ears.length), "after a pause it goes on").toBe(2);
+    await hears(page, "with a menu");
+    await expect(field, "nothing is sent by itself here").toHaveValue("A website. It is for my shop with a menu");
+    expect(api.launched).toEqual([]);
+    await start.getByRole("button", { name: "Send" }).click();
+    await expect(button(page), "Talk goes on aloud").toHaveText("Stop talking aloud");
+    expect(api.launched[0].goal).toBe("A website. It is for my shop with a menu");
+    expect(await listening(page)).toBe(1);
+    await comes(page, from("lead", "What is its name?"));
+    await expect.poll(() => read(page)).toEqual(["What is its name?"]);
+  });
+}
+
+test("who typed the first message is not read to", async ({ page }) => {
+  api.sessions = []; api.messages = [];
+  api.vault = [{ id: "c1", label: "my account", provider: "claude-oauth" }];
+  await opens(page);
+  await page.getByTestId("ws-start").getByRole("textbox").fill("A website");
+  await page.getByTestId("ws-start").getByRole("button", { name: "Send" }).click();
+  await expect(button(page)).toHaveText("Talk aloud");
+  expect(await listening(page)).toBe(0);
+});
