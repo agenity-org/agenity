@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Without podman or docker an agent runs in the home of the person who runs the
@@ -399,7 +401,7 @@ type claudeSignIn struct{ payload, account string }
 // account works, the agent that runs must stay. The start then uses what was
 // chosen here. It neither chooses again nor renews again.
 func (r *Runtime) chooseSignIn(spec *SpawnSpec) error {
-	claude := spec.AgentSlug == "" || spec.AgentSlug == "claude-code"
+	claude := spec.AgentSlug == "" || register.IsClaude(spec.AgentSlug)
 	if !claude || spec.signIn != nil || spec.storedAccount() == noAccount {
 		return nil
 	}
@@ -408,7 +410,7 @@ func (r *Runtime) chooseSignIn(spec *SpawnSpec) error {
 	// put back by one of them at a time.
 	r.claudeRefreshMu.Lock()
 	defer r.claudeRefreshMu.Unlock()
-	payload, account, err := r.claudeCredsForStart(spec.Name, spec.storedAccount(), *oauthCredsSpecFor("claude-code"))
+	payload, account, err := r.claudeCredsForStart(spec.Name, spec.storedAccount(), claudeSignInFile)
 	if err != nil {
 		return err
 	}
@@ -430,7 +432,7 @@ func (r *Runtime) chooseSignIn(spec *SpawnSpec) error {
 // cannot be read counts as none as well: an entry the vault cannot decrypt, or the
 // file of this machine while somebody writes it.
 // The caller holds claudeRefreshMu.
-func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSpec) (payload, account string, err error) {
+func (r *Runtime) claudeCredsForStart(agent, stored string, fs signInFile) (payload, account string, err error) {
 	say := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: %s\n", agent, fmt.Sprintf(format, args...))
 	}
@@ -522,10 +524,10 @@ func (r *Runtime) claudeCredsForStart(agent, stored string, fs agentOAuthCredsSp
 // then the older ones of the vault. The machine's goes first when it lives
 // longer (#369): people who use claude there would otherwise get agents with a
 // token that ended hours ago. without is left out.
-func (r *Runtime) claudeAccounts(without string, fs agentOAuthCredsSpec) []string {
+func (r *Runtime) claudeAccounts(without string, fs signInFile) []string {
 	var ids []string
 	if r.vault != nil {
-		for _, c := range r.vault.ListByProvider(fs.oauthVaultProvider) { // the newest is last
+		for _, c := range r.vault.ListByProvider(fs.From) { // the newest is last
 			if c.ID != without {
 				ids = append(ids, c.ID)
 			}
@@ -544,7 +546,7 @@ func (r *Runtime) claudeAccounts(without string, fs agentOAuthCredsSpec) []strin
 
 // storedClaudeCreds returns the sign-in of an account as it is stored, "" when
 // there is none.
-func (r *Runtime) storedClaudeCreds(account string, fs agentOAuthCredsSpec) string {
+func (r *Runtime) storedClaudeCreds(account string, fs signInFile) string {
 	if account == hostAccount {
 		b, err := r.ReadFile(hostOAuthCredsPath(fs))
 		if errors.Is(err, errLeadsOut) {
@@ -565,7 +567,7 @@ func (r *Runtime) storedClaudeCreds(account string, fs agentOAuthCredsSpec) stri
 // freshClaudeCreds returns the sign-in of one account, renewed and put back when
 // needed. When it cannot be renewed it comes back as it is, with errNoAnswer when
 // the service did not refuse it. The caller holds claudeRefreshMu.
-func (r *Runtime) freshClaudeCreds(account string, fs agentOAuthCredsSpec) (string, error) {
+func (r *Runtime) freshClaudeCreds(account string, fs signInFile) (string, error) {
 	payload := r.storedClaudeCreds(account, fs)
 	if account == hostAccount {
 		return r.renewHostCreds(payload, hostOAuthCredsPath(fs))

@@ -13,30 +13,30 @@ import (
 // its own context file when it has one and in ~/.claude/CLAUDE.md with the
 // skills folder when it has none. #742 skipped the second group.
 func TestEveryCatalogFlavorGetsABriefing(t *testing.T) {
-	for _, a := range agentcatalog.Builtin {
-		t.Run(a.Slug, func(t *testing.T) {
+	for _, slug := range agentcatalog.AllSlugs() {
+		t.Run(slug, func(t *testing.T) {
 			home := t.TempDir()
-			spec := SpawnSpec{Name: "a1", AgentSlug: a.Slug, Team: "team-x", Role: "worker"}
+			spec := SpawnSpec{Name: "a1", AgentSlug: slug, Team: "team-x", Role: "worker"}
 			materializeAgentBriefing(spec, home, nil)
 
-			rel := flavorContextFile(a.Slug)
+			rel := flavorContextFile(slug)
 			claudeLayout := rel == ""
 			if claudeLayout {
 				rel = filepath.Join(".claude", "CLAUDE.md")
 			}
 			body, err := os.ReadFile(filepath.Join(home, rel))
 			if err != nil {
-				t.Fatalf("%s has no briefing: %v", a.Slug, err)
+				t.Fatalf("%s has no briefing: %v", slug, err)
 			}
 			for _, want := range []string{"team-x", "worker"} {
 				if !strings.Contains(string(body), want) {
-					t.Errorf("%s: %s does not name %s", a.Slug, rel, want)
+					t.Errorf("%s: %s does not name %s", slug, rel, want)
 				}
 			}
 			if claudeLayout {
 				skill := filepath.Join(home, ".claude", "skills", "role", "SKILL.md")
 				if _, err := os.Stat(skill); err != nil {
-					t.Errorf("%s has no role skill: %v", a.Slug, err)
+					t.Errorf("%s has no role skill: %v", slug, err)
 				}
 			}
 		})

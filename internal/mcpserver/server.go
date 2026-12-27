@@ -37,6 +37,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -922,7 +923,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// The screen of claude-code is read before a message is typed, so nobody has to
 		// wait here. Of the other kinds Agenity only knows when a person typed last.
 		const personTypes = 15 * time.Second
-		if last := sess.LastOperatorWrite(); (info == nil || info.AgentSlug != "claude-code") && time.Since(last) < personTypes {
+		if last := sess.LastOperatorWrite(); (info == nil || !register.IsClaude(info.AgentSlug)) && time.Since(last) < personTypes {
 			time.Sleep(personTypes - time.Since(last))
 		}
 		body := strings.TrimRight(a.Body, "\r\n")
@@ -1081,7 +1082,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		agent := a.Agent
 		if agent == "" {
-			agent = "claude-code"
+			agent = register.ClaudeCode
 		}
 		callerTeam := cmp.Or(s.ownTeam(w), "default")
 		spec := runtime.SpawnSpec{

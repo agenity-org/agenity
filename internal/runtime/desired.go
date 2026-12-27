@@ -20,6 +20,7 @@ import (
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // The agents that should be running (#769).
@@ -129,7 +130,7 @@ const many = -1
 
 // kept says whether args can be kept for the next start.
 func kept(agent string, args []string) bool {
-	if agent != "claude-code" {
+	if !register.IsClaude(agent) {
 		return len(args) == 0
 	}
 	open := 0 // values that may still come
@@ -750,7 +751,7 @@ type talk struct {
 // message yet has none that could go on: claude-code writes it with the first one.
 func (r *Runtime) conversation(d *desired, home string, again bool) (talk, error) {
 	args := d.spec.AgentArgs
-	if d.spec.AgentSlug != "claude-code" {
+	if !register.IsClaude(d.spec.AgentSlug) {
 		t := talk{args: args, keep: args}
 		if again {
 			t.note = "It began anew: only agents of the type claude-code go on with their conversation."

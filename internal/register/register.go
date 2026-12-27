@@ -1,0 +1,462 @@
+// Package register holds what can change without a new release: which coding programs there
+// are, which sources of models, and which places an agent can run in. See
+// docs/adr/0002-registers-instead-of-lists-in-the-code.md.
+//
+// The entries that come with the program lie beside this file. A folder of the installation
+// (AGENITY_REGISTER_DIR, else /etc/agenity/register) adds entries and replaces them by their
+// id. A change there counts without a restart. An entry that is wrong is left out with its
+// reason, and the last good one of that file stays.
+package register
+
+import (
+	"bytes"
+	"cmp"
+	"embed"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed shipped/*.yaml
+var shipped embed.FS
+
+const version = "agenity.org/v1"
+
+// The interfaces that a source of models offers and a program speaks.
+const (
+	OpenAIChat = "openai-chat"        // POST {address}/chat/completions
+	Anthropic  = "anthropic-messages" // POST {address}/v1/messages
+	Gemini     = "gemini"
+	Own        = "own" // the program's own sign-in; nobody else can use it
+)
+
+var interfaces = []string{OpenAIChat, Anthropic, Gemini, Own}
+
+// Program says how a coding program is started and what it needs.
+type Program struct {
+	ID    string `yaml:"id" json:"id"`
+	Name  string `yaml:"name" json:"name"`
+	About string `yaml:"about" json:"about"`
+	// Adapter names the code for what values cannot say. Empty: none is needed.
+	Adapter string `yaml:"adapter" json:"-"`
+	Command struct {
+		Binary string   `yaml:"binary"`
+		Args   []string `yaml:"args"`
+	} `yaml:"command" json:"-"`
+	Needs     []string `yaml:"needs" json:"-"` // variables it does not work without
+	Speaks    []string `yaml:"speaks" json:"speaks"`
+	Helpers   bool     `yaml:"helpers" json:"helpers"` // it starts helpers of its own
+	MemoryMiB int      `yaml:"memory_mib" json:"memory_mib,omitempty"`
+	Hidden    bool     `yaml:"hidden" json:"-"` // it can be started, and is not offered
+	Keys      []Key    `yaml:"keys" json:"-"`
+	SignIn    *SignIn  `yaml:"sign_in" json:"-"`
+	Model     struct {
+		Arg string `yaml:"arg"`
+		Env string `yaml:"env"`
+	} `yaml:"model" json:"-"`
+	PromptArg string `yaml:"prompt_arg" json:"-"`
+	Briefing  string `yaml:"briefing" json:"-"` // the file in its home that it reads at its start
+	Settings  string `yaml:"settings" json:"-"` // the file in its home that names its tools
+}
+
+// Key puts a stored key into a variable.
+type Key struct {
+	Env  string `yaml:"env"`
+	From string `yaml:"from"` // the kind of the stored account
+}
+
+// SignIn puts a stored sign-in into a file.
+type SignIn struct {
+	From   string `yaml:"from"`
+	Secret string `yaml:"secret"`
+	File   string `yaml:"file"`
+}
+
+// Provider is a source of models.
+type Provider struct {
+	ID      string            `yaml:"id" json:"id"`
+	Name    string            `yaml:"name" json:"name"`
+	About   string            `yaml:"about" json:"about,omitempty"`
+	Account string            `yaml:"account" json:"account"`   // the kind of the stored account
+	Offers  map[string]string `yaml:"offers" json:"offers"`     // interface: address
+	Env     string            `yaml:"env" json:"env,omitempty"` // the usual variable for its key
+	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
+	Models  []Model           `yaml:"models" json:"models"`
+}
+
+// Model is one model of a provider. Money is in US dollars for a million tokens.
+type Model struct {
+	ID      string `yaml:"id" json:"id"`
+	Name    string `yaml:"name" json:"name,omitempty"`
+	Context int    `yaml:"context" json:"context,omitempty"`
+	Answer  int    `yaml:"answer" json:"answer,omitempty"` // its longest answer
+	Price   *Price `yaml:"price" json:"price,omitempty"`
+	Limits  struct {
+		TokensPerMinute int `yaml:"tokens_per_minute" json:"tokens_per_minute,omitempty"`
+		Together        int `yaml:"together" json:"together,omitempty"` // calls at the same time
+	} `yaml:"limits" json:"limits"`
+	// Measured is the share of points, 0 to 1, that it reached for a kind of work.
+	Measured map[string]float64 `yaml:"measured" json:"measured,omitempty"`
+}
+
+// Price is what a model costs.
+type Price struct {
+	In     float64 `yaml:"in" json:"in"`
+	Cached float64 `yaml:"cached" json:"cached"`
+	Out    float64 `yaml:"out" json:"out"`
+}
+
+// Place is where an agent can run.
+type Place struct {
+	ID      string  `yaml:"id" json:"id"`
+	Name    string  `yaml:"name" json:"name"`
+	About   string  `yaml:"about" json:"about,omitempty"`
+	Trust   string  `yaml:"trust" json:"trust"` // own, checked or stranger
+	Account string  `yaml:"account" json:"account,omitempty"`
+	Address string  `yaml:"address" json:"address,omitempty"`
+	GetKey  string  `yaml:"get_key" json:"get_key,omitempty"`
+	PerHour float64 `yaml:"usd_per_hour" json:"usd_per_hour,omitempty"`
+	Ready   bool    `yaml:"ready" json:"ready"`
+}
+
+// Set is one state of all registers. Nobody changes it.
+type Set struct {
+	Programs  []Program
+	Providers []Provider
+	Places    []Place
+	Problems  []string // what was left out, and why
+}
+
+// Program finds a program by its id.
+func (s *Set) Program(id string) (Program, bool) {
+	return find(s.Programs, id, func(p Program) string { return p.ID })
+}
+
+// Provider finds a source of models by its id.
+func (s *Set) Provider(id string) (Provider, bool) {
+	return find(s.Providers, id, func(p Provider) string { return p.ID })
+}
+
+// Adapter names the code that knows how the program id behaves: that of its entry, else its
+// own id. The rest of Agenity asks for this and never for the name of a program.
+func Adapter(id string) string {
+	p, _ := Current().Program(id)
+	return cmp.Or(p.Adapter, id)
+}
+
+// ClaudeCode is the adapter of Claude Code, and the program that starts when nobody names one.
+const ClaudeCode = "claude-code"
+
+// IsClaude says whether the program id is Claude Code.
+func IsClaude(id string) bool { return Adapter(id) == ClaudeCode }
+
+func find[T any](all []T, id string, of func(T) string) (T, bool) {
+	if i := slices.IndexFunc(all, func(v T) bool { return of(v) == id }); i >= 0 {
+		return all[i], true
+	}
+	var none T
+	return none, false
+}
+
+// Fits says over which interface a program can use a source of models, or "".
+func Fits(p Program, s Provider) string {
+	if p.SignIn != nil && p.SignIn.From == s.Account {
+		return Own
+	}
+	for _, i := range p.Speaks {
+		if _, ok := s.Offers[i]; ok && i != Own {
+			return i
+		}
+	}
+	return ""
+}
+
+var (
+	mu      sync.Mutex
+	current *Set
+	seen    string    // the state of the folder that current was made from
+	looked  time.Time // when the folder was looked at
+	good    = map[string]entry{}
+)
+
+func folder() string { return cmp.Or(os.Getenv("CHEPHERD_REGISTER_DIR"), "/etc/agenity/register") }
+
+// Current is the state of the registers now.
+func Current() *Set {
+	mu.Lock()
+	defer mu.Unlock()
+	dir := folder()
+	if current != nil && strings.HasPrefix(seen, dir+"\n") && time.Since(looked) < time.Second {
+		return current
+	}
+	looked = time.Now()
+	files, state, why := list(dir)
+	if current == nil || state != seen {
+		current, seen = build(files, why), state
+	}
+	return current
+}
+
+// list finds the entries of the installation. The state changes when a file does.
+func list(dir string) (files []string, state, why string) {
+	state = dir + "\n"
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != dir && strings.HasPrefix(d.Name(), ".") { // a mounted ConfigMap has such folders
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ext := filepath.Ext(p); ext != ".yaml" && ext != ".yml" {
+			return nil
+		}
+		info, err := os.Stat(p) // it can be a link
+		if err != nil || !info.Mode().IsRegular() {
+			return err
+		}
+		files = append(files, p)
+		state += fmt.Sprintln(p, info.Size(), info.ModTime().UnixNano())
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		why = err.Error()
+		state += why
+	}
+	return files, state, why
+}
+
+// entry is one of the three.
+type entry struct {
+	program  *Program
+	provider *Provider
+	place    *Place
+}
+
+func build(files []string, why string) *Set {
+	programs, providers, places := map[string]Program{}, map[string]Provider{}, map[string]Place{}
+	s := &Set{}
+	if why != "" {
+		s.Problems = append(s.Problems, why)
+	}
+	take := func(e entry) {
+		switch {
+		case e.program != nil:
+			programs[e.program.ID] = *e.program
+		case e.provider != nil:
+			providers[e.provider.ID] = *e.provider
+		case e.place != nil:
+			places[e.place.ID] = *e.place
+		}
+	}
+	_ = fs.WalkDir(shipped, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := shipped.ReadFile(p)
+		if err == nil {
+			err = parse(b, take)
+		}
+		if err != nil {
+			panic(path.Join("internal/register", p) + ": " + err.Error()) // a test reads them all
+		}
+		return nil
+	})
+	for _, f := range files {
+		var all []entry
+		b, err := os.ReadFile(f)
+		if err == nil {
+			err = parse(b, func(e entry) { all = append(all, e) })
+		}
+		if err != nil {
+			s.Problems = append(s.Problems, fmt.Sprintf("%s: %v", f, err))
+		}
+		for i, e := range all {
+			good[fmt.Sprint(f, i)] = e
+		}
+		for i := len(all); err != nil; i++ { // what was right before stays
+			e, ok := good[fmt.Sprint(f, i)]
+			if !ok {
+				break
+			}
+			all = append(all, e)
+		}
+		for _, e := range all {
+			take(e)
+		}
+	}
+	s.Programs, s.Providers, s.Places = inOrder(programs), inOrder(providers), inOrder(places)
+	return s
+}
+
+func inOrder[T any](m map[string]T) []T {
+	out := make([]T, 0, len(m))
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, m[id])
+	}
+	return out
+}
+
+// parse reads the entries of one file, apart from each other by a line "---". It stops at
+// the first that is wrong.
+func parse(b []byte, take func(entry)) error {
+	d := yaml.NewDecoder(bytes.NewReader(b))
+	for n := 1; ; n++ {
+		var node yaml.Node
+		if err := d.Decode(&node); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		e, err := one(&node)
+		if err != nil {
+			return fmt.Errorf("entry %d: %w", n, err)
+		}
+		take(e)
+	}
+}
+
+type head struct {
+	Version string `yaml:"version"`
+	Kind    string `yaml:"kind"`
+}
+
+func one(node *yaml.Node) (e entry, err error) {
+	var h head
+	if err := node.Decode(&h); err != nil {
+		return e, err
+	}
+	if h.Version != version {
+		return e, fmt.Errorf("version is %q, want %q", h.Version, version)
+	}
+	switch h.Kind {
+	case "program":
+		var v struct {
+			head    `yaml:",inline"`
+			Program `yaml:",inline"`
+		}
+		if err = strictly(node, &v); err == nil {
+			err = v.Program.check()
+		}
+		e.program = &v.Program
+	case "provider":
+		var v struct {
+			head     `yaml:",inline"`
+			Provider `yaml:",inline"`
+		}
+		if err = strictly(node, &v); err == nil {
+			err = v.Provider.check()
+		}
+		e.provider = &v.Provider
+	case "place":
+		var v struct {
+			head  `yaml:",inline"`
+			Place `yaml:",inline"`
+		}
+		if err = strictly(node, &v); err == nil {
+			err = v.Place.check()
+		}
+		e.place = &v.Place
+	default:
+		err = fmt.Errorf("kind is %q, want program, provider or place", h.Kind)
+	}
+	return e, err
+}
+
+// strictly refuses a field that nobody knows: a name with a slip in it would be without effect.
+func strictly(node *yaml.Node, into any) error {
+	b, err := yaml.Marshal(node)
+	if err != nil {
+		return err
+	}
+	d := yaml.NewDecoder(bytes.NewReader(b))
+	d.KnownFields(true)
+	return d.Decode(into)
+}
+
+var (
+	isID       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	isVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+)
+
+func (p Program) check() error {
+	if !isID.MatchString(p.ID) {
+		return fmt.Errorf("id %q: small letters, digits and hyphens", p.ID)
+	}
+	if !filepath.IsAbs(p.Command.Binary) {
+		return fmt.Errorf("%s: command.binary %q is no full path", p.ID, p.Command.Binary)
+	}
+	for _, i := range p.Speaks {
+		if !slices.Contains(interfaces, i) {
+			return fmt.Errorf("%s: speaks %q, want one of %s", p.ID, i, strings.Join(interfaces, ", "))
+		}
+	}
+	for _, k := range p.Keys {
+		if !isVariable.MatchString(k.Env) || k.From == "" {
+			return fmt.Errorf("%s: keys: %q from %q", p.ID, k.Env, k.From)
+		}
+	}
+	for _, f := range []string{p.Briefing, p.Settings} {
+		if f != "" && !filepath.IsLocal(f) {
+			return fmt.Errorf("%s: %q does not lie in its home", p.ID, f)
+		}
+	}
+	if s := p.SignIn; s != nil && (s.From == "" || !filepath.IsLocal(s.Secret) || !filepath.IsLocal(s.File)) {
+		return fmt.Errorf("%s: sign_in needs from, secret and file, both files without a folder above", p.ID)
+	}
+	return nil
+}
+
+func (p Provider) check() error {
+	if !isID.MatchString(p.ID) {
+		return fmt.Errorf("id %q: small letters, digits and hyphens", p.ID)
+	}
+	if p.Account == "" {
+		return fmt.Errorf("%s: account is missing", p.ID)
+	}
+	if p.Env != "" && !isVariable.MatchString(p.Env) {
+		return fmt.Errorf("%s: env %q is no name of a variable", p.ID, p.Env)
+	}
+	for i, address := range p.Offers {
+		if !slices.Contains(interfaces, i) {
+			return fmt.Errorf("%s: offers %q, want one of %s", p.ID, i, strings.Join(interfaces, ", "))
+		}
+		if address == "" {
+			continue // the program knows it
+		}
+		if u, err := url.Parse(address); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
+			return fmt.Errorf("%s: %q is no address", p.ID, address)
+		}
+	}
+	for _, m := range p.Models {
+		if m.ID == "" || strings.ContainsAny(m.ID, " \t\n") {
+			return fmt.Errorf("%s: a model with the id %q", p.ID, m.ID)
+		}
+	}
+	return nil
+}
+
+func (p Place) check() error {
+	if !isID.MatchString(p.ID) {
+		return fmt.Errorf("id %q: small letters, digits and hyphens", p.ID)
+	}
+	if !slices.Contains([]string{"own", "checked", "stranger"}, p.Trust) {
+		return fmt.Errorf("%s: trust is %q, want own, checked or stranger", p.ID, p.Trust)
+	}
+	return nil
+}

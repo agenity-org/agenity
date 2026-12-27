@@ -1,27 +1,6 @@
-// Package agentcatalog is the single source of truth for the
-// agent-slug -> binary mapping inside pty-server.
-//
-// The slugs MUST stay in lock-step with three sibling sites:
-//
-//   - FE catalogue:    products/catalyst/bootstrap/ui/src/lib/sandbox.api.ts
-//     (SANDBOX_AGENTS)
-//   - catalyst-api:    products/catalyst/bootstrap/api/internal/handler/
-//     sandbox_sessions.go (sandboxAllowedAgents)
-//   - Chart CRD enum:  spec.agentCatalogue.items.enum
-//
-// Adding an agent to pty-server WITHOUT also adding it to the three
-// upstream sites will surface as a 400 invalid-agent from catalyst-api
-// long before the request reaches pty-server, so the four-site update
-// is a single PR by convention.
-//
-// The hardcoded Builtin table can be augmented at runtime by mounting a
-// JSON override at /etc/openova/sandbox-agents.json (path overridable
-// via the CHEPHERD_AGENTS_PATH env var); entries in the override
-// supersede builtins by Slug. The override is a deployment escape
-// hatch for one-off experiments — production should always extend
-// Builtin instead so the four-site invariant is auditable in git.
-//
-// Design source: tracked in TBD-P4 #1986 sub-break B3.
+// Package agentcatalog says which command an agent of a type is. The types are the programs of
+// internal/register. A file of the older form (/etc/openova/sandbox-agents.json, or the one
+// that CHEPHERD_AGENTS_PATH names) still adds types and replaces them.
 package agentcatalog
 
 import (
@@ -30,6 +9,8 @@ import (
 	"os"
 	"sort"
 	"sync"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // ErrUnknownAgent is returned by Lookup when the slug is not present
@@ -82,126 +63,10 @@ func (a Agent) EffectiveSubmitSequence() []byte {
 	return a.SubmitSequence
 }
 
-// Builtin is the compiled-in registry. Operator overrides via
-// /etc/openova/sandbox-agents.json supersede entries here by Slug.
-//
-// Order is significant only as a coding convention (lexicographic).
-// The 6 real-agent rows match the four upstream sites; `sovereign-shell`
-// is an extra rescue row guaranteed to be present so a broken agent
-// bundle never leaves the operator staring at a black screen.
-var Builtin = []Agent{
-	{
-		Slug:        "aider",
-		Binary:      "/usr/local/bin/aider",
-		DefaultArgs: []string{"--yes-always", "--no-auto-commits"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: []string{"OPENAI_BASE_URL", "OPENAI_API_KEY"},
-	},
-	{
-		Slug:        "claude-code",
-		Binary:      "/usr/bin/claude",
-		DefaultArgs: []string{"--dangerously-skip-permissions"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: []string{"LLM_GATEWAY_URL"},
-		Notes:       "Anthropic Claude Code CLI. In a container the note in the agent's ~/.claude.json answers what it asks at its first start; else Agenity reads its screen and answers there.",
-	},
-	{
-		Slug:        "copilot",
-		Binary:      "/usr/local/bin/copilot",
-		DefaultArgs: []string{"--allow-all-tools"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "GitHub Copilot CLI (@github/copilot). --allow-all-tools auto-approves all tool executions (documented; --allow-all/--yolo additionally bundles --allow-all-paths/--allow-all-urls). RequiredEnv empty: auth is GitHub-OAuth login (copilot-oauth provider).",
-	},
-	{
-		Slug:        "cursor-agent",
-		Binary:      "/usr/local/bin/cursor-agent",
-		DefaultArgs: []string{},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: []string{"LLM_GATEWAY_URL"},
-	},
-	{
-		Slug:   "gemini-cli",
-		Binary: "/usr/local/bin/gemini",
-		// #79 — pin gemini-3.1-flash-lite. The earlier gemini-2.5-flash pin
-		// (#743) does NOT stick: gemini-cli v0.46 under gemini-api-key auth
-		// force-remaps EVERY 2.x/3.x "flash" model to gemini-3.5-flash
-		// (resolveModel: useGemini3_5Flash && isFlashModel(resolved) →
-		// DEFAULT_GEMINI_FLASH_MODEL, set to "gemini-3.5-flash" by
-		// setFlashModels for api-key auth). Proven live 2026-06-21: a
-		// --model gemini-2.5-flash run hit "limit: 20, model: gemini-3.5-flash".
-		// gemini-3.1-flash-lite ends in "flash-lite" (NOT "flash"), so
-		// isFlashModel() is false and the pin survives — verified live: the
-		// agent replied on gemini-3.1-flash-lite with NO remap. It also has
-		// free daily headroom right now (200) when 2.5/3.5-flash + their
-		// flash-lite siblings are 20/day-exhausted. NOTE: all free-tier gemini
-		// models are 20 req/day; if 3.1-flash-lite exhausts, gemini-cli still
-		// raises the interactive "Usage limit reached / Keep trying" modal,
-		// which an unattended agent CANNOT dismiss (gemini-cli has no
-		// non-interactive auto-fallback for a daily TerminalQuotaError). For a
-		// resilient Google slot under sustained load, prefer opencode pointed
-		// at the Gemini API or a different provider — see #79 report.
-		DefaultArgs: []string{"--yolo", "--model", "gemini-3.1-flash-lite"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "Google Gemini CLI (@google/gemini-cli). --yolo auto-approves all tool calls (the documented full-autonomy approval mode). RequiredEnv is empty by design: the free path is Google-OAuth login dir (gemini-oauth provider, file-mount) — a GEMINI_API_KEY (google-api provider) is the alternative, so neither is mandatory at create() time.",
-	},
-	{
-		Slug:        "little-coder",
-		Binary:      "/usr/local/bin/little-coder",
-		DefaultArgs: []string{},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: []string{"OPENAI_BASE_URL", "OPENAI_API_KEY"},
-	},
-	{
-		Slug:        "opencode",
-		Binary:      "/usr/local/bin/opencode",
-		DefaultArgs: []string{},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: []string{"OPENAI_BASE_URL", "OPENAI_API_KEY"},
-		Notes:       "Standard agent for raw OpenAI-compatible free providers (Cerebras 30k TPM, Groq 12k TPM). The daemon's writeFlavorMCPConfig emits a TPM-fit opencode.json (measured live 2026-06-21): tools allow-list (37→4 tools), focused build-agent system prompt (system 21,850→1,257 chars), instructions:[], and a per-model output-token cap (max_tokens 40,960→1,024 so Groq's prompt+reserved-output total fits 12k). A trivial turn drops 11,034→730 prompt_tokens; a full knock→get_task→reply round-trip fits Cerebras 30k (max 3,783/req) and Groq 12k (sum 8,272). The output cap also avoids the Cerebras reasoning_content replay error (3/3 clean round-trips).",
-	},
-	{
-		Slug:        "qwen-code",
-		Binary:      "/usr/local/bin/qwen-code",
-		DefaultArgs: []string{"--yolo"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "Qwen Code CLI (@qwen-code/qwen-code, a gemini-cli fork; npm binary `qwen` symlinked to /usr/local/bin/qwen-code). --yolo auto-approves all tool calls. RequiredEnv cleared (#741): the free path is Qwen-OAuth login (qwen-oauth provider, file-mount); a DASHSCOPE_API_KEY (dashscope-api) or OpenAI-compatible base URL are alternatives — none mandatory at create() time.",
-	},
-	{
-		Slug:        "lean-coder",
-		Binary:      "/usr/local/bin/lean-coder",
-		DefaultArgs: []string{},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "chepherd-native ultra-lean MCP mesh agent (scripts/lean-coder.py). Speaks chepherd MCP over HTTP directly and keeps each LLM request tiny (one system line + the task text), so a full knock->reply round-trip is a single small request that fits free-tier TPM (Cerebras 30k/5RPM, Groq 6k) — the caps opencode busts. Reads CEREBRAS_API_KEY by default (or LLM_API_KEY/LLM_BASE_URL/LLM_MODEL to point elsewhere). The free mesh node that off-the-shelf CLIs can't be: opencode too heavy, gemini/qwen don't emit tool calls, aider has no MCP.",
-	},
-	{
-		Slug:        "tool-coder",
-		Binary:      "/usr/local/bin/tool-coder",
-		DefaultArgs: []string{},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "lean-coder's NATIVE-FUNCTION-CALLING sibling (scripts/tool-coder.py). lean-coder is chat-only by design; tool-coder runs a REAL tool loop: the model emits OpenAI-style tool_calls, tool-coder executes read_file/write_file/run_bash locally, feeds results back, and repeats until a final answer, then replies over chepherd MCP. Context is kept tight (system + task + capped tool results) so a multi-step loop still fits free TPM. Proven live 2026-06-21: Cerebras gpt-oss-120b, Groq llama-3.3-70b-versatile and Gemini 2.5-flash all emit native tool_calls (free is a QUANTITY cap, not a capability one). Same provider selection as lean-coder (--model provider/model, or CEREBRAS_API_KEY default).",
-	},
-	{
-		Slug:        "sovereign-shell",
-		Binary:      "/bin/sh",
-		DefaultArgs: []string{"-l"},
-		DefaultCwd:  "/workspace",
-		RequiredEnv: nil,
-		Notes:       "Rescue shell. Always present even if the agent bundle is broken — black-screen prevention. No third-party binary needed for smoke tests.",
-	},
-}
-
-// tableMu guards the lazily-loaded table cache. We load once per
-// process; an operator who edits the override file must restart
-// pty-server (same lifecycle contract as the Helm-rendered StatefulSet
-// env vars).
 var (
-	tableMu    sync.Mutex
-	tableCache map[string]Agent
+	tableMu      sync.Mutex
+	overrides    []Agent
+	overrideRead bool
 	// overridePathOverride lets tests point at a temp file without
 	// touching the real /etc/openova path. Empty = use env var or
 	// default.
@@ -213,14 +78,14 @@ func setOverridePath(path string) {
 	tableMu.Lock()
 	defer tableMu.Unlock()
 	overridePathOverride = path
-	tableCache = nil
+	overrideRead = false
 }
 
 // reset is a test seam — drops the cache so the next Lookup re-reads.
 func reset() {
 	tableMu.Lock()
 	defer tableMu.Unlock()
-	tableCache = nil
+	overrideRead = false
 }
 
 // overridePath returns the effective override file path: explicit test
@@ -235,31 +100,24 @@ func overridePath() string {
 	return defaultOverridePath
 }
 
-// load builds the effective catalogue: Builtin layered with the
-// optional override file. Cached process-lifetime after first call.
+// load is the table of now: what the register says, and above it the file of the older form.
 func load() map[string]Agent {
+	programs := register.Current().Programs
+	out := make(map[string]Agent, len(programs)+2)
+	for _, p := range programs {
+		out[p.ID] = Agent{Slug: p.ID, Binary: p.Command.Binary, DefaultArgs: p.Command.Args, DefaultCwd: "/workspace", RequiredEnv: p.Needs, Notes: p.About}
+	}
 	tableMu.Lock()
 	defer tableMu.Unlock()
-	if tableCache != nil {
-		return tableCache
+	if !overrideRead {
+		overrides, _ = loadOverride(overridePath())
+		overrideRead = true
 	}
-	out := make(map[string]Agent, len(Builtin)+2)
-	for _, a := range Builtin {
-		out[a.Slug] = a
-	}
-	if extras, ok := loadOverride(overridePath()); ok {
-		// Each entry in the override is a complete row by design — no
-		// partial merge, to keep diffability obvious for ops review.
-		for _, a := range extras {
-			if a.Slug == "" || a.Binary == "" {
-				// Skip malformed rows rather than panic at startup;
-				// log to stderr so operators can spot the misconfig.
-				continue
-			}
+	for _, a := range overrides {
+		if a.Slug != "" && a.Binary != "" {
 			out[a.Slug] = a
 		}
 	}
-	tableCache = out
 	return out
 }
 

@@ -1,0 +1,134 @@
+# The sources of models. What each field means: Provider in ../register.go.
+# Prices are US dollars for a million tokens, read on the maker's page on the day beside them.
+version: agenity.org/v1
+kind: provider
+id: claude
+name: Claude subscription
+account: claude-oauth
+offers: {own: ""}
+models:
+  - {id: opus, name: Claude Opus}
+  - {id: sonnet, name: Claude Sonnet}
+  - {id: haiku, name: Claude Haiku}
+---
+version: agenity.org/v1
+kind: provider
+id: anthropic
+name: Anthropic API
+account: anthropic-api
+offers: {anthropic-messages: "https://api.anthropic.com"}
+env: ANTHROPIC_API_KEY
+get_key: https://console.anthropic.com/settings/keys
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: openai
+name: OpenAI API
+account: openai-api
+offers: {openai-chat: "https://api.openai.com/v1"}
+env: OPENAI_API_KEY
+get_key: https://platform.openai.com/api-keys
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: deepseek
+name: DeepSeek
+account: deepseek-api
+offers:
+  openai-chat: https://api.deepseek.com/v1
+  anthropic-messages: https://api.deepseek.com/anthropic
+env: DEEPSEEK_API_KEY
+get_key: https://platform.deepseek.com/api_keys
+models: # 27 December 2026; twice as much from 01:00 to 04:00 and 06:00 to 10:00 UTC on working days
+  - id: deepseek-flash
+    name: DeepSeek V4.1 Flash
+    context: 1000000
+    answer: 384000
+    price: {in: 0.15, cached: 0.003, out: 0.60}
+    limits: {together: 2500}
+  - id: deepseek-v4-pro
+    name: DeepSeek V4 Pro
+    context: 1000000
+    answer: 384000
+    price: {in: 0.66, cached: 0.022, out: 1.98}
+    limits: {together: 500}
+---
+version: agenity.org/v1
+kind: provider
+id: google
+name: Google Gemini API
+account: google-api
+offers: {gemini: "https://generativelanguage.googleapis.com"}
+env: GEMINI_API_KEY
+get_key: https://aistudio.google.com/app/apikey
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: google-login
+name: Google sign-in (Gemini CLI)
+account: gemini-oauth
+offers: {own: ""}
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: groq
+name: Groq
+account: groq-api
+offers: {openai-chat: "https://api.groq.com/openai/v1"}
+env: GROQ_API_KEY
+get_key: https://console.groq.com/keys
+models:
+  - {id: llama-3.3-70b-versatile, context: 131072, limits: {tokens_per_minute: 12000}}
+---
+version: agenity.org/v1
+kind: provider
+id: cerebras
+name: Cerebras
+account: cerebras-api
+offers: {openai-chat: "https://api.cerebras.ai/v1"}
+env: CEREBRAS_API_KEY
+get_key: https://cloud.cerebras.ai
+models:
+  - {id: gpt-oss-120b, context: 131072, limits: {tokens_per_minute: 30000}}
+---
+version: agenity.org/v1
+kind: provider
+id: dashscope
+name: Alibaba DashScope (Qwen)
+account: dashscope-api
+offers: {openai-chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"}
+env: DASHSCOPE_API_KEY
+get_key: https://dashscope.console.aliyun.com
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: qwen-login
+name: Qwen sign-in
+account: qwen-oauth
+offers: {own: ""}
+get_key: https://chat.qwen.ai
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: openrouter
+name: OpenRouter
+account: openrouter
+offers: {openai-chat: "https://openrouter.ai/api/v1"}
+env: OPENROUTER_API_KEY
+get_key: https://openrouter.ai/keys
+models: []
+---
+version: agenity.org/v1
+kind: provider
+id: copilot-login
+name: GitHub Copilot sign-in
+account: copilot-oauth
+offers: {own: ""}
+get_key: https://github.com/settings/copilot
+models: []

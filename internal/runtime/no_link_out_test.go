@@ -94,9 +94,9 @@ func TestNothingIsWrittenThroughALinkInAnAgentsHome(t *testing.T) {
 		r.writeFlavorMCPConfig(spec, home)
 		return home
 	}
-	for _, a := range agentcatalog.Builtin {
-		t.Run(a.Slug, func(t *testing.T) {
-			usual := files(t, give(a.Slug, "usual-"+a.Slug))
+	for _, slug := range agentcatalog.AllSlugs() {
+		t.Run(slug, func(t *testing.T) {
+			usual := files(t, give(slug, "usual-"+slug))
 			if len(usual) == 0 {
 				t.Fatal("the agent gets no file at all")
 			}
@@ -108,7 +108,7 @@ func TestNothingIsWrittenThroughALinkInAnAgentsHome(t *testing.T) {
 					}
 					tried[place] = true
 					for _, relative := range []bool{false, true} {
-						name := strings.NewReplacer("/", "-", ".", "-").Replace("x" + a.Slug + place)
+						name := strings.NewReplacer("/", "-", ".", "-").Replace("x" + slug + place)
 						if relative {
 							name += "-relative"
 						}
@@ -123,7 +123,7 @@ func TestNothingIsWrittenThroughALinkInAnAgentsHome(t *testing.T) {
 							to, _ = filepath.Rel(filepath.Dir(at), to)
 						}
 						link(t, to, at)
-						home := give(a.Slug, name)
+						home := give(slug, name)
 						if got := files(t, outside); len(got) != 1 || got["own"] != ownText {
 							t.Errorf("a link at %s: files outside the home were written: %.60q", place, got)
 						}
@@ -203,8 +203,8 @@ func TestAPersonsLinksGoOnWorkingWithoutContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Stop("a") })
-	for _, a := range agentcatalog.Builtin {
-		spec := SpawnSpec{Name: "b", AgentSlug: a.Slug, Team: "crew", Role: RoleWorker}
+	for _, slug := range agentcatalog.AllSlugs() {
+		spec := SpawnSpec{Name: "b", AgentSlug: slug, Team: "crew", Role: RoleWorker}
 		r.writeBriefing(spec, home, nil)
 		r.writeFlavorMCPConfig(spec, home)
 	}

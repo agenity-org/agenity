@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // What the other kinds of agents take from a repository.
@@ -100,7 +102,7 @@ var kinds = map[string]kind{
 // asksAbout are the reasons to ask a person before an agent of the type slug starts in the
 // folder cwd in f.
 func (r *Runtime) asksAbout(slug string, f folder, cwd string) (all []setting) {
-	k := kinds[slug]
+	k := kinds[register.Adapter(slug)]
 	if f.real == "" {
 		return nil
 	}

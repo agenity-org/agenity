@@ -1,0 +1,17 @@
+# Where an agent can run. What each field means: Place in ../register.go.
+version: agenity.org/v1
+kind: place
+id: here
+name: This installation
+about: Beside Agenity, or in a container on the same machine.
+trust: own
+ready: true
+---
+version: agenity.org/v1
+kind: place
+id: iogrid
+name: ioGrid
+about: Computers of other people, for little money. The owner of such a computer can read what runs there, so only work that may be public goes there.
+trust: stranger
+account: iogrid-api
+ready: false

@@ -6,7 +6,7 @@
 // --model flag, so the model_tier→--model switch (claude-code/qwen-code/
 // lean-coder) never reached it. The global vault OPENCODE_MODEL overlay then
 // pinned EVERY opencode agent to one model regardless of the wizard's per-agent
-// pick. Fix: opencodeModelOverrideEnv emits a per-agent OPENCODE_MODEL appended
+// pick. Fix: modelEnv emits a per-agent OPENCODE_MODEL appended
 // AFTER the vault overlay, so envSliceToMap's last-wins makes the pick win.
 package runtime
 
@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 func TestOpencodeModelOverride_PerAgentPickBeatsVaultDefault(t *testing.T) {
@@ -25,7 +27,7 @@ func TestOpencodeModelOverride_PerAgentPickBeatsVaultDefault(t *testing.T) {
 	pick := "groq/llama-3.3-70b-versatile"
 
 	env := []string{vaultDefault, "CEREBRAS_API_KEY=x", "GROQ_API_KEY=y"}
-	env = append(env, opencodeModelOverrideEnv("opencode", pick)...)
+	env = append(env, modelEnv(programNamed("opencode"), pick)...)
 
 	got := envSliceToMap(env)["OPENCODE_MODEL"]
 	if got != pick {
@@ -36,7 +38,7 @@ func TestOpencodeModelOverride_PerAgentPickBeatsVaultDefault(t *testing.T) {
 func TestOpencodeModelOverride_NoPick_FallsBackToVault(t *testing.T) {
 	// No per-agent pick → override is nil → the vault default stands.
 	env := []string{"OPENCODE_MODEL=google/gemini-2.5-flash"}
-	env = append(env, opencodeModelOverrideEnv("opencode", "")...)
+	env = append(env, modelEnv(programNamed("opencode"), "")...)
 	if got := envSliceToMap(env)["OPENCODE_MODEL"]; got != "google/gemini-2.5-flash" {
 		t.Fatalf("no-pick OPENCODE_MODEL = %q, want the vault default", got)
 	}
@@ -45,7 +47,7 @@ func TestOpencodeModelOverride_NoPick_FallsBackToVault(t *testing.T) {
 func TestOpencodeModelOverride_OnlyOpencode(t *testing.T) {
 	// The override must NOT fire for other flavors (they use model_tier→--model).
 	for _, slug := range []string{"claude-code", "gemini-cli", "lean-coder", "qwen-code", "copilot"} {
-		if out := opencodeModelOverrideEnv(slug, "cerebras/gpt-oss-120b"); out != nil {
+		if out := modelEnv(programNamed(slug), "cerebras/gpt-oss-120b"); out != nil {
 			t.Errorf("%s: expected no OPENCODE_MODEL override, got %v", slug, out)
 		}
 	}
@@ -99,13 +101,13 @@ func TestOpencodeModelFromEnv_OnlyAKeyThatTheAgentGets(t *testing.T) {
 // against the empty-slug edge — `""` (claude-code default) must also be inert.)
 func TestOpencodeModelOverride_NonOpencodeSlug_NoOverride(t *testing.T) {
 	for _, slug := range []string{"", "claude-code", "gemini-cli"} {
-		if out := opencodeModelOverrideEnv(slug, "groq/llama-3.3-70b-versatile"); out != nil {
+		if out := modelEnv(programNamed(slug), "groq/llama-3.3-70b-versatile"); out != nil {
 			t.Errorf("slug %q: expected nil (no OPENCODE_MODEL), got %v", slug, out)
 		}
 	}
 }
 
-// FIXED: opencodeModelOverrideEnv / opencodeModelFromEnv now TrimSpace the
+// FIXED: modelEnv / opencodeModelFromEnv now TrimSpace the
 // model_tier before the gate. A whitespace-only ModelTier (e.g. a malformed
 // client POSTing "model_tier": "  ", set verbatim from JSON with no trim on the
 // path) is NOT a real pick — it now falls back to the vault default instead of
@@ -114,7 +116,7 @@ func TestOpencodeModelOverride_NonOpencodeSlug_NoOverride(t *testing.T) {
 // holds for BOTH the empty and the whitespace case. These tests pin the
 // trimmed behavior (flipped from the earlier NotTrimmed pins).
 func TestOpencodeModelOverride_WhitespaceModelTier_TrimmedToVaultFallback(t *testing.T) {
-	out := opencodeModelOverrideEnv("opencode", "   ")
+	out := modelEnv(programNamed("opencode"), "   ")
 	// Whitespace trims to empty → no override emitted → vault default applies.
 	if out != nil {
 		t.Fatalf("whitespace model_tier should trim to empty (no override); got %v", out)
@@ -190,4 +192,9 @@ func TestWriteFlavorMCPConfig_Opencode_NoPick_FollowsEnvVault(t *testing.T) {
 	if got, _ := cfg["model"].(string); got != "cerebras/gpt-oss-120b" {
 		t.Fatalf("no-pick: written opencode.json model = %q, want the env vault cerebras/gpt-oss-120b", got)
 	}
+}
+
+func programNamed(id string) register.Program {
+	p, _ := register.Current().Program(id)
+	return p
 }

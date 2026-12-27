@@ -62,13 +62,13 @@ func TestSharedHomeKeepsEveryOwnFile(t *testing.T) {
 		filepath.Join(".copilot", "copilot-instructions.md"):  ownText,
 		filepath.Join(".copilot", "mcp-config.json"):          `{"mcpServers":{"mine":{}}}`,
 	}
-	for _, a := range agentcatalog.Builtin {
-		t.Run(a.Slug, func(t *testing.T) {
+	for _, slug := range agentcatalog.AllSlugs() {
+		t.Run(slug, func(t *testing.T) {
 			r, home := sharedHomeRuntime(t)
 			for rel, body := range own {
 				write(t, filepath.Join(home, rel), body)
 			}
-			spec := SpawnSpec{Name: "a1", AgentSlug: a.Slug, Team: "team-x", Role: "worker"}
+			spec := SpawnSpec{Name: "a1", AgentSlug: slug, Team: "team-x", Role: "worker"}
 			for range 2 { // the start, and a change in the team
 				r.writeBriefing(spec, home, nil)
 				r.writeFlavorMCPConfig(spec, home)
@@ -76,16 +76,16 @@ func TestSharedHomeKeepsEveryOwnFile(t *testing.T) {
 			for rel, body := range own {
 				if strings.HasSuffix(rel, ".json") {
 					if !strings.Contains(mustRead(t, filepath.Join(home, rel)), "mine") {
-						t.Errorf("%s: the person's settings in %s are gone", a.Slug, rel)
+						t.Errorf("%s: the person's settings in %s are gone", slug, rel)
 					}
 					continue
 				}
 				if !survives(t, filepath.Join(home, rel), body) {
-					t.Errorf("%s: the person's own %s is gone", a.Slug, rel)
+					t.Errorf("%s: the person's own %s is gone", slug, rel)
 				}
 			}
 			if b, _ := os.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md")); string(b) != ownText {
-				t.Errorf("%s: ~/.claude/CLAUDE.md was changed", a.Slug)
+				t.Errorf("%s: ~/.claude/CLAUDE.md was changed", slug)
 			}
 		})
 	}
