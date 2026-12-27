@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -26,13 +27,14 @@ func (r *Runtime) skillsOf(spec SpawnSpec) (have []skills.Skill) {
 		fmt.Fprintf(os.Stderr, "[agenity-skills] %s starts without its skills: %v\n", spec.Name, err)
 		return nil
 	}
+	all, err := library.List(skills.ListOpts{})
 	for _, id := range spec.Skills {
-		one, err := library.Get(id)
-		if err != nil || one == nil || strings.TrimSpace(one.EffectiveBody()) == "" {
+		i := slices.IndexFunc(all, func(one skills.Skill) bool { return one.ID == id })
+		if i < 0 || !filepath.IsLocal(id) || strings.TrimSpace(all[i].EffectiveBody()) == "" {
 			fmt.Fprintf(os.Stderr, "[agenity-skills] %s starts without the skill %q: it is not in the library (%v)\n", spec.Name, id, err)
 			continue
 		}
-		have = append(have, *one)
+		have = append(have, all[i])
 	}
 	return have
 }
