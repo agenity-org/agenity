@@ -326,7 +326,8 @@
       "fix": 1,
       "lead": 1,
       "review": 0.96
-     }
+     },
+     "skills": 3
     },
     {
      "id": "deepseek-v4-pro",
@@ -353,7 +354,8 @@
       "fix": 1,
       "lead": 0.95,
       "review": 0.96
-     }
+     },
+     "skills": 3
     }
    ],
    "accounts": []
@@ -476,6 +478,40 @@
    "trust": "stranger",
    "account": "iogrid-api",
    "ready": false
+  }
+ ],
+ "skills": [
+  {
+   "id": "tdd",
+   "what": "Red-green-refactor: write the failing test first, then the code that makes it pass."
+  },
+  {
+   "id": "code-review",
+   "what": "5-axis review on every diff: correctness, style, tests, security, performance."
+  },
+  {
+   "id": "debugging",
+   "what": "Identify root cause across all layers — never patch the symptom."
+  },
+  {
+   "id": "security-review",
+   "what": "Application-security review: OWASP-10, supply chain, auth flows."
+  },
+  {
+   "id": "planning",
+   "what": "Decompose a goal into ordered, verifiable steps before any code change."
+  },
+  {
+   "id": "spec-driven",
+   "what": "Translate operator intent into a written spec with acceptance criteria before implementing."
+  },
+  {
+   "id": "api-design",
+   "what": "Design REST/gRPC/event contracts before any implementation; honour the contract once shipped."
+  },
+  {
+   "id": "e2e-testing",
+   "what": "Walk the full operator-visible surface with Playwright; capture screenshots; reproduce yourself."
   }
  ]
 }

@@ -173,6 +173,9 @@ func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string
 			b.WriteString("\n")
 		}
 	}
+	for _, one := range spec.skills {
+		b.WriteString("\n" + skillFile(one))
+	}
 	b.WriteString("\n## Team canon (snapshot — refresh with agenity_agenity_read_canon)\n\n")
 	if strings.TrimSpace(canon) == "" {
 		b.WriteString("_No team canon yet._\n")
@@ -414,6 +417,9 @@ You were spawned with role `+"`%s`"+` on team `+"`%s`"+`. The full role-charter 
 %s
 `, roleName, spec.Team, roleName, spec.Role, spec.Team, roleSkillChecklist(roleName))
 
+	for _, one := range spec.skills {
+		out[one.ID] = skillFile(one)
+	}
 	return out
 }
 

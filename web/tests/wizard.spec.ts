@@ -946,7 +946,7 @@ test.describe('the wizard on a phone', () => {
 });
 
 test.describe('a lead decides', () => {
-  const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code' }] };
+  const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code', skills: ['tdd', 'debugging'] }] };
 
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
     test(`work begins with a message to a lead, and the conversation goes on in Talk, ${size.width} wide`, async ({ page }, info) => {
@@ -1020,7 +1020,7 @@ test.describe('a lead decides', () => {
     await expect(page.locator('.cost')).toHaveText('$0.25 of $2.00');
     await page.getByRole('button', { name: 'Read the plan' }).click();
     const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
-    for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
+    for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash, with the skills tdd, debugging', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
     await page.screenshot({ path: info.outputPath('plan.png') });
     expect(await paleTexts(page, 'dialog')).toEqual([]);
     await expect(dialog.getByRole('button', { name: 'Ask for a change' })).toBeDisabled();

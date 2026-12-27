@@ -309,17 +309,18 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), skills (optional: at most three IDs of skills that agenity.choices names; the agent has them from its start on), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
-				"name":  map[string]any{"type": "string"},
-				"agent": map[string]any{"type": "string"},
-				"model": map[string]any{"type": "string"},
-				"team":  map[string]any{"type": "string"},
-				"role":  map[string]any{"type": "string"},
-				"cwd":   map[string]any{"type": "string"},
-				"usd":   map[string]any{"type": "number"},
+				"name":   map[string]any{"type": "string"},
+				"agent":  map[string]any{"type": "string"},
+				"model":  map[string]any{"type": "string"},
+				"team":   map[string]any{"type": "string"},
+				"role":   map[string]any{"type": "string"},
+				"cwd":    map[string]any{"type": "string"},
+				"usd":    map[string]any{"type": "number"},
+				"skills": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			},
 		}},
 		{"name": "agenity.assign", "description": "For an orchestrator: change a session's team and role. Args: name, team, role (for example 'worker', 'reviewer', 'tester' or 'architect'; only a person makes, changes or stops a shepherd or an orchestrator).", "inputSchema": map[string]any{
@@ -340,10 +341,10 @@ func (s *Server) toolList() []map[string]any {
 				"scope":     map[string]any{"type": "string", "enum": []string{"read", "write", "both"}},
 			},
 		}},
-		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
+		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), how many skills help a model at most, the skills that are there, and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal: put before the person how you want to reach it. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program and model as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message. Before it nobody can be started.", "inputSchema": map[string]any{
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal: put before the person how you want to reach it. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message. Before it nobody can be started.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
@@ -355,6 +356,7 @@ func (s *Server) toolList() []map[string]any {
 						"program": map[string]any{"type": "string"},
 						"model":   map[string]any{"type": "string"},
 						"does":    map[string]any{"type": "string"},
+						"skills":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
 				}},
 				"together": map[string]any{"type": "integer"},
@@ -647,6 +649,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd string
 			USD                                 float64
+			Skills                              []string
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -663,6 +666,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Role:      role,
 			Cwd:       a.Cwd,
 			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model, TokenBudgetUSD: max(a.USD, 0)},
+			Skills:    a.Skills,
 		})
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
