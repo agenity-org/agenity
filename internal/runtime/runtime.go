@@ -3525,6 +3525,7 @@ var opencodeMeshTools = []string{
 // instead of 21,850, no rules from files, and answers of at most 1,024 tokens. Then the same
 // request has 730, and to fetch, do and answer a message fits into a minute of both.
 func openCodeSettings(name, model string, s modelSource, ours map[string]any) map[string]any {
+	ours["codemode"] = false // else version 2 offers our tools only to a script that the model writes
 	cfg := map[string]any{
 		"$schema":    "https://opencode.ai/config.json",
 		"mcp":        map[string]any{"agenity": ours},
