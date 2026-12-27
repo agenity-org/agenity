@@ -164,9 +164,14 @@ func TestTheFoldersAboveForTheOtherKinds(t *testing.T) {
 		write(t, filepath.Join(dir, "opencode.json"), `{"plugin":["x"]}`)
 		write(t, filepath.Join(dir, ".env"), "GOOGLE_GEMINI_BASE_URL=x\n")
 	}
-	if got := names("opencode"); !slices.Equal(got, []string{"plugin"}) {
-		t.Errorf("opencode takes its settings up to the repository, and Agenity finds %q", got)
+	if got := names("opencode"); !slices.Equal(got, []string{"plugin", "plugin"}) {
+		t.Errorf("opencode takes its settings from the folders above the repository too, and Agenity finds %q", got)
 	}
+	write(t, filepath.Join(above, ".opencode", "plugin", "x.js"), "")
+	if got := names("opencode"); len(got) != 3 {
+		t.Errorf("a plugin of opencode in a folder above the repository, and Agenity finds %q", got)
+	}
+	write(t, filepath.Join(above, ".gemini", "settings.json"), `{"mcpServers":{"x":{"command":"x"}}}`)
 	if got := names("gemini-cli"); !slices.Equal(got, []string{"GOOGLE_GEMINI_BASE_URL", "GOOGLE_GEMINI_BASE_URL"}) {
 		t.Errorf("gemini takes its variables from the folders above the repository too, and Agenity finds %q", got)
 	}

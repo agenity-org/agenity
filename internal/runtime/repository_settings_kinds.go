@@ -31,6 +31,7 @@ type kind struct {
 	files    []string            // files in which Agenity does not look further
 	vars     []string            // files with variables; they belong to the application in the repository
 	reads    *regexp.Regexp      // those that say to this type where its requests go, or what it starts
+	above    bool                // the settings and the folders count in the folders above the repository too
 }
 
 var (
@@ -85,6 +86,7 @@ var kinds = map[string]kind{
 		folders:  map[string][]string{".pi": {"*.md", ".gitignore", "prompts", "skills", "themes"}},
 	},
 	"opencode": {
+		above: true, // measured with 2.6.7; the versions 1 stopped at the repository
 		settings: map[string][]string{
 			".opencode/opencode.json": opencodesHarmless, ".opencode/opencode.jsonc": opencodesHarmless, "opencode.json": opencodesHarmless, "opencode.jsonc": opencodesHarmless,
 			".opencode/tui.json": opencodesScreen, ".opencode/tui.jsonc": opencodesScreen, "tui.json": opencodesScreen, "tui.jsonc": opencodesScreen,
@@ -126,7 +128,7 @@ func (r *Runtime) asksAbout(slug string, f folder, cwd string) (all []setting) {
 		for _, name := range k.vars {
 			tell(r.variablesThatCount(filepath.Join(dir, name), dir, anywhere, k.reads)...)
 		}
-		if !slices.Contains(repository, dir) {
+		if !k.above && !slices.Contains(repository, dir) {
 			continue
 		}
 		within := append(slices.Clone(within), dir)
