@@ -73,6 +73,7 @@
   // trigger button's getBoundingClientRect() and clamp to the viewport.
   let widgetMenuPos = $state({ x: 0, y: 0 });
   let pickerPos = $state({ x: 0, y: 0 });
+  let opener = null;    // the button that a menu was opened with
   const MENU_W = 256;   // ~16rem agent-menu; widget menu is narrower but clamp by the wider
 
   function popoverPos(btn) {
@@ -88,21 +89,21 @@
   function toggleWidgetMenu(e) {
     e.stopPropagation();
     pickerOpen = false;
-    if (!widgetMenuOpen) widgetMenuPos = popoverPos(e.currentTarget);
+    if (!widgetMenuOpen) widgetMenuPos = popoverPos(opener = e.currentTarget);
     widgetMenuOpen = !widgetMenuOpen;
   }
   function togglePicker(e) {
     e.stopPropagation();
     widgetMenuOpen = false;
-    if (!pickerOpen) pickerPos = popoverPos(e.currentTarget);
+    if (!pickerOpen) pickerPos = popoverPos(opener = e.currentTarget);
     pickerOpen = !pickerOpen;
   }
 
   // Dismiss the content-picker + agent-picker on outside-click or ESC. The
   // menus are now fixed popovers carrying a `.ws-leaf-popover` marker; a click
   // anywhere outside the trigger wraps OR the popover (or an Escape keypress)
-  // closes whichever is open. A window scroll/resize closes them too — the
-  // captured coords would otherwise go stale. Listeners are window-level +
+  // closes whichever is open, and so does a resize. With a scroll that moves the button
+  // the menu moves too: in a narrow pane the click on the button is such a scroll. Listeners are window-level +
   // cheap; they early-return when nothing is open.
   function closePickers() { pickerOpen = false; widgetMenuOpen = false; }
   function onDocPointerDown(e) {
@@ -123,17 +124,21 @@
       closePickers();
     }
   }
-  function onViewportChange() { if (pickerOpen || widgetMenuOpen) closePickers(); }
+  function onScroll(e) {
+    if (!e.target.contains(opener)) return;
+    if (pickerOpen) pickerPos = popoverPos(opener);
+    if (widgetMenuOpen) widgetMenuPos = popoverPos(opener);
+  }
   if (typeof window !== 'undefined') {
     window.addEventListener('pointerdown', onDocPointerDown, true);
     window.addEventListener('keydown', onDocKeyDown, true);
-    window.addEventListener('scroll', onViewportChange, true);   // capture: catches nested scrollers
-    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onScroll, true);   // capture: catches nested scrollers
+    window.addEventListener('resize', closePickers);
     onDestroy(() => {
       window.removeEventListener('pointerdown', onDocPointerDown, true);
       window.removeEventListener('keydown', onDocKeyDown, true);
-      window.removeEventListener('scroll', onViewportChange, true);
-      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', closePickers);
     });
   }
 
