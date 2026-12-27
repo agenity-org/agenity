@@ -6,6 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Added
 
+- **You can talk with your lead aloud.** In Talk, press "Talk aloud" and speak: a short pause sends what you said, and the answers are read to you. Your browser does both. Chrome, for example, sends the sound to Google to turn it into text; a browser that cannot listen, such as Firefox, only reads the answers.
 - **The lead gives its helpers skills that suit the model.** A skill is a text that says how a kind of work is done well. Some models do much better with a few of them, the newest Claude models do not need them. The plan names them, so you see who gets what ([why](docs/adr/0004-skills-by-the-model-and-the-piece-of-work.md)).
 
 ### Fixed
