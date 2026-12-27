@@ -550,7 +550,7 @@
           <span class="chip-col">
             <!-- #709.9 — chip always rendered; grouped rows reveal it on
                  hover so orphaned runs keep their author reachable. -->
-            <span class="chip from" class:ghost={isGrouped(msgs, mi)} style="color: {agentIdentity(m.author).color}" title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}><span aria-hidden="true">{agentIdentity(m.author).icon}</span> {m.author}</span>
+            <span class="chip from" class:ghost={isGrouped(msgs, mi)} style="color: {agentIdentity(m.author).color}" title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}><span aria-hidden="true">{agentIdentity(m.author).icon}</span> {m.author === 'operator' ? 'You' : m.author}</span>
           </span>
           <span class="content-col">
             <!-- #695 row was "<author> > <team> ▸ <recipient> <body>" — the
