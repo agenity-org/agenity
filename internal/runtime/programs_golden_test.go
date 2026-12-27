@@ -46,8 +46,11 @@ func everyAccount() *fakeVault {
 //
 //	go test ./internal/runtime -run TestWhatEachProgramGets -update
 func TestWhatEachProgramGets(t *testing.T) {
-	kept := os.Environ()
+	// The one with the number 1000 has a name in the image already.
+	kept, user := os.Environ(), daemonUser
+	daemonUser = func() (int, int) { return 1234, 1234 }
 	t.Cleanup(func() {
+		daemonUser = user
 		os.Clearenv()
 		for _, kv := range kept {
 			k, v, _ := strings.Cut(kv, "=")
