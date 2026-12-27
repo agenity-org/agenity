@@ -4,6 +4,17 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** the token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea.
+
+### Added
+
+- **The Board works with GitLab and Gitea too,** also with Forgejo and with the Gitea that Agenity starts itself. You see the issues of your repository and move them as you do on GitHub. It shows up to 500 of them, not 100, and says when there are more.
+- **Agents read and write tickets.** They see the issues of the repository that they work in, on all three servers, and need no token for it. A lead makes tickets, changes them and gives them to its helpers; a helper writes only in the one that it was given. Each text says which agent wrote it.
+
+### Changed
+
+- **A lead keeps the state of its work in tickets,** one for each piece. Where the repository has none, it writes a file as before.
+
 ## [0.18.0] — 2026-12-27
 
 An installation can bring its own model, so the first person connects nothing. The conversation aloud goes on in every tab, and a speech service can listen and read.
