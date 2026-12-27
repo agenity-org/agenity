@@ -56,9 +56,40 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 	defer homeFiles.Unlock()
 	path := filepath.Join(home, rel)
 	body := []byte(renderFlavorBriefing(spec, peers, canon, source.lowLimit()))
+	if own := r.ownFile(program, spec.place, rel); own != "" {
+		setAsideLeftBriefing(path)
+		if err := os.WriteFile(own, body, 0o600); err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, own, err)
+		}
+		return
+	}
 	if err := r.replaceInHome(path, body, true); err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, path, err)
 	}
+}
+
+// ownFile is where an agent has a file of its own in place of the one at rel in a home that
+// many share, "" when its program cannot be told of one or the home is its own.
+func (r *Runtime) ownFile(p register.Program, place, rel string) string {
+	if !r.sharedHome() || p.SettingsEnv == "" || place == "" || rel == "" {
+		return ""
+	}
+	return filepath.Join(r.stateDir, "sessions", place, filepath.Base(rel))
+}
+
+// setAsideLeftBriefing renames a briefing that Agenity up to 0.14 wrote into the home of the
+// person: it tells every later agent there that it is the one of then.
+func setAsideLeftBriefing(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(b), "# Agenity worker briefing — ") && !strings.HasPrefix(string(b), "# Agenity mesh worker — ") {
+		return
+	}
+	kept := besideName(path)
+	if err := os.Rename(path, kept); err != nil {
+		fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: the briefing of an earlier agent stays: %v\n", path, err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "[chepherd-shared-home] the briefing of an earlier agent, %s, is now %s\n", path, kept)
 }
 
 // writeSettings adds cfg to the settings file at path.

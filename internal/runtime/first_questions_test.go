@@ -411,3 +411,43 @@ func TestOneAnswersForASession(t *testing.T) {
 		t.Errorf("the agent got %q, want one Enter", got)
 	}
 }
+
+// A program that asks nothing takes messages when its words are there: neither colours nor
+// movements between the letters count. Without them the message comes all the same.
+func TestAMessageWaitsForTheWordsOfAProgram(t *testing.T) {
+	p := &loads{done: make(chan struct{})}
+	p.print("\x1b[?1049h\x1b[2;3HAsk anything…")
+	got := make(chan bool, 1)
+	go func() { got <- waitForWords(p, "Build ·", time.Minute) }()
+	select {
+	case <-got:
+		t.Fatal("it did not wait")
+	case <-time.After(400 * time.Millisecond):
+	}
+	p.print("\x1b[31mBu\x1b[0mild\x1b[5;9H\x1b[2m · \x1b[0mFlash")
+	if !<-got {
+		t.Error("it says that the program has ended")
+	}
+	begun := time.Now()
+	if !waitForWords(&loads{done: make(chan struct{})}, "Build ·", 300*time.Millisecond) || time.Since(begun) > 5*time.Second {
+		t.Error("a program with other words never gets a message")
+	}
+	ended := make(chan struct{})
+	close(ended)
+	if waitForWords(&loads{done: ended}, "Build ·", time.Minute) {
+		t.Error("a program that has ended takes messages")
+	}
+}
+
+type loads struct {
+	mu   sync.Mutex
+	out  []byte
+	done chan struct{}
+}
+
+func (l *loads) print(s string)               { l.mu.Lock(); l.out = append(l.out, s...); l.mu.Unlock() }
+func (l *loads) RingSnapshot() []byte         { l.mu.Lock(); defer l.mu.Unlock(); return append([]byte(nil), l.out...) }
+func (l *loads) Rows() int                    { return 40 }
+func (l *loads) Inject(b []byte) (int, error) { return len(b), nil }
+func (l *loads) LastOperatorWrite() time.Time { return time.Time{} }
+func (l *loads) Done() <-chan struct{}        { return l.done }

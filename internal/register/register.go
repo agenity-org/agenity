@@ -75,6 +75,11 @@ type Program struct {
 	PromptArg string `yaml:"prompt_arg" json:"-"`
 	Briefing  string `yaml:"briefing" json:"-"` // the file in its home that it reads at its start
 	Settings  string `yaml:"settings" json:"-"` // the file in its home that names its tools
+	// SettingsEnv names one more settings file. With it each agent has its own where many
+	// share the home of the person, and the files there stay as they are.
+	SettingsEnv string `yaml:"settings_env" json:"-"`
+	// Ready stands in its terminal once it takes a message, "" when nobody knows such words.
+	Ready string `yaml:"ready" json:"-"`
 }
 
 // Key puts a stored key into a variable.
@@ -442,6 +447,9 @@ func (p Program) check() error {
 		if !isVariable.MatchString(k.Env) || k.From == "" {
 			return fmt.Errorf("%s: keys: %q from %q", p.ID, k.Env, k.From)
 		}
+	}
+	if p.SettingsEnv != "" && !isVariable.MatchString(p.SettingsEnv) {
+		return fmt.Errorf("%s: settings_env: %q is no name of a variable", p.ID, p.SettingsEnv)
 	}
 	for _, f := range []string{p.Briefing, p.Settings} {
 		if f != "" && !filepath.IsLocal(f) {

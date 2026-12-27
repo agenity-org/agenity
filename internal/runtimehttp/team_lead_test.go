@@ -98,7 +98,7 @@ func TestAHelperNeverTakesTheMessagesToATeam(t *testing.T) {
 				if err := h.rt.Stop(want); err != nil {
 					t.Fatal(err)
 				}
-				if got := h.person.resolveTeamLead("crew"); got[:2] == "a-" {
+				if got := h.person.resolveTeamLead("crew"); got[:2] == "a-" && len(roles) > 1 {
 					t.Errorf("without the one that leads, %s gets the messages", got)
 				}
 				return

@@ -1244,6 +1244,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	// After the variables of the accounts: the choice for this agent counts.
 	envWithMCP = append(envWithMCP, modelEnv(program, spec.StatSheet.ModelTier)...)
+	if own := r.ownFile(program, spec.place, program.Settings); own != "" {
+		envWithMCP = append(envWithMCP, program.SettingsEnv+"="+own)
+	}
 
 	// For Claude Code, pass the absolute mcp-config path explicitly.
 	// Without --mcp-config, Claude only loads .mcp.json after the
@@ -1357,8 +1360,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New OK (id=%s pid=%d)\n", spec.Name, id, s.PID())
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
-	if register.IsClaude(spec.AgentSlug) {
-		answering.Store(s, &underWay{gateway: spec.key.use})
+	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
+		answering.Store(s, &underWay{gateway: spec.key.use, words: program.Ready})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -3500,11 +3503,24 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			gate = r.gateURL()
 		}
 		cfg = openCodeSettings(spec.Name, model, source, gate, chepEntry)
+		if own := r.ownFile(program, spec.place, program.Briefing); own != "" {
+			cfg["instructions"] = []string{own}
+		}
 	default:
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: no native MCP schema for flavor %q — skipping (#741)\n", spec.Name, flavor)
 		return
 	}
 
+	if own := r.ownFile(program, spec.place, rel); own != "" {
+		b, err := json.MarshalIndent(cfg, "", "  ")
+		if err == nil {
+			err = os.WriteFile(own, b, 0o600)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[chepherd-shared-home] %s: %s not written: %v\n", spec.Name, own, err)
+		}
+		return
+	}
 	if r.sharedHome() {
 		dest := filepath.Join(agentHomeDir, rel)
 		if err := r.writeSettings(dest, cfg); err != nil {
