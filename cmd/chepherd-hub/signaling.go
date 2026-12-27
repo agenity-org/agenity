@@ -48,6 +48,11 @@ import (
 // the TTL exists to bound memory use if a recipient never polls.
 const signalingFrameTTL = 10 * time.Minute
 
+const (
+	mostSignalingBody   = 256 << 10
+	mostSignalingFrames = 200 // that wait for one
+)
+
 // SignalingFrameKind enumerates the three relay payload types the
 // hub blindly forwards.
 type SignalingFrameKind string
@@ -114,8 +119,11 @@ func (q *signalingQueue) Enqueue(frame *SignalingFrame) error {
 	}
 	frame.CreatedAt = time.Now().UTC()
 	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.frames[frame.ToOrgID]) >= mostSignalingFrames {
+		return errors.New("signaling: too much waits there already")
+	}
 	q.frames[frame.ToOrgID] = append(q.frames[frame.ToOrgID], frame)
-	q.mu.Unlock()
 	return nil
 }
 
@@ -229,7 +237,7 @@ func (s *server) makeSignalingHandler(kind SignalingFrameKind) http.HandlerFunc 
 			return
 		}
 		var req signalingRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, mostSignalingBody)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest,
 				map[string]string{"error": "decode body: " + err.Error()})
 			return
@@ -253,6 +261,10 @@ func (s *server) makeSignalingHandler(kind SignalingFrameKind) http.HandlerFunc 
 		if !s.orgAllowed(req.ToOrgID) {
 			writeJSON(w, http.StatusForbidden,
 				map[string]string{"error": "toOrgId not in allowlist", "org": req.ToOrgID})
+			return
+		}
+		if !sameHome(authOrg, req.ToOrgID) { // others meet in a room
+			old(w, r)
 			return
 		}
 		frame := &SignalingFrame{
@@ -322,11 +334,13 @@ func (s *server) handleSignalingPending(w http.ResponseWriter, r *http.Request) 
 
 // orgAllowed reports whether org is on the configured allowlist.
 // Empty allowlist (dev mode) allows every org so smoke tests +
-// live walks can run without an allowlist file.
+// live walks can run without an allowlist file. "org~agent" is an agent of
+// org that runs somewhere else and calls home: it has a mailbox of its own.
 func (s *server) orgAllowed(org string) bool {
 	if s.cfg.allowedOrgs == "" {
 		return true
 	}
+	org, _, _ = strings.Cut(org, "~")
 	for _, allowed := range strings.Split(s.cfg.allowedOrgs, ",") {
 		if strings.TrimSpace(allowed) == org {
 			return true

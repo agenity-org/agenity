@@ -397,7 +397,7 @@ func TestANewProjectOnAnAccount(t *testing.T) {
 	account := "github:" + host.URL + "#ada"
 	ask := func(name string) *httptest.ResponseRecorder {
 		b, _ := json.Marshal(map[string]any{"account": account, "name": name, "private": true})
-		return call(t, s, http.MethodPost, "/api/v1/projects", string(b))
+		return call(t, s, http.MethodPost, "/api/v1/repositories", string(b))
 	}
 	answer = `{"name":"shop","full_name":"ada/shop","clone_url":"` + host.URL + `/ada/shop.git"}`
 	if rec := ask("shop"); rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `/ada/shop.git"`) || asked["private"] != true || asked["auto_init"] != true {
@@ -465,7 +465,7 @@ func TestTwoAccountsOfOneServerSideBySide(t *testing.T) {
 	noPassword(t, s, h.gitHost, state)
 
 	var list struct{ Projects []runtime.Project }
-	if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/projects", "").Body.Bytes(), &list); err != nil || len(list.Projects) != 2 || list.Projects[0].Account != id["bob"] {
+	if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/repositories", "").Body.Bytes(), &list); err != nil || len(list.Projects) != 2 || list.Projects[0].Account != id["bob"] {
 		t.Errorf("the last projects are %+v, %v", list.Projects, err)
 	}
 
@@ -477,7 +477,7 @@ func TestTwoAccountsOfOneServerSideBySide(t *testing.T) {
 		t.Errorf("left are %+v", v.Git.Accounts)
 	}
 	list.Projects = nil
-	if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/projects", "").Body.Bytes(), &list); err != nil || len(list.Projects) != 1 || list.Projects[0].Account != id["bob"] {
+	if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/repositories", "").Body.Bytes(), &list); err != nil || len(list.Projects) != 1 || list.Projects[0].Account != id["bob"] {
 		t.Errorf("the last projects are %+v, %v", list.Projects, err)
 	}
 }

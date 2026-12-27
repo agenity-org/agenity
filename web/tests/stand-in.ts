@@ -61,13 +61,17 @@ export async function standIn() {
     gitServers: [] as any[], // that it knows, without an account
     ownPlaces: [] as any[], // places that it brings
     ownModels: [] as any[], // sources of models that a person added by their address
-    projects: [] as any[], // of earlier work, the last one first
+    earlier: [] as any[], // of earlier work, the last one first
     repos: {} as Record<string, string[]>, // full names, by the ID of an account; else those of "example"
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
     installed: [] as any[], // sources of models that the installation has a key for, for OpenCode
     boardError: '', // why the Board has no issues, or why one stays where it is
     board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
     moved: [] as any[], // bodies of the calls that move an issue
+    projects: [] as any[], // with other Agenities
+    projectCalls: [] as any[], // what was asked to change there
+    projectSays: { ok: true } as any, // the answer to that
+    projectNo: '', // or why not
     runtime: 'bare',
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
@@ -144,10 +148,10 @@ export async function standIn() {
       const last = decodeURIComponent(path.split('/').pop()!);
       if (path.startsWith('/api/v1/setup/models/')) { s.ownModels = s.ownModels.filter((m) => m.id !== last); s.vault = s.vault.filter((v) => v.provider !== last); return json({ ok: true }); }
       if (path.startsWith('/api/v1/vault/')) { s.vault = s.vault.filter((v) => v.id !== last); return json({ ok: true }); }
-      if (path === '/api/v1/git-providers/') { const id = query.get('id'); s.providers = s.providers.filter((p) => p.id !== id); s.projects = s.projects.filter((p) => p.account !== id); return json({ ok: true }); }
+      if (path === '/api/v1/git-providers/') { const id = query.get('id'); s.providers = s.providers.filter((p) => p.id !== id); s.earlier = s.earlier.filter((p) => p.account !== id); return json({ ok: true }); }
     }
-    if (path === '/api/v1/projects') {
-      if (method !== 'POST') return json({ projects: s.projects });
+    if (path === '/api/v1/repositories') {
+      if (method !== 'POST') return json({ projects: s.earlier });
       const on = s.providers.find((p) => p.id === body.account), full = `${on.login}/${body.name}`;
       if (s.repos[on.id]?.includes(full)) return json({ error: `${on.display_name} has a project ${body.name} already. Choose it in the list, or take another name.` }, 409);
       (s.repos[on.id] ??= []).push(full);
@@ -175,7 +179,7 @@ export async function standIn() {
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
-      if (body.goal) s.projects.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
+      if (body.goal) s.earlier.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
       s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : {}));
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
@@ -192,6 +196,11 @@ export async function standIn() {
       s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };
     }
     if (path === '/api/v1/voice') return json(s.voice);
+    if (path === '/api/v1/projects' && method === 'GET') return json({ hub: '', projects: s.projects });
+    if (path.startsWith('/api/v1/projects')) {
+      s.projectCalls.push({ method, path: path.slice('/api/v1/projects'.length), ...body });
+      return s.projectNo ? json({ error: s.projectNo }, 409) : json(s.projectSays);
+    }
     if (path === '/api/v1/folders/trusted') {
       if (body.folder !== s.untrusted) return json({ error: 'no such folder' }, 400);
       s.untrusted = '';

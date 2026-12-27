@@ -24,7 +24,7 @@ flowchart LR
   agents --> models[Model vendors]
   daemon --> git[Git hosts]
   daemon -. "optional" .-> hub[Hub]
-  other[Daemon on another host] -.-> hub
+  other[Agenity of somebody else] -.-> hub
 ```
 
 **Words.** *MCP*: the protocol by which an agent's program calls tools. *A2A*: an open protocol for messages between agents; a message is a
@@ -47,8 +47,8 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
-| Messages between hosts | `internal/federation/`, `internal/webrtcrtc/` | Built, off by default (`--hub-url`) |
-| Hub that connects hosts | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
+| Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs a hub (`--hub-url`) |
+| Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
 | Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed |
 | Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts from a template or with `--no-shepherd=false` |
 | Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
@@ -82,7 +82,7 @@ there: a program names a command, and an agent without a container could write o
 keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the
 account that it was opened with. Everything that is done for it goes with that account: clone, fetch and push, the name on the commits, the
 Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
-themselves. New work always has a project; a new one is a repository that `POST /api/v1/projects` makes on the account.
+themselves. New work always has a project; a new one is a repository that `POST /api/v1/repositories` makes on the account.
 Where the installation brings its Git server, that one is chosen already, and each person connects their own account there with a token. Its
 entry can name a client for a sign-in instead (`client_id`: OAuth, authorization code with PKCE). The setup shows that way, but it is not
 built: such a token ends after a short time, and the agents that run would need each new one.
@@ -201,13 +201,17 @@ More about messages:
 - Text only. A task stays `working`: nothing in the daemon marks it as done. Grants can be stored, but no message needs one: private
   channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 
-**Between hosts** (`--hub-url`, off by default)
-- The daemon announces itself at the hub and asks it twice a second whether another one wants to connect. The two then talk over WebRTC.
-- The other hosts become members of the team `default`. A person writes to one in the transcript with `@<host>`; `@everyone` there reaches
-  them too. The tool `send_to_session` reaches agents of the same daemon only.
-- On the other host the message goes to the agent named `inbox`, and fails when there is none. An answer comes only when a person there
-  writes back.
-- A hub is for hosts that trust each other: run your own, or join one whose people you trust.
+**Between Agenities** (`internal/project/`; why it is so: [ADR 0009](adr/0009-projects-of-several-agenities.md))
+- Several people work on one repository, each with an Agenity. The Agenity of the lead decides who is in the project and who has which
+  ticket; the Git server holds the tickets and the code. All others call the lead's one, never each other.
+- They come in by a link that is good once and for a day. The two find each other in a room on the hub that the link names, and then talk
+  over WebRTC, inside it SSH, so the hub cannot read it. Whoever is no member does not learn from the hub whether a project exists.
+- An agent writes with `agenity.send_to_session` to `<name>@<project>`; `agenity.list` shows these names. The message goes to the agent that
+  leads the team of the project there, marked as the words of somebody else. It waits while the other Agenity or that agent is away, and
+  arrives once.
+- `agenity.project_ticket` takes a ticket, hands the work in as a pull request, takes it over or sends it back. A ticket is lent for the time
+  that it names. The person of a member decides once whether their agents may take tickets without asking.
+- The dashboard has this under "Projects" in the account menu, `/api/v1/projects` in the API.
 
 **Other programs** with an A2A address can join a team through `/api/v1/peers/register`. They drop out after 90 seconds without a sign of
 life. Another Agenity cannot join this way, because its `/jsonrpc` answers 410.
@@ -236,6 +240,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
+| Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
 start until somebody deletes it. The table `desired_agents` holds its name, folder, briefing, model,
@@ -267,7 +272,8 @@ the live state, such as the terminals, is in the memory of one process. A second
 | A person, and their own programs | The sign-in token | The API with all terminals, and the tools |
 | An agent | Its own credential | The tools that its role has, in its own name. The API does not take it |
 | A page of another website in the person's browser | | It does not have the token. In front of the dashboard's port a check also looks at which page asks (below) |
-| Another host on the hub | | It can send messages. The hub does not carry the API |
+| A member of a project from another Agenity | The key that it had when it joined | The project: see who is in it, write, ask for a ticket, hand in, leave. No API, no tools, no files. Its messages reach only the agent that leads the team of the project |
+| Anybody else on the hub | | Nothing, and no answer that says whether there is something |
 
 - **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. There is one for all people, without users or
   roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
@@ -393,7 +399,7 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
 | 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`) and their way to a model (`/model/`). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
-| 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic | Only in that program |
+| 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS that limits how much each address may ask | Only in that program |
 | 9889 | The relay | Only in that program |
 
 | Goes out to | Who | Why |
@@ -402,7 +408,7 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
-| The hub, and public STUN servers | The daemon | With `--hub-url` |
+| The hub of `--hub-url` or of an invitation, and public STUN servers | The daemon | When this Agenity is in a project with others |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the

@@ -264,7 +264,7 @@ test('two accounts of one server stand side by side, and a project is chosen fro
   await expect(setup(page).getByRole('status').filter({ hasText: 'ada at github.com is connected.' })).toBeVisible();
   await expect(git.getByRole('listitem')).toHaveCount(2);
   api.repos = { 'github-2': ['ada/private-shop', 'team/site'], 'github-3': ['bob/work-shop', 'team/site', 'bob/old'] };
-  api.projects = [{ account: 'github-3', address: 'https://github.com/bob/old.git', folder: 'x' }];
+  api.earlier = [{ account: 'github-3', address: 'https://github.com/bob/old.git', folder: 'x' }];
   await press(page, 'Next');
   await press(page, 'Next');
   await press(page, 'Go to your lead');

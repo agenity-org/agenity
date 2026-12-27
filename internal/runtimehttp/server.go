@@ -49,6 +49,7 @@ import (
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/profile"
+	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
@@ -106,6 +107,9 @@ type Server struct {
 	// instead of a false-negative "start with --hub-url" hint (#693
 	// review catch).
 	HubURL string
+
+	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
+	Projects *project.Projects
 
 	// OrgID identifies this daemon's organization. Surfaced as the
 	// iss claim in cross-org JWTs minted via /api/v1/federation/jwt
@@ -312,6 +316,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
+	s.projectRoutes(mux)
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })

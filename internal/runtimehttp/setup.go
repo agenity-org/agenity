@@ -28,8 +28,8 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/setup", s.changeSetup)
 	mux.HandleFunc("POST /api/v1/setup/models", s.addModels)
 	mux.HandleFunc("DELETE /api/v1/setup/models/{id}", s.removeModels)
-	mux.HandleFunc("GET /api/v1/projects", s.projects)
-	mux.HandleFunc("POST /api/v1/projects", s.newProject)
+	mux.HandleFunc("GET /api/v1/repositories", s.repositories)
+	mux.HandleFunc("POST /api/v1/repositories", s.newRepository)
 }
 
 // brought says of an entry that the installation brings it. The page marks it.
@@ -187,7 +187,7 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 	s.setup(w, r)
 }
 
-func (s *Server) projects(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) repositories(w http.ResponseWriter, _ *http.Request) {
 	list, err := s.rt.Projects()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
@@ -202,9 +202,9 @@ func (s *Server) projects(w http.ResponseWriter, _ *http.Request) {
 // isRepoName is what all Git servers take as the name of a repository.
 var isRepoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
-// newProject makes a repository on an account of the person. The one on the built-in Git
+// newRepository makes a repository on an account of the person. The one on the built-in Git
 // server is made when the work begins (resolveEmbeddedCwd).
-func (s *Server) newProject(w http.ResponseWriter, r *http.Request) {
+func (s *Server) newRepository(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Account, Name string
 		Private       bool

@@ -804,7 +804,9 @@ func TestTheWindowOfASignInHasOneFolder(t *testing.T) {
 	container := h.container()
 	want := map[string][2]string{
 		"/home/agent": {filepath.Join(h.state, "claude-accounts", login["account"].(string)), "rw,U"},
-		"/etc/passwd": {filepath.Join(h.state, "agents-passwd"), "ro"},
+	}
+	if os.Getuid() != 1000 { // the image has a name for 1000 itself
+		want["/etc/passwd"] = [2]string{filepath.Join(h.state, "agents-passwd"), "ro"}
 	}
 	got := mounts(container)
 	maps.DeleteFunc(got, func(_ string, m [2]string) bool { return m == [2]string{os.Args[0], "ro"} }) // the program itself

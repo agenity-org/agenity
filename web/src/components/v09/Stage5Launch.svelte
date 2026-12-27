@@ -113,7 +113,7 @@
   async function ownFolder(repo) {
     const address = repo?.clone_url, by = repo?.provider_id || repo?.token_id || '';
     if (!address) return folderOf(repo);
-    const clones = ((await ask('/projects').catch(() => ({}))).projects || []).filter((p) => sameAddress(p.address, address));
+    const clones = ((await ask('/repositories').catch(() => ({}))).projects || []).filter((p) => sameAddress(p.address, address));
     return clones.find((p) => p.account === by)?.folder ?? (clones.some((p) => p.account) ? '' : folderOf(repo));
   }
   function folderOf(repo) {

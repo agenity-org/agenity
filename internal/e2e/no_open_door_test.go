@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -390,30 +389,31 @@ func TestTheToolServerAsksForTheTokenWithoutTheDashboard(t *testing.T) {
 	}
 }
 
-// The tool server is the first to listen, long before the start is over. A hub
-// that is slow to answer holds the start right there.
+// The tool server is the first to listen, long before the start is over. So it is asked again
+// and again from before it is there until the dashboard answers.
 func TestTheToolServerAsksForTheTokenFromItsFirstMoment(t *testing.T) {
-	bin := buildDaemon(t)
-	reached, answer := make(chan struct{}, 1), make(chan struct{})
-	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		select {
-		case reached <- struct{}{}:
-		default:
+	d := startDaemon(t, buildDaemon(t), t.TempDir(), nil)
+	early, limit := 0, time.Now().Add(30*time.Second)
+	for {
+		c, err := net.Dial("tcp", d.http)
+		if err == nil {
+			_ = c.Close()
+			break
 		}
-		<-answer
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(func() { close(answer); hub.Close() })
-
-	d := startDaemon(t, bin, t.TempDir(), nil, "--hub-url", hub.URL)
-	select {
-	case <-reached:
-	case <-time.After(15 * time.Second):
-		t.Fatalf("the start never asked the hub\n%s", d.output())
+		if time.Now().After(limit) {
+			t.Fatalf("it does not start\n%s", d.output())
+		}
+		if c, err = net.Dial("tcp", d.mcp); err != nil {
+			continue
+		}
+		_ = c.Close()
+		early++
+		if got := d.tools(""); got != http.StatusUnauthorized {
+			t.Fatalf("the tool server answers %d without a token during the start, want 401", got)
+		}
 	}
-	d.serves(d.mcp, "/mcp/healthz")
-	if got := d.tools(""); got != http.StatusUnauthorized {
-		t.Errorf("the tool server answers %d without a token during the start, want 401", got)
+	if early == 0 {
+		t.Error("it was never asked during the start")
 	}
 }
 

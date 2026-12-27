@@ -28,6 +28,8 @@ var rights = map[string]right{
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},
 
+	"project_ticket": {only: arranging},
+
 	"spawn":        {also: mayStart},
 	"propose_plan": {only: arranging},
 	"spawn_worker": {only: leading, also: mayStart},
@@ -64,6 +66,8 @@ type asked struct {
 	Name, Agent, Team, Role string
 	Number                  int
 	Assignee                *string
+	Free                    *bool
+	Hours                   int
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a

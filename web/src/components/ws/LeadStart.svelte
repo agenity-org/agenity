@@ -64,7 +64,7 @@
   let gitError = $state('');
   async function readGit() {
     try {
-      const [setup, earlier] = await Promise.all([ask('/setup'), ask('/projects')]);
+      const [setup, earlier] = await Promise.all([ask('/setup'), ask('/repositories')]);
       git = setup.git;
       const on = (id) => git.accounts.find((a) => a.id === id);
       recent = (earlier.projects || []).filter((p) => on(p.account)).map((p) => {
@@ -164,7 +164,7 @@
     for (let n = 1; ; n++) {
       const name = n === 1 ? newName : `${newName}-${n}`;
       try {
-        const { repo } = await ask('/projects', 'POST', { account, name, private: closed });
+        const { repo } = await ask('/repositories', 'POST', { account, name, private: closed });
         return { account, on, name, full_name: repo.full_name, clone_url: repo.clone_url };
       } catch (e) {
         if (e.status !== 409 || typed.trim() || n > 8) throw e;

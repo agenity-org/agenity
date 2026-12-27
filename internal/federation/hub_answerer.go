@@ -1,42 +1,21 @@
-// internal/federation/hub_answerer.go — #672 hub-relayed WebRTC A2A
-// (epic). HubAnswerer is the inbound half of the hub-relay data path:
-// the background loop that lets a no-inbound-HTTP daemon ACCEPT WebRTC
-// connections through the central chepherd-hub.
+// HubAnswerer is how an agent on another computer reaches its Agenity when nobody can open a
+// connection to that one from outside: the loop asks the hub for offers, all of it outbound,
+// and answers each with the addresses of this computer.
 //
-// Flow (all requests OUTBOUND to the hub — nothing listens for inbound):
-//
-//	loop every ~500ms:
-//	  GET <hub>/v1/signaling/pending?orgId=<me>   (drains my mailbox)
-//	  for each kind=="offer" frame:
-//	     pc := answerer PeerConnection
-//	     answer := pc.SetRemoteOfferGathered(offer)   (bundled ICE)
-//	     POST <hub>/v1/signaling/answer  {to=offerer, sessionId, answer}
-//	     ServeJSONRPC(pc, handler)  → A2A message/send → local Deliverer
-//
-// The answer SDP carries all ICE candidates inline (non-trickle) because
-// the hub's /v1/signaling/ice receiver is scaffold; the connection
-// completes from offer+answer alone.
-//
-// The JSON-RPC handler mirrors a2a.makeSendMessageHandler /
-// internal/runtimehttp's /jsonrpc path: decode SendMessageParams,
-// Deliver to the local a2a.Deliverer, wrap the resulting Task in a
-// JSON-RPC {result:{task}} envelope. Other A2A methods over the
-// DataChannel return method-not-found (the hub-relay path carries
-// message/send only in #672; tasks/get etc. still flow over the
-// daemon's normal surfaces).
-//
-// Refs #672.
+// It takes only lines (internal/line), which let nobody in but the containers that this
+// Agenity has started. A message of somebody else comes by a project and no other way: see
+// internal/project and docs/adr/0009-projects-of-several-agenities.md.
 package federation
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
@@ -47,18 +26,20 @@ import (
 const hubAnswererPollInterval = 500 * time.Millisecond
 
 // HubAnswerer drains inbound offer frames from the hub + brings up an
-// answerer PeerConnection per session, serving A2A over each. Construct
-// via NewHubAnswerer; drive with Start(ctx).
+// answerer PeerConnection per session. Construct via NewHubAnswerer; drive with Start(ctx).
 type HubAnswerer struct {
-	hubURL    string
-	myOrgID   string
-	cfg       webrtcrtc.Config
-	deliverer a2a.Deliverer
-	http      *http.Client
+	hubURL  string
+	myOrgID string
+	cfg     webrtcrtc.Config
+	http    *http.Client
 
 	// PollInterval overrides hubAnswererPollInterval. Zero uses the
 	// default. Tests set a small value to keep the round-trip tight.
 	PollInterval time.Duration
+
+	// Line takes the connection of an agent that runs somewhere else (internal/line) and
+	// returns when it has ended. Set it before Start.
+	Line func(net.Conn) error
 
 	mu   sync.Mutex
 	pcs  map[string]*webrtcrtc.PeerConnection // keyed by sessionId
@@ -68,18 +49,17 @@ type HubAnswerer struct {
 // NewHubAnswerer constructs the answerer. httpClient may be nil (a
 // 30s-timeout client is used). cfg carries the ICE servers (STUN
 // defaults + hub TURN) the answerer PeerConnections gather against.
-func NewHubAnswerer(hubURL, myOrgID string, cfg webrtcrtc.Config, deliverer a2a.Deliverer, httpClient *http.Client) *HubAnswerer {
+func NewHubAnswerer(hubURL, myOrgID string, cfg webrtcrtc.Config, httpClient *http.Client) *HubAnswerer {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	return &HubAnswerer{
-		hubURL:    hubURL,
-		myOrgID:   myOrgID,
-		cfg:       cfg,
-		deliverer: deliverer,
-		http:      httpClient,
-		pcs:       map[string]*webrtcrtc.PeerConnection{},
-		done:      make(chan struct{}),
+		hubURL:  hubURL,
+		myOrgID: myOrgID,
+		cfg:     cfg,
+		http:    httpClient,
+		pcs:     map[string]*webrtcrtc.PeerConnection{},
+		done:    make(chan struct{}),
 	}
 }
 
@@ -131,23 +111,25 @@ func (a *HubAnswerer) pollOnce(ctx context.Context) {
 }
 
 // handleOffer brings up an answerer PeerConnection for one offer frame,
-// posts the gathered answer back to the offerer via the hub, and wires
-// the A2A JSON-RPC handler onto the DataChannel.
+// and posts the gathered answer back to the offerer via the hub.
 func (a *HubAnswerer) handleOffer(ctx context.Context, f webrtcrtc.HubFrame) error {
 	var offer = mustSessionDescription(f.Payload)
 	pc, err := webrtcrtc.NewPeerConnectionForAnswerer(a.cfg)
 	if err != nil {
 		return fmt.Errorf("new answerer PC: %w", err)
 	}
+	if a.Line != nil {
+		pc.OnStream(func(c net.Conn) {
+			_ = a.Line(c)
+			_ = c.Close()
+			a.forget(f.SessionID, pc)
+		})
+	}
 	answer, err := pc.SetRemoteOfferGathered(offer)
 	if err != nil {
 		_ = pc.Close()
 		return fmt.Errorf("set remote offer: %w", err)
 	}
-	// Wire the A2A handler BEFORE posting the answer so the DataChannel
-	// is ready to serve the instant the offerer's first message arrives.
-	webrtcrtc.ServeJSONRPC(pc, a.makeRPCHandler(ctx))
-
 	payload, err := json.Marshal(answer)
 	if err != nil {
 		_ = pc.Close()
@@ -173,48 +155,11 @@ func (a *HubAnswerer) handleOffer(ctx context.Context, f webrtcrtc.HubFrame) err
 	return nil
 }
 
-// makeRPCHandler returns the webrtcrtc.RPCHandler that processes inbound
-// A2A JSON-RPC over the DataChannel. message/send (canonical
-// "SendMessage", legacy "message/send") routes to the local Deliverer;
-// every other method returns -32601 method-not-found.
-func (a *HubAnswerer) makeRPCHandler(parent context.Context) webrtcrtc.RPCHandler {
-	return func(requestJSON []byte) ([]byte, error) {
-		var req struct {
-			JSONRPC string          `json:"jsonrpc"`
-			ID      json.RawMessage `json:"id"`
-			Method  string          `json:"method"`
-			Params  json.RawMessage `json:"params"`
-		}
-		if err := json.Unmarshal(requestJSON, &req); err != nil {
-			return rpcError(json.RawMessage("null"), a2a.ErrCodeParseError, "parse JSON: "+err.Error()), nil
-		}
-		method := canonicalA2AMethod(req.Method)
-		if method != "SendMessage" {
-			return rpcError(req.ID, a2a.ErrCodeMethodNotFound,
-				"hub-relay DataChannel carries message/send only; got "+req.Method), nil
-		}
-		var params a2a.SendMessageParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return rpcError(req.ID, a2a.ErrCodeInvalidParams, "decode SendMessageParams: "+err.Error()), nil
-		}
-		// Inherit the loop's lifetime but cap each delivery so a stuck
-		// handler can't pin the DataChannel goroutine forever.
-		delCtx, cancel := context.WithTimeout(parent, 30*time.Second)
-		defer cancel()
-		task, err := a.deliverer.Deliver(delCtx, params.Message)
-		if err != nil {
-			return rpcError(req.ID, a2a.ErrCodeInternalError, "deliver: "+err.Error()), nil
-		}
-		resp := map[string]any{
-			"jsonrpc": "2.0",
-			"id":      req.ID,
-			"result":  a2a.SendMessageResult{Task: task},
-		}
-		body, err := json.Marshal(resp)
-		if err != nil {
-			return rpcError(req.ID, a2a.ErrCodeInternalError, "marshal result: "+err.Error()), nil
-		}
-		return body, nil
+func (a *HubAnswerer) forget(session string, pc *webrtcrtc.PeerConnection) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pcs[session] == pc {
+		delete(a.pcs, session)
 	}
 }
 
@@ -226,29 +171,6 @@ func (a *HubAnswerer) closeAll() {
 	for _, pc := range pcs {
 		_ = pc.Close()
 	}
-}
-
-// canonicalA2AMethod resolves a legacy slash-camelCase alias to its
-// PascalCase form (reusing the a2a package's alias table) so the
-// handler accepts both "message/send" and "SendMessage".
-func canonicalA2AMethod(m string) string {
-	if c, ok := a2a.MethodAliases()[m]; ok {
-		return c
-	}
-	return m
-}
-
-// rpcError builds a JSON-RPC error envelope as bytes.
-func rpcError(id json.RawMessage, code int, message string) []byte {
-	if len(id) == 0 {
-		id = json.RawMessage("null")
-	}
-	body, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"error":   map[string]any{"code": code, "message": message},
-	})
-	return body
 }
 
 // mustSessionDescription unmarshals a frame payload into a

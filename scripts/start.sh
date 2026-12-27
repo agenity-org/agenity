@@ -234,8 +234,8 @@ podman run \
   ${AGENITY_AGENTS_COME_BACK:+-e AGENITY_AGENTS_COME_BACK="${AGENITY_AGENTS_COME_BACK}"} \
   ${AGENITY_RECONNECT_AFTER:+-e AGENITY_RECONNECT_AFTER="${AGENITY_RECONNECT_AFTER}"} \
   ${CHEPHERD_FEDERATION_REGISTRY_URL:+-e CHEPHERD_FEDERATION_REGISTRY_URL="${CHEPHERD_FEDERATION_REGISTRY_URL}"} \
-  `# #676 — join the hub-relayed federation mesh so the dashboard's Federation/Multi-host` \
-  `# panes show hub-discovered peers. Set CHEPHERD_HUB_URL + CHEPHERD_ORG_ID to enable.` \
+  `# The hub over which others can join your projects. CHEPHERD_ORG_ID only for a hub that` \
+  `# lets only some of them in.` \
   ${CHEPHERD_HUB_URL:+-e CHEPHERD_HUB_URL="${CHEPHERD_HUB_URL}"} \
   ${CHEPHERD_ORG_ID:+-e CHEPHERD_ORG_ID="${CHEPHERD_ORG_ID}"} \
   "${IMAGE}" \

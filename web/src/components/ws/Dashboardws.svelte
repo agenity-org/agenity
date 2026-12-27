@@ -54,6 +54,7 @@
   import Begin from '../setup/Begin.svelte';
   import { stepOfAddress } from '../../lib/setup.js';
   import WsSettings from './WsSettings.svelte';
+  import WsProjects from './WsProjects.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
   import SpawnWizardV9 from '../v09/SpawnWizardV9.svelte';
@@ -122,6 +123,7 @@
   let theme = $state('dark');
   let fontSize = $state(14);
   let showSettings = $state(false);
+  let showProjects = $state(false);
   let showWizard = $state(false);
   let showStart = $state(false); // the conversation with a new lead, over the panes
   let wizardTeam = $state('');         // the wizard adds to this team; '' = the person names one
@@ -1396,6 +1398,7 @@
                 {/if}
                 <div class="um-sep"></div>
                 {#if takesToken}<div class="um-head">Signed in</div>{/if}
+                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showProjects = true; }}>⚭ Projects</button>
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showSettings = true; }}>⚙ Settings</button>
                 {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
@@ -1451,6 +1454,7 @@
             {#if userMenuOpen}
               <div class="user-menu" role="menu">
                 {#if takesToken}<div class="um-head">Signed in</div>{/if}
+                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showProjects = true; }}>⚭ Projects</button>
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showSettings = true; }}>⚙ Settings</button>
                 {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
@@ -1461,6 +1465,7 @@
     </header>
     <WsTopLine {silent} {sessions} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
+    <WsProjects {sessions} {teams} bind:open={showProjects} />
 
     <!-- ===================== BODY — ONE GENERIC SPLIT-TREE ===================== -->
     <!-- No fixed roster/inspector regions. The whole desktop is a single

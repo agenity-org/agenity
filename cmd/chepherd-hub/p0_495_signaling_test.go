@@ -39,12 +39,12 @@ func TestWaveF5_Queue_EnqueueDrainRoundTrip(t *testing.T) {
 	payload := json.RawMessage(`{"sdp":"v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\n"}`)
 	err := q.Enqueue(&SignalingFrame{
 		Kind: SignalingOffer, FromOrgID: "alice.example",
-		ToOrgID: "bob.example", SessionID: "s-1", Payload: payload,
+		ToOrgID: "alice.example~bob", SessionID: "s-1", Payload: payload,
 	})
 	if err != nil {
 		t.Fatalf("Enqueue: %v", err)
 	}
-	frames := q.DrainPending("bob.example")
+	frames := q.DrainPending("alice.example~bob")
 	if len(frames) != 1 {
 		t.Fatalf("got %d frames, want 1", len(frames))
 	}
@@ -52,7 +52,7 @@ func TestWaveF5_Queue_EnqueueDrainRoundTrip(t *testing.T) {
 	if !bytes.Equal(frames[0].Payload, payload) {
 		t.Errorf("payload mutated:\n got: %s\nwant: %s", frames[0].Payload, payload)
 	}
-	if q.DrainPending("bob.example") != nil {
+	if q.DrainPending("alice.example~bob") != nil {
 		t.Error("second drain should return nil (queue empty)")
 	}
 }
@@ -130,7 +130,6 @@ func newHubServer(t *testing.T, cfg *config) (*httptest.Server, *server) {
 	httpSrv := httptest.NewServer(srv.mux())
 	t.Cleanup(func() {
 		srv.signaling.CloseAll()
-		srv.registry.CloseAll()
 		httpSrv.Close()
 	})
 	return httpSrv, srv
@@ -166,7 +165,7 @@ func getSignaling(t *testing.T, baseURL, path, org string) *http.Response {
 func TestWaveF5_Offer_Accepts202_AndPendingDrains(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{})
-	body := `{"toOrgId":"bob.example","sessionId":"s-1","payload":{"sdp":"v=0"}}`
+	body := `{"toOrgId":"alice.example~bob","sessionId":"s-1","payload":{"sdp":"v=0"}}`
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example", body)
 	if resp.StatusCode != http.StatusAccepted {
 		b, _ := readAll(resp.Body)
@@ -176,7 +175,7 @@ func TestWaveF5_Offer_Accepts202_AndPendingDrains(t *testing.T) {
 	resp.Body.Close()
 
 	// Bob polls.
-	pollResp := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=bob.example", "bob.example")
+	pollResp := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=alice.example~bob", "alice.example~bob")
 	if pollResp.StatusCode != http.StatusOK {
 		t.Fatalf("pending = %d, want 200", pollResp.StatusCode)
 	}
@@ -201,7 +200,7 @@ func TestWaveF5_Offer_Accepts202_AndPendingDrains(t *testing.T) {
 	}
 
 	// Second poll returns empty.
-	pollResp = getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=bob.example", "bob.example")
+	pollResp = getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=alice.example~bob", "alice.example~bob")
 	_ = json.NewDecoder(pollResp.Body).Decode(&p)
 	pollResp.Body.Close()
 	if p.Count != 0 {
@@ -224,7 +223,7 @@ func TestWaveF5_Offer_SpoofedFromOrgId_403(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{})
 	// Auth'd as alice.example but claims to be carol.example.
-	body := `{"fromOrgId":"carol.example","toOrgId":"bob.example","sessionId":"s","payload":{}}`
+	body := `{"fromOrgId":"carol.example","toOrgId":"alice.example~bob","sessionId":"s","payload":{}}`
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example", body)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
@@ -234,9 +233,9 @@ func TestWaveF5_Offer_SpoofedFromOrgId_403(t *testing.T) {
 
 func TestWaveF5_Offer_AllowlistedOrgsOnly(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{allowedOrgs: "alice.example,bob.example"})
+	hub, _ := newHubServer(t, &config{allowedOrgs: "alice.example,alice.example~bob"})
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "carol.example",
-		`{"toOrgId":"bob.example","sessionId":"s","payload":{}}`)
+		`{"toOrgId":"alice.example~bob","sessionId":"s","payload":{}}`)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("non-allowlisted from = %d, want 403", resp.StatusCode)
@@ -246,6 +245,14 @@ func TestWaveF5_Offer_AllowlistedOrgsOnly(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusForbidden {
 		t.Errorf("non-allowlisted to = %d, want 403", resp2.StatusCode)
+	}
+	// An agent of an organisation that calls home comes in with that one, and with no other.
+	for from, want := range map[string]int{"alice.example~ada": http.StatusAccepted, "carol.example~ada": http.StatusForbidden} {
+		resp := postSignaling(t, hub.URL, "/v1/signaling/offer", from, `{"toOrgId":"alice.example","sessionId":"s","payload":{}}`)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("an offer of %s = %d, want %d", from, resp.StatusCode, want)
+		}
 	}
 }
 
@@ -265,15 +272,15 @@ func TestWaveF5_FullExchange_OfferAnswerICERoundTrip(t *testing.T) {
 	hub, _ := newHubServer(t, &config{})
 	// alice → bob: offer
 	r := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example",
-		`{"toOrgId":"bob.example","sessionId":"sess-A","payload":{"sdp":"alice-offer"}}`)
+		`{"toOrgId":"alice.example~bob","sessionId":"sess-A","payload":{"sdp":"alice-offer"}}`)
 	r.Body.Close()
 	// bob → alice: answer
-	r = postSignaling(t, hub.URL, "/v1/signaling/answer", "bob.example",
+	r = postSignaling(t, hub.URL, "/v1/signaling/answer", "alice.example~bob",
 		`{"toOrgId":"alice.example","sessionId":"sess-A","payload":{"sdp":"bob-answer"}}`)
 	r.Body.Close()
 	// alice → bob: ice
 	r = postSignaling(t, hub.URL, "/v1/signaling/ice", "alice.example",
-		`{"toOrgId":"bob.example","sessionId":"sess-A","payload":{"candidate":"alice-ice"}}`)
+		`{"toOrgId":"alice.example~bob","sessionId":"sess-A","payload":{"candidate":"alice-ice"}}`)
 	r.Body.Close()
 
 	// alice polls → sees bob's answer.
@@ -288,7 +295,7 @@ func TestWaveF5_FullExchange_OfferAnswerICERoundTrip(t *testing.T) {
 	}
 
 	// bob polls → sees offer + ice.
-	pb := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=bob.example", "bob.example")
+	pb := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=alice.example~bob", "alice.example~bob")
 	var bobPend struct {
 		Frames []*SignalingFrame `json:"frames"`
 	}
@@ -308,7 +315,9 @@ func TestWaveF5_FullExchange_OfferAnswerICERoundTrip(t *testing.T) {
 
 // ─── helpers ──────────────────────────────────────────────────────
 
-func readAll(r interface{ Read(p []byte) (n int, err error) }) ([]byte, error) {
+func readAll(r interface {
+	Read(p []byte) (n int, err error)
+}) ([]byte, error) {
 	var out []byte
 	buf := make([]byte, 1024)
 	for {
