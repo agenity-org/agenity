@@ -210,6 +210,49 @@ func TestATicketGoesTheSameWayAtTheRealGitHub(t *testing.T) {
 		}
 	}()
 	walk(t, b, os.Getenv("AGENITY_TEST_GITHUB_USER"))
+
+	// How long its list stays behind; that is why justWritten is there.
+	ctx := context.Background()
+	made, err := b.Create(ctx, "It opens", "")
+	if err == nil {
+		err = b.Change(ctx, made.Number, Change{Closed: ptr(true)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for began := time.Now(); ; time.Sleep(500 * time.Millisecond) {
+		said, _, err := b.at.page(ctx, "/issues?state=closed&per_page=100")
+		there := slices.ContainsFunc(said, func(i Issue) bool { return i.Number == made.Number })
+		if took := time.Since(began); there || err != nil || took > listBehind {
+			t.Logf("its list shows a closed issue after %s: %v (%v)", took.Round(time.Millisecond), there, err)
+			break
+		}
+	}
+}
+
+// The list of a GitHub stays behind for a while. What was written here is there at once.
+func TestWhatWasWrittenIsInTheList(t *testing.T) {
+	h := boardtest.New(t, "github")
+	b, ctx := open(t, h, h.Token), context.Background()
+	old, err := b.Create(ctx, "Old", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ListStands()
+	made, err := b.Create(ctx, "New", "")
+	if err = errors.Join(err, b.Change(ctx, old.Number, Change{Closed: ptr(true)}), b.Move(ctx, made.Number, "status/uat")); err != nil {
+		t.Fatal(err)
+	}
+	for state, want := range map[string]string{"open": "New uat false", "closed": "Old backlog true", "all": "New uat false, Old backlog true"} {
+		list, _, err := b.List(ctx, state)
+		var got []string
+		for _, i := range list {
+			got = append(got, fmt.Sprint(i.Title, " ", i.Column, " ", i.Closed))
+		}
+		if strings.Join(got, ", ") != want || err != nil {
+			t.Errorf("%s: %q, %v, want %q", state, got, err, want)
+		}
+	}
 }
 
 // Pull requests are no tickets, and more than one page is read. The newest come first.

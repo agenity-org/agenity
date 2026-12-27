@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -70,9 +73,58 @@ func hubLabels(said []hubLabel) []Label {
 }
 
 func (g github) list(ctx context.Context, state string) ([]Issue, bool, error) {
-	return pages(100, func(page int) ([]Issue, int, error) {
+	found, more, err := pages(100, func(page int) ([]Issue, int, error) {
 		return g.page(ctx, fmt.Sprintf("/issues?state=%s&per_page=100&page=%d", state, page))
 	})
+	if err != nil {
+		return found, more, err
+	}
+	for _, number := range justWritten(g.api) {
+		now, err := g.read(ctx, number)
+		if err != nil {
+			continue // the list has what there is to say about it
+		}
+		found = slices.DeleteFunc(found, func(i Issue) bool { return i.Number == number })
+		if state == "all" || now.Closed == (state == "closed") {
+			found = append(found, now)
+		}
+	}
+	slices.SortStableFunc(found, func(a, b Issue) int { return b.Number - a.Number })
+	return found, more, nil
+}
+
+// GitHub shows an issue at once as it is, but its list shows for some seconds what was before
+// (measured). So the issues that were written here a moment ago are read one by one: who
+// writes a ticket and looks at the list finds it there.
+var written = struct {
+	sync.Mutex
+	at map[string]map[int]time.Time // by repository and number
+}{at: map[string]map[int]time.Time{}}
+
+const (
+	listBehind  = 30 * time.Second
+	mostWritten = 20 // the newest that are read one by one
+)
+
+func wrote(repo string, number int) {
+	written.Lock()
+	defer written.Unlock()
+	if written.at[repo] == nil {
+		written.at[repo] = map[int]time.Time{}
+	}
+	maps.DeleteFunc(written.at[repo], old)
+	written.at[repo][number] = time.Now()
+}
+
+func old(_ int, when time.Time) bool { return time.Since(when) > listBehind }
+
+func justWritten(repo string) (numbers []int) {
+	written.Lock()
+	defer written.Unlock()
+	at := written.at[repo]
+	maps.DeleteFunc(at, old)
+	numbers = slices.SortedFunc(maps.Keys(at), func(a, b int) int { return at[b].Compare(at[a]) })
+	return numbers[:min(len(numbers), mostWritten)]
 }
 
 func (s *server) page(ctx context.Context, path string) (found []Issue, all int, err error) {
@@ -123,6 +175,9 @@ func (s *server) commentsAt(ctx context.Context, path string) (comments []Commen
 func (g github) create(ctx context.Context, title, text string) (Issue, error) {
 	var said hubIssue
 	err := g.ask(ctx, http.MethodPost, "/issues", map[string]any{"title": title, "body": text}, &said)
+	if err == nil {
+		wrote(g.api, said.Number)
+	}
 	return said.issue(), err
 }
 
@@ -133,6 +188,9 @@ func (g github) change(ctx context.Context, number int, to Change) (Issue, error
 	}
 	var said hubIssue
 	err := g.ask(ctx, http.MethodPatch, fmt.Sprintf("/issues/%d", number), send, &said)
+	if err == nil {
+		wrote(g.api, number)
+	}
 	return said.issue(), err
 }
 
@@ -161,6 +219,7 @@ func (g github) comment(ctx context.Context, number int, text string) error {
 }
 
 func (g github) move(ctx context.Context, number int, to Column) error {
+	wrote(g.api, number) // also when it ends half way
 	at := fmt.Sprintf("/issues/%d/labels", number)
 	var said []hubLabel // those of the issue then
 	var err error
