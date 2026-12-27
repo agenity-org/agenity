@@ -114,6 +114,7 @@
         {/if}
       </div>
       {#if shown.usd}<p class="note">{money(used(sessions.find((s) => s.name === lead)))} are used so far. When the money is used up, all of them stop asking their models.</p>{/if}
+      {#if shown.uncounted?.length}<p class="note" data-testid="uncounted">{shown.uncounted.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.</p>{/if}
       <label class="says">What should be different, or a word to go with your yes
         <textarea rows="2" bind:value={says}></textarea>
       </label>

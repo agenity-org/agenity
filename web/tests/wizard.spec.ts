@@ -973,12 +973,12 @@ test.describe('a lead decides', () => {
   });
 
   test('the person reads the plan, changes the limits and says yes', async ({ page }, info) => {
-    api.sessions = [agent('lead', { plan, spent: { usd: 0.25 }, spent_below: { usd: 0 }, stat_sheet: { token_budget_usd: 2 } })];
+    api.sessions = [agent('lead', { plan: { ...plan, uncounted: ['Claude Code'] }, spent: { usd: 0.25 }, spent_below: { usd: 0 }, stat_sheet: { token_budget_usd: 2 } })];
     await open(page, 'light');
     await expect(page.locator('.cost')).toHaveText('$0.25 of $2.00');
     await page.getByRole('button', { name: 'Read the plan' }).click();
     const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
-    for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash', '$0.25 are used so far']) await expect(dialog).toContainText(text);
+    for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
     await page.screenshot({ path: info.outputPath('plan.png') });
     expect(await paleTexts(page, 'dialog')).toEqual([]);
     await expect(dialog.getByRole('button', { name: 'Ask for a change' })).toBeDisabled();

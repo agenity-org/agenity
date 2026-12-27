@@ -40,7 +40,7 @@ there; the daemon keeps the goal, the plan and what was used.
   without a price in the register counts as used calls without a sum, and no limit in dollars can stop it.
 - Calls that are under way when the limit is reached still end and are counted, so the sum can go over the limit by those.
 - Programs that know only their maker's own address do not go through the daemon. Their use is not counted, and the limit in dollars does
-  not hold for them; the number of helpers does.
+  not hold for them; the number of helpers does. The plan names them to the person, and shows no sum when nothing in it is counted.
 - Rejected: a planner in the daemon (a second, worse agent, with rules in code); a yes for each start (the person becomes the
   bottleneck of the work); limits only in the briefing (a model can forget or misread them); a queue of its own for the pieces (Git
   and issues have it already, and people can read them there).
