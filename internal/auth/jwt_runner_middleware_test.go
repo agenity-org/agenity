@@ -20,6 +20,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -237,12 +238,18 @@ func TestT1_U7_TamperedSig(t *testing.T) {
 		"exp": time.Now().Add(60 * time.Second).Unix(),
 		"jti": "u7",
 	})
-	// Flip a bit in the signature (last segment).
+	// Change the bytes of the signature, not its last characters: a signature that
+	// ends in a zero byte, one in 256, already ends in "AA" or stands for the same.
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
 		t.Fatalf("setup: tok parts = %d", len(parts))
 	}
-	parts[2] = parts[2][:len(parts[2])-2] + "AA" // overwrite last 2 chars
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		t.Fatalf("setup: signature: %v", err)
+	}
+	sig[len(sig)-1] ^= 1
+	parts[2] = base64.RawURLEncoding.EncodeToString(sig)
 	tampered := strings.Join(parts, ".")
 	cfg := &auth.RunnerJWTMiddlewareConfig{
 		RunnerSID:  "sid",
