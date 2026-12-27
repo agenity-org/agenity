@@ -72,9 +72,9 @@ export async function proxy(to: number, more: (req: IncomingMessage) => Record<s
 /** A key and a certificate for these names, as Go's own tool makes them. */
 export function certificate(...names: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'agenity-tls-'));
-  const go = (args: string[], cwd?: string) => execFileSync('go', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const go = (args: string[], cwd?: string) => execFileSync('go', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); // so that an error holds its words
   try {
-    go(['run', join(go(['env', 'GOROOT']).trim(), 'src/crypto/tls/generate_cert.go'), '--host', names.join(','), '--ecdsa-curve', 'P256'], dir);
+    go(['run', join(go(['env', 'GOROOT'], dir).trim(), 'src/crypto/tls/generate_cert.go'), '--host', names.join(','), '--ecdsa-curve', 'P256'], dir);
     return { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -101,8 +101,8 @@ async function freePort() {
   }
 }
 
-/** The program with one agent, "mine": a shell, which does this first each time it starts. */
-export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}, first = '') {
+/** The program with an empty state folder and no agent. `first` is what each shell does first. */
+export async function program(mode: 'none' | 'local', settings: Record<string, string> = {}, first = '') {
   const home = mkdtempSync(join(tmpdir(), 'agenity-')), work = join(home, 'work'), state = join(home, 'state');
   mkdirSync(work);
   if (first) writeFileSync(join(home, '.profile'), first);
@@ -110,13 +110,13 @@ export async function agenity(mode: 'none' | 'local', settings: Record<string, s
   const start = () => spawn(PROGRAM, ['run', '--headless', '--no-shepherd', '--state-dir', state, '--listen', `127.0.0.1:${port}`, '--mcp-listen', `127.0.0.1:${tools}`], {
     env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AUTH_MODE: mode, ...settings }, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  let program = start();
+  let runs = start();
   const a = {
-    port, tools, work, token: '', said: '', restart: async (signal: 'SIGTERM' | 'SIGKILL') => {
+    port, tools, home, work, token: '', said: '', restart: async (signal: 'SIGTERM' | 'SIGKILL') => {
       const over = ended;
-      program.kill(signal);
+      runs.kill(signal);
       await over;
-      program = start();
+      runs = start();
       await answers();
     }, names: async () => [] as string[],
     has: (file: string) => existsSync(join(work, file)),
@@ -124,16 +124,22 @@ export async function agenity(mode: 'none' | 'local', settings: Record<string, s
   };
   let ended: Promise<unknown>;
   const answers = async () => {
-    for (const out of [program.stdout, program.stderr]) out.on('data', (text) => { a.said += text; });
-    ended = new Promise((done) => program.on('exit', done));
+    for (const out of [runs.stdout, runs.stderr]) out.on('data', (text) => { a.said += text; });
+    ended = new Promise((done) => runs.on('exit', done));
     await expect.poll(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.status, () => a.said), { message: 'the program answers', ...soon }).toBe(200);
   };
-  ends.push(async () => { program.kill(); await ended; rmSync(home, { recursive: true, force: true }); });
+  ends.push(async () => { runs.kill(); await ended; rmSync(home, { recursive: true, force: true }); });
   await answers();
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();
+  return a;
+}
+
+/** The same with one agent, "mine": a shell. */
+export async function agenity(mode: 'none' | 'local', settings: Record<string, string> = {}, first = '') {
+  const a = await program(mode, settings, first);
   // This is a program that asks, and no browser.
-  const call = (init: RequestInit) => fetch(`http://127.0.0.1:${port}/api/v1/sessions`, { ...init, headers: a.token ? { Authorization: 'Bearer ' + a.token } : {} });
-  const started = await call({ method: 'POST', body: JSON.stringify({ name: 'mine', agent: 'sovereign-shell', cwd: work }) });
+  const call = (init: RequestInit) => fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { ...init, headers: a.token ? { Authorization: 'Bearer ' + a.token } : {} });
+  const started = await call({ method: 'POST', body: JSON.stringify({ name: 'mine', agent: 'sovereign-shell', cwd: a.work }) });
   expect(started.status, await started.text()).toBe(201);
   a.names = async () => (await (await call({})).json()).sessions.map((s: { name: string }) => s.name).sort();
   return a;

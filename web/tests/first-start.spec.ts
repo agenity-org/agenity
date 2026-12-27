@@ -1,0 +1,168 @@
+// The first hour of a person with the real program (program.ts): an empty state folder, the
+// setup, a new project on a Git server with two people, and a restart. Claude Code is a script
+// that takes any code, and as an agent makes one commit and sends it.
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { endAll, listening, notBuilt, program, soon } from './program';
+
+test.skip(notBuilt, 'the program is not built');
+
+let dir: string;
+let pageErrors: string[];
+test.beforeEach(async ({ page }) => {
+  dir = mkdtempSync(join(tmpdir(), 'agenity-first-'));
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await endAll();
+  rmSync(dir, { recursive: true, force: true });
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+const CLAUDE = `#!/bin/bash
+if [ ! -s "$HOME/.claude/.credentials.json" ]; then
+  echo "https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc"
+  read -r code
+  mkdir -p "$HOME/.claude"
+  echo '{"oauthAccount":{"emailAddress":"person@example.com"},"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
+  printf '{"claudeAiOauth":{"accessToken":"made-up-%s","expiresAt":9999999999999}}' "$code" > "$HOME/.claude/.credentials.json"
+  exec sleep 60
+fi
+{ git commit -q --allow-empty -m "the lead was here" && git push -q origin HEAD:refs/heads/from-the-lead; } >> "$HOME/said.txt" 2>&1
+exec cat
+`;
+
+/** A Gitea with two people. Each may write only into what is theirs. */
+async function gitea() {
+  const people: Record<string, string> = { 'token-of-ada': 'ada', 'token-of-bob': 'bob' };
+  const root = join(dir, 'git'), git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', input: '', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
+  const make = (full: string) => {
+    const at = join(root, full + '.git');
+    git('init', '-q', '--bare', '-b', 'main', at);
+    const first = git('-C', at, '-c', 'user.name=x', '-c', 'user.email=x@example.com', 'commit-tree', git('-C', at, 'hash-object', '-t', 'tree', '-w', '--stdin'), '-m', 'first');
+    git('-C', at, 'update-ref', 'refs/heads/main', first);
+  };
+  const made: string[] = [];
+  make('bob/shop');
+  made.push('bob/shop');
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://x'), sent = req.headers.authorization ?? '';
+    const token = sent.startsWith('Basic ') ? Buffer.from(sent.slice(6), 'base64').toString().split(':').slice(1).join(':') : sent.replace(/^token /, '');
+    const who = people[token];
+    const json = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part as Buffer);
+    const body = Buffer.concat(parts);
+    if (!who) { res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }); return res.end(); }
+    const at = (full: string) => ({ name: full.split('/')[1], full_name: full, owner: { login: full.split('/')[0] }, private: true, default_branch: 'main', clone_url: `http://127.0.0.1:${port}/${full}.git` });
+    if (url.pathname === '/api/v1/user') return json({ id: who.length, login: who, email: who + '@example.com' });
+    if (url.pathname === '/api/v1/user/orgs') return json([]);
+    if (url.pathname === '/api/v1/repos/search') return json({ data: made.filter((r) => r.startsWith(who + '/')).map(at) });
+    if (url.pathname === '/api/v1/user/repos' && req.method === 'POST') {
+      const full = `${who}/${JSON.parse(body.toString()).name}`;
+      if (made.includes(full)) return json({ message: 'The repository with the same name already exists.' }, 409);
+      make(full);
+      made.push(full);
+      return json(at(full), 201);
+    }
+    if (!url.pathname.startsWith(`/${who}/`)) return json({ message: 'not yours' }, 403);
+    const cgi = spawn('git', ['http-backend'], { env: { PATH: process.env.PATH, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', REMOTE_USER: who, PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1), REQUEST_METHOD: req.method!, CONTENT_TYPE: req.headers['content-type'] ?? '', CONTENT_LENGTH: String(body.length), HTTP_CONTENT_ENCODING: (req.headers['content-encoding'] as string) ?? '', GIT_PROTOCOL: (req.headers['git-protocol'] as string) ?? '' } });
+    const out: Buffer[] = [];
+    cgi.stdout.on('data', (d) => out.push(d));
+    cgi.on('close', () => {
+      const all = Buffer.concat(out), end = all.indexOf('\r\n\r\n');
+      const heads = Object.fromEntries(all.subarray(0, end).toString().split('\r\n').map((l) => [l.slice(0, l.indexOf(':')).toLowerCase(), l.slice(l.indexOf(':') + 1).trim()]));
+      const { status = '200', ...rest } = heads;
+      res.writeHead(parseInt(status), rest);
+      res.end(all.subarray(end + 4));
+    });
+    cgi.stdin.on('error', () => {}); // it may end without reading what it does not need
+    cgi.stdin.end(body);
+  });
+  const port = await listening(server);
+  return {
+    address: `http://127.0.0.1:${port}`, made,
+    pushed: (full: string) => { try { return git('-C', join(root, full + '.git'), 'log', '-1', '--format=%s by %an', 'from-the-lead'); } catch { return ''; } },
+  };
+}
+
+/** Signs in to Claude. This is the one place of this test that knows how. */
+async function signIn(page: Page) {
+  await expect(page.locator('.claude-connect .url-block a')).toBeVisible(soon);
+  await page.getByPlaceholder('e.g. abc123#xyz789').fill('any');
+  await page.getByRole('button', { name: 'Save + Connect' }).click();
+}
+
+test('a person sets it up, works with two accounts of one server, and never sees the setup again', async ({ page }, info) => {
+  test.slow();
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'claude'), CLAUDE);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const host = await gitea();
+  const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
+  const setup = page.getByTestId('setup'), lead = page.getByTestId('ws-start');
+  const press = (name: string) => setup.getByRole('button', { name, exact: true }).click();
+
+  await page.goto(`http://127.0.0.1:${a.port}/app/`);
+  await expect(setup).toBeVisible(soon);
+  await setup.getByRole('group').getByRole('button', { name: 'Claude' }).click();
+  await signIn(page);
+  await expect(setup.getByText('Claude is connected.')).toBeVisible(soon);
+  await press('Next');
+  await setup.getByRole('group').getByRole('button', { name: 'Gitea' }).click();
+  await setup.getByLabel('Address of your server').fill(host.address);
+  await setup.getByLabel('Token', { exact: true }).fill('token-of-ada');
+  await press('Save + Connect');
+  const server = host.address.replace('http://', '');
+  await expect(setup.getByText(`ada at ${server} is connected.`)).toBeVisible(soon);
+  await page.reload();
+  await expect(setup.getByRole('button', { name: /^Git accounts/ })).toHaveAttribute('aria-expanded', 'true', soon);
+  await press('Next');
+  await expect(setup.getByRole('checkbox', { name: 'This installation' })).toBeChecked();
+  await press('Next');
+  await press('Go to your lead');
+
+  await lead.getByRole('textbox').fill('Make a website for my coffee shop');
+  await expect(lead.locator('.project')).toContainText(`A new project, website-coffee-shop, on ada at ${server}.`);
+  await page.screenshot({ path: info.outputPath('lead.png') });
+  await lead.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByTestId('transcript-row').first()).toContainText('Make a website for my coffee shop', soon);
+  await expect.poll(() => host.pushed('ada/website-coffee-shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by ada');
+
+  // Work of another account on the same server, beside the first.
+  await page.getByRole('button', { name: '✦ New work' }).click();
+  await expect(lead.locator('.project')).toContainText('Project ada/website-coffee-shop');
+  await lead.getByRole('button', { name: 'Change the project' }).click();
+  await lead.getByRole('button', { name: 'Git accounts' }).click();
+  await lead.getByRole('button', { name: 'Add a Git account' }).click();
+  await lead.getByRole('group', { name: 'Where is your Git account?' }).getByRole('button', { name: 'Gitea' }).click();
+  await lead.getByLabel('Address of your server').fill(host.address);
+  await lead.getByLabel('Token', { exact: true }).fill('token-of-bob');
+  await lead.getByRole('button', { name: 'Save + Connect' }).click();
+  await lead.getByRole('radio', { name: `bob/shop bob at ${server}` }).check(soon);
+  await lead.getByRole('textbox').first().fill('Repair the menu');
+  await lead.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => host.pushed('bob/shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by bob');
+  expect(host.made).toEqual(['bob/shop', 'ada/website-coffee-shop']);
+
+  // Neither token is in a file that an agent could read, nor in what the program says.
+  for (const token of ['token-of-ada', 'token-of-bob']) {
+    expect(a.said).not.toContain(token);
+    expect(execFileSync('bash', ['-c', 'grep -rslF -- "$1" "$2" || true', '-', token, a.home], { encoding: 'utf8' })).toBe('');
+  }
+
+  // After a restart there is no setup, as after an update.
+  await a.restart('SIGTERM');
+  expect(existsSync(join(a.home, 'state', 'setup.json'))).toBe(true);
+  expect(JSON.parse(readFileSync(join(a.home, 'state', 'setup.json'), 'utf8')).finished).toBe(true);
+  await page.goto(`http://127.0.0.1:${a.port}/app/`);
+  await page.getByRole('button', { name: '✦ New work' }).click();
+  await expect(lead.locator('.project')).toContainText('Project bob/shop on bob at', soon);
+  await expect(setup).toHaveCount(0);
+});

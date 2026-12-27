@@ -1,0 +1,441 @@
+// The first steps of a person: subscriptions, Git accounts, places, voice, and then the lead
+// with the choice of a project.
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { teamByHand } from './start';
+import { paleTexts } from './contrast';
+
+let api: StandIn;
+let pageErrors: string[];
+
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+/** An installation on which nobody has done anything. */
+function isNew() {
+  api.isNew = true;
+  api.builtin = false;
+  api.providers = [];
+}
+const CLAUDE = { id: 'c1', label: 'my account', provider: 'claude-oauth' };
+const GITHUB = 'https://github.com';
+const ada = { id: 'github-ada', kind: 'github', repo_url: GITHUB, login: 'ada', display_name: 'ada at github.com', registered_at: '2026-01-01T00:00:00Z' };
+const bob = { ...ada, id: 'github-bob', login: 'bob', display_name: 'bob at github.com' };
+
+async function open(page: Page, theme: 'dark' | 'light' = 'dark', at = '/app/') {
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.goto(api.url + at);
+  await expect(page.locator('.topbar')).toBeVisible();
+}
+const setup = (page: Page) => page.getByTestId('setup');
+const lead = (page: Page) => page.getByTestId('ws-start');
+const step = (page: Page, name: string) => setup(page).getByRole('button', { name: new RegExp(`^${name}`) });
+const part = (page: Page, name: string) => setup(page).getByRole('region', { name: new RegExp(`^${name}`) });
+const press = (page: Page, name: string) => setup(page).getByRole('button', { name, exact: true }).click();
+const isOpen = (page: Page, name: string) => expect(step(page, name)).toHaveAttribute('aria-expanded', 'true');
+
+/** Signs in to Claude. This is the one place of these tests that knows how. */
+async function signIn(where: Locator) {
+  await where.getByPlaceholder('e.g. abc123#xyz789').fill('good');
+  await where.getByRole('button', { name: 'Save + Connect' }).click();
+}
+async function connectGit(where: Locator, kind: string, token = 'good') {
+  await where.getByRole('group').getByRole('button', { name: kind }).click();
+  await where.getByLabel('Token', { exact: true }).fill(token);
+  await where.getByRole('button', { name: 'Save + Connect' }).click();
+}
+
+for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
+  test(`a new installation, from the first page to the lead, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    isNew();
+    await open(page, theme);
+    const pale: string[] = [];
+    const look = async (what: string) => {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: info.outputPath(`${what}.png`) });
+      pale.push(...(await paleTexts(page, '[data-testid="setup"]')).map((t) => `${what}: ${t}`));
+      expect(await setup(page).evaluate((e) => e.scrollWidth - e.clientWidth), `${what} is as wide as the screen`).toBeLessThanOrEqual(0);
+    };
+
+    await expect(setup(page)).toContainText('Set up Agenity');
+    await expect(lead(page)).toHaveCount(0);
+    await isOpen(page, 'Subscriptions');
+    await press(page, 'Next');
+    await expect(setup(page).getByRole('alert')).toHaveText('Connect a subscription first. Without one no agent can start.');
+    await look('subscriptions');
+    await part(page, 'Subscriptions').getByRole('button', { name: 'Claude' }).click();
+    await signIn(part(page, 'Subscriptions'));
+    await expect(setup(page).getByRole('status').filter({ hasText: 'Claude is connected.' })).toBeVisible();
+    await expect(step(page, 'Subscriptions')).toContainText('Claude subscription (work)');
+    await look('connected');
+    await press(page, 'Next');
+
+    await isOpen(page, 'Git accounts');
+    await expect(step(page, 'Git accounts')).toBeFocused();
+    await expect(page).toHaveURL(/setup=git/);
+    await press(page, 'Next');
+    await expect(setup(page).getByRole('alert')).toContainText('Connect a Git account first.');
+    await part(page, 'Git accounts').getByRole('button', { name: 'GitHub' }).click();
+    await expect(part(page, 'Git accounts').getByRole('link', { name: 'Make a token on github.com' })).toHaveAttribute('href', /^https:\/\/github\.com\/settings\/tokens\/new\?scopes=repo,/);
+    await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('bad');
+    await press(page, 'Save + Connect');
+    await expect(part(page, 'Git accounts').getByRole('alert')).toHaveText('the token was refused');
+    await look('git');
+    await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('good');
+    await press(page, 'Save + Connect');
+    await expect(step(page, 'Git accounts')).toContainText('ada at github.com');
+    await press(page, 'Next');
+
+    await isOpen(page, 'Where agents run');
+    await expect(part(page, 'Where agents run').getByRole('checkbox', { name: 'This installation' })).toBeChecked();
+    await expect(part(page, 'Where agents run').getByRole('checkbox', { name: 'ioGrid' })).toBeDisabled();
+    await look('places');
+    await press(page, 'Next');
+    await isOpen(page, 'Voice');
+    await look('voice');
+    await press(page, 'Go to your lead');
+
+    await expect(lead(page)).toBeVisible();
+    await expect(page).not.toHaveURL(/setup=/);
+    expect(api.chosen.finished).toBe(true);
+    await lead(page).getByRole('textbox').fill('Make a website for my coffee shop');
+    await expect(lead(page).locator('.project')).toContainText('A new project, website-coffee-shop, on ada at github.com.');
+    await expect(lead(page).getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 });
+    await lead(page).getByRole('textbox').press('Enter');
+    await expect.poll(() => api.launched.length).toBe(1);
+    expect(api.launched[0]).toMatchObject({ team: 'website-coffee-shop', provider_id: 'github-2', clone_url: 'https://github.com/ada/website-coffee-shop.git', cwd: '/home/chepherd/repos/ada/website-coffee-shop' });
+    expect(pale).toEqual([]);
+  });
+}
+
+test('a reload stays in the step, and the buttons of the browser go through them', async ({ page }) => {
+  isNew();
+  await open(page);
+  await isOpen(page, 'Subscriptions');
+  for (const [name, id] of [['Git accounts', 'git'], ['Where agents run', 'places'], ['Voice', 'voice'], ['Subscriptions', 'subscriptions']]) {
+    await step(page, name).click(); // a person may look at any of them first
+    await expect(page).toHaveURL(new RegExp(`setup=${id}`));
+    await page.reload();
+    await isOpen(page, name);
+    await expect(setup(page).locator('[aria-expanded=true][aria-current=step]')).toHaveCount(1);
+  }
+  await page.goBack();
+  await isOpen(page, 'Voice');
+  await page.goBack();
+  await isOpen(page, 'Where agents run');
+  await page.goForward();
+  await isOpen(page, 'Voice');
+  await press(page, 'Go to your lead'); // it says what is missing, and where
+  await isOpen(page, 'Subscriptions');
+  await expect(setup(page).getByRole('alert')).toContainText('Connect a subscription first.');
+});
+
+test('what was typed in a step is still there after a look at another one', async ({ page }) => {
+  isNew();
+  await open(page);
+  await step(page, 'Git accounts').click();
+  await part(page, 'Git accounts').getByRole('button', { name: 'Gitea' }).click();
+  await part(page, 'Git accounts').getByLabel('Address of your server').fill('https://git.example.com');
+  await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('go');
+  await press(page, 'Back');
+  await isOpen(page, 'Subscriptions');
+  await step(page, 'Git accounts').click();
+  await expect(part(page, 'Git accounts').getByLabel('Address of your server')).toHaveValue('https://git.example.com');
+  await expect(part(page, 'Git accounts').getByLabel('Token', { exact: true })).toHaveValue('go');
+});
+
+test('the setup goes on after a reload when all that a lead needs is there', async ({ page }) => {
+  isNew();
+  api.vault = [CLAUDE];
+  api.providers = [ada];
+  await open(page, 'dark', '/app/?setup=places');
+  await isOpen(page, 'Where agents run');
+  await press(page, 'Next');
+  await press(page, 'Go to your lead');
+  await expect(lead(page)).toBeVisible();
+  await page.reload();
+  await expect(lead(page)).toBeVisible();
+});
+
+const HOUSE = { id: 'house', name: 'Our models', account: 'house-api', offers: { 'openai-chat': 'https://models.example.com/v1' }, models: [{ id: 'big', name: 'Big', leads: true, limits: {} }] };
+const CLUSTER = { id: 'cluster', name: 'Our cluster', about: 'The Kubernetes of the company.', trust: 'own', ready: true };
+
+test('an installation that brings everything asks nothing, and the settings say what it brings', async ({ page }) => {
+  isNew();
+  api.installed = [HOUSE];
+  api.providers = [{ ...ada, id: 'installation:company', kind: 'gitea', repo_url: 'https://git.example.com', display_name: 'Our Gitea', installation: true }];
+  api.ownPlaces = [CLUSTER];
+  api.chosen.places = ['here', 'cluster'];
+  await open(page);
+  await expect(lead(page)).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await expect(lead(page).locator('.runs')).toContainText('Your lead is OpenCode with Big.');
+  await page.getByLabel('Account menu').click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  for (const [name, what] of [['Subscriptions', 'Our models'], ['Git accounts', 'Our Gitea'], ['Where agents run', 'Our cluster']]) {
+    const row = page.getByRole('region', { name }).getByRole('listitem').filter({ hasText: what });
+    await expect(row, name).toContainText('from your installation');
+    await expect(row.getByRole('button', { name: /Remove/ }), name).toHaveCount(0);
+  }
+  expect(await paleTexts(page, '.settings-body')).toEqual([]);
+});
+
+test('what an installation says beforehand is filled in, and the rest is asked', async ({ page }, info) => {
+  isNew();
+  api.installed = [HOUSE];
+  api.gitServers = [{ id: 'company', kind: 'gitea', name: 'Our Gitea', address: 'https://git.example.com', installation: true, sign_in: true }];
+  await open(page);
+  await isOpen(page, 'Git accounts'); // the first step that is not done
+  await expect(step(page, 'Subscriptions')).toContainText('Our models');
+  const servers = part(page, 'Git accounts').getByRole('group', { name: 'Where is your Git account?' }).getByRole('button');
+  await expect(servers.first()).toHaveAccessibleName(/^Our Gitea/);
+  await expect(servers.first()).toHaveAttribute('aria-pressed', 'true');
+  const ways = part(page, 'Git accounts').getByRole('group', { name: 'How do you connect?' });
+  await expect(ways.getByRole('button', { name: 'With a token' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(ways.getByRole('button', { name: 'Sign in there' })).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('brought.png') });
+  await expect(part(page, 'Git accounts').getByLabel('Address of your server')).toHaveValue('https://git.example.com');
+  await expect(part(page, 'Git accounts').getByRole('link', { name: 'Make a token on git.example.com' })).toHaveAttribute('href', 'https://git.example.com/user/settings/applications');
+  await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('good');
+  await press(page, 'Save + Connect');
+  await expect(step(page, 'Git accounts')).toContainText('ada at git.example.com');
+});
+
+test('an update never sees the setup', async ({ page }) => {
+  isNew();
+  api.vault = [CLAUDE];
+  api.providers = [ada];
+  await open(page);
+  await expect(lead(page)).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+});
+
+test('an installation with agents and no Git account is asked for one with the next work', async ({ page }) => {
+  isNew();
+  api.vault = [CLAUDE];
+  api.sessions = [agent('one')];
+  await open(page);
+  await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '✦ New work' }).click();
+  await isOpen(page, 'Git accounts');
+  await page.reload();
+  await isOpen(page, 'Git accounts');
+  await setup(page).getByRole('button', { name: 'close' }).click();
+  await expect(setup(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/setup=/);
+  await page.reload();
+  await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await teamByHand(page);
+  await expect(page.locator('.wiz h1')).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+});
+
+test('two accounts of one server stand side by side, and a project is chosen from both', async ({ page }, info) => {
+  isNew();
+  api.vault = [CLAUDE];
+  await open(page);
+  const git = part(page, 'Git accounts');
+  await connectGit(git, 'GitHub');
+  await git.getByRole('button', { name: 'Add a Git account' }).click();
+  await connectGit(git, 'GitHub', 'good of bob');
+  await expect(git.getByRole('listitem')).toHaveCount(2);
+  await expect(step(page, 'Git accounts')).toContainText('ada at github.com, bob at github.com');
+  await git.getByRole('radio', { name: 'New projects on bob at github.com' }).check();
+  await expect.poll(() => api.chosen.git_account).toBe('github-3');
+  // The same person again is the same account with a new token.
+  await git.getByRole('button', { name: 'New token for ada at github.com' }).click();
+  await git.getByLabel('Token', { exact: true }).fill('good');
+  await press(page, 'Save + Connect');
+  await expect(setup(page).getByRole('status').filter({ hasText: 'ada at github.com is connected.' })).toBeVisible();
+  await expect(git.getByRole('listitem')).toHaveCount(2);
+  api.repos = { 'github-2': ['ada/private-shop', 'team/site'], 'github-3': ['bob/work-shop', 'team/site', 'bob/old'] };
+  api.projects = [{ account: 'github-3', address: 'https://github.com/bob/old.git', folder: 'x' }];
+  await press(page, 'Next');
+  await press(page, 'Next');
+  await press(page, 'Go to your lead');
+
+  // The last one is chosen already.
+  await expect(lead(page).locator('.project')).toContainText('Project bob/old on bob at github.com.');
+  await lead(page).getByRole('button', { name: 'Change the project' }).click();
+  const picker = page.getByTestId('project-picker');
+  await expect(picker.getByRole('radio')).toHaveCount(6); // a new one, the last one, and four of both accounts
+  await expect(picker.getByRole('radio', { name: 'bob/old' })).toBeChecked();
+  await page.screenshot({ path: info.outputPath('picker.png') });
+  expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
+  await picker.getByLabel('Search your projects').fill('shop');
+  await expect(picker.getByRole('radio')).toHaveCount(3);
+  await picker.getByLabel('Search your projects').fill('team/');
+  await picker.getByRole('radio', { name: 'team/site ada at github.com' }).check();
+  await lead(page).getByRole('textbox').first().fill('Repair the menu');
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => api.launched.length).toBe(1);
+  expect(api.launched[0]).toMatchObject({ provider_id: 'github-2', clone_url: 'https://github.com/team/site.git', team: 'site' });
+});
+
+test('a new project is made on the account that the person chooses, once', async ({ page }) => {
+  api.vault = [CLAUDE];
+  api.builtin = false;
+  api.providers = [ada, bob];
+  api.repos = { 'github-ada': ['ada/repair-login'], 'github-bob': ['bob/shop'] };
+  api.failLaunchOf = 'lead';
+  await open(page);
+  await lead(page).getByRole('textbox').fill('Repair the login');
+  // A name that the page made up gives way to one that is there.
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect(lead(page).getByRole('alert')).toContainText('the folder of this agent cannot be used');
+  await expect(lead(page).locator('.project')).toContainText('Project ada/repair-login-2 on ada at github.com.');
+  api.failLaunchOf = '';
+  await lead(page).getByRole('button', { name: 'Change the project' }).click();
+  const picker = page.getByTestId('project-picker');
+  await picker.getByRole('radio', { name: 'A new project' }).check();
+  await picker.getByLabel('Name').fill('Shop');
+  await picker.getByLabel('On which account').selectOption({ label: 'bob at github.com' });
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect(lead(page).getByRole('alert')).toContainText('bob at github.com has a project shop already.');
+  await picker.getByLabel('Name').fill('x y');
+  await expect(lead(page).locator('.project')).toContainText('x-y');
+  await picker.getByLabel('Name').fill('é');
+  await expect(lead(page).getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(lead(page)).toContainText('The name of a project has 3 to 40 letters, digits or hyphens.');
+  await picker.getByLabel('Name').fill('Second shop');
+  await lead(page).getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => api.launched.length).toBe(2);
+  expect(api.launched[1]).toMatchObject({ provider_id: 'github-bob', clone_url: 'https://github.com/bob/second-shop.git' });
+  expect(api.repos).toEqual({ 'github-ada': ['ada/repair-login', 'ada/repair-login-2'], 'github-bob': ['bob/shop', 'bob/second-shop'] });
+});
+
+test('an account that does not answer hides no other one, and an address needs an account', async ({ page }) => {
+  api.vault = [CLAUDE];
+  api.builtin = false;
+  api.providers = [ada, bob];
+  api.repos = { 'github-ada': ['ada/shop'] };
+  api.addresses = { 'https://github.com/other/thing': { address: 'https://github.com/other/thing.git', provider_id: 'github-ada' } };
+  await page.route(/discovery.*github-bob/, (r) => r.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"GitHub does not accept this token."}' }));
+  await open(page);
+  await lead(page).getByRole('button', { name: 'Change the project' }).click();
+  const picker = page.getByTestId('project-picker');
+  await expect(picker.getByRole('radio', { name: 'ada/shop' })).toBeVisible();
+  await expect(picker).toContainText('bob at github.com: GitHub does not accept this token.');
+  await picker.getByRole('button', { name: 'Another repository, by its address' }).click();
+  await picker.getByLabel('Address of the repository').fill('https://git.example.org/x/y');
+  await picker.getByRole('button', { name: 'Use this address' }).click();
+  await expect(picker).toContainText('No account on this server is connected');
+  await expect(lead(page).locator('.project')).toContainText('A new project');
+  await picker.getByLabel('Address of the repository').fill('https://github.com/other/thing');
+  await picker.getByRole('button', { name: 'Use this address' }).click();
+  await expect(lead(page).locator('.project')).toContainText('Project other/thing on ada at github.com.');
+});
+
+test('the keyboard alone is enough', async ({ page }) => {
+  isNew();
+  await open(page);
+  await isOpen(page, 'Subscriptions');
+  const to = async (what: Locator) => {
+    for (let n = 0; n < 80; n++) {
+      if (await what.evaluate((e) => e === document.activeElement).catch(() => false)) return;
+      await page.keyboard.press('Tab');
+    }
+    throw new Error('the keyboard does not get to ' + what);
+  };
+  const button = (name: string, where: Locator = setup(page)) => where.getByRole('button', { name, exact: true });
+  await to(part(page, 'Subscriptions').getByRole('button', { name: 'DeepSeek' }));
+  await page.keyboard.press('Enter');
+  await to(part(page, 'Subscriptions').getByLabel('The key for DeepSeek'));
+  await page.keyboard.type('good');
+  await page.keyboard.press('Enter');
+  await expect(button('Add a subscription or a key')).toBeFocused();
+  await to(button('Next'));
+  await page.keyboard.press('Enter');
+  await expect(step(page, 'Git accounts')).toBeFocused();
+  await to(part(page, 'Git accounts').getByRole('button', { name: 'GitHub' }));
+  await page.keyboard.press('Space');
+  await to(part(page, 'Git accounts').getByLabel('Token', { exact: true }));
+  await page.keyboard.type('good');
+  await page.keyboard.press('Enter');
+  await expect(button('Add a Git account')).toBeFocused();
+  // Removing asks first, and the cursor stays where the question is.
+  await to(button('Remove ada at github.com'));
+  await page.keyboard.press('Enter');
+  await expect(button('Yes, remove ada at github.com')).toBeFocused();
+  await to(button('Keep it'));
+  await page.keyboard.press('Enter');
+  await expect(button('Remove ada at github.com')).toBeFocused();
+  await to(button('Next'));
+  await page.keyboard.press('Enter');
+  await to(button('Next'));
+  await page.keyboard.press('Enter');
+  await to(button('Go to your lead'));
+  await page.keyboard.press('Enter');
+  await to(lead(page).getByRole('textbox'));
+  await page.keyboard.type('Repair the login');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.launched.length).toBe(1);
+});
+
+test('models at an address of one\'s own', async ({ page }) => {
+  isNew();
+  await open(page);
+  const models = part(page, 'Subscriptions');
+  await models.getByRole('button', { name: 'An address of your own' }).click();
+  await models.getByLabel('Address').fill('https://nowhere.example.com/v1');
+  await models.getByLabel('A name for it').fill('Our models');
+  await press(page, 'Connect');
+  await expect(models.getByRole('alert')).toContainText('This address does not answer.');
+  await models.getByLabel('Address').fill('https://models.example.com/v1');
+  await press(page, 'Connect');
+  await models.getByLabel('Which model shall your lead use?').selectOption('big');
+  await press(page, 'Connect');
+  await expect(step(page, 'Subscriptions')).toContainText('Our models');
+  await models.getByRole('button', { name: 'Remove Our models' }).click();
+  await models.getByRole('button', { name: 'Yes, remove Our models' }).click();
+  await expect(step(page, 'Subscriptions')).toContainText('to do');
+  expect(api.ownModels).toEqual([]);
+});
+
+test('a lead gets only the places that are ticked, and one stays', async ({ page }) => {
+  isNew();
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.5 }];
+  await open(page);
+  await step(page, 'Where agents run').click();
+  const places = part(page, 'Where agents run');
+  await expect(places).toContainText('About $0.5 for each hour.');
+  await places.getByRole('checkbox', { name: 'Our cluster' }).click();
+  await expect.poll(() => api.chosen.places).toEqual(['here', 'cluster']);
+  await places.getByRole('checkbox', { name: 'This installation' }).click();
+  await expect.poll(() => api.chosen.places).toEqual(['cluster']);
+  await expect(step(page, 'Where agents run')).toContainText('Our cluster');
+  await places.getByRole('checkbox', { name: 'Our cluster' }).click();
+  await expect(places.getByRole('alert')).toContainText('Choose at least one place');
+  await expect(places.getByRole('checkbox', { name: 'Our cluster' })).toBeChecked();
+});
+
+test('the settings have the same parts, and the page of the lead follows them', async ({ page }) => {
+  api.vault = [CLAUDE];
+  api.builtin = false;
+  api.providers = [ada];
+  await open(page);
+  await expect(lead(page).locator('.project')).toContainText('A new project on ada at github.com.');
+  await page.getByLabel('Account menu').click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  const git = page.getByRole('region', { name: 'Git accounts' });
+  await git.getByRole('button', { name: 'Add a Git account' }).click();
+  await connectGit(git, 'GitLab', 'good of bob');
+  await git.getByRole('button', { name: 'Remove ada at github.com' }).click();
+  await git.getByRole('button', { name: 'Yes, remove ada at github.com' }).click();
+  await expect(git.getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('button', { name: /Close/ }).last().click();
+  await expect(lead(page).locator('.project')).toContainText('A new project on bob at gitlab.com.');
+});

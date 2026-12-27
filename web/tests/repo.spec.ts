@@ -106,7 +106,7 @@ test('a server of one\'s own is connected by its address, and its repositories a
   await expect(page.getByRole('alert')).toContainText('Type the address of your server first.');
   await server.fill('https://nowhere.example.com');
   await save.click();
-  await expect(page.getByRole('alert')).toHaveText('⚠ nowhere.example.com does not answer.');
+  await expect(page.getByRole('alert')).toHaveText('nowhere.example.com does not answer.');
   await expect(server).toHaveValue('https://nowhere.example.com');
   await expect(token).toHaveValue('good');
   await server.fill('https://gitea.example.com');
@@ -116,7 +116,7 @@ test('a server of one\'s own is connected by its address, and its repositories a
   await expect(page.locator('.below')).toContainText('Commits carry the name Ada Lovelace');
 
   // A second server is a second account, and both can be used.
-  await page.getByRole('button', { name: 'Use a different token' }).click();
+  await page.getByRole('button', { name: 'Another account, or a new token' }).click();
   await expect(server).toHaveValue('https://gitea.example.com');
   await server.fill('https://git.example.com');
   await token.fill('good');

@@ -1,0 +1,38 @@
+/* What the parts of the setup share, in the first steps and in the settings. */
+.setup {
+  --accent-2: var(--calm-accent-2-text, #87ceeb); --success: var(--calm-ok-text, #5fd75f); --warn: var(--calm-warn-text, #ffa500); --danger: var(--calm-danger-text, #e74c3c); --fg-faint: var(--fg-muted, #888);
+  color: var(--calm-fg); font-size: 0.92rem; line-height: 1.5;
+}
+.setup p { margin: 0 0 0.7rem; color: var(--calm-fg-muted); }
+.setup .bad { color: var(--danger); }
+.setup ul.entries { list-style: none; margin: 0 0 0.8rem; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.setup label.field { display: flex; flex-direction: column; gap: 0.2rem; margin: 0 0 0.7rem; color: var(--calm-fg-muted); font-size: 0.85rem; }
+.setup :is(input:not([type='checkbox'], [type='radio']), select) {
+  box-sizing: border-box; width: 100%; min-height: 2.4rem; padding: 0.4rem 0.6rem; font: inherit; font-size: 0.92rem;
+  color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); border-radius: 8px;
+}
+.setup ::placeholder { color: var(--calm-fg-muted); opacity: 1; }
+.setup .tick { display: flex; align-items: flex-start; gap: 0.55rem; cursor: pointer; }
+.setup .tick input { flex: 0 0 auto; width: 1.1rem; height: 1.1rem; margin: 0.15rem 0 0; accent-color: var(--calm-accent); }
+.setup .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.5rem; margin: 0 0 0.9rem; }
+.setup .choice {
+  min-height: 2.75rem; padding: 0.45rem 0.7rem; text-align: left; font: inherit; font-weight: 600; color: var(--calm-fg);
+  background: var(--calm-bg); border: 1px solid var(--calm-border-strong); border-radius: 8px; cursor: pointer;
+}
+.setup .choice small { display: block; font-weight: 400; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
+.setup .choice:disabled { cursor: not-allowed; border-style: dashed; color: var(--calm-fg-muted); }
+.setup .choice:hover:enabled, .setup .choice[aria-pressed='true'] { border-color: var(--accent-2); }
+.setup .form { margin: 0 0 0.9rem; padding: 0.8rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; }
+.setup .form h3 { margin: 0 0 0.5rem; font-size: 0.95rem; color: var(--calm-fg); }
+.setup .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.setup .main {
+  min-height: 2.6rem; padding: 0 1.2rem; font: inherit; font-weight: 700; border: 0; border-radius: 10px; cursor: pointer; color: #06121f;
+  background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent)));
+}
+.setup .main:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
+.setup .link { min-height: 1.6rem; padding: 0.2rem 0; border: 0; background: none; color: var(--accent-2); font: inherit; text-decoration: underline; text-align: left; cursor: pointer; }
+.setup :is(button, a, input, select):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
+@media (max-width: 480px) {
+  /* Safari enlarges the whole page when one taps into a field with smaller letters. */
+  .setup :is(input:not([type='checkbox'], [type='radio']), select) { font-size: 16px; }
+}

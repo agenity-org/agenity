@@ -6,7 +6,7 @@
   (#6). This modal holds CONFIGURATION only, reached from the 👤 user menu:
 
     Workspace : Appearance (incl. text size), About
-    Fleet     : Accounts & Providers, Roles, Grants
+    Fleet     : Accounts & Providers (the parts of the setup), Roles, Grants
     Agent     : Prompts, Skills (full catalogue), Canon (org default), Review axes
     Runtime   : Runtime / Global config (global-md + claude-profile + claude-status)
 
@@ -25,7 +25,11 @@
   bridge calm CSS tokens. ESC closes the modal (root owns the listener).
 -->
 <script>
-  import WidgetAccounts from '../v08/widgets/WidgetAccounts.svelte';
+  import SetupModels from '../setup/SetupModels.svelte';
+  import SetupGit from '../setup/SetupGit.svelte';
+  import SetupPlaces from '../setup/SetupPlaces.svelte';
+  import SetupVoice from '../setup/SetupVoice.svelte';
+  import { STEPS, setupChanged } from '../../lib/setup.js';
   import WidgetRoleMatrix from '../v08/widgets/WidgetRoleMatrix.svelte';
   import WidgetCanon from '../v08/widgets/WidgetCanon.svelte';
   import WidgetAgentPrompt from '../v08/widgets/WidgetAgentPrompt.svelte';
@@ -173,7 +177,7 @@
       { id: 'runtime', label: 'Runtime / Global', glyph: '⚙' },
     ] },
   ];
-  const WIDGET_SECTIONS = new Set(['accounts', 'roles', 'canon', 'prompts']);
+  const WIDGET_SECTIONS = new Set(['roles', 'canon', 'prompts']);
 
   function fmtTime(t) {
     if (!t) return '';
@@ -320,7 +324,14 @@
         {/if}
 
       {:else if section === 'accounts'}
-        <div class="widget-host"><WidgetAccounts /></div>
+        <h2>Accounts & Providers</h2>
+        {#each STEPS as s, i (s.id)}
+          {@const Part = [SetupModels, SetupGit, SetupPlaces, SetupVoice][i]}
+          <section class="setup-part" aria-labelledby={`settings-${s.id}`}>
+            <h3 id={`settings-${s.id}`}>{s.name}</h3>
+            <Part onchange={setupChanged} />
+          </section>
+        {/each}
       {:else if section === 'roles'}
         <div class="widget-host"><WidgetRoleMatrix /></div>
       {:else if section === 'prompts'}
@@ -388,6 +399,8 @@
   h2 { font-size: 1.3rem; font-weight: 700; margin: 0 0 0.3rem; }
   .lede { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0 0 1.4rem; }
 
+  .setup-part { margin: 0 0 1.4rem; }
+  h3 { margin: 0 0 0.5rem; font-size: 1rem; }
   .field { margin-bottom: 1.6rem; }
   .field-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 0.55rem; display: flex; gap: 0.5rem; align-items: baseline; }
   .fs-val { color: var(--calm-fg-faint); font-weight: 500; font-size: 0.76rem; }

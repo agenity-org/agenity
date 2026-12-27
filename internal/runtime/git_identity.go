@@ -68,6 +68,14 @@ func (id gitIdentity) text() string {
 	return text
 }
 
+// APIToken is what the interface of the git server takes for the account.
+func (p *GitProvider) APIToken() string {
+	if p.Kind == GitProviderBitbucket && p.User != "" && !strings.Contains(p.Token, ":") {
+		return p.User + ":" + p.Token
+	}
+	return p.Token
+}
+
 // Look asks the git server who the account is. It is the check of a token too: an
 // error says that the server refused it, or that there is no such server. The
 // address for the commits is the one that the server gives to people who do not want
@@ -89,11 +97,7 @@ func (p *GitProvider) Look(ctx context.Context) error {
 		PublicEmail string `json:"public_email"`
 		CommitEmail string `json:"commit_email"`
 	}
-	token := p.Token
-	if kind == discovery.KindBitbucket && p.User != "" && !strings.Contains(token, ":") {
-		token = p.User + ":" + token
-	}
-	if err := discovery.Ask(ctx, kind, http.MethodGet, api+"/user", token, nil, &who); err != nil {
+	if err := discovery.Ask(ctx, kind, http.MethodGet, api+"/user", p.APIToken(), nil, &who); err != nil {
 		return err
 	}
 	login := plainName(cmp.Or(who.Login, who.Username))
@@ -135,6 +139,7 @@ func (p *GitProvider) Look(ctx context.Context) error {
 	if (kind == discovery.KindGitHub || kind == discovery.KindGitLab) && id == "" || plainName(email) != email || strings.ContainsAny(email, " \t") {
 		email = nobody.email
 	}
+	p.Login = cmp.Or(login, plainName(who.DisplayName))
 	p.CommitName, p.CommitEmail = cmp.Or(name, nobody.name), email
 	return nil
 }
@@ -160,7 +165,7 @@ func (r *Runtime) learnIdentity(p *GitProvider) bool {
 	}
 	for _, q := range providers {
 		if q.ID == p.ID && q.Token == p.Token {
-			q.CommitName, q.CommitEmail = p.CommitName, p.CommitEmail
+			q.Login, q.CommitName, q.CommitEmail = p.Login, p.CommitName, p.CommitEmail
 			return SaveGitProviders(r.stateDir, providers) == nil
 		}
 	}
@@ -203,7 +208,7 @@ func (r *Runtime) writeIdentity(dir, home string) (unknown *GitProvider, err err
 	}
 
 	id := nobody
-	if account := r.accountOf(config); account != nil && account.CommitName != "" {
+	if account := r.accountOf(filepath.Base(dir), config); account != nil && account.CommitName != "" {
 		id = gitIdentity{account.CommitName, account.CommitEmail}
 	} else {
 		unknown = account
@@ -253,10 +258,11 @@ func (r *Runtime) writeIdentity(dir, home string) (unknown *GitProvider, err err
 }
 
 // accountOf is the stored account that a clone with these settings uses.
-func (r *Runtime) accountOf(config string) *GitProvider {
+func (r *Runtime) accountOf(clone, config string) *GitProvider {
 	providers, err := LoadGitProviders(r.stateDir)
+	projects, err2 := readProjects(r.stateDir)
 	addresses := urlsIn(config)
-	if err != nil || len(addresses) == 0 {
+	if err != nil || err2 != nil || len(addresses) == 0 {
 		return nil
 	}
 	var logins []gitLogin
@@ -265,7 +271,7 @@ func (r *Runtime) accountOf(config string) *GitProvider {
 			logins = append(logins, p.login())
 		}
 	}
-	l, found := chooseLogin(logins, WithoutUser(addresses[0]), config)
+	l, found := projects[clone].loginOf(logins, WithoutUser(addresses[0]), config)
 	for _, p := range providers {
 		if found && p.login().variable == l.variable {
 			return p

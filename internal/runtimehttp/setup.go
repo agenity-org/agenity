@@ -1,0 +1,377 @@
+package runtimehttp
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// The first steps of a person: an account for the models, a Git account, the places where
+// agents run, and the voice. Nothing here is a second store of them. The setup says what is
+// there and what is missing, and keeps only what a person chose (runtime.Setup).
+
+func (s *Server) setupRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/setup", s.setup)
+	mux.HandleFunc("PUT /api/v1/setup", s.changeSetup)
+	mux.HandleFunc("POST /api/v1/setup/models", s.addModels)
+	mux.HandleFunc("DELETE /api/v1/setup/models/{id}", s.removeModels)
+	mux.HandleFunc("GET /api/v1/projects", s.projects)
+	mux.HandleFunc("POST /api/v1/projects", s.newProject)
+}
+
+// brought says of an entry that the installation brings it. The page marks it.
+type brought struct {
+	Installation bool `json:"installation,omitempty"`
+}
+
+type setupModels struct {
+	brought
+	ID    string `json:"id"`
+	Name  string `json:"name"`            // of the source
+	Label string `json:"label"`           // of the account
+	Ended bool   `json:"ended,omitempty"` // it needs a new sign-in
+}
+
+type setupGit struct {
+	brought
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Login   string `json:"login,omitempty"`
+	Address string `json:"address,omitempty"`
+	SignIn  bool   `json:"sign_in,omitempty"` // the installation has a client for it
+}
+
+type setupPlace struct {
+	brought
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	About     string  `json:"about,omitempty"`
+	Trust     string  `json:"trust"`
+	PerHour   float64 `json:"usd_per_hour,omitempty"`
+	Ready     bool    `json:"ready"`
+	Connected bool    `json:"connected"` // it needs no account, or has one
+	Chosen    bool    `json:"chosen"`
+}
+
+type setupView struct {
+	Done          bool     `json:"done"`     // a lead can begin
+	Finished      bool     `json:"finished"` // the person went through the steps
+	Missing       []string `json:"missing"`  // the steps without which no lead can begin
+	Subscriptions struct {
+		Done     bool          `json:"done"`
+		Accounts []setupModels `json:"accounts"`
+	} `json:"subscriptions"`
+	Git struct {
+		Done     bool       `json:"done"`
+		Accounts []setupGit `json:"accounts"`
+		Servers  []setupGit `json:"servers"` // of the installation, without an account yet
+		Default  string     `json:"default"`
+	} `json:"git"`
+	Places struct {
+		Done bool         `json:"done"`
+		All  []setupPlace `json:"all"`
+	} `json:"places"`
+	Voice struct {
+		On   bool   `json:"on"`
+		Name string `json:"name,omitempty"`
+	} `json:"voice"`
+}
+
+func (s *Server) setupNow() (v setupView, err error) {
+	chosen, choices := s.rt.Setup(), s.rt.Choices()
+	can := choices.ForAgents()
+	v.Finished, v.Missing = chosen.Finished, []string{}
+
+	v.Subscriptions.Accounts = []setupModels{}
+	ended := s.rt.EndedAccounts()
+	for _, p := range choices.Providers {
+		if p.Speech != nil && len(p.Models) == 0 {
+			continue // it is for the voice
+		}
+		for _, a := range p.Accounts {
+			v.Subscriptions.Accounts = append(v.Subscriptions.Accounts, setupModels{
+				brought{a.OfInstallation()}, a.ID, p.Name, a.Label, slices.Contains(ended, a.ID)})
+		}
+	}
+	v.Subscriptions.Done = len(can.Programs) > 0
+
+	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	if err != nil {
+		return v, err
+	}
+	v.Git.Accounts, v.Git.Servers = []setupGit{}, []setupGit{}
+	builtin := reachesEmbeddedGiteaFn(s.rt)
+	if builtin {
+		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{true}, string(runtime.GitProviderEmbedded), string(runtime.GitProviderEmbedded), "The built-in Git server", "", "", false})
+	}
+	for _, p := range accounts {
+		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, false})
+		}
+	}
+	for _, g := range register.Current().Git {
+		if g.KeyFile == "" {
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, g.ClientID != ""})
+		}
+	}
+	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
+
+	v.Places.All = []setupPlace{}
+	for _, p := range choices.Places {
+		v.Places.All = append(v.Places.All, setupPlace{
+			brought{p.Brought}, p.ID, p.Name, p.About, p.Trust, p.PerHour, p.Ready, p.Account == "" || len(p.Accounts) > 0, p.Ready && chosen.MayRunIn(p.Place)})
+	}
+	v.Places.Done = len(can.Places) > 0
+
+	if service, ok := s.rt.SpeechService(); ok {
+		v.Voice.On, v.Voice.Name = true, service.Name
+	}
+	for step, done := range map[string]bool{"subscriptions": v.Subscriptions.Done, "git": v.Git.Done, "places": v.Places.Done} {
+		if !done {
+			v.Missing = append(v.Missing, step)
+		}
+	}
+	slices.SortFunc(v.Missing, func(a, b string) int {
+		return strings.Index("subscriptions git places", a) - strings.Index("subscriptions git places", b)
+	})
+	v.Done = len(v.Missing) == 0
+	return v, nil
+}
+
+func (s *Server) setup(w http.ResponseWriter, _ *http.Request) {
+	v, err := s.setupNow()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Places     *[]string `json:"places"`
+		GitAccount *string   `json:"git_account"`
+		Finished   *bool     `json:"finished"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished)
+	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})
+		return
+	} else if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+		return
+	}
+	s.setup(w, r)
+}
+
+func (s *Server) projects(w http.ResponseWriter, _ *http.Request) {
+	list, err := s.rt.Projects()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+		return
+	}
+	if !reachesEmbeddedGiteaFn(s.rt) {
+		list = slices.DeleteFunc(list, func(p runtime.Project) bool { return p.Account == string(runtime.GitProviderEmbedded) })
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"projects": list})
+}
+
+// isRepoName is what all Git servers take as the name of a repository.
+var isRepoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
+// newProject makes a repository on an account of the person. The one on the built-in Git
+// server is made when the work begins (resolveEmbeddedCwd).
+func (s *Server) newProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Account, Name string
+		Private       bool
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	refuse := func(status int, words string) { writeJSON(w, status, map[string]any{"error": words}) }
+	if !isRepoName.MatchString(req.Name) || strings.HasSuffix(req.Name, ".git") {
+		refuse(http.StatusBadRequest, "The name of a project has letters, digits and hyphens, and no spaces.")
+		return
+	}
+	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	if err != nil {
+		refuse(http.StatusInternalServerError, plain(err))
+		return
+	}
+	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == req.Account && p.Token != "" })
+	if i < 0 {
+		refuse(http.StatusUnprocessableEntity, "This Git account is not connected any more. Connect it again.")
+		return
+	}
+	p := accounts[i]
+	repo, err := discovery.Create(r.Context(), discovery.Kind(p.Kind), p.RepoURL, p.APIToken(), req.Name, req.Private)
+	var refused *discovery.HTTPError
+	switch {
+	case err == nil:
+		s.discovery.Forget(p.ID)
+		writeJSON(w, http.StatusCreated, map[string]any{"account": p.ID, "repo": repo})
+	case errors.Is(err, discovery.ErrNameTaken):
+		refuse(http.StatusConflict, p.Name()+" has a project "+req.Name+" already. Choose it in the list, or take another name.")
+	case errors.As(err, &refused) && (refused.Status == http.StatusForbidden || refused.Status == http.StatusNotFound):
+		fmt.Fprintf(os.Stderr, "runtimehttp: a new repository for %s: %v\n", p.ID, err)
+		refuse(http.StatusUnprocessableEntity, gitHostName(p.Kind)+" does not let the token of this account make a repository. Connect the account again with one that may, or make the repository there and choose it here.")
+	default:
+		refuse(gitHostWords(p.Kind, p.RepoURL, err))
+	}
+}
+
+// mostModels is how many models of an address of one's own a lead can choose from. A longer
+// list is one of the whole market: then only the one that the person chose is there.
+const mostModels = 20
+
+// addModels connects the models at an address of the person's own, such as a server in their
+// company, over the interface that nearly all of them have.
+func (s *Server) addModels(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Name, Address, Key, Model string }
+	refuse := func(status int, words string) { writeJSON(w, status, map[string]any{"error": words}) }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		refuse(http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Vault == nil {
+		refuse(http.StatusServiceUnavailable, "Agenity has no place for keys here, so nothing was stored.")
+		return
+	}
+	address := strings.TrimRight(strings.TrimSpace(req.Address), "/")
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || u.RawQuery != "" {
+		refuse(http.StatusBadRequest, "This is not the address of a model server. It begins with https:// or http://, for example https://models.example.com/v1.")
+		return
+	}
+	key := strings.TrimSpace(req.Key)
+	models, err := modelsAt(r.Context(), address, key)
+	var refused *discovery.HTTPError
+	if !strings.HasSuffix(u.Path, "/v1") && (errors.Is(err, discovery.ErrNoAnswer) || errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+		more, err2 := modelsAt(r.Context(), address+"/v1", key)
+		// A list, or a refused key: that is where the models are.
+		if err2 == nil || errors.As(err2, &refused) && (refused.Status == http.StatusUnauthorized || refused.Status == http.StatusForbidden) {
+			address, models, err = address+"/v1", more, err2
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "runtimehttp: the models at %s: %v\n", address, err)
+		refuse(http.StatusUnprocessableEntity, modelWords(u.Host, err))
+		return
+	}
+	chosen := cmp.Or(strings.TrimSpace(req.Model), models[0])
+	if req.Model == "" && len(models) > 1 {
+		writeJSON(w, http.StatusOK, map[string]any{"models": models}) // the person says which one leads
+		return
+	}
+	if len(models) > mostModels || !slices.Contains(models, chosen) {
+		models = []string{chosen}
+	}
+
+	name := cmp.Or(strings.TrimSpace(req.Name), u.Host)
+	p := register.Provider{ID: s.ownModelsID(name, address), Name: name, Offers: map[string]string{register.OpenAIChat: address}}
+	p.Account = p.ID
+	for _, m := range models {
+		p.Models = append(p.Models, register.Model{ID: m, Leads: m == chosen})
+	}
+	if err := s.rt.AddModels(p); err != nil {
+		refuse(http.StatusInternalServerError, plain(err))
+		return
+	}
+	old := ""
+	if have := s.Vault.ListByProvider(p.Account); len(have) > 0 {
+		old = have[0].ID
+	}
+	if _, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")); err != nil { // a server without a key takes any
+		_, _ = s.rt.RemoveModels(p.ID)
+		refuse(http.StatusInternalServerError, plain(err))
+		return
+	}
+	s.rt.RecordEvent(runtime.Event{Kind: "models_added", Actor: "operator", Body: fmt.Sprintf("connected the models of %s", name)})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": p.ID, "model": chosen})
+}
+
+// ownModelsID is a free name for the entry of an address, or the one that it has.
+func (s *Server) ownModelsID(name, address string) string {
+	slug := strings.Trim(strings.ToLower(runtime.SanitizeID(name)), "-_")
+	slug = strings.ReplaceAll(slug, "_", "-")
+	first := runtime.OwnModels + cmp.Or(slug[:min(len(slug), 28)], "models")
+	id := first
+	for n := 2; ; n++ {
+		p, there := register.Current().Provider(id)
+		if !there || p.Offers[register.OpenAIChat] == address {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", first, n)
+	}
+}
+
+// modelsAt asks a server for its models.
+func modelsAt(ctx context.Context, address, key string) ([]string, error) {
+	var list struct{ Data []struct{ ID string } }
+	if err := discovery.Ask(ctx, "", http.MethodGet, address+"/models", key, nil, &list); err != nil {
+		return nil, err
+	}
+	var models []string
+	for _, m := range list.Data {
+		if m.ID != "" && !strings.ContainsAny(m.ID, " \t\n") {
+			models = append(models, m.ID)
+		}
+	}
+	if len(models) == 0 {
+		return nil, fmt.Errorf("%w: it names no model", discovery.ErrNoAnswer)
+	}
+	return models, nil
+}
+
+func modelWords(host string, err error) string {
+	var refused *discovery.HTTPError
+	switch {
+	case errors.As(err, &refused) && (refused.Status == http.StatusUnauthorized || refused.Status == http.StatusForbidden):
+		return host + " does not accept this key. Check it, or leave it empty if the server needs none."
+	case errors.As(err, &refused) && refused.Status >= 500:
+		return host + " has a problem at the moment. Try again in a few minutes."
+	case errors.As(err, &refused), errors.Is(err, discovery.ErrNoAnswer):
+		return "There is no list of models at this address. At most servers it ends with /v1, for example https://models.example.com/v1."
+	case errors.Is(err, discovery.ErrOtherServer):
+		return "This address leads on to another server. Enter the address of that one."
+	}
+	return "This address does not answer. Check it and try again."
+}
+
+// removeModels takes a source out that addModels put there, with its key.
+func (s *Server) removeModels(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	there, err := s.rt.RemoveModels(id)
+	if err == nil && s.Vault != nil && there {
+		for _, c := range s.Vault.ListByProvider(id) {
+			err = cmp.Or(err, s.Vault.Delete(c.ID))
+		}
+	}
+	switch {
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+	case !there:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "These models are not connected any more."})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
+}

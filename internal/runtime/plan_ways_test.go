@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 func someLead(t *testing.T, r *Runtime) Caller {
@@ -153,6 +155,7 @@ func TestAKeyStoredUnderANameOfItsOwn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "coder.yaml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	register.Changed()
 	// What collectVCSTokenEnv gives when a person starts it: vault.EnvFor(nil).
 	if _, _, err := r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "coder", Team: "x", Cwd: work, ByPerson: true, Env: []string{"HOUSE_KEY=a-key", "MY_HOUSE_KEY=a-key"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
 		t.Fatal(err)

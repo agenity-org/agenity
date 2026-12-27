@@ -5,9 +5,9 @@
     Row 1: Built-in · GitHub · GitLab
     Row 2: Bitbucket · Gitea · By address
 
-  Per-card below-the-fold content + per-provider PAT-helper links in
-  the Connect modal. Built-in path is a single inline create form
-  (operator complaint: 'button over button' — fixed).
+  The accounts are those of the setup (components/setup), and one more is connected with the
+  same form. The Built-in card is there only where the installation has a Git server of its own:
+  without one there would be a folder that nothing keeps.
 
   Token-id semantics per #195: when the UI passes a token-id to the
   Discovery API, it's the saved-provider's opaque ID (vault UUID or
@@ -21,70 +21,11 @@
   import { tick, untrack } from 'svelte';
   import DiscoveryTree from './DiscoveryTree.svelte';
   import RepoByAddress from './RepoByAddress.svelte';
-  import { NO_ANSWER, wordsOf } from '../../lib/answer.js';
+  import GitAccountForm from '../setup/GitAccountForm.svelte';
+  import { ask } from '../../lib/setup.js';
 
   // need: what this step still waits for, in one line; '' when a repo is chosen.
   let { selectedRepo = $bindable(null), need = $bindable(''), onselect } = $props();
-
-  // Per-provider PAT-create helper links. #235 architect-locked
-  // 2026-05-30 (operator quote *"we need to ask for github go
-  // privileges, don't be shy, if users wants he can reduce"*) — the
-  // GitHub URL pre-selects a comprehensive go-bold scope set rather
-  // than the prior minimum. GitHub's PAT-creation UI pre-checks what's
-  // in `?scopes=` but lets the user UN-check anything they don't
-  // want, so asking broad is the operator-friendly default.
-  //
-  //   GitHub (post-#235 go-bold):
-  //     repo                 — full repo content + issues + PRs + checks
-  //     workflow             — edit .github/workflows/*.yml
-  //     read:org / write:org — discover org repos + manage team membership
-  //     project              — read/write GitHub Projects v2 boards
-  //     write:packages / read:packages / delete:packages — GHCR push/pull/cleanup
-  //     user:email / read:user — commit author identity
-  //     gist                 — share code snippets
-  //     notifications        — mark workflow-failure notifs as read
-  //     admin:repo_hook      — chepherd-event webhooks on repo
-  //     write:gpg_key / read:gpg_key — GPG-signed commits
-  //
-  //   EXPLICITLY NOT included (operator must add manually):
-  //     delete_repo (destructive) · admin:org (too broad) ·
-  //     admin:org_hook (niche org-level) · admin:public_key (SSH key mgmt) ·
-  //     admin:ssh_signing_key (niche) · codespace (orthogonal).
-  //
-  //   GitLab:    api. It is broad, but GitLab has no smaller scope that
-  //              writes issues, which the Board and the agents' tickets do.
-  //              read_api, read_repository and write_repository are enough
-  //              to clone, push and see the issues.
-  //   Bitbucket: app passwords don't accept scope params via URL —
-  //              instruct operators inline below the link.
-  //   Gitea: a server of one's own, so the page is known only from its address.
-  const PAT_HELPERS = {
-    github: {
-      // #265 — `&expiration=none` pre-selects "No expiration" on the
-      // PAT-creation form. Without it, GitHub defaults to 30 days +
-      // operator's chepherd setup silently breaks 30 days later when
-      // every spawned agent's `gh` commands start 401-ing. Composes
-      // cleanly with #262 (#235 broad-scope set) in the doc comment
-      // above — the broad scopes still need to be pre-selected; the
-      // no-expiry default is orthogonal. Operators who actively want
-      // a finite-lifetime token OR a tighter scope set flip the
-      // relevant control manually before submitting.
-      url:   'https://github.com/settings/tokens/new?scopes=repo,workflow,read:org,write:org,project,write:packages,read:packages,delete:packages,user:email,read:user,gist,notifications,admin:repo_hook,write:gpg_key,read:gpg_key&expiration=none&description=chepherd',
-      label: 'Create a GitHub PAT — broad scopes + no-expiry pre-selected; uncheck any you want to exclude',
-    },
-    gitlab: {
-      url:   'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=api',
-      label: 'Create a GitLab token with the scope api. Without it, issues can be seen on the Board but not moved',
-    },
-    bitbucket: {
-      url:   'https://bitbucket.org/account/settings/app-passwords/',
-      label: 'Create a Bitbucket app password — tick: Account(read) · Workspace(read) · Repositories(read+write) · Pull requests(read+write)',
-    },
-    gitea: {
-      url:   '',
-      label: 'Create a token on your server, under Settings, Applications. It may read your user and your organizations, and read and write repositories and issues',
-    },
-  };
 
   // 6 provider cards in canonical order.
   const CARDS = [
@@ -114,10 +55,10 @@
   let providers = $state([]);
   let providersLoaded = $state(false);
   let newSandboxName = $state(before?.kind === 'builtin' && SANDBOX_NAME.test(before.full_name) ? before.full_name : '');
-  let pasteToken = $state('');
-  let pasteURL = $state('');
+  let hasBuiltin = $state(null); // null: not known yet, and a card that comes later would move the others
 
   async function loadProviders() {
+    ask('/setup').then((s) => { hasBuiltin = s.git.accounts.some((a) => a.id === 'embedded'); }, () => { hasBuiltin = false; });
     try {
       const r = await fetch('/api/v1/git-providers');
       if (!r.ok) return;
@@ -154,7 +95,7 @@
     if (id === mode) return;
     mode = id;
     selectedRepo = null;
-    newSandboxName = ''; pasteToken = ''; pasteURL = ''; connectError = ''; chosen = ''; // typed for the other card
+    newSandboxName = ''; adding = false; chosen = ''; // typed for the other card
     await tick(); // on a phone the rest of the step begins below the screen
     stage?.querySelector('.below')?.scrollIntoView({ block: 'nearest' });
   }
@@ -186,7 +127,7 @@
     need = selectedRepo ? '' : !mode ? 'Choose where the code is to go on.'
       : mode === 'builtin' ? (newSandboxName.trim() ? 'Change the name to go on.' : 'Give the repo a name to go on.')
       : mode === 'address' ? 'Give the address of the repository to go on.'
-      : account && !showPasteFor[mode] ? 'Choose a repository to go on.' : 'Connect the account to go on.';
+      : account && !adding ? 'Choose a repository to go on.' : 'Connect the account to go on.';
   });
   function pickRemote(repo) {
     selectedRepo = {
@@ -199,80 +140,14 @@
     onselect?.(selectedRepo);
   }
 
-  // One token for each server. The "saved providers list" concept
-  // is GONE — no Connect modal. Either there's a
-  // valid token (discovery tree renders) or there isn't (inline paste
-  // form renders). Server-side validate-before-save guarantees bad
-  // tokens never enter state, so the "stale provider" UX category
-  // doesn't exist by design.
-  let connectError = $state('');
-  let connectSaving = $state(false);
-
-  // showPasteFor[kind] = true → render inline paste form even when a
-  // token is already saved (operator wants to swap to a different token).
-  let showPasteFor = $state({});
-
-  // Canonical homepage URL per provider kind. For token-only flows
-  // (paste a PAT, no specific repo URL), the saved provider record
-  // points at the operator's account on the provider's homepage; the
-  // discovery layer enumerates orgs/repos the token grants access to.
-  const DEFAULT_REPO_URL = {
-    github:    'https://github.com',
-    gitlab:    'https://gitlab.com',
-    bitbucket: 'https://bitbucket.org',
-    gitea:     '',          // always a server of one's own
-  };
-  const OWN_SERVER = {
-    gitea:  { label: 'Address of your server', placeholder: 'https://gitea.example.com' },
-    gitlab: { label: 'Address of your server, if it is not gitlab.com', placeholder: 'https://gitlab.com' },
-  };
-  function otherToken() {
-    showPasteFor[mode] = true;
-    pasteToken = ''; connectError = '';
-    pasteURL = OWN_SERVER[mode] ? account.repo_url || '' : '';
-  }
-
-  async function saveProviderInline(kind) {
-    connectError = '';
-    if (!pasteToken.trim()) {
-      connectError = 'Paste a token first.';
-      return;
-    }
-    const effectiveURL = pasteURL.trim() || DEFAULT_REPO_URL[kind] || '';
-    if (!effectiveURL) {
-      connectError = 'Type the address of your server first.';
-      return;
-    }
-    const body = {
-      kind,
-      display_name: pasteURL.trim() || effectiveURL,
-      repo_url: effectiveURL,
-      token: pasteToken.trim(),
-    };
-    connectSaving = true;
-    try {
-      const r = await fetch('/api/v1/git-providers', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!r.ok) {
-        if (mode === kind) connectError = await wordsOf(r);
-        return;
-      }
-      const { id } = await r.json();
-      await loadProviders();
-      showPasteFor[kind] = false;
-      if (mode !== kind) return; // another card is open by now
-      pasteToken = '';
-      pasteURL = '';
-      chosen = id;
-      selectedRepo = null; // the old token found it
-    } catch {
-      if (mode === kind) connectError = NO_ANSWER;
-    } finally {
-      connectSaving = false;
-    }
+  // The form for one more account stands in place of the list.
+  let adding = $state(false);
+  async function connected({ id, left }) {
+    await loadProviders();
+    if (left) return; // another card is open by now
+    adding = false;
+    chosen = id;
+    selectedRepo = null; // another token found it
   }
 </script>
 
@@ -281,7 +156,7 @@
   <p class="lead">Choose where your repository lies. An account that is connected shows its repositories below. The Board shows the issues of GitHub, GitLab and Gitea.</p>
 
   <div class="repo-providers-grid" role="radiogroup" aria-label="provider">
-    {#each CARDS as c}
+    {#each hasBuiltin === null ? [] : CARDS.filter((c) => c.id !== 'builtin' || hasBuiltin || mode === 'builtin') as c}
       <button
         type="button"
         class="card"
@@ -348,12 +223,7 @@
     <section class="below">
       {#if !providersLoaded}
         <p class="hint">Loading…</p>
-      {:else if providersForKind.length > 0 && !showPasteFor[mode]}
-        <!-- Connected — show discovery tree + small "use a different token" toggle.
-             The "stale provider" category is impossible by design: validate-
-             before-save on the server (POST /api/v1/git-providers calls the
-             provider's /user endpoint with the token); we only persist 2xx
-             responses. One token for each server — saving replaces. -->
+      {:else if providersForKind.length > 0 && !adding}
         {#if providersForKind.length > 1}
           <div class="chips" role="group" aria-label="Connected accounts">
             {#each providersForKind as p (p.id)}
@@ -363,7 +233,7 @@
         {/if}
         <header class="connected-header">
           <span class="connected">⚓ {account.display_name || account.id}</span>
-          <button type="button" class="link" onclick={otherToken}>↻ Use a different token</button>
+          <button type="button" class="link" onclick={() => (adding = true)}>Another account, or a new token</button>
         </header>
         {#key account.id + account.registered_at}
           <DiscoveryTree
@@ -373,38 +243,9 @@
           />
         {/key}
       {:else}
-        <!-- No saved token yet (or operator clicked "use different token"): paste form inline.
-             No modal, no chip list, no Connect-new button. The form IS the
-             entry point. -->
-        <header class="paste-header">
-          <h3>Connect {mode === 'github' ? 'GitHub' : mode === 'gitlab' ? 'GitLab' : mode === 'bitbucket' ? 'Bitbucket' : 'Gitea'}</h3>
-          {#if providersForKind.length > 0}
-            <button type="button" class="link" onclick={() => { showPasteFor[mode] = false; connectError = ''; }}>Cancel — keep existing token</button>
-          {/if}
-        </header>
-        {#if PAT_HELPERS[mode]?.url}
-          <p class="helper">
-            <a href={PAT_HELPERS[mode].url} target="_blank" rel="noopener">{PAT_HELPERS[mode].label} ↗</a>
-          </p>
-        {:else if PAT_HELPERS[mode]?.label}
-          <p class="helper">{PAT_HELPERS[mode].label}</p>
-        {/if}
-        {#if OWN_SERVER[mode]}
-          <label class="onprem-row">
-            <span>{OWN_SERVER[mode].label}</span>
-            <input type="text" inputmode="url" bind:value={pasteURL} placeholder={OWN_SERVER[mode].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" />
-          </label>
-        {/if}
-        <label class="onprem-row">
-          <span>Personal Access Token</span>
-          <input type="password" bind:value={pasteToken} placeholder="paste here" autocomplete="off" />
-        </label>
-        {#if connectError}
-          <p class="connect-error" role="alert">⚠ {connectError}</p>
-        {/if}
-        <button class="primary" onclick={() => saveProviderInline(mode)} disabled={!pasteToken.trim() || connectSaving}>
-          {connectSaving ? 'Validating…' : 'Save + Connect'}
-        </button>
+        {#key mode}
+          <GitAccountForm kind={mode} address={account?.repo_url} onconnected={connected} oncancel={providersForKind.length ? () => (adding = false) : null} />
+        {/key}
       {/if}
       {#if selectedRepo}
         <p class="picked">Selected: <strong>{selectedRepo.full_name}</strong>{selectedRepo.default_branch ? ` (${selectedRepo.default_branch})` : ''}</p>
@@ -456,38 +297,21 @@
   .newsandbox label { color: var(--fg-muted, #888); font-size: 0.82rem; margin-bottom: 0.3rem; display: block; }
   .newsandbox input { width: 100%; box-sizing: border-box; padding: 0.4rem 0.55rem; border-radius: 4px; border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5); font: inherit; }
   .name-hint { color: var(--danger, #e74c3c); font-size: 0.74rem; margin: 0.3rem 0 0 0; font-style: italic; }
-  .primary { background: var(--accent-2, #87ceeb); border: 0; color: var(--bg-elevated, #0a0a0a); padding: 0.45rem 0.95rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
-  .primary:disabled { background: var(--border, #2a2a2a); color: var(--fg-muted, #888); cursor: not-allowed; }
   .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
   .chip { background: var(--bg, #0a0a0a); border: 1px solid var(--border, #2a2a2a); color: var(--fg, #f5f5f5); padding: 0.32rem 0.65rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.85rem; }
   .chip:hover { border-color: var(--accent-2, #87ceeb); }
   .chip.active { background: color-mix(in srgb, var(--accent-2, #87ceeb) 18%, transparent); border-color: var(--accent-2, #87ceeb); }
-  .chip.add { color: var(--accent-2, #87ceeb); border-style: dashed; }
   .picked { margin-top: 0.65rem; color: var(--fg, #fff); font-size: 0.88rem; }
   .picked strong { color: var(--accent-2, #87ceeb); }
   .hint { color: var(--fg-muted, #888); font-size: 0.85rem; }
-  .onprem-form { display: flex; flex-direction: column; gap: 0.5rem; }
-  .onprem-row { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.78rem; color: var(--fg-muted, #888); }
-  .onprem-row input { padding: 0.4rem 0.55rem; border-radius: 4px; border: 1px solid var(--border, #2a2a2a); background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5); font: inherit; }
 
   /* Connected-token header (inline, no modal) */
   .connected-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.65rem; }
   .connected { font-weight: 600; color: var(--accent-2, #87ceeb); font-size: 0.88rem; }
-  .paste-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.55rem; }
-  .paste-header h3 { margin: 0; flex: 1; }
-  .helper { margin: 0 0 0.35rem 0; font-size: 0.82rem; color: var(--fg-muted, #aaa); }
-  .helper a { color: var(--accent-2, #87ceeb); text-decoration: none; }
-  .helper a:hover { text-decoration: underline; }
   .link {
     background: transparent; border: 0; color: var(--accent-2, #87ceeb);
     cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0;
     text-decoration: underline;
   }
   .link:hover { color: var(--fg, #fff); }
-  .connect-error {
-    margin: 0; padding: 0.45rem 0.7rem;
-    background: color-mix(in srgb, var(--danger, #e74c3c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger, #e74c3c) 35%, transparent);
-    border-radius: 4px; color: var(--danger, #e74c3c); font-size: 0.85rem;
-  }
-  .optional { color: var(--fg-muted, #888); font-style: italic; font-size: 0.72rem; font-weight: 400; }
 </style>

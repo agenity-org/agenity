@@ -1,11 +1,12 @@
 // Package register holds what can change without a new release: which coding programs there
-// are, which sources of models, and which places an agent can run in. See
-// docs/adr/0002-registers-instead-of-lists-in-the-code.md.
+// are, which sources of models, which places an agent can run in, and which Git servers the
+// installation brings. See docs/adr/0002-registers-instead-of-lists-in-the-code.md.
 //
 // The entries that come with the program lie beside this file. A folder of the installation
 // (AGENITY_REGISTER_DIR, else /etc/agenity/register) adds entries and replaces them by their
 // id. A change there counts without a restart. An entry that is wrong is left out with its
-// reason, and the last good one of that file stays.
+// reason, and the last good one of that file stays. A second folder (Added) holds the sources
+// of models that people added on the page.
 package register
 
 import (
@@ -207,6 +208,22 @@ type Place struct {
 	GetKey  string  `yaml:"get_key" json:"get_key,omitempty"`
 	PerHour float64 `yaml:"usd_per_hour" json:"usd_per_hour,omitempty"`
 	Ready   bool    `yaml:"ready" json:"ready"`
+	// Brought: the entry is one of the installation and did not come with the program.
+	Brought bool `yaml:"-" json:"-"`
+}
+
+// Git is a Git server that the installation brings. With a key_file it is an account that is
+// connected already; without one a person connects their own, and has no address to type.
+type Git struct {
+	ID      string `yaml:"id"`
+	Name    string `yaml:"name"`
+	Server  string `yaml:"server"` // github, gitlab, gitea or bitbucket
+	Address string `yaml:"address"`
+	KeyFile string `yaml:"key_file"` // a file with a token
+	// ClientID is Agenity's registration at this server, for a sign-in instead of a token: OAuth,
+	// authorization code with PKCE, so there is no secret. The setup shows that way; it cannot be
+	// taken yet.
+	ClientID string `yaml:"client_id"`
 }
 
 // Set is one state of all registers. Nobody changes it.
@@ -214,6 +231,7 @@ type Set struct {
 	Programs  []Program
 	Providers []Provider
 	Places    []Place
+	Git       []Git
 	Problems  []string // what was left out, and why
 }
 
@@ -270,7 +288,16 @@ var (
 	seen    string    // the state of the folder that current was made from
 	looked  time.Time // when the folder was looked at
 	good    = map[string]entry{}
+	addedIn string // see Added
 )
+
+// Added names the folder for the sources of models that people add on the page. Nothing else
+// is taken from there: a program names a command.
+func Added(dir string) {
+	mu.Lock()
+	defer mu.Unlock()
+	addedIn, looked = dir, time.Time{}
+}
 
 func folder() string { return cmp.Or(os.Getenv("CHEPHERD_REGISTER_DIR"), "/etc/agenity/register") }
 
@@ -284,10 +311,22 @@ func Current() *Set {
 	}
 	looked = time.Now()
 	files, state, why := list(dir)
+	var added []string
+	if addedIn != "" {
+		theirs, theirState, theirWhy := list(addedIn)
+		added, state, why = theirs, state+theirState, cmp.Or(why, theirWhy)
+	}
 	if current == nil || state != seen {
-		current, seen = build(files, why), state
+		current, seen = build(added, files, why), state
 	}
 	return current
+}
+
+// Changed makes the next Current look at the folders at once.
+func Changed() {
+	mu.Lock()
+	defer mu.Unlock()
+	looked = time.Time{}
 }
 
 // list finds the entries of the installation. The state changes when a file does.
@@ -321,15 +360,18 @@ func list(dir string) (files []string, state, why string) {
 	return files, state, why
 }
 
-// entry is one of the three.
+// entry is one of the four.
 type entry struct {
 	program  *Program
 	provider *Provider
 	place    *Place
+	git      *Git
 }
 
-func build(files []string, why string) *Set {
-	programs, providers, places := map[string]Program{}, map[string]Provider{}, map[string]Place{}
+// build puts the entries together. Those that people added go before those of the
+// installation, which replace them by their id.
+func build(added, files []string, why string) *Set {
+	programs, providers, places, servers := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}
 	s := &Set{}
 	if why != "" {
 		s.Problems = append(s.Problems, why)
@@ -342,6 +384,8 @@ func build(files []string, why string) *Set {
 			providers[e.provider.ID] = *e.provider
 		case e.place != nil:
 			places[e.place.ID] = *e.place
+		case e.git != nil:
+			servers[e.git.ID] = *e.git
 		}
 	}
 	_ = fs.WalkDir(shipped, ".", func(p string, d fs.DirEntry, err error) error {
@@ -357,7 +401,8 @@ func build(files []string, why string) *Set {
 		}
 		return nil
 	})
-	for _, f := range files {
+	for i, f := range append(slices.Clone(added), files...) {
+		theirs := i < len(added)
 		var all []entry
 		b, err := os.ReadFile(f)
 		if err == nil {
@@ -377,10 +422,15 @@ func build(files []string, why string) *Set {
 			all = append(all, e)
 		}
 		for _, e := range all {
-			take(e)
+			if e.place != nil {
+				e.place.Brought = true
+			}
+			if !theirs || e.provider != nil {
+				take(e)
+			}
 		}
 	}
-	s.Programs, s.Providers, s.Places = inOrder(programs), inOrder(providers), inOrder(places)
+	s.Programs, s.Providers, s.Places, s.Git = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers)
 	return s
 }
 
@@ -452,8 +502,17 @@ func one(node *yaml.Node) (e entry, err error) {
 			err = v.Place.check()
 		}
 		e.place = &v.Place
+	case "git":
+		var v struct {
+			head `yaml:",inline"`
+			Git  `yaml:",inline"`
+		}
+		if err = strictly(node, &v); err == nil {
+			err = v.check()
+		}
+		e.git = &v.Git
 	default:
-		err = fmt.Errorf("kind is %q, want program, provider or place", h.Kind)
+		err = fmt.Errorf("kind is %q, want program, provider, place or git", h.Kind)
 	}
 	return e, err
 }
@@ -507,6 +566,22 @@ func (p Program) check() error {
 	return nil
 }
 
+func isAddress(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil
+}
+
+// Check says what is wrong with a source of models.
+func (p Provider) Check() error { return p.check() }
+
+// YAML is the file of a source of models.
+func (p Provider) YAML() ([]byte, error) {
+	return yaml.Marshal(struct {
+		head     `yaml:",inline"`
+		Provider `yaml:",inline"`
+	}{head{version, "provider"}, p})
+}
+
 func (p Provider) check() error {
 	if !isID.MatchString(p.ID) {
 		return fmt.Errorf("id %q: small letters, digits and hyphens", p.ID)
@@ -527,7 +602,7 @@ func (p Provider) check() error {
 		if address == "" {
 			continue // the program knows it
 		}
-		if u, err := url.Parse(address); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
+		if !isAddress(address) {
 			return fmt.Errorf("%s: %q is no address", p.ID, address)
 		}
 	}
@@ -567,6 +642,20 @@ func (p Place) check() error {
 	}
 	if !slices.Contains([]string{"own", "checked", "stranger"}, p.Trust) {
 		return fmt.Errorf("%s: trust is %q, want own, checked or stranger", p.ID, p.Trust)
+	}
+	return nil
+}
+
+func (g Git) check() error {
+	switch {
+	case !isID.MatchString(g.ID):
+		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
+	case !slices.Contains([]string{"github", "gitlab", "gitea", "bitbucket"}, g.Server):
+		return fmt.Errorf("%s: server is %q, want github, gitlab, gitea or bitbucket", g.ID, g.Server)
+	case !isAddress(g.Address):
+		return fmt.Errorf("%s: %q is no address", g.ID, g.Address)
+	case g.KeyFile != "" && !filepath.IsAbs(g.KeyFile):
+		return fmt.Errorf("%s: key_file %q: want the full path of a file with a token", g.ID, g.KeyFile)
 	}
 	return nil
 }

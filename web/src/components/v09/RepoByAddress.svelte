@@ -9,12 +9,13 @@
   Props:
     selectedRepo: $bindable, as in Stage2Repo, with kind 'address'
     onselect(sel): callback when the repository can be had
+    needsAccount: it counts only with a connected account
 -->
 <script>
   import { onDestroy, untrack } from 'svelte';
   import { NO_ANSWER } from '../../lib/answer.js';
 
-  let { selectedRepo = $bindable(null), onselect } = $props();
+  let { selectedRepo = $bindable(null), onselect, needsAccount = false } = $props();
 
   let address = $state(untrack(() => selectedRepo?.clone_url || ''));
   let looking = $state(''); // the address that the daemon looks at now
@@ -99,6 +100,8 @@
   <p class="hint">
     {#if selectedRepo.token_id}
       Your connected account is used for it.
+    {:else if needsAccount}
+      No account on this server is connected, and your agents could not keep their work there. Connect one first, under “Git accounts”.
     {:else}
       It is used without an account. To push changes, choose the service above and connect your account.
       Commits carry the name “Agenity” if you have not set one of your own. Tell the agent if you want another name.

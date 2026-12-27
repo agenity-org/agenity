@@ -118,6 +118,62 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 	}
 }
 
+func TestTheGitServersOfTheInstallation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	file := filepath.Join(dir, "git.yaml")
+	entry := "version: agenity.org/v1\nkind: git\nid: company\nname: Our Gitea\nserver: gitea\naddress: https://git.example.com\nkey_file: /run/secrets/git/token\nclient_id: agenity\n"
+	put(t, file, entry)
+	if s := again(); len(s.Git) != 1 || s.Git[0].Server != "gitea" || s.Git[0].KeyFile == "" || s.Git[0].ClientID != "agenity" || len(s.Problems) > 0 {
+		t.Fatalf("%+v, problems %v", s.Git, s.Problems)
+	}
+	for _, wrong := range []string{
+		strings.Replace(entry, "server: gitea", "server: svn", 1),
+		strings.Replace(entry, "https://", "https://me:secret@", 1),
+		strings.Replace(entry, "https://", "", 1),
+		strings.Replace(entry, "/run/", "run/", 1),
+		strings.Replace(entry, "id: company", "id: ../company", 1),
+	} {
+		put(t, file, wrong)
+		if s := again(); len(s.Git) != 1 || s.Git[0].Address != "https://git.example.com" || len(s.Problems) != 1 {
+			t.Errorf("after %q: %+v, problems %v", wrong, s.Git, s.Problems)
+		}
+	}
+}
+
+// People add sources of models on the page. The file of the installation wins, and nothing
+// else is taken from their folder.
+func TestWhatPeopleAdd(t *testing.T) {
+	dir, theirs := t.TempDir(), t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	Added(theirs)
+	t.Cleanup(func() { Added("") })
+	p := Provider{ID: "own-house", Name: "Our house", Account: "own-house", Offers: map[string]string{OpenAIChat: "https://models.example.com/v1"}, Models: []Model{{ID: "big", Leads: true}}}
+	b, err := p.YAML()
+	if err != nil || p.Check() != nil {
+		t.Fatal(err, p.Check())
+	}
+	put(t, filepath.Join(theirs, "own-house.yaml"), string(b))
+	put(t, filepath.Join(theirs, "x.yaml"), "version: agenity.org/v1\nkind: program\nid: x\nname: X\ncommand: {binary: /bin/sh}\n---\nversion: agenity.org/v1\nkind: place\nid: y\nname: Y\ntrust: own\nready: true\n")
+	s := again()
+	got, _ := s.Provider("own-house")
+	if got.Name != "Our house" || len(got.Models) != 1 || !got.Models[0].Leads || got.Offers[OpenAIChat] != p.Offers[OpenAIChat] {
+		t.Errorf("%+v, problems %v", got, s.Problems)
+	}
+	if _, there := s.Program("x"); there {
+		t.Error("a program is taken from there")
+	}
+	for _, place := range s.Places {
+		if place.ID == "y" {
+			t.Error("a place is taken from there")
+		}
+	}
+	put(t, filepath.Join(dir, "house.yaml"), strings.Replace(string(b), "Our house", "The house of the installation", 1))
+	if got, _ := again().Provider("own-house"); got.Name != "The house of the installation" {
+		t.Errorf("%+v", got)
+	}
+}
+
 // A person copies the examples in the README as they stand.
 func TestTheExamplesInTheReadme(t *testing.T) {
 	readme, err := os.ReadFile("../../README.md")

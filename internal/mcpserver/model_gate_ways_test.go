@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -400,6 +401,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "house.yaml"), []byte(house), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	register.Changed()
 	key := strings.TrimSpace(agent("ada", "house/big/model", 0))
 	var wg sync.WaitGroup
 	for range 8 {
