@@ -1,7 +1,7 @@
 // The tab "Changes": what an agent changed and did not send yet, for a person who does not
 // know git. The last test asks the real program (program.ts), the others a stand-in.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
@@ -193,6 +193,54 @@ test('who has tabs of an earlier release gets this one once', async ({ page }) =
   await expect(names).toHaveText(['Work', 'Talk', 'Mine']);
 });
 
+test('what an agent has committed can still be read and downloaded', async ({ page }) => {
+  const [REPORT, PICTURE, LINK, BIG] = ['docs/report.md', 'picture.png', 'link', 'big.bin'].map((path) => ({ id: file(path, '').id, path }));
+  const whole = {
+    [REPORT.id]: { parts: [{ from: 1, lines: ['+# The report ' + HTML, '+'] }] }, [PICTURE.id]: { binary: true },
+    [LINK.id]: { link: true, parts: [{ from: 1, lines: ['+/etc/passwd'] }] }, [BIG.id]: { binary: true },
+  };
+  api.sessions = [agent('one')];
+  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big' } };
+  await open(page);
+  await shows(page, 'Nothing changed since the last commit.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
+  const file1 = page.getByRole('region', { name: 'What stands in the file' });
+  await page.getByRole('button', { name: REPORT.path }).click();
+  await expect(file1.locator('.line')).toHaveText(['# The report ' + HTML, ''], { useInnerText: false });
+  await expect(file1.locator('.sign')).toHaveCount(0);
+  expect(await paleTexts(page, '.changes')).toEqual([]);
+  const saves = async (button: string, name: string, text: string) => {
+    const [got] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).click()]);
+    expect(got.suggestedFilename()).toBe(name);
+    expect(readFileSync(await got.path(), 'utf8')).toBe(text);
+  };
+  await saves('Download', 'report.md', 'the report');
+  await saves('Download all', 'one.zip', 'a zip');
+  await page.getByRole('button', { name: LINK.path, exact: true }).click();
+  await expect(file1).toContainText('This is a link.');
+  await expect(file1.getByRole('button', { name: 'Download' })).toHaveCount(0); // there is nothing to give
+  await page.getByRole('button', { name: BIG.path }).click();
+  await expect(file1).toContainText('This file is not text, or it is too big to show here.');
+  await file1.getByRole('button', { name: 'Download' }).click();
+  await expect(pane(page).getByRole('alert')).toHaveText('It could not be downloaded: this file is too big to download here.');
+  await page.getByRole('button', { name: PICTURE.path }).click();
+  await expect(pane(page).getByRole('alert')).toHaveCount(0);
+  await file1.getByRole('button', { name: 'Download' }).click();
+  await expect(pane(page).getByRole('alert')).toHaveText('This file is not there any more. Refresh the list.');
+  expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();
+
+  // With changes the long list stays closed, and the lines of one file are its difference.
+  api.changes.one.list = { ...clean, files: [ODD], lying: [ODD, REPORT] };
+  api.changes.one.files = files;
+  api.changes.one.saved = { [ODD.id]: 'odd' };
+  await refresh(page);
+  await expect(file1).toHaveCount(0);
+  await expect(page.getByRole('button', { name: REPORT.path })).toBeHidden();
+  await page.getByRole('button', { name: HTML }).click();
+  await saves('Download', HTML.split('/').at(-1)!.replace(/["<>]/g, '_'), 'odd');
+  await page.getByText('All 2 files in this folder').click();
+  await expect(page.getByRole('button', { name: REPORT.path })).toBeVisible();
+});
+
 test('the real program shows what is in the folder of an agent', async ({ page }) => {
   test.skip(notBuilt, 'the program is not built');
   const a = await agenity('none');
@@ -205,12 +253,23 @@ test('the real program shows what is in the folder of an agent', async ({ page }
   await dashboard(page, a, `http://localhost:${a.port}`);
   await page.getByRole('tab', { name: 'Changes' }).click();
   await expect(pane(page)).toContainText('Nothing changed since the last commit.', soon);
-  await shows(page, 'The commits are only here.');
+  await shows(page, 'The commits are only here.', '“Download all” saves the files on your computer.');
   write('shop.txt', 'open\nfrom ten\n');
   write(HTML, 'new\n');
   await refresh(page);
   await shows(page, '2 files changed since the last commit.');
   await page.getByRole('button', { name: 'shop.txt' }).click();
   await expect(one(page).locator('.line')).toHaveText([' open', '-from nine', '+from ten'], { useInnerText: false });
+  const [got] = await Promise.all([page.waitForEvent('download'), one(page).getByRole('button', { name: 'Download' }).click()]);
+  expect(readFileSync(await got.path(), 'utf8')).toBe('open\nfrom ten\n');
+  git('add', 'shop.txt', HTML);
+  git('commit', '-qm', 'all of it');
+  await refresh(page);
+  await shows(page, 'Nothing changed since the last commit.', 'All 3 files in this folder');
+  await page.getByRole('button', { name: 'shop.txt' }).click();
+  await expect(page.getByRole('region', { name: 'What stands in the file' }).locator('.line')).toHaveText(['open', 'from ten'], { useInnerText: false });
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all' }).click()]);
+  expect(all.suggestedFilename()).toMatch(/\.zip$/);
+  expect(readFileSync(await all.path()).subarray(0, 2).toString()).toBe('PK');
   await expect(pane(page).locator('img')).toHaveCount(0);
 });

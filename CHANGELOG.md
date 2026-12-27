@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **You can read and download what an agent made.** "Changes" now lists all files in the folder of the agent, also those that it has committed, and shows what stands in them. "Download" saves one file on your computer, "Download all" saves everything in a zip. Until now a file was gone from the page as soon as the agent had committed it.
+
+### Fixed
+
+- Typing "@" in Talk offers only names that somebody has. The list had names of roles in it, such as "tech-lead", and a message to one of them reached nobody.
+
 ## [0.13.1] — 2026-12-26
 
 Three repairs around the terminal of an agent.

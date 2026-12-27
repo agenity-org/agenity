@@ -390,6 +390,11 @@ func TestLookStartsNoProgramOfTheRepository(t *testing.T) {
 					same(t, "a.txt", lines(d), []string{" one", "-two", "+2", " three"})
 				}
 			}
+			if _, _, content, err := taken(t, r, ""); err != nil {
+				t.Errorf("all files: %v", err)
+			} else if all := allOf(t, content); all["mine/a.txt"] != "one\n2\nthree\n" || all["mine/new.txt"] != "n\n" {
+				t.Errorf("all files: %q", all)
+			}
 			if exists(marker) {
 				t.Error("the look started a program of the repository")
 			}
@@ -641,6 +646,12 @@ exec "$@"
 				t.Errorf("%s was asked %q, want %q", engine, is, want)
 			}
 			same(t, "the new file", lines(difference(t, r, "sub/new\nfile")), []string{"+n"})
+			if _, _, content, err := taken(t, r, "sub/new\nfile"); err != nil || string(content) != "n\n" {
+				t.Errorf("the new file to take: %q, %v", content, err)
+			}
+			if is := got(t, asked); is != strings.Replace(want, "\n20\n", "\n300\n", 1) {
+				t.Errorf("%s was asked %q to give the file", engine, is)
+			}
 
 			write(t, state, "false\n")
 			if _, err := r.Changes(t.Context(), "mine"); !errors.Is(err, ErrNoPlace) {

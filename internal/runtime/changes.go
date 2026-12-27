@@ -62,6 +62,8 @@ type Changes struct {
 	NoCommit   bool          `json:"no_commit,omitempty"` // nobody made a commit yet
 	Files      []ChangedFile `json:"files"`
 	MoreFiles  int           `json:"more_files,omitempty"` // changed too, but not in Files
+	Lying      []LyingFile   `json:"lying"`                // all that lie in the folder now
+	MoreLying  int           `json:"more_lying,omitempty"` // lie there too, but not in Lying
 	Remote     bool          `json:"remote"`               // there is a place to send commits to
 	Unsent     int           `json:"unsent"`               // more than 1000 when it is 1001
 	Commits    []Commit      `json:"commits"`              // the newest of the unsent
@@ -79,6 +81,12 @@ type ChangedFile struct {
 	Path   string `json:"path"`
 	Is     string `json:"is"`               // new, changed or gone
 	Folder bool   `json:"folder,omitempty"` // a new folder with a repository of its own
+}
+
+// LyingFile is one that is there, changed or not. ID and Path are as in ChangedFile.
+type LyingFile struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
 }
 
 // Commit is one that was not sent yet.
@@ -128,15 +136,33 @@ func (r *Runtime) Changes(ctx context.Context, name string) (*Changes, error) {
 // Difference looks at one file of the repository in which the agent works. id comes from
 // the list of its changes.
 func (r *Runtime) Difference(ctx context.Context, name, id string) (*Difference, error) {
+	return r.oneFile(ctx, name, id, "one")
+}
+
+// Whole is Difference with every line of the file, as if it were new.
+func (r *Runtime) Whole(ctx context.Context, name, id string) (*Difference, error) {
+	return r.oneFile(ctx, name, id, "whole")
+}
+
+// theFile is the name that an ID of a list stands for.
+func theFile(id string) (string, error) {
 	file, err := base64.RawURLEncoding.DecodeString(id)
 	if err != nil || len(file) > 4096 || !filepath.IsLocal(string(file)) || bytes.IndexByte(file, 0) >= 0 {
-		return nil, ErrNoSuchFile
+		return "", ErrNoSuchFile
+	}
+	return string(file), nil
+}
+
+func (r *Runtime) oneFile(ctx context.Context, name, id, what string) (*Difference, error) {
+	file, err := theFile(id)
+	if err != nil {
+		return nil, err
 	}
 	_, info := r.Get(name)
 	if info == nil {
 		return nil, ErrNoPlace
 	}
-	answer, err := r.look(ctx, info, "one", string(file))
+	answer, err := r.look(ctx, info, what, file)
 	if err != nil {
 		return nil, err
 	}
@@ -151,13 +177,35 @@ var errOddAnswer = errors.New("git gave an answer that cannot be read")
 
 // look runs the script in the place of the agent and returns its answers by name.
 func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string) (map[string]frame, error) {
+	out := &firstBytes{most: mostAnswer}
+	if err := r.inItsPlace(ctx, info, what, file, looks, lookTime, out); err != nil {
+		return nil, err
+	}
+	return readAnswer(out.kept)
+}
+
+// readAnswer is readFrames, and an error when the script says that git failed.
+func readAnswer(out []byte) (map[string]frame, error) {
+	answer, err := readFrames(out)
+	if err != nil {
+		return nil, err
+	}
+	if e, failed := answer["error"]; failed {
+		return nil, fmt.Errorf("git says: %s", visible(strings.Join(strings.Fields(string(e.bytes)), " ")))
+	}
+	return answer, nil
+}
+
+// inItsPlace runs the script in the place of the agent. It waits until one of the places in
+// line is free, and lets the script work for as long as length says.
+func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file string, line chan struct{}, length time.Duration, out io.Writer) error {
 	contained := !r.sharedHome()
 	if contained && info.Exited {
-		return nil, ErrNoPlace
+		return ErrNoPlace
 	}
-	// The script gets lookTime. In a container a timer in there ends it, because nothing
-	// there ends with the client out here, and the client waits a little longer.
-	limit := lookTime
+	// In a container a timer in there ends the script, because nothing there ends with the
+	// client out here, and the client waits a little longer.
+	limit := length
 	if contained {
 		limit += 5 * time.Second
 	}
@@ -167,15 +215,15 @@ func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string
 		r.awaitPlace(ctx, info)
 	}
 	select {
-	case looks <- struct{}{}:
-		defer func() { <-looks }()
+	case line <- struct{}{}:
+		defer func() { <-line }()
 	case <-ctx.Done():
-		return nil, ErrSlowLook
+		return ErrSlowLook
 	}
 
 	run := []string{"/bin/sh", "-c", changesScript, "sh", what}
 	if contained {
-		seconds := strconv.FormatFloat(lookTime.Seconds(), 'f', -1, 64)
+		seconds := strconv.FormatFloat(length.Seconds(), 'f', -1, 64)
 		command := podmanArgs()
 		if r.containerRuntime.Name() == "docker" {
 			command = []string{"docker"}
@@ -184,11 +232,11 @@ func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string
 			"timeout", "-k", "2", seconds}, run)
 	}
 	cmd := exec.CommandContext(ctx, run[0], run[1:]...)
-	out, words := &firstBytes{most: mostAnswer}, &firstBytes{most: 2000}
+	words := &firstBytes{most: 2000}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = strings.NewReader(file), out, words, 2*time.Second
 	if !contained {
 		if err := info.folder.still(); err != nil {
-			return nil, err
+			return err
 		}
 		cmd.Dir = info.Cwd
 		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -204,27 +252,24 @@ func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string
 		if !contained && cmd.Process != nil {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
-		return nil, ErrSlowLook
+		return ErrSlowLook
 	}
 	if err != nil {
 		if code := cmd.ProcessState.ExitCode(); contained && (code == 124 || code == 137) {
-			return nil, ErrSlowLook
+			return ErrSlowLook
 		}
 		if contained {
 			if runs, _, asked := r.containerRuntime.ProbeContainerRunning(cmp.Or(info.container, info.Name)); !runs && asked == nil {
-				return nil, ErrNoPlace
+				return ErrNoPlace
 			}
 		}
-		return nil, fmt.Errorf("git could not be asked: %w (%s)", err, visible(strings.TrimSpace(string(words.kept))))
+		failed := "git could not be asked"
+		if what == "take" {
+			failed = "the files could not be packed"
+		}
+		return fmt.Errorf("%s: %w (%s)", failed, err, visible(strings.TrimSpace(string(words.kept))))
 	}
-	answer, err := readFrames(out.kept)
-	if err != nil {
-		return nil, err
-	}
-	if e, failed := answer["error"]; failed {
-		return nil, fmt.Errorf("git says: %s", visible(strings.Join(strings.Fields(string(e.bytes)), " ")))
-	}
-	return answer, nil
+	return nil
 }
 
 // placeTakes is how long after the start of an agent its container may still be made.
@@ -294,12 +339,12 @@ func (f frame) pieces() []string {
 
 // readChanges also returns how many folders the repository begins above the agent's own.
 func readChanges(answer map[string]frame) (c *Changes, up int, err error) {
-	c = &Changes{Files: []ChangedFile{}, Commits: []Commit{}}
+	c = &Changes{Files: []ChangedFile{}, Lying: []LyingFile{}, Commits: []Commit{}}
 	facts, ok := answer["facts"]
 	if !ok {
 		return nil, 0, errOddAnswer
 	}
-	noted, counted, total, isThere := false, false, 0, false
+	noted, counted, total, isThere, lying := false, false, 0, false, 0
 	for line := range strings.Lines(string(facts.bytes)) {
 		word, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 		number, _ := strconv.Atoi(value)
@@ -314,6 +359,8 @@ func readChanges(answer map[string]frame) (c *Changes, up int, err error) {
 			c.NoCommit = true
 		case "changed", "new":
 			total += number
+		case "lying":
+			lying = number
 		case "remote":
 			c.Remote = true
 		case "noted":
@@ -360,6 +407,19 @@ func readChanges(answer map[string]frame) (c *Changes, up int, err error) {
 		})
 	}
 	slices.SortFunc(c.Files, func(a, b ChangedFile) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.ID, b.ID)) })
+	// A file that two sides of a merge changed is named more than once.
+	names := answer["lying"].pieces()
+	came := len(names)
+	slices.Sort(names)
+	for _, path := range slices.Compact(names) {
+		if is[path] != "gone" && !strings.HasSuffix(path, "/") {
+			c.Lying = append(c.Lying, LyingFile{ID: base64.RawURLEncoding.EncodeToString([]byte(path)), Path: visible(path)})
+		}
+	}
+	c.MoreLying = max(lying-came, 0)
+	if over := len(c.Lying) - mostFiles; over > 0 {
+		c.Lying, c.MoreLying = c.Lying[:mostFiles], c.MoreLying+over
+	}
 	c.MoreFiles = max(total-read, 0)
 	if over := len(c.Files) - mostFiles; over > 0 {
 		c.Files, c.MoreFiles = c.Files[:mostFiles], c.MoreFiles+over

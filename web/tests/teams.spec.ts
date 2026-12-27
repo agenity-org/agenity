@@ -133,4 +133,11 @@ test('Talk says who gets the message before it is sent', async ({ page }) => {
   await compose.fill('@zoe hello');
   await expect(to).toHaveText('No agent has the name @zoe.');
   await expect(page.getByText('Will wake')).toHaveCount(0);
+  await joins(a, 'cid', 'others');
+  await compose.fill('');
+  await expect(async () => { // the page hears of the third one a moment later
+    await compose.press('Control+A');
+    await compose.pressSequentially('@');
+    await expect(page.getByTestId('mention-item')).toHaveText(['@ann', '@bob', '@everyone', '@mine', '@cid'], { timeout: 500 });
+  }).toPass(soon);
 });
