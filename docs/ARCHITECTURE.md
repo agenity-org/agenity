@@ -38,7 +38,9 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 |---|---|---|
 | Daemon | `cmd/run.go` | Built and used: `agenity run` |
 | Runtime: agents, teams, secrets | `internal/runtime/` | Built and used |
-| Terminals; the agent types and their commands | `internal/ptyhost/session/`, `internal/ptyhost/agentcatalog/` | Built and used. The daemon holds the terminal of every agent |
+| Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
+| Registers: programs, sources of models, places | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
+| The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
@@ -59,6 +61,17 @@ A start comes from the dashboard, from the tool `agenity.spawn`, from a template
 `Spawn` in `internal/runtime/runtime.go` checks the names and the folder, picks the Claude account, writes the tool settings (`.mcp.json`),
 the secret files and the briefing (role, peers, skills, canon), makes a credential, starts the program in a new terminal and saves the
 agent.
+
+**What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
+with which models and prices, which places. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
+entries and replaces them by their `id`; it counts without a restart, and an entry that is wrong is refused with the reason. An entry can
+start any program and name any address for a key, so nobody but the installation writes there. The fields are described in
+`internal/register/register.go`.
+
+**A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
+`agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
+those below it until a person has approved the plan, and afterwards what goes over it: another program or model, or more helpers at the
+same time.
 
 The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
 `chepherd-agent:latest`, else Docker when it runs, else no containers. `CHEPHERD_FORCE_BAREEXEC=1` forces the last one. With Docker but
@@ -174,12 +187,13 @@ agent at `/workspace`; without containers, sign-ins and conversations in the per
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
 | Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
+| Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
 | Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
 start until somebody deletes it. The table `desired_agents` holds its name, folder, briefing, model,
-teams, roles and the ID of its Claude conversation; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
+teams, roles, the ID of its Claude conversation, what its model has cost, and for a lead the goal and the plan; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
 killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
 Which agent started another one is kept too, because it may stop that one (section 6).
 Claude Code goes on with its conversation, other programs begin a new one. What an agent was working on stops, and Agenity sends it no
@@ -221,7 +235,7 @@ where the file system has locks.
   |---|---|
   | Every agent | send and read messages, ask for a person, see its peers, use the code graph, start workers in its own teams, pause and stop those that it started |
   | A reviewer, a tester, an architect | also review others |
-  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams |
+  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams, propose a plan. One with a goal starts others only as a person approved it |
   | A shepherd | what an orchestrator may, but for arranging teams; also write scores and verdicts |
   | A person | everything. Nobody else makes, changes or stops a shepherd or an orchestrator |
 
@@ -251,6 +265,16 @@ hold only with `none`: at an https address a terminal opens only with a sign tha
 cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host or Claude with a stored key, or reads many files, is open to
 programs ten times a minute.
 
+### The way to a model
+
+An agent of a program that takes any source of models (`any_source` in its register entry: OpenCode) does not get the key of its source.
+- It calls `/model/<source>/...` beside its tools, with its own credential. `internal/mcpserver/model_gate.go` lets only calls for an answer
+  through, only for the model with which the agent was started, puts in the key and passes the answer on as it comes.
+- It counts what the provider says was used, for the agent and for each one above it. The price comes from the register. When the agent or
+  one above it has used its money, the call is refused with 402, and the dashboard asks the person whether it may have more.
+- It is not so when the daemon does not have the key, because it came with the start of the agent. Then the agent calls the source itself.
+- All other programs call their maker themselves, with their own sign-in or a key in their environment. Nothing is counted there.
+
 ### The vault file
 
 `internal/vault/vault.go`. It holds what a person adds in the dashboard: Claude sign-ins with their refresh token, API keys of model
@@ -264,7 +288,8 @@ vendors, git tokens and free entries.
 - The API never returns a value. Of the stored keys an agent gets
   - every one that has a variable name, when a person starts it alone;
   - those of its own type, when it comes from a template, a saved team or another agent.
-- The Anthropic API key goes to `opencode` and `aider` only.
+- An agent that reaches its model through the daemon gets no key of a model, also when a person starts it.
+- The stored Anthropic API key goes to no Claude Code agent: that would replace the subscription by paid calls.
 - With containers, these keys stand neither on podman's or Docker's command line nor in the log. `agents/<place>/secrets` is in clear.
 
 ### Claude accounts
@@ -284,14 +309,14 @@ old refresh token is dead. So each account needs exactly one renewer.
 | Port | What | Default |
 |---|---|---|
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
-| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
+| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`) and their way to a model (`/model/`). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic | Only in that program |
 | 9889 | The relay | Only in that program |
 
 | Goes out to | Who | Why |
 |---|---|---|
-| The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents | Model calls |
+| The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents; for OpenCode the daemon | Model calls |
 | `console.anthropic.com`, `api.anthropic.com` | The daemon | Renewing a Claude sign-in; the name of the account |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the board |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |

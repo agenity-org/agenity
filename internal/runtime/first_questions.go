@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Before claude-code takes a message it may ask about the folder, the bypass
@@ -104,14 +105,21 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 // other ones, and then the message is typed all the same.
 const longestLoad = 45 * time.Second
 
-var anyEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()].|[^\[\]()])|\s+`)
+// readyWords is what a program shows when it takes messages for this model. The end of a long
+// name may not fit on its screen.
+func readyWords(p register.Program, s modelSource) string {
+	name := []rune(s.shownModel())
+	return strings.ReplaceAll(p.Ready, "{model}", string(name[:min(len(name), 20)]))
+}
 
-// waitForWords returns true when the words have been printed, or after most, and false when
-// the session has ended. Neither the spaces nor the colours between them count.
+// waitForWords returns true when the words stand on a line of the screen, or after most, and
+// false when the session has ended. The spaces between them do not count.
 func waitForWords(t terminal, words string, most time.Duration) bool {
-	words = anyEscape.ReplaceAllString(words, "")
+	words = squeeze(words)
 	for end := time.Now().Add(most); ; {
-		if strings.Contains(anyEscape.ReplaceAllString(string(t.RingSnapshot()), ""), words) || time.Now().After(end) {
+		if slices.ContainsFunc(screen(t.RingSnapshot(), t.Rows()), func(line string) bool {
+			return strings.Contains(squeeze(line), words)
+		}) || time.Now().After(end) {
 			return true
 		}
 		select {
@@ -369,7 +377,7 @@ const widest = 2000
 // without colours and without the spaces around them. claude-code draws only what
 // changes: a letter that is already in its place is not printed again. So the text
 // must be put where it belongs before anybody can read it. The codes are the ones
-// that claude-code uses.
+// that claude-code and OpenCode use.
 func screen(raw []byte, rows int) []string {
 	last := max(rows, 1) - 1
 	lines, row, col := make([][]rune, last+1), 0, 0
@@ -380,8 +388,13 @@ func screen(raw []byte, rows int) []string {
 				break // the rest of the code is not there yet
 			}
 			text = text[len(m[0]):]
-			n, err := strconv.Atoi(m[1])
-			if err != nil && m[1] != "" {
+			if m[1] == "?1049" && m[2] == "h" { // a program that takes the whole screen begins with an empty one
+				lines, row, col = make([][]rune, last+1), 0, 0
+				continue
+			}
+			first, second, two := strings.Cut(m[1], ";")
+			n, err := strconv.Atoi(first)
+			if err != nil && m[1] != "" || two && m[2] != "H" {
 				continue // a mode, or a colour: nothing moves
 			}
 			by := min(max(n, 1), widest)
@@ -397,7 +410,12 @@ func screen(raw []byte, rows int) []string {
 			case "G":
 				col = by - 1
 			case "H":
-				row, col = min(by-1, last), 0
+				to, _ := strconv.Atoi(second)
+				row, col = min(by-1, last), min(max(to, 1), widest)-1
+			case "J":
+				if n == 2 {
+					lines = make([][]rune, last+1)
+				}
 			case "K": // the line from here on, or all of it
 				if n == 0 {
 					lines[row] = lines[row][:min(col, len(lines[row]))]

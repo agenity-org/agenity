@@ -1361,7 +1361,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
-		answering.Store(s, &underWay{gateway: spec.key.use, words: program.Ready})
+		source, _ := sourceOf(program, r.modelOf(program, spec))
+		answering.Store(s, &underWay{gateway: spec.key.use, words: readyWords(program, source)})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}

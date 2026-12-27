@@ -118,6 +118,28 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 	}
 }
 
+// A person copies the example in the README as it stands.
+func TestTheExampleInTheReadme(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(readme), "```yaml\n")
+	example, _, ok := strings.Cut(after, "```")
+	if !ok {
+		t.Fatal("no example")
+	}
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	put(t, filepath.Join(dir, "my-models.yaml"), example)
+	s := again()
+	house, ok := s.Provider("house")
+	opencode, _ := s.Program("opencode")
+	if !ok || len(s.Problems) > 0 || Fits(opencode, house) != OpenAIChat || house.Models[0].Price.Out != 1.20 {
+		t.Errorf("%+v, problems %v", house, s.Problems)
+	}
+}
+
 // The names of the models of Claude carry their version: the API refuses the short ones, which
 // only the program itself knows.
 func TestTheModelsOfClaude(t *testing.T) {

@@ -34,7 +34,9 @@ model: {env: OPENCODE_MODEL}
 briefing: .config/opencode/AGENTS.md
 settings: .config/opencode/opencode.json
 settings_env: OPENCODE_CONFIG
-ready: "Build ·" # the line under its input, with the model behind it. Before that it loses an Enter
+# The line under its input. Before it is there an Enter is lost, and while OpenCode still loads
+# its settings another model stands there, to which it would send the message.
+ready: "Build · {model}"
 ---
 version: agenity.org/v1
 kind: program

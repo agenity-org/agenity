@@ -4,6 +4,27 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+You give one agent a goal, and it decides which others it needs.
+
+### Added
+
+- **A lead decides.** The first card in the wizard asks what should be done, not which team you want. The agent reads your repository and what you have (programs, models, accounts), and proposes how it goes about it, with which helpers and for how much money. The dashboard shows the plan: say yes, change the limits, or ask for a change. Before your yes nobody else starts; after it helpers come and go without asking, and never more than you approved ([ADR 0003](docs/adr/0003-a-lead-decides-a-person-approves-once.md)).
+- **OpenCode works with many more models**: DeepSeek, Anthropic, OpenAI, Google, Groq, Cerebras, Alibaba, OpenRouter, or a server of your own. The wizard shows the price and, where we measured it, how well a model does.
+- **Your key stays in Agenity.** OpenCode agents call their model through Agenity and do not get the key.
+- **You see what an agent costs, and set a limit.** It holds for the agent and all that it starts. When it is used up the agents stop, and the dashboard asks whether they may have more. Only for models that are called through Agenity.
+- **A new model, provider or program needs only a file**, not a new version ([ADR 0002](docs/adr/0002-registers-instead-of-lists-in-the-code.md)).
+
+### Changed
+
+- **OpenCode 2 is needed.** `make agent-image` builds it in. If you start agents without containers, update it: `npm install -g @opencode/cli`.
+- **OpenCode uses its own tools for files and commands again.** They were taken away for the smallest free accounts; now only a source with such a limit does without them.
+
+### Fixed
+
+- **Several OpenCode agents without containers** no longer take over the credential, the settings and the briefing of the one that started first.
+- **The first message to an OpenCode agent arrives at once.** It was lost while the program still loaded, and came again after 30 seconds.
+- **The menu of a narrow pane stays open.**
+
 ## [0.14.1] — 2026-12-27
 
 You can start an agent and write to it on a phone.

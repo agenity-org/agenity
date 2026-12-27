@@ -78,7 +78,8 @@ type Program struct {
 	// SettingsEnv names one more settings file. With it each agent has its own where many
 	// share the home of the person, and the files there stay as they are.
 	SettingsEnv string `yaml:"settings_env" json:"-"`
-	// Ready stands in its terminal once it takes a message, "" when nobody knows such words.
+	// Ready stands on a line of its screen once it takes a message, "" when nobody knows such
+	// words. {model} in it is the name of its model.
 	Ready string `yaml:"ready" json:"-"`
 }
 

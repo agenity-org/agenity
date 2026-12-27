@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (5419 bytes, 7bccf7a65e71b8a2a2909ad9138)
+text state/agents/a1/home/.claude/CLAUDE.md (5458 bytes, 4d1432bd9d17a30b3a54b57630b)
 text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
 text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
 text state/agents/a1/home/.claude/skills/role/SKILL.md (635 bytes, 31eb865ff52275c9d63eff92e5c9)
@@ -38,7 +38,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (5419 bytes, 7bccf7a65e71b8a2a2909ad9138)
+text state/agents/a1/home/.claude/CLAUDE.md (5458 bytes, 4d1432bd9d17a30b3a54b57630b)
 text state/agents/a1/home/.claude/skills/operator-escalation/SKILL.md (1231 bytes, ff6a87204e69d182ddb54e5f615)
 text state/agents/a1/home/.claude/skills/peer-message/SKILL.md (1329 bytes, d684d4b40efe9483e93e23b6a07)
 text state/agents/a1/home/.claude/skills/role/SKILL.md (635 bytes, 31eb865ff52275c9d63eff92e5c9)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 const down, enter, person = "\x1b[B", "\r", "a person"
@@ -416,15 +417,20 @@ func TestOneAnswersForASession(t *testing.T) {
 // movements between the letters count. Without them the message comes all the same.
 func TestAMessageWaitsForTheWordsOfAProgram(t *testing.T) {
 	p := &loads{done: make(chan struct{})}
-	p.print("\x1b[?1049h\x1b[2;3HAsk anything…")
+	words := readyWords(register.Program{Ready: "Build · {model}"}, modelSource{model: register.Model{ID: "flash", Name: "Big Flash with a very long name"}})
+	if words != "Build · Big Flash with a ver" {
+		t.Errorf("it waits for %q", words)
+	}
+	// What OpenCode 2.6.7 shows: first another model, then only the letters that differ.
+	p.print("\x1b[1;1Hsh$ Build · Big Flash with a very long name\x1b[?1049h\x1b[2;3HAsk anything…\x1b[5;3HBu\x1b[31mild\x1b[0m · Big Pickle OpenCode")
 	got := make(chan bool, 1)
-	go func() { got <- waitForWords(p, "Build ·", time.Minute) }()
+	go func() { got <- waitForWords(p, words, time.Minute) }()
 	select {
 	case <-got:
 		t.Fatal("it did not wait")
 	case <-time.After(400 * time.Millisecond):
 	}
-	p.print("\x1b[31mBu\x1b[0mild\x1b[5;9H\x1b[2m · \x1b[0mFlash")
+	p.print("\x1b[5;15HFlash with a very long name")
 	if !<-got {
 		t.Error("it says that the program has ended")
 	}
