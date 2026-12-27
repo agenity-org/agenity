@@ -429,7 +429,7 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
-| The hub of `--hub-url` or of an invitation, and public STUN servers | The daemon | When this Agenity is in a project with others |
+| The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited |
 | The hub of `--hub-url` | The daemon; the containers on ioGrid | When agents may run on ioGrid |
 | `build.iogrid.org` | The daemon | When a person connected an ioGrid workspace: what it takes, orders, states |
 | The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |

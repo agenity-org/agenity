@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,5 +25,20 @@ func TestTheHelpNamesTheToolServersRealDefault(t *testing.T) {
 	usage := runCmd.Flags().Lookup("mcp-listen").Usage
 	if !strings.Contains(usage, mcpserver.DefaultListenAddr) {
 		t.Errorf("the help of --mcp-listen says %q, the default is %s", usage, mcpserver.DefaultListenAddr)
+	}
+}
+
+func TestTheHubFromTheStart(t *testing.T) {
+	t.Setenv("CHEPHERD_HUB_URL", "https://hub.example.org")
+	if got := hubFromStart(); got != "https://hub.example.org" {
+		t.Errorf("with a hub named: %q", got)
+	}
+	t.Setenv("CHEPHERD_HUB_URL", "")
+	if got := hubFromStart(); got != "" {
+		t.Errorf("a person who wants none gets %q", got)
+	}
+	_ = os.Unsetenv("CHEPHERD_HUB_URL")
+	if got := hubFromStart(); got != commonHub {
+		t.Errorf("without a word about it: %q", got)
 	}
 }

@@ -7,7 +7,7 @@ Agenity itself gets no right in the cluster, only a token that this program unde
 {{- $name := printf "%s-pods" (include "chepherd.fullname" .) }}
 {{- $where := default .Release.Namespace $k.namespace }}
 {{- $account := printf "system:serviceaccount:%s:%s" $where $name }}
-{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default .Chart.AppVersion)) }}
+{{- $agents := include "chepherd.pinned" (printf "%s:%s" $k.image.repository ($k.image.tag | default .Values.image.tag | default (include "chepherd.tag" .))) }}
 {{- $images := list $agents }}
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
@@ -179,7 +179,7 @@ spec:
       {{- end }}
       containers:
         - name: pods
-          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion)) }}
+          image: {{ include "chepherd.pinned" (printf "%s:%s" .Values.image.repository (.Values.image.tag | default (include "chepherd.tag" .))) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/usr/local/bin/agenity"]
           args:

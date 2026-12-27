@@ -10,7 +10,7 @@
 image:
   # Operators with a private registry: override repository + pullPolicy.
   repository: ghcr.io/agenity-org/agenity
-  tag: ""            # default: appVersion from Chart.yaml
+  tag: ""            # default: that of the version of this chart
   pullPolicy: IfNotPresent
   pullSecrets: []    # imagePullSecrets list ([{name: my-secret}])
 
@@ -29,6 +29,17 @@ chepherd:
   federation:
     registryURL: ""
     publicURL: ""
+
+# What this installation brings to the setup of each person: models, a Git server, places,
+# voices. Each file has entries as the README shows them under "An installation can bring".
+register:
+  files: {}
+  #  house.yaml: |
+  #    version: agenity.org/v1
+  #    kind: git
+  #    ...
+  # A Secret of this namespace. Its keys are files in /etc/agenity/keys, for `key_file`.
+  keysSecret: ""
 
 # Persistence — SQLite file lives here; agent state dirs hang off it.
 persistence:
@@ -81,7 +92,7 @@ elsewhere:
     # The image of agents. "latest" is refused, here and below.
     image:
       repository: ghcr.io/agenity-org/agenity-agent
-      tag: ""          # default: image.tag, else appVersion
+      tag: ""          # default: image.tag, else that of the version of this chart
     # Other images that Agenity may start, for example of a program that listens and speaks.
     images: []
     # The most for one Pod, and the most Pods at the same time.

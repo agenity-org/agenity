@@ -113,7 +113,7 @@
       {:else if hub}
         <button type="button" disabled={busy} onclick={invite}>Invite somebody</button>
       {:else}
-        <p class="note">To invite others, start Agenity with <code>--hub-url</code> and the address of a hub. The Agenities find each other there.</p>
+        <p class="note">This Agenity was started without a hub, and two Agenities find each other there. To invite others, start it with <code>--hub-url</code> and the address of one.</p>
       {/if}
     {/if}
 

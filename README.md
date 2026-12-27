@@ -194,7 +194,7 @@ Good for demos and internal use. Known limits:
 - Agents on other computers are new. A lead can start one in a Pod of its own on Kubernetes; that was tried against a real API server, not yet in a real cluster. ioGrid is prepared and takes no agents yet. Claude Code and OpenCode run there.
 - The Helm chart starts no agent with its own settings. Switch on a Pod for each agent with `elsewhere.kubernetes.enabled=true` (Kubernetes 1.30 or newer; see `deploy/chart/values.yaml` for the limits and what the Pods reach). Or run the agents beside the daemon in one Pod, not separated from it: set `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, use an image that also holds the agents' programs (ours does not), and give that Pod's account no rights in the cluster, because the agents could use them too.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
-- Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. To invite somebody you need a hub (`cmd/chepherd-hub`, started with a certificate) and start Agenity with `--hub-url` and its address; there is no public one.
+- Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. They find each other over the hub `signal.openova.io`, which sees that two of them talk, not what they say; `--hub-url` names another one, such as your own (`cmd/chepherd-hub`).
 - Messages between agents carry text only.
 - The iOS and Android apps are pre-release.
 

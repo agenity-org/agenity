@@ -28,7 +28,7 @@ spec:
       {{- end }}
       containers:
         - name: chepherd
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (include "chepherd.tag" .) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -94,6 +94,16 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /home/chepherd/.local/state/chepherd-v05
+            {{- if .Values.register.files }}
+            - name: register
+              mountPath: /etc/agenity/register
+              readOnly: true
+            {{- end }}
+            {{- if .Values.register.keysSecret }}
+            - name: register-keys
+              mountPath: /etc/agenity/keys
+              readOnly: true
+            {{- end }}
             {{- if .Values.elsewhere.kubernetes.enabled }}
             - name: pods-token
               mountPath: /var/run/agenity/pods
@@ -104,8 +114,18 @@ spec:
               mountPath: /etc/chepherd/tls
               readOnly: true
             {{- end }}
-      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled }}
+      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret }}
       volumes:
+        {{- if .Values.register.files }}
+        - name: register
+          configMap:
+            name: {{ include "chepherd.fullname" . }}-register
+        {{- end }}
+        {{- with .Values.register.keysSecret }}
+        - name: register-keys
+          secret:
+            secretName: {{ . }}
+        {{- end }}
         {{- if .Values.elsewhere.kubernetes.enabled }}
         - name: pods-token
           projected:

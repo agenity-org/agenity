@@ -36,6 +36,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: The Helm chart names the images of this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -qx "appVersion: ${GITHUB_REF_NAME#v}" deploy/chart/Chart.yaml
       - name: Name it
         run: |
           tag=latest
@@ -81,6 +84,32 @@ jobs:
           podman manifest push --all --digestfile digest both "docker://$image:$tag"
           cosign sign --yes "$image@$(cat digest)"
           echo "Image \`$image:$tag\`, $(cat digest), for amd64 and arm64" >> "$GITHUB_STEP_SUMMARY"
+
+  # The hub over which Agenities find each other, a program of its own.
+  hub-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: redhat-actions/podman-login@v1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+      - name: Build it, start it, push it and sign it
+        run: |
+          tag=latest
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag=$GITHUB_REF_NAME; fi
+          image=ghcr.io/${GITHUB_REPOSITORY,,}-hub
+          podman build --pull -f Dockerfile.hub --build-arg "VERSION=$tag" -t "$image:$tag" .
+          podman run --rm --network none "$image:$tag" --help
+          podman push --digestfile digest "$image:$tag"
+          cosign sign --yes "$image@$(cat digest)"
+          echo "Image \`$image:$tag\`, $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
 
   build-sign-attest:
     runs-on: ubuntu-latest
