@@ -33,7 +33,7 @@ with the name of a program outside of its adapter fails a test.
 
 **4. Open interfaces at every edge.** Models: OpenAI Chat Completions, Anthropic Messages. Steering a program: the Agent Client
 Protocol where the program offers it, else its terminal. Tools: MCP. Agent to agent: A2A. Places: OCI images. Work: Git and issues.
-Measurements: OpenTelemetry.
+Measurements: OpenTelemetry. Talking aloud: OpenAI's audio API, transcriptions and speech.
 
 **5. An agent decides what is to be done, Agenity decides what is allowed.** An agent can read the registers without any key in
 them. When it asks for another agent it says what the work needs. Agenity leaves out what the person did not allow, what has no

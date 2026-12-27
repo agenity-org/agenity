@@ -321,6 +321,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
+	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
+	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
+	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
 	mux.HandleFunc("/api/v1/vault", s.vaultRoot)
 	mux.HandleFunc("/api/v1/vault/", s.vaultByID)
 	mux.HandleFunc("/api/v1/vault/providers", s.vaultProviders)

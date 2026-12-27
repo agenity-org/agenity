@@ -118,25 +118,43 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 	}
 }
 
-// A person copies the example in the README as it stands.
-func TestTheExampleInTheReadme(t *testing.T) {
+// A person copies the examples in the README as they stand.
+func TestTheExamplesInTheReadme(t *testing.T) {
 	readme, err := os.ReadFile("../../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, _ := strings.Cut(string(readme), "```yaml\n")
-	example, _, ok := strings.Cut(after, "```")
-	if !ok {
-		t.Fatal("no example")
-	}
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
-	put(t, filepath.Join(dir, "my-models.yaml"), example)
+	for i, rest := range strings.Split(string(readme), "```yaml\n")[1:] {
+		example, _, _ := strings.Cut(rest, "```")
+		put(t, filepath.Join(dir, strings.Repeat("x", i+1)+".yaml"), example)
+	}
 	s := again()
 	house, ok := s.Provider("house")
 	opencode, _ := s.Program("opencode")
 	if !ok || len(s.Problems) > 0 || Fits(opencode, house) != OpenAIChat || house.Models[0].Price.Out != 1.20 {
 		t.Errorf("%+v, problems %v", house, s.Problems)
+	}
+	if voice, _ := s.Provider("voice"); voice.Speech == nil || voice.Speech.Voices[0] != "anna" || voice.Speech.KeyFile == "" {
+		t.Errorf("%+v", voice)
+	}
+}
+
+func TestWhatASourceNeedsToTalk(t *testing.T) {
+	offers := map[string]string{OpenAIAudio: "https://voice.example/v1"}
+	for why, p := range map[string]Provider{
+		"speech needs offers":    {Speech: &Speech{Listen: "ear"}},
+		"the model that listens": {Offers: offers, Speech: &Speech{}},
+		"speech needs voices":    {Offers: offers, Speech: &Speech{Speak: "mouth"}},
+		"is no full path":        {Offers: offers, Speech: &Speech{Listen: "ear", KeyFile: "key"}},
+		"such as en":             {Offers: offers, Speech: &Speech{Listen: "ear", Languages: []string{"en-US"}}},
+		"":                       {Offers: offers, Speech: &Speech{Listen: "ear"}},
+	} {
+		p.ID, p.Account = "voice", "voice-key"
+		if err := p.check(); why == "" && err != nil || why != "" && (err == nil || !strings.Contains(err.Error(), why)) {
+			t.Errorf("want %q, got %v", why, err)
+		}
 	}
 }
 

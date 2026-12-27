@@ -10,21 +10,26 @@
 -->
 <script>
   import { onDestroy, onMount, untrack } from "svelte";
-  import { aloud, canListen, canRead, listen, mayRead, read, spokenLanguage } from "../../lib/voice.js";
+  import { askService } from "../../lib/speech.js";
+  import { aloud, listenerSays, spokenLanguage, waysOf } from "../../lib/voice.js";
 
   let { scope, messages, onWords, onSaid } = $props();
-  let can = $state({ listen: false, read: false });
+  let ways = $state.raw(null); // after the daemon has said whether there is a service
+  let hearing = $state(""); // what the service does with the sound: listens, hears or writes
+  let listener = $state("");
+  let note = $state("");
   let on = $state(false);
   let reads = $state(""); // who is read out at the moment
   let trouble = $state("");
   let rests = $state(false); // nobody has spoken for a while
   let language = $state("");
   let languages = $state([]);
+  const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let stopEar = null, voice = null, line = [], known = new Set(), of = "";
 
-  onMount(() => {
-    can = { listen: canListen(), read: canRead() };
+  onMount(async () => {
     ({ all: languages, now: language } = spokenLanguage());
+    ways = waysOf(await askService());
   });
   onDestroy(off);
 
@@ -34,15 +39,15 @@
 
   function hear() {
     if (!on || !can.listen || stopEar || voice) return;
-    rests = false;
-    stopEar = listen({ language, onWords, onSaid, onQuiet: () => { stopEar = null; rests = true; }, onTrouble: (why) => { stopEar = null; trouble = why; if (!can.read) off(); } });
+    rests = false; hearing = "";
+    stopEar = ways.listen({ language, onWords, onSaid: (words) => { note = ""; onSaid(words); }, onListener: (name) => { listener = name; }, onState: (s) => { hearing = s; }, onNote: (words) => { hearing = ""; note = words; }, onQuiet: () => { stopEar = null; rests = true; }, onTrouble: (why) => { stopEar = null; trouble = why; if (!can.read) off(); } });
   }
   function deaf() { stopEar?.(); stopEar = null; }
 
   function start() {
-    trouble = ""; on = true; of = scope;
+    trouble = note = ""; on = true; of = scope;
     known = new Set(messages.map((m) => m.id));
-    mayRead();
+    ways.ready();
     hear();
   }
   function off() { on = false; reads = ""; line = []; deaf(); voice?.stop(); voice = null; }
@@ -53,7 +58,7 @@
     while (on && line.length) {
       const m = line.shift();
       reads = m.author;
-      voice = read(m.body, language);
+      voice = ways.read(m.body, language);
       await voice.done;
     }
     voice = null; reads = "";
@@ -70,6 +75,7 @@
 
   $effect(() => {
     const all = messages, team = scope;
+    if (!ways) return;
     untrack(() => {
       if (aloud.wanted && !on) { aloud.wanted = false; return start(); }
       if (!on) return;
@@ -91,7 +97,7 @@
 {#if on}
   <div class="state" data-testid="talk-aloud-state">
     <span role="status">
-      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}Listening. A short pause sends what you said.{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
+      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}This browser cannot turn speech into text. It reads the answers to you.{/if}
     </span>
     {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
     {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
@@ -102,7 +108,7 @@
         </select>
       </label>
     {/if}
-    {#if can.listen}<small>Your browser turns your speech into text. Chrome, for example, sends the sound to Google for that.</small>{/if}
+    {#if can.listen}<small>{listenerSays(listener)}</small>{/if}
   </div>
 {/if}
 

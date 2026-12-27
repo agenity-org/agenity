@@ -106,7 +106,8 @@ func (c Choices) ForAgents() Choices {
 	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Skills: c.Skills}
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
-		if len(s.Accounts) > 0 {
+		if len(s.Accounts) > 0 && (s.Speech == nil || len(s.Models) > 0) { // what only listens and speaks is for the page
+			s.Speech = nil
 			usable[s.ID] = true
 			if _, own := s.Offers[register.Own]; !own {
 				s.Models = slices.Clone(s.Models)

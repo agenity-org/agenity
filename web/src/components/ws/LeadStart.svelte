@@ -19,8 +19,9 @@
   import Stage4Accounts from '../v09/Stage4Accounts.svelte';
   import { EMPTY, leadOn, loadRegister, loginOf } from '../../lib/register.js';
   import { NO_ANSWER } from '../../lib/answer.js';
-  import { onDestroy } from 'svelte';
-  import { aloud, canListen, listen, mayRead, spokenLanguage } from '../../lib/voice.js';
+  import { onDestroy, onMount } from 'svelte';
+  import { askService } from '../../lib/speech.js';
+  import { aloud, listenerSays, spokenLanguage, waysOf } from '../../lib/voice.js';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
@@ -84,7 +85,7 @@
   const reason = (text) => { try { return JSON.parse(text).error || text; } catch { return text; } };
 
   async function start() {
-    if (!ready || busy) return;
+    if (!ready || busy || writes) return;
     busy = true;
     error = trust = '';
     const spoke = !!ear;
@@ -132,16 +133,21 @@
 
   // Speaking instead of typing. The words stand in the field, and the person sends them.
   let ear = $state(null);
+  let hearing = $state(''); // what the service of this installation does with the sound: listens, hears or writes
+  let listener = $state('');
   let deafWhy = $state('');
-  const canSpeak = canListen();
+  let ways = $state.raw(null);
+  onMount(async () => { ways = waysOf(await askService()); });
+  const canSpeak = $derived(!!ways?.canListen(spokenLanguage().now));
   function speak() {
     if (ear) return quiet();
     let typed = says.trim();
     const write = (words) => { says = [typed, words].filter(Boolean).join(' '); };
-    deafWhy = '';
-    mayRead();
-    ear = listen({ language: spokenLanguage().now, onWords: write, onSaid: (words) => { write(words); typed = says; }, onQuiet: () => { ear = null; }, onTrouble: (why) => { ear = null; deafWhy = why; } });
+    deafWhy = hearing = '';
+    ways.ready();
+    ear = ways.listen({ language: spokenLanguage().now, onWords: write, onSaid: (words) => { write(words); typed = says; deafWhy = ''; }, onListener: (name) => { listener = name; }, onState: (s) => { hearing = s; }, onNote: (words) => { hearing = ''; deafWhy = words; }, onQuiet: () => { ear = null; }, onTrouble: (why) => { ear = null; deafWhy = why; } });
   }
+  const writes = $derived(!!ear && (hearing === 'hears' || hearing === 'writes')); // words are still to come
   function quiet() { ear?.(); ear = null; }
   onDestroy(quiet);
 
@@ -166,7 +172,7 @@
     {#if canSpeak}
       <p class="speak">
         <button class="link" type="button" aria-pressed={!!ear} onclick={speak} disabled={busy}>{ear ? 'Stop listening' : 'Speak instead of typing'}</button>
-        <span role="status">{#if ear}Listening. Your browser turns your speech into text; Chrome, for example, sends the sound to Google for that.{:else}{deafWhy}{/if}</span>
+        <span role="status">{deafWhy} {#if ear}{hearing === 'hears' ? 'You are speaking.' : hearing === 'writes' ? 'Writing down what you said.' : 'Listening.'} {listenerSays(listener)}{/if}</span>
       </p>
     {/if}
 
@@ -195,7 +201,7 @@
       <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}</p>
     {/if}
     <div class="foot">
-      <button class="go" type="button" onclick={start} disabled={!ready || busy}>{busy ? 'Your lead is starting…' : 'Send'}</button>
+      <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy ? 'Your lead is starting…' : 'Send'}</button>
       <button class="link" type="button" onclick={() => onteam()}>Put a team together yourself</button>
     </div>
   </div>

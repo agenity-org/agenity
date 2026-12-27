@@ -1,0 +1,147 @@
+package runtimehttp
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The page records and plays, the daemon has the key: a source of the installation listens and
+// speaks, and nothing of its key or its words about it comes to the page.
+func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
+	const key = "the-key-of-the-source"
+	fails := false
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			t.Errorf("%s comes with %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if fails {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "no such key: "+key, http.StatusServiceUnavailable)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/audio/transcriptions":
+			f, head, err := r.FormFile("file")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			sound, _ := io.ReadAll(f)
+			if string(sound) != "a sound" || head.Filename != "said.wav" || r.FormValue("model") != "ear" || r.FormValue("language") != "en" {
+				t.Errorf("%q %q %v", sound, head.Filename, r.MultipartForm.Value)
+			}
+			_, _ = w.Write([]byte(`{"text":" Make a page. "}`))
+		case "/v1/audio/speech":
+			b, _ := io.ReadAll(r.Body)
+			if string(b) != `{"input":"What is its name?","model":"mouth","response_format":"mp3","voice":"anna"}` {
+				t.Errorf("%s", b)
+			}
+			_, _ = w.Write([]byte("first half"))
+			w.(http.Flusher).Flush()
+			_, _ = w.Write([]byte(", second half"))
+		default:
+			t.Errorf("a call to %s", r.URL)
+		}
+	}))
+	defer source.Close()
+	h := newHousehold(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	file := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	door := httptest.NewServer(h.person.Handler())
+	defer door.Close()
+	call := func(method, path, body string) (int, string, http.Header) {
+		t.Helper()
+		req, _ := http.NewRequest(method, door.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, strings.TrimSpace(string(b)), r.Header
+	}
+	const none = `{"languages":[],"listens":false,"name":"","speaks":false}`
+	if code, got, _ := call("GET", "/api/v1/speech", ""); code != 200 || got != none {
+		t.Errorf("without a source: %d %s", code, got)
+	}
+	if code, got, _ := call("POST", "/api/v1/speech/listen", "a sound"); code != 404 {
+		t.Errorf("without a source: %d %s", code, got)
+	}
+	file("voice.yaml", "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\noffers: {openai-audio: \""+source.URL+"/v1/\"}\n"+
+		"speech: {listen: ear, speak: mouth, voices: [anna, ben], languages: [en], key_file: "+filepath.Join(dir, "key")+"}\n")
+	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
+	if _, got, _ := call("GET", "/api/v1/speech", ""); got != none {
+		t.Errorf("without its key: %s", got)
+	}
+	file("key", key+"\n")
+	if _, got, _ := call("GET", "/api/v1/speech", ""); got != `{"languages":["en"],"listens":true,"name":"Our voice","speaks":true}` {
+		t.Errorf("with its key: %s", got)
+	}
+	if code, got, _ := call("POST", "/api/v1/speech/listen?language=en", "a sound"); code != 200 || got != `{"text":"Make a page."}` {
+		t.Errorf("it writes down: %d %s", code, got)
+	}
+	if code, got, head := call("POST", "/api/v1/speech/say", `{"text":"What is its name?"}`); code != 200 || got != "first half, second half" || head.Get("Content-Type") != "audio/mpeg" {
+		t.Errorf("it reads out: %d %s %v", code, got, head)
+	}
+	if code, _, _ := call("POST", "/api/v1/speech/say", `{"text":" "}`); code != 400 {
+		t.Errorf("nothing to read: %d", code)
+	}
+	if code, _, _ := call("POST", "/api/v1/speech/listen", strings.Repeat("x", mostSound+1)); code != 413 {
+		t.Errorf("too much sound: %d", code)
+	}
+	fails = true
+	for path, body := range map[string]string{"listen?language=en": "a sound", "say": `{"text":"x"}`} {
+		if code, got, head := call("POST", "/api/v1/speech/"+path, body); code != 502 || got != `{"error":"Our voice does not answer."}` || head.Get("Retry-After") != "2" {
+			t.Errorf("%s, and the source fails: %d %s %v", path, code, got, head)
+		}
+	}
+	if _, got, _ := call("GET", "/api/v1/register", ""); strings.Contains(got, key) || strings.Contains(got, dir) {
+		t.Error("the page gets the key or the place where it lies")
+	}
+	if c := h.rt.Choices().ForAgents(); len(c.Providers) != 0 {
+		t.Errorf("agents hear of it: %+v", c.Providers)
+	}
+}
+
+// A half sound must not look like a whole one.
+func TestASoundThatBreaksOff(t *testing.T) {
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("first half"))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer source.Close()
+	h := newHousehold(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	for name, body := range map[string]string{"key": "k", "voice.yaml": "version: agenity.org/v1\nkind: provider\nid: voice\nname: V\naccount: voice-key\noffers: {openai-audio: \"" + source.URL +
+		"\"}\nspeech: {speak: mouth, voices: [anna], key_file: " + filepath.Join(dir, "key") + "}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	door := httptest.NewServer(h.person.Handler())
+	defer door.Close()
+	req, _ := http.NewRequest("POST", door.URL+"/api/v1/speech/say", strings.NewReader(`{"text":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return // broken before its head: as good
+	}
+	defer r.Body.Close()
+	if b, err := io.ReadAll(r.Body); err == nil {
+		t.Errorf("it looks whole: %d %q", r.StatusCode, b)
+	}
+}

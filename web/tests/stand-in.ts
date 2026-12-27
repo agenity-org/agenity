@@ -47,6 +47,7 @@ export async function standIn() {
     claude: { tokens: [] as any[], shared: false }, // the Claude accounts and what is known of them
     submitted: [] as any[], // bodies of the calls that bring the code of a Claude sign-in
     messages: [] as any[], // of the team, in Talk
+    speech: { name: '', listens: false, speaks: false, languages: [] as string[] }, // the service that listens and speaks
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
@@ -105,6 +106,7 @@ export async function standIn() {
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
+    if (path === '/api/v1/speech') return json(s.speech);
     if (path === '/api/v1/folders/trusted') {
       if (body.folder !== s.untrusted) return json({ error: 'no such folder' }, 400);
       s.untrusted = '';

@@ -68,6 +68,12 @@ entries and replaces them by their `id`; it counts without a restart, and an ent
 start any program and name any address for a key, so nobody but the installation writes there. The fields are described in
 `internal/register/register.go`.
 
+**Talking aloud** is done by the page (`web/src/lib/voice.js`), with the browser or with a source of the register that has `speech`. Such a
+source is not for agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to
+`POST /api/v1/speech/listen`; `POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key
+(`internal/runtimehttp/speech.go`) and keeps neither the sound nor the words. When the source does not answer, the browser does it for a
+minute, and the page says so.
+
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
 those below it until a person has approved the plan, and afterwards what goes over it: another program or model, or more helpers at the

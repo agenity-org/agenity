@@ -41,9 +41,12 @@ const (
 	Anthropic  = "anthropic-messages" // POST {address}/v1/messages
 	Gemini     = "gemini"
 	Own        = "own" // the program's own sign-in; nobody else can use it
+	// OpenAIAudio is for the page and not for programs: POST {address}/audio/transcriptions
+	// and {address}/audio/speech.
+	OpenAIAudio = "openai-audio"
 )
 
-var interfaces = []string{OpenAIChat, Anthropic, Gemini, Own}
+var interfaces = []string{OpenAIChat, Anthropic, Gemini, Own, OpenAIAudio}
 
 // Program says how a coding program is started and what it needs.
 type Program struct {
@@ -107,6 +110,20 @@ type Provider struct {
 	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
 	Login   string            `yaml:"login" json:"login,omitempty"` // the command that signs in on the machine itself
 	Models  []Model           `yaml:"models" json:"models"`
+	// Speech says what it does for a conversation aloud.
+	Speech *Speech `yaml:"speech" json:"speech,omitempty"`
+}
+
+// Speech is a source that writes down what a person says, reads out what an agent writes, or
+// both. It offers OpenAIAudio.
+type Speech struct {
+	Listen string   `yaml:"listen" json:"listen,omitempty"` // the model that writes down
+	Speak  string   `yaml:"speak" json:"speak,omitempty"`   // the model that reads out
+	Voices []string `yaml:"voices" json:"voices,omitempty"` // of Speak; the first one is taken
+	// Languages it knows, such as en. For others the page takes what the browser can do.
+	Languages []string `yaml:"languages" json:"languages,omitempty"`
+	// KeyFile has the key of the installation, for when nobody stored one under Accounts.
+	KeyFile string `yaml:"key_file" json:"-"`
 }
 
 // Model is one model of a provider. Money is in US dollars for a million tokens.
@@ -435,6 +452,7 @@ func strictly(node *yaml.Node, into any) error {
 var (
 	isID       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	isVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	isLanguage = regexp.MustCompile(`^[a-z]{2,3}$`)
 	isHours    = regexp.MustCompile(`^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$`)
 )
 
@@ -488,6 +506,21 @@ func (p Provider) check() error {
 		}
 		if u, err := url.Parse(address); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
 			return fmt.Errorf("%s: %q is no address", p.ID, address)
+		}
+	}
+	if s := p.Speech; s != nil {
+		switch {
+		case p.Offers[OpenAIAudio] == "":
+			return fmt.Errorf("%s: speech needs offers: {%s: address}", p.ID, OpenAIAudio)
+		case s.Listen == "" && s.Speak == "":
+			return fmt.Errorf("%s: speech needs the model that listens, the one that speaks, or both", p.ID)
+		case s.Speak != "" && len(s.Voices) == 0:
+			return fmt.Errorf("%s: speech needs voices for %s", p.ID, s.Speak)
+		case s.KeyFile != "" && !filepath.IsAbs(s.KeyFile):
+			return fmt.Errorf("%s: speech.key_file %q is no full path", p.ID, s.KeyFile)
+		}
+		if i := slices.IndexFunc(s.Languages, func(l string) bool { return !isLanguage.MatchString(l) }); i >= 0 {
+			return fmt.Errorf("%s: speech.languages: %q, want two or three small letters, such as en", p.ID, s.Languages[i])
 		}
 	}
 	for _, m := range p.Models {
