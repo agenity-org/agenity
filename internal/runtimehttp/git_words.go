@@ -13,17 +13,7 @@ import (
 
 // gitHostName is what a person calls a git server.
 func gitHostName(kind runtime.GitProviderKind) string {
-	switch kind {
-	case runtime.GitProviderGitHub:
-		return "GitHub"
-	case runtime.GitProviderGitLab:
-		return "GitLab"
-	case runtime.GitProviderBitbucket:
-		return "Bitbucket"
-	case runtime.GitProviderGitea:
-		return "Gitea"
-	}
-	return "The git server"
+	return discovery.Name(discovery.Kind(kind))
 }
 
 // gitHostWords says for a person what went wrong with a git server. The server's own

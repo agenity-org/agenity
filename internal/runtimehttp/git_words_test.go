@@ -9,22 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
-
-func httpError(status int) error {
-	return &discovery.HTTPError{Kind: discovery.KindGitHub, Status: status, Path: "/x", Said: `{"message":"Bad credentials"}`}
-}
 
 // An account that does not work is not saved, and the person reads why in a sentence.
 func TestAnAccountIsSavedOnlyWhenItWorks(t *testing.T) {
 	s, _, state := bareServer(t)
-	other := newIssueHost(t, leak)
+	other := boardtest.New(t, "github")
+	other.Token = leak
 	answers := func(status int, body string) string {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if status == http.StatusFound {
-				w.Header().Set("Location", other.url+r.URL.Path)
+				w.Header().Set("Location", other.URL+r.URL.Path)
 			}
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(body))
@@ -63,11 +60,11 @@ func TestAnAccountIsSavedOnlyWhenItWorks(t *testing.T) {
 			}
 		})
 	}
-	if len(other.asked) != 0 {
-		t.Errorf("the token went on to another server: %q", other.asked)
+	if n := other.Requests(); n != 0 {
+		t.Errorf("the token went on to another server: %d requests", n)
 	}
 
-	if rec := saveAccount(t, s, "github", other.url, leak); rec.Code >= 300 {
+	if rec := saveAccount(t, s, "github", other.URL, leak); rec.Code >= 300 {
 		t.Errorf("an account that works: %d %s", rec.Code, rec.Body)
 	}
 	saved, err := runtime.LoadGitProviders(state)

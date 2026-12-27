@@ -1151,6 +1151,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	defer r.starts.Done()
 	spec.place = d.place
+	r.noteRepo(d, spec)
 	id := newSessionID(spec.Name)
 	registered := false
 	defer func() {
@@ -4148,6 +4149,10 @@ func (r *Runtime) deriveRepoURL(cwd string) string {
 // form. Used by serve-time RepoURL derivation (#1) where we want the EXACT
 // repo regardless of host. Returns "" for empty/unparseable input.
 func normalizeRepoURL(url string) string { return webLink(rawRepoURL(url)) }
+
+// RepoAddress is the address of a repository as a page can open it, from any that git
+// takes, "" for what is none.
+func RepoAddress(address string) string { return normalizeRepoURL(address) }
 
 func rawRepoURL(url string) string {
 	url = WithoutUser(strings.TrimSpace(url))

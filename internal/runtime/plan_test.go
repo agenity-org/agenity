@@ -231,7 +231,7 @@ func TestAPlanSaysTheGoalAsBothSeeIt(t *testing.T) {
 func TestOnlyTheBriefingOfALeadSaysHowToLead(t *testing.T) {
 	for _, short := range []bool{true, false} {
 		spec := SpawnSpec{Name: "lead", AgentSlug: "opencode", Role: Role(RoleMemberOrchestrator), Goal: "Make it\nfaster"}
-		if b := renderFlavorBriefing(spec, nil, "", short); !strings.Contains(b, "> Make it\n> faster\n") || !strings.Contains(b, "propose_plan") {
+		if b := renderFlavorBriefing(spec, nil, "", short); !strings.Contains(b, "> Make it\n> faster\n") || !strings.Contains(b, "propose_plan") || !strings.Contains(b, "write_ticket") || !strings.Contains(b, ".agenity/state.md") {
 			t.Errorf("short %v: the lead does not hear its goal:\n%s", short, b)
 		}
 		spec.Goal = ""

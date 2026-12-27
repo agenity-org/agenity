@@ -59,6 +59,9 @@ type desired struct {
 	stopped      bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
 	out          bool // it was taken out of the team of its start; see LeaveTeam
 
+	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
+	tickets []Ticket // that it was given
+
 	attempts  int // starts since it last ran for a while; counted before each start
 	stops     int // since then: how often Agenity was told to stop before that
 	lastError string
@@ -116,6 +119,8 @@ type savedSpec struct {
 	LeadGone      string          `json:"lead_gone,omitempty"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
+	TicketRepo    *string         `json:"ticket_repo,omitempty"`
+	Tickets       []Ticket        `json:"tickets,omitempty"`
 	Home          string          `json:"home"`
 }
 
@@ -174,6 +179,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home,
+		TicketRepo: d.repo, Tickets: d.tickets,
 	}
 	if d.spent.Calls > 0 {
 		s.Spent = new(d.spent)
@@ -244,6 +250,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	return &desired{
 		memberships: in, plan: s.Plan, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
+		repo: s.TicketRepo, tickets: s.Tickets,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,

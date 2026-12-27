@@ -24,6 +24,10 @@ var rights = map[string]right{
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
+	"tickets":      {also: inATeam},
+	"ticket":       {also: inATeam},
+	"write_ticket": {also: mayWrite},
+
 	"spawn":        {also: mayStart},
 	"propose_plan": {only: arranging},
 	"spawn_worker": {only: leading, also: mayStart},
@@ -56,7 +60,11 @@ type right struct {
 }
 
 // asked are the arguments that also looks at. The tools read them in the same way.
-type asked struct{ Name, Agent, Team, Role string }
+type asked struct {
+	Name, Agent, Team, Role string
+	Number                  int
+	Assignee                *string
+}
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a
 // person can.

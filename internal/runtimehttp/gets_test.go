@@ -113,7 +113,7 @@ func TestAGETChangesNothing(t *testing.T) {
 		}
 		for _, m := range regexp.MustCompile(`mux\.Handle(?:Func)?\("(/[^"]*)"`).FindAllSubmatch(source, -1) {
 			path := string(m[1])
-			if path == "/api-v08/" || path == "/api/v1/kanban" { // the same again; it asks GitHub
+			if path == "/api-v08/" || path == "/api/v1/kanban" { // the same again; it asks a git server
 				continue
 			}
 			paths = append(paths, path)

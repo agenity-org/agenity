@@ -53,7 +53,9 @@ export async function standIn() {
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
     installed: [] as any[], // sources of models that the installation has a key for, for OpenCode
-    boardError: '', // why the Board has no issues
+    boardError: '', // why the Board has no issues, or why one stays where it is
+    board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
+    moved: [] as any[], // bodies of the calls that move an issue
     runtime: 'bare',
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
@@ -161,7 +163,8 @@ export async function standIn() {
       const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
       return json(says, says.error ? 422 : 200);
     }
-    if (path.startsWith('/api/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
+    if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
+    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => s.vault.filter((v) => v.provider === kind).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries(s.installed.map((i) => [i.id, 'openai-chat'])) } } : p));

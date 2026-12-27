@@ -1,8 +1,9 @@
 <!--
-  WidgetKanban — GitHub issue board.
+  WidgetKanban: the issues of a repository on GitHub, GitLab or Gitea.
   Columns: Backlog | In Progress | UAT | Completed | Parked
-  Data source: selected agent's github_url (repo) via /api/v1/sessions/<name>/issues proxy,
-  which asks GitHub with the connected account.
+  Data source: the repository of the selected agent, via /api/v1/kanban, which asks its
+  server with the connected account and says in which column an issue is
+  (internal/board). The answer is the same for all three.
   Drag a card between columns to update its status/* label.
 
   Deep-link wiring (#665):
@@ -31,9 +32,9 @@
 
   const NO_ANSWER = 'Agenity does not answer. Try again in a moment.';
 
-  const STATUS_LABELS = new Set(COLUMNS.filter(c => c.label_val).map(c => c.label_val));
-
   let issues = $state([]);
+  let server = $state('');           // "GitHub", "Gitea at git.example.org"
+  let more = $state(false);          // there are others than these
   let loading = $state(false);
   let error = $state('');
   let repoUrl = $state('');
@@ -43,10 +44,10 @@
   let highlightedNum = $state(null); // ticket # currently pulsing
   let cardEls = $state({});          // { 651: <div> } for scroll-into-view
 
-  // Derive the repo from the selected agent's github_url.
+  // Derive the repo from the selected agent.
   $effect(() => {
     const ag = agent || (sessions || []).find(s => !s.exited && s.role !== 'shepherd');
-    const url = ag?.github_url || '';
+    const url = ag?.repo_url || ag?.github_url || '';
     if (url !== repoUrl) {
       repoUrl = url;
       if (url) loadIssues();
@@ -56,15 +57,18 @@
 
   async function loadIssues() {
     if (!repoUrl) return;
+    const of = repoUrl;
     loading = true; error = '';
     try {
-      // The runtime proxies /api/v1/kanban?repo=<url> → GitHub/Gitea issues API.
-      const r = await fetch(`${API}/kanban?repo=${encodeURIComponent(repoUrl)}&state=open&per_page=100`);
+      const r = await fetch(`${API}/kanban?repo=${encodeURIComponent(of)}&state=open`);
       const d = await r.json().catch(() => ({}));
+      if (of !== repoUrl) return; // another one is shown by now
       if (!r.ok) { error = d.error || NO_ANSWER; issues = []; return; }
       issues = d.issues || [];
-    } catch { error = NO_ANSWER; issues = []; }
-    finally { loading = false; }
+      server = d.server || '';
+      more = !!d.more;
+    } catch { if (of === repoUrl) { error = NO_ANSWER; issues = []; } }
+    finally { if (of === repoUrl) loading = false; }
   }
 
   // Mention counts per ticket # — fetched once on mount, refreshed every 30s.
@@ -82,16 +86,8 @@
     } catch {}
   }
 
-  function issueColumn(issue) {
-    const labels = (issue.labels || []).map(l => l.name || l);
-    for (const col of COLUMNS) {
-      if (col.label_val && labels.includes(col.label_val)) return col.id;
-    }
-    return 'backlog';
-  }
-
   function colIssues(colId) {
-    return issues.filter(i => issueColumn(i) === colId);
+    return issues.filter(i => i.column === colId);
   }
 
   function onDragStart(issue) { dragIssue = issue; }
@@ -103,20 +99,21 @@
     error = '';
     const targetCol = COLUMNS.find(c => c.id === colId);
     if (!targetCol) return;
-    const issueNum = dragIssue.number;
+    const issueNum = dragIssue.number, of = repoUrl;
+    if (dragIssue.column === colId) { dragIssue = null; dragOverCol = null; return; }
     try {
       const r = await fetch(`${API}/kanban/move`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          repo: repoUrl,
+          repo: of,
           issue_number: issueNum,
           status_label: targetCol.label_val || null,
-          remove_labels: [...STATUS_LABELS],
         }),
       });
-      if (r.ok) await loadIssues();
-      else error = (await r.json().catch(() => ({}))).error || NO_ANSWER;
+      if (r.ok) {
+        if (of === repoUrl) issues = issues.map(i => i.number === issueNum ? { ...i, column: colId } : i);
+      } else error = (await r.json().catch(() => ({}))).error || NO_ANSWER;
     } catch { error = NO_ANSWER; }
     dragIssue = null; dragOverCol = null;
   }
@@ -173,15 +170,19 @@
 <div class="kanban">
   <div class="toolbar">
     {#if repoUrl}
-      <span class="repo-hint">{repoUrl.replace('https://github.com/', '')}</span>
+      <span class="repo-hint">{repoUrl.replace(/^https?:\/\/(github\.com\/)?/, '').replace(/\.git$/, '')}</span>
     {:else}
-      <span class="repo-hint muted">Select an agent with a GitHub repo to see its issues.</span>
+      <span class="repo-hint muted">Select an agent that works in a repository to see its issues.</span>
     {/if}
     <button class="reload" onclick={loadIssues} title="Reload issues" disabled={loading || !repoUrl}>↻</button>
   </div>
 
   {#if error}
     <p class="err" role="alert" data-testid="kanban-error">{error}</p>
+  {/if}
+
+  {#if more && !loading && !error}
+    <p class="hint" data-testid="kanban-more">These are the newest {issues.length} open issues. The older ones are only at {server}.</p>
   {/if}
 
   {#if loading}
@@ -223,8 +224,8 @@
                       onclick={(e) => onBadgeClick(issue.number, e)}
                     >💬 {mentionCounts[String(issue.number)]}</button>
                   {/if}
-                  {#each (issue.labels || []).filter(l => !(l.name||l).startsWith('status/')) as lbl}
-                    <span class="label-chip" style="background: #{(lbl.color || '555')}">{lbl.name || lbl}</span>
+                  {#each (issue.labels || []).filter(l => !l.name.startsWith('status/')) as lbl}
+                    <span class="label-chip" style="background: #{lbl.color || '555'}">{lbl.name}</span>
                   {/each}
                 </div>
               </div>

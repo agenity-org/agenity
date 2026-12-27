@@ -52,6 +52,8 @@ type Standing struct {
 	// Stopped says that somebody stopped it; see StopAndKeep.
 	Stopped bool
 
+	Tickets []Ticket // that it was given
+
 	id, startedBy string
 }
 
@@ -90,7 +92,7 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
-		s.Stopped = d.stopped
+		s.Stopped, s.Tickets = d.stopped, d.tickets
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
 		is(d.spec.Role)
 	}

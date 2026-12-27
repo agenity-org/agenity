@@ -308,7 +308,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
-	return []map[string]any{
+	return append([]map[string]any{
 		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), skills (optional: at most three IDs of skills that agenity.choices names; the agent has them from its start on), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
@@ -565,7 +565,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}
+	}, ticketTools()...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -1208,6 +1208,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+	case "tickets", "ticket", "write_ticket":
+		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	default:
 		resp.Error = &rpcErr{Code: -32601, Message: "unknown tool: " + name}
 	}
