@@ -56,9 +56,10 @@ func (p *Plan) holds() *Plan {
 
 // PlannedAgent is a kind of helper: every helper has to be of one of the kinds.
 type PlannedAgent struct {
-	Program string `json:"program"`
-	Model   string `json:"model,omitempty"` // as agenity.choices names it
-	Does    string `json:"does"`
+	Program string   `json:"program"`
+	Model   string   `json:"model,omitempty"` // as agenity.choices names it
+	Does    string   `json:"does"`
+	Skills  []string `json:"skills,omitempty"` // of the library, see skills.go
 }
 
 const mostTogether = 50
@@ -136,6 +137,9 @@ func (r *Runtime) checkPlan(p Plan) error {
 		}
 		if strings.TrimSpace(a.Does) == "" {
 			return fmt.Errorf("agents: say what the %s helper does", a.Program)
+		}
+		if err := r.checkSkills(a.Skills); err != nil {
+			return fmt.Errorf("agents: %w", err)
 		}
 	}
 	return nil
@@ -314,8 +318,8 @@ A person talks to you, and only to you: for them you are the product owner, for 
 1. **Look first.** Read the repository and its open issues, and call ` + "`agenity.choices`" + `: the programs, the models with their price and how well they did, and the places that you have.
 2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions in one message, each with what you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
 3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one. What is small you do yourself, without helpers.
-4. **Propose a plan** with ` + "`agenity.propose_plan`" + `: the goal as you both see it now, how you go about it in a few plain sentences, the kinds of helpers, how many at the same time and how much money. For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. Then end your turn. The person's answer comes as a message; nobody can start before it.
-5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, and what to hand in. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
+4. **Propose a plan** with ` + "`agenity.propose_plan`" + `: the goal as you both see it now, how you go about it in a few plain sentences, the kinds of helpers, how many at the same time and how much money. For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. A model for which ` + "`agenity.choices`" + ` names a number of ` + "`skills`" + ` does better with skills: name at most so many that fit the work. One without that number gets none. Then end your turn. The person's answer comes as a message; nobody can start before it.
+5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the skills that the plan names, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, and what to hand in. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
 6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.list`" + ` says what each one has cost. When the money or the helpers will not do, propose another plan before they are used up; the one that you have holds until the person agrees.
 7. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
 8. **Keep the state outside your head**: which piece is where, in the issues of the repository, or else in the file ` + "`.agenity/state.md`" + ` in your folder. You can be restarted at any time and have to go on from there, so read it first.

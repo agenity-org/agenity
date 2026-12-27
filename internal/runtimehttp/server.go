@@ -1424,6 +1424,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			DisableGraphify  bool                   `json:"disable_graphify"`
 			RoleID           string                 `json:"role_id"` // see wizardRole
 			Goal             string                 `json:"goal"`    // it leads, see runtime.Plan
+			Skills           []string               `json:"owned_skills"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1484,6 +1485,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			// from the cwd-encoded path).
 			RepoURL: req.CloneURL,
 			Goal:    req.Goal,
+			Skills:  req.Skills,
 		})
 		if errors.Is(err, runtime.ErrFolder) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
