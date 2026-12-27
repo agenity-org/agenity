@@ -73,8 +73,8 @@ const (
 var answering sync.Map
 
 type underWay struct {
-	sync.Mutex      // two that answer at a time would press keys for each other
-	gateway    bool // the agent may use its ANTHROPIC_API_KEY
+	sync.Mutex        // two that answer at a time would press keys for each other
+	gateway    bool   // the agent may use its ANTHROPIC_API_KEY
 	words      string // of a program that asks nothing: what it shows when it takes messages
 }
 

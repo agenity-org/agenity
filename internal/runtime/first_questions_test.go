@@ -445,8 +445,12 @@ type loads struct {
 	done chan struct{}
 }
 
-func (l *loads) print(s string)               { l.mu.Lock(); l.out = append(l.out, s...); l.mu.Unlock() }
-func (l *loads) RingSnapshot() []byte         { l.mu.Lock(); defer l.mu.Unlock(); return append([]byte(nil), l.out...) }
+func (l *loads) print(s string) { l.mu.Lock(); l.out = append(l.out, s...); l.mu.Unlock() }
+func (l *loads) RingSnapshot() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]byte(nil), l.out...)
+}
 func (l *loads) Rows() int                    { return 40 }
 func (l *loads) Inject(b []byte) (int, error) { return len(b), nil }
 func (l *loads) LastOperatorWrite() time.Time { return time.Time{} }
