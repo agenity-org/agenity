@@ -92,7 +92,7 @@ with sync_playwright() as p:
     page.goto(B + '/?token=sso'); page.wait_for_timeout(3000)  # the bare address, as a person types it
     out(urllib.parse.urlsplit(page.url).path == '/app/' and page.locator('button[title="Spawn agents"]').count() > 0, 'the bare address opens the workspace', page.url)
     page.locator('button[title="Spawn agents"]').first.click(); page.wait_for_timeout(1500)
-    dlg.locator('.template-grid .card').first.click(); nxt.click(); page.wait_for_timeout(1500)
+    dlg.locator('.template-grid .card').nth(1).click(); nxt.click(); page.wait_for_timeout(1500)
     dlg.locator('.repo-providers-grid button').first.click(); page.wait_for_timeout(1500); dlg.locator('#new-sb').fill('first'); page.wait_for_timeout(800)
     for _ in range(3): nxt.click(); page.wait_for_timeout(1500)
     out(nxt.is_disabled(), 'without an account "Next" waits'); shot('accounts')
