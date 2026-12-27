@@ -683,6 +683,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		ends = append(ends, syscall.SIGHUP)
 	}
 	signal.Notify(stop, ends...)
+	rt.StartVoice()
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}

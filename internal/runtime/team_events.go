@@ -88,6 +88,7 @@ func (r *Runtime) startTeamEventLoop() {
 // (#684). The production daemon runs to process exit and need not call
 // this. Idempotent + safe to call with no events ever emitted.
 func (r *Runtime) Close() {
+	r.endVoice()
 	r.mu.Lock()
 	if r.teamEvents != nil && !r.eventsClosed {
 		r.eventsClosed = true

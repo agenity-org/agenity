@@ -17,13 +17,15 @@ import (
 func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	const key = "the-key-of-the-source"
 	fails := false
+	log := outputOf(t)
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+key {
 			t.Errorf("%s comes with %q", r.URL.Path, r.Header.Get("Authorization"))
 		}
 		if fails {
 			w.Header().Set("Retry-After", "2")
-			http.Error(w, "no such key: "+key, http.StatusServiceUnavailable)
+			b, _ := io.ReadAll(r.Body) // some repeat all that they do not like
+			http.Error(w, "no such key: "+key+string(b), http.StatusServiceUnavailable)
 			return
 		}
 		switch r.URL.Path {
@@ -79,7 +81,11 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		return r.StatusCode, strings.TrimSpace(string(b)), r.Header
 	}
-	const none = `{"languages":[],"listens":false,"name":"","speaks":false}`
+	const (
+		browser = `{"voice":"browser","place":"browser","name":"","languages":[],"state":"ready"}`
+		none    = `{"listen":` + browser + `,"speak":` + browser + `}`
+		ours    = `{"voice":"provider:voice","place":"service","name":"Our voice","languages":["en"],"state":"ready"}`
+	)
 	if code, got, _ := call("GET", "/api/v1/speech", ""); code != 200 || got != none {
 		t.Errorf("without a source: %d %s", code, got)
 	}
@@ -93,7 +99,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		t.Errorf("without its key: %s", got)
 	}
 	file("key", key+"\n")
-	if _, got, _ := call("GET", "/api/v1/speech", ""); got != `{"languages":["en"],"listens":true,"name":"Our voice","speaks":true}` {
+	if _, got, _ := call("GET", "/api/v1/speech", ""); got != `{"listen":`+ours+`,"speak":`+ours+`}` {
 		t.Errorf("with its key: %s", got)
 	}
 	if code, got, _ := call("POST", "/api/v1/speech/listen?language=en", "a sound"); code != 200 || got != `{"text":"Make a page."}` {
@@ -109,10 +115,13 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		t.Errorf("too much sound: %d", code)
 	}
 	fails = true
-	for path, body := range map[string]string{"listen?language=en": "a sound", "say": `{"text":"x"}`} {
+	for path, body := range map[string]string{"listen?language=en": "a sound of a secret", "say": `{"text":"a secret"}`} {
 		if code, got, head := call("POST", "/api/v1/speech/"+path, body); code != 502 || got != `{"error":"Our voice does not answer."}` || head.Get("Retry-After") != "2" {
 			t.Errorf("%s, and the source fails: %d %s %v", path, code, got, head)
 		}
+	}
+	if said := log(); !strings.Contains(said, "speech: Our voice: it answers 503") || strings.Contains(said, "secret") || strings.Contains(said, key) {
+		t.Errorf("the log: %s", said)
 	}
 	file("voice.yaml", "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\noffers: {openai-audio: \""+elsewhere.URL+"\"}\n"+
 		"speech: {listen: ear, speak: mouth, voices: [anna]}\nkey_file: "+filepath.Join(dir, "key")+"\n")
@@ -127,6 +136,25 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	if c := h.rt.Choices().ForAgents(); len(c.Providers) != 0 {
 		t.Errorf("agents hear of it: %+v", c.Providers)
 	}
+}
+
+// outputOf returns what the daemon prints from now on until it is asked, which ends it.
+func outputOf(t *testing.T) func() string {
+	t.Helper()
+	was := os.Stdout
+	file, err := os.Create(filepath.Join(t.TempDir(), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = file
+	end := func() string {
+		os.Stdout = was
+		_ = file.Close()
+		b, _ := os.ReadFile(file.Name())
+		return string(b)
+	}
+	t.Cleanup(func() { end() })
+	return end
 }
 
 // A half sound must not look like a whole one.

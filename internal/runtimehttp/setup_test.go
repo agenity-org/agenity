@@ -131,7 +131,7 @@ func missing(t *testing.T, s *Server, want ...string) setupView {
 func TestTheSetupOfANewInstallation(t *testing.T) {
 	s, _ := setupServer(t, "")
 	v := missing(t, s, "subscriptions", "git")
-	if v.Finished || v.Voice.On || !v.Places.Done || len(v.Git.Accounts) != 0 {
+	if v.Finished || v.Voice.Listen.Voice != "browser" || !v.Places.Done || len(v.Git.Accounts) != 0 {
 		t.Errorf("a new installation has %+v", v)
 	}
 	if i := slices.IndexFunc(v.Places.All, func(p setupPlace) bool { return p.Chosen }); i < 0 || v.Places.All[i].ID != "here" {

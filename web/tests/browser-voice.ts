@@ -1,0 +1,40 @@
+// A browser with a voice and a microphone. The browser of the tests does not turn speech into
+// text and has no voice, so both are stand-ins here, in the form that browsers give them (Web
+// Speech API). Its microphone hears a sound file.
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { wav } from "../src/lib/speech.js";
+
+/** Seconds of something like speech: a deep voice that says four syllables in a second. */
+export const voice = (seconds: number, loud = 0.3, rate = 16000) => Float32Array.from({ length: seconds * rate }, (_, i) => {
+  const t = i / rate, tone = [1, 2, 3, 4, 5, 6].reduce((n, h) => n + Math.sin(2 * Math.PI * 140 * h * t + 3 * Math.sin(5 * t)) / h, 0);
+  return loud * tone * Math.max(0, Math.sin(2 * Math.PI * 2 * t)) ** 0.5;
+});
+export const silence = (seconds: number) => new Float32Array(seconds * 16000);
+const FILE = join(tmpdir(), `agenity-microphone-${process.pid}.wav`);
+writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(1), ...voice(1.5), ...silence(60)]))));
+
+/** For test.use: the microphone of the page hears one sentence after a second, then silence. */
+export const MICROPHONE = { locale: "en-GB", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${FILE}`] } };
+
+/** Gives the page a browser that can hear and speak, or only one of them, and signs it in. */
+export async function withVoice(page: Page, { hears = true, speaks = true } = {}) {
+  await page.addInitScript(([hears, speaks]) => {
+    localStorage.setItem("chepherd-token", "x");
+    const w = window as any;
+    w.ears = []; w.read = [];
+    class Ear {
+      on = false; onresult: any; onerror: any; onend: any; lang = "";
+      constructor() { w.ears.push(this); }
+      start() { this.on = true; }
+      abort() { this.on = false; }
+      hears(...parts: string[]) { this.onresult({ results: parts.map((transcript) => [{ transcript }]) }); }
+    }
+    Object.defineProperty(w, "SpeechRecognition", { value: undefined, configurable: true });
+    Object.defineProperty(w, "webkitSpeechRecognition", { value: hears ? Ear : undefined, configurable: true });
+    const voice = { now: null as any, speak(u: any) { if (u.text) { w.read.push(u.text); voice.now = u; u.onstart?.(); } }, cancel() { const u = voice.now; voice.now = null; u?.onend?.(); }, ends() { const u = voice.now; voice.now = null; u.onend(); } };
+    Object.defineProperty(w, "speechSynthesis", { value: speaks ? voice : undefined, configurable: true });
+  }, [hears, speaks]);
+}

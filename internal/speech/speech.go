@@ -1,0 +1,154 @@
+// Package speech calls a service that writes down what a person says and reads texts out, over
+// the interface of OpenAI's audio API (register.OpenAIAudio). Nothing of the sound and of the
+// words is kept, and no error has a word of them in it.
+package speech
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Service is one that listens, speaks or both.
+type Service struct {
+	Name    string // for a person
+	Address string // the path of a call is added to it
+	Key     string // may be empty
+	Listen  string // the model that writes down
+	Speak   string // the model that reads out
+	Voice   string // of Speak
+	Sound   string // mp3 or wav; empty: mp3, and wav when it does not know that
+}
+
+// The paths of the two calls.
+const (
+	Listens = "/audio/transcriptions"
+	Speaks  = "/audio/speech"
+)
+
+// Error is why a service did not do it.
+type Error struct {
+	Status int    // of its answer, 0 without one
+	After  string // its header Retry-After
+	why    string
+}
+
+func (e *Error) Error() string { return e.why }
+
+// ErrKey is in the error of Answers when somebody is there who does not take the key.
+var ErrKey = errors.New("does not take the key")
+
+var client = &http.Client{
+	Timeout: 2 * time.Minute,
+	// The key goes to the address of the service and to no other.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// call returns only a good answer. What a service says about a call that it refuses can repeat
+// what was said, or the key, so it is thrown away.
+func (s Service) call(ctx context.Context, path, kind string, body io.Reader) (*http.Response, error) {
+	ask, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.Address, "/")+path, body)
+	if err != nil {
+		return nil, &Error{why: "its address cannot be read"}
+	}
+	ask.Header.Set("Content-Type", kind)
+	if s.Key != "" {
+		ask.Header.Set("Authorization", "Bearer "+s.Key)
+	}
+	a, err := client.Do(ask)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var u *url.Error // without the address: it stands beside the name of the service already
+		if errors.As(err, &u) {
+			err = u.Err
+		}
+		return nil, &Error{why: err.Error()}
+	}
+	if a.StatusCode != http.StatusOK {
+		_ = a.Body.Close()
+		return nil, &Error{a.StatusCode, a.Header.Get("Retry-After"), "it answers " + a.Status}
+	}
+	return a, nil
+}
+
+// WriteDown returns the words in a sound (WAV). language is one such as en, or empty.
+func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (string, error) {
+	var form bytes.Buffer // writing to it does not fail
+	m := multipart.NewWriter(&form)
+	_ = m.WriteField("model", s.Listen)
+	_ = m.WriteField("response_format", "json")
+	if language != "" {
+		_ = m.WriteField("language", language)
+	}
+	file, _ := m.CreateFormFile("file", "said.wav")
+	_, _ = file.Write(sound)
+	_ = m.Close()
+	a, err := s.call(ctx, Listens, m.FormDataContentType(), &form)
+	if err != nil {
+		return "", err
+	}
+	defer a.Body.Close()
+	var said struct {
+		Text *string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(a.Body, 1<<20)).Decode(&said); err != nil || said.Text == nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", &Error{Status: a.StatusCode, why: "its answer has no text"}
+	}
+	return strings.TrimSpace(*said.Text), nil
+}
+
+// ReadOut returns the sound of a text while it is made, and its content type.
+func (s Service) ReadOut(ctx context.Context, text string) (io.ReadCloser, string, error) {
+	kinds := map[string]string{"mp3": "audio/mpeg", "wav": "audio/wav"}
+	sounds := []string{s.Sound}
+	if s.Sound == "" {
+		sounds = []string{"mp3", "wav"}
+	}
+	for i, sound := range sounds {
+		ask, _ := json.Marshal(map[string]string{"model": s.Speak, "voice": s.Voice, "input": text, "response_format": sound})
+		a, err := s.call(ctx, Speaks, "application/json", bytes.NewReader(ask))
+		var no *Error
+		if errors.As(err, &no) && (no.Status == http.StatusBadRequest || no.Status == http.StatusUnprocessableEntity) && i+1 < len(sounds) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return a.Body, kinds[sound], nil
+	}
+	return nil, "", fmt.Errorf("no sound of %s", s.Name) // there is always one
+}
+
+// Answers asks whether somebody is at the address for one of the two paths, without a word to
+// say and without a sound: whoever refuses that is there. The error is one for a person.
+func (s Service) Answers(ctx context.Context, path string) error {
+	a, err := s.call(ctx, path, "application/json", strings.NewReader("{}"))
+	if err == nil {
+		_ = a.Body.Close()
+		return nil
+	}
+	var no *Error
+	switch {
+	case !errors.As(err, &no) || no.Status < 400 || no.Status == http.StatusNotFound || no.Status > 500: // 502 and the like come from who stands before it
+		return fmt.Errorf("%s does not answer", s.Name)
+	case (no.Status == http.StatusUnauthorized || no.Status == http.StatusForbidden) && s.Key != "":
+		return fmt.Errorf("%s %w", s.Name, ErrKey)
+	}
+	return nil
+}
+
+// Silence is a second of it, as a WAV of 16 kHz.
+var Silence = append([]byte("RIFF\x24\x7d\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00data\x00\x7d\x00\x00"), make([]byte, 32000)...)

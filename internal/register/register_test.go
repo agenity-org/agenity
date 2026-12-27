@@ -195,6 +195,9 @@ func TestTheExamplesInTheReadme(t *testing.T) {
 	if voice, _ := s.Provider("voice"); voice.Speech == nil || voice.Speech.Voices[0] != "anna" || voice.KeyFile == "" {
 		t.Errorf("%+v", voice)
 	}
+	if small, _ := s.Voice("small"); len(small.At) != 1 || small.At[0].Program != nil || small.At[0].Address == "" {
+		t.Errorf("the small voice of an installation without containers: %+v", small)
+	}
 }
 
 func TestWhatASourceNeedsToTalk(t *testing.T) {

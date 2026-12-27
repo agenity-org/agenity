@@ -13,7 +13,7 @@
 - **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and with these tools no agent makes an orchestrator.
 - **Or lets one of them decide.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and proposes how to go about it, with how many helpers and for how much money. You say yes once and set the limits; Agenity holds them. Then helpers come and go as the work needs them.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
-- **Talks with you.** You write to your lead or speak with it: your browser writes down what you say and reads the answers out.
+- **Talks with you.** You write to your lead or speak with it. Your browser writes down what you say and reads the answers out, or a voice that you choose: small models on your own machine, better ones at ioGrid, or a service of your own.
 - **Keeps the work in your tickets.** The lead makes an issue for each piece in your repository, gives it to a helper, and both keep it up to date, on GitHub, GitLab or Gitea (also Forgejo). The agents need no token for it: Agenity uses the account that you connected. Issues of Bitbucket are not supported.
 - **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, settings, and a board with those issues, where you move them yourself. Agents can ask for a person when they are stuck.
 - **Connects hosts.** Agenity on different machines can find each other and exchange messages through a hub, with no inbound port open.
@@ -39,7 +39,40 @@ models:
   - {id: big-coder, leads: true, context: 128000, price: {in: 0.40, out: 1.20}}
 ```
 
-You can talk with your lead aloud. By default your browser does the listening and the reading. A speech service sounds better, and works in browsers that cannot listen. Any service with the interface of OpenAI's audio API will do:
+`AGENITY_REGISTER_DIR` names another folder. A changed file counts at once. Agenity refuses a wrong entry and says why.
+
+The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker themselves with your sign-in or key, and Agenity does not count what they use.
+
+## Voice
+
+You can talk with your lead aloud. Until you choose something else, your browser does the listening and the reading. Under "Settings", "Voice", you choose first how good it should be, then where it runs, and you can try it there. You can also switch it off.
+
+| Voice | What it is good for | Where it runs |
+|---|---|---|
+| Your browser | Trying it. Some browsers cannot listen, and some send what you say to their maker | In your browser |
+| The small voice | Good enough on any computer. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there |
+| The better voice | It sounds like a person | At ioGrid, for credit that you have there. As long as ioGrid does not offer it, the choice says so |
+| Your own service | What you make of it | At an address that you give. Every service with the interface of OpenAI's audio API will do |
+
+When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in Talk like a message that you type.
+
+The small voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
+
+Where Agenity runs without containers it cannot start the small voice. Start such a service beside it yourself, and say where it is, for example in `/etc/agenity/register/voice.yaml`:
+
+```yaml
+version: agenity.org/v1
+kind: voice
+id: small
+name: The small voice
+about: Good enough on any computer. It speaks English.
+listens: {model: ear}
+speaks: {model: mouth, voices: [af_heart], languages: [en]} # for others the browser does it
+at:
+  - {place: here, address: "http://127.0.0.1:8790/v1", key_file: /etc/agenity/keys/voice}
+```
+
+An installation can also bring a speech service that counts for everybody until they choose another voice:
 
 ```yaml
 version: agenity.org/v1
@@ -55,10 +88,6 @@ speech:
   voices: [anna]
   languages: [en] # for others the browser does it
 ```
-
-`AGENITY_REGISTER_DIR` names another folder. A changed file counts at once. Agenity refuses a wrong entry and says why.
-
-The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker themselves with your sign-in or key, and Agenity does not count what they use.
 
 ## Quick start
 
@@ -102,7 +131,7 @@ The first page is a setup in four steps. Each one shows what is connected and ha
 3. **Where agents run.** This installation is chosen already. Your lead uses only the places that you allow.
 4. **Voice.** You can skip it.
 
-Then you tell your lead what you want to get done. You choose the project there, for each piece of work: a repository of one of your accounts, or a new one that Agenity makes for you. All of it can be changed later in the settings, under "Accounts & Providers". If you come from an earlier version and have a subscription and a Git account, you never see the setup.
+Then you tell your lead what you want to get done. You choose the project there, for each piece of work: a repository of one of your accounts, or a new one that Agenity makes for you. All of it can be changed later in the settings, under "Accounts & Providers" and "Voice". If you come from an earlier version and have a subscription and a Git account, you never see the setup.
 
 An installation can bring what the setup asks for, with files in `/etc/agenity/register`: models as above, places, and its Git server. With a `key_file` the account is connected already; without one the server is chosen already, and each person connects their own account there.
 

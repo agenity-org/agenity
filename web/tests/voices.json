@@ -1,0 +1,131 @@
+{
+ "chosen": false,
+ "listen": {
+  "voice": "browser",
+  "place": "browser",
+  "name": "",
+  "languages": [],
+  "state": "ready"
+ },
+ "speak": {
+  "voice": "browser",
+  "place": "browser",
+  "name": "",
+  "languages": [],
+  "state": "ready"
+ },
+ "voices": [
+  {
+   "id": "better",
+   "name": "The better voice",
+   "about": "Sounds like a person, and makes fewer mistakes when it writes down what you say. It reads out in English.",
+   "needs": "Nothing on your computer.",
+   "costs": "ioGrid takes it from your credit there, by the minutes that it hears and the letters that it reads out.",
+   "listens": {
+    "model": "cohere-transcribe-2.0",
+    "languages": [
+     "ar",
+     "de",
+     "el",
+     "en",
+     "es",
+     "fr",
+     "it",
+     "ja",
+     "ko",
+     "nl",
+     "pl",
+     "pt",
+     "vi",
+     "zh"
+    ]
+   },
+   "speaks": {
+    "model": "zonos3-mini",
+    "voices": [
+     "savannah",
+     "wyatt"
+    ],
+    "languages": [
+     "en"
+    ]
+   },
+   "at": [
+    {
+     "place": "iogrid",
+     "about": "What you say goes to ioGrid. It says that it keeps nothing of it.",
+     "needs_key": "iogrid-api",
+     "key_for": "ioGrid"
+    }
+   ]
+  },
+  {
+   "id": "browser",
+   "name": "Your browser",
+   "about": "Good enough to try it. Each browser sounds different, and some cannot listen, such as Firefox.",
+   "listens": {},
+   "speaks": {},
+   "at": [
+    {
+     "place": "browser",
+     "about": "Some browsers send what you say to their maker. Chrome, for example, sends it to Google."
+    }
+   ]
+  },
+  {
+   "id": "own",
+   "name": "Your own service",
+   "about": "As good as the service that you choose. Every service with the interface of OpenAI's audio API will do.",
+   "costs": "What the service takes for it.",
+   "listens": {},
+   "speaks": {},
+   "at": [
+    {
+     "place": "service",
+     "about": "What you say goes to the address that you give."
+    }
+   ]
+  },
+  {
+   "id": "small",
+   "name": "The small voice",
+   "about": "Good enough on any computer. It understands clear speech in 14 languages, and reads out in English.",
+   "needs": "Up to 2 GB of memory as long as it is switched on, up to four processor cores while you talk, and about 2 GB of the disk. It is fetched once.",
+   "listens": {
+    "model": "ear",
+    "languages": [
+     "ar",
+     "de",
+     "el",
+     "en",
+     "es",
+     "fr",
+     "it",
+     "ja",
+     "ko",
+     "nl",
+     "pl",
+     "pt",
+     "vi",
+     "zh"
+    ]
+   },
+   "speaks": {
+    "model": "mouth",
+    "voices": [
+     "af_heart",
+     "am_michael"
+    ],
+    "languages": [
+     "en"
+    ]
+   },
+   "at": [
+    {
+     "place": "here",
+     "about": "What you say stays on the machine where Agenity runs."
+    }
+   ]
+  }
+ ]
+}

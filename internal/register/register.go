@@ -1,6 +1,6 @@
 // Package register holds what can change without a new release: which coding programs there
-// are, which sources of models, which places an agent can run in, and which Git servers the
-// installation brings. See docs/adr/0002-registers-instead-of-lists-in-the-code.md.
+// are, which sources of models, which places an agent can run in, which voices, and which Git
+// servers the installation brings. See docs/adr/0002-registers-instead-of-lists-in-the-code.md.
 //
 // The entries that come with the program lie beside this file. A folder of the installation
 // (AGENITY_REGISTER_DIR, else /etc/agenity/register) adds entries and replaces them by their
@@ -233,6 +233,7 @@ type Set struct {
 	Providers []Provider
 	Places    []Place
 	Git       []Git
+	Voices    []Voice
 	Problems  []string // what was left out, and why
 }
 
@@ -244,6 +245,11 @@ func (s *Set) Program(id string) (Program, bool) {
 // Provider finds a source of models by its id.
 func (s *Set) Provider(id string) (Provider, bool) {
 	return find(s.Providers, id, func(p Provider) string { return p.ID })
+}
+
+// Voice finds a way to talk aloud by its id.
+func (s *Set) Voice(id string) (Voice, bool) {
+	return find(s.Voices, id, func(v Voice) string { return v.ID })
 }
 
 // Adapter names the code that knows how the program id behaves: that of its entry, else its
@@ -366,13 +372,14 @@ type entry struct {
 	program  *Program
 	provider *Provider
 	place    *Place
+	voice    *Voice
 	git      *Git
 }
 
 // build puts the entries together. Those that people added go before those of the
 // installation, which replace them by their id.
 func build(added, files []string, why string) *Set {
-	programs, providers, places, servers := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}
+	programs, providers, places, servers, voices := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}, map[string]Voice{}
 	s := &Set{}
 	if why != "" {
 		s.Problems = append(s.Problems, why)
@@ -387,6 +394,8 @@ func build(added, files []string, why string) *Set {
 			places[e.place.ID] = *e.place
 		case e.git != nil:
 			servers[e.git.ID] = *e.git
+		case e.voice != nil:
+			voices[e.voice.ID] = *e.voice
 		}
 	}
 	_ = fs.WalkDir(shipped, ".", func(p string, d fs.DirEntry, err error) error {
@@ -431,7 +440,7 @@ func build(added, files []string, why string) *Set {
 			}
 		}
 	}
-	s.Programs, s.Providers, s.Places, s.Git = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers)
+	s.Programs, s.Providers, s.Places, s.Git, s.Voices = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers), inOrder(voices)
 	return s
 }
 
@@ -512,8 +521,17 @@ func one(node *yaml.Node) (e entry, err error) {
 			err = v.check()
 		}
 		e.git = &v.Git
+	case "voice":
+		var v struct {
+			head  `yaml:",inline"`
+			Voice `yaml:",inline"`
+		}
+		if err = strictly(node, &v); err == nil {
+			err = v.Voice.check()
+		}
+		e.voice = &v.Voice
 	default:
-		err = fmt.Errorf("kind is %q, want program, provider, place or git", h.Kind)
+		err = fmt.Errorf("kind is %q, want program, provider, place, voice or git", h.Kind)
 	}
 	return e, err
 }

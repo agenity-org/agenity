@@ -1,5 +1,5 @@
-// A conversation aloud: with the service that this installation has for it (speech.js), else
-// with what the browser itself can do. Then nothing of the sound passes through Agenity.
+// A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
+// itself can do. Then nothing of the sound passes through Agenity.
 import { canRecord, listenHere, mayPlay, playHere } from "./speech.js";
 
 const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -130,49 +130,73 @@ function readPieces(pieces, language) {
 
 const REST = 60000; // so long a service that did not answer is left alone
 
+const BROWSER = { name: "", languages: [], state: "ready", reason: "" };
+const DOES = { listen: "listens", speak: "reads" };
+const told = new Set(); // why the browser takes over, which a person hears once in a conversation
+const rests = new Map(); // the name of a voice that did not answer: until then it is left alone
+
 /**
  * The ways of this page to listen and to read, with the answer of askService() or null. The
- * browser helps where the service does not know the language, and when it does not answer.
+ * browser helps where the chosen voice does not know the language, and when it does not answer.
+ * anew: one that did not answer is asked again at once.
  */
-export function waysOf(service) {
-  let rests = 0; // until then
-  const uses = (what, language) => !!service?.[what] && Date.now() >= rests
-    && (!service.languages.length || service.languages.includes((language || "").split("-")[0].toLowerCase()));
-  const hears = (language) => uses("listens", language) && canRecord();
+export function waysOf(now, anew = false) {
+  if (anew) rests.clear();
+  const who = { listen: now?.listen ?? BROWSER, speak: now?.speak ?? BROWSER };
+  const knows = (half, language) => !who[half].languages.length || who[half].languages.includes((language || "").split("-")[0].toLowerCase());
+  const uses = (half, language) => !!who[half].name && who[half].state === "ready" && knows(half, language) && Date.now() >= (rests.get(who[half].name) ?? 0);
+  const hears = (language) => uses("listen", language) && canRecord();
+  /** Tells why the browser takes over, unless that is the usual thing for this language. */
+  function tell(half, language, onNote, more = "") {
+    const { name, state } = who[half];
+    if (!name || state === "off" || !knows(half, language)) return;
+    const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(name) ? "does not answer" : "";
+    if (!why || told.has(name + why)) return;
+    told.add(name + why);
+    onNote(`${name} ${why}, so your browser ${DOES[half]} ${state === "starting" ? "meanwhile" : "now"}.${more}`);
+  }
   return {
-    canListen: (language) => hears(language) || !!Listener(),
-    canRead: (language) => uses("speaks", language) || !!globalThis.speechSynthesis,
-    /** Lets this page make a sound later. Call it in a click. */
-    ready() { mayRead(); if (service) mayPlay(); },
+    canListen: (language) => who.listen.state !== "off" && (hears(language) || !!Listener()),
+    canRead: (language) => who.speak.state !== "off" && (uses("speak", language) || !!globalThis.speechSynthesis),
+    /** Who turns speech into text, "" when the browser does it. */
+    hears: (language) => (hears(language) ? who.listen.name : ""),
+    /** What a person switched off. */
+    off: { listen: who.listen.state === "off", read: who.speak.state === "off" },
+    /** One of them is starting, so it is worth asking again. */
+    waits: [who.listen, who.speak].some((h) => h.state === "starting"),
+    /** Begins a conversation, and lets this page make a sound in it. Call it in a click. */
+    ready() { told.clear(); mayRead(); mayPlay(); },
     /**
      * As listenBrowser and listenHere. onListener gets who turns the speech into text, "" for
      * the browser, and onNote what a person has to know when that changes.
      */
     listen(o) {
-      const gone = () => o.onTrouble(`${service.name} does not answer. Try again in a moment.`);
+      const { name } = who.listen;
+      const gone = () => o.onTrouble(`${name || "The voice"} does not answer. Try again in a moment.`);
       if (!hears(o.language)) {
-        if (Listener()) { o.onListener(""); return listenBrowser(o); }
+        if (Listener()) { o.onListener(""); tell("listen", o.language, o.onNote); return listenBrowser(o); }
         queueMicrotask(gone);
         return () => {};
       }
-      o.onListener(service.name);
+      o.onListener(name);
       let stop = listenHere({ ...o, onGone: () => {
-        rests = Date.now() + REST;
+        rests.set(name, Date.now() + REST);
         if (!Listener()) return gone();
         o.onListener("");
-        o.onNote(`${service.name} does not answer, so your browser listens now. Please say that again.`);
+        tell("listen", o.language, o.onNote, " Please say that again.");
         stop = listenBrowser(o);
       } });
       return () => stop();
     },
-    /** Reads a text out: done comes at its end, stop ends it at once. */
-    read(text, language) {
+    /** Reads a text out: done comes at its end, stop ends it at once. onNote is that of listen. */
+    read(text, language, onNote = () => {}) {
       const pieces = spoken(text);
-      if (!uses("speaks", language)) return readPieces(pieces, language);
+      if (!uses("speak", language)) { tell("speak", language, onNote); return readPieces(pieces, language); }
       let now = playHere(pieces), over = false;
       const done = now.done.then((left) => {
         if (over || !left.length) return;
-        rests = Date.now() + REST;
+        rests.set(who.speak.name, Date.now() + REST);
+        tell("speak", language, onNote);
         now = readPieces(left, language);
         return now.done;
       });

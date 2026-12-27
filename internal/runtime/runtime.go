@@ -333,6 +333,9 @@ type Runtime struct {
 	containerRuntime ContainerRuntime // podman | docker | bare
 	spawner          AgentSpawner     // podman-sidecar | operator | direct (#127)
 
+	programs map[string]programStarter // by the place, see programs.go
+	voice    voices
+
 	// mcpListenAddr is the host:port the chepherd MCP server is bound on.
 	// Set via SetMCPListenAddr from cmd/run.go after the MCP server boots.
 	// Used by writeMCPConfig (#595) to derive the .mcp.json URL when no
@@ -899,6 +902,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	}
 	r.takeBack()
 	r.cleanOldState()
+	r.loadVoice()
 	return r, nil
 }
 

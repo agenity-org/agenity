@@ -23,9 +23,8 @@
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
   import { onDestroy, onMount } from 'svelte';
-  import { askService } from '../../lib/speech.js';
-  import { aloud } from '../../lib/aloud.svelte.js';
-  import { listenerSays, spokenLanguage, waysOf } from '../../lib/voice.js';
+  import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
+  import { listenerSays, spokenLanguage } from '../../lib/voice.js';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
@@ -184,8 +183,8 @@
   let hearing = $state(''); // what the service of this installation does with the sound: listens, hears or writes
   let listener = $state('');
   let deafWhy = $state('');
-  let ways = $state.raw(null);
-  onMount(async () => { ways = waysOf(await askService()); });
+  const ways = $derived(waysNow());
+  onMount(() => { askWays(); });
   const canSpeak = $derived(!!ways?.canListen(spokenLanguage().now));
   function speak() {
     if (ear) return quiet();

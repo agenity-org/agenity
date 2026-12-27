@@ -436,6 +436,7 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	}
 	all.Add(1)
 	go func() { defer all.Done(); r.starts.Wait() }()
+	all.Go(r.endVoice)
 	_ = r.changeLocked(c) // also what could not be saved before
 	r.mu.Unlock()
 	done := make(chan struct{})

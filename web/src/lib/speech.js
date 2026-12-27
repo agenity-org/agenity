@@ -1,6 +1,6 @@
-// A conversation aloud with a service that this installation has for it: the page records what a
-// person says, sentence by sentence, and plays what the service reads out. The daemon passes
-// both on (internal/runtimehttp/speech.go), because the key of the service stays there.
+// A conversation aloud with a voice that a person chose: the page records what they say, sentence
+// by sentence, and plays what the voice reads out. The daemon passes both on (internal/runtimehttp/speech.go),
+// because the key of the service stays there.
 
 const API = "/api/v1/speech";
 const RATE = 16000;
@@ -12,11 +12,14 @@ const LONGEST = 120; // the service takes no longer sound at once
 const QUIET = 60000;
 const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
 
-/** What the service can do, or null when there is none. */
+/**
+ * Who listens and who speaks now, or null when the daemon does not say: { name, languages, state,
+ * reason } for each. The name is empty for the browser; the state is off, starting, ready or failed.
+ */
 export async function askService() {
   try {
     const r = await fetch(API), s = r.ok ? await r.json() : null;
-    return s && (s.listens || s.speaks) ? s : null;
+    return s?.listen && s.speak ? s : null;
   } catch { return null; }
 }
 
