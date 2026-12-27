@@ -350,12 +350,14 @@ test('the keyboard alone is enough', async ({ page }) => {
     throw new Error('the keyboard does not get to ' + what);
   };
   const button = (name: string, where: Locator = setup(page)) => where.getByRole('button', { name, exact: true });
+  await to(part(page, 'Subscriptions').getByRole('button', { name: 'Other model services' }));
+  await page.keyboard.press('Enter');
   await to(part(page, 'Subscriptions').getByRole('button', { name: 'DeepSeek' }));
   await page.keyboard.press('Enter');
   await to(part(page, 'Subscriptions').getByLabel('The key for DeepSeek'));
   await page.keyboard.type('good');
   await page.keyboard.press('Enter');
-  await expect(button('Add a subscription or a key')).toBeFocused();
+  await expect(button('Add a subscription')).toBeFocused();
   await to(button('Next'));
   await page.keyboard.press('Enter');
   await expect(step(page, 'Git accounts')).toBeFocused();

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -144,8 +145,9 @@ func TestTheSetupOfANewInstallation(t *testing.T) {
 	if len(v.Subscriptions.Accounts) != 1 || v.Subscriptions.Accounts[0].Label != "mine" || v.Subscriptions.Accounts[0].Installation {
 		t.Errorf("the accounts are %+v", v.Subscriptions.Accounts)
 	}
-	h := newIssueHost(t, "x")
-	if rec := saveAccount(t, s, "github", h.url, "x"); rec.Code != http.StatusOK {
+	h := boardtest.New(t, "github")
+	h.Token = "x"
+	if rec := saveAccount(t, s, "github", h.URL, "x"); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	v = missing(t, s)
