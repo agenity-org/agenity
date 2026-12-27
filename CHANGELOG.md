@@ -43,6 +43,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Fixed
 
 - **The Helm chart names the images of its own version.** Until now it named some that do not exist, so it started only with a tag of your own.
+- **With the Helm chart your data lies on its disk.** Agenity wrote it into a folder beside the disk, so a restart of its Pod lost it. An installation from this chart has to be set up once more; nothing was on the disk.
 - **A new token for the same Git server no longer replaces the account of somebody else there.**
 
 ### Removed

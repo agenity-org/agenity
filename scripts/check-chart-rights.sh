@@ -49,6 +49,12 @@ for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images=
 	fi
 done
 
+# Agenity writes on the disk that it is given, and not beside it.
+if [ "$(helm template chepherd deploy/chart | grep -oE '(--state-dir=|mountPath: )/home/chepherd/[^ ]+$' | grep -o '/.*' | sort | uniq -c | tr -s ' ' | cut -d' ' -f2)" != 2 ]; then
+	echo "FAIL: the data of Agenity does not lie on the disk of the chart"
+	exit 1
+fi
+
 # What the installation brings lies where Agenity looks for it.
 if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --set register.keysSecret=k | grep -cE 'mountPath: /etc/agenity/(register|keys)$|^  a.yaml: x$|secretName: k$')" != 4 ]; then
 	echo "FAIL: the files of the installation do not get to Agenity"
