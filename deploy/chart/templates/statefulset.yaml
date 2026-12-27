@@ -1,3 +1,4 @@
+{{- $state := "/home/chepherd/.local/state/chepherd-v05" }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -37,6 +38,8 @@ spec:
             - --listen=0.0.0.0:{{ .Values.chepherd.listenPort }}
             - --mcp-listen=0.0.0.0:{{ .Values.chepherd.mcpListenPort }}
             - --headless
+            {{- /* The image has a folder of its own for it. This one is on the disk. */}}
+            - --state-dir={{ $state }}
             {{- if not .Values.chepherd.scrumMaster.enabled }}
             - --no-shepherd
             {{- end }}
@@ -93,7 +96,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: state
-              mountPath: /home/chepherd/.local/state/chepherd-v05
+              mountPath: {{ $state }}
             {{- if .Values.register.files }}
             - name: register
               mountPath: /etc/agenity/register
