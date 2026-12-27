@@ -4,6 +4,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-27
+
+What your agents made is yours to read and to keep.
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  The image of the agents can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+
 ### Added
 
 - **You can read and download what an agent made.** "Changes" now lists all files in the folder of the agent, also those that it has committed, and shows what stands in them. "Download" saves one file on your computer, "Download all" saves everything in a zip. Until now a file was gone from the page as soon as the agent had committed it.
