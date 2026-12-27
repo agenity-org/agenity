@@ -9,7 +9,7 @@ lock, given = threading.Lock(), [0]
 
 
 def stream(text, model):
-    m = {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+    m = {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
     ev = [('message_start', {'message': m}), ('content_block_start', {'index': 0, 'content_block': {'type': 'text', 'text': ''}}), ('content_block_delta', {'index': 0, 'delta': {'type': 'text_delta', 'text': text}}),
           ('content_block_stop', {'index': 0}), ('message_delta', {'delta': {'stop_reason': 'end_turn', 'stop_sequence': None}, 'usage': {'output_tokens': 1}}), ('message_stop', {})]
     return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
@@ -17,7 +17,7 @@ def stream(text, model):
 
 def calls(name, given_, model):
     """one tool, as Claude asks for it"""
-    i = f'toolu_{time.time_ns()}'; m = {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+    i = f'toolu_{time.time_ns()}'; m = {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
     ev = [('message_start', {'message': m}), ('content_block_start', {'index': 0, 'content_block': {'type': 'tool_use', 'id': i, 'name': name, 'input': {}}}), ('content_block_delta', {'index': 0, 'delta': {'type': 'input_json_delta', 'partial_json': json.dumps(given_)}}),
           ('content_block_stop', {'index': 0}), ('message_delta', {'delta': {'stop_reason': 'tool_use', 'stop_sequence': None}, 'usage': {'output_tokens': 1}}), ('message_stop', {})]
     return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
@@ -84,7 +84,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if isinstance(t, tuple) and b.get('stream'): return self.give(200, calls(*t, m), 'text/event-stream')
             if isinstance(t, tuple): t = PLAIN
             if b.get('stream'): return self.give(200, stream(t, m), 'text/event-stream')
-            return self.give(200, {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': m, 'content': [{'type': 'text', 'text': t}], 'stop_reason': 'end_turn', 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}})
+            return self.give(200, {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': m, 'content': [{'type': 'text', 'text': t}], 'stop_reason': 'end_turn', 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}})
         self.give(200 if self.command != 'GET' else 404, {})
 
     do_GET = do_POST = do_PUT = do_PATCH = do_HEAD = work
