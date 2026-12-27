@@ -272,6 +272,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/sessions", s.sessionsRoot)
 	mux.HandleFunc("/api/v1/sessions/", s.sessionByName)
 	mux.HandleFunc("GET /api/v1/sessions/{name}/changes", few(s.changes))
+	mux.HandleFunc("GET /api/v1/sessions/{name}/files", few(s.files))
 	// #504 Wave R1 — chepherd-runner registration WS + read-side
 	// list. The WS endpoint accepts a register frame, assigns a SID,
 	// then receives audit notifications until the runner exits.

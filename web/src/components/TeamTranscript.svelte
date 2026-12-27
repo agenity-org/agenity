@@ -52,14 +52,6 @@
   // Ticket-filter state (#665) — set when kanban dispatches chepherd-transcript-filter
   let ticketFilter = $state(null);   // { repo, num } or null
 
-  // Role aliases — surfaced in autocomplete so the operator can ping by role
-  // even when they don't remember the exact agent handle. Backend resolves
-  // these via resolveTeamLead / role lookups.
-  const ROLE_ALIASES = [
-    'tech-lead', 'scrum-master', 'orchestrator', 'architect',
-    'worker', 'reviewer', 'qa', 'frontend', 'backend',
-  ];
-
   const API = '/api/v1';
 
   async function loadTeams() {
@@ -286,24 +278,10 @@
   }
 
   // ── @-autocomplete (#664) ────────────────────────────────────────────
-  // List of candidate handles: live agents from channel.members + role
-  // aliases + the two magic broadcast tokens.
-  const mentionCandidates = $derived.by(() => {
-    const live = (transcript.channel?.members || []).slice();
-    // Also surface handles seen in recent message authors/recipients that
-    // aren't current channel members — best-effort, no extra fetch.
-    const seen = new Set(live);
-    for (const m of (transcript.messages || [])) {
-      if (m.author && !seen.has(m.author) && m.author !== 'operator') {
-        seen.add(m.author); live.push(m.author);
-      }
-      for (const r of (m.recipients || [])) {
-        if (!seen.has(r)) { seen.add(r); live.push(r); }
-      }
-    }
-    const aliases = ROLE_ALIASES.filter(a => !seen.has(a));
-    return [...live, ...aliases, 'everyone', 'all-teams'];
-  });
+  // Whom a message can reach: the agents of this team, then the others.
+  const mentionCandidates = $derived([...new Set([
+    ...inTeam, ...(inTeam.length > 1 ? ['everyone'] : []), ...sessions.map((s) => s.name),
+  ])]);
 
   const mentionFiltered = $derived.by(() => {
     if (!mentionOpen) return [];

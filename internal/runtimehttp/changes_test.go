@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -49,6 +50,27 @@ func TestChangesOfAnAgentInTheAPI(t *testing.T) {
 	if code := ask("mine/changes?file="+c.Files[0].ID, secret, &d); code != http.StatusOK || len(d.Parts) != 1 || d.Parts[0].Lines[0] != "+hello" {
 		t.Errorf("%d %+v", code, d)
 	}
+	if code := ask("mine/changes?whole=1&file="+c.Lying[0].ID, secret, &d); code != http.StatusOK || len(d.Parts) != 1 || d.Parts[0].Lines[0] != "+hello" {
+		t.Errorf("the whole file: %d %+v", code, d)
+	}
+	for path, saved := range map[string]string{"mine/files?file=" + c.Files[0].ID: "new.txt", "mine/files": "mine.zip"} {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/sessions/"+path, nil)
+		r.Header.Set("Authorization", "Bearer "+secret)
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, r)
+		if rec.Code != http.StatusOK || saved == "new.txt" && rec.Body.String() != "hello\n" || saved == "mine.zip" && !strings.HasPrefix(rec.Body.String(), "PK") {
+			t.Errorf("%s: %d %.20q", path, rec.Code, rec.Body)
+		}
+		// An agent wrote it: a browser may save it, and never show it as a page of Agenity.
+		for name, want := range map[string]string{
+			"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + saved,
+			"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'", "Cache-Control": "no-store",
+		} {
+			if is := rec.Header().Get(name); is != want {
+				t.Errorf("%s: %s is %q, want %q", path, name, is, want)
+			}
+		}
+	}
 	for _, x := range []struct {
 		path, token string
 		code        int
@@ -58,6 +80,11 @@ func TestChangesOfAnAgentInTheAPI(t *testing.T) {
 		{"mine/changes?file=", secret, http.StatusNotFound},
 		{"mine/changes?file=Li4veA", secret, http.StatusNotFound}, // ../x
 		{"nobody/changes", secret, http.StatusNotFound},
+		{"mine/files", "", http.StatusUnauthorized},
+		{"mine/files", "another", http.StatusUnauthorized},
+		{"mine/files?file=", secret, http.StatusNotFound},
+		{"mine/files?file=Li4veA", secret, http.StatusNotFound},
+		{"nobody/files", secret, http.StatusNotFound},
 	} {
 		var no struct{ Error string }
 		if code := ask(x.path, x.token, &no); code != x.code || no.Error == "" {

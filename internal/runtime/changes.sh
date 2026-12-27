@@ -6,22 +6,31 @@
 # repository itself is only asked where things lie and which commit is which. All comparing is
 # done with a git folder of its own, which reads the same commits and has a copy of the index.
 #
-# $1 is "all", or "one" for the file whose name comes in. For each answer a line goes out,
-# "name bytes-that-follow bytes-there-were", and then the bytes.
+# $1 is "all"; "one" for what changed in the file whose name comes in, or "whole" for all of
+# its lines; "take" for that file itself, or for all files when no name comes in. For each
+# answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
+# "tar 0 0" an archive follows, as long as it is.
 
 set -u
 umask 077
 ulimit -f 2097152 2>/dev/null # no file that it writes gets over 1 GB
 for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-unset CDPATH
+unset CDPATH TAR_OPTIONS
 # No question, no network: git would fetch a commit that is missing, with a program that the
 # settings name.
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1
 export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_PAGER=cat
 
+# A signal to end can come while the script ends by itself. The shell would leave the
+# clean-up then, so the signal does all of it too, and from there on no other one counts.
+own=
+clean() {
+	trap '' HUP INT TERM PIPE
+	[ -z "$own" ] || rm -rf "$own"
+}
+trap clean EXIT
+trap 'clean; exit 1' HUP INT TERM PIPE
 own=$(mktemp -d) || exit 1
-trap 'rm -rf "$own"' EXIT
-trap 'exit 1' HUP INT TERM PIPE
 : >"$own/error"
 
 give() {
@@ -100,7 +109,24 @@ done
 hides=$(theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
 
-if [ "$1" = one ]; then
+if [ "$1" = take ]; then
+	command -v tar >/dev/null || { echo "tar is not installed" >"$own/error" && fail; }
+	file=$(cat && echo x) file=${file%x}
+	if [ -n "$file" ]; then
+		printf '%s\0' "$file" >"$own/names"
+	else
+		ours ls-files --cached --others --exclude-standard -z >"$own/names" 2>"$own/error" || fail
+	fi
+	# Only what is there. With "./" in front no name is an option for tar, or another archive.
+	xargs -0 sh -c 'for f do if [ -e "$f" ] || [ -L "$f" ]; then printf "./%s\0" "$f"; fi; done' sh \
+		<"$own/names" >"$own/there" 2>"$own/error" || fail
+	echo "tar 0 0"
+	COPYFILE_DISABLE=1 tar --no-recursion --null -cf - -T "$own/there"
+	exit
+fi
+
+if [ "$1" = one ] || [ "$1" = whole ]; then
+	[ "$1" = one ] || base=$(ours hash-object -t tree /dev/null)
 	file=$(cat && echo x) file=${file%x} # the shell drops the line ends at the end of a name
 	if [ -n "$(ours ls-files --others --exclude-standard -- "$file" 2>/dev/null)" ]; then
 		ours add -N -- "$file" 2>"$own/error" || fail
@@ -116,8 +142,10 @@ say "branch $branch"
 
 differs --name-status -z "$base" -- >"$own/changed" 2>"$own/error" || fail
 ours ls-files --others --exclude-standard -z >"$own/new" 2>"$own/error" || fail
+ours ls-files --cached --others --exclude-standard -z >"$own/lying" 2>"$own/error" || fail
 say "changed $(($(count changed) / 2))"
 say "new $(count new)"
+say "lying $(count lying)"
 
 if [ -n "$(theirs remote 2>/dev/null)" ]; then
 	say "remote"
@@ -137,3 +165,4 @@ fi
 give facts 9000
 give changed 1000000
 give new 1000000
+give lying 1000000

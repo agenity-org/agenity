@@ -45,7 +45,7 @@ export async function standIn() {
     submitted: [] as any[], // bodies of the calls that bring the code of a Claude sign-in
     messages: [] as any[], // of the team, in Talk
     views: {} as Record<string, unknown>, // the saved ones, by name
-    changes: {} as Record<string, { list: any; files?: Record<string, any> }>, // by the name of the agent; the others do not run
+    changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
     boardError: '', // why the Board has no issues
@@ -94,8 +94,16 @@ export async function standIn() {
       res.setHeader('cache-control', 'no-store'); // as the daemon: a browser keeps a 410 for good
       const found = s.changes[decodeURIComponent(whose)], file = query.get('file');
       if (!found) return json({ error: 'the agent is not running', live: false }, 410);
-      const answer = file ? found.files?.[file] : found.list;
+      const answer = file ? (query.get('whole') ? found.whole : found.files)?.[file] : found.list;
       return answer ? json(answer) : json({ error: 'no such file' }, 404);
+    }
+    const [, from] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/files$/) ?? [];
+    if (from) {
+      const saved = s.changes[decodeURIComponent(from)]?.saved?.[query.get('file') ?? 'all'];
+      if (saved === undefined) return json({ error: 'there is no such file' }, 404);
+      if (saved === 'too big') return json({ error: 'this file is too big to download here' }, 413);
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' });
+      return void res.end(saved);
     }
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
     const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, ...state } : x)); };
