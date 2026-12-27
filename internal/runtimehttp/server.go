@@ -1562,6 +1562,27 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtim
 	writeJSON(w, http.StatusOK, map[string]any{"plan": p, "delivered": delivered})
 }
 
+// giveMoney lets an agent go on that has used its money: POST /api/v1/sessions/{name}/money.
+func (s *Server) giveMoney(w http.ResponseWriter, r *http.Request, info *runtime.SessionInfo) {
+	var req struct{ USD float64 }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := s.rt.GiveMoney(info.Name, req.USD); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": plain(err)})
+		return
+	}
+	says := fmt.Sprintf("You and those that you started may use up to $%.2f in all now. Go on where you stopped.", req.USD)
+	s.rt.RecordEvent(runtime.Event{Kind: "money_given", Actor: "operator", Body: says, Meta: map[string]any{"name": info.Name}})
+	delivered, err := s.tell(r.Context(), info.Team, info.Name, says)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"usd": req.USD, "delivered": delivered})
+}
+
 // trustFolder takes a person's word that they trust the settings in a folder.
 func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -1865,6 +1886,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, info)
 	case sub == "plan" && r.Method == http.MethodPost:
 		s.answerPlan(w, r, info)
+	case sub == "money" && r.Method == http.MethodPost:
+		s.giveMoney(w, r, info)
 	case sub == "poke-prompt" && r.Method == http.MethodPost:
 		var req struct{ Prompt string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

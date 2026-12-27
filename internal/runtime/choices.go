@@ -3,6 +3,7 @@ package runtime
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -93,12 +94,19 @@ func (r *Runtime) installed(p register.Program) bool {
 
 // ForAgents leaves out what no agent can choose: programs that are not here or have no
 // source of models with an account, sources without an account, and places that are not ready.
+// A model has the name there with which an agent is started: source/model.
 func (c Choices) ForAgents() Choices {
 	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}}
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
 		if len(s.Accounts) > 0 {
 			usable[s.ID] = true
+			if _, own := s.Offers[register.Own]; !own {
+				s.Models = slices.Clone(s.Models)
+				for i := range s.Models {
+					s.Models[i].ID = s.ID + "/" + s.Models[i].ID
+				}
+			}
 			s.Offers, s.Env, s.GetKey = nil, "", ""
 			out.Providers = append(out.Providers, s)
 		}

@@ -79,6 +79,13 @@ export async function standIn() {
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (path === '/healthz') await later(s.healthTakes);
     if (path === '/healthz') return json({ ok: true, sessions: s.sessions.length, container_runtime: s.runtime, version: s.version, profile: { auth: s.auth } });
+    const [, spender] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/money$/) ?? [];
+    if (spender) {
+      s.answers.push(body);
+      if (body.usd <= 2) return json({ error: '$2.10 are used already. Say more than that' }, 400);
+      s.sessions = s.sessions.map((x) => (x.name === spender ? { ...x, stat_sheet: { token_budget_usd: body.usd } } : x));
+      return json({ delivered: true });
+    }
     const [, planner] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/plan$/) ?? [];
     if (planner) {
       s.answers.push(body);

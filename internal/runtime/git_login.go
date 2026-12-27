@@ -240,7 +240,7 @@ func readCloneServers(stateDir string) (all map[string][]string, err error) {
 }
 
 // notToCommit are the files that Agenity puts into the folder of an agent.
-var notToCommit = []string{".mcp.json", "graphify-out/"}
+var notToCommit = []string{".mcp.json", "graphify-out/", ".agenity/"}
 
 var (
 	urlLine  = regexp.MustCompile(`(?mi)^[ \t]*(?:push)?url[ \t]*=.*$`)

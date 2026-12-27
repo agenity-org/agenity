@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -306,7 +307,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -316,6 +317,7 @@ func (s *Server) toolList() []map[string]any {
 				"team":  map[string]any{"type": "string"},
 				"role":  map[string]any{"type": "string"},
 				"cwd":   map[string]any{"type": "string"},
+				"usd":   map[string]any{"type": "number"},
 			},
 		}},
 		{"name": "agenity.assign", "description": "For an orchestrator: change a session's team and role. Args: name, team, role (for example 'worker', 'reviewer', 'tester' or 'architect'; only a person makes, changes or stops a shepherd or an orchestrator).", "inputSchema": map[string]any{
@@ -641,6 +643,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	case "spawn":
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd string
+			USD                                 float64
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -656,7 +659,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Team:      cmp.Or(a.Team, s.ownTeam(w)),
 			Role:      role,
 			Cwd:       a.Cwd,
-			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model},
+			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model, TokenBudgetUSD: max(a.USD, 0)},
 		})
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
@@ -693,11 +696,18 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		infos := s.rt.List()
 		var out []map[string]any
 		for _, info := range infos {
-			out = append(out, map[string]any{
+			one := map[string]any{
 				"name": info.Name, "agent": info.AgentSlug, "team": info.Team,
 				"role": info.Role, "paused": info.Paused,
 				"shepherding": info.Shepherding, "created_at": info.CreatedAt,
-			})
+			}
+			if info.Spent != nil { // in US dollars, with all that it started
+				one["usd_used"] = math.Round((info.Spent.USD+info.SpentBelow.USD)*1e4) / 1e4
+				if most := info.StatSheet.TokenBudgetUSD; most > 0 {
+					one["usd_most"] = most
+				}
+			}
+			out = append(out, one)
 		}
 		// #671 — merge in #669 externally-registered A2A peers so
 		// discovery surfaces the full team membership (not just
