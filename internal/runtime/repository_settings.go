@@ -622,6 +622,9 @@ func (r *Runtime) holdSettings(spec SpawnSpec, argv, env []string, home, file st
 	if _, set := given[settingsHelper]; !set && helper != "" {
 		given[settingsHelper] = helper
 	}
+	if spec.use.name != "" {
+		given["statusLine"] = r.statusLine(spec, given, personal)
+	}
 	body, err := json.Marshal(given)
 	if err != nil {
 		return nil, err

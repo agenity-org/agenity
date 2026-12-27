@@ -572,7 +572,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, ticketTools()...)
+	}, append(ticketTools(), shiftTools()...)...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -1232,6 +1232,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
+	case "hand_over", "take_over", "look_back":
+		resp.Result, resp.Error = s.shiftCall(name, args, w)
 	default:
 		resp.Error = &rpcErr{Code: -32601, Message: "unknown tool: " + name}
 	}

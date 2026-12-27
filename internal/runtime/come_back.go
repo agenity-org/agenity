@@ -100,6 +100,7 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		r.desiredRepo = nil
 		return err
 	}
+	var over changed
 	for _, row := range rows {
 		d, err := desiredOf(row)
 		if err != nil {
@@ -122,8 +123,11 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		default:
 			d.state, d.lastError = stateQueued, ""
 		}
-		r.desired[d.id] = d
+		if r.desired[d.id] = d; d.led != "" { // the next lead has all that it wrote down
+			over.gone = append(over.gone, d)
+		}
 	}
+	_ = r.changeLocked(over)
 	r.loadTeamsLocked(teams) // before the first one starts: the text of its team names the others
 	// Their sessions of the last run are over. The agents are shown instead.
 	ids, _ := r.sessionsRepo.List(ctx)
@@ -305,6 +309,7 @@ func (r *Runtime) startAgain(d *desired, goesOn bool) (*SessionInfo, *session.Se
 		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
 	})
 	r.tellWhatIsOpen(info, spec.storedAccount())
+	r.tellToBegin(d, info)
 	r.mu.Lock()
 	loop := r.shepherdLoops[spec.Name]
 	if loop == nil && d.rounds {

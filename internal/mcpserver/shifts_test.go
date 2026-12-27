@@ -1,0 +1,41 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// While the lead changes, one of the two starts agents and speaks with the person. A tool that is
+// new is one of the lead alone until somebody writes it down as another.
+func TestOnlyOneLeads(t *testing.T) {
+	next, before := runtime.Standing{Takes: "lead"}, runtime.Standing{Led: "lead"}
+	to := func(name string) json.RawMessage { b, _ := json.Marshal(map[string]string{"name": name}); return b }
+	for tool := range rights {
+		reads := false
+		switch tool {
+		case "spawn", "spawn_worker", "propose_plan", "write_ticket", "alert_human", "stop_session", "pause", "hand_over", "note", "record_event",
+			"assign", "create_team", "join_team", "leave_team", "grant_channel", "set_review_axis", "set_scorecard", "record_verdict":
+		default:
+			reads = true
+		}
+		if may := notTheLead(tool, to("lead"), next) == ""; may != reads {
+			t.Errorf("the next lead may use %s: %v", tool, may)
+		}
+		if may := notTheLead(tool, to("lead"), before) == ""; may != (tool == "get_task" || tool == "send_to_session") {
+			t.Errorf("the lead of before may use %s: %v", tool, may)
+		}
+		if why := notTheLead(tool, to("lead"), runtime.Standing{}); why != "" {
+			t.Errorf("an agent in no shift: %s", why)
+		}
+	}
+	for _, person := range []string{"operator", "human"} {
+		if notTheLead("send_to_session", to(person), next) == "" || notTheLead("send_to_session", to(person), before) == "" {
+			t.Errorf("one that does not lead writes to %s", person)
+		}
+	}
+	if notTheLead("send_to_session", to("helper"), before) == "" {
+		t.Error("the lead of before writes to a helper")
+	}
+}

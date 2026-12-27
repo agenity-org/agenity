@@ -38,6 +38,8 @@ type Plan struct {
 	Uncounted []string  `json:"uncounted,omitempty"`
 	At        time.Time `json:"at,omitzero"`      // the last change of State
 	Before    *Plan     `json:"before,omitempty"` // what a person approved holds until they approve another one
+	// Term is the number of its lead. It only grows: each one that takes over gets the next.
+	Term int `json:"term,omitempty"`
 
 	needsMoney bool // something in it is counted
 }
@@ -85,7 +87,7 @@ func (r *Runtime) ProposePlan(by Caller, p Plan) error {
 		return d.moreThan()
 	}
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
-	p.State, p.At, p.Before = PlanWaits, time.Now().UTC(), d.plan.holds()
+	p.State, p.At, p.Before, p.Term = PlanWaits, time.Now().UTC(), d.plan.holds(), d.plan.Term
 	return r.planLocked(d, &p)
 }
 
@@ -177,7 +179,9 @@ func (r *Runtime) AnswerPlan(lead string, at time.Time, yes bool, together int, 
 	p := *d.plan
 	if p.At = time.Now().UTC(); !yes {
 		if p.State = PlanNone; p.Before != nil {
+			term := p.Term
 			p = *p.Before
+			p.Term = term
 		}
 		return p, r.planLocked(d, &p)
 	}
@@ -277,6 +281,8 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 	}
 	if by := r.desired[spec.startedBy]; by != nil && by.leadGone != "" {
 		return fmt.Errorf("%w: %q led this work and is gone. Only a person starts another agent now", ErrPlan, by.leadGone)
+	} else if by != nil && (by.led != "" || by.took != nil && by.took.From != "") {
+		return fmt.Errorf("%w: only the lead starts others, and you are not it", ErrPlan) // see shifts.go
 	}
 	program, model := spec.AgentSlug, spec.StatSheet.ModelTier
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {

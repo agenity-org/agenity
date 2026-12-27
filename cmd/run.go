@@ -393,6 +393,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	daemonDeliverer.SetTaskStore(store.Tasks(), "daemon")
 	daemonDeliverer.OnMessage(runtimehttp.RememberMembers(rt, store.Channels()))
 	rt.OnAnswer(runtimehttp.KeepAnswers(rt, store.Channels()))
+	rt.OnSent(daemonDeliverer.SentSince)
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
 	projects, err := openProjects(rt, daemonDeliverer, store.Tasks(), stateDir, runFlagHubURL, runFlagOrgID)
@@ -432,6 +433,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 	}()
 	go rt.FollowClaudeAccounts(shepCtx)
+	go rt.FollowShifts(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),

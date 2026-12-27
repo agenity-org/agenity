@@ -1,0 +1,1145 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// Shifts: the agents of one subscription hand the work over to those of the next.
+//
+// A person can have several subscriptions. Each agent stays on its own, and no sign-in and no
+// conversation ever moves. When a subscription is nearly used up (shift_when.go), another
+// agent on another one goes on, and what it needs lies outside the heads: the commits, the
+// tickets, the plan, and a note of at most one page.
+//
+//	a helper   is told to finish, or to commit, to write its ticket and to leave a note. Then
+//	           another one is in its place: the same name, folder, branch and tickets.
+//	the lead   comes last. The next one starts beside it, reads, asks it what is open, and says
+//	           that it is ready. Then it is the lead, in one step.
+//
+// A lead has a number that only grows (Plan.Term). The step is one change of the table
+// (changeLocked): before it the old one leads, after it the new one, and there is no moment
+// with two or with none, whatever ends the daemon. What the old one still sends as the lead is
+// refused, because the right belongs to the agent and not to its name (Standing.Led).
+//
+// Where a hand-over stands is saved with its agent. FollowShifts looks at it again and again,
+// and does what is missing. So after a restart it goes on where it was, and each step can be
+// done twice.
+
+// shifts is what the daemon knows about them. mu guards it.
+type shifts struct {
+	shiftBook
+	rules   ShiftRules
+	every   time.Duration // how often it looks
+	quiet   time.Duration // an agent that printed nothing for this long has ended its turn
+	wake    chan struct{}
+	closing map[string]bool      // the subscriptions that get no new agent
+	bad     map[string]time.Time // where an agent could not start, until it is tried again
+	later   map[string]time.Time // the agents that could not hand over, the same
+	saved   time.Time            // when the meters were written
+	sent    func(name string, since time.Time) []SentMessage
+}
+
+// SentMessage is one that an agent got.
+type SentMessage struct{ ID, From string }
+
+func (s *shifts) meterOf(account string) *meter {
+	if s.Meters == nil {
+		s.Meters = map[string]*meter{}
+	}
+	if s.Meters[account] == nil {
+		s.Meters[account] = &meter{}
+	}
+	return s.Meters[account]
+}
+
+// shift stands with an agent that is to hand over.
+type shift struct {
+	Asked time.Time `json:"asked,omitzero"`  // when it was told
+	Note  string    `json:"note,omitempty"`  // what it wrote, or what Agenity says in its place
+	Made  bool      `json:"made,omitempty"`  // it wrote none
+	Begin bool      `json:"begin,omitempty"` // something is open, so the next one begins at once
+	Next  string    `json:"next,omitempty"`  // the ID of the one that will be the lead
+	Tries int       `json:"tries,omitempty"`
+
+	in string // the session in which it was told
+}
+
+// took stands with an agent that goes on with the work of another one.
+type took struct {
+	Name   string    `json:"name"` // of that one
+	On     string    `json:"on"`   // the subscription that it worked on
+	Text   string    `json:"text"` // what the briefing says about it, with the note
+	Note   string    `json:"note"`
+	At     time.Time `json:"at"`
+	Since  time.Time `json:"since,omitzero"` // what came since then, that one may not have answered
+	Begin  bool      `json:"begin,omitempty"`
+	From   string    `json:"from,omitempty"`   // the ID of the lead, as long as that one leads
+	Worked bool      `json:"worked,omitempty"` // it runs; until then it can go elsewhere
+}
+
+// earlier is where the conversation of an agent lies whose work another one goes on with.
+type earlier struct {
+	Home       string `json:"home"`
+	ClaudeHome string `json:"claude_home,omitempty"`
+	Talk       string `json:"talk,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	At         string `json:"at,omitempty"`
+	Real       string `json:"real,omitempty"`
+}
+
+const (
+	mostBefore = 8                // conversations that can be looked up
+	answersFor = 10 * time.Minute // so long the earlier lead answers the next one
+	triedAgain = 30 * time.Minute // after a hand-over that did not work
+	mostTries  = 3
+)
+
+// The three kinds of agents in a shift, as the page gets them (SessionInfo.Shift).
+const (
+	shiftHandsOver = "hands_over"
+	shiftNext      = "next"
+	shiftBefore    = "before"
+)
+
+func (d *desired) inShift() string {
+	switch {
+	case d.led != "":
+		return shiftBefore
+	case d.took != nil && d.took.From != "":
+		return shiftNext
+	case d.shift != nil:
+		return shiftHandsOver
+	}
+	return ""
+}
+
+// leadsNowLocked says whether an agent hands over as a lead does: beside the next one.
+func (r *Runtime) leadsNowLocked(d *desired) bool {
+	is, _ := r.standingLocked(d.spec.Name)
+	return d.plan != nil || is.Is(RoleMemberOrchestrator)
+}
+
+// FollowShifts looks after the subscriptions until ctx ends.
+func (r *Runtime) FollowShifts(ctx context.Context) {
+	for {
+		r.lookAtShifts(time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(r.shifts.every):
+		case <-r.shifts.wake:
+		}
+	}
+}
+
+func (r *Runtime) wakeShifts() {
+	select {
+	case r.shifts.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runtime) lookAtShifts(now time.Time) {
+	halts := r.halted()
+	halted := map[string]*Halt{} // by the ID of the agent
+	for info, h := range halts {
+		if r.stillHalted(info, h) != nil {
+			halted[info.AgentID] = h
+		}
+	}
+	on := r.readMeters(now, halts)
+	room := r.rooms(now)
+	r.beginShifts(now, on, room, halted)
+	r.goOnAfterReset(now, halted)
+
+	r.mu.Lock()
+	if r.stopping {
+		r.mu.Unlock()
+		return
+	}
+	var all []*desired
+	for _, d := range r.desired {
+		if d.shift != nil || d.took != nil && !d.took.Worked || d.led != "" {
+			all = append(all, d)
+		}
+	}
+	r.mu.Unlock()
+	var under sync.WaitGroup // to end an agent takes some seconds
+	for _, d := range all {
+		under.Go(func() { r.goOnWithShift(d, now, room, halted[d.id]) })
+	}
+	under.Wait()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(r.shifts.saved) > time.Minute && len(r.shifts.Meters) > 0 {
+		r.shifts.saved = now
+		if err := r.shifts.write(r.stateDir); err != nil {
+			fmt.Fprintf(os.Stderr, "[agenity-shifts] how full the subscriptions are is not kept: %v\n", err)
+		}
+	}
+}
+
+// ─── which subscription is next ──────────────────────────────────
+
+// What a person lets a subscription be used for.
+const (
+	ForAll     = ""
+	ForLeads   = "lead"
+	ForHelpers = "helpers"
+)
+
+// room is a subscription of Claude, and what is left of it.
+type room struct {
+	id, name string
+	use      string
+	used     float64   // per cent
+	reset    time.Time // when it is fresh again, zero when that is not known
+	works    bool      // somebody is signed in
+	closed   bool      // it gets no new agent now
+}
+
+func (s room) allows(lead bool) bool {
+	return s.use == ForAll || lead && s.use == ForLeads || !lead && s.use == ForHelpers
+}
+
+// rooms are the subscriptions with the most room first. Of one that nobody works on nobody
+// says how full it is, and that is the best sign that it is empty. Of those that are alike the
+// newest one comes first, and that of this computer last.
+func (r *Runtime) rooms(now time.Time) (all []room) {
+	accounts := r.ClaudeAccounts()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range accounts {
+		used, reset, _ := r.shifts.meterOf(a.ID).used(now)
+		if !reset.After(now) {
+			reset = time.Time{}
+		}
+		all = append(all, room{id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
+			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.bad[a.ID].After(now)})
+	}
+	slices.SortStableFunc(all, func(a, b room) int {
+		if by := cmp.Compare(a.used, b.used); by != 0 {
+			return by
+		}
+		last := func(s room) int {
+			if s.id == hostAccount {
+				return 1
+			}
+			return 0
+		}
+		return cmp.Or(cmp.Compare(last(a), last(b)), slices.IndexFunc(accounts, func(x ClaudeAccount) bool { return x.ID == b.id })-
+			slices.IndexFunc(accounts, func(x ClaudeAccount) bool { return x.ID == a.id }))
+	})
+	return all
+}
+
+// next is the subscription that an agent of from hands over to, "" when none has room. One
+// that is about as full itself is none.
+func (r *Runtime) next(all []room, from string, lead bool) string {
+	for _, s := range all {
+		if s.id != from && s.works && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) {
+			return s.id
+		}
+	}
+	return ""
+}
+
+// nameIn is a subscription in a sentence for a person.
+func nameIn(all []room, id string) string {
+	for _, s := range all {
+		if s.id == id {
+			return fmt.Sprintf("%q", s.name)
+		}
+	}
+	return "another subscription"
+}
+
+// otherMaker is a helper on the subscription of another maker. It has to be one of the kinds
+// that a person approved, of a program that signs in to its maker itself.
+func (r *Runtime) otherMaker(d *desired) (PlannedAgent, bool) {
+	var planned []PlannedAgent
+	r.mu.Lock()
+	for _, id := range d.above() {
+		if lead := r.desired[id]; lead != nil && lead.plan.holds() != nil {
+			planned = lead.plan.holds().Agents
+			break
+		}
+	}
+	r.mu.Unlock()
+	if len(planned) == 0 {
+		return PlannedAgent{}, false
+	}
+	c := r.Choices().ForAgents()
+	for _, a := range planned {
+		i := slices.IndexFunc(c.Programs, func(p ProgramChoice) bool { return p.ID == a.Program })
+		if i < 0 || register.IsClaude(a.Program) {
+			continue
+		}
+		for _, s := range c.Providers {
+			p, _ := register.Current().Provider(s.ID)
+			if c.Programs[i].Providers[s.ID] == register.Own && p.Env == "" && c.Programs[i].takes([]ProviderChoice{s}, a.Model) == nil {
+				return a, true
+			}
+		}
+	}
+	return PlannedAgent{}, false
+}
+
+// ─── the beginning, and the pause ────────────────────────────────
+
+// beginShifts marks the agents that hand over now. Where nothing is free, or a person does not
+// want it, they pause until their subscription is fresh again.
+func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room, halted map[string]*Halt) {
+	r.mu.Lock()
+	for account := range r.shifts.closing {
+		if len(on[account]) == 0 {
+			delete(r.shifts.closing, account)
+		}
+	}
+	r.mu.Unlock()
+	for account, ids := range on {
+		var pause []*desired
+		elsewhere := map[string]bool{} // who can go on with another maker
+		if r.next(all, account, false) == "" {
+			for _, id := range ids {
+				r.mu.Lock()
+				d := r.desired[id]
+				r.mu.Unlock()
+				if d != nil {
+					_, elsewhere[id] = r.otherMaker(d)
+				}
+			}
+		}
+		r.mu.Lock()
+		var leads, helpers []*desired
+		for _, id := range ids {
+			if d := r.desired[id]; d == nil {
+			} else if r.leadsNowLocked(d) {
+				leads = append(leads, d)
+			} else {
+				helpers = append(helpers, d)
+			}
+		}
+		takes := r.shifts.rules.planned(r.shifts.Took)
+		if len(leads) > 0 && len(helpers) > 0 { // one after the other
+			takes *= 2
+		}
+		m := r.shifts.meterOf(account)
+		due := r.shifts.rules.HandOver(now, m.quotas(), len(ids), takes)
+		if r.shifts.closing == nil {
+			r.shifts.closing = map[string]bool{}
+		}
+		r.shifts.closing[account] = due
+		if !due {
+			r.mu.Unlock()
+			continue
+		}
+		_, reset, _ := m.used(now)
+		var begin []*desired
+		for _, d := range append(helpers, leads...) {
+			if d.shift != nil || d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) {
+				continue
+			}
+			lead := r.leadsNowLocked(d)
+			if !r.shifts.Off && (r.next(all, account, lead) != "" || !lead && elsewhere[d.id]) {
+				d.shift, d.rests = &shift{}, nil
+				begin = append(begin, d)
+			} else if d.rests == nil {
+				d.rests = &reset
+				pause = append(pause, d)
+			}
+		}
+		_ = r.changeLocked(changed{agents: append(begin, pause...)}) // what is not saved is saved with the next change
+		off := r.shifts.Off
+		r.mu.Unlock()
+		if len(begin) > 0 {
+			r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s is nearly used up: %s hand over", nameIn(all, account), namesOf(begin))})
+		}
+		r.pause(pause, account, reset, all, off, halted)
+	}
+}
+
+func namesOf(agents []*desired) string {
+	var names []string
+	for _, d := range agents {
+		names = append(names, d.spec.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// pause tells agents that they wait until then, and the person, once.
+func (r *Runtime) pause(agents []*desired, account string, until time.Time, all []room, off bool, halted map[string]*Halt) {
+	if len(agents) == 0 {
+		return
+	}
+	for _, d := range agents {
+		if halted[d.id] == nil { // else it cannot do anything
+			r.sayTo(d, pauseText)
+		}
+	}
+	r.mu.Lock()
+	known := !r.shifts.Told[account].Before(until.Add(-5 * time.Minute))
+	r.mu.Unlock()
+	if known {
+		return
+	}
+	why := "No other subscription has room for them. "
+	if off {
+		why = ""
+	}
+	r.tellPerson(agents[len(agents)-1], fmt.Sprintf("%s is nearly used up. %sYour agents on it pause, and go on by themselves %s.", nameIn(all, account), why, timeFor(until)))
+	_ = r.changeShiftBook(func(b *shiftBook) {
+		if b.Told == nil {
+			b.Told = map[string]time.Time{}
+		}
+		b.Told[account] = until
+	})
+}
+
+// timeFor is a time in a line for the person. Only the page knows what the clock says where
+// the person is, and it writes that in its place.
+func timeFor(t time.Time) string { return "at " + t.UTC().Truncate(time.Minute).Format(time.RFC3339) }
+
+// tellPerson puts a quiet line into the Talk of the team of d.
+func (r *Runtime) tellPerson(d *desired, body string) {
+	r.mu.Lock()
+	name := d.spec.Name
+	r.mu.Unlock()
+	r.HumanInbox(name, "[shift] "+body)
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: body, Meta: map[string]any{"name": name}})
+}
+
+// sayTo types text into the terminal of d, when it runs.
+func (r *Runtime) sayTo(d *desired, text string) {
+	r.mu.Lock()
+	id := r.byName[d.spec.Name]
+	r.mu.Unlock()
+	r.typeTo(id, text)
+}
+
+// goOnAfterReset lets the agents go on whose subscription is fresh again. claude-code does not
+// do that by itself: at the limit it ends its turn.
+func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
+	r.mu.Lock()
+	var c changed
+	var goOn []*desired
+	for _, d := range r.desired {
+		h := halted[d.id]
+		switch {
+		case d.led != "":
+		case d.rests == nil && h != nil && h.Kind == HaltLimit && d.shift == nil:
+			d.rests = h.Until
+			c.agents = append(c.agents, d)
+		case d.rests != nil && !d.rests.After(now) && h == nil && d.state == stateRuns && r.sessions[r.byName[d.spec.Name]] != nil:
+			d.rests = nil
+			if d.shift != nil && d.shift.Next == "" { // nothing had room for the next one
+				d.shift = nil
+			}
+			c.agents = append(c.agents, d)
+			goOn = append(goOn, d)
+		}
+	}
+	if len(c.agents) > 0 {
+		_ = r.changeLocked(c)
+	}
+	r.mu.Unlock()
+	for _, d := range goOn {
+		r.sayTo(d, goOnText)
+	}
+}
+
+// ─── one agent ───────────────────────────────────────────────────
+
+// goOnWithShift does the next step for one agent that is in a shift.
+func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) {
+	r.mu.Lock()
+	info := r.info[r.byName[d.spec.Name]]
+	runs := d.state == stateRuns && info != nil && !info.Exited
+	switch {
+	case r.desired[d.id] != d:
+		r.mu.Unlock()
+		return
+	case d.led != "":
+		over := !runs || h != nil || now.After(d.ends) || r.desired[d.led] == nil
+		r.mu.Unlock()
+		if over {
+			r.remove(d)
+		}
+		return
+	case d.took != nil && d.took.From != "":
+		from := r.desired[d.took.From]
+		lost := from == nil || from.shift == nil || from.shift.Next != d.id
+		r.mu.Unlock()
+		if lost { // somebody stopped or removed that lead: there is nothing to take over
+			r.remove(d)
+		}
+		return
+	case d.took != nil && !d.took.Worked && d.shift == nil:
+		r.settledLocked(d, info, runs, now, all, h)
+		r.mu.Unlock()
+		return
+	case d.shift == nil:
+		r.mu.Unlock()
+		return
+	case d.stopped || d.state == stateOff:
+		d.shift = nil
+		_ = r.saveLocked(d)
+		r.mu.Unlock()
+		return
+	}
+	lead := r.leadsNowLocked(d)
+	if lead && d.shift.Asked.IsZero() && d.shift.Note == "" && r.helpersHandOverLocked(d) {
+		r.mu.Unlock()
+		return // the lead comes last
+	}
+	from := d.spec.ClaudeAccount
+	if d.shift.Note == "" && !r.noteLocked(d, info, runs, lead, now, h) {
+		text := ""
+		if runs && d.shift.in != info.ID { // also when it came back meanwhile
+			d.shift.in, d.shift.Asked = info.ID, now
+			_ = r.saveLocked(d)
+			text = askText(lead, r.shifts.rules.planned(r.shifts.Took))
+		}
+		r.mu.Unlock()
+		if text != "" {
+			r.sayTo(d, text)
+		}
+		return
+	}
+	r.mu.Unlock()
+	if lead {
+		r.nextLead(d, now, all)
+	} else {
+		r.nextHelper(d, from, now, all)
+	}
+}
+
+// remove ends an agent that has nothing to do any more.
+func (r *Runtime) remove(d *desired) {
+	r.mu.Lock()
+	name := d.spec.Name
+	r.mu.Unlock()
+	if err := r.StopFor("runtime", name); err != nil && !errors.Is(err, ErrBusy) {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
+	}
+}
+
+// settledLocked notes that a new agent works, or sends it elsewhere when it cannot start on its
+// subscription. It has done nothing yet, so nothing is lost.
+func (r *Runtime) settledLocked(d *desired, info *SessionInfo, runs bool, now time.Time, all []room, h *Halt) {
+	signIn := h != nil && h.Kind == HaltSignIn || d.halt != nil && d.halt.Kind == HaltSignIn
+	switch from := d.spec.ClaudeAccount; {
+	case (d.state == stateFailed || signIn) && r.next(all, from, false) != "":
+		r.isBadLocked(from, now)
+		d.shift = &shift{Asked: d.took.Since, Note: d.took.Note, Made: true}
+	case runs && h == nil && now.Sub(info.CreatedAt) > time.Minute:
+		d.took.Worked = true
+	default:
+		return
+	}
+	_ = r.saveLocked(d)
+}
+
+func (r *Runtime) isBadLocked(account string, now time.Time) {
+	if r.shifts.bad == nil {
+		r.shifts.bad = map[string]time.Time{}
+	}
+	r.shifts.bad[account] = now.Add(triedAgain)
+}
+
+func (r *Runtime) helpersHandOverLocked(lead *desired) bool {
+	for _, d := range r.desired {
+		if d.shift != nil && d.spec.ClaudeAccount == lead.spec.ClaudeAccount && slices.Contains(d.above(), lead.id) {
+			return true
+		}
+	}
+	return false
+}
+
+// noteLocked says whether nobody waits for the note of d any more, and then writes one in its
+// place: it cannot write one, it took too long, or it ended its turn without one, which a
+// helper does whose piece is done.
+func (r *Runtime) noteLocked(d *desired, info *SessionInfo, runs, lead bool, now time.Time, h *Halt) bool {
+	sh := d.shift
+	told := runs && sh.in == info.ID
+	switch {
+	case h != nil, d.state == stateFailed,
+		told && now.Sub(sh.Asked) > r.shifts.rules.planned(r.shifts.Took):
+		sh.Note, sh.Begin = noNote, true
+	case told && now.Sub(sh.Asked) > r.shifts.quiet && r.quietLocked(d, now) > r.shifts.quiet:
+		sh.Note, sh.Begin = quietNote, lead
+	default:
+		return false
+	}
+	sh.Made = true
+	if sh.Asked.IsZero() {
+		sh.Asked = now
+	}
+	if h != nil && h.Answered != nil && h.Answered.Before(sh.Asked) {
+		sh.Asked = *h.Answered // what came since then has no answer
+	}
+	_ = r.saveLocked(d)
+	return true
+}
+
+// HandOver takes the note of an agent that Agenity told to hand over.
+func (r *Runtime) HandOver(by Caller, note string) error {
+	note = strings.TrimSpace(note)
+	defer r.wakeShifts()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[by.ID]
+	switch {
+	case by.ID == "" || d == nil || d.shift == nil:
+		return errors.New("nobody asked you to hand over. Go on with your work")
+	case d.shift.Note != "":
+		return errors.New("your note is there already. End your turn")
+	case note == "":
+		return errors.New("note: write what somebody has to know who knows nothing of this work")
+	case len([]rune(note)) > mostNote:
+		return fmt.Errorf("note: it has %d characters, and at most %d fit on its page. What is in the tickets or in a commit does not belong into it", len([]rune(note)), mostNote)
+	}
+	was := *d.shift
+	if d.shift.Asked.IsZero() {
+		d.shift.Asked = time.Now()
+	}
+	d.shift.Note, d.shift.Begin = note, true
+	if err := r.saveLocked(d); err != nil {
+		*d.shift = was
+		return err
+	}
+	return nil
+}
+
+// HandOverNow is a person's word that the agents of a subscription hand over, whatever is left
+// of it. It returns how many begin.
+func (r *Runtime) HandOverNow(account string) (int, error) {
+	if !r.hasAccount(account) {
+		return 0, ErrNoSuchAccount
+	}
+	all := r.rooms(time.Now())
+	defer r.wakeShifts()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var begin []*desired
+	there, under := 0, 0
+	for _, d := range r.desired {
+		if !register.IsClaude(d.spec.AgentSlug) || d.spec.ClaudeAccount != account || d.stopped || d.state == stateOff {
+			continue
+		}
+		there++
+		if d.inShift() != "" {
+			under++
+		} else if r.next(all, account, r.leadsNowLocked(d)) != "" {
+			d.shift, d.rests = &shift{}, nil
+			begin = append(begin, d)
+		}
+	}
+	switch {
+	case there == 0:
+		return 0, errors.New("no agent works with this subscription")
+	case len(begin) == 0 && under > 0:
+		return 0, errors.New("its agents hand over already")
+	case len(begin) == 0:
+		return 0, errors.New("none of your other subscriptions can take them over now: each one is nearly used up, needs a sign-in, or is not for this work")
+	}
+	if err := r.changeLocked(changed{agents: begin}); err != nil {
+		for _, d := range begin {
+			d.shift = nil
+		}
+		return 0, err
+	}
+	return len(begin), nil
+}
+
+// UseFor sets what a subscription is for.
+func (r *Runtime) UseFor(account, use string) error {
+	if !r.hasAccount(account) {
+		return ErrNoSuchAccount
+	}
+	if !slices.Contains([]string{ForAll, ForLeads, ForHelpers}, use) {
+		return fmt.Errorf("a subscription is for %q, for %q, or for both", ForLeads, ForHelpers)
+	}
+	return r.changeShiftBook(func(b *shiftBook) {
+		if b.Use == nil {
+			b.Use = map[string]string{}
+		}
+		if b.Use[account] = use; use == ForAll {
+			delete(b.Use, account)
+		}
+	})
+}
+
+// HandsOver turns the hand-over by itself on and off. Without it the agents pause.
+func (r *Runtime) HandsOver(on bool) error {
+	defer r.wakeShifts()
+	return r.changeShiftBook(func(b *shiftBook) { b.Off = !on })
+}
+
+// ─── the next one ────────────────────────────────────────────────
+
+// successorLocked is a new agent that goes on where d stands. The caller puts it in the list.
+func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all []room) *desired {
+	n := &desired{
+		id: uuid.NewString(), spec: d.spec, created: d.created, repo: d.repo, tickets: d.tickets, icon: d.icon,
+		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, spent: d.spent, below: d.below, state: stateQueued,
+		volume: cmp.Or(d.volume, volumeOf(d.id)),
+		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
+		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
+	}
+	if d.took != nil && !d.took.Worked && d.shift.Made { // that one did nothing
+		n.before = d.before
+		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
+	}
+	n.before = n.before[:min(len(n.before), mostBefore)]
+	n.spec.ClaudeTokenID, n.spec.ClaudeAccount = "", account
+	return n
+}
+
+func volumeOf(agent string) string {
+	id, err := uuid.Parse(agent)
+	if err != nil {
+		return ""
+	}
+	return agententity.PVCName(id)
+}
+
+// nextHelper puts a new agent in the place of d, under its name and in its folder, and ends d.
+func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room) {
+	account := r.next(all, from, false)
+	var other PlannedAgent
+	if account == "" {
+		var ok bool
+		if other, ok = r.otherMaker(d); !ok {
+			r.noRoomFor(d, now, all)
+			return
+		}
+	} else if !r.signInOf(account, true).signedIn {
+		r.mu.Lock()
+		r.isBadLocked(account, now)
+		r.mu.Unlock()
+		return // the next look takes another one
+	}
+	r.mu.Lock()
+	name, listed := d.spec.Name, r.info[r.byName[d.spec.Name]] != nil
+	starts := !listed && (r.byName[name] != "" || d.state == stateStarting)
+	r.mu.Unlock()
+	release := func() {}
+	session := ""
+	if starts {
+		return
+	} else if listed {
+		agents, free, err := r.claim(name)
+		if err != nil {
+			return // somebody restarts or stops it
+		}
+		release, session = free, agents[0].ID
+	}
+	r.mu.Lock()
+	if r.desired[d.id] != d || d.shift == nil || d.stopped || !listed && d.state == stateStarting {
+		r.mu.Unlock()
+		release()
+		return
+	}
+	n := r.successorLocked(d, now, account, all)
+	n.home, n.place, n.claudeHome = d.home, d.place, d.claudeHome // it is there alone
+	if other.Program != "" {
+		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
+	}
+	n.took.Text = r.helperText(n)
+	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
+	r.desired[n.id] = n
+	below, undo := r.belongToLocked(d.id, n.id)
+	err := r.changeLocked(changed{agents: append(below, n), gone: []*desired{d}})
+	if err != nil {
+		undo()
+		delete(r.desired, n.id)
+		r.desired[d.id] = d
+	}
+	r.mu.Unlock()
+	if err == nil && session != "" {
+		if err := r.stop(name, session); err != nil {
+			fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
+		}
+	}
+	release()
+	if err != nil {
+		return // nothing changed, and it is tried again
+	}
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account)), Meta: map[string]any{"name": name}})
+	if !made {
+		r.measured(now.Sub(asked))
+	}
+	if byPerson { // of the others the lead tells what matters
+		r.tellPerson(n, r.goesOnText("A new agent goes on with this", n.spec.ClaudeAccount, from, all))
+	}
+	r.startsNow(n)
+}
+
+// goesOnText is the one line that the person reads: on which subscription somebody goes on,
+// and when the last one is fresh again.
+func (r *Runtime) goesOnText(who, account, before string, all []room) string {
+	line := fmt.Sprintf("%s, on %s.", who, nameIn(all, account))
+	for _, s := range all {
+		if s.id == before && s.used >= r.shifts.rules.From && !s.reset.IsZero() {
+			line += fmt.Sprintf(" %q is fresh again %s.", s.name, timeFor(s.reset))
+		}
+	}
+	return line
+}
+
+// startsNow lets the usual way start a new agent (BringBack), or does it where that does not
+// run.
+func (r *Runtime) startsNow(n *desired) {
+	r.mu.Lock()
+	name, comeBack := n.spec.Name, r.comeBack
+	r.mu.Unlock()
+	if comeBack {
+		select {
+		case r.wake <- struct{}{}:
+		default:
+		}
+	} else if _, err := r.start(name, false); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
+	}
+	r.wakeShifts()
+}
+
+func (r *Runtime) measured(took time.Duration) {
+	_ = r.changeShiftBook(func(b *shiftBook) {
+		b.Took = append(b.Took, took.Round(time.Second))
+		b.Took = b.Took[max(0, len(b.Took)-5):]
+	})
+}
+
+// noRoomFor lets an agent pause whose note is written already.
+func (r *Runtime) noRoomFor(d *desired, now time.Time, all []room) {
+	r.mu.Lock()
+	_, reset, _ := r.shifts.meterOf(d.spec.ClaudeAccount).used(now)
+	account, off, again := d.spec.ClaudeAccount, r.shifts.Off, d.rests == nil
+	if again && reset.After(now) {
+		d.rests = &reset
+		_ = r.saveLocked(d)
+	} else if again { // a person wanted it, and there is no need any more
+		d.shift = nil
+		_ = r.saveLocked(d)
+	}
+	r.mu.Unlock()
+	if !again {
+		return
+	}
+	if reset.After(now) {
+		r.pause([]*desired{d}, account, reset, all, off, map[string]*Halt{d.id: {}})
+	} else {
+		r.sayTo(d, goOnText)
+	}
+}
+
+// belongToLocked makes the agents below one those of another one. undo takes that back.
+func (r *Runtime) belongToLocked(was, now string) (below []*desired, undo func()) {
+	type line struct {
+		startedBy string
+		further   []string
+	}
+	before := map[*desired]line{}
+	for _, d := range r.desired {
+		if !slices.Contains(d.above(), was) {
+			continue
+		}
+		before[d] = line{d.spec.startedBy, d.spec.further}
+		below = append(below, d)
+		if d.spec.startedBy == was {
+			d.spec.startedBy = now
+		}
+		d.spec.further = slices.Clone(d.spec.further)
+		for i, id := range d.spec.further {
+			if id == was {
+				d.spec.further[i] = now
+			}
+		}
+	}
+	return below, func() {
+		for d, one := range before {
+			d.spec.startedBy, d.spec.further = one.startedBy, one.further
+		}
+	}
+}
+
+// nextLead starts the one that will lead beside d, and looks after it until it does.
+func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
+	r.mu.Lock()
+	sh, from := d.shift, d.spec.ClaudeAccount
+	if r.desired[d.id] != d || sh == nil {
+		r.mu.Unlock()
+		return
+	}
+	if n := r.desired[sh.Next]; n != nil {
+		info := r.info[r.byName[n.spec.Name]]
+		since := n.took.At
+		if info != nil && info.CreatedAt.After(since) {
+			since = info.CreatedAt
+		}
+		h := n.halt
+		if info != nil {
+			c := *info
+			r.mu.Unlock()
+			h = r.stillHalted(&c, r.claudeRuntimeExtras(&c).halt)
+			r.mu.Lock()
+		}
+		if n.state != stateFailed && !n.stopped && h == nil && now.Sub(since) < 2*r.shifts.rules.planned(r.shifts.Took) {
+			r.mu.Unlock()
+			return // it reads
+		}
+		failed := n.spec.ClaudeAccount
+		r.isBadLocked(failed, now)
+		r.mu.Unlock()
+		r.remove(n)
+		all = slices.DeleteFunc(slices.Clone(all), func(s room) bool { return s.id == failed })
+		r.mu.Lock()
+	}
+	if d.shift != sh { // it took over at the last moment, or somebody stopped the lead
+		r.mu.Unlock()
+		return
+	}
+	gaveUp := false
+	if sh.Next != "" {
+		sh.Next = ""
+		if sh.Tries++; sh.Tries >= mostTries {
+			d.shift, gaveUp = nil, true
+			if r.shifts.later == nil {
+				r.shifts.later = map[string]time.Time{}
+			}
+			r.shifts.later[d.id] = now.Add(triedAgain)
+		}
+		_ = r.saveLocked(d)
+	}
+	r.mu.Unlock()
+	if gaveUp {
+		r.tellPerson(d, fmt.Sprintf("No next lead could start on another subscription. The lead stays on %s, and this is tried again %s.", nameIn(all, from), timeFor(now.Add(triedAgain))))
+		return
+	}
+
+	account := r.next(all, from, true)
+	if account == "" {
+		r.noRoomFor(d, now, all)
+		return
+	}
+	if !r.signInOf(account, true).signedIn {
+		r.mu.Lock()
+		r.isBadLocked(account, now)
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Lock()
+	if d.shift != sh || r.desired[d.id] != d {
+		r.mu.Unlock()
+		return
+	}
+	n := r.successorLocked(d, now, account, all)
+	is, _ := r.standingLocked(d.spec.Name)
+	n.spec.Name, n.spec.Team, n.spec.Role = r.freeNameLocked(d.spec.Name+"-next"), is.Team, RoleWorker
+	n.spec.startedBy, n.spec.further, n.spec.StatSheet.TokenBudgetUSD = "", nil, 0
+	n.tickets, n.rounds, n.leadGone, n.spent, n.below, n.created = nil, false, "", Spent{}, Spent{}, now
+	n.took.From = d.id
+	r.homeForLocked(n, d.before)
+	n.took.Text = r.leadText(n, d)
+	r.desired[n.id] = n
+	sh.Next = n.id
+	err := r.changeLocked(changed{agents: []*desired{d, n}})
+	if err != nil {
+		delete(r.desired, n.id)
+		sh.Next = ""
+	}
+	r.mu.Unlock()
+	if err == nil {
+		r.startsNow(n)
+	}
+}
+
+// homeForLocked gives an agent that starts beside the one before it a home of its own: that of
+// the one before that when it is free, so that two of them take turns.
+func (r *Runtime) homeForLocked(n *desired, before []earlier) {
+	taken := map[string]bool{}
+	for _, o := range r.everybodyLocked() {
+		taken[o.home], taken[o.place] = true, true
+	}
+	for _, e := range before {
+		if e.Home != "" && !taken[e.Home] && !r.ending[e.Home] {
+			n.home = e.Home
+			break
+		}
+	}
+	n.place = r.placeLocked(n)
+	n.home = cmp.Or(n.home, n.place)
+	n.claudeHome = ""
+	if r.sharedHome() {
+		n.claudeHome = filepath.Join("agents", n.home, "home")
+	}
+}
+
+func (r *Runtime) freeNameLocked(want string) string {
+	name := want
+	for n := 2; r.byName[name] != "" || r.wantedLocked(name) != nil; n++ {
+		name = fmt.Sprintf("%s-%d", want, n)
+	}
+	return name
+}
+
+// TakeOver makes the agent that calls the lead, when it is the next one. It returns what it
+// has to know. After this one step the last one only answers it.
+func (r *Runtime) TakeOver(by Caller) (say string, err error) {
+	r.mu.Lock()
+	n := r.desired[by.ID]
+	switch {
+	case by.ID == "" || n == nil || n.took == nil:
+		err = errors.New("there is nothing for you to take over")
+	case n.took.From == "":
+		err = errors.New("you have taken over already. Go on with the work")
+	default:
+		if old := r.desired[n.took.From]; old == nil || old.shift == nil || old.shift.Next != n.id {
+			err = errors.New("the lead that you were to take over from goes on, or is gone. End your turn")
+		}
+	}
+	if err != nil {
+		r.mu.Unlock()
+		return "", err
+	}
+	old := r.desired[n.took.From]
+	asked, made, was := old.shift.Asked, old.shift.Made, n.spec.Name
+	if err = r.leadsNextLocked(old, n); err != nil {
+		r.mu.Unlock()
+		return "", fmt.Errorf("%w. You do not lead yet. Call this again in a minute", err)
+	}
+	name, last, account, before := n.spec.Name, old.spec.Name, n.spec.ClaudeAccount, old.spec.ClaudeAccount
+	r.mu.Unlock()
+	if !made {
+		r.measured(time.Since(asked))
+	}
+
+	r.tellPerson(n, r.goesOnText("A new lead goes on with this", account, before, r.rooms(time.Now())))
+	r.broadcast()
+
+	say = fmt.Sprintf("You are the lead now, and you are called %s. The lead before you is called %s now and answers you for some minutes more.", name, last)
+	return say + r.cameSince(name, asked, was), nil
+}
+
+// cameSince names the messages that came to an agent while it handed over, but for those of
+// one other, "" when there are none.
+func (r *Runtime) cameSince(name string, since time.Time, but string) string {
+	r.mu.Lock()
+	sent := r.shifts.sent
+	r.mu.Unlock()
+	if sent == nil || since.IsZero() {
+		return ""
+	}
+	var all []string
+	for _, m := range sent(name, since) {
+		if m.From != but {
+			all = append(all, fmt.Sprintf("%s (from %s)", m.ID, m.From))
+		}
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	return " These messages came during the hand-over, and maybe nobody has answered them. Read each one with agenity.get_task, and answer what is open: " + strings.Join(all, ", ") + "."
+}
+
+// leadsNextLocked is the step itself: n gets the name, the role, the plan with the next
+// number, the money, the tickets and the helpers of old. When that cannot be saved, nothing of
+// it is so. The caller holds mu.
+func (r *Runtime) leadsNextLocked(old, n *desired) error {
+	name, next := old.spec.Name, n.spec.Name
+	if r.restarting[name] || r.restarting[next] || r.byName[name] == spawnPendingSentinel || r.byName[next] == spawnPendingSentinel {
+		return r.busyLocked(name)
+	}
+	wasOld, wasNext := *old, *n
+	below, undo := r.belongToLocked(old.id, n.id)
+	in := r.takeMembershipsLocked(next)
+	last := r.freeNameLocked(name + "-before")
+
+	r.nameLocked(old, last)
+	r.nameLocked(n, name) // and with it the teams, which go by the name
+	if old.plan != nil {
+		plan := *old.plan
+		plan.Term++
+		n.plan = &plan
+	}
+	n.spec.Role, n.spec.Team, n.spec.startedBy, n.spec.further = old.spec.Role, old.spec.Team, old.spec.startedBy, old.spec.further
+	n.spec.StatSheet = old.spec.StatSheet
+	n.spent, n.below = n.spent.plus(old.spent), old.below
+	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created
+	took := *n.took
+	took.From, took.Worked = "", true
+	n.took = &took
+
+	old.plan, old.shift, old.tickets, old.rounds, old.leadGone, old.rests = nil, nil, nil, false, "", nil
+	old.spec.Role, old.spec.startedBy, old.spec.further, old.spec.StatSheet.TokenBudgetUSD = RoleWorker, "", nil, 0
+	old.spent, old.below, old.out, old.created = Spent{}, Spent{}, true, wasNext.created
+	old.led, old.ends = n.id, time.Now().Add(answersFor)
+
+	if err := r.changeLocked(changed{agents: append(below, old, n)}); err != nil {
+		r.nameLocked(n, next)
+		r.nameLocked(old, name)
+		*old, *n = wasOld, wasNext
+		undo()
+		for _, m := range in {
+			r.memberships[m.key()] = m
+		}
+		return err
+	}
+	var kept []*SessionInfo
+	for _, d := range []*desired{old, n} {
+		if info := r.info[r.byName[d.spec.Name]]; info != nil {
+			info.Team, info.Role, info.Icon, info.Paused = d.spec.Team, d.spec.Role, d.icon, d.paused
+			info.StatSheet.TokenBudgetUSD = d.spec.StatSheet.TokenBudgetUSD
+			kept = append(kept, info)
+		}
+	}
+	for _, info := range kept {
+		_ = r.persistInfoLocked(info)
+	}
+	if is, _ := r.standingLocked(name); is.id == n.id { // the briefings name another one now
+		for _, team := range is.Teams {
+			r.emitTeamEvent(teamEvent{Kind: TeamEventLeave, Agent: last, Team: team, OldRole: string(old.spec.Role), At: time.Now().UTC()})
+		}
+	}
+	return nil
+}
+
+// nameLocked gives an agent another name, here and in the list of what runs. The teams stay
+// with the name that it had.
+func (r *Runtime) nameLocked(d *desired, name string) {
+	was := d.spec.Name
+	d.spec.Name = name
+	id, runs := r.byName[was]
+	if !runs {
+		return
+	}
+	delete(r.byName, was)
+	r.byName[name] = id
+	if info := r.info[id]; info != nil {
+		info.Name = name
+	}
+}
+
+// OnSent says how to find the messages that an agent got since a time, the oldest first.
+func (r *Runtime) OnSent(find func(name string, since time.Time) []SentMessage) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.shifts.sent = find
+}

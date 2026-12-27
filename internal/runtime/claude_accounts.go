@@ -486,8 +486,7 @@ func (r *Runtime) hasAccount(id string) bool {
 // agent that runs must stay.
 //
 // An agent stays on its account. While that one needs a sign-in, the agent waits for it. Only
-// one whose account a person removed gets another: the newest one that is signed in, and that of
-// this computer last.
+// one whose account a person removed gets another; see rooms for the order.
 func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	if !register.IsClaude(spec.AgentSlug) || spec.account != "" {
 		return nil
@@ -503,22 +502,36 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		spec.account = want
 		return nil
 	}
-	ids := []string{}
-	for _, a := range r.signedInAccounts() {
-		ids = append(ids, a.ID)
+	// The one with the most room comes first. What a subscription is for, and that its agents
+	// hand over, holds for the agents of agents. A person's own start always gets one.
+	rooms := r.rooms(time.Now())
+	if r.ownMachine() && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
+		rooms = append(rooms, room{id: hostAccount}) // nobody asked yet whether somebody is signed in
 	}
-	slices.Reverse(ids)
-	if r.ownMachine() {
-		ids = append(ids, hostAccount)
-	}
-	for _, id := range ids {
-		if r.signInOf(id, true).signedIn {
-			spec.account = id
+	free := func(s room) bool { return !s.closed && s.allows(spec.Goal != "" || Leads(spec.Role)) }
+	rooms = append(slices.DeleteFunc(slices.Clone(rooms), func(s room) bool { return !free(s) }), slices.DeleteFunc(rooms, free)...)
+	full := time.Time{}
+	for _, s := range rooms {
+		if !r.signInOf(s.id, true).signedIn {
+			continue
+		}
+		if spec.startedBy == "" || spec.desired != nil || free(s) {
+			spec.account = s.id
 			return nil
 		}
+		if s.closed && !s.reset.IsZero() && (full.IsZero() || s.reset.Before(full)) {
+			full = s.reset
+		}
+	}
+	if !full.IsZero() {
+		return fmt.Errorf("no subscription has room for another agent now. The first one is fresh again at %s. Write down where the work stands and end your turn; the work goes on then", full.UTC().Format("15:04 UTC on 2 January"))
+	} else if len(rooms) > 0 && spec.startedBy != "" {
+		return errNoRoom
 	}
 	return errNoClaudeAccount
 }
+
+var errNoRoom = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, in the settings under Accounts & Providers")
 
 // pickToKeep is the pick that a session goes on with: none when it gave way to
 // the account the agent runs on.

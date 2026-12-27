@@ -1,0 +1,261 @@
+package runtime
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// What the agents of a shift read. Each word of it is read by a model again and again, so it
+// is as short as somebody needs who knows nothing.
+
+// mostNote is one page, in characters.
+const mostNote = 3000
+
+// stateIs is what has to be known outside of a head, in a ticket and in a note.
+const stateIs = "what is done, what comes next, what was decided and why, what you tried that did not work, and how to check it"
+
+// askText tells an agent to hand over. takes is the time that is kept free for it.
+func askText(lead bool, takes time.Duration) string {
+	minutes := max(int(takes.Minutes()/2), 1)
+	if lead {
+		return "The subscription that you work on is nearly used up. An agent on another one becomes the lead in your place, and it knows nothing of this conversation. " +
+			"Start nothing new and give out no more pieces. Write into the tickets what is not in them yet. " +
+			fmt.Sprintf("Then, within %d minutes, call `agenity.hand_over` with a note of at most one page: what the person wants now, what was decided with them and why, what waits for an answer, where each piece stands when no ticket says it, and what comes next. ", minutes) +
+			"Then end your turn. Until the next one leads, you still answer the person, and it may ask you something."
+	}
+	return "The subscription that you work on is nearly used up. An agent on another one goes on with your work, in the same folder and on the same branch, and it knows nothing of this conversation. " +
+		fmt.Sprintf("When you can finish your piece within %d minutes, finish it and hand it in as always. Else stop at the next good point: commit what you have, also when it is not finished, and write into your ticket with `agenity.write_ticket` %s. ", minutes, stateIs) +
+		"Then call `agenity.hand_over` with a note of a few lines: where to begin, and what stands in no ticket and in no commit. Then end your turn, and start nothing new."
+}
+
+const (
+	pauseText = "The subscription that you work on is nearly used up, and no other one takes over now. Stop at the next good point: commit what you have, write into your ticket where you are, and end your turn. You are told when the subscription is fresh again."
+	goOnText  = "Your subscription is fresh again. Go on with your work where you stopped."
+	noNote    = "It could not write a note any more. What is certain stands in the ticket, in the commits and in the folder."
+	quietNote = "It ended its turn and wrote no note. What is certain stands in the ticket, in the commits and in the folder."
+
+	beginText     = "Your briefing says what you go on with. Begin with it now."
+	beginLeadText = "You take over the lead of this work. Your briefing says how. Begin with it now."
+	stillText     = "Agenity was started again. Go on where you stopped."
+)
+
+// tellToBegin types the first word into an agent that goes on with the work of another one:
+// nobody else tells it that something is open. It is typed after each start until it works.
+func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
+	r.mu.Lock()
+	if d.took == nil || d.took.Worked {
+		r.mu.Unlock()
+		return
+	}
+	t := *d.took
+	r.mu.Unlock()
+	text := ""
+	switch {
+	case t.From == "":
+		if text = r.cameSince(info.Name, t.Since, ""); text != "" || t.Begin {
+			text = beginText + text
+		}
+	case info.Resumed:
+		text = stillText
+	default:
+		text = beginLeadText
+	}
+	if text != "" {
+		r.typeTo(info.ID, text)
+	}
+}
+
+// inQuotes is text of somebody else in a briefing.
+func inQuotes(text string) string {
+	return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n\n"
+}
+
+func ticketsText(all []Ticket) string {
+	var numbers []string
+	for _, t := range all {
+		numbers = append(numbers, fmt.Sprintf("#%d", t.Number))
+	}
+	return strings.Join(numbers, ", ")
+}
+
+const lookBackText = "Its conversation is not yours. When something is missing that you cannot find elsewhere, look for it there with `agenity.look_back` and a few words.\n\n"
+
+// helperText is what the briefing of a helper says that goes on with the work of another one.
+func (r *Runtime) helperText(n *desired) string {
+	first := "Read `git status` and `git log`: they show what is there."
+	if len(n.tickets) > 0 {
+		first = "Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`, then `git status` and `git log`."
+	}
+	return "## You go on with the work of another agent\n\n" +
+		fmt.Sprintf("Another agent had your name until now and worked in this folder, on the subscription %s. That one is nearly used up, so you go on. The folder, the branch and the ticket are as it left them. ", n.took.On) +
+		first + " Do not do again what is done. This is its note:\n\n" + inQuotes(n.took.Note) + lookBackText
+}
+
+// leadText is what the briefing of the next lead says. The caller holds mu.
+func (r *Runtime) leadText(n, old *desired) string {
+	var b strings.Builder
+	name := old.spec.Name
+	b.WriteString("## You take over the lead\n\n")
+	fmt.Fprintf(&b, "`%s` leads this work, on the subscription %s, which is nearly used up. You become the lead in its place and get its name. What counts is in the tickets, in the plan and in its note.\n\n", name, n.took.On)
+	b.WriteString("1. Read the open tickets with `agenity.tickets`, and those that the note names. Where there are none, read `.agenity/state.md` in your folder.\n")
+	fmt.Fprintf(&b, "2. What is still open, ask `%s` with `agenity.send_to_session`. It answers as long as it can.\n", name)
+	b.WriteString("3. Call `agenity.take_over`. From then on you are the lead. Before that you start nobody, tell the person nothing and change no ticket.\n")
+	b.WriteString("4. The person goes on in the same conversation, which says already that a new lead goes on. So do not introduce yourself. Answer what is open, look after the helpers, and go on.\n\n")
+	if p := old.plan.holds(); p != nil {
+		fmt.Fprintf(&b, "The person approved this plan, and it holds for you too: %s\n", strings.TrimSpace(p.How))
+		for _, a := range p.Agents {
+			fmt.Fprintf(&b, "- %s: `%s` %s", a.Does, a.Program, a.Model)
+			if len(a.Skills) > 0 {
+				fmt.Fprintf(&b, ", skills %s", strings.Join(a.Skills, ", "))
+			}
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "\nAt most %d helpers work at the same time.", p.Together)
+		if p.USD > 0 {
+			fmt.Fprintf(&b, " All of it may cost $%.2f, and $%.2f are used.", p.USD, old.spent.USD+old.below.USD)
+		}
+		b.WriteString("\n\n")
+	}
+	if old.plan != nil && old.plan.State == PlanWaits {
+		fmt.Fprintf(&b, "Another plan waits for the person's answer, which will come to you: %s\n\n", strings.TrimSpace(old.plan.How))
+	}
+	var helpers []string
+	for _, d := range r.desired {
+		if slices.Contains(d.above(), old.id) {
+			one := "`" + d.spec.Name + "`"
+			if len(d.tickets) > 0 {
+				one += " (" + ticketsText(d.tickets) + ")"
+			}
+			helpers = append(helpers, one)
+		}
+	}
+	if slices.Sort(helpers); len(helpers) > 0 {
+		b.WriteString("The helpers: " + strings.Join(helpers, ", ") + ".\n\n")
+	}
+	b.WriteString("Its note:\n\n" + inQuotes(n.took.Note) + lookBackText)
+	return b.String()
+}
+
+// tookOverSince stands behind leadText once the agent leads.
+const tookOverSince = "**You have taken over: points 1 to 3 are done, and you are the lead.**\n\n"
+
+// stateText says how to keep the state of the work outside of a head. An agent that belongs to
+// nobody's plan has no use for it.
+func stateText(spec SpawnSpec) string {
+	if spec.Goal == "" && spec.startedBy == "" {
+		return ""
+	}
+	return "## Somebody else must be able to go on at any time\n\n" +
+		"An agent on another subscription can take your place, and it knows only what is written down. So after each step that is finished make a commit on the branch of the piece, and bring its ticket up to date: " + stateIs + ". " +
+		"Write it for somebody who knows nothing: a few short lines, the names of files and commands, no story. When you are told to hand over, `agenity.hand_over` takes a note of the same kind.\n\n"
+}
+
+const (
+	mostLookedBack  = 16 << 20 // of each conversation
+	mostExcerpts    = 8
+	excerptIsAtMost = 400 // characters
+)
+
+// LookBack looks for words in the conversations of those whose work an agent goes on with, and
+// returns short excerpts, the newest first. The whole of it would cost what the hand-over saves.
+func (r *Runtime) LookBack(by Caller, words string) ([]string, error) {
+	r.mu.Lock()
+	var before []earlier
+	if d := r.desired[by.ID]; d != nil && by.ID != "" {
+		before = slices.Clone(d.before)
+	}
+	r.mu.Unlock()
+	look := strings.Fields(strings.ToLower(words))
+	if len(before) == 0 {
+		return nil, errors.New("nobody worked on this before you")
+	} else if len(look) == 0 {
+		return nil, errors.New("find: name a few words that stand in what you look for")
+	}
+	var found []string
+	for _, e := range before {
+		if e.Talk == "" {
+			continue
+		}
+		home := agentHome(e.Home, r.stateDir)
+		if r.sharedHome() {
+			home = ""
+		}
+		home = r.claudeHome(&desired{claudeHome: e.ClaudeHome}, home)
+		path, err := r.transcript(home, e.Talk, e.Cwd, folder{at: e.At, real: e.Real})
+		if err != nil || path == "" {
+			continue
+		}
+		text, err := r.readEnd(path, mostLookedBack)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		lines := strings.Split(string(text), "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			who, said := spoken(lines[i])
+			if part := excerpt(said, look); part != "" {
+				if found = append(found, who+": "+part); len(found) == mostExcerpts {
+					return found, nil
+				}
+			}
+		}
+	}
+	return found, nil
+}
+
+// spoken is the text of one line of a conversation, without what tools were given and gave.
+func spoken(line string) (who, said string) {
+	var one struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal([]byte(line), &one) != nil || one.Type != "user" && one.Type != "assistant" {
+		return "", ""
+	}
+	who = "it said"
+	if one.Type == "user" {
+		who = "it was told"
+	}
+	if json.Unmarshal(one.Message.Content, &said) == nil {
+		return who, said
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(one.Message.Content, &parts)
+	for _, part := range parts {
+		if part.Type == "text" {
+			said += part.Text + "\n"
+		}
+	}
+	return who, said
+}
+
+// excerpt is the part of text around the first word, "" when not all words are in it.
+func excerpt(text string, words []string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	low := strings.ToLower(text)
+	for _, word := range words {
+		if !strings.Contains(low, word) {
+			return ""
+		}
+	}
+	if utf8.RuneCountInString(text) <= excerptIsAtMost {
+		return text
+	}
+	at := utf8.RuneCountInString(low[:strings.Index(low, words[0])])
+	all := []rune(text)
+	from := max(min(at-excerptIsAtMost/4, len(all)-excerptIsAtMost), 0)
+	return "..." + string(all[from:min(from+excerptIsAtMost, len(all))]) + "..."
+}
