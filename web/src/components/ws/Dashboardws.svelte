@@ -50,7 +50,7 @@
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
-  import WsStart from './WsStart.svelte';
+  import LeadStart from './LeadStart.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
@@ -121,6 +121,7 @@
   let fontSize = $state(14);
   let showSettings = $state(false);
   let showWizard = $state(false);
+  let showStart = $state(false); // the conversation with a new lead, over the panes
   let wizardTeam = $state('');         // the wizard adds to this team; '' = the person names one
   // Whether the daemon takes a token. It says so itself on /healthz, null until then.
   // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
@@ -1039,6 +1040,7 @@
     if (editAgent) { editAgent = null; return; }
     if (editTeam) { editTeam = null; return; }
     if (showWizard) { onWizardClose(); return; }
+    if (showStart) { showStart = false; return; }
     if (showSettings) { showSettings = false; return; }
     if (savingView) { cancelSaveView(); return; }
     if (userMenuOpen || overflowOpen || viewsMenuOpen) { closeAllMenus(); return; }
@@ -1292,6 +1294,19 @@
 
   // first: the first agent that the wizard started. A phone shows it at once, a desktop has its pane.
   function onWizardClose(first = '') { showWizard = false; wizardTeam = ''; if (tight) firstNew = first; refresh(); }
+  // The conversation with the lead goes on in Talk.
+  async function onLeadStarted(name, team) {
+    await refresh(); // Talk offers only the teams that the page knows
+    showStart = false;
+    const talk = workspaces.find((w) => T.leaves(w.layout).some((l) => l.widget === 'transcript'));
+    if (talk) {
+      try { localStorage.setItem('ws-talk-team', team); } catch {}
+      window.dispatchEvent(new CustomEvent('agenity-talk-team', { detail: team }));
+      selectWorkspace(talk.id);
+      const { [talk.id]: _, ...rest } = phoneChose; // a phone shows the conversation first again
+      phoneChose = rest;
+    } else if (tight) firstNew = name;
+  }
   let firstNew = $state('');
   $effect(() => {
     const pane = firstNew && activeWs && terminalOf(activeWs.layout, firstNew);
@@ -1349,7 +1364,7 @@
             <button class="icon-btn" onclick={(e) => { e.stopPropagation(); overflowOpen = !overflowOpen; if (overflowOpen) { savingView = false; saveViewName = ''; loadSavedViewNames(); } }} title="More" aria-label="More controls">⋯</button>
             {#if overflowOpen}
               <div class="user-menu" role="menu" onclick={(e) => { if (savingView) e.stopPropagation(); }} onkeydown={() => {}} tabindex="-1">
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showWizard = true; }}>✦ Spawn agents</button>
+                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showStart = true; }}>✦ New work</button>
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); toggleTheme(); }}>{theme === 'dark' ? '☀ Light theme' : '☾ Dark theme'}</button>
                 <div class="um-sep"></div>
                 <div class="um-head">Views</div>
@@ -1383,7 +1398,7 @@
             {/if}
           </div>
         {:else}
-          <button class="pill-btn accent" onclick={() => (showWizard = true)} title="Spawn agents">✦ Spawn</button>
+          <button class="pill-btn accent" onclick={() => (showStart = true)} title="Tell a lead what you want to get done">✦ New work</button>
           <div class="views-wrap">
             <button class="pill-btn" onclick={toggleViewsMenu} title="Save / load named views (durable, cross-device)" aria-haspopup="menu" aria-expanded={viewsMenuOpen}>▦ Views</button>
             {#if viewsMenuOpen}
@@ -1449,7 +1464,7 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
-          <WsStart onstart={() => (showWizard = true)} />
+          {#if !showWizard && !showStart}<LeadStart {sessions} onstarted={onLeadStarted} onteam={() => (showWizard = true)} />{/if}
         {:else if phoneLeaf}
           <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
         {:else if showAgentSelector}
@@ -1528,6 +1543,11 @@
       <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} onclose={() => (showSettings = false)} />
     {/if}
 
+    {#if showStart}
+      <div class="wizard-overlay" role="dialog" aria-label="New work" style={phoneFit}>
+        <LeadStart {sessions} onstarted={onLeadStarted} onteam={() => { showStart = false; showWizard = true; }} onclose={() => (showStart = false)} />
+      </div>
+    {/if}
     {#if showWizard}
       <div class="wizard-overlay" role="dialog" aria-label="Spawn agents" style={phoneFit}><SpawnWizardV9 team={wizardTeam} onclose={onWizardClose} /></div>
     {/if}

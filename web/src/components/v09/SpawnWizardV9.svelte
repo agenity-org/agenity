@@ -36,10 +36,10 @@
   import WizardStepper from './WizardStepper.svelte';
   import Stage1Shape from './Stage1Shape.svelte';
   import Stage2Repo from './Stage2Repo.svelte';
-  import Stage3Skills, { agentsOf } from './Stage3Skills.svelte';
+  import Stage3Skills from './Stage3Skills.svelte';
   import Stage4AgentTypes from './Stage4AgentTypes.svelte';
   import Stage4Accounts from './Stage4Accounts.svelte';
-  import { EMPTY, bestAt, loadRegister, loginOf } from '../../lib/register.js';
+  import { EMPTY, loadRegister, loginOf } from '../../lib/register.js';
   import Stage5Launch from './Stage5Launch.svelte';
 
   let { onclose, team = '' } = $props();   // team: the agents join this one
@@ -47,7 +47,6 @@
   let current = $state(1);
   let templateId = $state('');
   let template = $state(null);
-  let goal = $state(''); // what a lead has to reach
   let repo = $state(null);
   let repoNeed = $state(''); // what Stage 2 still waits for
   let agents = $state([]);
@@ -72,10 +71,8 @@
   let graphifyEnabled = $state(true);
   let names = $state({}); // agent label → the name that the person wrote
 
-  // A lead has no skills to choose: its briefing says how to lead.
-  const skip = $derived(template?.asks_goal ? 3 : 0);
-  function next() { if (current < 6) current += current + 1 === skip ? 2 : 1; }
-  function back() { if (current > 1) current -= current - 1 === skip ? 2 : 1; }
+  function next() { if (current < 6) current += 1; }
+  function back() { if (current > 1) current -= 1; }
   function jumpTo(step) { if (step >= 1 && step < current) current = step; }
 
   // #237 — `agentTypeFor` honors Stage 4's per-agent override before
@@ -94,14 +91,6 @@
     try { register = await loadRegister(); registerError = ''; } catch (e) { registerError = e?.message || String(e); }
   }
   $effect(() => { readRegister(); });
-  // A lead begins with the model that did best at leading.
-  $effect(() => {
-    const best = template?.asks_goal && bestAt(register, 'lead');
-    const label = agents[0]?.label;
-    if (!best || !label || agentTypeOverrides[label]) return;
-    agentTypeOverrides = { [label]: best.program };
-    agentModelOverrides = { [label]: best.model };
-  });
 
   const allAgentsHaveAccount = $derived.by(() =>
     agents.length > 0 &&
@@ -110,7 +99,7 @@
 
   const canAdvance = $derived.by(() => {
     switch (current) {
-      case 1: return !!templateId && (!template?.asks_goal || !!goal.trim());
+      case 1: return !!templateId;
       case 2: return !!repo;
       case 3: return agents.length > 0 && !!teamName;
       case 4: return agents.length > 0 && register.programs.length > 0;
@@ -127,7 +116,7 @@
     templateId = id;
     template = t;
     if (before?.id === id) return;
-    agents = t?.asks_goal ? agentsOf(t) : []; // for the others Stage 3 fills it
+    agents = []; // Stage 3 fills it
     skillOverrides = {};
     agentTypeOverrides = {};
     agentModelOverrides = {};
@@ -186,11 +175,11 @@
     <button class="x" onclick={() => onclose?.()} aria-label="close">×</button>
   </header>
 
-  <WizardStepper steps={stepLabels} current={current} {skip} locked={current === 6 && launchController.launching} onnavigate={jumpTo} />
+  <WizardStepper steps={stepLabels} current={current} locked={current === 6 && launchController.launching} onnavigate={jumpTo} />
 
   <div class="body" bind:this={body}>
     {#if current === 1}
-      <Stage1Shape bind:selectedId={templateId} bind:goal onselect={selectTemplate} />
+      <Stage1Shape bind:selectedId={templateId} onselect={selectTemplate} />
     {:else if current === 2}
       <Stage2Repo bind:selectedRepo={repo} bind:need={repoNeed} />
     {:else if current === 3}
@@ -218,7 +207,7 @@
       />
     {:else if current === 6}
       <Stage5Launch
-        selection={{ template, goal: template?.asks_goal ? goal.trim() : '', repo, members: agents, teamName, skillOverrides, agentTypeOverrides, agentModelOverrides, accounts }}
+        selection={{ template, repo, members: agents, teamName, skillOverrides, agentTypeOverrides, agentModelOverrides, accounts }}
         ready={allAgentsHaveAccount}
         bind:saveAsRecipe
         bind:graphifyEnabled
@@ -233,7 +222,6 @@
     <button type="button" class="back" onclick={back} disabled={current === 1}>← Back</button>
     <button type="button" class="cancel" onclick={() => onclose?.()}>Cancel</button>
     {#if current < 6}
-      {#if current === 1 && !canAdvance && template?.asks_goal}<span class="why-not">Say what should be done</span>{/if}
       {#if current === 2 && !canAdvance && repoNeed}<span class="why-not">{repoNeed}</span>{/if}
       <button type="button" class="next" onclick={next} disabled={!canAdvance}>Next →</button>
     {:else}

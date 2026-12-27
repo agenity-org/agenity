@@ -37,6 +37,7 @@
     agentModelOverrides = {},
     register,
     changed = async () => {}, // a key was added, so the register has one more account
+    bare = false, // only what has to be chosen, where another part says the rest
     accounts = $bindable({}),
     loading = $bindable(false),
   } = $props();
@@ -240,7 +241,7 @@
             <span class="type-count">×{agentsOfType(t).length}</span>
           </div>
           {#if agentsOfType(t).length === 1}
-            {@render picker(agentsOfType(t)[0])}
+            {#if !bare || entriesForAgent(agentsOfType(t)[0]).length}{@render picker(agentsOfType(t)[0])}{/if}
           {:else}
             <span class="multi-hint">↓ pick an account per agent</span>
           {/if}
@@ -319,6 +320,7 @@
          override" panel was removed 2026-06-19 — it was the reason duplicates
          appeared to share one selector. -->
 
+    {#if !bare || needsConnect}
     <div class="state" class:ok={allResolved && !needsConnect} class:miss={!allResolved || needsConnect}>
       {#if allResolved && needsConnect}
         ⚠ The Claude sign-in has ended. Connect again before you start the team.
@@ -328,6 +330,7 @@
         ⚠ {missingCount} of {agents.length} agents still need an account before Launch unlocks.
       {/if}
     </div>
+    {/if}
   {/if}
 </div>
 

@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
+import { teamByHand } from './start';
 
 type Answer = ServerResponse<IncomingMessage>;
 let api: StandIn;
@@ -160,7 +161,7 @@ test.describe('a daemon that takes no token', () => {
       expect(await parts.count()).toBeGreaterThan(5);
       for (const part of await parts.all()) await part.click();
       await page.keyboard.press('Escape');
-      await page.getByTitle('Spawn agents').click();
+      await teamByHand(page);
       await expect(page.locator('.wizard-overlay')).toBeVisible();
       expect(await onTop(again)).toBe(true);
 

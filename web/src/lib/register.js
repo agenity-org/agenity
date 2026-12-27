@@ -56,18 +56,21 @@ export const keySource = (reg, program, model) => {
 /** The command that signs a program in on the machine itself. With it an account is no must. */
 export const loginOf = (reg, program) => sources(reg, program).find((s) => s.login)?.login ?? '';
 
-/** The program and the model that did best at a kind of work, of those that have an account;
-    of two that did alike the cheaper one. Undefined when nobody has measured any. */
-export function bestAt(reg, work) {
+/** The program and the model that a lead begins with: of those with an account the one that the
+    register names for it, else the one that did best at leading, of two alike the cheaper one.
+    Without any account it is the one to connect first. */
+export function leadOn(reg) {
   const all = [];
   for (const p of offered(reg)) {
     for (const s of sources(reg, p.id)) {
-      if (!s.accounts.length || s.own) continue;
       for (const m of s.models ?? []) {
-        const did = m.measured?.[work];
-        if (did) all.push({ program: p.id, model: `${s.id}/${m.id}`, did, price: m.price?.out ?? 0 });
+        all.push({
+          program: p.id, model: s.own ? m.id : `${s.id}/${m.id}`, name: m.name || m.id,
+          rank: [s.accounts.length > 0, !!m.leads, m.measured?.lead ?? 0, s.own, -(m.price?.out ?? 0)],
+        });
       }
     }
   }
-  return all.sort((a, b) => b.did - a.did || a.price - b.price)[0];
+  const better = (a, b) => { const i = a.rank.findIndex((v, n) => Number(v) !== Number(b.rank[n])); return i < 0 ? 0 : b.rank[i] - a.rank[i]; };
+  return all.sort(better)[0];
 }

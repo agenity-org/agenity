@@ -9,10 +9,10 @@ import (
 func TestVisibleBuiltins(t *testing.T) {
 	s, _ := NewStore(t.TempDir())
 	vis, _ := s.List(ListOpts{VisibleOnly: true})
-	if len(vis) != 7 {
-		t.Fatalf("expected 7 visible builtins, got %d", len(vis))
+	if len(vis) != 6 {
+		t.Fatalf("expected 6 visible builtins, got %d", len(vis))
 	}
-	wantIDs := []string{"lead", "solo", "pair", "trio", "scrum", "squad", "custom"}
+	wantIDs := []string{"solo", "pair", "trio", "scrum", "squad", "custom"}
 	for i, want := range wantIDs {
 		if vis[i].ID != want {
 			t.Errorf("position %d: got %q, want %q", i, vis[i].ID, want)
@@ -68,8 +68,8 @@ func TestSlotCountsMatchSizeLabels(t *testing.T) {
 func TestAllBuiltinsCountInclHidden(t *testing.T) {
 	s, _ := NewStore(t.TempDir())
 	all, _ := s.List(ListOpts{})
-	if len(all) != 10 {
-		t.Fatalf("expected 10 builtins (7 visible + 3 hidden), got %d", len(all))
+	if len(all) != 9 {
+		t.Fatalf("expected 9 builtins (6 visible + 3 hidden), got %d", len(all))
 	}
 	hidden := []string{"solo-supervised", "council", "multi-team"}
 	for _, h := range hidden {
@@ -204,8 +204,8 @@ func TestSetVisibilityOnBuiltin(t *testing.T) {
 		t.Fatalf("SetVisibility: %v", err)
 	}
 	all, _ := s.List(ListOpts{VisibleOnly: true})
-	if len(all) != 8 {
-		t.Fatalf("expected 8 visible (7 + council), got %d", len(all))
+	if len(all) != 7 {
+		t.Fatalf("expected 7 visible (6 + council), got %d", len(all))
 	}
 }
 
@@ -247,7 +247,7 @@ func TestPersistAcrossReopen(t *testing.T) {
 	}, "")
 	s2, _ := NewStore(dir)
 	all, _ := s2.List(ListOpts{})
-	if len(all) != 11 {
-		t.Fatalf("expected 10 builtins + 1 user = 11, got %d", len(all))
+	if len(all) != 10 {
+		t.Fatalf("expected 9 builtins + 1 user = 10, got %d", len(all))
 	}
 }

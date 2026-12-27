@@ -14,7 +14,6 @@ const TYPES: Record<string, string> = {
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
 const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
 const TEMPLATES = [
-  { id: 'lead', name: 'A lead decides', icon: 'Network', size_label: '1+', asks_goal: true, description: 'One agent looks at it and proposes who does what.', when_to_use: 'work of more than one piece', slots: [slot('lead', 'tech-lead')] },
   { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
   { id: 'trio', name: 'Trio', icon: 'Network', size_label: '3', description: 'Three agents.', when_to_use: 'a feature', slots: [slot('backend', 'backend-developer'), slot('frontend', 'frontend-developer'), slot('qa', 'qa-engineer')] },
   { id: 'duo', name: 'Duo', icon: 'Users', size_label: '2', description: 'Two of the three.', when_to_use: 'a fix', slots: [slot('backend', 'backend-developer'), slot('qa', 'qa-engineer')] },
@@ -99,7 +98,8 @@ export async function standIn() {
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
-      s.sessions.push(agent(body.name));
+      s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : {}));
+      if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
     if (path === '/api/v1/folders/trusted') {
@@ -168,15 +168,16 @@ export async function standIn() {
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
+    const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions },
-      '/api/v1/teams': { teams: [{ name: 'default' }] },
+      '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/team-templates': { templates: TEMPLATES },
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,
       '/api/v1/claude-tokens': s.claude,
-      '/api/v1/teams/default/messages': { channel: { name: 'default', members: [] }, messages: s.messages },
+      [`/api/v1/teams/${talk}/messages`]: { channel: { name: talk, members: s.sessions.filter((x) => x.team === talk && talk !== 'default').map((x) => x.name) }, messages: s.messages },
       '/api/v1/git-providers': { providers: s.providers },
     };
     if (path.startsWith('/api/v1/discovery/')) {

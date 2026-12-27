@@ -418,6 +418,8 @@
   }
 
   const defaultTarget = $derived(leadTargets[selectedScope] || '');
+  // Its terminal moves: it works on an answer. Talk alone would look as if nobody had heard.
+  const atWork = $derived(sessions.filter((s) => s.team === selectedScope && s.live && s.idle_seconds < 6 && s.bytes_5m > 0).map((s) => s.name));
 
   // ── Per-row alert-kind styling (#667) ────────────────────────────────
   function kindClass(m) {
@@ -481,11 +483,15 @@
       ticketFilter = { repo: d.repo || '', num: d.num };
     };
     window.addEventListener('chepherd-transcript-filter', onFilter);
+    // The page opens the conversation with a lead that the person has just started.
+    const onTeam = (e) => { choose(e.detail); selectedScope = e.detail; };
+    window.addEventListener('agenity-talk-team', onTeam);
 
     return () => {
       clearInterval(id);
       if (evtSource) { evtSource.close(); evtSource = null; }
       window.removeEventListener('chepherd-transcript-filter', onFilter);
+      window.removeEventListener('agenity-talk-team', onTeam);
     };
   });
 
@@ -583,6 +589,9 @@
     {#if !transcript.messages?.length}
       <p class="empty">No messages yet. Use the compose box below to start the conversation.</p>
     {/if}
+    {#if atWork.length && transcript.messages?.length}
+      <p class="at-work" data-testid="at-work">{new Intl.ListFormat('en').format(atWork)} {atWork.length > 1 ? 'are' : 'is'} working…</p>
+    {/if}
     {#if lastFetchError}
       <p class="err">last fetch: {lastFetchError}</p>
     {/if}
@@ -651,6 +660,7 @@
     border: 1px solid var(--border, #2a2a2a); border-radius: 8px;
     overflow: hidden; min-height: 24rem;
   }
+  .at-work { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--fg-muted, #888); }
   .header { padding: 0.6rem 1rem; border-bottom: 1px solid var(--border, #2a2a2a); }
   .header-row { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .team-picker {

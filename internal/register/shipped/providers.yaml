@@ -7,7 +7,7 @@ name: Claude subscription
 account: claude-oauth
 offers: {own: ""}
 models: # the full names: the API refuses short ones such as claude-opus-4
-  - {id: claude-opus-5-6}
+  - {id: claude-opus-5-6, leads: true}
   - {id: claude-sonnet-5-6}
   - {id: claude-haiku-5-5}
   - {id: claude-fable-5-2}
@@ -23,7 +23,7 @@ account: anthropic-api
 offers: {anthropic-messages: "https://api.anthropic.com"}
 env: ANTHROPIC_API_KEY
 get_key: https://console.anthropic.com/settings/keys
-models: [{id: claude-opus-5-6}, {id: claude-sonnet-5-6}, {id: claude-haiku-5-5}]
+models: [{id: claude-opus-5-6, leads: true}, {id: claude-sonnet-5-6}, {id: claude-haiku-5-5}]
 ---
 version: agenity.org/v1
 kind: provider

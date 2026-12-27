@@ -209,6 +209,25 @@ func TestAPlanSaysWhatNobodyCounts(t *testing.T) {
 	}
 }
 
+// The goal of a plan is what the lead and the person agreed on while they talked. Without a
+// word of the lead the person's first message holds.
+func TestAPlanSaysTheGoalAsBothSeeIt(t *testing.T) {
+	r := planHouse(t)
+	info, _, err := r.Spawn(SpawnSpec{Name: "lead", AgentSlug: "coder", Team: "x", Role: Role(RoleMemberOrchestrator), Cwd: t.TempDir(), ByPerson: true, Goal: "A page", StatSheet: AgentStatSheet{ModelTier: "house/small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("lead") })
+	for said, want := range map[string]string{"": "A page", " A page with the menu ": "A page with the menu"} {
+		if err := r.ProposePlan(Caller{ID: info.AgentID, Name: "lead"}, Plan{Goal: said, How: "I write it.", USD: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.wantedLocked("lead").plan.Goal; got != want {
+			t.Errorf("the lead said %q: the plan is for %q, want %q", said, got, want)
+		}
+	}
+}
+
 func TestOnlyTheBriefingOfALeadSaysHowToLead(t *testing.T) {
 	for _, short := range []bool{true, false} {
 		spec := SpawnSpec{Name: "lead", AgentSlug: "opencode", Role: Role(RoleMemberOrchestrator), Goal: "Make it\nfaster"}
