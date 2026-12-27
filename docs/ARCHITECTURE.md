@@ -45,6 +45,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
+| Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `internal/mcpserver/shifts.go` | Built, tried with a stand-in for Claude Code, not with real subscriptions ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
@@ -246,6 +247,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
 | Keys and the other accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
 | Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, date), `.claude/` belongs to Claude Code | Yes |
+| How full each subscription is, what it is for, how long the last hand-overs took, and whether agents hand over by themselves | `shifts.json` | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
@@ -276,7 +278,7 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 | somebody deleted it, or it had arguments that Agenity does not keep and ended without an error: its task is done | It is gone |
 | it failed three times in a row; Agenity was told to stop soon after its start ten times in a row; or its folder is gone | It is listed with the reason, and a person can start or remove it |
 | it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
-| nobody is signed in to its Claude account | It waits until somebody is. It does not change to another account, unless a person removed its own |
+| nobody is signed in to its Claude account | It waits until somebody is. It does not change to another account, unless a person removed its own. One that has just taken over work is put on another one |
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
@@ -402,8 +404,8 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
   to which nobody signed in then goes away.
 - Who is signed in, the mail address and the plan are what `claude auth status` says. The daemon asks again when the file with the sign-in
   has a new date. The page says that an account needs a new sign-in when Claude Code says so, or when an agent on it was refused.
-- **An agent stays on the account that it started with.** Only when a person removed that one does it get another: the newest that is signed
-  in.
+- **An agent stays on the account that it started with.** Only when a person removed that one does it get another.
+  A new agent gets the account with the most room, see the shifts below.
 - **"This computer"** is the sign-in of the person's own Claude Code, used where it lies. It is there only without containers, not on
   Kubernetes and not with `CHEPHERD_NO_HOST_CLAUDE=1`. On a Mac an agent on it works in the person's `~/.claude`, because the keychain knows
   the sign-in under a name that belongs to that folder.
@@ -411,6 +413,29 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
   asks for a new one, which removes the old entry.
 - Every agent on an account can read its sign-in, and so can whoever reads the state folder. Removing an account signs it out.
 - The daemon renews no sign-in of Gemini, Qwen or Copilot either.
+
+### Shifts between subscriptions
+
+When a subscription is nearly used up, other agents on the person's next one go on with the work
+([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)). `FollowShifts` looks every ten seconds, and right after an agent or a person did something.
+- **How full it is** says Claude Code to its status line after each answer. The settings that each agent gets as an argument have a command
+  there (`shift_meter.go`). It notes the two limits in the link `<agent>.use` beside the note of the conversation, keeps nothing else, and then runs the
+  person's or the repository's own status line. The newest note of all agents on an account counts. When the service refused an agent
+  until a time, the account counts as full until then.
+- **When** says `ShiftRules.HandOver` in `shift_when.go`, with all numbers of the decision. `AGENITY_SHIFT_RULES` sets others, such as
+  `from=93 takes=8m`: `from` and `full` in per cent used, `takes` for a hand-over while none was measured, `care` for how many times the
+  longest one is planned, `each` for the per cent of an agent in a minute while that is not measured, `look` for how far back the speed is measured. `from` cannot be below 90.
+- **A helper** is told to finish or to commit, to write its ticket and to call `agenity.hand_over` with a note. Then a new agent takes its
+  name, home, folder and tickets, with a new ID and no conversation. One that ends its turn without a note, or takes too long, gets a line of Agenity in its place.
+- **The lead** comes after the helpers on its account. The next one starts beside it as `<name>-next`, and may read and ask but tell nobody
+  and start nobody. Its call of `agenity.take_over` changes the table once: name, role, plan with the next `term`, money, tickets
+  and helpers go to it. The one before is `<name>-before` for ten minutes and may only read and answer (`notTheLead` in
+  `internal/mcpserver/shifts.go`). It is not started again after a restart.
+- **A message to the lead** goes to whoever has the name after the message is stored. Those that came during the hand-over are named to the next lead.
+- **Where it stands** is saved with the agents (`shift`, `took`, `before`, `led` and `rests` in `desired_agents`). After a restart it goes on from there.
+- **When the next one does not start,** that account is left out for half an hour and another one is tried, three times in all. When no account has
+  room, or the person switched the hand-over off, the agents pause, the person is told once, and at the reset Agenity types that they go on.
+- `POST /api/v1/claude-accounts/<id>/hand-over` begins it by hand.
 
 ## 7. Ports, outside connections, settings
 
@@ -437,7 +462,8 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
-`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent) and `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer").
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer") and
+`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription).
 
 ## 8. Departures from the engineering standards
 
