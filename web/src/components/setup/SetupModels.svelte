@@ -1,6 +1,7 @@
 <!--
-  SetupModels: the subscriptions and keys that agents work with, and a way to add one. It is
-  the first step of the setup, and the same part of the settings. Which sources there are says
+  SetupModels: the subscriptions that agents work with, and a way to add one. It is the first
+  step of the setup, and the same part of the settings. Services that take a key are there for
+  who has one, and stand behind the subscriptions. Which sources there are says
   the register; an address of one's own becomes one (POST /api/v1/setup/models).
 
   Props:
@@ -65,6 +66,7 @@
     .sort((a, b) => a.name.localeCompare(b.name)));
 
   let open = $state(false);
+  let others = $state(false); // the services that take a key are shown
   let what = $state('');     // 'claude', 'own' or the id of a source
   let replaces = $state(''); // the Claude account that is connected again
   const source = $derived(sources.find((s) => s.id === what));
@@ -146,16 +148,23 @@
   <p role="status" hidden={!news}>{news}</p>
 
   {#if known && rows.length}
-    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? 'Close' : 'Add a subscription or a key'}</button></p>
+    <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => (open ? (open = false, what = '') : (open = true, news = ''))}>{adding ? 'Close' : 'Add a subscription'}</button></p>
   {/if}
   {#if known && adding}
     <div class="choices" role="group" aria-label="What do you want to connect?">
       <button class="choice" type="button" disabled={busy} aria-pressed={what === CLAUDE} onclick={() => choose(CLAUDE)}>Claude <small>your subscription</small></button>
-      {#each sources as s (s.id)}
-        <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>a key</small></button>
-      {/each}
       <button class="choice" type="button" disabled={busy} aria-pressed={what === OWN} onclick={() => choose(OWN)}>An address of your own <small>models in your company</small></button>
     </div>
+    {#if sources.length}
+      <p><button class="link" type="button" aria-expanded={others} onclick={() => { others = !others; if (source) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</button></p>
+    {/if}
+    {#if others}
+      <div class="choices" role="group" aria-label="Other model services">
+        {#each sources as s (s.id)}
+          <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>a key</small></button>
+        {/each}
+      </div>
+    {/if}
 
     {#if what === CLAUDE}
       {#key replaces}
