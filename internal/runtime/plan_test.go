@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // planHouse is a runtime with a program "coder" and two models of the source "house".
@@ -137,13 +139,28 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 		t.Errorf("after a no to the second plan: %+v, %v", p, err)
 	}
 
+	// More money counts at once, and for the plan too.
+	r.CountModel(ModelCall{agent: one.ID, Model: register.Model{Price: &register.Price{Out: 1}}}, Spent{Out: 5_000_000})
+	if _, err := r.ModelFor(lead, "house"); !errors.Is(err, ErrSpent) {
+		t.Errorf("the lead goes on after its helpers have used all: %v", err)
+	}
+	if err := r.GiveMoney("lead", 5); err == nil || !strings.Contains(err.Error(), "$5.00 are used") {
+		t.Errorf("no more than what is used: %v", err)
+	}
+	if err := r.GiveMoney("lead", 7); err != nil {
+		t.Error(err)
+	}
+	if _, err := r.ModelFor(lead, "house"); err != nil {
+		t.Errorf("the lead does not go on with more money: %v", err)
+	}
+
 	r.mu.Lock()
 	row, err := r.rowLocked(r.desired[lead.ID])
 	r.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := desiredOf(row); err != nil || again.plan == nil || again.plan.State != PlanApproved || again.plan.Goal != "Make it\nfaster" {
+	if again, err := desiredOf(row); err != nil || again.plan == nil || again.plan.State != PlanApproved || again.plan.Goal != "Make it\nfaster" || again.plan.USD != 7 {
 		t.Errorf("after a restart: %+v, %v", again.plan, err)
 	}
 	if _, _, err := r.Spawn(SpawnSpec{Name: "by-hand", AgentSlug: "coder", Cwd: work, ByPerson: true, StatSheet: AgentStatSheet{ModelTier: "house/big"}}); err != nil {

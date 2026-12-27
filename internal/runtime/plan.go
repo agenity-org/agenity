@@ -120,7 +120,7 @@ func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
 	for _, s := range sources {
 		via := p.Providers[s.ID]
 		for _, m := range s.Models {
-			if via == register.Own && model == m.ID || via != "" && via != register.Own && model == s.ID+"/"+m.ID {
+			if via != "" && model == m.ID {
 				return nil
 			}
 		}
@@ -163,6 +163,34 @@ func (r *Runtime) AnswerPlan(lead string, yes bool, together int, usd float64) (
 		info.StatSheet.TokenBudgetUSD = usd
 	}
 	return p, nil
+}
+
+// GiveMoney is a person's word on how much an agent and all below it may use in all. It
+// counts at once, and for a lead it is the money of its plan from now on.
+func (r *Runtime) GiveMoney(name string, usd float64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.wantedLocked(name)
+	if d == nil {
+		return fmt.Errorf("there is no agent %q", name)
+	}
+	if used := d.spent.USD + d.below.USD; usd <= used {
+		return fmt.Errorf("$%.2f are used already. Say more than that", used)
+	}
+	d.spec.StatSheet.TokenBudgetUSD = usd
+	if info := r.info[r.byName[name]]; info != nil {
+		info.StatSheet.TokenBudgetUSD = usd
+	}
+	p := d.plan
+	if holds := p.holds(); holds != nil {
+		now := *holds
+		now.USD = usd
+		if p = &now; d.plan.State != PlanApproved {
+			whole := *d.plan
+			whole.Before, p = &now, &whole
+		}
+	}
+	return r.planLocked(d, p)
 }
 
 func (r *Runtime) planLocked(d *desired, p *Plan) error {
@@ -222,8 +250,8 @@ A person gave you a goal, not a task. You decide how it is reached and who does 
 1. **Look first.** Read the repository and its open issues, and call ` + "`agenity.choices`" + `: the programs, the models with their price and how well they did, and the places that you have.
 2. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one. What is small you do yourself, without helpers.
 3. **Propose a plan** with ` + "`agenity.propose_plan`" + `: how you go about it in a few plain sentences, the kinds of helpers, how many at the same time and how much money. For each kind of work take the cheapest model that did well at it. Then end your turn. The person's answer comes as a message; nobody can start before it.
-4. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, and what to hand in. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
-5. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped.
+4. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, and what to hand in. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
+5. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.list`" + ` says what each one has cost. When the money or the helpers will not do, propose another plan before they are used up; the one that you have holds until the person agrees.
 6. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
 7. **Keep the state outside your head**: which piece is where, in the issues of the repository, or else with ` + "`agenity.note`" + `. You can be restarted at any time and have to go on from there.
 8. **Say when it is finished**, or when you cannot get further, in a message to ` + "`operator`" + `: what is there now, how to see it, what is missing, and what it cost.

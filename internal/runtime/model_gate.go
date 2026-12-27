@@ -94,7 +94,7 @@ func (r *Runtime) spentLocked(d *desired) error {
 		if a := r.desired[id]; a != nil {
 			most, used := a.spec.StatSheet.TokenBudgetUSD, a.spent.USD+a.below.USD
 			if most > 0 && used >= most {
-				return fmt.Errorf("%w: %q and its helpers have used $%.2f of $%.2f. A person can give it more in its settings", ErrSpent, a.spec.Name, used, most)
+				return fmt.Errorf("%w: %q and its helpers have used $%.2f of $%.2f. A person can give it more on the page", ErrSpent, a.spec.Name, used, most)
 			}
 		}
 	}

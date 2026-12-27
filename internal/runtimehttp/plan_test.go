@@ -79,4 +79,10 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 		t.Errorf("the lead does not hear the yes: %s", got)
 	}
 	answer(http.StatusConflict, map[string]any{"yes": true})
+	if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/money", map[string]any{"usd": 7}); rec.Code != http.StatusOK || !strings.Contains(last(), "up to $7.00 in all now") {
+		t.Errorf("more money: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/money", map[string]any{"usd": 0}); rec.Code != http.StatusBadRequest {
+		t.Errorf("no money: %d %s", rec.Code, rec.Body)
+	}
 }

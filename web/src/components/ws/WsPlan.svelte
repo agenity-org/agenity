@@ -1,5 +1,6 @@
 <!--
-  WsPlan — a lead has proposed a plan and waits: one line under the top bar, and the whole
+  WsPlan — what only the person can say yes to. An agent that has used its money stops, and a
+  line lets the person give it more. A lead has proposed a plan and waits: one line under the top bar, and the whole
   plan in a dialog. The person sets how many agents and how much money, and says yes, or
   what should be different. The lead hears the answer as a message.
 
@@ -22,6 +23,26 @@
 
   const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
+  const most = (s) => s.stat_sheet?.token_budget_usd ?? 0;
+
+  let empty = $derived(sessions.filter((s) => most(s) > 0 && used(s) >= most(s)));
+  let more = $state({});     // agent → the new sum that the person wrote
+  let refused = $state({});  // agent → why not
+  const sum = (s) => more[s.name] ?? Math.ceil(most(s) * 2);
+  async function give(s) {
+    refused = { ...refused, [s.name]: '' };
+    try {
+      await post(s.name, 'money', { usd: Number(sum(s)) || 0 });
+      more = { ...more, [s.name]: undefined };
+      await onchanged?.();
+    } catch (e) {
+      refused = { ...refused, [s.name]: e.message || String(e) };
+    }
+  }
+  async function post(name, what, body) {
+    const r = await fetch(`/api/v1/sessions/${encodeURIComponent(name)}/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  }
 
   function open(s) {
     lead = s.name;
@@ -41,12 +62,7 @@
     sending = true;
     error = '';
     try {
-      const r = await fetch(`/api/v1/sessions/${encodeURIComponent(lead)}/plan`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ yes, together: Number(together) || 0, usd: Number(usd) || 0, says }),
-      });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      await post(lead, 'plan', { yes, together: Number(together) || 0, usd: Number(usd) || 0, says });
       close();
       await onchanged?.();
     } catch (e) {
@@ -61,6 +77,15 @@
   <div class="plan-line" role="status" data-testid="plan-line">
     <span><strong>{s.name}</strong> has a plan and waits for you.</span>
     <button type="button" onclick={() => open(s)}>Read the plan</button>
+  </div>
+{/each}
+
+{#each empty as s (s.name)}
+  <div class="plan-line" role="status" data-testid="money-line">
+    <span><strong>{s.name}</strong> has used its {money(most(s))} and waits.</span>
+    <label>Up to, in US dollars <input type="number" min="0" step="0.5" value={sum(s)} oninput={(e) => (more = { ...more, [s.name]: e.currentTarget.value })} /></label>
+    <button type="button" onclick={() => give(s)}>Let it go on</button>
+    {#if refused[s.name]}<span class="err" role="alert">{refused[s.name]}</span>{/if}
   </div>
 {/each}
 
@@ -129,11 +154,12 @@
   li strong { font-weight: 600; }
   li span, .note { color: var(--calm-fg-muted); }
   .limits { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; margin: 0.8rem 0 0.4rem; }
-  .limits input { width: 5rem; margin-left: 0.4rem; }
+  .limits input, .plan-line input { width: 5rem; margin-left: 0.4rem; }
   input, textarea { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
   .says { display: block; }
   textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 0.3rem; resize: vertical; }
-  .err { color: var(--calm-danger-text); margin-top: 0.5rem; }
+  .err { color: var(--calm-danger-text); }
+  p.err { margin-top: 0.5rem; }
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.9rem; }
   @media (max-width: 719px) { input, textarea { font-size: 16px; } button { min-height: 40px; } }
 </style>

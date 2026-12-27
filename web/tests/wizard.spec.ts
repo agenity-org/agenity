@@ -995,6 +995,22 @@ test.describe('a lead decides', () => {
     expect(api.answers.at(-1)).toEqual({ yes: true, together: 4, usd: 5, says: '' });
   });
 
+  test('an agent that has used its money goes on with more', async ({ page }) => {
+    api.sessions = [agent('lead', { spent: { usd: 0.1 }, spent_below: { usd: 2 }, stat_sheet: { token_budget_usd: 2 } }), agent('other', { spent: { usd: 1 }, stat_sheet: { token_budget_usd: 2 } })];
+    await open(page, 'light');
+    const line = page.getByTestId('money-line');
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText('lead has used its $2.00 and waits.');
+    expect(await paleTexts(page, '[data-testid="money-line"]')).toEqual([]);
+    await line.getByLabel('Up to, in US dollars').fill('1');
+    await line.getByRole('button', { name: 'Let it go on' }).click();
+    await expect(line.getByRole('alert')).toContainText('$2.10 are used already');
+    await line.getByLabel('Up to, in US dollars').fill('4.5');
+    await line.getByRole('button', { name: 'Let it go on' }).click();
+    await expect(line).toHaveCount(0);
+    expect(api.answers).toEqual([{ usd: 1 }, { usd: 4.5 }]);
+  });
+
   test('on a phone the person asks for a change', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     api.sessions = [agent('lead', { plan })];
