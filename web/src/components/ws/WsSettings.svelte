@@ -202,7 +202,7 @@
     <main class="settings-body {WIDGET_SECTIONS.has(section) ? 'flush' : ''}">
       {#if section === 'appearance'}
         <h2>Appearance</h2>
-        <p class="lede">Tune the workspaces to your light. Saved to this browser.</p>
+        <p class="lede">Tune Agenity to your light. Saved to this browser.</p>
         <div class="field">
           <div class="field-label">Theme</div>
           <div class="theme-toggle">
@@ -226,7 +226,7 @@
         <SetupVoice onchange={setupChanged} />
 
       {:else if section === 'about'}
-        <h2>workspaces</h2>
+        <h2>Agenity</h2>
         <p class="lede">An OS-virtual-desktop dashboard for the Agenity mesh.</p>
         <ul class="about-list">
           <li><b>Workspaces</b> — named, saved desktops; each holds its own split-tree of panes.</li>
