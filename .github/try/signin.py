@@ -133,6 +133,19 @@ with sync_playwright() as p:
     page.wait_for_timeout(5000); talk('hello-one', 'first agent')
     asked = sh('docker exec work cat /tmp/asked.txt').stdout; seen = set(re.findall(r'model=claude\S* token=(\S+)', asked))
     out(bool(seen) and all('standin' in x for x in seen), 'the agent works with the sign-in of this person', ' '.join(sorted(seen)))
+    # what the agent made is read and downloaded, also when it is committed (0.14.0)
+    cwd = api('/api/v1/sessions')['sessions'][0]['cwd']
+    made = sh(f"docker exec work sh -c 'cd {cwd} && printf \"one\\ntwo\\n\" > made.txt && git add made.txt && git -c user.name=a -c user.email=a@example.com commit -qm made && git status --short'"); out(made.returncode == 0, 'a file is made and committed in the folder of the agent', (made.stdout + made.stderr)[-200:])
+    page.get_by_role('tab', name='Changes').first.click(); page.wait_for_timeout(2500); shot('changes'); pane = page.locator('.changes:visible').first
+    out('All 2 files in this folder' in pane.inner_text(), 'Changes lists all files', ' '.join(pane.inner_text().split())[:300])
+    try:
+        pane.get_by_role('button', name='made.txt').click(); page.wait_for_timeout(1500); shot('file')
+        with page.expect_download(timeout=20000) as d: pane.get_by_role('button', name='Download', exact=True).click()
+        text = open(d.value.path()).read(); out(text == 'one\ntwo\n' and d.value.suggested_filename == 'made.txt', 'one file is downloaded', repr(text[:80]))
+        with page.expect_download(timeout=20000) as d: pane.get_by_role('button', name='Download all').click()
+        import zipfile; z = zipfile.ZipFile(d.value.path()); out(not z.testzip() and sorted(n.split('/', 1)[1] for n in z.namelist()) == ['README.md', 'made.txt'], 'all files are downloaded', z.namelist())
+    except Exception as e: out(False, 'the download', str(e)[:300])
+    page.get_by_role('tab', name='Work').first.click(); page.wait_for_timeout(1500)
     # a new Pod: another container on the same volume
     must('docker restart -t 30 work'); around(); page.goto(B + '/app/'); page.wait_for_timeout(8000)
     s = talk('hello-two', 'after a restart'); out('hello-one' in s, 'after a restart: the conversation is still there', '' if 'hello-one' in s else s[:300])
