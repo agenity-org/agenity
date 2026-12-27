@@ -62,6 +62,9 @@ func TestWhatFitsTogether(t *testing.T) {
 		{"copilot", "copilot-token", Own},
 		{"copilot", "claude", ""},
 		{"sovereign-shell", "deepseek", ""},
+		{"qwen-code", "dashscope", OpenAIChat},
+		{"qwen-code", "deepseek", ""}, // it would need its address
+		{"lean-coder", "groq", OpenAIChat},
 	} {
 		p, _ := s.Program(c.program)
 		q, ok := s.Provider(c.provider)
@@ -83,7 +86,7 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 	gateway := "version: agenity.org/v1\nkind: provider\nid: gateway\nname: Our gateway\naccount: gateway-api\noffers: {openai-chat: \"http://gateway.example:8080/v1\"}\nmodels:\n  - {id: glm-5, context: 200000}\n"
 	put(t, file, gateway)
 	put(t, filepath.Join(dir, "..data", "models", "gateway.yaml"), "not: read")
-	put(t, filepath.Join(dir, "opencode.yml"), "version: agenity.org/v1\nkind: program\nid: opencode\nname: Mine\ncommand: {binary: /opt/opencode}\nspeaks: [openai-chat]\n")
+	put(t, filepath.Join(dir, "opencode.yml"), "version: agenity.org/v1\nkind: program\nid: opencode\nname: Mine\ncommand: {binary: /opt/opencode}\nspeaks: [openai-chat]\nany_source: true\n")
 	s := again()
 	g, ok := s.Provider("gateway")
 	p, _ := s.Program("opencode")
@@ -109,5 +112,22 @@ func TestTheFolderOfTheInstallation(t *testing.T) {
 	}
 	if _, ok = again().Provider("gateway"); ok {
 		t.Error("the file is gone, and its entry is not")
+	}
+}
+
+// The names of the models of Claude carry their version: the API refuses the short ones, which
+// only the program itself knows.
+func TestTheModelsOfClaude(t *testing.T) {
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	for _, id := range []string{"claude", "anthropic"} {
+		p, _ := again().Provider(id)
+		if len(p.Models) < 3 {
+			t.Errorf("%s has %d models", id, len(p.Models))
+		}
+		for _, m := range p.Models {
+			if strings.Count(m.ID, "-") < 3 {
+				t.Errorf("%s: %q has no version", id, m.ID)
+			}
+		}
 	}
 }

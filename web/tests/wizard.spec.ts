@@ -580,7 +580,7 @@ test.describe('a changed choice', () => {
     for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('b');
     await expect(page.locator('.state.ok')).toBeVisible();
     await back(page);
-    await page.getByLabel('Agent type for frontend').selectOption('codex-cli');
+    await page.getByLabel('Agent type for frontend').selectOption('aider');
     await page.getByLabel('Agent type for qa').selectOption('gemini-cli');
     await next(page);
     await expect(page.locator('.stage4 .state')).toContainText('1 of 3 agents still need an account');
@@ -634,7 +634,7 @@ test.describe('a changed choice', () => {
     await expect(only).toHaveValue('g1'); // the model names the provider
     await only.selectOption('g2');
     await back(page);
-    await page.getByLabel('Model for generalist').selectOption('cerebras/llama-3.3-70b');
+    await page.getByLabel('Model for generalist').selectOption('cerebras/gpt-oss-120b');
     await next(page);
     await expect(only).toHaveValue('');
     await expect(nextButton(page)).toBeDisabled();

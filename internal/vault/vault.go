@@ -75,6 +75,11 @@ func metaOf(kind string) ProviderMeta {
 			return ProviderMeta{Label: p.Name, DefaultEnv: p.Env, Description: p.About}
 		}
 	}
+	for _, p := range register.Current().Places {
+		if p.Account == kind {
+			return ProviderMeta{Label: p.Name, Description: p.About}
+		}
+	}
 	return ProviderMeta{}
 }
 

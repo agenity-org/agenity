@@ -1,6 +1,7 @@
 // A stand-in for the daemon: it serves the built page (web/dist) and answers the
 // calls the page makes with fixed data. No daemon, no agent and no network.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,7 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json',
 };
 
+const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
 const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
 const TEMPLATES = [
   { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
@@ -138,6 +140,10 @@ export async function standIn() {
       return json(says, says.error ? 422 : 200);
     }
     if (path.startsWith('/api/v1/kanban')) return s.boardError ? json({ error: s.boardError }, 422) : json({ issues: [{ number: 7, title: 'The first issue', labels: [] }] });
+    if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
+      const accounts = (kind: string) => s.vault.filter((v) => v.provider === kind).map(({ id, label }) => ({ id, label }));
+      return json({ ...REGISTER, providers: REGISTER.providers.map((p: any) => ({ ...p, accounts: accounts(p.account) })), places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+    }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
       s.vault.push({ id: 'key-' + body.provider, label: body.provider, provider: body.provider });

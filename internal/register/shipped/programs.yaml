@@ -20,6 +20,7 @@ about: An open coding agent for models of many makers. It needs an API key.
 adapter: opencode
 command: {binary: /usr/local/bin/opencode}
 speaks: [openai-chat, anthropic-messages, gemini]
+any_source: true
 helpers: true
 memory_mib: 600
 keys:
@@ -118,6 +119,9 @@ about: Agenity's own small agent for models with low limits. It only talks and h
 adapter: agenity
 command: {binary: /usr/local/bin/lean-coder}
 speaks: [openai-chat]
+keys:
+  - {env: CEREBRAS_API_KEY, from: cerebras-api}
+  - {env: GROQ_API_KEY, from: groq-api}
 model: {arg: --model, with_source: true}
 ---
 version: agenity.org/v1
@@ -129,6 +133,9 @@ about: Agenity's own small agent for models with low limits. It can read and wri
 adapter: agenity
 command: {binary: /usr/local/bin/tool-coder}
 speaks: [openai-chat]
+keys:
+  - {env: CEREBRAS_API_KEY, from: cerebras-api}
+  - {env: GROQ_API_KEY, from: groq-api}
 model: {arg: --model, with_source: true}
 ---
 version: agenity.org/v1
