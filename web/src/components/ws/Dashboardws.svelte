@@ -50,6 +50,7 @@
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
+  import WsAloud from './WsAloud.svelte';
   import LeadStart from './LeadStart.svelte';
   import WsSettings from './WsSettings.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
@@ -1519,6 +1520,7 @@
         {/if}
       </div>
     </main>
+    <WsAloud />
 
     <!-- ===================== CONTEXT MENU ===================== -->
     {#if ctxMenu}

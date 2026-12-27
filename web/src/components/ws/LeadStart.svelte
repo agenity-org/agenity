@@ -21,7 +21,8 @@
   import { NO_ANSWER } from '../../lib/answer.js';
   import { onDestroy, onMount } from 'svelte';
   import { askService } from '../../lib/speech.js';
-  import { aloud, listenerSays, spokenLanguage, waysOf } from '../../lib/voice.js';
+  import { aloud } from '../../lib/aloud.svelte.js';
+  import { listenerSays, spokenLanguage, waysOf } from '../../lib/voice.js';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
@@ -116,7 +117,7 @@
         try { trust = JSON.parse(text).trust || ''; } catch {}
         throw new Error(reason(text) || `HTTP ${r.status}`);
       }
-      aloud.wanted = spoke; // the conversation goes on as it began
+      if (spoke) aloud.start(team, []); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);

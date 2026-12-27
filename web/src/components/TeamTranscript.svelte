@@ -8,7 +8,7 @@
   import { agentIdentity } from '../lib/agentIdentity.js';
   import { notAnswered } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
-  import TalkAloud from './ws/TalkAloud.svelte';
+  import { aloud } from '../lib/aloud.svelte.js';
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
@@ -163,12 +163,6 @@
     } finally {
       composeSending = false;
     }
-  }
-
-  let typed = null; // what stood there before the person began to speak
-  function dictated(words) {
-    typed ??= composeBody.trim();
-    composeBody = [typed, words].filter(Boolean).join(' ');
   }
 
   // Who gets the message, as the server reads it: every name that is there.
@@ -645,7 +639,11 @@
       {:else}
         <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
       {/if}
-      <TalkAloud scope={transcript.scope} messages={sortedMessages} onWords={dictated} onSaid={(w) => { dictated(w); typed = null; send(); }} />
+      {#if (aloud.listens || aloud.reads) && aloud.team !== selectedScope}
+        <button type="button" class="aloud" onclick={() => aloud.start(selectedScope, transcript.scope === selectedScope ? transcript.messages : null)} data-testid="talk-aloud">
+          {aloud.listens ? 'Talk aloud' : 'Read answers aloud'}
+        </button>
+      {/if}
       <button
         class="primary"
         onclick={send}
@@ -781,4 +779,6 @@
     .mention-popup li { min-height: 40px; box-sizing: border-box; padding: 0.55rem 0.7rem; }
     .primary { min-height: 40px; min-width: 5rem; }
   }
+  .aloud { font: inherit; font-size: 0.85rem; min-height: 32px; padding: 0.3rem 0.8rem; border-radius: 6px; cursor: pointer; background: transparent; color: var(--fg, #222); border: 1px solid var(--border, #aaa); }
+  @media (max-width: 700px) { .aloud { min-height: 40px; } }
 </style>

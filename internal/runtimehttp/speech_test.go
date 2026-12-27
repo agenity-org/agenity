@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -50,6 +51,12 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		}
 	}))
 	defer source.Close()
+	var sentOn atomic.Int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sentOn.Add(1)
+		http.Redirect(w, r, source.URL+"/v1/audio/transcriptions", http.StatusTemporaryRedirect)
+	}))
+	defer elsewhere.Close()
 	h := newHousehold(t)
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
@@ -106,6 +113,13 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		if code, got, head := call("POST", "/api/v1/speech/"+path, body); code != 502 || got != `{"error":"Our voice does not answer."}` || head.Get("Retry-After") != "2" {
 			t.Errorf("%s, and the source fails: %d %s %v", path, code, got, head)
 		}
+	}
+	file("voice.yaml", "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\noffers: {openai-audio: \""+elsewhere.URL+"\"}\n"+
+		"speech: {listen: ear, speak: mouth, voices: [anna], key_file: "+filepath.Join(dir, "key")+"}\n")
+	time.Sleep(1100 * time.Millisecond)
+	fails = false
+	if code, got, _ := call("POST", "/api/v1/speech/listen", "a sound"); code != 502 || sentOn.Load() != 1 {
+		t.Errorf("the source sends on to another address, which must not get the key: %d %s, %d calls", code, got, sentOn.Load())
 	}
 	if _, got, _ := call("GET", "/api/v1/register", ""); strings.Contains(got, key) || strings.Contains(got, dir) {
 		t.Error("the page gets the key or the place where it lies")
