@@ -4,6 +4,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-27
+
+You talk with your lead aloud, and it gives its helpers skills that suit their model.
+
+**What to do:** update Agenity and start it again. Your agents come back by themselves, Claude Code with its conversation. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  If you come from a version before 0.15.0 and have OpenCode agents in containers, build the image of the agents again too, with `make agent-image`: they need OpenCode 2. For other agents it can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
+
 ### Added
 
 - **You can talk with your lead aloud.** In Talk, press "Talk aloud" and speak: a short pause sends what you said, and the answers are read to you. Your browser does both. Chrome, for example, sends the sound to Google to turn it into text; a browser that cannot listen, such as Firefox, only reads the answers.
