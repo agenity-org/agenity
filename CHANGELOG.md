@@ -4,18 +4,15 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-### Fixed
-
-- **Talk can be read in the light theme.** The names of some agents were pale yellow on white, and the links to tickets pale orange. The list above the messages calls you "You", as the messages do.
-
 ## [0.18.1] — 2026-12-28
 
-**What to do:** if you use the Helm chart or an image from our registry, take this version. Otherwise 0.18.0 is the same.
+**What to do:** if you use the Helm chart or an image from our registry, take this version. For everybody else it changes little.
 
 ### Fixed
 
 - **The images of the version are there.** GitHub could not read the file that builds them, so 0.18.0 has none: not of Agenity, not of the agents and not of the hub.
 - **The hub does not start with an option that it does not know.** It wrote that down and went on without it. `--help` ends too.
+- **Talk can be read in the light theme.** The names of some agents were pale yellow on white, and the links to tickets pale orange. The list above the messages calls you "You", as the messages do.
 
 ## [0.18.0] — 2026-12-28
 
