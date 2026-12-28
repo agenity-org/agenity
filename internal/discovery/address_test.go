@@ -75,3 +75,21 @@ func TestRepositoriesAtTheAddressOfTheAccount(t *testing.T) {
 		}
 	}
 }
+
+// A token goes to the API of its own server: github.com, one that a company runs itself, or
+// one that GitHub runs for a company.
+func TestWhereAGitHubAnswers(t *testing.T) {
+	for address, api := range map[string]string{
+		"https://github.com":             "https://api.github.com",
+		"https://www.github.com/ada/":    "https://api.github.com",
+		"https://github.example.com":     "https://github.example.com/api/v3",
+		"https://github.example.com/ada": "https://github.example.com/api/v3",
+		"https://example.ghe.com/":       "https://api.example.ghe.com",
+		"https://ghe.com.example.com":    "https://ghe.com.example.com/api/v3",
+		"github.example.com":             "",
+	} {
+		if got := API(KindGitHub, address); got != api {
+			t.Errorf("%s answers at %q, want %q", address, got, api)
+		}
+	}
+}

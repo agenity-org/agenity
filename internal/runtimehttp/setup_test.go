@@ -157,16 +157,17 @@ func TestTheSetupOfANewInstallation(t *testing.T) {
 }
 
 func TestWhatAPersonChoosesInTheSetup(t *testing.T) {
-	const kubernetes = "version: agenity.org/v1\nkind: place\nid: cluster\nname: Our cluster\ntrust: checked\nready: true\n"
+	const kubernetes = "version: agenity.org/v1\nkind: place\nid: cluster\nname: Our cluster\ntrust: checked\nready: true\n---\nversion: agenity.org/v1\nkind: place\nid: later\nname: The new cluster\ntrust: own\n"
 	s, state := setupServer(t, kubernetes)
 	wayTo(t, s, "cluster")
 	if can := s.rt.Choices().ForAgents().Places; len(can) != 1 || can[0].ID != "here" {
 		t.Errorf("before a person chose, a lead can choose from %+v", can)
 	}
 	for body, words := range map[string]string{
-		`{"places":[]}`:            "at least one place",
+		`{"places":[]}`:            "One place has to stay ticked",
 		`{"places":["nowhere"]}`:   "no place",
-		`{"places":["iogrid"]}`:    "No agent runs at ioGrid yet",
+		`{"places":["later"]}`:     "No agent runs at The new cluster yet",
+		`{"places":["iogrid"]}`:    "no place", // its people come with an Agenity of their own
 		`{"git_account":"x"}`:      "not connected",
 		`{"places":["cluster",1]}`: "",
 	} {

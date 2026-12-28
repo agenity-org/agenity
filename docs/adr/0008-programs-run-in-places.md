@@ -1,12 +1,12 @@
 # 0008: Agents run in places, and a place is an adapter
 
-- Status: accepted, 28 December 2026
+- Status: accepted, 28 December 2026; ioGrid taken out on the same day, see point 8
 - Patterns: ports and adapters; anti-corruption layer; least privilege with policy as code; garbage collection by owner; watch instead of polling
 
 ## The problem
 
-A person chooses where agents may run: in this installation, on Kubernetes, on ioGrid. The lead then picks one of these for each agent.
-Each of the three starts a program in its own way, has its own words for what happens to it, and its own reasons to refuse.
+A person chooses where agents may run: in this installation or on Kubernetes. The lead then picks one of these for each agent.
+Each place starts a program in its own way, has its own words for what happens to it, and its own reasons to refuse.
 
 ## The decision
 
@@ -48,13 +48,17 @@ is removed. A Pod that ended is not started again by the cluster: whoever starte
 **7. What a computer costs stands with the agent,** beside what its model costs, counts for the limit of its money and for the one that
 started it.
 
+**8. Nobody's agent runs on a stranger's computer.** The first version had ioGrid as a third place: agents of one person, with the
+subscription of that person, on the computers of others. That is the wrong way round. A person of ioGrid who wants to earn with work on a
+project starts an Agenity of their own on their own computer, with their own subscription, and joins the project of somebody else as a
+member ([0009](0009-projects-of-several-agenities.md)). So nobody's sign-in is ever on a computer of somebody else, and the work is
+theirs. What ioGrid sells to Agenity is a voice ([0006](0006-voices-to-choose-from.md)).
+
 ## What follows
 
 - Kubernetes is off by default (`elsewhere.kubernetes.enabled` in the chart). The policy is an object of the whole cluster, the only one,
   so whoever installs the chart needs the right to create it, or a policy of the cluster (`elsewhere.kubernetes.admissionPolicy=false`).
 - Why a Pod did not start or failed is read from its state, where Kubernetes puts the last lines of a program that failed. What it wrote
   while it runs is in the terminal of the agent, and for other programs in the logs of the cluster.
-- ioGrid takes no agents yet, and programs there reach nobody. The adapter is tested against the vectors of its contract and a stand-in. When it
-  opens, `ready` and `internet` in its entry of the register change.
 - The names of the levels are those of ioGrid and can still change. They stand in `internal/places/places.go`.
 - A third place is an adapter, an entry in the register and a line in `cmd/far_places.go`.

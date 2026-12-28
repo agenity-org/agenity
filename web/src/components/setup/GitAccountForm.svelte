@@ -22,6 +22,7 @@
   const NAMES = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea', bitbucket: 'Bitbucket' };
   const HOME = { github: 'https://github.com', gitlab: 'https://gitlab.com', bitbucket: 'https://bitbucket.org', gitea: '' };
   const SERVER = {
+    github: { label: 'Address of your server, if it is not github.com', placeholder: 'https://github.com' },
     gitea: { label: 'Address of your server', placeholder: 'https://gitea.example.com' },
     gitlab: { label: 'Address of your server, if it is not gitlab.com', placeholder: 'https://gitlab.com' },
   };
@@ -30,7 +31,7 @@
   // as delete_repo. It has no end, because agents would stop on the day that it has one (#265).
   const PAGES = {
     github: ['/settings/tokens/new?scopes=repo,workflow,read:org,write:org,project,write:packages,read:packages,delete:packages,user:email,read:user,gist,notifications,admin:repo_hook,write:gpg_key,read:gpg_key&expiration=none&description=agenity',
-      'What your agents use is ticked there already. Take away what you do not want.'],
+      'What your agents use is ticked there already, private repositories too. Take away what you do not want.'],
     gitlab: ['/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository', 'What your agents use is ticked there already: api and write_repository.'],
     bitbucket: ['/account/settings/app-passwords/', 'Tick there: Account read, Workspace read, Repositories read, write and admin, Pull requests read and write. Then paste your user name, a colon and the password here.'],
     gitea: ['/user/settings/applications', 'Choose “Read and write” there for issue, repository and user, and “Read” for organization. New projects need the one for user.'],

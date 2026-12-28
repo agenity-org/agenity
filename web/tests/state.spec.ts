@@ -214,10 +214,10 @@ test.describe('Settings, Accounts & Providers', () => {
     await expect(model.locator('option', { hasText: 'DeepSeek' })).toHaveCount(0);
   });
 
-  test('a key for a source of models and an ioGrid account are stored here', async ({ page }) => {
+  test('a key for a source of models is stored here', async ({ page }) => {
     await open(page);
     await accounts(page);
-    const models = page.getByRole('region', { name: 'Subscriptions' }), places = page.getByRole('region', { name: 'Where agents run' });
+    const models = page.getByRole('region', { name: 'Subscriptions' });
     await models.getByRole('button', { name: 'Other model services' }).click();
     await models.getByRole('button', { name: 'DeepSeek' }).click();
     await models.getByLabel('The key for DeepSeek').fill('bad');
@@ -226,12 +226,7 @@ test.describe('Settings, Accounts & Providers', () => {
     await models.getByLabel('The key for DeepSeek').fill('good');
     await models.getByRole('button', { name: 'Save key' }).click();
     await expect(entry(page, 'DeepSeek')).toBeVisible();
-    await expect(places).toContainText('No agent runs there yet');
-    await places.getByRole('button', { name: 'Connect your ioGrid account' }).click();
-    await places.getByLabel('The key for ioGrid').fill('good');
-    await places.getByRole('button', { name: 'Save key' }).click();
-    await expect(places.locator('.entry', { hasText: 'ioGrid' })).toContainText('Connected');
-    expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api', 'iogrid-api']);
+    expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api']);
   });
 
   const entry = (page: Page, text: string) => page.locator('.entry', { hasText: text });

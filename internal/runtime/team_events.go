@@ -89,6 +89,7 @@ func (r *Runtime) startTeamEventLoop() {
 // this. Idempotent + safe to call with no events ever emitted.
 func (r *Runtime) Close() {
 	r.endVoice()
+	r.endBuiltInGit()
 	r.mu.Lock()
 	if r.teamEvents != nil && !r.eventsClosed {
 		r.eventsClosed = true

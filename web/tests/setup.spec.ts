@@ -94,7 +94,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
 
     await isOpen(page, 'Where agents run');
     await expect(part(page, 'Where agents run').getByRole('checkbox', { name: 'This installation' })).toBeChecked();
-    await expect(part(page, 'Where agents run').getByRole('checkbox', { name: 'ioGrid' })).toBeDisabled();
+    await expect(part(page, 'Where agents run')).not.toContainText('ioGrid'); // no agent of a person runs on somebody else's computer
     await look('places');
     await press(page, 'Next');
     await isOpen(page, 'Voice');
@@ -533,6 +533,21 @@ test('models at an address of one\'s own', async ({ page }) => {
   expect(api.ownModels).toEqual([]);
 });
 
+test('a GitHub of a company is connected at its own address', async ({ page }) => {
+  isNew();
+  await open(page);
+  await step(page, 'Git accounts').click();
+  const git = part(page, 'Git accounts');
+  await git.getByRole('button', { name: 'GitHub' }).click();
+  await git.getByLabel('Address of your server, if it is not github.com').fill('https://github.example.com');
+  await expect(git.getByRole('link', { name: 'Make a token on github.example.com' })).toHaveAttribute('href', /^https:\/\/github\.example\.com\/settings\/tokens\/new\?scopes=repo,/);
+  const sent = page.waitForRequest((r) => r.url().endsWith('/git-providers') && r.method() === 'POST');
+  await git.getByLabel('Token', { exact: true }).fill('good');
+  await press(page, 'Save + Connect');
+  expect((await sent).postDataJSON()).toMatchObject({ kind: 'github', repo_url: 'https://github.example.com', token: 'good' });
+  await expect(step(page, 'Git accounts')).toContainText('github.example.com');
+});
+
 test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
   isNew();
   api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192 }];
@@ -544,10 +559,6 @@ test('a place says who can read what runs there, what it costs, and what it need
   await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
   await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
   await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
-  await expect(place('ioGrid')).toContainText('The owner of such a computer can read what runs there');
-  await expect(place('ioGrid')).toContainText('No agent runs there yet.');
-  await place('ioGrid').getByRole('button', { name: 'Connect your ioGrid account' }).click();
-  await expect(place('ioGrid').getByLabel('The key for ioGrid')).toBeVisible();
   await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });
   expect(await paleTexts(page, '[data-testid="setup"]')).toEqual([]);
 });
@@ -565,7 +576,7 @@ test('a lead gets only the places that are ticked, and one stays', async ({ page
   await expect.poll(() => api.chosen.places).toEqual(['cluster']);
   await expect(step(page, 'Where agents run')).toContainText('Our cluster');
   await places.getByRole('checkbox', { name: 'Our cluster' }).click();
-  await expect(places.getByRole('alert')).toContainText('Choose at least one place');
+  await expect(places.getByRole('alert')).toContainText('One place has to stay ticked');
   await expect(places.getByRole('checkbox', { name: 'Our cluster' })).toBeChecked();
 });
 
