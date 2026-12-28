@@ -59,7 +59,8 @@ open(at + '/app.ini', 'w').write(f'RUN_MODE = prod\n[server]\nHTTP_ADDR = 0.0.0.
 run = f'cd {at} && GITEA_WORK_DIR={at}/work HOME={at}/work ./gitea --config {at}/app.ini '
 must(run + 'migrate'); must(run + 'admin user create --username ada --email ada@example.org --password made-up-word-1 --must-change-password=false')
 TOKEN = must(run + 'admin user generate-access-token --username ada --token-name agenity --scopes read:user,read:organization,write:repository,write:issue,write:user --raw').split('\n')[-1]
-subprocess.Popen(run + f'web > {at}/log 2>&1', shell=True, start_new_session=True)
+# its shell must not hold the output of this walk: who reads that would wait for ever
+subprocess.Popen(run + 'web', shell=True, start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(at + '/log', 'w'), stderr=subprocess.STDOUT)
 if not until(60, lambda: ask('GET', GIT + '/api/healthz')[0] == 200): sys.exit('Gitea does not answer')
 hub = lambda p: json.loads(ask('GET', GIT + '/api/v1' + p, TOKEN)[1])
 
@@ -153,4 +154,5 @@ with sync_playwright() as p:
         page.screenshot(path='shots/99-failed.png'); out(False, 'the person cannot go on', f'{type(e).__name__} {e}'[:300]); print(page.locator('body').inner_text()[:3000])
         print(sh('docker exec work tail -n 12 /tmp/said.txt').stdout[:6000]); print(sh("docker exec work sh -c 'cut -d\" \" -f2- /tmp/asked.txt | sort | uniq -c | sort -rn | head -20'").stdout)
 print(sh('docker logs work 2>&1 | grep -v "eyJ" | grep -iE "error|fail|warn|cannot|refus" | cut -c1-240 | tail -25').stdout)
+heard = [e for e in api('/api/v1/events?limit=500').get('events') or [] if e.get('kind') == 'tool_refused']; out(not heard, 'no agent was refused a tool', [e.get('body') for e in heard])
 print('RESULT first', 'BAD: ' + '; '.join(bad) if bad else 'nothing BAD'); sys.exit(bool(bad))
