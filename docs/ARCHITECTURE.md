@@ -61,7 +61,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)). ioGrid takes no agents yet |
-| The program that creates Pods for them | `internal/pods/`, `cmd/pods.go` | Built, off by default. Tried against a real API server, not yet in a real cluster |
+| The program that creates Pods for them | `internal/pods/`, `cmd/pods.go` | Built, off by default. Tried in a real cluster (kind) with a stand-in for the model |
 
 ## 3. How an agent starts
 
