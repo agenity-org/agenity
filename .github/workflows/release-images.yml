@@ -107,7 +107,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag=$GITHUB_REF_NAME; fi
           image=ghcr.io/${GITHUB_REPOSITORY,,}-hub
           podman build --pull -f Dockerfile.hub --build-arg "VERSION=$tag" -t "$image:$tag" .
-          podman run --rm --network none "$image:$tag" --help
+          timeout 60 podman run --rm --network none "$image:$tag" --help
           podman push --digestfile digest "$image:$tag"
           cosign sign --yes "$image@$(cat digest)"
           echo "Image \`$image:$tag\`, $(cat digest)" >> "$GITHUB_STEP_SUMMARY"

@@ -222,7 +222,7 @@ func parseFlags(args []string) *config {
 		turnSecret:     os.Getenv("CHEPHERD_HUB_TURN_SECRET"),
 		startupTimeout: 5 * time.Second,
 	}
-	fs := flag.NewFlagSet("chepherd-hub", flag.ContinueOnError)
+	fs := flag.NewFlagSet("chepherd-hub", flag.ExitOnError) // a hub without what somebody has set is none to run
 	fs.StringVar(&cfg.listen, "listen", cfg.listen, "HTTP listener address (default :8443; env CHEPHERD_HUB_LISTEN)")
 	fs.StringVar(&cfg.tlsCertFile, "tls-cert", cfg.tlsCertFile, "TLS cert path (env CHEPHERD_HUB_TLS_CERT)")
 	fs.StringVar(&cfg.tlsKeyFile, "tls-key", cfg.tlsKeyFile, "TLS key path (env CHEPHERD_HUB_TLS_KEY)")
@@ -249,9 +249,7 @@ func parseFlags(args []string) *config {
 		"also answer at the addresses that Agenities before 0.18 use; only with --allowed-orgs and certificates (env CHEPHERD_HUB_OLD_ADDRESSES)")
 	fs.StringVar(&cfg.addressFrom, "address-from", os.Getenv("CHEPHERD_HUB_ADDRESS_FROM"),
 		"how the hub knows the address of a caller, for a limit on each: \"connection\", or the header that the proxy in front sets, such as X-Forwarded-For (empty: no such limit; env CHEPHERD_HUB_ADDRESS_FROM)")
-	if err := fs.Parse(args); err != nil {
-		return cfg
-	}
+	_ = fs.Parse(args) // it ends the program itself
 	return cfg
 }
 
