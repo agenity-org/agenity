@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -265,6 +266,23 @@ func TestASignInThatDoesNotCome(t *testing.T) {
 		t.Errorf("without an answer: %s", to)
 	}
 	if a := accountsNow(t, state); len(a) != 0 {
+		t.Errorf("connected is %+v", a)
+	}
+}
+
+// The person closes the page when the server has given the pair already.
+func TestABrowserThatGoesAwayInTheMiddle(t *testing.T) {
+	s, state, h := signInServer(t)
+	ada := browser{}
+	back, _ := h.Agree(t, ada.begins(t, s, "setup"))
+	ctx, gone := context.WithCancel(t.Context())
+	h.First = func(string) { gone() }
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, strings.TrimPrefix(back, publicHere), nil)
+	for _, c := range ada {
+		r.AddCookie(c)
+	}
+	s.Handler().ServeHTTP(httptest.NewRecorder(), r)
+	if a := accountsNow(t, state); len(a) != 1 {
 		t.Errorf("connected is %+v", a)
 	}
 }

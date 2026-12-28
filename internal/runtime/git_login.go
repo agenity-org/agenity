@@ -351,6 +351,11 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		server := GitServer(address)
 		return server != "" && !slices.Contains(servers, server)
 	}
+	stored := gitLogins(stateDir)
+	projects, err := readProjects(stateDir)
+	if err != nil {
+		return nil, err
+	}
 	// Git writes the password of a clone into the addresses of its submodules too,
 	// so the same one can stand there often. The first one of a server counts.
 	type login struct{ server, user, password string }
@@ -359,7 +364,9 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 	for _, address := range addresses {
 		clean, user, password := CutUserPart(address)
 		l := login{GitServer(clean), user, password}
-		if password == "" || foreign(clean) || slices.Contains(typed, l) {
+		// The project of a person who signed in keeps that account: what an agent writes into an
+		// address there is mostly an earlier token of it, which has ended or soon will.
+		if password == "" || foreign(clean) || slices.Contains(typed, l) || projects[clone].signedInAt(stored, l.server) {
 			continue
 		}
 		if len(typed) == mostPasswords {
@@ -381,10 +388,8 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		}
 		return WithoutUser(line)
 	})
-	stored := gitLogins(stateDir)
-	projects, err := readProjects(stateDir)
-	if err != nil {
-		return nil, err
+	if len(typed) > 0 {
+		stored = gitLogins(stateDir)
 	}
 	for _, address := range addresses {
 		address, user, _ := CutUserPart(address)
