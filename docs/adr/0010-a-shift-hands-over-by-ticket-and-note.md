@@ -51,4 +51,6 @@ they wait for the person and get no other one by themselves. An agent that the p
 - Claude Code gives these numbers only for the plans Pro and Max, and not while the settings switch all hooks off.
 - Not chosen: the hand-over between two agents that is there already (`Handoff`) copies the conversation, which is what costs.
 
-Not tried with real subscriptions. Source: [Claude Code, status line](https://code.claude.com/docs/en/statusline).
+The whole course was tried with the real Claude Code in containers (podman and docker), two made-up subscriptions and a stand-in for Anthropic's
+servers: Claude Code itself says how full a subscription is, the helper changes after 7 seconds and the lead after 14, the person writes on in
+the same conversation, and no piece is done twice. Not tried with real subscriptions. Source: [Claude Code, status line](https://code.claude.com/docs/en/statusline).
