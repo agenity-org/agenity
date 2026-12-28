@@ -951,6 +951,7 @@ test.describe('a lead decides', () => {
       await page.setViewportSize(size);
       api.claude = [{ id: 'c1', label: 'my account' }];
       api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+      api.chosen.git_account = 'embedded';
       await open(page, 'light');
       const start = page.getByTestId('ws-start'), send = start.getByRole('button', { name: 'Send' });
       // Nothing has to be chosen: the strongest model that is connected leads.
@@ -1022,6 +1023,7 @@ test.describe('a lead decides', () => {
     api.untrusted = '/work/shop';
     api.launchError = 'this folder has settings of its own';
     api.repos = { embedded: ['agenity/shop'] };
+    api.chosen.git_account = 'embedded';
     await open(page);
     await page.getByRole('button', { name: '✦ New work' }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
