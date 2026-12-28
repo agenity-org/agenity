@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-28
+
+**What to do:** if you use the Helm chart or an image from our registry, take this version. Otherwise 0.18.0 is the same.
+
+### Fixed
+
+- **The images of the version are there.** GitHub could not read the file that builds them, so 0.18.0 has none: not of Agenity, not of the agents and not of the hub.
+
 ## [0.18.0] — 2026-12-28
 
 The first thing that you see is a setup in four steps: subscriptions, Git accounts, where agents run, and voice. Your subscriptions work in shifts, agents can run on other computers, and several people can work on one project, each with an Agenity of their own.
