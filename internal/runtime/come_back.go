@@ -209,7 +209,7 @@ func (r *Runtime) BringBack(ctx context.Context) {
 			}
 			continue
 		}
-		if info, s, err := r.startAgain(d, true); err == nil {
+		if info, s, err := r.startAgain(d, true, false); err == nil {
 			r.settle(ctx, info.ID, s, d)
 		}
 	}
@@ -283,16 +283,17 @@ func (r *Runtime) start(name string, goesOn bool) (*SessionInfo, error) {
 		d.conversation, d.start = "", "" // else a next try goes on with it
 	}
 	r.mu.Unlock()
-	info, _, err := r.startAgain(d, goesOn)
+	info, _, err := r.startAgain(d, goesOn, true)
 	return info, err
 }
 
-// startAgain starts an agent that did not run. Its state is stateStarting.
-func (r *Runtime) startAgain(d *desired, goesOn bool) (*SessionInfo, *session.Session, error) {
+// startAgain starts an agent that did not run. Its state is stateStarting. asked says that a
+// person asks for it.
+func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
 	r.mu.Unlock()
-	spec.desired, spec.goesOn, spec.cameBack = d, goesOn, true
+	spec.desired, spec.goesOn, spec.cameBack, spec.asked = d, goesOn, true, asked
 	var info *SessionInfo
 	var s *session.Session
 	err := errArgsLost
@@ -371,7 +372,7 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 	switch {
 	case !r.comeBack:
 		d.state = stateOff
-	case d.attempts >= maxAttempts, errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne):
+	case d.attempts >= maxAttempts, errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne), errors.Is(err, errItsOwnIsGone):
 		d.state = stateFailed
 	default:
 		d.state = stateWaiting

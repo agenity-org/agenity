@@ -407,7 +407,10 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - Who is signed in and the plan are what `claude auth status` says. The daemon asks again when the file with the sign-in
   has a new date. The mail address is noted once, when the window ends. The page says that an account needs a new sign-in when Claude Code says so, or when an agent on it was refused.
 - **An agent stays on the account that it started with.** Only when a person removed that one does it get another.
-  A new agent gets the account with the most room, see the shifts below.
+  A new helper gets the account of the agent that starts it, while that one is for helpers and has room. Any other new agent gets the one with
+  the most room, see the shifts below (`chooseAccount` in `claude_accounts.go`).
+- **An account can be by itself** (`ForItself`, "only what I start on it"): it gets only what a person starts on it, and what those agents start.
+  It takes part in no shift. When a person removes it, its agents stand as failed until a person starts them.
 - **"This computer"** is the sign-in of the person's own Claude Code, used where it lies. It is there only without containers, not on
   Kubernetes and not with `CHEPHERD_NO_HOST_CLAUDE=1`. On a Mac an agent on it works in the person's `~/.claude`, because the keychain knows
   the sign-in under a name that belongs to that folder.

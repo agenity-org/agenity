@@ -38,7 +38,8 @@ itself: whose plan pays is the choice of a person.
 ## What follows
 
 - An agent can read the whole sign-in of its account. Before, one in a container had only a token for some hours. Who does not trust what
-  an agent works on connects an account of its own for it, and can end that by removing it.
+  an agent works on connects an account of its own for it, and sets that one to "only what I start on it" ([0010](0010-a-shift-hands-over-by-ticket-and-note.md),
+  point 7). Without that it is one of the pool, and other agents come to it with a shift. Removing the account ends it.
 - The mail address of an account is the one of the last sign-in in the window. Claude Code keeps it with the settings and not with the sign-in,
   so Agenity asks once, right after the window, and notes it. Whatever changes the sign-in otherwise does not change the address on the page.
 - Whoever comes from an earlier version signs in once more for each account. The old entry in the vault is removed then.

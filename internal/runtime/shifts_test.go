@@ -795,3 +795,205 @@ func TestWhereANewAgentStarts(t *testing.T) {
 		t.Errorf("%+v, %v", b, err)
 	}
 }
+
+// picks is the subscription on which spec would start now, or why on none.
+func (h *shiftHouse) picks(spec SpawnSpec) string {
+	h.t.Helper()
+	spec.AgentSlug = "claude-code"
+	if err := h.r.chooseAccount(&spec); err != nil {
+		return err.Error()
+	}
+	return spec.account
+}
+
+func (h *shiftHouse) useFor(account, use string) {
+	h.t.Helper()
+	if err := h.r.UseFor(account, use); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// isFull notes how full a subscription is, whoever works on it.
+func (h *shiftHouse) isFull(account string, five float64) {
+	h.now = h.now.Add(time.Second)
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	h.r.shifts.meterOf(account).Five.add(h.now, five, h.now.Add(4*time.Hour), 1, usualShiftRules.Look)
+}
+
+// A helper starts on the subscription of the one that starts it, as long as that one has room
+// and is for helpers.
+func TestAHelperStartsWhereItsStarterIs(t *testing.T) {
+	h := newShiftHouse(t)
+	lead := h.one("lead").id
+	h.r.mu.Lock()
+	h.r.desired["other"] = &desired{id: "other", spec: SpawnSpec{Name: "other", AgentSlug: "codex", startedBy: lead}}
+	h.r.mu.Unlock()
+	t.Cleanup(func() {
+		h.r.mu.Lock()
+		defer h.r.mu.Unlock()
+		delete(h.r.desired, "other")
+	})
+	of := map[string]SpawnSpec{"the lead": {startedBy: lead}, "an agent of another program": {startedBy: "other", further: []string{lead}}}
+	all := func(want string) {
+		t.Helper()
+		for who, spec := range of {
+			if got := h.picks(spec); got != want {
+				t.Errorf("the helper of %s starts on %s, not on %s", who, got, want)
+			}
+		}
+	}
+	all("work")
+	h.isFull("work", 60)
+	all("work")
+	h.useFor("work", ForLeads)
+	all("newest")
+	h.useFor("work", ForAll)
+	h.isFull("work", 99)
+	all("newest")
+}
+
+// On a subscription that is by itself runs what a person starts there, and what that starts.
+func TestWhoStartsOnASubscriptionByItself(t *testing.T) {
+	h := newShiftHouse(t)
+	lead := h.one("lead").id
+	h.useFor("newest", ForItself)
+	h.isFull("work", 60)
+	if got := h.picks(SpawnSpec{}); got != "work" {
+		t.Errorf("a person picks none, and the agent starts on %s", got)
+	}
+	if got := h.picks(SpawnSpec{ClaudeTokenID: "newest"}); got != "newest" {
+		t.Errorf("a person picks it, and the agent starts on %s", got)
+	}
+	h.isFull("work", 99)
+	if got := h.picks(SpawnSpec{startedBy: lead}); !strings.Contains(got, "no subscription has room") {
+		t.Errorf("the other one is full, and the helper of a lead there starts on %s", got)
+	}
+	if got := h.picks(SpawnSpec{Goal: "x"}); got != "work" {
+		t.Errorf("the other one is full, and what a person starts goes to %s", got)
+	}
+	signedOut(t, h.state, "work")
+	if got := h.picks(SpawnSpec{Goal: "x"}); got != "newest" {
+		t.Errorf("there is no other one, and what a person starts goes to %s", got)
+	}
+
+	signedIn(t, h.state, "work")
+	h.useFor("newest", ForAll)
+	h.useFor("work", ForItself)
+	if got := h.picks(SpawnSpec{startedBy: lead}); !strings.Contains(got, "your subscription has no room") || !strings.Contains(got, "fresh again at") {
+		t.Errorf("it is full, and the helper of a lead there starts on %s", got)
+	}
+	h.r.mu.Lock()
+	delete(h.r.shifts.Meters, "work")
+	h.r.mu.Unlock()
+	if got := h.picks(SpawnSpec{startedBy: lead}); got != "work" {
+		t.Errorf("the helper of a lead there starts on %s", got)
+	}
+	signedOut(t, h.state, "work")
+	if got := h.picks(SpawnSpec{startedBy: lead}); !strings.Contains(got, "needs a new sign-in") {
+		t.Errorf("nobody is signed in there, and the helper of a lead there starts on %s", got)
+	}
+}
+
+// A subscription that is by itself takes part in no shift: its agents wait until it is fresh
+// again, and nobody hands over to it.
+func TestASubscriptionByItselfTakesPartInNoShift(t *testing.T) {
+	t.Run("nobody leaves it", func(t *testing.T) {
+		h := newShiftHouse(t)
+		h.useFor("work", ForItself)
+		if n, err := h.r.HandOverNow("work"); n != 0 || err == nil || !strings.Contains(err.Error(), "stay") {
+			t.Errorf("a person lets them hand over: %d, %v", n, err)
+		}
+		h.uses("lead", 97, 2*time.Hour)
+		if all, _ := h.r.Subscriptions(); slices.ContainsFunc(all, func(s Subscription) bool { return s.Next }) {
+			t.Errorf("one is next: %+v", all)
+		}
+		for range 5 {
+			h.look(time.Second)
+		}
+		hears(t, h, "lead", "You are told when the subscription is fresh again")
+		hears(t, h, "helper", "You are told when the subscription is fresh again")
+		fresh := h.one("lead").rests
+		if fresh == nil || h.said("pause, and go on by themselves "+timeFor(*fresh)) != 1 || h.said("has room for them") != 0 || h.said("[shift]") != 1 {
+			t.Errorf("they pause until %v, and the person hears %d lines", fresh, h.said("[shift]"))
+		}
+		h.look(2 * time.Hour)
+		hears(t, h, "lead", goOnText)
+		hears(t, h, "helper", goOnText)
+		if h.one("lead").spec.ClaudeAccount != "work" || h.one("helper").spec.ClaudeAccount != "work" {
+			t.Error("they are on another one")
+		}
+	})
+	t.Run("nobody comes to it", func(t *testing.T) {
+		h := newShiftHouse(t)
+		h.useFor("newest", ForItself)
+		h.uses("lead", 97, 2*time.Hour)
+		for range 5 {
+			h.look(time.Second)
+		}
+		hears(t, h, "lead", "You are told when the subscription is fresh again")
+		if h.one("lead").shift != nil || h.one("helper").shift != nil {
+			t.Error("they hand over")
+		}
+	})
+	t.Run("said while the next lead reads", func(t *testing.T) {
+		for _, account := range []string{"work", "newest"} {
+			h := newShiftHouse(t)
+			h.uses("lead", 97, 2*time.Hour)
+			until(t, "the next lead reads", func() bool {
+				h.look(aLook)
+				if sh := h.one("lead").shift; sh != nil && sh.Next != "" {
+					return h.one("lead-next").state == stateRuns && !h.starting("lead-next")
+				}
+				h.act()
+				return false
+			})
+			h.useFor(account, ForItself)
+			until(t, "the lead stays", func() bool {
+				h.look(aLook)
+				return h.one("lead").rests != nil && h.one("lead-next").id == ""
+			})
+			if lead := h.one("lead"); lead.spec.ClaudeAccount != "work" || lead.shift != nil && lead.shift.Tries != 0 {
+				t.Errorf("%s: the lead is on %s, after %+v", account, lead.spec.ClaudeAccount, lead.shift)
+			}
+		}
+	})
+}
+
+// A person removes a subscription that was by itself. Its agents wait for the person, and get
+// no other one by themselves.
+func TestTheAgentsOfASubscriptionByItselfWaitForThePerson(t *testing.T) {
+	for _, use := range []string{ForAll, ForItself} {
+		t.Run(use, func(t *testing.T) {
+			p := newPlace(t)
+			first := p.daemon()
+			if err := first.LoadAgents(context.Background(), true); err != nil {
+				t.Fatal(err)
+			}
+			p.start(first, SpawnSpec{Name: "ann", Role: RoleWorker, ClaudeTokenID: "work"})
+			if err := first.UseFor("work", use); err != nil {
+				t.Fatal(err)
+			}
+
+			r := p.daemon()
+			if err := r.LoadAgents(context.Background(), true); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.RemoveClaudeAccount("work"); err != nil {
+				t.Fatal(err)
+			}
+			bring(t, r)
+			if use == ForAll {
+				until(t, "ann is back", func() bool { return slices.Equal(running(r), []string{"ann"}) })
+				return
+			}
+			until(t, "ann waits for a person", func() bool { why := waiting(r, "ann"); return why != nil && why.State == stateFailed })
+			if why := waiting(r, "ann"); !strings.Contains(why.Reason, "Start it") {
+				t.Errorf("the person reads %q", why.Reason)
+			}
+			if info, err := r.Start("ann"); err != nil || info.ClaudeAccount != "newest" {
+				t.Errorf("a person starts it: %+v, %v", info, err)
+			}
+		})
+	}
+}

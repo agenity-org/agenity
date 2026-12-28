@@ -201,6 +201,10 @@ const (
 	ForAll     = ""
 	ForLeads   = "lead"
 	ForHelpers = "helpers"
+
+	// ForItself is one that is by itself: only what a person starts on it runs there, and
+	// whoever that one starts. It takes part in no shift, on neither side.
+	ForItself = "itself"
 )
 
 // room is a subscription of Claude, and what is left of it.
@@ -251,12 +255,20 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 // next is the subscription that an agent of from hands over to, "" when none has room. One
 // that is about as full itself is none.
 func (r *Runtime) next(all []room, from string, lead bool) string {
+	if byItself(all, from) {
+		return ""
+	}
 	for _, s := range all {
 		if s.id != from && s.works && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) {
 			return s.id
 		}
 	}
 	return ""
+}
+
+// byItself says whether a subscription takes part in no shift, see ForItself.
+func byItself(all []room, id string) bool {
+	return slices.ContainsFunc(all, func(s room) bool { return s.id == id && s.use == ForItself })
 }
 
 // nameIn is a subscription in a sentence for a person.
@@ -274,6 +286,10 @@ func nameIn(all []room, id string) string {
 func (r *Runtime) otherMaker(d *desired) (PlannedAgent, bool) {
 	var planned []PlannedAgent
 	r.mu.Lock()
+	if r.shifts.Use[d.spec.ClaudeAccount] == ForItself {
+		r.mu.Unlock()
+		return PlannedAgent{}, false
+	}
 	for _, id := range d.above() {
 		if lead := r.desired[id]; lead != nil && lead.plan.holds() != nil {
 			planned = lead.plan.holds().Agents
@@ -399,7 +415,7 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 		return
 	}
 	why := "No other subscription has room for them. "
-	if off {
+	if off || byItself(all, account) {
 		why = ""
 	}
 	r.tellPerson(agents[len(agents)-1], fmt.Sprintf("%s is nearly used up. %sYour agents on it pause, and go on by themselves %s.", nameIn(all, account), why, timeFor(until)))
@@ -544,7 +560,7 @@ func (r *Runtime) remove(d *desired) {
 func (r *Runtime) settledLocked(d *desired, info *SessionInfo, runs bool, now time.Time, all []room, h *Halt) {
 	signIn := h != nil && h.Kind == HaltSignIn || d.halt != nil && d.halt.Kind == HaltSignIn
 	switch from := d.spec.ClaudeAccount; {
-	case (d.state == stateFailed || signIn) && r.next(all, from, false) != "":
+	case (d.state == stateFailed || signIn) && r.shifts.Use[from] != ForItself && r.next(all, from, false) != "":
 		r.isBadLocked(from, now)
 		d.shift = &shift{Asked: d.took.Since, Note: d.took.Note, Made: true}
 	case runs && h == nil && now.Sub(info.CreatedAt) > time.Minute:
@@ -653,6 +669,8 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 	switch {
 	case there == 0:
 		return 0, errors.New("no agent works with this subscription")
+	case byItself(all, account):
+		return 0, errors.New("this subscription is only for what you start on it, so its agents stay there")
 	case len(begin) == 0 && under > 0:
 		return 0, errors.New("its agents hand over already")
 	case len(begin) == 0:
@@ -672,9 +690,10 @@ func (r *Runtime) UseFor(account, use string) error {
 	if !r.hasAccount(account) {
 		return ErrNoSuchAccount
 	}
-	if !slices.Contains([]string{ForAll, ForLeads, ForHelpers}, use) {
-		return fmt.Errorf("a subscription is for %q, for %q, or for both", ForLeads, ForHelpers)
+	if !slices.Contains([]string{ForAll, ForLeads, ForHelpers, ForItself}, use) {
+		return fmt.Errorf("a subscription is for %q, for %q, for both, or by %q", ForLeads, ForHelpers, ForItself)
 	}
+	defer r.wakeShifts()
 	return r.changeShiftBook(func(b *shiftBook) {
 		if b.Use == nil {
 			b.Use = map[string]string{}
@@ -888,7 +907,10 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 		r.mu.Unlock()
 		return
 	}
+	// A person can say meanwhile that one of the two is by itself. Nothing went wrong then.
+	apart := false
 	if n := r.desired[sh.Next]; n != nil {
+		apart = byItself(all, from) || byItself(all, n.spec.ClaudeAccount)
 		info := r.info[r.byName[n.spec.Name]]
 		since := n.took.At
 		if info != nil && info.CreatedAt.After(since) {
@@ -901,12 +923,14 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 			h = r.stillHalted(&c, r.claudeRuntimeExtras(&c).halt)
 			r.mu.Lock()
 		}
-		if n.state != stateFailed && !n.stopped && h == nil && now.Sub(since) < 2*r.shifts.rules.planned(r.shifts.Took) {
+		if !apart && n.state != stateFailed && !n.stopped && h == nil && now.Sub(since) < 2*r.shifts.rules.planned(r.shifts.Took) {
 			r.mu.Unlock()
 			return // it reads
 		}
 		failed := n.spec.ClaudeAccount
-		r.isBadLocked(failed, now)
+		if !apart {
+			r.isBadLocked(failed, now)
+		}
 		r.mu.Unlock()
 		r.remove(n)
 		all = slices.DeleteFunc(slices.Clone(all), func(s room) bool { return s.id == failed })
@@ -919,7 +943,10 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 	gaveUp := false
 	if sh.Next != "" {
 		sh.Next = ""
-		if sh.Tries++; sh.Tries >= mostTries {
+		if !apart {
+			sh.Tries++
+		}
+		if sh.Tries >= mostTries {
 			d.shift, gaveUp = nil, true
 			if r.shifts.later == nil {
 				r.shifts.later = map[string]time.Time{}

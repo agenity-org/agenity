@@ -50,6 +50,7 @@
     [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
     a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
     a.next && claude.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
+    a.use === 'itself' && claude.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
   ].filter(Boolean);
   let wrong = $state('');
   async function set(call) {
@@ -167,9 +168,9 @@
           {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(CLAUDE, r.again)}>Sign in again</button>{/if}
           {#if r.claude && claude.length > 1}
             <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
-              <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option>
+              <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option><option value="itself">only what I start on it</option>
             </select></label>
-            {#if r.claude.agents && !r.claude.moves}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
+            {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
           {/if}
         </Entry>
       {/each}
