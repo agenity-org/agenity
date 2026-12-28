@@ -75,6 +75,9 @@ func (k *Kubernetes) Stop(ctx context.Context, id string) error {
 }
 
 func (k *Kubernetes) List(ctx context.Context) (all []Status, err error) {
+	if k.Address == "" { // nothing was ever started there
+		return nil, nil
+	}
 	return all, k.ask(ctx, http.MethodGet, "", nil, &all)
 }
 
