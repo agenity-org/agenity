@@ -19,6 +19,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- **New projects go to the Git account that you connected,** and to the built-in Git server only when you have no other or choose it. Before, the built-in one stayed first until you changed it.
 - **The last place for agents that is ticked says why it stays.** The message read as if none was chosen.
 
 ## [0.19.0] — 2026-12-28

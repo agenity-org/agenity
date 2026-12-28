@@ -202,3 +202,25 @@ func TestNoBuiltInGitWithoutTheProgram(t *testing.T) {
 	}
 	r.StartBuiltInGit(true) // does nothing
 }
+
+// Who connects an account means that one: new projects go there and not to the built-in server.
+func TestTheAccountForNewProjects(t *testing.T) {
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
+	is := func(want string) {
+		t.Helper()
+		if got := r.DefaultGitAccount(true); got != want {
+			t.Errorf("a new project goes to %q, want %q", got, want)
+		}
+	}
+	is("embedded")
+	old := &GitProvider{ID: "old", Kind: GitProviderGitHub, RepoURL: "https://github.com", Token: "made-up", Login: "ada", RegisteredAt: time.Unix(1, 0)}
+	if err := UpsertGitProvider(r.stateDir, old); err != nil {
+		t.Fatal(err)
+	}
+	is("old")
+	builtin := string(GitProviderEmbedded)
+	if err := r.ChangeSetup(nil, &builtin, nil); err != nil {
+		t.Fatal(err)
+	}
+	is("embedded")
+}

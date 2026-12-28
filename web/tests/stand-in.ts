@@ -123,7 +123,7 @@ export async function standIn() {
     return {
       done: !missing.length, finished: s.chosen.finished, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
-      git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: accounts.find((a) => a.id === s.chosen.git_account)?.id ?? accounts[0]?.id ?? '' },
+      git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
