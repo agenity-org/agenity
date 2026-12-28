@@ -25,7 +25,10 @@ import (
 // a person types is a good code.
 const asClaude = `
 login=${CLAUDE_SECURESTORAGE_CONFIG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}
-for a; do case "$a" in *:/home/agent:rw*) login=${a%:/home/agent:*}/${login#/home/agent/} ;; esac; done
+for a; do case "$login $a" in
+/home/agent/*:/home/agent:rw*) login=${a%:/home/agent:*}/${login#/home/agent/} ;;
+"/run/claude-login "*:/run/claude-login:rw*) login=${a%:/run/claude-login:*} ;;
+esac; done
 case "$*" in
 *"auth status") if [ -s "$login/.credentials.json" ]; then echo '{"loggedIn": true, "email": "ann@example.org", "subscriptionType": "max"}'; else echo '{"loggedIn": false}'; fi; exit 0 ;;
 *"auth login") printf 'Paste code here if prompted > '; read -r code; echo made-up > "$login/.credentials.json"; exit 0 ;;

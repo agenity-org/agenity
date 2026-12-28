@@ -610,7 +610,7 @@ func TestTheyWaitForAnAccount(t *testing.T) {
 		defer second.mu.Unlock()
 		return second.wantedLocked("a").tries > maxAttempts+1
 	})
-	if a := waiting(second, "a"); a == nil || a.State == stateFailed || a.Reason != "the account newest needs a new sign-in. Sign in again in the dashboard" {
+	if a := waiting(second, "a"); a == nil || a.State == stateFailed || a.Reason != `the account "ann@example.org" needs a new sign-in. Sign in again in the dashboard` {
 		t.Errorf("it is %+v", a)
 	}
 	signedIn(t, p.state, "newest")
@@ -663,7 +663,7 @@ func TestAQuestionStaysOpenWhileTheyWaitForAnAccount(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	wantLabels(t, second, "work=ann@example.org", "newest=Claude account*")
+	wantLabels(t, second, "work=ann@example.org", "newest=ann@example.org*")
 	signedIn(t, p.state, "newest")
 	until(t, "both are back", func() bool { return len(second.Waiting()) == 0 && len(running(second)) == 2 })
 	until(t, "the one with an open question is told", func() bool { return len(p.heard("asked")) > 0 })

@@ -851,7 +851,8 @@ func mcpMounts(env []string) []string {
 
 // workspaceMountFlags returns the podman mount flags for the cwd bind.
 // Returns ":rw,U" when cwd is in the workspaces/ tree of the state folder
-// (safe to recursive-chown), ":rw" otherwise. Both are paths as the daemon
+// (safe to recursive-chown), or when it is the sign-in of a Claude account
+// for one of Claude Code's own commands, ":rw" otherwise. Both are paths as the daemon
 // sees them, and a link in cwd that leads out of the tree counts. The latter
 // protects operator-owned host directories where ,U would fail on
 // foreign-owned files (e.g. another user's git checkout in the same
@@ -861,14 +862,16 @@ func workspaceMountFlags(cwd, stateDir string) string {
 	if err != nil {
 		return ":rw"
 	}
-	workspaces, err := filepath.EvalSymlinks(filepath.Join(stateDir, "workspaces"))
-	if err != nil {
-		return ":rw"
+	for _, ours := range []string{"workspaces", accountsFolder} {
+		tree, err := filepath.EvalSymlinks(filepath.Join(stateDir, ours))
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(tree, real); err == nil && rel != "." && filepath.IsLocal(rel) {
+			return ":rw,U"
+		}
 	}
-	if rel, err := filepath.Rel(workspaces, real); err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return ":rw"
-	}
-	return ":rw,U"
+	return ":rw"
 }
 
 // hostOAuthCredsPath is the sign-in that the person has on this machine, or "".

@@ -78,7 +78,7 @@ func TestOnlyTheDaemonsClonesChangeHands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{state + "/workspaces/clone/sub", state + "/workspaces-mine/x", home + "/repos/demo", home + "/state/chepherd/workspaces/demo"} {
+	for _, dir := range []string{state + "/workspaces/clone/sub", state + "/claude-accounts/work/.claude", state + "/workspaces-mine/x", home + "/repos/demo", home + "/state/chepherd/workspaces/demo"} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -92,6 +92,7 @@ func TestOnlyTheDaemonsClonesChangeHands(t *testing.T) {
 		state + "/workspaces/clone":              ":rw,U",
 		state + "/workspaces/clone/sub":          ":rw,U",
 		home + "/short/workspaces/clone":         ":rw,U",
+		state + "/claude-accounts/work/.claude":  ":rw,U", // the sign-in, for Claude Code's own commands
 		state + "/workspaces/clone/out":          ":rw",
 		state + "/workspaces":                    ":rw",
 		state + "/workspaces/../workspaces-mine": ":rw",

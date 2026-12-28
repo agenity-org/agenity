@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,6 +33,10 @@ import (
 // Agenity never opens the file with the sign-in. Who is signed in it asks Claude Code
 // (claude auth status), and that the file changed it sees from outside. It shares the folder
 // and not the file, because a program may put a new file in the place of the old one.
+//
+// An agent can write in .claude, so nothing that Agenity finds there counts for more than that
+// agent: Claude Code's own commands run with empty settings, and see nothing else of the
+// account, see claudeFolders.
 
 const (
 	// claudeAccountKind is what the registers call an account of Claude.
@@ -60,7 +65,7 @@ type ClaudeAccount struct {
 	Name  string    `json:"name,omitempty"` // as a person gave it
 	Added time.Time `json:"added,omitzero"`
 	Label string    `json:"label"`
-	Email string    `json:"email,omitempty"`
+	Email string    `json:"email,omitempty"` // of the sign-in in the last window
 	Plan  string    `json:"plan,omitempty"`
 	Ended bool      `json:"ended,omitempty"` // it needs a sign-in
 }
@@ -80,6 +85,10 @@ func (c *claudeAccounts) turn(id string) (done func()) {
 	m.(*sync.Mutex).Lock()
 	return m.(*sync.Mutex).Unlock
 }
+
+// window waits until nobody opens a window for the account or removes it, and returns what
+// ends that. The end of a window does not wait here: whoever opens the next one waits for it.
+func (c *claudeAccounts) window(id string) (done func()) { return c.turn("window " + id) }
 
 // signInState is what Claude Code last said about an account.
 type signInState struct {
@@ -138,12 +147,30 @@ func (r *Runtime) signInFileOf(id string) (written time.Time, stamp string) {
 	return is.ModTime(), fmt.Sprint(is.ModTime().UnixNano(), " ", is.Size())
 }
 
+// signInIsHere says whether an account has its folder for the sign-in. A link in its place is
+// none: nothing here makes one, and it would lead a command or an agent elsewhere. The person's
+// own lies where they want it.
+func (r *Runtime) signInIsHere(id string) error {
+	if id == hostAccount {
+		return nil
+	}
+	is, err := os.Lstat(r.signInFolder(id))
+	if err == nil && !is.IsDir() {
+		err = fmt.Errorf("in place of the folder for the sign-in of %s is something else. Remove the account, and connect it again", r.accountName(id))
+	}
+	return err
+}
+
 // accountNote reads Agenity's note about an account. One without a note never got a sign-in.
 func (r *Runtime) accountNote(id string) (a ClaudeAccount, ok bool) {
 	if !isAccount.MatchString(id) {
 		return a, false
 	}
-	b, err := os.ReadFile(filepath.Join(r.accountFolder(id), "account.json"))
+	file := filepath.Join(r.accountFolder(id), "account.json")
+	if is, err := os.Lstat(file); err != nil || !is.Mode().IsRegular() {
+		return a, false
+	}
+	b, err := os.ReadFile(file)
 	if err != nil || json.Unmarshal(b, &a) != nil {
 		return ClaudeAccount{}, false
 	}
@@ -152,12 +179,20 @@ func (r *Runtime) accountNote(id string) (a ClaudeAccount, ok bool) {
 }
 
 func (r *Runtime) writeAccountNote(a ClaudeAccount) error {
-	b, err := json.Marshal(map[string]any{"id": a.ID, "name": a.Name, "added": a.Added})
+	b, err := json.Marshal(map[string]any{"id": a.ID, "name": a.Name, "email": a.Email, "added": a.Added})
 	if err != nil {
 		return err
 	}
 	file := filepath.Join(r.accountFolder(a.ID), "account.json")
-	if err := os.WriteFile(file+".new", b, 0o600); err != nil {
+	if err := os.Remove(file + ".new"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(file+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // a new file, through no link
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(file+".new", file)
@@ -200,7 +235,7 @@ func (r *Runtime) ClaudeAccounts() []ClaudeAccount {
 	refused := r.refusedAccounts()
 	for _, a := range r.signedInAccounts() {
 		is, known := r.lastState(a.ID)
-		a.Email, a.Plan, a.Ended = is.email, is.plan, known && !is.signedIn || slices.Contains(refused, a.ID)
+		a.Plan, a.Ended = is.plan, known && !is.signedIn || slices.Contains(refused, a.ID)
 		all = append(all, a)
 	}
 	for i, a := range all {
@@ -225,8 +260,7 @@ func (r *Runtime) accountName(id string) string {
 	name := ""
 	for _, a := range append(r.earlierAccounts(), r.signedInAccounts()...) {
 		if a.ID == id {
-			is, _ := r.lastState(id)
-			name = cmp.Or(a.Name, is.email)
+			name = cmp.Or(a.Name, a.Email)
 		}
 	}
 	if name == "" {
@@ -248,14 +282,49 @@ var claudeNeeds = []string{
 // certificateFiles are paths. In a container they lead somewhere only when the person said so.
 var certificateFiles = []string{"NODE_EXTRA_CA_CERTS", "SSL_CERT_DIR", "SSL_CERT_FILE"}
 
-// startClaude starts one of Claude Code's own commands on the account in home, in a terminal
-// of its own: in a container of the agents' image, or beside the daemon. home is "" for the
-// sign-in of this computer. from names a folder in home where the sign-in lies, "" when that is
-// where the settings are.
+// claudeFolders are what one of Claude Code's own commands has of the disk. The zero value is
+// the sign-in of this computer, which is used where it lies.
+type claudeFolders struct {
+	home   string // its own, with its settings in .claude
+	signIn string // the folder with the sign-in of the account
+	whole  bool   // its settings are in signIn too, see claudeApart
+}
+
+// foldersFor makes the folders for a command on an account, and returns what removes them. The
+// settings are empty: they say what Claude Code runs, and agents can write in the folder of the
+// sign-in.
+func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err error) {
+	done = func() {}
+	if id == hostAccount {
+		return in, done, nil
+	}
+	if err := r.signInIsHere(id); err != nil {
+		return in, done, err
+	}
+	in.signIn, in.whole = r.signInFolder(id), !r.claudeApart()
+	// The dot keeps it apart from the accounts. What a daemon that was killed leaves goes at the
+	// next start, see removeOldSignIns.
+	if in.home, err = os.MkdirTemp(filepath.Join(r.stateDir, accountsFolder), ".run-"); err != nil {
+		return in, done, err
+	}
+	done = func() {
+		if err := os.RemoveAll(in.home); err != nil {
+			fmt.Fprintf(os.Stderr, "[agenity] the settings of a command of Claude Code are still there: %v\n", err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(in.home, ".claude"), 0o700); err != nil {
+		done()
+		return in, func() {}, err
+	}
+	return in, done, nil
+}
+
+// startClaude starts one of Claude Code's own commands in its folders, in a terminal of its
+// own: in a container of the agents' image, or beside the daemon.
 //
 // It is a process of the daemon and no agent: no list, pane, team or tool knows it, and it gets
 // no briefing and no key. What it finds in its environment stands here, and nothing else.
-func (r *Runtime) startClaude(home, from string, command ...string) (s *session.Session, stop func(), err error) {
+func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.Session, stop func(), err error) {
 	agent, err := agentcatalog.Lookup(register.ClaudeCode)
 	if err == nil {
 		err = r.canStart()
@@ -266,12 +335,14 @@ func (r *Runtime) startClaude(home, from string, command ...string) (s *session.
 	argv, _ := r.resolve(agent, nil, nil)
 	argv = append(argv[:1:1], command...)
 
-	bare, seen := r.sharedHome(), "/home/agent"
+	bare, settings, signIn := r.sharedHome(), filepath.Join(in.home, ".claude"), in.signIn
 	gets := slices.Clone(claudeNeeds)
-	if bare {
-		seen = home
+	var mounts []Mount
+	if !bare {
+		mounts, settings, signIn = []Mount{{in.signIn, signInAt, "rw"}}, "/home/agent/.claude", signInAt
+	} else {
 		gets = append(append(gets, "PATH", "HOME", "USER", "LOGNAME", "TMPDIR"), certificateFiles...)
-		if home == "" {
+		if in.home == "" {
 			gets = append(gets, configFolderEnv, signInFolderEnv)
 		}
 	}
@@ -284,22 +355,23 @@ func (r *Runtime) startClaude(home, from string, command ...string) (s *session.
 		}
 	}
 	env = append(env, "DISABLE_AUTOUPDATER=1")
-	if home != "" {
-		env = append(env, configFolderEnv+"="+filepath.Join(seen, ".claude"))
-	}
-	if from != "" {
-		env = append(env, signInFolderEnv+"="+filepath.Join(seen, from))
+	switch {
+	case in.home == "":
+	case in.whole:
+		env = append(env, configFolderEnv+"="+signIn)
+	default:
+		env = append(env, configFolderEnv+"="+settings, signInFolderEnv+"="+signIn)
 	}
 
 	// The dot keeps the name of its container apart from those of agents, see CheckName.
 	name := fmt.Sprintf(".claude-%d", time.Now().UnixNano())
-	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{Name: name, AgentHomeDir: home, Cwd: "/home/agent", Mounts: r.withName(nil), Argv: argv, Env: env})
+	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{Name: name, AgentHomeDir: in.home, Cwd: "/home/agent", Mounts: r.withName(mounts), Argv: argv, Env: env})
 	if err != nil {
 		return nil, nil, err
 	}
 	where := ""
 	if bare {
-		where = cmp.Or(home, r.stateDir)
+		where = cmp.Or(in.home, r.stateDir)
 	}
 	s, err = session.New(newSessionID("claude-login"), session.Spec{Command: art.LocalArgv, Env: art.LocalEnv, Cwd: where, Cols: 120, Rows: 32})
 	if err != nil {
@@ -309,8 +381,8 @@ func (r *Runtime) startClaude(home, from string, command ...string) (s *session.
 }
 
 // askClaude runs a command that ends by itself, and returns what it printed.
-func (r *Runtime) askClaude(home, from string, command ...string) (string, error) {
-	s, stop, err := r.startClaude(home, from, command...)
+func (r *Runtime) askClaude(in claudeFolders, command ...string) (string, error) {
+	s, stop, err := r.startClaude(in, command...)
 	if err != nil {
 		return "", err
 	}
@@ -355,14 +427,15 @@ func (r *Runtime) claudeApart() bool {
 	home := r.accountFolder(try)
 	defer os.RemoveAll(home)
 	_ = os.RemoveAll(home)
-	err := errors.Join(os.MkdirAll(filepath.Join(home, ".claude"), 0o700), os.MkdirAll(filepath.Join(home, "login"), 0o700))
+	in := claudeFolders{home: home, signIn: filepath.Join(home, "login")}
+	err := errors.Join(os.MkdirAll(filepath.Join(home, ".claude"), 0o700), os.MkdirAll(in.signIn, 0o700))
 	if err == nil {
 		const madeUp = `{"claudeAiOauth":{"accessToken":"made-up","refreshToken":"made-up","expiresAt":4102444800000,"scopes":["user:inference"],"subscriptionType":"max"}}`
-		err = os.WriteFile(filepath.Join(home, "login", signInFileName), []byte(madeUp), 0o600)
+		err = os.WriteFile(filepath.Join(in.signIn, signInFileName), []byte(madeUp), 0o600)
 	}
 	said := ""
 	if err == nil {
-		said, err = r.askClaude(home, "login", "auth", "status")
+		said, err = r.askClaude(in, "auth", "status")
 	}
 	is, understood := answerIn(said)
 	if understood {
@@ -393,7 +466,7 @@ func (r *Runtime) lastState(id string) (signInState, bool) {
 // file with the sign-in since, and before a start also when the last answer was no good and is
 // older than a minute: on a Mac there is no such file.
 func (r *Runtime) signInOf(id string, start bool) signInState {
-	if _, err := os.Stat(r.signInFolder(id)); err != nil && id != hostAccount {
+	if r.signInIsHere(id) != nil {
 		return signInState{} // of a version before 0.18
 	}
 	defer r.claude.turn(id)()
@@ -404,11 +477,20 @@ func (r *Runtime) signInOf(id string, start bool) signInState {
 	if known && was.stamp == stamp && !again {
 		return was
 	}
-	home := ""
-	if id != hostAccount {
-		home = r.accountFolder(id)
+	in, done, err := r.foldersFor(id)
+	defer done()
+	return r.askState(id, in, err)
+}
+
+// askState asks Claude Code about an account, in the folders of a command on it, and notes the
+// answer. The caller has its turn. err is what went wrong before.
+func (r *Runtime) askState(id string, in claudeFolders, err error) signInState {
+	was, _ := r.lastState(id)
+	_, stamp := r.signInFileOf(id)
+	said := ""
+	if err == nil {
+		said, err = r.askClaude(in, "auth", "status")
 	}
-	said, err := r.askClaude(home, "", "auth", "status")
 	is, understood := answerIn(said)
 	if !understood { // the agent will say it when the sign-in does not work
 		is = signInState{signedIn: stamp != "", unsure: true}
@@ -575,6 +657,9 @@ func (r *Runtime) settleClaude(d *desired, spec *SpawnSpec, home string) (env []
 	spec.claudeHome = r.claudeHome(d, home)
 
 	config, signIn := filepath.Join(spec.claudeHome, ".claude"), r.signInFolder(spec.account)
+	if err := r.signInIsHere(spec.account); err != nil {
+		return nil, nil, err
+	}
 	if at != "" {
 		if err := os.MkdirAll(config, 0o700); err != nil {
 			return nil, nil, err
@@ -665,12 +750,17 @@ func (r *Runtime) RemoveClaudeAccount(id string) error {
 	if users := r.agentsOn(id); len(users) > 0 {
 		return fmt.Errorf("%w: %s. Stop or delete them first", ErrAccountInUse, strings.Join(users, ", "))
 	}
+	defer r.claude.window(id)()
 	r.endLoginsOf(id)
 	if _, ok := r.accountNote(id); ok {
 		// Anthropic then knows that nobody uses it any more. Without the network it stays valid
 		// there until it ends, and here it is gone in any case.
 		done := r.claude.turn(id)
-		_, err := r.askClaude(r.accountFolder(id), "", "auth", "logout")
+		in, remove, err := r.foldersFor(id)
+		if err == nil {
+			_, err = r.askClaude(in, "auth", "logout")
+		}
+		remove()
 		done()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity] %s is removed here, but was not signed out: %v\n", r.accountName(id), err)
