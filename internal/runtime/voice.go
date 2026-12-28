@@ -104,6 +104,7 @@ type voices struct {
 	running  sync.WaitGroup
 	over     chan struct{} // closed when the daemon ends
 	pace     voicePace
+	rentMu   sync.Mutex // of the file that rented.name keeps
 }
 
 // voicePace is how patient the daemon is with a program. Tests shorten it.
