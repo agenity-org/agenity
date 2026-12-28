@@ -37,6 +37,8 @@ const more = (page: Page) => box(page).getByText("More voices").click();
 const press = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true });
 const state = (page: Page) => page.getByTestId("voice-state");
 const at = (voice: string, place: string) => api.voice.voices.find((v: any) => v.id === voice).at.find((p: any) => p.place === place);
+/** The account that pays is there already. */
+const connected = () => { for (const f of ["needs_key", "connect"]) delete at("better", "iogrid")[f]; };
 const pale = (page: Page) => paleTexts(page, '[data-testid="setup-voice"]');
 
 /** Opens Settings, Voice. */
@@ -165,7 +167,7 @@ test("a voice that cannot connect an account asks for its key, which goes only w
 });
 
 test("with an account that is there already the natural voice is one click, and says when it is away", async ({ page }) => {
-  delete at("better", "iogrid").needs_key;
+  connected();
   await opens(page);
   await choice(page);
   await pick(page, NATURAL);
@@ -193,7 +195,7 @@ test("an installation that brings a voice asks nobody for an account", async ({ 
 });
 
 test("who changes their mind while a choice is on its way gets the last one", async ({ page }) => {
-  delete at("better", "iogrid").needs_key;
+  connected();
   await opens(page);
   await choice(page);
   let release = () => {}, puts = 0;
@@ -224,6 +226,7 @@ for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 800 }]) 
     const wide = await box(page).evaluate((e) => [e.scrollWidth, e.clientWidth]);
     expect(wide[1], "there is room to read, on a phone too").toBeGreaterThan(300);
     expect(wide[0], "nothing sticks out").toBeLessThanOrEqual(wide[1]);
+    expect((await card(page, NONE).boundingBox())!.height, "the cards are short").toBeLessThan(80);
 
     await press(page, "Switch it on").click();
     await expect(state(page)).toHaveText("It is starting. It fetches its models, only this once: 12 of 708 MB are here. Until then your browser does it.");

@@ -77,7 +77,7 @@
   {
    "id": "card",
    "name": "Natural voice on a rented card",
-   "about": "The same on graphics cards that you rent at ioGrid. Nobody else uses them meanwhile.",
+   "about": "The natural voice on graphics cards that you rent at ioGrid. Nobody else uses them meanwhile.",
    "needs": "Each start takes some minutes.",
    "costs": "About 4 GRID for every hour that it is on, also when nobody talks, from your credit at ioGrid.",
    "listens": {
