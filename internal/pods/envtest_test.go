@@ -391,6 +391,11 @@ func TestTheClusterTakesOneFormOnly(t *testing.T) {
 	const ns = "agents"
 	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces", nil, object{"apiVersion": "v1", "kind": "Namespace", "metadata": object{"name": ns}}, nil))
 	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces/"+ns+"/serviceaccounts", nil, object{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": object{"name": "default"}}, nil))
+	// What a cluster may add to each Pod by itself, and another way to run Pods.
+	must(t, admin.call(t.Context(), "POST", "/apis/scheduling.k8s.io/v1/priorityclasses", nil, object{"apiVersion": "scheduling.k8s.io/v1", "kind": "PriorityClass",
+		"metadata": object{"name": "usual"}, "value": 5, "globalDefault": true}, nil))
+	must(t, admin.call(t.Context(), "POST", "/apis/node.k8s.io/v1/runtimeclasses", nil, object{"apiVersion": "node.k8s.io/v1", "kind": "RuntimeClass",
+		"metadata": object{"name": "other"}, "handler": "other"}, nil))
 	args := install(t, admin, ns)
 	own, _ := as(t, admin, ns, "agents-chepherd-pods")
 	p := New(own, Settings{Namespace: ns, Owner: flag(args, "owner"), AgentImage: flag(args, "agent-image"), Images: []string{flag(args, "image")}})
@@ -421,6 +426,16 @@ func TestTheClusterTakesOneFormOnly(t *testing.T) {
 	security := func(name string, v any) func(_, _, main object) {
 		return func(_, _, main object) { main["securityContext"].(object)[name] = v }
 	}
+	inPod := func(name string, v any) func(_, spec, _ object) {
+		return func(_, spec, _ object) { spec[name] = v }
+	}
+	forAll := func(name string, v any) func(_, spec, _ object) {
+		return func(_, spec, _ object) { spec["securityContext"].(object)[name] = v }
+	}
+	inMain := func(name string, v any) func(_, _, main object) {
+		return func(_, _, main object) { main[name] = v }
+	}
+	probe := object{"httpGet": object{"port": 80, "host": "192.0.2.1"}}
 	refused := map[string]struct {
 		says   string
 		change func(pod, spec, main object)
@@ -469,7 +484,30 @@ func TestTheClusterTakesOneFormOnly(t *testing.T) {
 		"the name of Agenity itself": {"the labels of Agenity", func(pod, _, _ object) {
 			pod["metadata"].(object)["labels"].(object)["app.kubernetes.io/name"] = "chepherd"
 		}},
-		"nobody's Pod": {"belong to the account", func(pod, _, _ object) { delete(pod["metadata"].(object), "ownerReferences") }},
+		"the group of root":             {"no rights of root", forAll("runAsGroup", 0)},
+		"files of the group of root":    {"no rights of root", forAll("fsGroup", 0)},
+		"more groups":                   {"not: supplementalGroups", forAll("supplementalGroups", []any{0})},
+		"settings of the kernel":        {"not: sysctls", forAll("sysctls", []any{object{"name": "net.ipv4.ip_unprivileged_port_start", "value": "0"}})},
+		"no AppArmor":                   {"not: appArmorProfile", forAll("appArmorProfile", object{"type": "Unconfined"})},
+		"no AppArmor for its container": {"not: appArmorProfile", security("appArmorProfile", object{"type": "Unconfined"})},
+		"no AppArmor, in the old words": {"not: appArmorProfile", func(pod, _, _ object) {
+			pod["metadata"].(object)["annotations"].(object)["container.apparmor.security.beta.kubernetes.io/main"] = "unconfined"
+		}},
+		"one more network": {"not: k8s.v1.cni.cncf.io/networks", func(pod, _, _ object) {
+			pod["metadata"].(object)["annotations"].(object)["k8s.v1.cni.cncf.io/networks"] = "other"
+		}},
+		"another SELinux":           {"not: seLinuxOptions", security("seLinuxOptions", object{"type": "spc_t"})},
+		"names of its own":          {"not: hostAliases", inPod("hostAliases", []any{object{"ip": "192.0.2.1", "hostnames": []any{"agenity"}}})},
+		"another server for names":  {"not: dnsConfig", inPod("dnsConfig", object{"nameservers": []any{"192.0.2.1"}})},
+		"another way to run":        {"not: runtimeClassName", inPod("runtimeClassName", "other")},
+		"processes in common":       {"not: shareProcessNamespace", inPod("shareProcessNamespace", true)},
+		"another program":           {"not: command", inMain("command", []any{"sh"})},
+		"something when it ends":    {"not: lifecycle", inMain("lifecycle", object{"preStop": object{"httpGet": object{"port": 80, "host": "192.0.2.1"}}})},
+		"a question to somebody":    {"not: livenessProbe", inMain("livenessProbe", probe)},
+		"another one":               {"not: startupProbe", inMain("startupProbe", probe)},
+		"whether somebody is ready": {"not: host", inMain("readinessProbe", probe)},
+		"a program that says so":    {"not: exec", inMain("readinessProbe", object{"exec": object{"command": []any{"sh"}}})},
+		"nobody's Pod":              {"belong to the account", func(pod, _, _ object) { delete(pod["metadata"].(object), "ownerReferences") }},
 	}
 	other := refused["another image"]
 	eventually(t, "the policy holds", func() bool {
