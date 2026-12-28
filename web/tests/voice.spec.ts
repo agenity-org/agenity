@@ -99,8 +99,51 @@ test("a click is enough: no voice, and the one of the browser again", async ({ p
   await expect(page.getByTestId("talk-aloud")).toHaveText("Talk aloud");
 });
 
-test("the natural voice asks for one thing, the account that pays, and the key goes only where keys are kept", async ({ page }) => {
-  at("better", "iogrid").get_key = "https://iogrid.example/keys";
+test("the natural voice asks for one click and a yes at ioGrid, and nobody types a key", async ({ page, context }) => {
+  await context.route("https://iogrid.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Agenity asks. Code ABCD</h1>" }));
+  await opens(page);
+  await choice(page);
+  await expect(card(page, NATURAL), "the price stands there before the choice").toContainText("GRID for an hour of talking");
+  await pick(page, NATURAL);
+  await expect(card(page, BROWSERS), "this one goes on until then").toContainText("In use");
+  await expect(box(page).locator("input:not([type=radio])")).toHaveCount(0);
+  const opened = context.waitForEvent("page");
+  await press(page, "Connect ioGrid").click();
+  const theirs = await opened;
+  await expect(theirs.getByRole("heading")).toHaveText("Agenity asks. Code ABCD");
+  expect(await theirs.evaluate(() => window.opener), "that page cannot reach ours").toBeNull();
+  await expect(card(page, NATURAL)).toContainText("Say yes on the page of ioGrid. It shows the code ABCD.");
+  await expect(card(page, NATURAL).getByRole("link", { name: "Open that page again" })).toHaveAttribute("href", "https://iogrid.example/yes?code=ABCD");
+  expect(await pale(page)).toEqual([]);
+  api.connects("no");
+  await expect(card(page, NATURAL).getByRole("alert")).toHaveText("The answer at ioGrid was no.");
+  expect(api.voices).toEqual([]);
+  await press(page, "Connect ioGrid").click();
+  await expect(card(page, NATURAL)).toContainText("Say yes on the page of ioGrid.");
+  api.connects("yes");
+  await expect(state(page), "the yes is enough").toHaveText("It is ready.");
+  expect(api.voices).toEqual([{ listen: IOGRID, speak: IOGRID }]);
+  await expect(box(page)).not.toContainText("In use");
+});
+
+test("who picks another voice while ioGrid asks keeps that one", async ({ page, context }) => {
+  await context.route("https://iogrid.example/**", (route) => route.fulfill({ body: "" }));
+  await opens(page);
+  await choice(page);
+  await pick(page, NATURAL);
+  await press(page, "Connect ioGrid").click();
+  await expect(card(page, NATURAL)).toContainText("Say yes on the page of ioGrid.");
+  await pick(page, NONE);
+  await expect.poll(() => api.voices).toEqual([{ listen: NOBODY, speak: NOBODY }]);
+  api.connects("yes");
+  await page.waitForTimeout(2500);
+  expect(api.voices.length).toBe(1);
+  await pick(page, NATURAL);
+  await expect(state(page)).toHaveText("It is ready.");
+});
+
+test("a voice that cannot connect an account asks for its key, which goes only where keys are kept", async ({ page }) => {
+  Object.assign(at("better", "iogrid"), { connect: undefined, get_key: "https://iogrid.example/keys" });
   await opens(page);
   await choice(page);
   await expect(card(page, NATURAL), "the price stands there before the choice").toContainText("GRID for an hour of talking");
@@ -199,17 +242,20 @@ for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 800 }]) 
   });
 }
 
-test("a rented graphics card: what it costs, the key, and what it waits for", async ({ page }) => {
+test("a rented graphics card: what it costs, the account, and what it waits for", async ({ page }) => {
   await opens(page);
   await choice(page);
   await more(page);
   await expect(card(page, RENTED)).toContainText("also when nobody talks");
   await pick(page, RENTED);
   await expect(card(page, RENTED)).toContainText("It belongs to somebody else.");
-  await expect(press(page, "Connect")).toBeDisabled();
-  await box(page).getByLabel("Your ioGrid key").fill("good");
   api.voiceWaits = "It waits for a computer with a graphics card at ioGrid. No computer is free now.";
-  await press(page, "Connect").click();
+  await press(page, "Connect ioGrid").click();
+  await expect(card(page, RENTED)).toContainText("Say yes on the page of ioGrid.");
+  api.connects("yes");
+  await expect(press(page, "Switch it on"), "it costs by the hour, so the yes at ioGrid is not enough").toBeVisible();
+  expect(api.voices).toEqual([]);
+  await press(page, "Switch it on").click();
   await expect(state(page)).toContainText("It waits for a computer with a graphics card at ioGrid.");
   expect(await pale(page)).toEqual([]);
 });
@@ -222,7 +268,7 @@ test("what does not fit cannot be chosen, and says why", async ({ page }) => {
   await more(page);
   for (const [name, why] of [[PRIVATE, "This machine has 1.0 GB of memory. It needs 2.0 GB."], [NATURAL, "ioGrid does not answer."]]) {
     await expect(radio(page, name)).toBeDisabled();
-    await expect(card(page, name)).toContainText("Not possible here: " + why);
+    await expect(card(page, name)).toContainText("Not possible here yet: " + why);
   }
   expect(await pale(page)).toEqual([]);
 });
@@ -395,9 +441,9 @@ at: [{place: iogrid, address: "http://127.0.0.1:1", account: iogrid-api}]
     await dashboard(page, a, `http://127.0.0.1:${a.port}`);
     await choice(page);
     await expect(box(page).getByRole("radio")).toHaveCount(3);
-    await expect(card(page, NATURAL)).toContainText("Not possible here: ioGrid does not answer.");
+    await expect(card(page, NATURAL)).toContainText("Not possible here yet: ioGrid does not answer.");
     await more(page);
-    await expect(card(page, PRIVATE), "agents run without containers here").toContainText("Not possible here: ");
+    await expect(card(page, PRIVATE), "agents run without containers here").toContainText("Not possible here yet: ");
     await pick(page, OWN);
     for (const [label, text] of [["Address", `http://127.0.0.1:${port}/v1`], ["Key, if it needs one", KEY], ["Model that listens", "ear"], ["Model that speaks", "mouth"], ["Name of its voice", "anna"]]) await box(page).getByLabel(label, { exact: true }).fill(text);
     await press(page, "Switch it on").click();

@@ -53,6 +53,13 @@ export async function standIn() {
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
     voiceWaits: '', // why the chosen one cannot begin yet
+    /** The person answers on the page of ioGrid. */
+    connects(answer: 'yes' | 'no') {
+      for (const p of s.voice.voices.flatMap((v: any) => v.at)) if (p.connect?.url) {
+        if (answer === 'no') p.connect = { reason: 'The answer at ioGrid was no.' };
+        else { delete p.connect; delete p.needs_key; }
+      }
+    },
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
@@ -190,6 +197,10 @@ export async function standIn() {
       return json(agent(body.name), 201);
     }
     if (path === '/api/v1/speech') return json({ listen: s.voice.listen, speak: s.voice.speak });
+    if (path === '/api/v1/voice/connect') {
+      const place = s.voice.voices.find((v: any) => v.id === body.voice).at.find((p: any) => p.place === body.place);
+      return json((place.connect = { url: 'https://iogrid.example/yes?code=ABCD', code: 'ABCD' }));
+    }
     if (path === '/api/v1/voice' && method === 'PUT') {
       s.voices.push(body);
       const who = (half: 'listens' | 'speaks', p: any) => {

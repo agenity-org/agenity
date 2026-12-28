@@ -85,6 +85,8 @@ type VoicePlaceOption struct {
 	Missing  string `json:"missing,omitempty"`   // why nobody can choose it now, in one line
 	NeedsKey string `json:"needs_key,omitempty"` // with another key a person can: the kind of account for it
 	KeyFor   string `json:"key_for,omitempty"`   // whose key that is
+	// Connecting: nobody types that key, the account is connected with a click.
+	Connecting *VoiceConnect `json:"connect,omitempty"`
 }
 
 // VoiceState is all that the page shows of it.
@@ -98,11 +100,12 @@ type VoiceState struct {
 
 type voices struct {
 	mu       sync.Mutex
-	chosen   *VoiceChoice             // nil: nobody chose yet
-	programs map[string]*voiceProgram // by voice and place, those that are wanted
-	last     map[string]chan struct{} // closed when the last one of that voice and place has ended
-	asked    map[string]voiceAnswer   // by address, path and key
-	trying   map[string]bool          // likewise, by gridVoice
+	chosen   *VoiceChoice                // nil: nobody chose yet
+	programs map[string]*voiceProgram    // by voice and place, those that are wanted
+	last     map[string]chan struct{}    // closed when the last one of that voice and place has ended
+	asked    map[string]voiceAnswer      // by address, path and key
+	trying   map[string]bool             // likewise, by gridVoice
+	connects map[string]*voiceConnecting // by connectKey
 	running  sync.WaitGroup
 	over     chan struct{} // closed when the daemon ends
 	pace     voicePace
@@ -140,7 +143,7 @@ func (r *Runtime) voiceFile() string { return filepath.Join(r.stateDir, "voice.j
 
 // loadVoice reads the choice. It starts nothing.
 func (r *Runtime) loadVoice() {
-	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, trying: map[string]bool{}, over: make(chan struct{}), pace: usualVoicePace}
+	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, trying: map[string]bool{}, connects: map[string]*voiceConnecting{}, over: make(chan struct{}), pace: usualVoicePace}
 	r.programs = map[string]programStarter{
 		register.Here:         &besideAgenity{r: r},
 		register.OnKubernetes: onCluster{},
@@ -204,6 +207,10 @@ func (r *Runtime) endVoice() {
 	for key, p := range r.voice.programs {
 		p.quit()
 		delete(r.voice.programs, key)
+	}
+	for key, c := range r.voice.connects {
+		c.quit()
+		delete(r.voice.connects, key)
 	}
 	r.voice.mu.Unlock()
 	r.voice.running.Wait()
@@ -497,6 +504,9 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 			o.NeedsKey, o.KeyFor = at.Account, s.Name
 		}
 	}
+	if o.NeedsKey != "" && at.Connect != "" {
+		r.connectable(v, at, &o)
+	}
 	return o
 }
 
@@ -565,6 +575,8 @@ func (r *Runtime) CheckVoice(c VoiceChoice) error {
 		}
 		if lacks := r.option(v, at); lacks.Missing != "" {
 			return fmt.Errorf("%s cannot be used yet: %s", v.Name, lacks.Missing)
+		} else if lacks.Connecting != nil {
+			return fmt.Errorf("%s needs your account at %s", v.Name, lacks.KeyFor)
 		} else if lacks.NeedsKey != "" {
 			return fmt.Errorf("%s needs your key for %s", v.Name, lacks.KeyFor)
 		}

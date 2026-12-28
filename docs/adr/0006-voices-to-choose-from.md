@@ -15,7 +15,10 @@ machine. A person could choose nothing, and could not switch it off.
 browser, and a natural one. A click counts at once; only a voice that lacks something (an account that pays, or the word that it may be
 fetched) asks for that, in its own card. The rest is folded away (`suggest` in the register). Where a voice runs, and that the browser
 does the half that a voice cannot do, follows from the choice. Listening and speaking can be chosen apart from each other over the API
-only: on the page that question confused the first person who saw it. Until somebody chooses, it is as before: the speech service of the installation, else the browser.
+only: on the page that question confused the first person who saw it. An account at ioGrid is connected with a click and a yes on
+ioGrid's page (the device grant of RFC 8628, `internal/deviceflow`): Agenity runs on people's own computers and in Pods, where no page
+could send a browser back to. As long as ioGrid does not offer that, the voice cannot be chosen, and the page says so; a field for a
+key that nobody can get would be a dead end. Until somebody chooses, it is as before: the speech service of the installation, else the browser.
 
 **2. The voices are a register** ([ADR 0002](0002-registers-instead-of-lists-in-the-code.md)), `kind: voice`. An entry says in words for
 a person what the voice is good at, what it needs and what it costs, and for the daemon which model listens and which speaks, in which

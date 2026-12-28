@@ -26,10 +26,12 @@
   let own = $state({ address: "", listen: "", speak: "", voice: "", key: "" });
   let key = $state(""); // for a place that needs one
   let busy = $state(false);
+  let asks = $state(false); // for the page of connect()
   let error = $state("");
   let again; // the timer of the next look, while something is starting
   let looks = 0; // counts them: an answer that comes after a newer one does not count
   let gone = false;
+  let waits = ""; // the voice for which the person says yes on another page
 
   const brought = (v) => v.id.startsWith("provider:"); // by the installation
   const open = (p) => !p.missing || !!p.needs_key;
@@ -78,7 +80,13 @@
   function shows(next) {
     rest();
     now = next;
-    if (!gone && HALVES.some((h) => next[h].state === "starting")) again = setTimeout(look, 2000);
+    const v = voiceOf(waits), asked = v && placeOf(v).connect?.url;
+    if (v && !asked) {
+      const good = !placeOf(v).needs_key;
+      waits = "";
+      if (good && picked === v.id && plain(v.id)) { save(); return; } // connected: that is what they wanted it for
+    }
+    if (!gone && (asked || HALVES.some((h) => next[h].state === "starting"))) again = setTimeout(look, 2000);
   }
   async function look() {
     rest();
@@ -122,6 +130,20 @@
     } finally { busy = false; }
     if (picked === id && !error) picked = null;
     else if (picked !== null && picked !== id && plain(picked)) save(); // another one, picked meanwhile
+  }
+
+  /** The person says yes on a page of the service. It opens in this click, else the browser blocks it. */
+  async function connect(id, p) {
+    const page = window.open("", "_blank");
+    if (page) page.opener = null;
+    error = "";
+    asks = true;
+    try {
+      const { url } = await call("/voice/connect", json("POST", { voice: id, place: p.place }));
+      if (page) page.location.replace(url);
+      waits = id;
+      look();
+    } catch (why) { page?.close(); error = why.message; } finally { asks = false; }
   }
 
   export async function finish() {
@@ -202,7 +224,7 @@
       <span><b>{name}</b>{#if active === id && !on}<em>In use</em>{/if}
         <small>{about}</small>
         {#if v?.costs}<small>{v.costs}</small>{/if}
-        {#if shut && active !== id}<small class="why">Not possible here: {p.missing}</small>{/if}
+        {#if shut && active !== id}<small class="why">Not possible here yet: {p.missing}</small>{/if}
         {#if id === "browser" && browserLacks()}<small class="why">{browserLacks()}</small>{/if}</span>
     </label>
     {#if on && v}
@@ -219,6 +241,12 @@
             <label>Name of its voice <input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></label>
             <small>What you leave empty, your browser does.</small>
           </div>
+        {:else if p.connect}
+          {#if p.missing}<small class="why">{p.missing} Connect it again.</small>{/if}
+          {#if p.connect.url}
+            <p role="status">Say yes on the page of {p.key_for}. It shows the code <b>{p.connect.code}</b>.</p>
+            <a href={p.connect.url} target="_blank" rel="noopener noreferrer">Open that page again</a>
+          {:else if p.connect.reason && !error}<p class="bad" role="alert">{p.connect.reason}</p>{/if}
         {:else if p.needs_key}
           <div class="fields">
             {#if p.missing}<small class="why">{p.missing} Enter another one.</small>{/if}
@@ -227,7 +255,9 @@
           </div>
         {/if}
         {#if error}<p class="bad" role="alert">{error}</p>{/if}
-        {#if active !== id || p.needs_key || failed || error || (id === "own" && changed)}
+        {#if p.connect}
+          {#if !p.connect.url}<button class="go" type="button" disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</button>{/if}
+        {:else if active !== id || p.needs_key || failed || error || (id === "own" && changed)}
           <button class="go" type="submit" disabled={busy || !complete(id)}>{busy ? "One moment…" : p.needs_key ? "Connect" : active === id && id === "own" && changed ? "Save" : failed && active === id || (error && plain(id)) ? "Try again" : "Switch it on"}</button>
         {/if}
         <div role="status" data-testid="voice-state">{#if active === id}{#each lines as l}<p>{l}</p>{/each}{/if}</div>
