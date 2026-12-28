@@ -1,0 +1,103 @@
+"""A stand-in for the servers of Claude: sign-in and model. It runs in the container of the workspace, on port 443.
+Only the code "good-code" is right. It writes down who asks for what, never a value but the end of a made-up token."""
+import http.server, json, re, ssl, sys, threading, time
+
+LOG = '/tmp/asked.txt'
+WHO = {'uuid': '00000000-0000-4000-8000-000000000001', 'email': 'person@example.com', 'email_address': 'person@example.com', 'full_name': 'A Person', 'display_name': 'Person', 'has_claude_max': True, 'has_claude_pro': False}
+ORG = {'uuid': '00000000-0000-4000-8000-000000000002', 'name': 'Example', 'organization_type': 'claude_max', 'rate_limit_tier': 'default_claude_max_20x', 'billing_type': 'stripe_subscription', 'has_extra_usage_enabled': False}
+lock, given = threading.Lock(), [0]
+
+
+def stream(text, model):
+    m = {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+    ev = [('message_start', {'message': m}), ('content_block_start', {'index': 0, 'content_block': {'type': 'text', 'text': ''}}), ('content_block_delta', {'index': 0, 'delta': {'type': 'text_delta', 'text': text}}),
+          ('content_block_stop', {'index': 0}), ('message_delta', {'delta': {'stop_reason': 'end_turn', 'stop_sequence': None}, 'usage': {'output_tokens': 1}}), ('message_stop', {})]
+    return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
+
+
+def calls(name, given_, model):
+    """one tool, as Claude asks for it"""
+    i = f'toolu_{time.time_ns()}'; m = {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': model, 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}
+    ev = [('message_start', {'message': m}), ('content_block_start', {'index': 0, 'content_block': {'type': 'tool_use', 'id': i, 'name': name, 'input': {}}}), ('content_block_delta', {'index': 0, 'delta': {'type': 'input_json_delta', 'partial_json': json.dumps(given_)}}),
+          ('content_block_stop', {'index': 0}), ('message_delta', {'delta': {'stop_reason': 'tool_use', 'stop_sequence': None}, 'usage': {'output_tokens': 1}}), ('message_stop', {})]
+    return ''.join(f'event: {k}\ndata: {json.dumps({"type": k, **v})}\n\n' for k, v in ev).encode()
+
+
+# With the word lead behind it the stand-in plays an agent that leads a helper: what the last message asks, one tool after another.
+MODEL = 'claude-sonnet-5-6'
+FILE = "echo done > made.txt && git add made.txt && git commit -qm \"The word done, #1\" && git push -q origin HEAD && git log -1 --format=%h:%s"
+WAYS = [
+    (r"(?i)word done into a new file", lambda _: [("choices", {}), ("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")),
+        ("propose_plan", dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)),
+        ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it. Do you agree?"))]),
+    (r"I agree to the plan", lambda _: [("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
+        ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
+    (r"It is ticket #1", lambda who: [("ticket", dict(number=1)), ("Bash", dict(command="sleep 10; " + FILE, description="writes the file")), ("write_ticket", dict(number=1, comment="made.txt is written.", column="uat")),
+        ("send_to_session", dict(name=who, body="made.txt is written, look at ticket #1"))]),
+    (r"is written, look at", lambda _: [("Bash", dict(command="cat made.txt", description="looks at it")), ("write_ticket", dict(number=1, closed=True)), ("stop_session", dict(name="helper-1")),
+        ("send_to_session", dict(name="operator", body="Finished. The word done stands in made.txt."))]),
+]
+PLAIN = 'The stand-in answers.'
+
+
+def texts(c): return [c] if isinstance(c, str) else [t for p in c or [] for t in ([p.get('text', '')] if p.get('type') == 'text' else [])]
+
+
+def said(c): return [t for t in texts(c) if not t.lstrip().startswith('<')]  # not what Claude Code itself puts in between, which names the older messages again
+
+
+def leads(b):
+    told, tools = b.get('messages') or [], [t.get('name', '') for t in b.get('tools') or []]
+    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(said(m.get('content')))), default=-1)
+    if not tools or at < 0: return PLAIN
+    knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(told[at]['content'])))
+    got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
+    if not knock: return PLAIN
+    name = lambda n: next((t for t in tools if t == n or t.endswith('_' + n)), n)
+    if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
+    way = next((w(knock[-1][1]) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
+    return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def give(self, code, body, kind='application/json'):
+        b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code); self.send_header('content-type', kind); self.send_header('content-length', str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def work(self):
+        raw = self.rfile.read(int(self.headers.get('content-length') or 0)); path = self.path.split('?')[0]
+        try: b = json.loads(raw or b'{}')
+        except ValueError: b = {}
+        if not isinstance(b, dict): b = {}
+        a = self.headers.get('authorization') or ''
+        with lock: open(LOG, 'a').write(f'{time.strftime("%H:%M:%S")} {self.command} {self.headers.get("host")}{path} grant={b.get("grant_type", "-")} model={b.get("model", "-")} token={a[-9:] or "-"}\n')
+        if path.endswith('/oauth/token'):
+            if b.get('grant_type') == 'authorization_code' and b.get('code') != 'good-code': return self.give(400, {'error': 'invalid_grant', 'error_description': "Invalid 'code' in request."})
+            given[0] += 1
+            return self.give(200, {'token_type': 'Bearer', 'access_token': f'sk-ant-oat01-standin-{given[0]}', 'refresh_token': f'sk-ant-ort01-standin-{given[0]}', 'expires_in': 28800,
+                                   'scope': b.get('scope') or 'user:inference user:profile user:sessions:claude_code user:mcp_servers user:file_upload', 'account': WHO, 'organization': ORG})
+        if path.endswith('/oauth/profile'): return self.give(200, {'account': WHO, 'organization': ORG})
+        if path.endswith('/claude_cli/roles'): return self.give(200, {'organization_role': 'admin', 'workspace_role': None, 'organization_name': 'Example'})
+        if path.endswith('/count_tokens'): return self.give(200, {'input_tokens': 1})
+        if path.endswith('/v1/messages'):
+            if not a: return self.give(401, {'type': 'error', 'error': {'type': 'authentication_error', 'message': 'no sign-in'}})
+            t = leads(b) if 'lead' in sys.argv else PLAIN; m = b.get('model', 'claude')
+            if 'lead' in sys.argv:
+                last = (b.get('messages') or [{}])[-1]; c = last.get('content')
+                with lock: open('/tmp/said.txt', 'a').write(json.dumps({'at': time.strftime('%H:%M:%S'), 'n': len(b.get('messages') or []), 'last': [last.get('role'), [c[:400]] if isinstance(c, str) else [(x.get('type'), str(x.get('text') or x.get('content') or x.get('input') or '')[:400]) for x in c or []]], 'says': t}) + '\n')
+            if isinstance(t, tuple) and b.get('stream'): return self.give(200, calls(*t, m), 'text/event-stream')
+            if isinstance(t, tuple): t = PLAIN
+            if b.get('stream'): return self.give(200, stream(t, m), 'text/event-stream')
+            return self.give(200, {'id': f'msg_{time.time_ns()}', 'type': 'message', 'role': 'assistant', 'model': m, 'content': [{'type': 'text', 'text': t}], 'stop_reason': 'end_turn', 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}})
+        self.give(200 if self.command != 'GET' else 404, {})
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_HEAD = work
+
+    def log_message(self, *a): pass
+
+
+s = http.server.ThreadingHTTPServer(('127.0.0.1', 443), H)
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('/tmp/ca/server.pem', '/tmp/ca/server.key'); s.socket = c.wrap_socket(s.socket, server_side=True)
+s.serve_forever()
