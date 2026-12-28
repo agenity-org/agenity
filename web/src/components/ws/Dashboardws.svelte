@@ -1584,6 +1584,9 @@
     /* the same four as text: at least 4.5 to 1 on the grounds of the theme */
     --calm-accent-2-text: #5ce0c6; --calm-ok-text: #5cd6a0;
     --calm-warn-text: #f0c060; --calm-danger-text: #ff7a7a;
+    /* the names of the agents (lib/agentIdentity.js), as text too */
+    --id-orange: #e69f00; --id-sky: #56b4e9; --id-green: #2fbf8f; --id-yellow: #f0e442;
+    --id-blue: #4f9dd9; --id-vermillion: #e8694a; --id-purple: #cc79a7; --id-grey: #9a9a9a;
     --calm-shadow-sm: 0 1px 2px rgba(0,0,0,0.35);
     --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 30%, transparent), 0 8px 28px rgba(0,0,0,0.45);
     --calm-shadow-lg: 0 20px 60px rgba(0,0,0,0.55);
@@ -1598,6 +1601,8 @@
     --calm-warn: #b67d18; --calm-danger: #d23d3d;
     --calm-accent-2-text: #0c6e5f; --calm-ok-text: #146c49;
     --calm-warn-text: #7d5408; --calm-danger-text: #b42828;
+    --id-orange: #8a5600; --id-sky: #0a6896; --id-green: #0a6b4c; --id-yellow: #6a5f00;
+    --id-blue: #1d5ba6; --id-vermillion: #a8380f; --id-purple: #8f3a6b; --id-grey: #565656;
     --calm-shadow-sm: 0 1px 2px rgba(20,30,50,0.06);
     --calm-shadow-focus: 0 0 0 1px color-mix(in srgb, var(--calm-accent) 28%, transparent), 0 10px 30px rgba(30,50,90,0.12);
     --calm-shadow-lg: 0 24px 64px rgba(30,50,90,0.18);

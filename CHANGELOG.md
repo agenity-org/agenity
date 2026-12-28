@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- **Talk can be read in the light theme.** The names of some agents were pale yellow on white, and the links to tickets pale orange. The list above the messages calls you "You", as the messages do.
+
 ## [0.18.1] — 2026-12-28
 
 **What to do:** if you use the Helm chart or an image from our registry, take this version. Otherwise 0.18.0 is the same.

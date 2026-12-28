@@ -523,7 +523,7 @@
       </label>
       <div class="members">
         {#each (transcript.channel?.members || []).slice(0, 8) as mem}
-          <span class="member-chip" style="color: {agentIdentity(mem).color}">{agentIdentity(mem).icon} {mem}</span>
+          <span class="member-chip" style="color: {agentIdentity(mem).color}">{agentIdentity(mem).icon} {mem === 'operator' ? 'You' : mem}</span>
         {/each}
         {#if (transcript.channel?.members || []).length > 8}
           <span class="member-chip muted">+{(transcript.channel?.members || []).length - 8}</span>
@@ -683,7 +683,7 @@
     display: flex; align-items: center; gap: 0.5rem;
     padding: 0.35rem 1rem; background: rgba(135,206,235,0.10);
     border-bottom: 1px solid var(--border, #2a2a2a);
-    color: var(--accent-2, #87ceeb); font-size: 0.8rem;
+    color: var(--calm-accent-2-text, #87ceeb); font-size: 0.8rem;
   }
   .filter-chip .x { background: transparent; border: 0; color: inherit; font-size: 1.05rem; cursor: pointer; padding: 0 0.3rem; }
   .filter-chip .x:hover { color: #fff; }
@@ -697,32 +697,32 @@
   .row1 { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
   .shift { margin: 0.5rem 0; text-align: center; color: var(--fg-muted, #666); font-size: 0.8rem; }
   .kind-label { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.4rem; border-radius: 3px; text-transform: lowercase; }
-  .kind-label.kind-failure { background: rgba(231,76,60,0.18); color: #e74c3c; }
-  .kind-label.kind-stuck { background: rgba(243,156,18,0.18); color: #f39c12; }
-  .kind-label.kind-question { background: rgba(241,196,15,0.18); color: #f1c40f; }
-  .kind-label.kind-accomplishment { background: rgba(92,213,127,0.18); color: #5cd57f; }
+  .kind-label.kind-failure { background: rgba(231,76,60,0.12); color: var(--calm-danger-text, #e74c3c); }
+  .kind-label.kind-stuck { background: rgba(243,156,18,0.12); color: var(--calm-warn-text, #f39c12); }
+  .kind-label.kind-question { background: rgba(241,196,15,0.12); color: var(--calm-warn-text, #f1c40f); }
+  .kind-label.kind-accomplishment { background: rgba(92,213,127,0.12); color: var(--calm-ok-text, #5cd57f); }
   .chip {
     background: var(--bg-elevated, #1a1a1a); border: 1px solid var(--border, #333);
     padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.78rem; font-family: ui-monospace, monospace;
   }
-  .chip.from { color: var(--accent-2, #87ceeb); border-color: var(--accent-2, #87ceeb); }
+  .chip.from { color: var(--calm-accent-2-text, #87ceeb); border-color: var(--accent-2, #87ceeb); }
   .arrow { color: var(--fg-muted, #666); }
   .ts { color: var(--fg-muted, #666); font-size: 0.75rem; margin-left: auto; }
-  .badge.multi { background: rgba(135,206,235,0.18); color: var(--accent-2, #87ceeb); font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 3px; }
+  .badge.multi { background: rgba(135,206,235,0.18); color: var(--calm-accent-2-text, #87ceeb); font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 3px; }
   .routed-sub { font-size: 0.75rem; color: var(--fg-muted, #888); margin: 0.1rem 0 0.25rem 0.1rem; }
   .routed-sub .muted { color: var(--fg-muted, #666); }
-  .routed-sub .mention { color: var(--accent-2, #87ceeb); font-weight: 600; }
+  .routed-sub .mention { color: var(--calm-accent-2-text, #87ceeb); font-weight: 600; }
   .body { padding: 0.35rem 0.6rem 0.35rem 0.8rem; background: var(--bg-elevated, #131313); border-left: 2px solid var(--border, #2a2a2a); border-radius: 0 4px 4px 0; white-space: pre-wrap; word-break: break-word; font-size: 0.88rem; }
-  .body :global(.mention) { color: var(--accent-2, #87ceeb); font-weight: 600; }
-  .body :global(.ticket) { color: #ffb86c; text-decoration: none; font-weight: 600; cursor: pointer; }
+  .body :global(.mention) { color: var(--calm-accent-2-text, #87ceeb); font-weight: 600; }
+  .body :global(.ticket) { color: var(--calm-accent-2-text, #ffb86c); text-decoration: none; font-weight: 600; cursor: pointer; }
   .body :global(.ticket:hover) { text-decoration: underline; }
   .expand {
     display: inline-block; margin-top: 0.2rem; padding: 0.05rem 0.4rem;
-    background: transparent; border: 0; color: var(--accent-2, #87ceeb);
+    background: transparent; border: 0; color: var(--calm-accent-2-text, #87ceeb);
     cursor: pointer; font: inherit; font-size: 0.75rem; text-decoration: underline;
   }
   .empty { color: var(--fg-muted, #888); font-size: 0.85rem; }
-  .err { color: #e74c3c; font-size: 0.8rem; }
+  .err { color: var(--calm-danger-text, #e74c3c); font-size: 0.8rem; }
   .compose { border-top: 1px solid var(--border, #2a2a2a); padding: 0.7rem 1rem; }
   .compose-wrap { position: relative; }
   .compose textarea { width: 100%; box-sizing: border-box; min-height: 3.5rem; padding: 0.45rem 0.6rem; background: var(--bg-elevated, #1a1a1a); color: var(--fg, #f5f5f5); border: 1px solid var(--border, #2a2a2a); border-radius: 4px; font: inherit; font-family: ui-monospace, monospace; font-size: 0.85rem; resize: vertical; }
@@ -737,13 +737,13 @@
     z-index: 50;
   }
   .mention-popup li { padding: 0.25rem 0.7rem; cursor: pointer; color: var(--fg, #f5f5f5); }
-  .mention-popup li.active, .mention-popup li:hover { background: rgba(135,206,235,0.18); color: var(--accent-2, #87ceeb); }
+  .mention-popup li.active, .mention-popup li:hover { background: rgba(135,206,235,0.18); color: var(--calm-accent-2-text, #87ceeb); }
   .compose-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
   .cost-preview { color: var(--fg-muted, #888); font-size: 0.78rem; flex: 1; }
   .cost-preview.muted { color: var(--fg-muted, #666); }
   .cost-preview .muted { color: var(--fg-muted, #666); margin-left: 0.3rem; }
   .primary { background: var(--accent-2, #87ceeb); border: 0; color: #0a0a0a; padding: 0.4rem 1rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
-  .primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .primary:disabled { background: var(--calm-border, #333); color: var(--calm-fg-muted, #aaa); cursor: not-allowed; }
   /* #695 — compact one-line transcript rows */
   .msg.compact { display: grid; grid-template-columns: minmax(72px, max-content) minmax(0, 1fr) max-content; width: 100%; box-sizing: border-box; gap: 0 0.5rem; align-items: baseline; padding: 0.1rem 0.2rem; margin-bottom: 0.15rem; }
   /* #709.9 — grouped chips ghost until hover */
@@ -764,7 +764,7 @@
   .msg.compact .ts { color: var(--fg-muted, #666); font-size: 0.72rem; white-space: nowrap; }
   .msg.compact .routed-sub { display: inline; font-size: 0.78rem; color: var(--fg-muted, #999); margin-right: 0.3rem; }
   .became { font-size: 0.72rem; color: var(--fg-muted, #888); margin-left: 0.4rem; }
-  .became.bad { color: #e74c3c; font-weight: 600; }
+  .became.bad { color: var(--calm-danger-text, #e74c3c); font-weight: 600; }
   .member-chip { font-size: 0.74rem; margin-right: 0.4rem; white-space: nowrap; }
   .member-chip.muted { color: var(--fg-muted, #888); }
   /* A phone: Talk takes the height that is left above the keyboard. 16 px

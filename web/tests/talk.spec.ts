@@ -2,6 +2,7 @@
 // message stands there once, and says by name whom it has reached and whom it has not.
 import { test, expect, type Page } from '@playwright/test';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
+import { paleTexts } from './contrast';
 
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
@@ -39,4 +40,15 @@ test('Talk shows a message once, and says when it has not arrived', async ({ pag
   await page.reload();
   await talk(page);
   for (const [text, became] of Object.entries(messages)) await stands(text, became);
+
+  // It can be read in both themes, whatever the colours of the names.
+  const names = ['ada', 'ben', 'cem', 'dora', 'eve', 'finn', 'gul', 'hugo', 'ines', 'jan', 'kim', 'lea'].map((n) => '@' + n).join(' ');
+  await writes(page, names);
+  await expect(row(page, names)).toHaveCount(1);
+  for (const theme of ['first', 'other']) {
+    await page.mouse.move(0, 0);
+    expect(await paleTexts(page, '[data-testid="team-transcript"]'), theme).toEqual([]);
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    await page.waitForTimeout(200);
+  }
 });
