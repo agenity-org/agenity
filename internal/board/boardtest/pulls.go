@@ -51,6 +51,17 @@ func (h *Host) Push(owner, branch string) (commit string) {
 	return commit
 }
 
+// SetInto points a pull request at another branch, as the one who opened it can at any time.
+func (h *Host) SetInto(number int, into string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		if p.Number == number {
+			p.Into = into
+		}
+	}
+}
+
 // SeePull returns what a pull request is now.
 func (h *Host) SeePull(number int) Pull {
 	h.mu.Lock()

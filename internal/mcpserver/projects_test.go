@@ -83,6 +83,9 @@ func TestALeadLetsOthersTakeATicket(t *testing.T) {
 	fails(t, lead, "project_ticket", map[string]any{"do": "accept"}, "number is needed")
 	fails(t, lead, "project_ticket", map[string]any{"do": "eat", "number": 1}, "do is one of")
 	fails(t, lead, "project_ticket", map[string]any{"do": "take", "number": 1}, "project")
-	fails(t, lead, "project_ticket", map[string]any{"do": "accept", "number": 1, "commit": "abcdef1"}, "Nobody")
+	fails(t, lead, "project_ticket", map[string]any{"do": "accept", "number": 1, "commit": "abcdef1", "into": "main"}, "the whole commit")
+	whole := strings.Repeat("abcdef12", 5)
+	fails(t, lead, "project_ticket", map[string]any{"do": "accept", "number": 1, "commit": whole}, "the branch that the work goes into")
+	fails(t, lead, "project_ticket", map[string]any{"do": "accept", "number": 1, "commit": whole, "into": "main"}, "Nobody")
 	fails(t, lead, "send_to_session", map[string]any{"name": "eve@shop", "body": "x"}, "Nobody in the project")
 }

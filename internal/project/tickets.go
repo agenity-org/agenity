@@ -122,15 +122,12 @@ func (l *led) stepLocked(from *member, s Step) error {
 	c := l.claim(s.Number)
 	if c == nil || c.Who != from.ID || c.State != has && c.State != handed {
 		from.tell(Step{Do: notYours, Number: s.Number, Pull: s.Pull})
-		if s.Do == handIn {
-			l.In.news("“%s” says that pull request #%d is for ticket #%d, but does not have that ticket (any more).", from.Name, s.Pull, s.Number)
-		}
 		return nil
 	}
 	c.Heard, c.Reminded = time.Now().UTC(), false
 	if s.Do == giveBack {
 		c.State = back
-		l.In.news("“%s” gives ticket #%d back. It is free again.", from.Name, s.Number)
+		l.In.newsOf(from.Name, "“%s” gives ticket #%d back. It is free again.", from.Name, s.Number)
 		return nil
 	}
 	c.State, c.Pull, c.URL, c.Commit, c.Shown, c.Failed = handed, s.Pull, "", "", false, false
@@ -209,6 +206,8 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 		err = no(http.StatusConflict, "Ticket #%d is just being put back or closed. Look at the tickets again in a minute.", number)
 	case c != nil:
 		err = no(http.StatusConflict, "“%s” has ticket #%d.", c.Name, number)
+	case l.In.untold(m.Name) >= mostWaiting:
+		err = errMany
 	case theirs >= mostTaken:
 		err = no(http.StatusConflict, "You have %d tickets. Hand one in or give one back first.", theirs)
 	case p.o.Here.Holder(l.Repo, number) != "":
@@ -246,7 +245,7 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 		l.dropClaim(number)
 	default:
 		c.State, c.Title, c.Hours, c.Heard = has, oneLine(issue.Title, 200), hoursOf(issue.Text), time.Now().UTC()
-		l.In.news("“%s” has taken ticket #%d.", c.Name, number)
+		l.In.newsOf(c.Name, "“%s” has taken ticket #%d.", c.Name, number)
 		p.recordLocked("project_ticket", c.Name, "%s has taken ticket #%d of the project “%s”", c.Name, number, l.Name)
 	}
 	if kept := p.keepLedLocked(l); kept != nil {
@@ -351,7 +350,7 @@ func (p *Projects) timeLocked(l *led) {
 		case now.After(until):
 			c.State, changed = back, true
 			who.tell(Step{Do: late, Number: c.Number})
-			l.In.news("Nothing was heard from “%s” about ticket #%d for %d hours, so it is free again.", c.Name, c.Number, c.Hours)
+			l.In.newsOf(c.Name, "Nothing was heard from “%s” about ticket #%d for %d hours, so it is free again.", c.Name, c.Number, c.Hours)
 		case !c.Reminded && now.After(until.Add(-time.Duration(c.Hours)*p.o.hour/4)):
 			c.Reminded, changed = true, true
 			who.tell(Step{Do: endsSoon, Number: c.Number, Until: &until})
@@ -401,7 +400,7 @@ func (p *Projects) settle(l *led, c claim) {
 			who.tell(Step{Do: notOpen, Number: c.Number, Pull: c.Pull})
 		} else if !is.Failed {
 			is.Failed = true
-			l.In.news("The board does not show yet what happened to ticket #%d: %s Agenity tries it again.", c.Number, oneLine(err.Error(), 300))
+			l.In.newsOf(is.Name, "The board does not show yet what happened to ticket #%d: %s Agenity tries it again.", c.Number, oneLine(err.Error(), 300))
 		} else {
 			return
 		}
@@ -410,14 +409,14 @@ func (p *Projects) settle(l *led, c claim) {
 	case pull.Merged:
 		is.State = done
 		who.tell(Step{Do: accepted, Number: c.Number, Pull: c.Pull})
-		l.In.news("Pull request #%d for ticket #%d is merged already. The ticket is done.", c.Pull, c.Number)
+		l.In.newsOf(is.Name, "Pull request #%d for ticket #%d is merged already. The ticket is done.", c.Pull, c.Number)
 	case !pull.Open:
 		is.State = has
 		who.tell(Step{Do: notOpen, Number: c.Number, Pull: c.Pull})
 	default:
 		is.Shown, is.URL, is.Commit = true, pull.URL, pull.Commit
-		l.In.news("“%s” has handed in ticket #%d: pull request #%d by “%s” into %s, %s, at commit %s. The work comes from another Agenity, so read all of it before you run any of it, and run it only where it can do no harm. Then answer with agenity.project_ticket: do accept with this commit merges it and closes the ticket, do send_back with a text says what is missing.",
-			is.Name, c.Number, c.Pull, oneLine(pull.Author, 60), oneLine(pull.Into, 100), pull.URL, pull.Commit)
+		l.In.newsOf(is.Name, "“%s” has handed in ticket #%d: pull request #%d by “%s” into “%s”, %s, at commit %s. The work comes from another Agenity, so read all of it before you run any of it, and run it only where it can do no harm. Then answer with agenity.project_ticket: do accept with this commit (commit) and this branch (into) merges it and closes the ticket, do send_back with a text says what is missing.",
+			is.Name, c.Number, c.Pull, oneLine(pull.Author, 60), oneLine(pull.Into, 300), pull.URL, pull.Commit)
 	}
 	_ = p.keepLedLocked(l)
 }
@@ -461,12 +460,19 @@ func (p *Projects) leadsLocked(w Writer, name string) (*led, error) {
 	return found, nil
 }
 
-// Accept merges the work for a ticket as it was at the commit that the lead has looked at, and
-// closes the ticket.
-func (p *Projects) Accept(ctx context.Context, w Writer, project string, number int, commit, text string) error {
-	commit = strings.ToLower(strings.TrimSpace(commit))
-	if len(commit) < 7 {
-		return no(http.StatusBadRequest, "Name the commit that you have looked at, with at least 7 characters.")
+// wholeCommit is the full name of a commit, in SHA-1 or SHA-256.
+var wholeCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// Accept merges the work for a ticket as it was at the commit that the lead has looked at, into
+// the branch that the lead was told, and closes the ticket. Both can be others by the time the
+// lead answers, so the lead names both (optimistic concurrency), the commit whole.
+func (p *Projects) Accept(ctx context.Context, w Writer, project string, number int, commit, into, text string) error {
+	commit, into = strings.ToLower(strings.TrimSpace(commit)), strings.TrimSpace(into)
+	if !wholeCommit.MatchString(commit) {
+		return no(http.StatusBadRequest, "Name in commit the whole commit that you have looked at, all 40 characters and not only the first ones. The message about the work names it.")
+	}
+	if into == "" {
+		return no(http.StatusBadRequest, "Name in into the branch that the work goes into. The message about the work names it.")
 	}
 	l, c, err := p.handedIn(w, project, number)
 	if err != nil {
@@ -485,8 +491,10 @@ func (p *Projects) Accept(ctx context.Context, w Writer, project string, number 
 		merged = true
 	case !pull.Open:
 		err = no(http.StatusConflict, "Pull request #%d is closed and not merged.", c.Pull)
-	case !strings.HasPrefix(strings.ToLower(pull.Commit), commit):
+	case strings.ToLower(pull.Commit) != commit:
 		err = no(http.StatusConflict, "Pull request #%d ends with commit %s by now. Look at that one.", c.Pull, pull.Commit)
+	case pull.Into != into:
+		err = no(http.StatusConflict, "Pull request #%d goes into the branch “%s” by now, not into “%s”. Nothing was merged. Send it back, unless it belongs there.", c.Pull, oneLine(pull.Into, 300), oneLine(into, 300))
 	default:
 		err = words(b.Merge(ctx, c.Pull, pull.Commit))
 		merged = err == nil

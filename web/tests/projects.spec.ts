@@ -186,6 +186,37 @@ test.describe('what the page shows', () => {
     }
   });
 
+  test('an invitation that is for another project by now: the person sees that one before the next yes', async ({ page }) => {
+    api.sessions = [agent('boss')];
+    api.projects = [];
+    const names = ['shop', 'other'];
+    const yes: string[] = [];
+    let looks = 0;
+    await page.route('**/api/v1/projects/look', (route) => {
+      const name = names[Math.min(looks++, 1)];
+      return route.fulfill({ json: { id: 'p2', name, repo: 'https://git.example.org/ada/' + name, lead: 'ada' } });
+    });
+    await page.route('**/api/v1/projects/join', (route) => {
+      yes.push(names[looks - 1]);
+      return yes.length > 1 ? route.fulfill({ json: {} }) : route.fulfill({ status: 409, json: { error: 'The invitation is for something else by now.' } });
+    });
+    await open(page);
+    const dialog = await projects(page);
+    await dialog.getByRole('button', { name: 'Join a project' }).click();
+    await dialog.getByLabel('The invitation that you got').fill('https://hub.example.org/join#x');
+    await dialog.getByRole('button', { name: 'Look at it' }).click();
+    await expect(dialog.getByTestId('invited')).toContainText('https://git.example.org/ada/shop');
+    await dialog.getByLabel('Your name in the project').fill('ben');
+    await dialog.getByLabel('Your team that works on it').selectOption('default');
+    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('something else by now');
+    await expect(dialog.getByTestId('invited')).toContainText('the project other. Its repository is https://git.example.org/ada/other');
+    await expect(dialog.getByLabel('Your name in the project')).toHaveValue('ben');
+    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(dialog.getByTestId('invited')).toHaveCount(0);
+    expect(yes).toEqual(['shop', 'other']);
+  });
+
   test('a message to one of several, also to somebody who is away', async ({ page }) => {
     api.sessions = [agent('boss')];
     api.projects = [shop()];

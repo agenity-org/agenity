@@ -384,9 +384,11 @@ func (p *Projects) Remove(id, who string) error {
 	return p.outLocked(l, "operator", m.Name+" was taken out of", m)
 }
 
-// outLocked ends what somebody has in a project.
+// outLocked ends what somebody has in a project. The line goes first: it stays closed also when
+// the rest cannot be written down.
 func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 	for _, m := range all {
+		l.now.host.Drop(m.ID)
 		l.Members = slices.DeleteFunc(l.Members, func(o *member) bool { return o.ID == m.ID })
 		l.goneLocked(m.room())
 		for _, c := range l.Claims {
@@ -403,7 +405,6 @@ func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 		return err
 	}
 	for _, m := range all {
-		l.now.host.Drop(m.ID)
 		delete(l.now.asks, m.ID)
 		if m.in() {
 			p.recordLocked("project_left", actor, "%s the project “%s”", how, l.Name)
@@ -554,7 +555,10 @@ func answer(w http.ResponseWriter, what any, err error) {
 	_ = json.NewEncoder(w).Encode(what)
 }
 
-var errOut = no(http.StatusGone, "You are not in this project any more.")
+var (
+	errOut  = no(http.StatusGone, "You are not in this project any more.")
+	errMany = no(http.StatusTooManyRequests, "%d messages from you wait already for the agent of the lead.", mostWaiting)
+)
 
 type joining struct {
 	Name string `json:"name"`
@@ -732,10 +736,10 @@ func (p *Projects) hear(l *led, id string, m Message) error {
 	}
 	got := Message{From: from.Name, To: m.To, By: oneLine(m.By, 60), Text: m.Text, At: time.Now().UTC()}
 	forLead := m.To == l.Me || m.To == ""
-	if text && forLead && l.In.untold(from.Name) >= mostWaiting {
-		return no(http.StatusTooManyRequests, "%d messages from you wait already for the agent of the lead.", mostWaiting)
+	l.heardLocked(from) // also when the message has to wait
+	if (text && forLead || m.Step != nil) && l.In.untold(from.Name) >= mostWaiting {
+		return errMany
 	}
-	l.heardLocked(from)
 	if m.Step != nil {
 		if err := l.stepLocked(from, *m.Step); err != nil {
 			return err

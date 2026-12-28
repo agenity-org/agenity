@@ -106,9 +106,18 @@ type Message struct {
 	At   time.Time `json:"at"`
 	Step *Step     `json:"step,omitempty"` // what happens to a ticket with it
 
-	News bool `json:"news,omitempty"` // this Agenity says it itself
-	Told bool `json:"told,omitempty"` // the agent here has it
-	Mine bool `json:"mine,omitempty"` // written here
+	News  bool   `json:"news,omitempty"`  // this Agenity says it itself
+	Cause string `json:"cause,omitempty"` // the name of the one who has caused such news
+	Told  bool   `json:"told,omitempty"`  // the agent here has it
+	Mine  bool   `json:"mine,omitempty"`  // written here
+}
+
+// whose is the one at whose pace the agent here gets a message.
+func (m Message) whose() string {
+	if m.News {
+		return m.Cause
+	}
+	return m.From
 }
 
 // Step is what happens to a ticket. Agenity writes the sentence about it where it is read, so
@@ -156,7 +165,7 @@ func (s Step) says() string {
 	case notOpen:
 		return fmt.Sprintf("Pull request #%d for ticket #%d is not open. You still have the ticket: hand it in again.", s.Pull, s.Number)
 	case notYours:
-		return fmt.Sprintf("You do not have ticket #%d (any more), so this changed nothing. The lead hears about the pull request, if there is one.", s.Number)
+		return fmt.Sprintf("You do not have ticket #%d (any more), so this changed nothing, and the lead does not hear of it. Write to the lead if they need to know something.", s.Number)
 	case undelivered:
 		to := "somebody in the project"
 		if checkName(s.To) == nil {
@@ -483,8 +492,11 @@ func (in *inbox) add(m Message) {
 }
 
 // news is something that this Agenity says itself.
-func (in *inbox) news(format string, args ...any) {
-	in.add(Message{News: true, Text: fmt.Sprintf(format, args...), At: time.Now().UTC()})
+func (in *inbox) news(format string, args ...any) { in.newsOf("", format, args...) }
+
+// newsOf is news about what somebody else has done. It counts as a message of theirs.
+func (in *inbox) newsOf(cause, format string, args ...any) {
+	in.add(Message{News: true, Cause: cause, Text: fmt.Sprintf(format, args...), At: time.Now().UTC()})
 }
 
 // shown are the newest ones for the page.
@@ -492,10 +504,10 @@ func (in *inbox) shown() []Message {
 	return append([]Message{}, in.Messages[max(0, len(in.Messages)-mostShown):]...)
 }
 
-// untold is how many of somebody wait for the agent here.
+// untold is how many of somebody, or because of them, wait for the agent here.
 func (in *inbox) untold(from string) (n int) {
 	for _, m := range in.Messages {
-		if m.From == from && !m.Told && !m.Mine {
+		if m.whose() == from && !m.Told && !m.Mine {
 			n++
 		}
 	}
@@ -507,13 +519,14 @@ func (in *inbox) untold(from string) (n int) {
 func (in *inbox) next(may paces) (Message, bool) {
 	waits := map[string]bool{}
 	for _, m := range in.Messages {
-		if m.Told || m.Mine || waits[m.From] {
+		who := m.whose()
+		if m.Told || m.Mine || waits[who] {
 			continue
 		}
-		if m.News || may.allow(m.From, 20, time.Minute) {
+		if who == "" || may.allow(who, 20, time.Minute) {
 			return m, true
 		}
-		waits[m.From] = true // else a later one of them comes first
+		waits[who] = true // else a later one of them comes first
 	}
 	return Message{}, false
 }

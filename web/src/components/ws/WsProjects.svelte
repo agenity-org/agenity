@@ -35,7 +35,7 @@
   async function ask(method, path, body) {
     const r = await fetch(API + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(answer.error || `HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(answer.error || `HTTP ${r.status}`), { status: r.status });
     return answer;
   }
 
@@ -82,7 +82,13 @@
   });
   const look = () => run(async () => { invited = await ask('POST', '/look', { link: form.link }); });
   const join = () => run(async () => {
-    await ask('POST', '/join', { id: invited.id, you: form.you.trim(), team: form.team, self: form.self });
+    try {
+      await ask('POST', '/join', { id: invited.id, you: form.you.trim(), team: form.team, self: form.self });
+    } catch (e) {
+      // What the invitation is for may have changed: the next yes is for what stands here then.
+      if (e.status === 409) invited = await ask('POST', '/look', { link: form.link }).catch(() => invited);
+      throw e;
+    }
     go('');
   });
   const decline = () => run(async () => { await ask('DELETE', '/' + invited.id); go(''); });
