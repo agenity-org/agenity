@@ -134,12 +134,27 @@ func TestTheGitServersOfTheInstallation(t *testing.T) {
 		strings.Replace(entry, "/run/", "run/", 1),
 		strings.Replace(entry, "file: /run/secrets/git/client", "file: client", 1),
 		strings.Replace(entry, "client_id: agenity\n", "", 1),
+		strings.Replace(entry, "client_id: agenity\n", "client_id_file: id\n", 1),
+		entry + "client_id_file: /run/secrets/git/id\n",
 		strings.Replace(entry, "id: company", "id: ../company", 1),
 	} {
 		put(t, file, wrong)
 		if s := again(); len(s.Git) != 1 || s.Git[0].Address != "https://git.example.com" || len(s.Problems) != 1 {
 			t.Errorf("after %q: %+v, problems %v", wrong, s.Git, s.Problems)
 		}
+	}
+}
+
+// A server such as Gitea makes the ID of a client up, and the installation may get it later.
+func TestTheIDOfAClientInAFile(t *testing.T) {
+	id := filepath.Join(t.TempDir(), "id")
+	g := Git{ID: "company", Server: "gitea", Address: "https://git.example.com", ClientIDFile: id, ClientSecretFile: "/run/secrets/git/client"}
+	if err := g.check(); err != nil || g.Client() != "" {
+		t.Fatalf("before the file is there: %v, %q", err, g.Client())
+	}
+	put(t, id, "made-up-id\n")
+	if g.Client() != "made-up-id" {
+		t.Errorf("the ID is %q", g.Client())
 	}
 }
 

@@ -89,10 +89,10 @@ account that it was opened with. Everything that is done for it goes with that a
 Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
 themselves. New work always has a project; a new one is a repository that `POST /api/v1/repositories` makes on the account.
 Where the installation brings its Git server, that one is chosen already, and each person connects their own account there: with a token,
-or with a sign-in at the server when the entry names a client (`client_id`, `client_secret_file`; Gitea and GitLab) and Agenity knows its own
-address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews it for everything that
-uses it, and git in the clone of an agent asks the daemon each time (`agenity git-login`), so the agent has none in its environment
-([ADR 0011](adr/0011-a-person-signs-in-at-the-git-server.md)).
+or with a sign-in at the server when the entry names a client (`client_id` or `client_id_file`, `client_secret_file`; Gitea and GitLab) and
+Agenity knows its own address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews
+it for everything that uses it, and git in the clone of an agent asks the daemon each time (`agenity git-login`), so the agent has none in
+its environment ([ADR 0011](adr/0011-a-person-signs-in-at-the-git-server.md)).
 
 **The first agent** starts with the first message of a person. The daemon itself needs no model. `leadOn` in `web/src/lib/register.js` picks
 the program and the model: of the sources that have an account, the model with `leads`, then the one that did best at leading. An account is

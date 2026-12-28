@@ -13,8 +13,8 @@ environment at the start, and nothing can change an environment later.
 
 ## The decision
 
-**1. The client belongs to the installation.** Its entry of `kind: git` names `client_id`, and `client_secret_file` for a confidential
-client. The file is read at each use; the page never hears of it. This is for Gitea and GitLab. A token stays possible everywhere.
+**1. The client belongs to the installation.** Its entry of `kind: git` names `client_id` (or `client_id_file`: Gitea makes the ID up), and
+`client_secret_file` for a confidential client. The files are read at each use; the page never hears of it. This is for Gitea and GitLab. A token stays possible everywhere.
 
 **2. There is one way back,** `<public address>/api/v1/git-accounts/callback`. The public address is a setting, `--public-url`. No header
 of a request can say it, because a stranger can write those. Without the setting the page offers the token only.

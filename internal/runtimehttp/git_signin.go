@@ -56,7 +56,7 @@ func PublicAddress(text string) (string, error) {
 // there, and Agenity knows the address to which the server sends them back. No header of a
 // request says that address, because a stranger can write those.
 func (s *Server) canSignIn(g register.Git) bool {
-	return g.ClientID != "" && s.PublicURL != "" && discovery.CanSignIn(discovery.Kind(g.Server))
+	return s.PublicURL != "" && discovery.CanSignIn(discovery.Kind(g.Server)) && g.Client() != ""
 }
 
 func (s *Server) gitSignInCookie(value string, seconds int) *http.Cookie {

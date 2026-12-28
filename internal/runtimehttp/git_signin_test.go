@@ -290,6 +290,8 @@ func TestWhereNobodyCanSignIn(t *testing.T) {
 	refused("without the secret", "", "not set up right")
 	ofTheInstallation(t, entry)
 	refused("without a client", "", "with a token")
+	ofTheInstallation(t, entry+"client_id_file: /nowhere/id\n")
+	refused("before the installation has its ID", "", "with a token")
 	ofTheInstallation(t, strings.Replace(entry, "gitea", "github", 1)+"client_id: agenity\n")
 	refused("at GitHub", "", "with a token")
 }
