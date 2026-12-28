@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,7 @@ type voices struct {
 	programs map[string]*voiceProgram // by voice and place, those that are wanted
 	last     map[string]chan struct{} // closed when the last one of that voice and place has ended
 	asked    map[string]voiceAnswer   // by address, path and key
+	trying   map[string]bool          // likewise, by gridVoice
 	running  sync.WaitGroup
 	over     chan struct{} // closed when the daemon ends
 	pace     voicePace
@@ -138,7 +140,7 @@ func (r *Runtime) voiceFile() string { return filepath.Join(r.stateDir, "voice.j
 
 // loadVoice reads the choice. It starts nothing.
 func (r *Runtime) loadVoice() {
-	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, over: make(chan struct{}), pace: usualVoicePace}
+	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, trying: map[string]bool{}, over: make(chan struct{}), pace: usualVoicePace}
 	r.programs = map[string]programStarter{
 		register.Here:         &besideAgenity{r: r},
 		register.OnKubernetes: onCluster{},
@@ -394,6 +396,78 @@ func (r *Runtime) askedOnce(key string, ask func(context.Context) voiceAnswer) v
 	return a
 }
 
+// How long it counts that the voice of ioGrid has worked, and that it has not. A try costs what
+// a word costs, one that finds no computer nothing.
+const (
+	gridWorked  = 10 * time.Minute
+	gridFailed  = 30 * time.Second
+	gridTryTime = 30 * time.Second
+)
+
+// gridVoice says whether the voice of ioGrid does its work. Its door answers also while no
+// computer there has the model, so the only way to know is a word. Nobody waits for that: until
+// it is known for the first time, the voice is starting.
+func (r *Runtime) gridVoice(pick VoicePick, s speech.Service, half string) (state, reason string) {
+	v, _, ok := pick.found(half)
+	if !ok {
+		return VoiceFailed, "This voice is not there any more. Choose another one."
+	}
+	if half == speech.Listens {
+		v.Speaks = nil
+	} else {
+		v.Listens = nil
+	}
+	key := s.Address + half + "\nworks\n" + s.Key
+	r.voice.mu.Lock()
+	defer r.voice.mu.Unlock()
+	a, known := r.voice.asked[key]
+	good := gridWorked
+	if a.why != "" {
+		good = gridFailed
+	}
+	if (!known || time.Since(a.at) > good) && !r.voice.trying[key] && !closed(r.voice.over) {
+		r.voice.trying[key] = true
+		r.voice.running.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), gridTryTime)
+			defer cancel()
+			go func() {
+				select {
+				case <-r.voice.over:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			now := voiceAnswer{why: gridWords(tryVoice(ctx, s, v))}
+			r.voice.mu.Lock()
+			defer r.voice.mu.Unlock()
+			now.at = time.Now()
+			r.voice.asked[key] = now
+			delete(r.voice.trying, key)
+		})
+	}
+	switch {
+	case !known:
+		return VoiceStarting, "It tries to say a word."
+	case a.why != "":
+		return VoiceFailed, a.why
+	}
+	return VoiceReady, ""
+}
+
+// gridWords says to a person why the voice of ioGrid does not work.
+func gridWords(err error) string {
+	var no *speech.Error
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &no) && no.Status == http.StatusServiceUnavailable:
+		return "No computer at ioGrid has this voice at the moment."
+	case errors.As(err, &no) && no.Status == http.StatusPaymentRequired:
+		return "Your credit at ioGrid is used up."
+	}
+	return strings.ToUpper(err.Error()[:1]) + strings.TrimRight(err.Error()[1:], ".") + "."
+}
+
 // option says what a voice lacks at a place here.
 func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlaceOption) {
 	o.VoicePlace = at
@@ -467,6 +541,8 @@ func (r *Runtime) Voice() VoiceState {
 			if is.State == VoiceReady && is.Name != "" && p == nil {
 				if a := r.voiceAnswers(s, half); a.why != "" {
 					is.State, is.Reason = VoiceFailed, a.why
+				} else if is.Place == register.OnIoGrid {
+					is.State, is.Reason = r.gridVoice(is.VoicePick, s, half)
 				}
 			}
 			*now = is

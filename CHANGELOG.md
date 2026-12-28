@@ -16,6 +16,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Changed
 
 - **You can join a project without a team of your own.** Agenity makes one, with a lead.
+- **The voice of ioGrid is "ready" once it has said a word.** Before, it was so when ioGrid answered at all, also while no computer there had the voice.
 
 ## [0.20.0] — 2026-12-28
 
