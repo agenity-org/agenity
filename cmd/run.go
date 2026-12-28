@@ -40,6 +40,7 @@ import (
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/profile"
+	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -73,6 +74,7 @@ var (
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
 	runFlagPublicURL                string // where people open the page
+	runFlagInvitation               string // of a project that somebody else leads: the page asks about it
 	runFlagOrgID                    string // #672 — this daemon's org identity on the hub (X-Chepherd-Org)
 )
 
@@ -145,6 +147,8 @@ func init() {
 	// outside: both sides ask the hub.
 	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", hubFromStart(),
 		"The address of the hub over which other Agenities can join your projects, first from $AGENITY_HUB_URL. Nothing goes there before you invite somebody. With an empty address you can still join the projects of others: an invitation names its hub.")
+	runCmd.Flags().StringVar(&runFlagInvitation, "invitation", os.Getenv("CHEPHERD_INVITATION"),
+		"The link of an invitation to a project of somebody else. Once you have a subscription and a Git account connected, the page shows whose project it is, and you say yes or no. First from $AGENITY_INVITATION.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
 		"The name of this Agenity for a hub that lets only some of them in (default from $CHEPHERD_ORG_ID)")
 	rootCmd.AddCommand(runCmd)
@@ -403,6 +407,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnSent(daemonDeliverer.SentSince)
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	if runFlagInvitation != "" {
+		if err := project.CheckInvitation(runFlagInvitation); err != nil {
+			return fmt.Errorf("--invitation: %w", err)
+		}
+	}
 	projects, err := openProjects(rt, daemonDeliverer, store.Tasks(), stateDir, runFlagHubURL, runFlagOrgID)
 	if err != nil {
 		return err
@@ -480,6 +489,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
+		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
 		if rs.OrgID == "" {
 			rs.OrgID = os.Getenv("CHEPHERD_ORG_ID")

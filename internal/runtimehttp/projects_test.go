@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/project"
 )
 
@@ -94,5 +96,40 @@ func TestThePersonMakesAProject(t *testing.T) {
 	ask("DELETE", "/"+id, "", 200, "")
 	if list() != nil {
 		t.Error("it is still there")
+	}
+}
+
+// Agenity was started with an invitation: the page hears of it until the person has answered.
+func TestTheInvitationAtTheStart(t *testing.T) {
+	s, _, state := bareServer(t)
+	var err error
+	if s.Projects, err = project.New(project.Options{Dir: state + "/projects", Here: nobody{}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Projects.Close)
+	waits := func() bool {
+		rec := call(t, s, http.MethodGet, "/api/v1/projects", "")
+		return strings.Contains(rec.Body.String(), `"invitation":`)
+	}
+	if waits() {
+		t.Error("nobody has given one")
+	}
+	s.Invitation = "https://hub.example.org/join#x"
+	if waits() {
+		t.Error("the page asks about something that is no invitation")
+	}
+	door, _ := json.Marshal(line.Door{To: "hub+https://hub.example.org", Key: "SHA256:abc", As: "m1", Token: "t"})
+	s.Invitation = "https://hub.example.org/join#" + base64.RawURLEncoding.EncodeToString(door)
+	if !waits() {
+		t.Fatal("the page does not hear of the invitation")
+	}
+	s.over("https://hub.example.org/join#another", true)
+	s.over(s.Invitation, false)
+	if !waits() {
+		t.Error("it is gone, and nobody has answered it")
+	}
+	s.over(s.Invitation, true)
+	if waits() {
+		t.Error("the person said no, and is asked again")
 	}
 }

@@ -25,6 +25,10 @@ than a wait. Messages, handed-in work and given-back tickets wait where they wer
 key that shows it owns it. From then on both sides check each other's key, and names count for nothing. Before saying yes a person sees the
 project, its repository and its lead, and joins only these: when one of them has changed by then, they are asked again.
 
+Somebody can start their first Agenity with the link, `agenity run --invitation '<link>'`. Nothing is asked of the other side before the setup is
+done, because nobody can work without a subscription and a Git account. Then the page shows the project, and the yes starts a lead for it when
+no team is there. The link in the list of processes is of no use to others once the page has opened it.
+
 **5. A ticket is lent.** The lead marks it `free-to-take`. The list of the lead's Agenity decides first, then Git shows it. After the time in the
 ticket (24 hours when it names none) without a word it is free again, with a reminder before. Work comes as a pull request from the member's
 own Git account. To accept it, the lead's agent names the whole commit that it has looked at and the branch that the work goes into, and

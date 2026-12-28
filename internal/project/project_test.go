@@ -457,11 +457,22 @@ func TestAnInvitationIsForOneAndForAShortTime(t *testing.T) {
 	for _, text := range []string{"", "https://hub.example.org/join", "https://hub.example.org/join#x", "#e30"} {
 		_, err := ben.now.Look(ctx, text)
 		refuses(t, err, "not an invitation")
+		refuses(t, CheckInvitation(text), "not an invitation")
+		if ben.now.Waits(text) {
+			t.Errorf("%q waits for a yes", text)
+		}
 	}
 
 	// Used: also when the one who opened it has said nothing yet.
 	used := link(t, ada, id)
+	ok(t, CheckInvitation(used))
+	if !ben.now.Waits(used) {
+		t.Error("nobody has answered it, and it does not wait")
+	}
 	i := must[Invited](t)(ben.now.Look(ctx, used))
+	if !ben.now.Waits(used) {
+		t.Error("Ben has looked at it and said nothing, and it does not wait")
+	}
 	_, err = eve.now.Look(ctx, used)
 	refuses(t, err, "Ask for a new one")
 	if again := must[Invited](t)(ben.now.Look(ctx, used)); again != i {
@@ -470,6 +481,9 @@ func TestAnInvitationIsForOneAndForAShortTime(t *testing.T) {
 	ben.restart() // the page of Ben is still open
 	ada.restart()
 	ok(t, ben.now.Join(ctx, i.ID, "ben", "crew", true))
+	if ben.now.Waits(used) {
+		t.Error("Ben is in the project, and the invitation still waits")
+	}
 	_, err = ben.now.Look(ctx, link(t, ada, id))
 	refuses(t, err, "in the project “shop” already")
 

@@ -113,6 +113,16 @@ test.describe('two people with two Agenities', () => {
       await same.getByRole('button', { name: 'Take it off the list' }).click();
       await expect(same).toHaveCount(0);
 
+      // Somebody starts their first Agenity with an invitation. Nobody hears of it before their setup is done.
+      await shop.getByRole('button', { name: 'Invite somebody' }).click();
+      const second = await shop.getByTestId('invitation').inputValue();
+      const cem = await pageOf(browser, await agenity('local', { AGENITY_INVITATION: second }));
+      await expect(cem.getByTestId('invitation-line')).toContainText('You are invited to a project. After these steps you see whose it is', soon);
+      await expect(cem.getByRole('dialog')).toHaveCount(0);
+      await expect(shop.getByTestId('invitation')).toHaveValue(second);
+      await shop.getByRole('button', { name: 'Take back' }).click();
+      await expect(shop.getByTestId('invitation')).toHaveCount(0);
+
       await shop.getByText('Settings', { exact: true }).click();
       await shop.getByRole('button', { name: 'Do not let them see it' }).click();
       await expect(shop).toContainText('so nobody else can join', soon);
@@ -138,6 +148,60 @@ test.describe('what the page shows', () => {
     await page.goto(api.url + '/app/');
     await expect(page.locator('.topbar')).toBeVisible();
   }
+
+  test('started with an invitation: first the setup, then whose project it is, then a lead that works for it', async ({ page }) => {
+    Object.assign(api, { isNew: true, invitation: 'https://hub.example.org/join#abc', projectSays: { id: 'p1', name: 'shop', lead: 'ada', repo: 'https://git.example.org/ada/app', hub: '' } });
+    await open(page);
+    await expect(page.getByTestId('setup')).toBeVisible();
+    await expect(page.getByTestId('invitation-line')).toContainText('After these steps you see whose it is');
+    await expect(page.getByTestId('invitation-line').getByRole('button')).toHaveCount(0);
+    expect(api.projectCalls).toEqual([]);
+
+    api.claude.push({ id: 'c1', label: 'Mine' });
+    api.providers.push({ id: 'gitea-1', kind: 'gitea', repo_url: 'https://git.elsewhere.org', login: 'ben', display_name: 'ben at git.elsewhere.org' });
+    api.chosen.finished = true;
+    await page.reload();
+    const dialog = page.getByRole('dialog', { name: 'Join a project' });
+    await expect(dialog.getByTestId('invited')).toContainText('ada invites you to the project shop. Its repository is https://git.example.org/ada/app.');
+    expect(await paleTexts(page, 'dialog')).toEqual([]);
+    await expect(dialog.getByLabel('Your team that works on it')).toHaveValue(' new');
+    await dialog.getByLabel('Your name in the project').fill('ben');
+    await dialog.getByLabel('Yes. That uses your subscriptions.').check();
+    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('The repository of this project is at git.example.org. Connect your account there first');
+    expect(api.projectCalls.map((c) => c.path), 'nobody joins without an agent that can work').toEqual(['/look']);
+
+    api.providers.push({ id: 'gitea-2', kind: 'gitea', repo_url: 'https://git.example.org', login: 'ben', display_name: 'ben at git.example.org' });
+    Object.assign(api, { untrusted: '/home/chepherd/repos/ada/app', launchError: 'This repository brings settings for the programs of your agents.' });
+    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('brings settings for the programs');
+    await expect(dialog).toContainText('You are in the project, and your lead has not started.');
+    api.invitation = '';
+    await dialog.getByRole('button', { name: 'Trust this folder and start' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(api.projectCalls.at(-1)).toMatchObject({ method: 'POST', path: '/join', id: 'p1', you: 'ben', team: 'shop', self: true });
+    expect(api.projectCalls.filter((c) => c.path === '/join').length).toBe(1);
+    expect(api.launched.at(-1)).toMatchObject({ name: 'lead', team: 'shop', agent: 'claude-code', provider_id: 'gitea-2', account_id: 'c1', clone_url: 'https://git.example.org/ada/app', cwd: '/home/chepherd/repos/ada/app' });
+    expect(api.launched.at(-1).goal).toContain('Work for the project “shop”, which ada leads');
+    await expect(page.getByTestId('invitation-line')).toHaveCount(0);
+  });
+
+  test('an invitation at the start can wait, and be turned down', async ({ page }) => {
+    api.sessions = [agent('boss')];
+    Object.assign(api, { invitation: 'https://hub.example.org/join#abc', projectSays: { id: 'p1', name: 'shop', lead: 'ada', repo: 'https://git.example.org/ada/app', hub: '' } });
+    await open(page);
+    const dialog = page.getByRole('dialog', { name: 'Join a project' });
+    await expect(dialog.getByTestId('invited')).toContainText('ada invites you');
+    await expect(dialog.getByLabel('Your team that works on it'), 'the team that is there').toHaveValue('default');
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Close' }).click();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog'), 'it does not open by itself again').toHaveCount(0);
+    await page.getByTestId('invitation-line').getByRole('button', { name: 'Look at it' }).click();
+    await dialog.getByRole('button', { name: 'No, thank you' }).click();
+    await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
+    expect(api.projectCalls.at(-1)).toEqual({ method: 'DELETE', path: '/p1', link: 'https://hub.example.org/join#abc' });
+  });
 
   test('an agent wants a ticket, and the person decides on the line', async ({ page }) => {
     api.sessions = [agent('boss')];

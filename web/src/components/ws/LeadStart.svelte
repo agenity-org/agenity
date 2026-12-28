@@ -18,9 +18,9 @@
   import Stage4AgentTypes from '../v09/Stage4AgentTypes.svelte';
   import Stage4Accounts from '../v09/Stage4Accounts.svelte';
   import { EMPTY, leadOn, loadRegister, loginOf, modelName } from '../../lib/register.js';
-  import { NO_ANSWER } from '../../lib/answer.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
+  import { free, startLead, there, trustFolder } from '../../lib/lead.js';
   import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
   import { onDestroy, onMount } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
@@ -28,7 +28,6 @@
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
-  const API = '/api/v1';
   const ME = 'lead';
   const agents = [{ label: ME, role_id: 'tech-lead' }];
 
@@ -97,18 +96,10 @@
     }
     return name.length < 3 || !/^[a-z]/.test(name) ? 'work' : name;
   }
-  const free = (name, taken) => { for (let n = 1; ; n++) { const one = n === 1 ? name : `${name}-${n}`; if (!taken(one)) return one; } };
 
   let busy = $state(false);
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
-
-  async function read(path) {
-    const r = await fetch(API + path);
-    if (!r.ok) throw new Error(NO_ANSWER);
-    return r.json();
-  }
-  const reason = (text) => { try { return JSON.parse(text).error || text; } catch { return text; } };
 
   async function start() {
     if (!ready || busy || writes) return;
@@ -117,34 +108,16 @@
     const spoke = !!ear;
     quiet();
     try {
-      const [all, teams] = await Promise.all([read('/sessions'), read('/teams')]);
-      const there = all.sessions || [];
-      const used = (n) => there.some((s) => s.team === n || s.cwd?.endsWith('/' + n) || s.cwd?.endsWith('embedded-' + n))
-        || (teams.teams || []).some((t) => (t.name || t) === n);
+      const { names, used } = await there();
       if (project.create) project = await make(used); // a second try goes on in it
       const team = free(nameFor(project.name), used);
-      const name = free(ME, (n) => there.some((s) => s.name === n));
-      const r = await fetch(`${API}/sessions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name, team, goal: says.trim(), agent: types[ME], role: 'worker',
-          cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
-          provider_id: project.account,
-          clone_url: project.account === EMBEDDED ? '' : project.clone_url,
-          account_id: accounts[ME] || '', claude_token_id: accounts[ME] || '',
-          stat_sheet: models[ME] ? { model_tier: models[ME] } : undefined,
-        }),
-      });
-      if (!r.ok) {
-        const text = await r.text();
-        try { trust = JSON.parse(text).trust || ''; } catch {}
-        throw new Error(reason(text) || `HTTP ${r.status}`);
-      }
+      const name = free(ME, (n) => names.includes(n));
+      await startLead({ name, team, goal: says.trim(), project, program: types[ME], model: models[ME], account: accounts[ME] });
       if (spoke) aloud.start(team, []); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);
+      trust = e?.trust || '';
     } finally {
       busy = false;
     }
@@ -173,9 +146,8 @@
   }
 
   async function allow() {
-    const r = await fetch(`${API}/folders/trusted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: trust }) }).catch(() => null);
-    if (r?.ok) return start();
-    error = r ? reason(await r.text()) : NO_ANSWER;
+    try { await trustFolder(trust); } catch (e) { error = e.message; return; }
+    return start();
   }
 
   // Speaking instead of typing. The words stand in the field, and the person sends them.

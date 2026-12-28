@@ -37,6 +37,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -110,6 +111,10 @@ type Server struct {
 
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
+	// Invitation is the link to a project of somebody else with which Agenity was started. The
+	// page asks about it until the person has said yes or no.
+	Invitation     string
+	invitationOver atomic.Bool
 
 	// OrgID identifies this daemon's organization. Surfaced as the
 	// iss claim in cross-org JWTs minted via /api/v1/federation/jwt

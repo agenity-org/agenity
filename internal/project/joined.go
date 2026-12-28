@@ -161,6 +161,25 @@ func doorOf(link string) (line.Door, error) {
 	return d, nil
 }
 
+// CheckInvitation says whether this is the link of an invitation at all. It asks nobody.
+func CheckInvitation(link string) error { _, err := doorOf(link); return err }
+
+// Waits says whether the person still has to say yes or no to this invitation.
+func (p *Projects) Waits(link string) bool {
+	d, err := doorOf(link)
+	if err != nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, j := range p.joined {
+		if j.Door.Key == d.Key && (j.State == isIn || j.State == leaving) {
+			return false
+		}
+	}
+	return true
+}
+
 func checkHub(address string) error { return rooms.CheckHub(address) }
 
 // Invited is what the person sees before they say yes.

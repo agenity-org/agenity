@@ -79,6 +79,7 @@ export function leadOn(reg) {
       for (const m of s.models ?? []) {
         all.push({
           program: p.id, model: s.own ? m.id : `${s.id}/${m.id}`, name: m.name || m.id,
+          account: s.accounts[0]?.id ?? '',
           rank: [s.accounts.length > 0, !!m.leads, m.measured?.lead ?? 0, s.own, -(m.price?.out ?? 0)],
         });
       }

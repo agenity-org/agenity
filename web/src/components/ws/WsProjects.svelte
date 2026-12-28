@@ -2,22 +2,26 @@
   WsProjects — the projects on which several people work, each with an Agenity of their own.
   One line under the top bar while an agent waits for the person to decide about a ticket. The
   dialog, from the account menu, starts a project, joins one of somebody else, and shows each
-  (WsProject).
+  (WsProject). An invitation with which Agenity was started opens it by itself, once the setup
+  is done; who has no team yet gets one with a lead.
 
   Props:
     open        whether the dialog is there (bindable)
     sessions, teams   as the workspace told them last
+    onstarted(name, team)   a lead was started for a project that the person joined
 -->
 <script>
+  import { free, leadFor, startLead, there, trustFolder } from '../../lib/lead.js';
+  import { ask as askSetup, onSetupChanged } from '../../lib/setup.js';
   import WsProject from './WsProject.svelte';
 
-  let { open = $bindable(false), sessions = [], teams = [] } = $props();
+  let { open = $bindable(false), sessions = [], teams = [], onstarted = () => {} } = $props();
 
   const API = '/api/v1/projects';
   let projects = $state([]);
   let hub = $state('');
   let dialog = $state(null);
-  let step = $state('');        // '' the list, 'start', 'join'
+  let step = $state('');        // '' the list, 'start', 'join', 'lead': joined, and the lead did not start
   let error = $state('');
   let silent = $state('');      // why the list cannot be read
   let busy = $state(false);
@@ -29,6 +33,8 @@
 
   // What the person writes. A list that is read again changes none of it.
   const nothing = () => ({ name: '', repo: '', team: names.length === 1 ? names[0] : '', you: '', code: true, link: '', self: false });
+  const NEW = ' new'; // no team can have this name
+  let atWork = $derived([...new Set(sessions.filter((s) => !s.exited).map((s) => s.team).filter(Boolean))]);
   let form = $state(nothing());
   let invited = $state(null);   // what an invitation is for
 
@@ -48,6 +54,7 @@
       newest = mine;
       projects = got.projects || [];
       hub = got.hub || '';
+      invitation = got.invitation || '';
       silent = '';
     } catch (e) {
       if (mine >= newest) silent = e.message || String(e);
@@ -76,22 +83,66 @@
   function go(to) { step = to; error = ''; invited = null; form = nothing(); }
   function close() { open = false; go(''); }
 
+  // The invitation with which Agenity was started. The person sees it when the setup is done:
+  // before that they could not work on the project.
+  let invitation = $state('');
+  let isSet = $state(false);
+  let shown = ''; // it opens by itself once
+  $effect(() => {
+    if (!invitation || isSet) return;
+    let first = true;
+    const see = async () => {
+      const now = await askSetup('/setup').catch(() => null);
+      if (now?.done && (first || now.finished)) isSet = true; // done at the first look: nobody is in the setup
+      if (now) first = false;
+    };
+    see();
+    const again = setInterval(see, 3000), off = onSetupChanged(see);
+    return () => { clearInterval(again); off(); };
+  });
+  $effect(() => { if (invitation && isSet && !open && shown !== invitation) { shown = invitation; seeIt(); } });
+  function seeIt() { open = true; go('join'); form.link = invitation; look(); }
+
   const start = () => run(async () => {
     await ask('POST', '', { name: form.name.trim(), repo: form.repo.trim(), team: form.team, you: form.you.trim(), code: form.code });
     go('');
   });
-  const look = () => run(async () => { invited = await ask('POST', '/look', { link: form.link }); });
+  const look = () => run(async () => {
+    invited = await ask('POST', '/look', { link: form.link });
+    form.team = atWork.length === 1 ? atWork[0] : atWork.length ? '' : NEW;
+  });
+  let lead = null; // the one that is started for the new team
   const join = () => run(async () => {
+    let team = form.team;
+    lead = null;
+    if (team === NEW) { // first what can be missing: nobody is in a project without an agent then
+      const [who, { names: taken, used }] = await Promise.all([leadFor(invited.repo), there()]);
+      team = free(invited.name, (n) => used(n));
+      lead = { ...who, team, name: free('lead', (n) => taken.includes(n)), goal: `Work for the project “${invited.name}”, which ${invited.lead} leads with another Agenity. Look at the tickets there that are free to take, and make a plan for one that we can do well.` };
+    }
     try {
-      await ask('POST', '/join', { id: invited.id, you: form.you.trim(), team: form.team, self: form.self });
+      await ask('POST', '/join', { id: invited.id, you: form.you.trim(), team, self: form.self });
     } catch (e) {
       // What the invitation is for may have changed: the next yes is for what stands here then.
       if (e.status === 409) invited = await ask('POST', '/look', { link: form.link }).catch(() => invited);
       throw e;
     }
-    go('');
+    if (!lead) return go('');
+    step = 'lead';
+    await begin();
   });
-  const decline = () => run(async () => { await ask('DELETE', '/' + invited.id); go(''); });
+  let trust = $state(''); // the folder whose settings the person has to allow first
+  async function begin() {
+    try {
+      if (trust) await trustFolder(trust);
+      trust = '';
+      await startLead(lead);
+    } catch (e) { trust = e.trust || trust; throw e; }
+    const { name, team } = lead;
+    close();
+    onstarted(name, team);
+  }
+  const decline = () => run(async () => { await ask('DELETE', '/' + invited.id, { link: form.link }); go(''); });
 
   async function decide(w, yes) {
     refused = { ...refused, [w.key]: '' };
@@ -116,10 +167,18 @@
   </div>
 {/each}
 
-{#snippet team(label)}
+{#if invitation && !open}
+  <div class="wish-line" role="status" data-testid="invitation-line">
+    <span>You are invited to a project. {isSet ? '' : 'After these steps you see whose it is, and say yes or no.'}</span>
+    {#if isSet}<button type="button" onclick={seeIt}>Look at it</button>{/if}
+  </div>
+{/if}
+
+{#snippet team(label, made = false)}
   <label>{label}
     <select bind:value={form.team} required>
       <option value="" disabled>Choose a team</option>
+      {#if made}<option value={NEW}>A new team, whose lead starts now</option>{/if}
       {#each names as n}<option value={n}>{n}</option>{/each}
     </select>
   </label>
@@ -129,7 +188,7 @@
   <dialog bind:this={dialog} aria-labelledby="projects-title" oncancel={(e) => { e.preventDefault(); close(); }} onkeydown={(e) => e.stopPropagation()}>
     <div class="body">
       <div class="top">
-        <h2 id="projects-title">{step === 'start' ? 'Start a project' : step === 'join' ? 'Join a project' : 'Projects'}</h2>
+        <h2 id="projects-title">{step === 'start' ? 'Start a project' : step ? 'Join a project' : 'Projects'}</h2>
         <button type="button" onclick={() => (step ? go('') : close())}>{step ? 'Back' : 'Close'}</button>
       </div>
 
@@ -160,7 +219,7 @@
           <p data-testid="invited"><strong>{invited.lead}</strong> invites you to the project <strong>{invited.name}</strong>. Its repository is <span class="address">{invited.repo}</span>.</p>
           <p class="note">The members see the name that you take here, which tickets your agents have and whether your Agenity is there. They can write to your lead. What they write is information for your agents and never an order. You need an account at the Git server of the repository, connected in your Agenity.</p>
           <label>Your name in the project <input bind:value={form.you} placeholder="ben" required autocomplete="off" /></label>
-          {@render team('Your team that works on it')}
+          {@render team('Your team that works on it', true)}
           <fieldset>
             <legend>May your agents take tickets by themselves?</legend>
             <label class="pick"><input type="radio" bind:group={form.self} value={false} /> No, they ask you each time.</label>
@@ -172,6 +231,10 @@
             <button class="yes" disabled={busy}>{busy ? 'One moment…' : 'Join'}</button>
           </div>
         </form>
+      {:else if step === 'lead'}
+        <p>{busy ? 'You are in the project. Your lead starts…' : 'You are in the project, and your lead has not started.'}</p>
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
+        <div class="row"><button class="yes" type="button" disabled={busy} onclick={() => run(begin)}>{trust ? 'Trust this folder and start' : 'Start it again'}</button></div>
       {:else}
         {#if silent}<p class="err" role="alert">{silent}</p>{/if}
         {#if !projects.length && !silent}
@@ -214,6 +277,7 @@
   .address { overflow-wrap: anywhere; }
   form > label { display: block; margin-bottom: 0.7rem; }
   input:not([type='radio']), select { font: inherit; box-sizing: border-box; display: block; width: 100%; margin-top: 0.2rem; padding: 0.35rem 0.5rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
+  input::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   fieldset { margin: 0 0 0.7rem; padding: 0; border: 0; }
   legend { padding: 0; }
   .pick { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.15rem 0; }
