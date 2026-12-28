@@ -88,9 +88,11 @@ keeps it. The same person again gets the new token; another one is one more acco
 account that it was opened with. Everything that is done for it goes with that account: clone, fetch and push, the name on the commits, the
 Board. A second account opens the same repository in a clone of its own. When an account is removed, its projects take no other one by
 themselves. New work always has a project; a new one is a repository that `POST /api/v1/repositories` makes on the account.
-Where the installation brings its Git server, that one is chosen already, and each person connects their own account there with a token. Its
-entry can name a client for a sign-in instead (`client_id`: OAuth, authorization code with PKCE). The setup shows that way, but it is not
-built: such a token ends after a short time, and the agents that run would need each new one.
+Where the installation brings its Git server, that one is chosen already, and each person connects their own account there: with a token,
+or with a sign-in at the server when the entry names a client (`client_id`, `client_secret_file`; Gitea and GitLab) and Agenity knows its own
+address (`--public-url`). Such a token ends after an hour or two. `Fresh` in `internal/runtime/git_signin.go` renews it for everything that
+uses it, and git in the clone of an agent asks the daemon each time (`agenity git-login`), so the agent has none in its environment
+([ADR 0011](adr/0011-a-person-signs-in-at-the-git-server.md)).
 
 **The first agent** starts with the first message of a person. The daemon itself needs no model. `leadOn` in `web/src/lib/register.js` picks
 the program and the model: of the sources that have an account, the model with `leads`, then the one that did best at leading. An account is
@@ -299,7 +301,8 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 - **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. There is one for all people, without users or
   roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
-  `/healthz`, the agent cards under `/a2a/` and the public signing keys need none.
+  `/healthz`, the agent cards under `/a2a/` and the public signing keys need none, and the address to which a Git server sends a person back
+  checks the browser that began.
 - **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
   gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory.
 - **What it opens follows from the role** that the agent has at the moment of the call (`internal/runtime/standing.go`). One table,
@@ -447,7 +450,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | Port | What | Default |
 |---|---|---|
 | 8080 | Dashboard and API; `/healthz` for probes. Plain HTTP only: put a proxy with TLS in front when it leaves the machine | `127.0.0.1`; in the image all addresses; `scripts/start.sh` publishes it as `127.0.0.1:8083` |
-| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
+| 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), the login of their project for git (`/git-login`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
 | 9091 | The program that creates Pods: orders of Agenity, `/healthz` | Only in that program, in the cluster |
 | 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS. `--address-from` names the header in which that proxy says who asks; then the hub also limits each address. Without it the hub limits each key and room. It needs up to 700 MB of memory | Only in that program |
@@ -457,7 +460,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 |---|---|---|
 | The vendor of each agent (Anthropic, Google, GitHub, OpenAI-compatible services) | The agents; for OpenCode the daemon | Model calls |
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
-| `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets |
+| `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited |
 | The hub of `--hub-url` | The daemon; the containers on ioGrid | When agents may run on ioGrid |

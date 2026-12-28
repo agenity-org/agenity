@@ -116,6 +116,10 @@ func TestOneRenewalIsForAll(t *testing.T) {
 	if p := *first; p.Fresh(state) != nil || p.Token != theAccount(t, state).Token || h.Renewals() != 1 {
 		t.Errorf("a late one gets %q after %d renewals", p.Token, h.Renewals())
 	}
+	// No second one was even tried: for that a host ends the whole sign-in.
+	if err := endsIn(t, state, 0).Fresh(state); err != nil || h.Renewals() != 2 {
+		t.Errorf("the next one: %v, %d renewals", err, h.Renewals())
+	}
 }
 
 func TestASignInOutlivesTheDaemon(t *testing.T) {
