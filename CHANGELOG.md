@@ -18,6 +18,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You can join a project without a team of your own.** Agenity makes one, with a lead.
 - **The voice of ioGrid is "ready" once it has said a word.** Before, it was so when ioGrid answered at all, also while no computer there had the voice.
 
+### Fixed
+
+- **Agenity could end by itself** when somebody was taken out of a project, or an agent on another computer was removed, in the moment in which their connection broke.
+
 ## [0.20.0] — 2026-12-28
 
 **What to do:** nothing. If your agents run without containers and you want the built-in Git server, install the program `gitea`. Our image for OpenOva has it.

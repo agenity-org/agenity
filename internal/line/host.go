@@ -128,13 +128,16 @@ func (h *Host) Admit(id, key string) {
 // Drop ends the line of a container and lets it in no more.
 func (h *Host) Drop(id string) {
 	h.mu.Lock()
-	g := h.guests[id]
+	var conn ssh.Conn // read here: Serve takes it away when the line breaks
+	if g := h.guests[id]; g != nil {
+		conn = g.conn
+	}
 	delete(h.guests, id)
 	h.tellLocked(id, "", "")
 	h.changedLocked()
 	h.mu.Unlock()
-	if g != nil && g.conn != nil {
-		_ = g.conn.Close()
+	if conn != nil {
+		_ = conn.Close()
 	}
 }
 

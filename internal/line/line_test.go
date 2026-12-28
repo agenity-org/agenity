@@ -206,6 +206,30 @@ func TestALineThatBreaks(t *testing.T) {
 	}
 }
 
+// Somebody is taken out in the moment in which their line breaks. The race detector sees it.
+func TestDroppedWhileTheLineBreaks(t *testing.T) {
+	h := newHost(t, 1)
+	for i := range 40 {
+		id := fmt.Sprintf("ada-%d", i)
+		w, _, _ := container(t, h, doorOf(h, id))
+		ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err := h.Await(ctx, id)
+		stop()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.away.Store(true)
+		cut := make(chan struct{})
+		go func() { defer close(cut); w.cut() }()
+		time.Sleep(time.Duration(i*10) * time.Microsecond)
+		h.Drop(id)
+		<-cut
+		if up, _ := h.Line(id); up {
+			t.Fatalf("%s still has a line", id)
+		}
+	}
+}
+
 func TestWhatIsTypedArrivesOnce(t *testing.T) {
 	h := newHost(t, 1)
 	w, _, _ := container(t, h, doorOf(h, "ada"))
