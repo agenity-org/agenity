@@ -38,6 +38,8 @@ type server struct {
 	root string // https://api.github.com
 	api  string // of the repository: https://api.github.com/repos/owner/name
 	keys []key
+	// lacks says why an account that is connected could not be asked with, "" when all could.
+	lacks string
 }
 
 const whereAccounts = "in the settings, under “Accounts & Providers”"
@@ -70,6 +72,7 @@ func Open(stateDir, address string) (*Board, error) {
 		return nil, Refusal{http.StatusInternalServerError, "The connected accounts could not be read. The log says why."}
 	}
 	var keys []key
+	lacks := ""
 	for _, a := range accounts {
 		at := discovery.Home(discovery.Kind(a.Kind), a.RepoURL)
 		// A server can live in a folder of its address, and what comes after that is the repository.
@@ -78,6 +81,10 @@ func Open(stateDir, address string) (*Board, error) {
 			continue
 		}
 		kind, home, path = discovery.Kind(a.Kind), at, inside
+		if err := a.Fresh(stateDir); err != nil {
+			lacks = cmp.Or(lacks, err.Error())
+			continue
+		}
 		token := a.Token
 		if a.User != "" && kind == discovery.KindGitea {
 			token = a.User + ":" + a.Token
@@ -88,7 +95,7 @@ func Open(stateDir, address string) (*Board, error) {
 		keys = append(keys, key{token: token})
 	}
 
-	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys}
+	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
 	if known[u.Host] != kind || u.Host == "codeberg.org" {
 		s.name += " at " + u.Host
 	}
@@ -228,6 +235,8 @@ func (s *server) words(err error, said int, change bool) Refusal {
 		return Refusal{http.StatusUnprocessableEntity, s.name + " answers no more questions for the moment. Try again in an hour."}
 	case said == http.StatusBadRequest || said == http.StatusConflict || said == http.StatusUnprocessableEntity:
 		return Refusal{http.StatusUnprocessableEntity, s.name + " did not accept what was sent. The log says why."}
+	case len(s.keys) == 0 && s.lacks != "":
+		return Refusal{http.StatusUnprocessableEntity, s.lacks}
 	case len(s.keys) == 0 && change:
 		return Refusal{http.StatusUnprocessableEntity, "To change an issue, connect your account at " + s.name + " " + whereAccounts + "."}
 	case len(s.keys) == 0:

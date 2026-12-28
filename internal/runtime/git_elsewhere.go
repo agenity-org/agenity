@@ -58,6 +58,10 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 		to.RawQuery = url.Values{"service": {service}}.Encode()
 	}
 	login, has := r.farLogin(run)
+	if err := login.fresh(r.stateDir); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	(&httputil.ReverseProxy{
 		FlushInterval: -1, // git shows how far it is
 		Transport:     gitWay,
@@ -71,8 +75,7 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 				}
 			}
 			if has {
-				user, password, _ := strings.Cut(strings.TrimPrefix(login.env(), login.variable+"="), ":")
-				p.Out.SetBasicAuth(user, password)
+				p.Out.SetBasicAuth(login.pair())
 			}
 		},
 		ModifyResponse: func(res *http.Response) error {

@@ -21,12 +21,26 @@ import (
 // variable that holds it, and every agent that starts in the clone gets the value
 // in its environment (prepareWorkspace); the daemon's own `git clone` works in
 // the same way. So the password is in no address, on no command line and in no
-// file but the encrypted list of git servers.
+// file but the encrypted list of git servers. The token of an account that a person
+// signed in to does not get that far: git asks the daemon for it (GitLoginFor), and
+// the variable has only the program that asks.
 type gitLogin struct {
 	address        string // of the server, or of the one repository that it was given for
 	user, password string
 	variable       string
 	id, login      string // of the account, see boundAccount
+	// signedIn is the account when a person signed in to it, else nil.
+	signedIn *GitProvider
+}
+
+// fresh sees to it that the password is good now, see Fresh.
+func (l *gitLogin) fresh(stateDir string) error {
+	if l.signedIn == nil {
+		return nil
+	}
+	err := l.signedIn.Fresh(stateDir)
+	l.user, l.password = l.signedIn.User, l.signedIn.Token
+	return err
 }
 
 // GitServer is the server of an address, as git compares it: https://host:port.
@@ -42,19 +56,29 @@ func GitServer(address string) string {
 	return scheme + "://" + strings.ToLower(rest)
 }
 
+// pair is what git gets. With a token the name is only a placeholder.
+func (l gitLogin) pair() (user, password string) { return cmp.Or(l.user, "oauth2"), l.password }
+
 func (l gitLogin) env() string {
-	// With a token the name is only a placeholder.
-	return l.variable + "=" + cmp.Or(l.user, "oauth2") + ":" + l.password
+	user, password := l.pair()
+	return l.variable + "=" + user + ":" + password
 }
 
 // helper answers git, which asks it only for the server that it is set for.
 func (l gitLogin) helper() string {
+	if l.signedIn != nil { // an agent from before the sign-in has no variable, and mostly the program
+		return `!f() { test "$1" = get && "${` + l.variable + `:-agenity}" ` + GitLoginCommand + `; }; f`
+	}
 	return strings.ReplaceAll(`!f() { test "$1" = get && test -n "$LOGIN" && printf 'username=%s\npassword=%s\n' "${LOGIN%%:*}" "${LOGIN#*:}"; }; f`, "LOGIN", l.variable)
 }
 
 func (p *GitProvider) login() gitLogin {
 	sum := sha256.Sum256([]byte(p.ID))
-	return gitLogin{p.RepoURL, p.User, p.Token, fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), p.ID, p.Login}
+	l := gitLogin{p.RepoURL, p.User, p.Token, fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), p.ID, p.Login, nil}
+	if p.SignedIn() {
+		l.variable, l.signedIn = fmt.Sprintf("AGENITY_GIT_ASK_%X", sum[:6]), p
+	}
+	return l
 }
 
 func giteaLogin(stateDir string) gitLogin {
@@ -62,7 +86,7 @@ func giteaLogin(stateDir string) gitLogin {
 	if err != nil {
 		return gitLogin{}
 	}
-	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), giteaAdminUser}
+	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), giteaAdminUser, nil}
 }
 
 // gitLogins are the logins that the daemon has: that of the embedded Gitea, and
@@ -134,7 +158,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 			continue
 		}
 		accounts++
-		if q.Token == password && (user == "" || q.User == user) {
+		if q.Token == password && (user == "" || q.User == user || q.SignedIn()) {
 			return q.login(), nil
 		}
 		if q.Token == password && q.User == "" || q.Token == "" && p == nil {
@@ -169,9 +193,27 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 // the password is stored when it has worked, and the agents that start in the clone
 // get it. Without, it is only for the clone: the token of another git server.
 func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool) error {
+	return r.clone(dir, address, &GitProvider{User: user, Token: password}, func() (gitLogin, error) {
+		if password == "" || !keep {
+			return gitLogin{}, nil
+		}
+		return keepGitLogin(r.stateDir, address, user, password)
+	})
+}
+
+// CloneSignedIn does it with an account that a person signed in to, which the agents in the
+// clone get. Its token is stored already, and may be another one when the clone is done.
+func (r *Runtime) CloneSignedIn(dir, address string, account *GitProvider) error {
+	return r.clone(dir, address, account, func() (gitLogin, error) { return account.login(), nil })
+}
+
+func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLogin, error)) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
+		if err := as.Fresh(r.stateDir); err != nil {
+			return err
+		}
 		err := cloneInto(dir, 0o755, func(fresh string) error {
-			return gitFrom(address, user, password, fresh, 0, "clone", "--progress", "--depth=1", "--", address, fresh)
+			return gitFrom(address, as.User, as.Token, fresh, 0, "clone", "--progress", "--depth=1", "--", address, fresh)
 		})
 		if err != nil {
 			return cloneRefusal(address, err)
@@ -181,9 +223,9 @@ func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool
 	r.workspaceMu.Lock()
 	defer r.workspaceMu.Unlock()
 	_, err := cloneServers(r.stateDir, filepath.Base(dir), nil, GitServer(address))
-	if err == nil && password != "" && keep {
+	if err == nil {
 		var l gitLogin
-		if l, err = keepGitLogin(r.stateDir, address, user, password); err == nil {
+		if l, err = kept(); err == nil && l.password != "" {
 			_, err = prepareClone(r.stateDir, dir, l)
 		}
 	}
@@ -502,7 +544,11 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 		fmt.Fprintf(os.Stderr, "runtime: a clone is not ready for its agent: %v\n", err)
 	}
 	for _, l := range used {
-		env = append(env, l.env())
+		if l.signedIn != nil {
+			env = append(env, l.variable+"="+r.agentsProgram())
+		} else {
+			env = append(env, l.env())
+		}
 	}
 	return env
 }

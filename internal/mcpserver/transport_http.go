@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // upgrader allows cross-origin WS so a containerized agent on any network
@@ -139,6 +141,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	if s.rt != nil {
 		mux.HandleFunc("/model/", s.handleModel)
+		mux.HandleFunc("POST /"+runtime.GitLoginCommand, s.handleGitLogin)
 	}
 	if s.Line != nil {
 		mux.Handle("/line", s.Line)

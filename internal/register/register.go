@@ -231,10 +231,11 @@ type Git struct {
 	Server  string `yaml:"server"` // github, gitlab, gitea or bitbucket
 	Address string `yaml:"address"`
 	KeyFile string `yaml:"key_file"` // a file with a token
-	// ClientID is Agenity's registration at this server, for a sign-in instead of a token: OAuth,
-	// authorization code with PKCE, so there is no secret. The setup shows that way; it cannot be
-	// taken yet.
-	ClientID string `yaml:"client_id"`
+	// ClientID is Agenity's registration at this server (gitea and gitlab), for a sign-in instead of
+	// a token: OAuth 2, authorization code with PKCE. The way back is <--public-url>/api/v1/git-accounts/callback.
+	// ClientSecretFile is a file with the secret of the client; without one it has to be a public client there.
+	ClientID         string `yaml:"client_id"`
+	ClientSecretFile string `yaml:"client_secret_file"`
 }
 
 // Set is one state of all registers. Nobody changes it.
@@ -685,6 +686,8 @@ func (g Git) check() error {
 		return fmt.Errorf("%s: %q is no address", g.ID, g.Address)
 	case g.KeyFile != "" && !filepath.IsAbs(g.KeyFile):
 		return fmt.Errorf("%s: key_file %q: want the full path of a file with a token", g.ID, g.KeyFile)
+	case g.ClientSecretFile != "" && (g.ClientID == "" || !filepath.IsAbs(g.ClientSecretFile)):
+		return fmt.Errorf("%s: client_secret_file %q: want the full path of a file with the secret of client_id", g.ID, g.ClientSecretFile)
 	}
 	return nil
 }

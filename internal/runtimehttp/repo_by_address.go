@@ -201,7 +201,9 @@ func (s *Server) byAddress(ctx context.Context, typed string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if account != nil {
+		if account != nil && account.SignedIn() {
+			return s.rt.CloneSignedIn(dir, address, account)
+		} else if account != nil {
 			return s.rt.CloneRepository(dir, address, account.User, account.Token, true)
 		}
 		return s.rt.CloneRepository(dir, address, "", "", false)

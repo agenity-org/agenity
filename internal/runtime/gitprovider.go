@@ -52,6 +52,10 @@ type GitProvider struct {
 	// CommitName and CommitEmail are what the commits of the account carry (Look).
 	CommitName  string `json:"commit_name,omitempty"`
 	CommitEmail string `json:"commit_email,omitempty"`
+
+	// SignIn is there when the person signed in at the server and gave no token: Token is a
+	// short one then, and Fresh renews it.
+	SignIn GitSignIn `json:"sign_in,omitzero"`
 }
 
 // gitProvidersMu guards a change of the list, from its reading to its writing.
@@ -98,6 +102,7 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 		if stableErr == nil {
 			if plain, err := aesDecrypt(stableKey, p.TokenCipher); err == nil {
 				p.Token = plain
+				p.SignIn.Refresh, _ = aesDecrypt(stableKey, p.SignIn.RefreshCipher)
 				kept = append(kept, p)
 				continue
 			}
@@ -107,6 +112,7 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 		if legacyErr == nil {
 			if plain, err := aesDecrypt(legacyKey, p.TokenCipher); err == nil {
 				p.Token = plain
+				p.SignIn.Refresh, _ = aesDecrypt(legacyKey, p.SignIn.RefreshCipher)
 				migrationNeeded = true
 				kept = append(kept, p)
 				continue
@@ -180,6 +186,11 @@ func SaveGitProviders(stateDir string, providers []*GitProvider) error {
 			return err
 		}
 		p.TokenCipher = c
+		if p.SignIn.Refresh != "" {
+			if p.SignIn.RefreshCipher, err = aesEncrypt(key, p.SignIn.Refresh); err != nil {
+				return err
+			}
+		}
 	}
 	b, err := json.MarshalIndent(providers, "", "  ")
 	if err != nil {

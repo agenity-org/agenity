@@ -106,6 +106,10 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 	// or are otherwise invalid AFTER the lookup fails (404).
 
 	kind, secret, err := s.resolveProviderToken(tokenID)
+	if refusal := (*runtime.GitRefusal)(nil); errors.As(err, &refusal) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Words})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error":  "token not found",
@@ -196,6 +200,9 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 		k := mapGitProviderKind(string(p.Kind))
 		if k == "" {
 			return "", "", fmt.Errorf("provider kind %q has no discovery backend", p.Kind)
+		}
+		if err := p.Fresh(s.rt.StateDir()); err != nil {
+			return "", "", err
 		}
 		// The token goes to the host of the account. The repositories of the machine
 		// have neither.

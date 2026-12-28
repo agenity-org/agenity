@@ -72,6 +72,7 @@ var (
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
+	runFlagPublicURL                string // where people open the page
 	runFlagOrgID                    string // #672 — this daemon's org identity on the hub (X-Chepherd-Org)
 )
 
@@ -101,6 +102,8 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
 	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
 		"start the agents again that ran when Agenity ended, with their conversation; with =false they are shown and a person starts them (default from $AGENITY_AGENTS_COME_BACK)")
+	runCmd.Flags().StringVar(&runFlagPublicURL, "public-url", os.Getenv("CHEPHERD_PUBLIC_URL"),
+		"the address at which people open Agenity, such as https://agents.example.com; a sign-in at a Git server comes back to it, and without it there is none (default from $AGENITY_PUBLIC_URL)")
 	runCmd.Flags().StringVar(&runFlagReconnectAfter, "reconnect-after", cmp.Or(os.Getenv("CHEPHERD_RECONNECT_AFTER"), "15m"),
 		"how long a terminal or a stream of the dashboard stays open, for example 5m; then the dashboard connects again, and a sign-in gate in front of Agenity is asked again (default from $AGENITY_RECONNECT_AFTER)")
 	runCmd.Flags().Bool("headless", false, "changes nothing: Agenity always runs like this (accepted because services and images pass it)")
@@ -174,6 +177,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		keychain.Install(bao)
 	}
 
+	publicURL, err := runtimehttp.PublicAddress(runFlagPublicURL)
+	if err != nil {
+		return fmt.Errorf("--public-url: %w", err)
+	}
 	reconnectAfter, err := aTime(runFlagReconnectAfter)
 	if err != nil {
 		return fmt.Errorf("--reconnect-after or AGENITY_RECONNECT_AFTER: %w", err)
@@ -447,6 +454,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 		rs.Profile = &prof
 		rs.ReconnectAfter = reconnectAfter
+		rs.PublicURL = publicURL
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()

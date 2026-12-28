@@ -232,7 +232,10 @@ func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
 		if p.Token == "" || GitServer(p.RepoURL) != GitServer(address) {
 			continue
 		}
-		err := look(p.User, p.Token)
+		err := p.Fresh(r.stateDir)
+		if err == nil {
+			err = look(p.User, p.Token)
+		}
 		var refusal *GitRefusal
 		if err == nil {
 			return p, nil

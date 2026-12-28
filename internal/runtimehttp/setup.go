@@ -30,6 +30,8 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/setup/models/{id}", s.removeModels)
 	mux.HandleFunc("GET /api/v1/repositories", s.repositories)
 	mux.HandleFunc("POST /api/v1/repositories", s.newRepository)
+	mux.HandleFunc("POST /api/v1/git-accounts/sign-in", s.beginGitSignIn)
+	mux.HandleFunc("GET "+gitSignInBack, s.endGitSignIn)
 }
 
 // brought says of an entry that the installation brings it. The page marks it.
@@ -52,7 +54,8 @@ type setupGit struct {
 	Name    string `json:"name"`
 	Login   string `json:"login,omitempty"`
 	Address string `json:"address,omitempty"`
-	SignIn  bool   `json:"sign_in,omitempty"` // the installation has a client for it
+	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server
+	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
 }
 
 type setupPlace struct {
@@ -119,16 +122,16 @@ func (s *Server) setupNow() (v setupView, err error) {
 	v.Git.Accounts, v.Git.Servers = []setupGit{}, []setupGit{}
 	builtin := reachesEmbeddedGiteaFn(s.rt)
 	if builtin {
-		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{true}, string(runtime.GitProviderEmbedded), string(runtime.GitProviderEmbedded), "The built-in Git server", "", "", false})
+		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{true}, string(runtime.GitProviderEmbedded), string(runtime.GitProviderEmbedded), "The built-in Git server", "", "", false, false})
 	}
 	for _, p := range accounts {
 		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, false})
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, false, p.SignIn.Ended})
 		}
 	}
 	for _, g := range register.Current().Git {
 		if g.KeyFile == "" {
-			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, g.ClientID != ""})
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false})
 		}
 	}
 	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
@@ -229,6 +232,10 @@ func (s *Server) newRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := accounts[i]
+	if err := p.Fresh(s.rt.StateDir()); err != nil {
+		refuse(http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	repo, err := discovery.Create(r.Context(), discovery.Kind(p.Kind), p.RepoURL, p.APIToken(), req.Name, req.Private)
 	var refused *discovery.HTTPError
 	switch {
