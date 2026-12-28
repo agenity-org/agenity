@@ -214,6 +214,12 @@ type Server struct {
 	// again. 0 is DefaultReconnectAfter.
 	ReconnectAfter time.Duration
 
+	// PublicURL is the address at which people open Agenity, from PublicAddress; "" when
+	// nobody has said it. A sign-in at a Git server comes back to it.
+	PublicURL    string
+	gitSignInsMu sync.Mutex
+	gitSignIns   map[string]gitSignIn
+
 	// #504 Wave R1 — registry of chepherd-runner processes that have
 	// dialed in via /api/v1/runners/register. In-memory for R1; Wave
 	// R5 cutover may persist via the agent registry. Lazily-init via
@@ -513,6 +519,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		// Public surfaces.
 		switch {
 		case r.URL.Path == "/healthz":
+		case r.URL.Path == gitSignInBack: // the Git server sends the browser, with a cookie of its own
 		case strings.HasPrefix(r.URL.Path, "/api/v1/"),
 			strings.HasPrefix(r.URL.Path, "/api-v08/v1/"):
 			// Enforce — Bearer token required.
@@ -701,6 +708,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			HasToken     bool                    `json:"has_token"`
 			CommitName   string                  `json:"commit_name,omitempty"`
 			Login        string                  `json:"login,omitempty"`
+			Ended        bool                    `json:"ended,omitempty"` // it needs a new sign-in
 		}
 		var out []safeProvider
 		for _, p := range providers {
@@ -713,6 +721,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 				HasToken:     p.Token != "",
 				CommitName:   p.CommitName,
 				Login:        p.Login,
+				Ended:        p.SignIn.Ended,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"providers": out})
@@ -931,6 +940,9 @@ func profileNameOrAuto(n string) string {
 //     anthropic-api → ANTHROPIC_API_KEY, github-pat → GITHUB_TOKEN, etc.
 //     Vault entries are the operator's "saved across all teams" tokens.
 //
+// The token of an account that a person signed in to is not among them: it ends soon, and
+// git asks the daemon for it (runtime.GitLoginFor).
+//
 // Provider-supplied tokens (source 1) take precedence over vault tokens
 // (source 2) for the same env-var name. The result is a slice of
 // "KEY=VALUE" strings ready to feed into runtime.SpawnSpec.Env.
@@ -953,7 +965,7 @@ func (s *Server) collectVCSTokenEnv(providerID string) []string {
 	if providerID != "" {
 		if ps, err := runtime.LoadGitProviders(s.rt.StateDir()); err == nil {
 			for _, p := range ps {
-				if p.ID != providerID || p.Token == "" {
+				if p.ID != providerID || p.Token == "" || p.SignedIn() {
 					continue
 				}
 				switch p.Kind {
@@ -1092,6 +1104,9 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			if keep = server != "" && server == runtime.GitServer(p.RepoURL); keep {
 				user, password = cmp.Or(user, p.User), p.Token
 				dir = s.rt.ProjectDir(dir, p)
+				if p.SignedIn() {
+					return dir, s.cloneOnce(ctx, dir, func() error { return s.rt.CloneSignedIn(dir, address, p) })
+				}
 			}
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)

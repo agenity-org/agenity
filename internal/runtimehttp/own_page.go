@@ -80,10 +80,11 @@ func refusal(r *http.Request, asksNobody bool) string {
 
 // onlyShowsThePage is true for the dashboard and its files, which a link on another
 // website may open. The API is for the page itself, and some of its GETs do something:
-// open a terminal or a stream, or ask a provider with a stored key.
+// open a terminal or a stream, or ask a provider with a stored key. The way back from a
+// sign-in at a Git server asks for a cookie that only this browser has.
 func onlyShowsThePage(r *http.Request) bool {
 	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-		!strings.HasPrefix(r.URL.Path, "/api") && r.Header.Get("Upgrade") == ""
+		(!strings.HasPrefix(r.URL.Path, "/api") || r.URL.Path == gitSignInBack) && r.Header.Get("Upgrade") == ""
 }
 
 // fewFromPrograms is for the GETs that change nothing here, but ask a provider with a

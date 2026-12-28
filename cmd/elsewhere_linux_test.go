@@ -18,14 +18,21 @@ import (
 
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // This test program is the container too: with asContainer it does what `agenity elsewhere`
-// does, and with asFirst what that does as the first process of a container.
+// does, and with asFirst what that does as the first process of a container. The git of an
+// agent runs it as `agenity git-login`.
 const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
 
 func TestMain(m *testing.M) {
 	switch {
+	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
+		if Execute() != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case os.Getenv(asFirst) != "":
 		_ = os.Unsetenv(asFirst)
 		_ = unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)

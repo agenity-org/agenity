@@ -122,9 +122,9 @@ func TestTheGitServersOfTheInstallation(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	file := filepath.Join(dir, "git.yaml")
-	entry := "version: agenity.org/v1\nkind: git\nid: company\nname: Our Gitea\nserver: gitea\naddress: https://git.example.com\nkey_file: /run/secrets/git/token\nclient_id: agenity\n"
+	entry := "version: agenity.org/v1\nkind: git\nid: company\nname: Our Gitea\nserver: gitea\naddress: https://git.example.com\nkey_file: /run/secrets/git/token\nclient_id: agenity\nclient_secret_file: /run/secrets/git/client\n"
 	put(t, file, entry)
-	if s := again(); len(s.Git) != 1 || s.Git[0].Server != "gitea" || s.Git[0].KeyFile == "" || s.Git[0].ClientID != "agenity" || len(s.Problems) > 0 {
+	if s := again(); len(s.Git) != 1 || s.Git[0].Server != "gitea" || s.Git[0].KeyFile == "" || s.Git[0].ClientID != "agenity" || s.Git[0].ClientSecretFile == "" || len(s.Problems) > 0 {
 		t.Fatalf("%+v, problems %v", s.Git, s.Problems)
 	}
 	for _, wrong := range []string{
@@ -132,6 +132,8 @@ func TestTheGitServersOfTheInstallation(t *testing.T) {
 		strings.Replace(entry, "https://", "https://me:secret@", 1),
 		strings.Replace(entry, "https://", "", 1),
 		strings.Replace(entry, "/run/", "run/", 1),
+		strings.Replace(entry, "file: /run/secrets/git/client", "file: client", 1),
+		strings.Replace(entry, "client_id: agenity\n", "", 1),
 		strings.Replace(entry, "id: company", "id: ../company", 1),
 	} {
 		put(t, file, wrong)
