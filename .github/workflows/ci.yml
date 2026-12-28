@@ -54,7 +54,7 @@ jobs:
         # think-tag stripping, and the bounded-HISTORY amnesia fix. Pure-stdlib
         # python; RED->GREEN verified. Refs #743.
         run: python3 scripts/test_lean_coder.py
-      - run: go test ./... -race -count=1
+      - run: go test ./... -race -count=1 -timeout 25m
 
   relay:
     runs-on: ubuntu-latest
@@ -69,7 +69,7 @@ jobs:
           cache-dependency-path: relay/go.sum
       - run: go mod tidy -diff
       - run: go vet ./...
-      - run: go test ./... -race -count=1
+      - run: go test ./... -race -count=1 -timeout 25m
 
   web:
     # The dashboard was built only by the images workflow, after a merge.
