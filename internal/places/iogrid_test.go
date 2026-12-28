@@ -199,7 +199,7 @@ func TestWhatIoGridRefuses(t *testing.T) {
 		words         string
 		later         bool
 	}{
-		{503, "programs_off", "ioGrid does not take programs yet.", "", Off, "ioGrid does not take agents yet.", false},
+		{503, "programs_off", "ioGrid does not take programs yet.", "", Off, "ioGrid does not rent out computers yet.", false},
 		{401, "invalid_api_key", "The key is not valid.", "", NoAccount, "Paste a new one", false},
 		{402, "insufficient_credit", "You have no GRID left.", "", NoCredit, "You have no GRID left.", false},
 		{409, "idempotency_conflict", "Another order had this key.", "", Conflict, "Another order", false},

@@ -72,6 +72,77 @@ at:
     address: https://build.iogrid.org/v1/ai
     account: iogrid-api
 ---
+# 28 December 2026. The server of llama.cpp again, build b13728, for a graphics card (CUDA 12). An
+# order at ioGrid takes no file, so each model has a program and a card of its own. The models are
+# Cohere Transcribe 2.0 and ZONOS3 Mini, both Apache-2.0.
+version: agenity.org/v1
+kind: voice
+id: card
+name: The voice on a rented graphics card
+about: As good as the better voice, and nobody else uses it. It reads out in English.
+needs: Nothing on your computer. Each start takes some minutes.
+costs: ioGrid takes it from your credit there, for every minute that it is switched on, also when nobody talks. Listening and reading out need a card each.
+listens: {model: ear, languages: [ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh]}
+speaks: {model: mouth, voices: [Savannah_en-American_F_1, Imogen_en-British_F_1], languages: [en]}
+sound: wav
+at:
+  - place: iogrid
+    about: What you say goes to a computer that ioGrid has checked. It belongs to somebody else.
+    address: https://build.iogrid.org
+    account: iogrid-api
+    listens:
+      image: ghcr.io/ggml-org/llama.cpp@sha256:e338e717d16dca5cfcfc65164fa480004429a414af71eff50e3acab935da4274
+      args:
+        - --model-url
+        - https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/b26fe47af11efd31155c56ae45299a56840fcfb8/cohere-transcribe-2.0-Q8_0.gguf
+        - --mmproj-url
+        - https://huggingface.co/ggml-org/cohere-transcribe-2.0-GGUF/resolve/b26fe47af11efd31155c56ae45299a56840fcfb8/mmproj-cohere-transcribe-2.0-Q8_0.gguf
+        - --alias
+        - ear
+        - --host
+        - "{host}"
+        - --port
+        - "{port}"
+        - --threads
+        - "{cores}"
+        - --parallel
+        - "1"
+        - --no-ui
+        - --no-slots
+      env: &env {HOME: /tmp, LLAMA_CACHE: /tmp/models}
+      path: /v1
+      ready: /health
+      fetches_mib: 2160
+      memory_mib: 8192
+      cores: 4
+      card_memory_mib: 4096
+    speaks:
+      image: ghcr.io/ggml-org/llama.cpp@sha256:e338e717d16dca5cfcfc65164fa480004429a414af71eff50e3acab935da4274
+      args:
+        - --model-url
+        - https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF/resolve/932e429e3c75b5eda8325bf9c21f6c3d2b3059e2/ZONOS3-Mini-Q8_0.gguf
+        - --mmproj-url
+        - https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF/resolve/932e429e3c75b5eda8325bf9c21f6c3d2b3059e2/mmproj-ZONOS3-Mini-F32.gguf
+        - --alias
+        - mouth
+        - --host
+        - "{host}"
+        - --port
+        - "{port}"
+        - --threads
+        - "{cores}"
+        - --parallel
+        - "1"
+        - --no-ui
+        - --no-slots
+      env: *env
+      path: /v1
+      ready: /health
+      fetches_mib: 1904
+      memory_mib: 8192
+      cores: 4
+      card_memory_mib: 4096
+---
 version: agenity.org/v1
 kind: voice
 id: own

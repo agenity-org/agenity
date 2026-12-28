@@ -12,7 +12,7 @@ import (
 func TestTheVoicesThatAreShipped(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()
-	want := map[string]string{"browser": "browser", "small": "here kubernetes", "better": "iogrid", "own": "service"}
+	want := map[string]string{"browser": "browser", "small": "here kubernetes", "better": "iogrid", "card": "iogrid", "own": "service"}
 	if len(s.Voices) != len(want) {
 		t.Errorf("%d voices", len(s.Voices))
 	}
@@ -60,6 +60,7 @@ at:
   - {place: here, address: "http://127.0.0.1:8790/v1"}
 `
 	program := `at: [{place: here, program: {image: "voice:1", key_env: KEY, memory_mib: 1, cores: 1, keeps: /models, settings: {at: /a.ini}}}]`
+	rented := `at: [{place: iogrid, address: "http://x", account: a, listens: {image: "ear:1", memory_mib: 1, cores: 2}, speaks: {image: "mouth:1", memory_mib: 1, cores: 1, ready: /health, card_memory_mib: 1}}]`
 	at := "at:\n  - {place: here, address: \"http://127.0.0.1:8790/v1\"}\n"
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
@@ -73,6 +74,14 @@ at:
 		{at, strings.Replace(program, "voice:1", "--privileged", 1), "image"},
 		{at, strings.Replace(program, "place: here", "place: iogrid", 1), "starts no program there"},
 		{at, strings.Replace(program, "{place: here,", "{place: here, address: \"http://x\",", 1), "not both"},
+		{at, rented, ""},
+		{at, strings.Replace(rented, "place: iogrid", "place: here", 1), "only at iogrid"},
+		{at, strings.Replace(rented, "account: a, ", "", 1), "only at iogrid"},
+		{at, strings.Replace(rented, "speaks:", "listens:", 1), "already"},
+		{at, strings.Replace(rented, "image: \"ear:1\"", "image: \"ear:1\", keeps: /models", 1), "keeps nothing"},
+		{at, strings.Replace(rented, "cores: 2", "cores: 0", 1), "its limits"},
+		{at, strings.Replace(rented, "ready: /health", "ready: health", 1), "a path such as"},
+		{"listens: {model: ear, languages: [en]}\n", "", ""},
 		{"about: Good.\n", "", "both are needed"},
 		{"id: ours", "id: Ours", "small letters"},
 		{"model: ear", "models: ear", "models"},

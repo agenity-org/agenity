@@ -53,6 +53,8 @@ type Order struct {
 	Processor string `json:"processor,omitempty"` // amd64, arm64, or any
 	CPUs      int    `json:"cpus"`
 	MemoryMiB int    `json:"memory_mib"`
+	// CardMemoryMiB is what a graphics card has to have, 0 for none.
+	CardMemoryMiB int `json:"card_memory_mib,omitempty"`
 	// Stays: until somebody stops it. Else it has EndsAfter.
 	Stays     bool          `json:"stays,omitempty"`
 	EndsAfter time.Duration `json:"ends_after,omitempty"`

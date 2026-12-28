@@ -72,6 +72,7 @@ func (e *engine) takes(r *Runtime, name string) {
 func nobodyThere(t *testing.T) string {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "better.yaml"), betterAt("http://127.0.0.1:1/v1"))
+	write(t, filepath.Join(dir, "card.yaml"), cardAt("http://127.0.0.1:1"))
 	return dir
 }
 
@@ -188,7 +189,7 @@ func TestTheVoicesToChoose(t *testing.T) {
 	for _, v := range st.Voices {
 		ids = append(ids, v.ID)
 	}
-	if !slices.Equal(ids, []string{"better", "browser", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
+	if !slices.Equal(ids, []string{"better", "browser", "card", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
 		t.Errorf("at first: %v %+v", ids, st)
 	}
 	if o, ok := option(t, r, "small", register.Here); !ok || o.Missing != "" {
@@ -246,6 +247,7 @@ func TestThePagesVoices(t *testing.T) {
 		}
 		r.voice.asked[at.Address+half+"\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	}
+	r.voice.asked["https://build.iogrid.org\nprograms\n"] = voiceAnswer{at: time.Now().Add(time.Hour), why: "Who are you?", key: true}
 	b, err := json.MarshalIndent(r.Voice(), "", " ")
 	if err != nil {
 		t.Fatal(err)

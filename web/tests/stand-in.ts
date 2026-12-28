@@ -52,6 +52,7 @@ export async function standIn() {
     messages: [] as any[], // of the team, in Talk
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
+    voiceWaits: '', // why the chosen one cannot begin yet
     views: {} as Record<string, unknown>, // the saved ones, by name
     changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
@@ -194,7 +195,7 @@ export async function standIn() {
       const who = (half: 'listens' | 'speaks', p: any) => {
         if (!p.voice) return { ...p, name: '', languages: [], state: 'off' };
         const v = s.voice.voices.find((v: any) => v.id === p.voice);
-        return { ...p, name: p.voice === 'browser' ? '' : v.name, languages: v[half].languages ?? [], ...(p.place === 'here' ? { state: 'starting', reason: 'It fetches its models, only this once: 12 of 708 MB are here.' } : { state: 'ready' }) };
+        return { ...p, name: p.voice === 'browser' ? '' : v.name, languages: v[half].languages ?? [], ...(p.place === 'here' || s.voiceWaits ? { state: 'starting', reason: s.voiceWaits || 'It fetches its models, only this once: 12 of 708 MB are here.' } : { state: 'ready' }) };
       };
       const { key, ...own } = body.own ?? {};
       s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };
