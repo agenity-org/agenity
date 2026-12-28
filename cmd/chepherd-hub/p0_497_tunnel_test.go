@@ -13,14 +13,12 @@
 //   - Body-blind: forwarded payload bytes are byte-exact through
 //     the tunnel
 //   - Headers: hop-by-hop stripped both directions
-//   - Healthz: implemented.relay + tunnels block
 //
 // Refs #497 V0.9.2-ARCHITECTURE.md §5 #28 §10 Pattern 4.
 package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,7 +81,7 @@ func TestWaveF7_TunnelManager_CloseAllClosesEvery(t *testing.T) {
 
 func TestWaveF7_RelayTunnel_MissingOrg_401(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	wsURL := strings.Replace(hub.URL, "http://", "ws://", 1) + "/v1/relay/tunnel"
 	_, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err == nil {
@@ -96,7 +94,7 @@ func TestWaveF7_RelayTunnel_MissingOrg_401(t *testing.T) {
 
 func TestWaveF7_RelayTunnel_HappyPathRegisters(t *testing.T) {
 	t.Parallel()
-	hub, srv := newHubServer(t, &config{})
+	hub, srv := newHubServer(t, &config{oldAddresses: true})
 	wsURL := strings.Replace(hub.URL, "http://", "ws://", 1) + "/v1/relay/tunnel"
 	headers := http.Header{}
 	headers.Set("X-Chepherd-Org", "alice.example")
@@ -121,7 +119,7 @@ func TestWaveF7_RelayTunnel_HappyPathRegisters(t *testing.T) {
 
 func TestWaveF7_RelayInbound_NoCallerAuth_401(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	resp, err := http.Post(hub.URL+"/v1/relay/bob.example/somepath",
 		"application/json", strings.NewReader(`{}`))
 	if err != nil {
@@ -135,7 +133,7 @@ func TestWaveF7_RelayInbound_NoCallerAuth_401(t *testing.T) {
 
 func TestWaveF7_RelayInbound_NoTunnel_502(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	req, _ := http.NewRequest("POST", hub.URL+"/v1/relay/bob.example/somepath",
 		strings.NewReader(`{}`))
 	req.Header.Set("X-Chepherd-Org", "alice.example")
@@ -151,7 +149,7 @@ func TestWaveF7_RelayInbound_NoTunnel_502(t *testing.T) {
 
 func TestWaveF7_RelayInbound_HappyPath_RoundTripsBodyBlind(t *testing.T) {
 	t.Parallel()
-	hub, srv := newHubServer(t, &config{})
+	hub, srv := newHubServer(t, &config{oldAddresses: true})
 
 	// Bob registers a tunnel.
 	wsURL := strings.Replace(hub.URL, "http://", "ws://", 1) + "/v1/relay/tunnel"
@@ -217,31 +215,6 @@ func TestWaveF7_RelayInbound_HappyPath_RoundTripsBodyBlind(t *testing.T) {
 	}
 	bobConn.Close()
 	wg.Wait()
-}
-
-// ─── Healthz ──────────────────────────────────────────────────────
-
-func TestWaveF7_Healthz_AdvertisesRelayImplementedAndTunnelsBlock(t *testing.T) {
-	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
-	resp, err := http.Get(hub.URL + "/healthz")
-	if err != nil {
-		t.Fatalf("healthz: %v", err)
-	}
-	defer resp.Body.Close()
-	var body map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	impl, _ := body["implemented"].(map[string]any)
-	if impl["relay"] != "F7 #497" {
-		t.Errorf("implemented.relay = %v, want F7 #497", impl["relay"])
-	}
-	tunnels, _ := body["tunnels"].(map[string]any)
-	if tunnels == nil {
-		t.Errorf("body.tunnels missing")
-	}
-	if tunnels["enabled"] != true {
-		t.Errorf("tunnels.enabled = %v, want true", tunnels["enabled"])
-	}
 }
 
 // ─── helpers ──────────────────────────────────────────────────────

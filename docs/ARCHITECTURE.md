@@ -450,7 +450,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | 9090 | Tool server for the agents (`/mcp`, `/mcp/ws`), their way to a model (`/model/`), and the line of those on other computers (`/line`, which asks for a token of its own). Not metrics | `127.0.0.1`; `scripts/start.sh` publishes it as `127.0.0.1:9090`; in the chart all addresses |
 | `--federation-listen` | Short-lived tokens for other hosts, with certificates on both sides. No messages. Needs `--federation-mtls` and `--federation-registry-url` too | Off |
 | 9091 | The program that creates Pods: orders of Agenity, `/healthz` | Only in that program, in the cluster |
-| 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS that limits how much each address may ask | Only in that program |
+| 8443, 3478 (UDP) | The hub: HTTP, with TLS only when it is given a certificate; TURN, only with `--turn-secret`, and then more UDP ports for the traffic. In front of a public one belongs a proxy with TLS. `--address-from` names the header in which that proxy says who asks; then the hub also limits each address. Without it the hub limits each key and room. It needs up to 700 MB of memory | Only in that program |
 | 9889 | The relay | Only in that program |
 
 | Goes out to | Who | Why |

@@ -22,7 +22,8 @@
 //     Logs metadata only — username + relay addr + timestamps —
 //     NEVER the relayed bytes (preserves the body-blind invariant
 //     F4 fingerprint pinning depends on).
-//  4. Healthz advertises turn_relay status + active_allocations.
+//  4. relay_rules.go: where the relay sends to, and how much of it
+//     one name has.
 //
 // Refs #496 V0.9.2-ARCHITECTURE.md §10 Pattern 3.
 package main
@@ -51,16 +52,14 @@ import (
 const turnCredTTL = 10 * time.Minute
 
 // turnRelay holds the pion TURN server + the per-hub allocation
-// counter the healthz endpoint surfaces. Constructed by startTURN
+// counter the log shows. Constructed by startTURN
 // when cfg.turnListen + cfg.turnSecret are both non-empty.
 type turnRelay struct {
-	server          *turn.Server
-	listenerUDP     net.PacketConn
-	listenerTCP     net.Listener
-	activeAllocs    atomic.Int64
-	totalAllocs     atomic.Int64
-	totalAuthFails  atomic.Int64
-	totalChannelEvt atomic.Int64
+	server       *turn.Server
+	listenerUDP  net.PacketConn
+	listenerTCP  net.Listener
+	activeAllocs atomic.Int64
+	places       places
 }
 
 // startTURN replaces F1's log-only stub with a real pion/turn/v5
@@ -127,7 +126,7 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 	if err != nil {
 		return nil, fmt.Errorf("turn: listen udp: %w", err)
 	}
-	relay := &turnRelay{listenerUDP: udpConn}
+	relay := &turnRelay{listenerUDP: udpConn, places: places{taken: map[string]int{}}}
 
 	loggerFactory := pionLogging.NewDefaultLoggerFactory()
 	loggerFactory.DefaultLogLevel = pionLogging.LogLevelWarn
@@ -138,19 +137,19 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 	events := turn.EventHandler{
 		OnAuth: func(_, _ net.Addr, _, username, _, method string, verdict bool) {
 			if !verdict {
-				relay.totalAuthFails.Add(1)
 				log.Printf("[chepherd-hub] turn auth FAIL method=%s user=%s", method, username)
 			}
 		},
 		OnAllocationCreated: func(srcAddr, _ net.Addr, _, userID, _ string,
 			relayAddr net.Addr, _ int) {
 			relay.activeAllocs.Add(1)
-			relay.totalAllocs.Add(1)
+			relay.places.add(userID, 1)
 			log.Printf("[chepherd-hub] turn alloc CREATED user=%s src=%s relay=%s active=%d",
 				userID, srcAddr, relayAddr, relay.activeAllocs.Load())
 		},
 		OnAllocationDeleted: func(srcAddr, _ net.Addr, _, userID, _ string) {
 			relay.activeAllocs.Add(-1)
+			relay.places.add(userID, -1)
 			log.Printf("[chepherd-hub] turn alloc DELETED user=%s src=%s active=%d",
 				userID, srcAddr, relay.activeAllocs.Load())
 		},
@@ -158,7 +157,6 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 			log.Printf("[chepherd-hub] turn alloc ERROR src=%s msg=%s", srcAddr, message)
 		},
 		OnChannelCreated: func(_, _ net.Addr, _, userID, _ string, _, _ net.Addr, _ uint16) {
-			relay.totalChannelEvt.Add(1)
 			log.Printf("[chepherd-hub] turn channel CREATED user=%s", userID)
 		},
 	}
@@ -185,10 +183,12 @@ func buildTURNRelay(cfg *config) (*turnRelay, error) {
 		AuthHandler:   authHandler,
 		LoggerFactory: loggerFactory,
 		EventHandler:  events,
+		QuotaHandler:  relay.places.free,
 		PacketConnConfigs: []turn.PacketConnConfig{
 			{
 				PacketConn:            udpConn,
-				RelayAddressGenerator: relayGen,
+				RelayAddressGenerator: &ownPlaces{RelayAddressGenerator: relayGen, ip: relayIP},
+				PermissionHandler:     func(_ net.Addr, to net.IP) bool { return mayReach(relayIP, to) },
 			},
 		},
 	}
@@ -230,7 +230,7 @@ type turnCredentialsResponse struct {
 
 // handleTURNCredentials mints ephemeral TURN creds for the
 // authenticated org. The username embeds an expiry timestamp +
-// the requesting orgID per the REST format pion's
+// the name that the org has on the relay per the REST format pion's
 // LongTermTURNRESTAuthHandler validates.
 func (s *server) handleTURNCredentials(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
@@ -255,7 +255,7 @@ func (s *server) handleTURNCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username, password, err := turn.GenerateLongTermTURNRESTCredentials(
-		s.cfg.turnSecret, authOrg, turnCredTTL)
+		s.cfg.turnSecret, s.relayName(authOrg, false), turnCredTTL)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError,
 			map[string]string{"error": "mint creds: " + err.Error()})
@@ -309,22 +309,10 @@ func tcpAddress(public, listen string) string {
 
 // ─── Healthz extension ────────────────────────────────────────────
 
-// turnStatus returns the per-hub TURN state surfaced via /healthz.
-// Includes active allocations + total allocations seen + total auth
-// failures so operators can spot abuse without reading logs.
+// turnStatus says at /healthz whether there is a relay. How much goes
+// over it is in the log: everybody can read /healthz.
 func (s *server) turnStatus() map[string]any {
-	if s.turn == nil {
-		return map[string]any{"enabled": false}
-	}
-	return map[string]any{
-		"enabled":            true,
-		"realm":              turnRealm(s.cfg),
-		"active_allocations": s.turn.activeAllocs.Load(),
-		"total_allocations":  s.turn.totalAllocs.Load(),
-		"total_auth_fails":   s.turn.totalAuthFails.Load(),
-		"total_channels":     s.turn.totalChannelEvt.Load(),
-		"uris":               s.turnURIs(),
-	}
+	return map[string]any{"enabled": s.turn != nil}
 }
 
 // ─── context-helpers ──────────────────────────────────────────────

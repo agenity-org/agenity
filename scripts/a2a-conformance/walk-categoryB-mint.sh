@@ -95,7 +95,7 @@ HUB_LOG="${LOG_DIR}/hub.log"
 (
   "${HUB}" \
     -listen "127.0.0.1:${PORT_HUB}" \
-    -stun-listen "" -turn-listen "" \
+    -stun-listen "" -turn-listen "" -old-addresses \
     -allowed-orgs "alice.example,bob.example" \
     -federation-targets "bob.example=http://127.0.0.1:${PORT_Y_HTTP},alice.example=http://127.0.0.1:${PORT_X_HTTP}" \
     > "${HUB_LOG}" 2>&1 &
@@ -340,13 +340,6 @@ fi
 echo "--- hub stderr full (filtered to federation lines) ---"
 grep -E "federat|relay|jwt|JWT|F8|targetOrg" "${HUB_LOG}" > "${EVIDENCE_DIR}/B2-hub.federation-lines" || true
 head -40 "${EVIDENCE_DIR}/B2-hub.federation-lines"
-
-# Hub /healthz federation stats
-curl -sS "http://127.0.0.1:${PORT_HUB}/healthz" \
-  > "${EVIDENCE_DIR}/B2-hub-healthz.json"
-echo
-echo "--- hub /healthz post-mint ---"
-cat "${EVIDENCE_DIR}/B2-hub-healthz.json" | jq -c . 2>/dev/null || cat "${EVIDENCE_DIR}/B2-hub-healthz.json"
 
 # Capture daemon-Y stderr
 cp "${LOG_DIR}/daemon-Y.log" "${EVIDENCE_DIR}/B2-daemon-Y.stderr"

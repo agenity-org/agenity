@@ -31,8 +31,13 @@ ENV CHEPHERD_HUB_LISTEN=":8443" \
 # Ports (F1 declared, F3/F5/F6 backing real handlers):
 #   8443/tcp  — HTTPS (operator-facing; production typically front-
 #               ended by a TLS-terminating proxy or run with
-#               --tls-cert + --tls-key). Hosts the F5 signaling
-#               relay + F6 TURN-creds-mint endpoint at /v1/turn/credentials.
+#               --tls-cert + --tls-key). Hosts the rooms in which
+#               Agenities find each other. Behind a proxy, name the
+#               header in which it says who asks:
+#               CHEPHERD_HUB_ADDRESS_FROM=X-Forwarded-For. Without it
+#               there is no limit for each address.
+#               The addresses that Agenities before 0.18 use are there
+#               only with CHEPHERD_HUB_OLD_ADDRESSES=true.
 #   3478/udp  — STUN  (F3 — chepherd-worker shipped)
 #   3478/udp  — TURN  (F6 #496 — pion/turn/v5 server, coexists with
 #               STUN per RFC 8656)

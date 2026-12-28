@@ -11,14 +11,14 @@
 //   - persistence.RBACGrantRepository — §13 grant table (D3 #469)
 //
 // What F8 ADDS (per [[feedback_find_what_dep_already_does_then_add_what_it_cant]]):
-//   1. Hub relay endpoint POST /v1/federation/auth — forwards
-//      the cross-org JWT-mint request from daemon-X to daemon-Y,
-//      attesting the calling org's identity in a hub-signed header
-//      so daemon-Y can trust it without re-verifying mTLS chain.
-//   2. Per-target-daemon URL registry (--federation-target-{orgID}=URL
-//      flags + env). Production: a directory service feeds this.
-//   3. Body-blind invariant: hub forwards bytes; never decodes the
-//      JWT itself; the JWT signing happens at daemon-Y.
+//  1. Hub relay endpoint POST /v1/federation/auth — forwards
+//     the cross-org JWT-mint request from daemon-X to daemon-Y,
+//     attesting the calling org's identity in a hub-signed header
+//     so daemon-Y can trust it without re-verifying mTLS chain.
+//  2. Per-target-daemon URL registry (--federation-target-{orgID}=URL
+//     flags + env). Production: a directory service feeds this.
+//  3. Body-blind invariant: hub forwards bytes; never decodes the
+//     JWT itself; the JWT signing happens at daemon-Y.
 //
 // The DAEMON-side mint endpoint + caching client are wired
 // in internal/federation/cross_org_jwt.go so unit tests can
@@ -37,7 +37,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -54,9 +53,6 @@ const federationRequestTimeout = 15 * time.Second
 type federationRegistry struct {
 	mu      sync.RWMutex
 	targets map[string]string
-
-	totalRelays atomic.Int64
-	totalFails  atomic.Int64
 }
 
 func newFederationRegistry() *federationRegistry {
@@ -76,18 +72,6 @@ func (r *federationRegistry) lookup(orgID string) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.targets[orgID]
-}
-
-// known returns the list of registered org IDs. Surfaced via
-// /healthz so operators can confirm registry contents.
-func (r *federationRegistry) known() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make([]string, 0, len(r.targets))
-	for k := range r.targets {
-		out = append(out, k)
-	}
-	return out
 }
 
 // federationAuthRequest is the wire shape POSTed to the hub by
@@ -153,19 +137,16 @@ func (s *server) handleFederationAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	targetURL := s.federation.lookup(req.TargetOrgID)
 	if targetURL == "" {
-		s.federation.totalFails.Add(1)
 		writeJSON(w, http.StatusBadGateway,
 			map[string]string{"error": "no federation target registered for org", "org": req.TargetOrgID})
 		return
 	}
 	upstream, err := s.relayFederationToDaemon(r.Context(), targetURL, callerOrg, &req)
 	if err != nil {
-		s.federation.totalFails.Add(1)
 		writeJSON(w, http.StatusBadGateway,
 			map[string]string{"error": "relay: " + err.Error()})
 		return
 	}
-	s.federation.totalRelays.Add(1)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(upstream.statusCode)
 	_, _ = w.Write(upstream.body)
@@ -210,20 +191,6 @@ func (s *server) relayFederationToDaemon(ctx context.Context, targetURL, callerO
 			req.TargetOrgID, resp.StatusCode, string(respBody))
 	}
 	return &upstreamResponse{statusCode: resp.StatusCode, body: respBody}, nil
-}
-
-// federationStatus surfaces hub federation registry state via
-// /healthz.
-func (s *server) federationStatus() map[string]any {
-	if s.federation == nil {
-		return map[string]any{"enabled": false}
-	}
-	return map[string]any{
-		"enabled":       true,
-		"target_orgs":   s.federation.known(),
-		"total_relays":  s.federation.totalRelays.Load(),
-		"total_fails":   s.federation.totalFails.Load(),
-	}
 }
 
 // federationRegistryWithClient extends the registry with the HTTP

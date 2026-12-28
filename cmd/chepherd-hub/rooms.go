@@ -1,9 +1,8 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/pion/turn/v5"
@@ -14,22 +13,48 @@ import (
 // newRooms are the rooms of this hub. Whoever is in one may use the relay.
 func (s *server) newRooms() *rooms.Hub {
 	h := rooms.NewHub()
+	h.From = addressFrom(s.cfg.addressFrom)
 	h.May = func(r *http.Request) bool {
 		return s.cfg.allowedOrgs == "" || authenticatedOrg(r) != "" && s.orgAllowed(authenticatedOrg(r))
 	}
 	if s.cfg.turnSecret != "" {
-		h.Relay = func() (any, error) {
-			b := make([]byte, 6)
-			_, _ = rand.Read(b)
-			// The relay writes the name into its log, so it says nothing.
-			name, password, err := turn.GenerateLongTermTURNRESTCredentials(s.cfg.turnSecret, hex.EncodeToString(b), turnCredTTL)
+		h.Relay = func(key string, owner bool) (any, error) {
+			name, password, err := turn.GenerateLongTermTURNRESTCredentials(s.cfg.turnSecret, s.relayName(key, owner), turnCredTTL)
 			return turnCredentialsResponse{name, password, int(turnCredTTL.Seconds()), s.turnURIs(), turnRealm(s.cfg)}, err
 		}
 	}
 	return h
 }
 
-// old answers what an Agenity of a version without rooms asks for: a list of everybody.
+// addressFrom is how the hub knows the address of a caller, by --address-from: not at all, from
+// the connection, or from the header with that name. A proxy adds to such a header at its end;
+// what stands before that the caller can have written himself.
+func addressFrom(how string) func(*http.Request) netip.Addr {
+	switch how {
+	case "":
+		return nil
+	case "connection":
+		return func(r *http.Request) netip.Addr {
+			at, _ := netip.ParseAddrPort(r.RemoteAddr)
+			return at.Addr()
+		}
+	}
+	return func(r *http.Request) netip.Addr {
+		lines := r.Header.Values(how)
+		if len(lines) == 0 {
+			return netip.Addr{}
+		}
+		last := lines[len(lines)-1]
+		last = strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
+		if at, err := netip.ParseAddr(last); err == nil {
+			return at
+		}
+		at, _ := netip.ParseAddrPort(last)
+		return at.Addr()
+	}
+}
+
+// old answers what an Agenity of a version without rooms asks for.
 func old(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusUpgradeRequired, map[string]string{"error": rooms.Sentence})
 }

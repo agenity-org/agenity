@@ -9,7 +9,7 @@
 //     (verified via pion's CheckAuth helper through a unit probe)
 //   - Auth: missing X-Chepherd-Org → 401; non-allowlisted → 403
 //   - Hub-not-configured (--turn-secret empty) → 503
-//   - Healthz advertises turn implemented + active_allocations counter
+//   - Healthz says whether there is a relay
 //   - buildTURNRelay errors fast on bad config (empty secret, bad IP)
 //
 // LIVE WALK in p0_496_turn_walk_test.go drives a REAL pion/turn
@@ -39,7 +39,7 @@ import (
 
 func TestWaveF6_TurnCredentials_MissingOrgHeader_401(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{turnSecret: "test-secret-32-bytes-ok-for-hmac"})
+	hub, _ := newHubServer(t, &config{oldAddresses: true, turnSecret: "test-secret-32-bytes-ok-for-hmac"})
 	resp, err := http.Get(hub.URL + "/v1/turn/credentials")
 	if err != nil {
 		t.Fatalf("GET: %v", err)
@@ -52,7 +52,7 @@ func TestWaveF6_TurnCredentials_MissingOrgHeader_401(t *testing.T) {
 
 func TestWaveF6_TurnCredentials_NotConfigured_503(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{}) // no secret
+	hub, _ := newHubServer(t, &config{oldAddresses: true}) // no secret
 	req, _ := http.NewRequest("GET", hub.URL+"/v1/turn/credentials", nil)
 	req.Header.Set("X-Chepherd-Org", "alice.example")
 	resp, err := http.DefaultClient.Do(req)
@@ -68,8 +68,9 @@ func TestWaveF6_TurnCredentials_NotConfigured_503(t *testing.T) {
 func TestWaveF6_TurnCredentials_NotAllowlisted_403(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{
-		turnSecret:  "shared-secret",
-		allowedOrgs: "alice.example,bob.example",
+		oldAddresses: true,
+		turnSecret:   "shared-secret",
+		allowedOrgs:  "alice.example,bob.example",
 	})
 	req, _ := http.NewRequest("GET", hub.URL+"/v1/turn/credentials", nil)
 	req.Header.Set("X-Chepherd-Org", "carol.example")
@@ -85,7 +86,8 @@ func TestWaveF6_TurnCredentials_NotAllowlisted_403(t *testing.T) {
 
 func TestWaveF6_TurnCredentials_Returns200WithRESTShape(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{
+	hub, srv := newHubServer(t, &config{
+		oldAddresses:   true,
 		turnSecret:     "test-secret",
 		turnListen:     ":3478",
 		turnPublicHost: "turn.chepherd.example:3478",
@@ -111,8 +113,10 @@ func TestWaveF6_TurnCredentials_Returns200WithRESTShape(t *testing.T) {
 	if !strings.Contains(creds.Username, ":") {
 		t.Errorf("username = %q, want REST-format ts:user", creds.Username)
 	}
-	if !strings.HasSuffix(creds.Username, ":alice.example") {
-		t.Errorf("username = %q, want suffix ':alice.example'", creds.Username)
+	// The relay writes the name into its log, so it does not say whose it is, and it is the same
+	// each time, so that the places of one org are counted together.
+	if name := srv.relayName("alice.example", false); !strings.HasSuffix(creds.Username, ":"+name) {
+		t.Errorf("username = %q, want suffix %q", creds.Username, ":"+name)
 	}
 	if creds.TTL <= 0 {
 		t.Errorf("ttl = %d, want positive", creds.TTL)
@@ -133,8 +137,9 @@ func TestWaveF6_TurnCredentials_PionAcceptsMintedCreds(t *testing.T) {
 	t.Parallel()
 	secret := "shared-test-secret"
 	hub, _ := newHubServer(t, &config{
-		turnSecret: secret,
-		turnListen: ":3478",
+		oldAddresses: true,
+		turnSecret:   secret,
+		turnListen:   ":3478",
 	})
 	req, _ := http.NewRequest("GET", hub.URL+"/v1/turn/credentials", nil)
 	req.Header.Set("X-Chepherd-Org", "alice.example")
@@ -249,29 +254,7 @@ func TestTheAddressOfTURNOverTCP(t *testing.T) {
 	}
 }
 
-// ─── Healthz wiring (F1 healthz already covers — verify turn block) ─
-
-func TestWaveF6_Healthz_AdvertisesTurnImplemented(t *testing.T) {
-	t.Parallel()
-	hub, _ := newHubServer(t, &config{turnSecret: "x"})
-	resp, err := http.Get(hub.URL + "/healthz")
-	if err != nil {
-		t.Fatalf("healthz: %v", err)
-	}
-	defer resp.Body.Close()
-	var body map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	impl, _ := body["implemented"].(map[string]any)
-	if impl["turn"] != "F6 #496" {
-		t.Errorf("healthz.implemented.turn = %v, want F6 #496", impl["turn"])
-	}
-	// turn block should be present even when the UDP server failed
-	// to bind (because the test server never invokes startTURN —
-	// turnStatus returns enabled:false in that case).
-	if _, ok := body["turn"]; !ok {
-		t.Error("healthz.turn block missing")
-	}
-}
+// ─── Healthz wiring ───────────────────────────────────────────────
 
 func TestWaveF6_Healthz_TurnDisabledWhenNoServer(t *testing.T) {
 	t.Parallel()

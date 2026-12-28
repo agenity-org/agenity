@@ -7,7 +7,7 @@
 //   - Carries the correct TODO ref so future operators bisecting
 //     "why does my hub return 501" land on the right backlog issue
 //   - The /healthz envelope advertises the binary identity + version
-//     + per-endpoint TODO map (so dashboards can render the hub's
+//   - per-endpoint TODO map (so dashboards can render the hub's
 //     stub status without a separate manifest)
 //
 // LIVE WALK boots the real binary + curls each endpoint per
@@ -51,30 +51,6 @@ func TestWaveF1_Healthz_ReportsBinaryAndVersion(t *testing.T) {
 	}
 	if body["version"] != hubVersion {
 		t.Errorf("version = %v, want %s", body["version"], hubVersion)
-	}
-	stubs, _ := body["stubs"].(map[string]any)
-	if stubs == nil {
-		t.Fatalf("body.stubs missing: %v", body)
-	}
-	expected := map[string]string{
-		"cards": "F5",
-		"stun":  "F3",
-	}
-	for k, want := range expected {
-		if stubs[k] != want {
-			t.Errorf("stubs[%q] = %v, want %s", k, stubs[k], want)
-		}
-	}
-	// F5 #495 + F6 #496 + F7 #497 — signaling/turn/relay no longer stubs.
-	impl, _ := body["implemented"].(map[string]any)
-	if impl == nil || impl["signaling"] != "F5 #495" {
-		t.Errorf("body.implemented.signaling = %v, want F5 #495", impl)
-	}
-	if impl["turn"] != "F6 #496" {
-		t.Errorf("body.implemented.turn = %v, want F6 #496", impl["turn"])
-	}
-	if impl["relay"] != "F7 #497" {
-		t.Errorf("body.implemented.relay = %v, want F7 #497", impl["relay"])
 	}
 }
 
@@ -190,17 +166,10 @@ func TestV094Walk_F1_BinaryRespondsOnEveryRoute(t *testing.T) {
 	}{
 		{"GET", "/healthz", 200, ""},
 		{"GET", "/v1/cards", 501, "F5 #495"},
-		// /v1/signaling/* routes are F5-live; the live walk's hub
-		// runs without mTLS + without an X-Chepherd-Org header, so
-		// the endpoints respond 401. That's enough to prove the
-		// stub was replaced by a real auth-checking handler.
-		{"POST", "/v1/signaling/offer", 401, ""},
-		{"POST", "/v1/signaling/answer", 401, ""},
-		{"POST", "/v1/signaling/ice", 401, ""},
-		{"GET", "/v1/signaling/pending", 401, ""},
-		// /v1/relay/{org}/* — auth-checked first, returns 401 in
-		// no-org test request. Proves the F1 501 stub was replaced.
-		{"GET", "/v1/relay/anything", 401, ""},
+		// The old addresses are there only with --old-addresses.
+		{"POST", "/v1/signaling/offer", 426, ""},
+		{"GET", "/v1/signaling/pending", 426, ""},
+		{"GET", "/v1/relay/anything", 426, ""},
 	}
 	for _, c := range cases {
 		var resp *http.Response

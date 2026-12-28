@@ -44,6 +44,7 @@ func TestV094Walk_F71_RunnerTunnel_ThroughRealHubBinary(t *testing.T) {
 		"--stun-listen", "",
 		"--turn-listen", "",
 		"--allowed-orgs", "alice.example,bob.example",
+		"--old-addresses",
 	)
 	logFile, _ := os.CreateTemp("", "hub-f71-live-*.log")
 	cmd.Stdout = logFile

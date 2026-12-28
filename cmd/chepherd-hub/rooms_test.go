@@ -25,6 +25,11 @@ func TestAnOldAgenityHearsWhyItIsAlone(t *testing.T) {
 		{"POST", "/v1/registry/announce", `{"orgId":"ada.example","card":{}}`},
 		{"GET", "/v1/registry/peers", ""},
 		{"POST", "/v1/signaling/offer", `{"toOrgId":"bob.example","sessionId":"s","payload":{"sdp":"x"}}`},
+		{"GET", "/v1/signaling/pending?orgId=ada.example", ""},
+		{"GET", "/v1/turn/credentials", ""},
+		{"GET", "/v1/relay/tunnel", ""},
+		{"POST", "/v1/relay/bob.example/a2a/x", "x"},
+		{"POST", "/v1/federation/auth", "{}"},
 	} {
 		req, _ := http.NewRequest(c.method, hub.URL+c.path, strings.NewReader(c.body))
 		req.Header.Set("X-Chepherd-Org", "ada.example")
@@ -37,12 +42,6 @@ func TestAnOldAgenityHearsWhyItIsAlone(t *testing.T) {
 		if resp.StatusCode != http.StatusUpgradeRequired || !strings.Contains(string(b), "Update Agenity") {
 			t.Errorf("%s %s: %d %s", c.method, c.path, resp.StatusCode, b)
 		}
-	}
-	resp := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=bob.example", "bob.example")
-	b, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if !strings.Contains(string(b), `"count":0`) {
-		t.Errorf("the offer waits for the other one: %s", b)
 	}
 }
 

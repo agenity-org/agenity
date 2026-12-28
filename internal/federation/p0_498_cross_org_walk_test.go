@@ -92,6 +92,7 @@ func TestV094Walk_F8_CrossOrgJWT_ThroughRealHubBinary(t *testing.T) {
 		"--turn-listen", "",
 		"--allowed-orgs", "alice.example,bob.example",
 		"--federation-targets", "bob.example="+daemonY.URL,
+		"--old-addresses",
 	)
 	logFile, _ := os.CreateTemp("", "hub-f8-live-*.log")
 	cmd.Stdout = logFile

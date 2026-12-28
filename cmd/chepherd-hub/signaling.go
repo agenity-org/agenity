@@ -84,6 +84,7 @@ type SignalingFrame struct {
 type signalingQueue struct {
 	mu       sync.Mutex
 	frames   map[string][]*SignalingFrame // key: toOrgID
+	waits    held                         // all of them together
 	stopGC   chan struct{}
 	gcTicker *time.Ticker
 }
@@ -91,6 +92,7 @@ type signalingQueue struct {
 func newSignalingQueue() *signalingQueue {
 	q := &signalingQueue{
 		frames:   map[string][]*SignalingFrame{},
+		waits:    held{most: mostSignalingWait},
 		stopGC:   make(chan struct{}),
 		gcTicker: time.NewTicker(signalingFrameTTL / 4),
 	}
@@ -120,7 +122,7 @@ func (q *signalingQueue) Enqueue(frame *SignalingFrame) error {
 	frame.CreatedAt = time.Now().UTC()
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.frames[frame.ToOrgID]) >= mostSignalingFrames {
+	if len(q.frames[frame.ToOrgID]) >= mostSignalingFrames || !q.waits.take(frame.size()) {
 		return errors.New("signaling: too much waits there already")
 	}
 	q.frames[frame.ToOrgID] = append(q.frames[frame.ToOrgID], frame)
@@ -135,7 +137,15 @@ func (q *signalingQueue) DrainPending(orgID string) []*SignalingFrame {
 	defer q.mu.Unlock()
 	frames := q.frames[orgID]
 	delete(q.frames, orgID)
+	for _, f := range frames {
+		q.waits.give(f.size())
+	}
 	return frames
+}
+
+// size is what a frame costs while it waits: what is in it, and a little for itself.
+func (f *SignalingFrame) size() int {
+	return len(f.FromOrgID) + len(f.ToOrgID) + len(f.SessionID) + len(f.Payload) + 300
 }
 
 // CloseAll stops the GC goroutine. Called on hub shutdown.
@@ -168,6 +178,8 @@ func (q *signalingQueue) gcOnce() {
 		for _, f := range frames {
 			if f.CreatedAt.After(cutoff) {
 				kept = append(kept, f)
+			} else {
+				q.waits.give(f.size())
 			}
 		}
 		if len(kept) == 0 {

@@ -34,7 +34,7 @@ HUB_LOG="${LOG_DIR}/hub-tunnel.log"
 (
   "${HUB}" \
     -listen "127.0.0.1:${PORT_HUB}" \
-    -stun-listen "" -turn-listen "" \
+    -stun-listen "" -turn-listen "" -old-addresses \
     -allowed-orgs "alice.example,bob.example" \
     > "${HUB_LOG}" 2>&1 &
   echo $! > "${LOG_DIR}/hub-tunnel.pid"

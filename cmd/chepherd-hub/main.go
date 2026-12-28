@@ -16,14 +16,12 @@
 //	│    GET  /healthz                  — liveness + version       │
 //	│    GET  /v1/cards                 — Agent Card directory     │
 //	│                                     aggregator (F5 fills)    │
-//	│    POST /v1/signaling/offer       ┐                          │
-//	│    POST /v1/signaling/answer      ├─ WebRTC SDP relay (F5)   │
-//	│    POST /v1/signaling/ice         ┘                          │
 //	│    /v2/rooms/{room}               — where Agenities of one   │
 //	│                                     project meet (rooms.go)  │
 //	│    GET  /join                     — what an invitation says  │
-//	│    GET  /v1/relay/*               — reverse-proxy fallback   │
-//	│                                     (F7 + F8 fill)           │
+//	│    /v1/signaling/*, /v1/relay/*,  — only with                │
+//	│    /v1/turn/*, /v1/federation/*     --old-addresses          │
+//	│                                     (old_ways.go)            │
 //	│                                                              │
 //	│  UDP                                                         │
 //	│    :3478                          — STUN server (pion/stun)  │
@@ -133,6 +131,15 @@ type config struct {
 	// this; v0.9.4 uses static flag config.
 	federationTargets string
 
+	// oldAddresses opens what Agenities without rooms use (old_ways.go).
+	oldAddresses bool
+
+	// addressFrom is how the hub knows from which address somebody asks,
+	// so that one address does not have it all: "connection" when callers
+	// reach it directly, the name of a header when a proxy in front sets
+	// one. Empty: it does not know, and holds nobody back by address.
+	addressFrom string
+
 	// startupTimeout caps how long the binary waits for listeners
 	// to become ready before exiting with an error. Default 5s.
 	startupTimeout time.Duration
@@ -187,6 +194,10 @@ func serve(cfg *config, until <-chan os.Signal) error {
 	fmt.Printf("✓ chepherd-hub HTTP listening on %s://%s (version=%s, allowed-orgs=%q)\n",
 		scheme, cfg.listen, hubVersion, cfg.allowedOrgs)
 
+	if cfg.addressFrom == "" {
+		log.Printf("[chepherd-hub] no limit for one address: --address-from does not say how this hub knows it")
+	}
+
 	// Graceful shutdown.
 	<-until
 	fmt.Println("chepherd-hub: shutting down")
@@ -234,6 +245,10 @@ func parseFlags(args []string) *config {
 	fs.StringVar(&cfg.federationTargets, "federation-targets",
 		envOr("CHEPHERD_HUB_FEDERATION_TARGETS", ""),
 		"#498 Wave F8 — comma-separated <orgID>=<daemonURL> pairs the hub relays /v1/federation/auth to (empty disables)")
+	fs.BoolVar(&cfg.oldAddresses, "old-addresses", envOr("CHEPHERD_HUB_OLD_ADDRESSES", "false") == "true",
+		"also answer at the addresses that Agenities before 0.18 use; only with --allowed-orgs and certificates (env CHEPHERD_HUB_OLD_ADDRESSES)")
+	fs.StringVar(&cfg.addressFrom, "address-from", os.Getenv("CHEPHERD_HUB_ADDRESS_FROM"),
+		"how the hub knows the address of a caller, for a limit on each: \"connection\", or the header that the proxy in front sets, such as X-Forwarded-For (empty: no such limit; env CHEPHERD_HUB_ADDRESS_FROM)")
 	if err := fs.Parse(args); err != nil {
 		return cfg
 	}
@@ -267,6 +282,7 @@ type server struct {
 	turn       *turnRelay                    // nil when TURN disabled (no --turn-secret)
 	tunnels    *tunnelManager                // #497 Wave F7 — reverse-proxy tunnels
 	federation *federationRegistryWithClient // #498 Wave F8 — cross-org JWT relay
+	relayName  func(key string, owner bool) string
 }
 
 func newServer(cfg *config) *server {
@@ -275,6 +291,7 @@ func newServer(cfg *config) *server {
 		signaling:  newSignalingQueue(),
 		tunnels:    newTunnelManager(),
 		federation: loadFederationTargetsFromConfig(cfg),
+		relayName:  relayNames(),
 	}
 	s.rooms = s.newRooms()
 	return s
@@ -285,54 +302,31 @@ func (s *server) mux() http.Handler {
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/v1/cards", s.handleCards)
 	mux.HandleFunc("/v1/cards/", s.handleCards)
-	// #495 Wave F5 — SDP signaling relay. Replaces the F1 stubs.
-	mux.HandleFunc("/v1/signaling/offer", s.makeSignalingHandler(SignalingOffer))
-	mux.HandleFunc("/v1/signaling/answer", s.makeSignalingHandler(SignalingAnswer))
-	mux.HandleFunc("/v1/signaling/ice", s.makeSignalingHandler(SignalingICE))
-	mux.HandleFunc("/v1/signaling/pending", s.handleSignalingPending)
 	// Nobody sees everybody any more: the Agenities of a project meet in its room.
-	mux.HandleFunc("/v1/registry/", old)
 	mux.Handle("/v2/rooms/", s.rooms)
 	mux.HandleFunc("GET /join", join)
-	// #496 Wave F6 — TURN credentials mint endpoint.
-	mux.HandleFunc("/v1/turn/credentials", s.handleTURNCredentials)
-	// #497 Wave F7 — reverse-proxy tunnel + tunnel control.
-	// /v1/relay/tunnel  : runner-initiated WS upgrade
-	// /v1/relay/{org}/* : inbound HTTP forwarded over tunnel
-	mux.HandleFunc("/v1/relay/", s.handleRelayInbound)
-	// #498 Wave F8 — cross-org JWT federation relay.
-	mux.HandleFunc("/v1/federation/auth", s.handleFederationAuth)
+	s.oldWays(mux)
 	return mux
 }
 
 // ─── /healthz ─────────────────────────────────────────────────────
 
+// handleHealthz says that the hub is there and what it has. How much goes on in it is nobody's
+// business who asks here.
 func (s *server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":      true,
 		"binary":  "chepherd-hub",
 		"version": hubVersion,
-		"stubs": map[string]string{
-			"cards": "F5",
-			"stun":  "F3",
-		},
-		"implemented": map[string]string{
-			"signaling":  "F5 #495",
-			"turn":       "F6 #496",
-			"relay":      "F7 #497",
-			"federation": "F8 #498",
-		},
-		"rooms":      s.rooms.Count(),
-		"turn":       s.turnStatus(),
-		"tunnels":    s.tunnelsStatus(),
-		"federation": s.federationStatus(),
+		"rooms":   true,
+		"turn":    s.turnStatus(),
 	})
 }
 
 // ─── /v1/cards ────────────────────────────────────────────────────
 
-const notImplCardsF5 = `endpoint stub — Wave F5 #495 follow-up will implement the Agent Card directory aggregator (peers POST their card URL → hub indexes for discovery). See V0.9.2-ARCHITECTURE.md §5 #46. The signaling relay portion of F5 is wired (offer/answer/ice/pending).`
+const notImplCardsF5 = `endpoint stub — Wave F5 #495 follow-up will implement the Agent Card directory aggregator (peers POST their card URL → hub indexes for discovery). See V0.9.2-ARCHITECTURE.md §5 #46. `
 
 func (s *server) handleCards(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")

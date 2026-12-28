@@ -37,6 +37,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The settings can be read on a phone.** Their sections lie in a row at the top there.
 - **To invite another Agenity you need no hub of your own.** They find each other over `signal.openova.io`, unless you name another hub with `--hub-url`; an empty address means none. Nothing goes there before you invite somebody or accept an invitation, and the hub cannot read what the Agenities say to each other.
 - **On a hub nobody sees everybody any more.** Until now each Agenity with `--hub-url` appeared in the team `default` of every other one there, and a message to it went to an agent called `inbox`. Now only the members of a project find each other. The peer list of the hub (`/v1/registry/`) is gone.
+- **A hub of your own** (`cmd/chepherd-hub`) answers at the addresses that earlier versions used only with `--old-addresses`. Its relay sends to the open internet only, and gives each member so many places and no more. Behind a proxy, `--address-from=X-Forwarded-For` tells it who asks, so that it can limit each address. `/healthz` says no numbers any more.
 - Remote Control of Claude Code is off in the image of the agents. You reach an agent through Agenity.
 - The setting `CHEPHERD_SPAWNER` knows `podman-sidecar` and `local` only. If you have `operator` or `direct` there, take it out: neither ever started an agent.
 
