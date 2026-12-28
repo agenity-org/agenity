@@ -4,7 +4,28 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
-**What to do:** New work needs a Git account now. If you have none, Agenity asks for one when you begin the next work. Agents that run go on as they are. A GitLab or Gitea token of an earlier version may not make new projects; to make some, connect the account again with a token as the page describes it. The token of a GitLab or Gitea account may be too weak for issues. The Board then says so. Connect the account again with a token that may write them: scope `api` at GitLab, "issue: read and write" at Gitea. The login of a Git account goes only to the exact address that you connected: when you typed `http://` and your server sends on to `https://`, connect it again with `https://`. If you run a hub, update it together with every Agenity that uses it; an old one with a new one says so and does nothing.
+## [0.18.0] — 2026-12-28
+
+The first thing that you see is a setup in four steps: subscriptions, Git accounts, where agents run, and voice. Your subscriptions work in shifts, agents can run on other computers, and several people can work on one project, each with an Agenity of their own.
+
+**What to do:** update Agenity, start it again, and then:
+
+1. **Sign in to Claude once more, for each account.** Under Settings, "Accounts & Providers", press "Sign in again", or "Connect a Claude account" when none is there. Your agents wait for that and then go on with their conversations. Agents without containers that use the sign-in of your computer come back at once.
+2. **New work needs a Git account.** If you have none, Agenity asks for one when you begin the next work. Agents that run go on as they are. A GitLab or Gitea token of an earlier version may not make projects or write issues; the page says so then. Connect the account again with a token as the page describes it. The login of an account goes only to the exact address that you connected: when you typed `http://` and your server sends on to `https://`, connect it again with `https://`.
+3. **If you run a hub,** update it together with every Agenity that uses it. An old one with a new one says so and does nothing.
+4. If you come from a version before 0.12.0, read "What to do" there first.
+
+- **You start Agenity with `scripts/start.sh`.** In your clone:
+
+  ```bash
+  git pull &&
+  (cd web && npm ci && npm run build) &&
+  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
+  scripts/start.sh
+  ```
+
+  If you come from a version before 0.15.0 and have OpenCode agents in containers, build the image of the agents again too, with `make agent-image`: they need OpenCode 2. For other agents it can stay the one of 0.10.0.
+- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
 
 ### Added
 
@@ -27,6 +48,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The Helm chart can give each agent a Pod** (`elsewhere.kubernetes.enabled`, off by default, Kubernetes 1.30 or newer). A small second program creates them, and a rule in the cluster holds it to one harmless form of Pod.
 - **The Helm chart brings what your installation offers** (`register.files`, `register.keysSecret`): models, a Git server, places and voices, chosen already when a person opens the setup.
 - **ioGrid is prepared as a place for agents.** It takes none yet; the page says what is missing.
+- **An installation can bring its own model.** Name the file with its key as `key_file` in the entry of a source of models, and write `leads: true` at the model that leads ([example](README.md)). The first person then connects nothing and just writes what they want. An account that a person connects goes before it.
+- **You can speak your first message too.** On the first screen, press "Speak instead of typing". Nothing is sent before you press Send, and the conversation in Talk then goes on aloud.
 
 ### Changed
 
@@ -40,6 +63,12 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **A hub of your own** (`cmd/chepherd-hub`) answers at the addresses that earlier versions used only with `--old-addresses`. Its relay sends to the open internet only, and gives each member so many places and no more. Behind a proxy, `--address-from=X-Forwarded-For` tells it who asks, so that it can limit each address. `/healthz` says no numbers any more.
 - Remote Control of Claude Code is off in the image of the agents. You reach an agent through Agenity.
 - The setting `CHEPHERD_SPAWNER` knows `podman-sidecar` and `local` only. If you have `operator` or `direct` there, take it out: neither ever started an agent.
+- **You sign in to Claude in a window with Claude Code itself.** Open its link, sign in, and paste the code there. Agenity does not read, copy, keep or renew a sign-in for Claude any more; Claude Code does all of it, in one folder for each account ([why](docs/adr/0005-only-claude-code-signs-in-to-claude.md)).
+- **Several Claude subscriptions work side by side,** without containers too. An agent stays on the one it started with until its shift is over, and waits when that one needs a new sign-in.
+- **`scripts/start.sh` does not use the sign-in in your `~/.claude` any more.** Connect an account in the dashboard. Agenity still finds your earlier conversations.
+- **Without containers, new Claude Code agents have settings of their own.** What is in your `~/.claude`, such as `CLAUDE.md`, skills and `settings.json`, does not act on them. Agents that you had before keep their place.
+- **What Claude costs is counted for agents of OpenCode** with a key for the Anthropic API, so a limit of money holds for them too.
+- **The conversation aloud goes on in every tab.** It has a line of its own at the bottom of the page, with what you said and a button to stop. You can look at the changes while you talk. What you say goes to the lead; to write to another agent, type in Talk.
 
 ### Fixed
 
@@ -50,42 +79,6 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Removed
 
 - The unused programs of `cmd/iogrid/`, and the rights in the cluster that the Helm chart could give to Agenity.
-
-## [0.18.0] — 2026-12-27
-
-An installation can bring its own model, so the first person connects nothing. Claude Code itself signs you in to Claude, in a window. The conversation aloud goes on in every tab, and a speech service can listen and read.
-
-**What to do:** update Agenity, start it again, and **sign in to Claude once more**, for each account: under Settings, Accounts & Providers, press "Sign in again", or "Connect a Claude account" when none is there. Your agents wait for that and then go on with their conversations. Agents without containers that use the sign-in of your computer come back at once. If you come from a version before 0.12.0, read "What to do" there first.
-
-- **You start Agenity with `scripts/start.sh`.** In your clone:
-
-  ```bash
-  git pull &&
-  (cd web && npm ci && npm run build) &&
-  podman build --pull --no-cache -t chepherd:latest -f Containerfile . &&
-  scripts/start.sh
-  ```
-
-  If you come from a version before 0.15.0 and have OpenCode agents in containers, build the image of the agents again too, with `make agent-image`: they need OpenCode 2. For other agents it can stay the one of 0.10.0.
-- **You start it with `agenity run`.** Run the installer again, end Agenity and start it.
-
-### Added
-
-- **An installation can bring its own model.** Name the file with its key as `key_file` in the entry of a source of models, and write `leads: true` at the model that leads ([example](README.md)). The first person then connects nothing and just writes what they want. An account that a person connects goes before it.
-- **You can speak your first message too.** On the first screen, press "Speak instead of typing". Nothing is sent before you press Send, and the conversation in Talk then goes on aloud.
-- **A speech service can listen and read instead of the browser.** Enter any service with the interface of OpenAI's audio API ([example](README.md)). It works in browsers that cannot listen, such as Firefox too. When it does not answer, your browser takes over. The page says who turns your speech into text.
-
-### Changed
-
-- **You sign in to Claude in a window with Claude Code itself.** Open its link, sign in, and paste the code there. Agenity does not read, copy, keep or renew a sign-in for Claude any more; Claude Code does all of it, in one folder for each account ([why](docs/adr/0005-only-claude-code-signs-in-to-claude.md)).
-- **Several Claude subscriptions work side by side,** without containers too. An agent stays on the one it started with, and waits when that one needs a new sign-in.
-- **`scripts/start.sh` does not use the sign-in in your `~/.claude` any more.** Connect an account in the dashboard. Agenity still finds your earlier conversations.
-- **Without containers, new Claude Code agents have settings of their own.** What is in your `~/.claude`, such as `CLAUDE.md`, skills and `settings.json`, does not act on them. Agents that you had before keep their place.
-- **What Claude costs is counted for agents of OpenCode** with a key for the Anthropic API, so a limit of money holds for them too.
-- **The conversation aloud goes on in every tab.** It has a line of its own at the bottom of the page, with what you said and a button to stop. You can look at the changes while you talk. What you say goes to the lead; to write to another agent, type in Talk.
-
-### Removed
-
 - The field for pasting a Claude token or a file with a sign-in, `POST /api/v1/claude-tokens` and all below it, and the variables `CHEPHERD_CLAUDE_CREDS_PATH` and `CHEPHERD_HOST_CLAUDE_DIR`.
 
 ## [0.17.0] — 2026-12-27
