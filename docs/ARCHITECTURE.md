@@ -118,7 +118,8 @@ names the address of a service that it runs itself.
 and one for reading out, because an order there takes no file with settings. Requests go through ioGrid, which wants the key of the person's
 workspace and does not give it to the program. Only computers that ioGrid has checked get it. It costs by the minute, so no program is left
 behind: Agenity stops it with the choice and at its own end, before each new start, and at the start of the daemon what an earlier one that
-was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-<daemon>`. While the daemon stays away, it goes on.
+was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-<made up once>`, whose last part
+is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by

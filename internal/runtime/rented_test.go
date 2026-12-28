@@ -159,6 +159,16 @@ func gridVault(key string) *fakeVault {
 	return &fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api"}, value: key}}}
 }
 
+// rentedAs is the name of a rented program of r.
+func rentedAs(t *testing.T, r *Runtime, half string) string {
+	t.Helper()
+	name, err := rented{r}.name("voice-card-" + half)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 // rents is a runtime whose rented voice is at the stand-in.
 func rents(t *testing.T) (*Runtime, *grid) {
 	r, _ := voiceEngine(t, "podman")
@@ -208,7 +218,7 @@ func TestTheRentedVoiceToChoose(t *testing.T) {
 func TestTheRentedVoice(t *testing.T) {
 	r, g := rents(t)
 	takeVoice(t, r, bothCard)
-	name := func(half string) string { return "agenity-voice-card-" + half + "-" + r.instanceUUID }
+	name := func(half string) string { return rentedAs(t, r, half) }
 	comesTrue(t, "both are ordered", func() bool {
 		return slices.Equal(g.is(), []string{name("listens") + ": waiting", name("speaks") + ": waiting"})
 	})
@@ -269,7 +279,11 @@ func TestNothingRentedIsForgotten(t *testing.T) {
 	left := func(name string) {
 		g.programs = append(g.programs, &rentedProgram{ID: fmt.Sprintf("left%d", len(g.programs)), Name: name, State: "ready"})
 	}
-	mine := func(half string) string { return "agenity-voice-card-" + half + "-" + r.instanceUUID }
+	mine := func(half string) string { return rentedAs(t, r, half) }
+	other := &Runtime{stateDir: t.TempDir(), instanceUUID: r.instanceUUID} // on another computer, in a folder of the same name
+	if a, b := mine("speaks"), rentedAs(t, other, "speaks"); a == b || a != mine("speaks") {
+		t.Errorf("two Agenities call their programs %s and %s", a, b)
+	}
 	g.set(func() {
 		left(mine("listens"))
 		left(mine("speaks"))

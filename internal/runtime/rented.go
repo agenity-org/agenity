@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,8 +52,24 @@ func (g rented) answers(o register.ProgramOrder) voiceAnswer {
 	})
 }
 
-// name is that of a program in the person's workspace, where other Agenities may have some too.
-func (g rented) name(program string) string { return "agenity-" + program + "-" + g.r.instanceUUID }
+// name is that of a program in the person's workspace, where other Agenities may have some too,
+// on other computers in a folder of the same name. So its last part is made up once and kept.
+func (g rented) name(program string) (string, error) {
+	g.r.voice.rentMu.Lock()
+	defer g.r.voice.rentMu.Unlock()
+	path := filepath.Join(g.r.stateDir, "programs", "rented-as")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(b) == 0 {
+		b = []byte(strings.ToLower(rand.Text()[:8]))
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+			err = os.WriteFile(path, b, 0o600)
+		}
+	}
+	if err != nil { // without it nobody would find the program again
+		return "", err
+	}
+	return "agenity-" + program + "-" + strings.TrimSpace(string(b)), nil
+}
 
 // clear stops what is left of a program.
 func (g rented) clear(ctx context.Context, at *places.IoGrid, name string) error {
@@ -68,14 +87,19 @@ func (g rented) clear(ctx context.Context, at *places.IoGrid, name string) error
 
 // leftovers stops what an earlier daemon has left of a program that nobody wants now.
 func (g rented) leftovers(ctx context.Context, program string, o register.ProgramOrder) {
-	if key := g.r.KeyOf(o.Account); key != "" {
-		_ = g.clear(ctx, g.at(o, key), g.name(program)) // the next start of the daemon tries again
+	key := g.r.KeyOf(o.Account)
+	if name, err := g.name(program); err == nil && key != "" {
+		_ = g.clear(ctx, g.at(o, key), name) // the next start of the daemon tries again
 	}
 }
 
 func (g rented) start(ctx context.Context, program string, o register.ProgramOrder) (*RunningProgram, error) {
 	key := g.r.KeyOf(o.Account)
-	at, name := g.at(o, key), g.name(program)
+	at := g.at(o, key)
+	name, err := g.name(program)
+	if err != nil {
+		return nil, err
+	}
 	if err := g.clear(ctx, at, name); err != nil {
 		return nil, err
 	}
