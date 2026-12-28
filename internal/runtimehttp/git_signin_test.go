@@ -118,7 +118,7 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 	if a := accountsNow(t, state); len(a) != 1 || a[0].Login != "ada" || !a[0].SignedIn() {
 		t.Fatalf("the accounts are %+v", a)
 	}
-	if a := theSetup(t, s).Git.Accounts; len(a) != 1 || a[0].Login != "ada" || a[0].Ended {
+	if a := theSetup(t, s).Git.Accounts; len(a) != 1 || a[0].Login != "ada" || !a[0].SignIn || a[0].Ended {
 		t.Errorf("the setup shows %+v", a)
 	}
 	for _, path := range []string{"/api/v1/setup", "/api/v1/git-providers"} {

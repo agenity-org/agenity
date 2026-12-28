@@ -1,23 +1,23 @@
 <!--
-  GitAccountForm: connects one account of a Git server with a token. The daemon asks the server
-  who it is before it keeps anything (POST /api/v1/git-providers): the same person again gets
-  the new token, another person is one more account.
+  GitAccountForm: connects one account of a Git server, with a token, or where the installation
+  is known there with a sign-in at the server (lib/git.js). The daemon asks the server who it is
+  before it keeps anything (POST /api/v1/git-providers): the same person again gets the new
+  token, another person is one more account.
 
   Props:
     kind               github, gitlab, gitea or bitbucket
     address            of the server, where it is known already
-    signIn             the installation has a client there, for a sign-in instead of a token.
-                       Its place is here; the way itself is not built
+    signIn             the id of the server where a person can sign in instead, else ''
     onconnected(a)     { id, login, name } of the account; left: the form was gone by then
     oncancel           given where there is something to go back to
 -->
 <script>
   import { onDestroy, untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
-  import { hostOf } from '../../lib/git.js';
+  import { hostOf, signInAt } from '../../lib/git.js';
   import './setup.css';
 
-  let { kind, address = '', signIn = false, onconnected = () => {}, oncancel = null } = $props();
+  let { kind, address = '', signIn = '', onconnected = () => {}, oncancel = null } = $props();
 
   const NAMES = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea', bitbucket: 'Bitbucket' };
   const HOME = { github: 'https://github.com', gitlab: 'https://gitlab.com', bitbucket: 'https://bitbucket.org', gitea: '' };
@@ -36,6 +36,7 @@
     gitea: ['/user/settings/applications', 'Choose “Read and write” there for issue, repository and user, and “Read” for organization. New projects need the one for user.'],
   };
 
+  let there = $state(untrack(() => !!signIn)); // else with a token
   let server = $state(untrack(() => address));
   let token = $state('');
   let busy = $state(false);
@@ -51,6 +52,12 @@
   async function connect(event) {
     event.preventDefault();
     if (busy) return;
+    if (there) {
+      busy = true;
+      error = '';
+      try { await signInAt(signIn); } catch (e) { error = e?.message || String(e); busy = false; }
+      return;
+    }
     const at = server.trim() || HOME[kind];
     error = !at ? 'Type the address of your server first.' : '';
     if (error) return;
@@ -66,27 +73,38 @@
   }
 </script>
 
+<!-- Who comes back with the button of the browser finds the page as it was left. -->
+<svelte:window onpageshow={(e) => { if (e.persisted) busy = false; }} />
+
 <form class="setup form git-account" onsubmit={connect}>
-  <h3>Connect {NAMES[kind]}{address && !SERVER[kind] ? ` at ${hostOf(address)}` : ''}</h3>
+  <h3>Connect {NAMES[kind]}{address && (there || !SERVER[kind]) ? ` at ${hostOf(address)}` : ''}</h3>
   {#if signIn}
     <div class="choices" role="group" aria-label="How do you connect?">
-      <button class="choice" type="button" aria-pressed="true">With a token</button>
-      <button class="choice" type="button" disabled>Sign in there <small>not in this version yet</small></button>
+      <button class="choice" type="button" aria-pressed={there} disabled={busy} onclick={() => { there = true; error = ''; }}>Sign in there <small>nothing to copy</small></button>
+      <button class="choice" type="button" aria-pressed={!there} disabled={busy} onclick={() => { there = false; error = ''; }}>With a token <small>that you make there</small></button>
     </div>
   {/if}
-  {#if SERVER[kind]}
-    <label class="field">{SERVER[kind].label}
-      <input type="text" inputmode="url" bind:value={server} placeholder={SERVER[kind].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" />
-    </label>
+  {#if there}
+    <p>{hostOf(address)} opens and asks whether Agenity may work with your account. When you agree, you are back here, and your account is connected.</p>
+  {:else}
+    {#if SERVER[kind]}
+      <label class="field">{SERVER[kind].label}
+        <input type="text" inputmode="url" bind:value={server} placeholder={SERVER[kind].placeholder} autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </label>
+    {/if}
+    <p>
+      {#if page}<a class="link" href={page} target="_blank" rel="noopener noreferrer">Make a token on {hostOf(page)}</a>{:else}Make a token on your server, under Settings, Applications{/if}
+      and paste it here. {PAGES[kind][1]}
+    </p>
+    <label class="field">Token <input type="password" bind:value={token} placeholder="paste here" autocomplete="off" /></label>
   {/if}
-  <p>
-    {#if page}<a class="link" href={page} target="_blank" rel="noopener noreferrer">Make a token on {hostOf(page)}</a>{:else}Make a token on your server, under Settings, Applications{/if}
-    and paste it here. {PAGES[kind][1]}
-  </p>
-  <label class="field">Token <input type="password" bind:value={token} placeholder="paste here" autocomplete="off" /></label>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   <div class="buttons">
-    <button class="main" disabled={busy || !token.trim()}>{busy ? 'Asking the server…' : 'Save + Connect'}</button>
+    {#if there}
+      <button class="main" disabled={busy}>{busy ? `Opening ${hostOf(address)}…` : 'Connect'}</button>
+    {:else}
+      <button class="main" disabled={busy || !token.trim()}>{busy ? 'Asking the server…' : 'Save + Connect'}</button>
+    {/if}
     {#if oncancel}<button class="link" type="button" onclick={() => oncancel()}>Cancel</button>{/if}
   </div>
 </form>

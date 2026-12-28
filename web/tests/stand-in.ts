@@ -60,6 +60,8 @@ export async function standIn() {
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
     gitServers: [] as any[], // that it knows, without an account
+    signInAs: 'ada', // who signs in at one of them, '' when that does not work there
+    signInNo: '', // why nobody can begin to
     ownPlaces: [] as any[], // places that it brings
     ownModels: [] as any[], // sources of models that a person added by their address
     earlier: [] as any[], // of earlier work, the last one first
@@ -114,7 +116,7 @@ export async function standIn() {
     ];
     const accounts = [
       ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
-      ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation })),
+      ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
@@ -259,6 +261,9 @@ export async function standIn() {
       s.providers = [...s.providers.filter((p) => p !== known), saved];
       return json({ ok: true, id: saved.id, login, name: saved.display_name });
     }
+    if (path === '/api/v1/git-accounts/sign-in') {
+      return s.signInNo ? json({ error: s.signInNo }, 422) : json({ address: `${s.url}/their-git-server?server=${body.server}&to=${body.from === 'setup' ? 'setup=git' : 'settings=accounts'}` });
+    }
     if (path === '/api/v1/repo-address') {
       const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
       return json(says, says.error ? 422 : 200);
@@ -325,6 +330,13 @@ export async function standIn() {
     s.asked.push(req.url!);
     if (token) s.tokens.push(token);
     if (path === '/') { res.writeHead(302, { location: '/app/?token=word' }); return res.end(); } // as some installations do
+    if (path === '/their-git-server') { // it asks the person, and sends them to Agenity, which sends them on
+      const at = s.gitServers.find((g) => g.id === searchParams.get('server')), says = searchParams.get('says'), to = '/app/?' + searchParams.get('to');
+      if (!says) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<h1>Authorize Agenity?</h1><a href="${req.url}&says=yes">Authorize</a> <a href="${req.url}&says=no">Cancel</a>`.replaceAll('&', '&amp;')); }
+      if (says === 'yes' && s.signInAs) s.providers = [...s.providers.filter((p) => p.repo_url !== at.address || p.login !== s.signInAs), { id: `gitea-${s.signInAs}`, kind: at.kind, repo_url: at.address, login: s.signInAs, display_name: `${s.signInAs} at ${new URL(at.address).host}`, sign_in: true, registered_at: '2026-01-02T00:00:00Z' }];
+      res.writeHead(303, { location: `${to}&git=${says === 'no' ? 'refused' : s.signInAs ? 'connected' : 'failed'}` });
+      return res.end();
+    }
     if (!path.startsWith('/api') && path !== '/healthz') return file(path, res);
     s.calls.push(req.method + ' ' + path);
     s.referers.push(req.headers.referer || '');

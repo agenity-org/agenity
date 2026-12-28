@@ -54,7 +54,7 @@ type setupGit struct {
 	Name    string `json:"name"`
 	Login   string `json:"login,omitempty"`
 	Address string `json:"address,omitempty"`
-	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server
+	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server, or did
 	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
 }
 
@@ -126,7 +126,7 @@ func (s *Server) setupNow() (v setupView, err error) {
 	}
 	for _, p := range accounts {
 		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, false, p.SignIn.Ended})
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended})
 		}
 	}
 	for _, g := range register.Current().Git {

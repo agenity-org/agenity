@@ -203,15 +203,94 @@ test('what an installation says beforehand is filled in, and the rest is asked',
   const servers = part(page, 'Git accounts').getByRole('group', { name: 'Where is your Git account?' }).getByRole('button');
   await expect(servers.first()).toHaveAccessibleName(/^Our Gitea/);
   await expect(servers.first()).toHaveAttribute('aria-pressed', 'true');
-  const ways = part(page, 'Git accounts').getByRole('group', { name: 'How do you connect?' });
-  await expect(ways.getByRole('button', { name: 'With a token' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(ways.getByRole('button', { name: 'Sign in there' })).toBeDisabled();
+  await part(page, 'Git accounts').getByRole('group', { name: 'How do you connect?' }).getByRole('button', { name: 'With a token' }).click();
   await page.screenshot({ path: info.outputPath('brought.png') });
   await expect(part(page, 'Git accounts').getByLabel('Address of your server')).toHaveValue('https://git.example.com');
   await expect(part(page, 'Git accounts').getByRole('link', { name: 'Make a token on git.example.com' })).toHaveAttribute('href', 'https://git.example.com/user/settings/applications');
   await part(page, 'Git accounts').getByLabel('Token', { exact: true }).fill('good');
   await press(page, 'Save + Connect');
   await expect(step(page, 'Git accounts')).toContainText('ada at git.example.com');
+});
+
+const COMPANY = { id: 'company', kind: 'gitea', name: 'Our Gitea', address: 'https://git.example.com', installation: true, sign_in: true };
+
+for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
+  test(`a person signs in at the Git server of the installation, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    isNew();
+    api.installed = [HOUSE];
+    api.gitServers = [COMPANY];
+    await open(page, theme);
+    const git = part(page, 'Git accounts');
+    await expect(git.getByRole('button', { name: 'Sign in there' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(git.getByText('git.example.com opens and asks whether Agenity may work with your account.')).toBeVisible();
+    await expect(git.getByLabel('Token', { exact: true })).toHaveCount(0);
+    expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath('sign-in-there.png') });
+
+    // Not every time: another address, a no, a server that does not do it.
+    api.signInNo = 'The Git server sends you back to another address.';
+    await press(page, 'Connect');
+    await expect(git.getByRole('alert')).toHaveText(api.signInNo);
+    api.signInNo = '';
+    await press(page, 'Connect');
+    await page.getByRole('link', { name: 'Cancel' }).click();
+    await isOpen(page, 'Git accounts');
+    await expect(git.getByRole('alert')).toHaveText('You did not agree there, so nothing is connected.');
+    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    api.signInAs = '';
+    await press(page, 'Connect');
+    await page.getByRole('link', { name: 'Authorize' }).click();
+    await expect(git.getByRole('alert')).toContainText('The sign-in did not work');
+    expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
+    await page.screenshot({ path: info.outputPath('it-did-not-work.png') });
+
+    api.signInAs = 'ada';
+    await git.getByRole('button', { name: 'Connect', exact: true }).focus(); // by keyboard
+    await page.keyboard.press('Enter');
+    await page.getByRole('link', { name: 'Authorize' }).click();
+    await isOpen(page, 'Git accounts');
+    await expect(git.getByRole('status').filter({ hasText: 'You signed in' })).toBeVisible();
+    await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
+    await expect(git.getByRole('alert')).toHaveCount(0);
+    await expect(page).toHaveURL(api.url + '/app/?setup=git');
+    await page.screenshot({ path: info.outputPath('signed-in.png') });
+    await page.reload(); // it is said once
+    await expect(git.getByRole('listitem').filter({ hasText: 'ada at git.example.com' })).toBeVisible();
+    await expect(git.getByText('You signed in')).toHaveCount(0);
+  });
+}
+
+test('a sign-in that has ended is begun again in the settings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  api.sessions = [agent('one')];
+  api.gitServers = [COMPANY];
+  api.providers = [ada, { ...ada, id: 'gitea-ada', kind: 'gitea', repo_url: COMPANY.address, display_name: 'ada at git.example.com', sign_in: true, ended: true }];
+  await open(page, 'light');
+  await page.getByLabel('Account menu').click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'ada at git.example.com' });
+  await expect(row).toContainText('Sign-in ended');
+  expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('ended.png') });
+  await row.getByRole('button', { name: 'Sign in again for ada at git.example.com' }).click();
+  await page.getByRole('link', { name: 'Authorize' }).click();
+  await expect(row).toBeVisible(); // the settings are open at the same place
+  await expect(row).not.toContainText('Sign-in ended');
+  await expect(page.getByTestId('setup-git').getByText('You signed in')).toBeInViewport();
+  await expect(page).toHaveURL(api.url + '/app/');
+  await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
+});
+
+test('where nobody can sign in at the Git server, the token is the only way', async ({ page }) => {
+  isNew();
+  api.installed = [HOUSE];
+  api.gitServers = [{ ...COMPANY, sign_in: undefined }];
+  await open(page);
+  await expect(part(page, 'Git accounts').getByLabel('Token', { exact: true })).toBeVisible();
+  await expect(part(page, 'Git accounts').getByRole('group', { name: 'How do you connect?' })).toHaveCount(0);
 });
 
 test('of several subscriptions a person sees how full they are, who works on them and which one is next', async ({ page }, info) => {
