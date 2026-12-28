@@ -167,6 +167,23 @@ func (r Room) Dial(ctx context.Context) (net.Conn, error) {
 	return webrtcrtc.DialStream(ctx, cfg, offers{r}, "")
 }
 
+// DialWith is Dial for somebody who has come with an invitation. The room knows the key of the
+// invitation until the own one has come in with it, and from then on only the own one.
+func (r Room) DialWith(ctx context.Context, token string) (net.Conn, error) {
+	c, err := r.Dial(ctx)
+	if token == "" || !errors.Is(err, ErrNotThere) || ctx.Err() != nil {
+		return c, err
+	}
+	knock := r
+	knock.Key = KeyOf(token)
+	if c, err = knock.Dial(ctx); errors.Is(err, ErrFarewell) { // or has just learned the own one
+		if again, no := r.Dial(ctx); no == nil {
+			return again, nil
+		}
+	}
+	return c, err
+}
+
 // offers brings an offer to the owner and waits for the answer.
 type offers struct{ Room }
 
@@ -206,6 +223,8 @@ type Owner struct {
 	putting sync.Mutex
 	mu      sync.Mutex
 	list    List
+	said    int                                  // how many lists there were
+	heard   int                                  // and up to which of them the hub knows
 	opening map[string]*webrtcrtc.PeerConnection // of whom it waits, by the key
 }
 
@@ -220,6 +239,7 @@ func NewOwner(room Room, serve func(net.Conn)) *Owner {
 func (o *Owner) Let(ctx context.Context, list List) error {
 	o.mu.Lock()
 	o.list = list
+	o.said++
 	for key, pc := range o.opening {
 		if !slices.Contains(list.Guests, key) {
 			_ = pc.Close()
@@ -234,12 +254,25 @@ func (o *Owner) put(ctx context.Context) error {
 	o.putting.Lock() // the newest list goes last
 	defer o.putting.Unlock()
 	o.mu.Lock()
-	list := o.list
+	list, now := o.list, o.said
 	o.mu.Unlock()
 	if list.Guests == nil {
 		list.Guests = []string{}
 	}
-	return o.room.ask(ctx, http.MethodPut, "", list, nil)
+	if err := o.room.ask(ctx, http.MethodPut, "", list, nil); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.heard = now
+	return nil
+}
+
+// told says whether the hub has heard the newest list.
+func (o *Owner) told() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.heard == o.said
 }
 
 // The pauses between two tries to reach a hub. Tests shorten them.
@@ -248,8 +281,8 @@ var (
 	mostPause  = time.Minute
 )
 
-// Keep keeps the room until ctx ends: it answers the guests, and brings the room back after
-// the hub has started again. note hears nil when the hub answers, and otherwise why not.
+// Keep keeps the room until ctx ends: it answers the guests, says a list again that
+// the hub has missed, and brings the room back after the hub has started again. note hears nil when the hub answers, and otherwise why not.
 func (o *Owner) Keep(ctx context.Context, note func(error)) {
 	defer func() {
 		o.mu.Lock()
@@ -263,7 +296,7 @@ func (o *Owner) Keep(ctx context.Context, note func(error)) {
 	for ctx.Err() == nil {
 		var got []frame
 		var err error
-		if !there {
+		if !there || !o.told() {
 			err = o.put(ctx)
 		}
 		if err == nil {

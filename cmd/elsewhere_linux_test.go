@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"net/http/httptest"
 	"os"
@@ -110,6 +111,22 @@ func TestAnAgentElsewhereFindsNoToken(t *testing.T) {
 	})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// The container of a computer in the open internet finds the hub by its door, and ends when
+// Agenity does not want it any more.
+func TestAContainerWithItsDoorOnAHub(t *testing.T) {
+	h := newHomeOnAHub(t)
+	door := h.invites("ada")
+	h.Drop("ada")
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	p := exec.CommandContext(ctx, os.Args[0], "elsewhere")
+	p.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), asContainer + "=1", line.Variable + "=" + door.String()}
+	out, err := p.CombinedOutput()
+	if err == nil || ctx.Err() != nil || !strings.Contains(string(out), line.ErrRefused.Error()+"\n") {
+		t.Errorf("it ended with %v and said %s", err, out)
 	}
 }
 

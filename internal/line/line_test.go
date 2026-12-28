@@ -14,11 +14,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
@@ -303,6 +306,48 @@ func TestWhoIsNotLetIn(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Error("the container of an agent that is gone goes on")
+	}
+}
+
+// Whoever guards the way to Agenity hears who may come in: the token of one that is invited,
+// then its key, and at the end nothing.
+func TestWhoMayComeInIsTold(t *testing.T) {
+	h := newHost(t, 1)
+	var mu sync.Mutex
+	var told []string
+	h.OnGuest = func(id, token, key string) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, id+" "+token+" "+key)
+	}
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromSigner(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := ssh.FingerprintSHA256(signer.PublicKey())
+	d := doorOf(h, "ada")
+	ctx, stop := context.WithCancel(t.Context())
+	w, over := &wire{}, make(chan struct{})
+	w.to.Store(h)
+	g := &Guest{Door: d, Key: key, Dial: w.dial, At: "127.0.0.1:0", Say: t.Logf}
+	go func() { defer close(over); _ = g.Run(ctx) }()
+	<-start(t, h, "ada", "t", "true").Done()
+	stop()
+	<-over
+	h.Drop("ada")
+	h.Admit("bob", "SHA256:his")
+	_, sum := NewToken()
+	h.Expect("eve", sum, time.Now().Add(time.Minute)) // nobody knows this token here
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"ada  ", "ada " + d.Token + " ", "ada  " + mine, "ada  ", "bob  SHA256:his", "eve  "}
+	if !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
 	}
 }
 

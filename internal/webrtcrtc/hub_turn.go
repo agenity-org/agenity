@@ -1,36 +1,11 @@
-// internal/webrtcrtc/hub_turn.go — #672 hub-relayed WebRTC A2A (epic).
-// FetchHubTURN retrieves short-lived TURN credentials from the central
-// chepherd-hub + builds the webrtc.ICEServer entry so both the offerer
-// (HubSignaler-backed PCStore) and the answerer (HubAnswerer) can relay
-// media through the hub's TURN server when both peers are behind
-// symmetric NAT.
-//
-// Hub contract (cmd/chepherd-hub/turn.go handleTURNCredentials):
-//
-//	GET <hub>/v1/turn/credentials  (X-Chepherd-Org header)
-//	  → {username, password, ttl, uris:[...], realm}
-//
-// The returned TURN ICEServer is appended to the STUN defaults so ICE
-// gathering produces host + srflx + relay candidates, all bundled into
-// the offer/answer SDP (non-trickle).
-//
-// Refs #672 #496.
+// internal/webrtcrtc/hub_turn.go: the relay of a hub, for two computers that cannot reach each
+// other. The hub gives an account that is good for some minutes (/v2/rooms/<name>/relay, see
+// internal/rooms). With it ICE gathers relay candidates beside its own.
 package webrtcrtc
 
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
-	"time"
+import "github.com/pion/webrtc/v4"
 
-	"github.com/pion/webrtc/v4"
-)
-
-// HubTURNCredentials is the wire shape the hub's /v1/turn/credentials
-// returns (mirrors cmd/chepherd-hub/turn.go turnCredentialsResponse).
+// HubTURNCredentials is an account at the relay, as the hub writes it.
 type HubTURNCredentials struct {
 	Username string   `json:"username"`
 	Password string   `json:"password"`
@@ -39,7 +14,7 @@ type HubTURNCredentials struct {
 	Realm    string   `json:"realm"`
 }
 
-// ICEServer converts the fetched creds into a webrtc.ICEServer. Returns
+// ICEServer converts the creds into a webrtc.ICEServer. Returns
 // the zero value (no URIs) when the hub has no TURN configured.
 func (c HubTURNCredentials) ICEServer() webrtc.ICEServer {
 	return webrtc.ICEServer{
@@ -47,48 +22,6 @@ func (c HubTURNCredentials) ICEServer() webrtc.ICEServer {
 		Username:   c.Username,
 		Credential: c.Password,
 	}
-}
-
-// Expiry returns when these creds expire, given the fetch time. Callers
-// refresh before this to avoid a window where allocate fails.
-func (c HubTURNCredentials) Expiry(fetchedAt time.Time) time.Time {
-	if c.TTL <= 0 {
-		return fetchedAt.Add(10 * time.Minute) // hub default turnCredTTL
-	}
-	return fetchedAt.Add(time.Duration(c.TTL) * time.Second)
-}
-
-// FetchHubTURN GETs short-lived TURN creds from the hub. Returns the
-// creds + nil error on success. A 503 (TURN not configured on the hub)
-// returns (zero, nil) so callers fall through to STUN-only gracefully.
-func FetchHubTURN(ctx context.Context, hc *http.Client, hubURL, orgID string) (HubTURNCredentials, error) {
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
-	url := strings.TrimRight(hubURL, "/") + "/v1/turn/credentials"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return HubTURNCredentials{}, err
-	}
-	req.Header.Set("X-Chepherd-Org", orgID)
-	resp, err := hc.Do(req)
-	if err != nil {
-		return HubTURNCredentials{}, fmt.Errorf("GET %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusServiceUnavailable {
-		// Hub has no TURN — STUN-only is still a valid config.
-		return HubTURNCredentials{}, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return HubTURNCredentials{}, fmt.Errorf("hub TURN HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	var creds HubTURNCredentials
-	if err := json.NewDecoder(resp.Body).Decode(&creds); err != nil {
-		return HubTURNCredentials{}, fmt.Errorf("decode TURN creds: %w", err)
-	}
-	return creds, nil
 }
 
 // MergeTURN returns a copy of cfg with the TURN ICEServer appended to

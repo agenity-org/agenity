@@ -19,7 +19,9 @@ port of the tools, everywhere else the hub, over WebRTC. It is encrypted from en
 between them reads it. The container knows Agenity by the fingerprint of its key, and Agenity the container by a token that opens the
 line once and then by the key that the container made for itself. The token stands in the order, so whoever runs the place can read it.
 It opens the line for whoever comes first, for at most 15 minutes, and whoever comes first has what the agent gets. A container that
-comes second is refused, says so and ends, and the agent is shown as gone.
+comes second is refused, says so and ends, and the agent is shown as gone. On the hub the two meet in a room, as the Agenities of a
+project do ([0009](0009-projects-of-several-agenities.md)): the room is named by the key of Agenity, and the hub lets in only whom
+Agenity has named.
 
 **3. All that the agent has comes over the line.** Its terminal, its first files, the tools of Agenity, the way to its model, and git.
 Programs in the container find them at `127.0.0.1:9090`. Who asks is decided by the line and never by what a request says.

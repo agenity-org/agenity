@@ -31,6 +31,8 @@ type Guest struct {
 	Door Door
 	// Dial opens a connection to Agenity. Without it a WebSocket is opened to Door.To.
 	Dial func(ctx context.Context) (net.Conn, error)
+	// Key is that of this container. Without it Run makes one.
+	Key ed25519.PrivateKey
 	// At is where the programs in the container find Agenity, 127.0.0.1:9090 when it is empty.
 	At string
 	// Patience is how long it looks for its Agenity, 12 hours when it is 0. Then it ends, and
@@ -75,9 +77,12 @@ func (g *Guest) say(format string, args ...any) {
 // Run holds the line until ctx ends or Agenity does not want the container any more. All
 // programs that it started end with it.
 func (g *Guest) Run(ctx context.Context) error {
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
+	key := g.Key
+	if key == nil {
+		var err error
+		if _, key, err = ed25519.GenerateKey(rand.Reader); err != nil {
+			return err
+		}
 	}
 	signer, err := ssh.NewSignerFromSigner(key)
 	if err != nil {
@@ -114,7 +119,7 @@ func (g *Guest) Run(ctx context.Context) error {
 		case held:
 			pause, no, seen = firstPause, 0, time.Now()
 			g.say("The line has ended (%v). It is opened again.", err)
-		case strings.Contains(err.Error(), "unable to authenticate"):
+		case errors.Is(err, ErrRefused), strings.Contains(err.Error(), "unable to authenticate"):
 			if no++; no >= refusals {
 				return ErrRefused
 			}

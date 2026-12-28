@@ -240,7 +240,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
-	far, err := runElsewhere(rt, stateDir)
+	far, room, err := runElsewhere(rt, stateDir)
 	if err != nil {
 		return fmt.Errorf("the way to agents on other computers: %w", err)
 	}
@@ -548,10 +548,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Federation = fed
 		}
 
-		if runFlagHubURL != "" && callsOverHub() {
-			hubCtx, hubCancel := context.WithCancel(context.Background())
-			defer hubCancel()
-			go answerOnHub(hubCtx, orgOnHub(rt), far)
+		if room != nil {
+			roomCtx, roomCancel := context.WithCancel(context.Background())
+			defer roomCancel()
+			go room.keep(roomCtx)
 		}
 
 		// #466 Wave R5 — DAEMON DE-A2A CUTOVER. The A2A surface

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,5 +51,24 @@ func TestWhoeverAnswersCanSpeakFirst(t *testing.T) {
 		}
 		_ = c.Close()
 		cancel()
+	}
+}
+
+func TestCreateOfferGathered_BundlesCandidates(t *testing.T) {
+	t.Parallel()
+	pc, err := NewPeerConnection(Config{ICEServers: nil})
+	if err != nil {
+		t.Fatalf("NewPeerConnection: %v", err)
+	}
+	defer pc.Close()
+	offer, err := pc.CreateOfferGathered()
+	if err != nil {
+		t.Fatalf("CreateOfferGathered: %v", err)
+	}
+	// Non-trickle: the gathered offer SDP must already carry at least one
+	// host candidate inline (a=candidate), so the answerer can complete
+	// the connection without any follow-up ICE frames.
+	if !strings.Contains(offer.SDP, "a=candidate") {
+		t.Fatalf("gathered offer SDP carries no a=candidate line:\n%s", offer.SDP)
 	}
 }

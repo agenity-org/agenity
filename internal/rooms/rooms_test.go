@@ -104,6 +104,44 @@ func TestAGuestMeetsTheOwnerAlsoAfterTheHubStartedAgain(t *testing.T) {
 	says(t, in, "hello again")
 }
 
+// A list that the hub did not hear is said again, also when the room is still there.
+func TestAListThatTheHubMissedIsSaidAgain(t *testing.T) {
+	quick(t)
+	var miss atomic.Bool
+	real := NewHub()
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && miss.CompareAndSwap(true, false) {
+			http.Error(w, "nobody is there", http.StatusBadGateway)
+			return
+		}
+		real.ServeHTTP(w, r)
+	}))
+	t.Cleanup(hub.CloseClientConnections)
+	owner, name := key(t, 1)
+	first, firstName := key(t, 2)
+	second, secondName := key(t, 3)
+	o := NewOwner(Room{Hub: hub.URL, Key: owner, ICE: nowhere}, echo)
+	if err := o.Let(t.Context(), List{Guests: []string{firstName}}); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, o)
+	says(t, Room{Hub: hub.URL, Name: name, Key: first, ICE: nowhere}, "hello")
+	miss.Store(true)
+	if err := o.Let(t.Context(), List{Guests: []string{firstName, secondName}}); err == nil {
+		t.Fatal("the hub has heard it")
+	}
+	says(t, Room{Hub: hub.URL, Name: name, Key: first, ICE: nowhere}, "hello again") // the owner does not wait longest for it
+	in := Room{Hub: hub.URL, Name: name, Key: second, ICE: nowhere}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := in.ice(t.Context()); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("the hub never hears of the second one: %v", err)
+		}
+	}
+	says(t, in, "hello too")
+}
+
 func TestNobodyElseLearnsThatARoomIsThere(t *testing.T) {
 	hub := newHub(t)
 	owner, name := key(t, 1)
