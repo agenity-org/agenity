@@ -20,11 +20,12 @@ import (
 // gitLoginCmd is what git runs in the clone of an agent whose account a person signed in to
 // (a credential helper, see gitcredentials(7)). The daemon has the token, for a short time each.
 var gitLoginCmd = &cobra.Command{
-	Use:    runtime.GitLoginCommand,
-	Short:  "Give git the login that Agenity has for the project of an agent (used by git; not interactive)",
-	Hidden: true,
-	Args:   cobra.NoArgs,
-	RunE:   func(cmd *cobra.Command, _ []string) error { return gitLogin(cmd.InOrStdin(), cmd.OutOrStdout()) },
+	Use:           runtime.GitLoginCommand,
+	Short:         "Give git the login that Agenity has for the project of an agent (used by git; not interactive)",
+	Hidden:        true,
+	SilenceErrors: true, // main says it once
+	Args:          cobra.NoArgs,
+	RunE:          func(cmd *cobra.Command, _ []string) error { return gitLogin(cmd.InOrStdin(), cmd.OutOrStdout()) },
 }
 
 func init() { rootCmd.AddCommand(gitLoginCmd) }

@@ -61,6 +61,12 @@ if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --s
 	exit 1
 fi
 
+# A sign-in at a Git server comes back to the address that the installation names.
+if ! helm template chepherd deploy/chart --set chepherd.publicURL=https://a.example.com | grep -qE '^ +- --public-url=https://a.example.com$' || helm template chepherd deploy/chart | grep -q -- --public-url; then
+	echo "FAIL: chepherd.publicURL does not get to Agenity"
+	exit 1
+fi
+
 # The small voice has no rights either, and only Agenity gets to it.
 voice() { helm template chepherd deploy/chart --set voice.small.enabled=true; }
 if voice | grep -E '^kind: (Cluster)?Role(Binding)?$'; then

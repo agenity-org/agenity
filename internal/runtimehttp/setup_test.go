@@ -231,6 +231,7 @@ trust: own
 ready: true
 `)
 	wayTo(t, s, "cluster")
+	s.PublicURL = publicHere
 	v := missing(t, s)
 	if a := v.Subscriptions.Accounts; len(a) != 1 || !a[0].Installation || a[0].Name != "Our models" {
 		t.Errorf("the models: %+v", a)

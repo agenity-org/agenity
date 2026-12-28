@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **Connect your Git account without a token.** Where your installation brings a Gitea or GitLab and is registered there, press "Connect" in the setup or in the settings, agree on the page of the server, and you are back with your account. Agents clone, fetch and push with it as long as they work, and never get the token into their environment. When the sign-in ends, the account and the Board say so, and "Sign in again" is enough: agents that run go on. The README says how an installation is registered ("An installation can bring"). If you build the image of the agents yourself, build it again (`make agent-image`).
+
 ### Fixed
 
 - **A hub that cannot be reached says what to do.** An installation that calls only named addresses has to allow the hub; the message says so now.

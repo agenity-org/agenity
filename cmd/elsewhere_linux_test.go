@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -29,7 +30,8 @@ const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
-		if Execute() != nil {
+		if err := Execute(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		os.Exit(0)

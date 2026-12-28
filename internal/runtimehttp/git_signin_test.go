@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -108,6 +109,7 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 		t.Errorf("the Git server sends back to %s", back)
 	}
 	s.AuthToken = "made-up"
+	kept := maps.Clone(ada)
 	if to := ada.comesBack(t, s, back); to != "/app/?setup=git&git=connected" {
 		t.Errorf("the browser goes on to %s", to)
 	}
@@ -126,8 +128,8 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 			t.Errorf("%s answers %s", path, body)
 		}
 	}
-	// The same address again: in this browser and in another one.
-	for what, b := range map[string]browser{"the same browser": ada, "another one": {}} {
+	// The same address again: in this browser, in another one, and in one that keeps the cookie.
+	for what, b := range map[string]browser{"the same browser": ada, "another one": {}, "one with the cookie": kept} {
 		if to := b.comesBack(t, s, back); !strings.HasSuffix(to, "&git=again") {
 			t.Errorf("a second time in %s: %s", what, to)
 		}

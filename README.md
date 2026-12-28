@@ -142,7 +142,16 @@ id: company
 name: Our Gitea
 server: gitea # or github, gitlab, bitbucket
 address: https://git.example.com
+client_id: agenity # for a sign-in there instead of a token, see below
+client_secret_file: /etc/agenity/keys/git-client
 ```
+
+With a `client_id`, people of a Gitea or GitLab press "Connect", agree on the page of the server, and need no token. For that:
+
+- Tell Agenity the address at which people open it: `agenity run --public-url https://agents.example.com`, `AGENITY_PUBLIC_URL`, or `chepherd.publicURL` in the Helm chart. Without it the page offers the token only.
+- Register Agenity at the Git server as an OAuth2 application, with exactly this redirect URI: that address and `/api/v1/git-accounts/callback`.
+- On GitLab give it the scopes `api` and `write_repository`. On Gitea there is nothing to choose; Agenity asks for `read:organization write:issue write:repository write:user`. A Gitea before 1.23 knows no scopes for this and gives all that the person may do.
+- Make it a confidential application and put its secret into the file of `client_secret_file`. A public one, without a secret, works too, but an older Gitea (1.21 to 1.23) does not check at the first sign-in of a person that the code comes from the Agenity that asked for it.
 
 ### Without the images
 
@@ -194,6 +203,7 @@ Good for demos and internal use. Known limits:
 - Several Claude subscriptions in shifts are new. They were tried with the real Claude Code, but with made-up subscriptions and a stand-in for Anthropic's servers.
 - Agents on other computers are new. A lead can start one in a Pod of its own on Kubernetes; that was tried in a real cluster with a stand-in for the model. ioGrid is prepared and takes no agents yet. Claude Code and OpenCode run there.
 - The Helm chart starts no agent with its own settings. Switch on a Pod for each agent with `elsewhere.kubernetes.enabled=true` (Kubernetes 1.30 or newer; see `deploy/chart/values.yaml` for the limits and what the Pods reach). Or run the agents beside the daemon in one Pod, not separated from it: set `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, use an image that also holds the agents' programs (ours does not), and give that Pod's account no rights in the cluster, because the agents could use them too.
+- Signing in at a Git server instead of making a token is new. It was tried with real Gitea servers (1.21 and 28.5), not yet with a GitLab.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. They find each other over the hub `signal.openova.io`, which sees that two of them talk, not what they say; `--hub-url` names another one, such as your own (`cmd/chepherd-hub`).
 - Messages between agents carry text only.

@@ -40,6 +40,9 @@ spec:
             - --headless
             {{- /* The image has a folder of its own for it. This one is on the disk. */}}
             - --state-dir={{ $state }}
+            {{- if .Values.chepherd.publicURL }}
+            - --public-url={{ .Values.chepherd.publicURL }}
+            {{- end }}
             {{- if not .Values.chepherd.scrumMaster.enabled }}
             - --no-shepherd
             {{- end }}
