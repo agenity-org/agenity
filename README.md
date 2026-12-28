@@ -45,28 +45,28 @@ The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker 
 
 ## Voice
 
-You can talk with your lead aloud. Until you choose something else, your browser does the listening and the reading. Under "Settings", "Voice", you choose first how good it should be, then where it runs, and you can try it there. You can also switch it off.
+You can talk with your lead aloud. Until you choose something else, your browser does the listening and the reading. Under "Settings", "Voice", you choose another voice with one click, and you can try it there. You can also switch it off.
 
 | Voice | What it is good for | Where it runs |
 |---|---|---|
-| Your browser | Trying it. Some browsers cannot listen, and some send what you say to their maker | In your browser |
-| The small voice | Good enough on any computer. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
-| The better voice | It sounds like a person | At ioGrid, for credit that you have there. As long as ioGrid does not offer it, the choice says so |
-| The voice on a rented graphics card | As good as the better voice, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
+| Your browser's voice | It is free and ready at once. Some browsers cannot listen, and some send what you say to their maker | In your browser |
+| Private voice | Nobody else hears you. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
+| Natural voice | It sounds like a person. It understands 14 languages and speaks English | At ioGrid, for credit that you have there. When no computer there has it, the choice says so |
+| Natural voice on a rented card | The same, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
 | Your own service | What you make of it | At an address that you give. Every service with the interface of OpenAI's audio API will do |
 
 When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in Talk like a message that you type.
 
-The small voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
+The private voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
 
-Where Agenity runs without containers it cannot start the small voice. Start such a service beside it yourself, and say where it is, for example in `/etc/agenity/register/voice.yaml`:
+Where Agenity runs without containers it cannot start the private voice. Start such a service beside it yourself, and say where it is, for example in `/etc/agenity/register/voice.yaml`:
 
 ```yaml
 version: agenity.org/v1
 kind: voice
 id: small
-name: The small voice
-about: Good enough on any computer. It speaks English.
+name: Private voice
+about: Runs beside Agenity, so nobody else hears you.
 listens: {model: ear}
 speaks: {model: mouth, voices: [af_heart], languages: [en]} # for others the browser does it
 at:

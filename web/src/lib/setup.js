@@ -6,7 +6,7 @@ export const STEPS = [
   { id: 'subscriptions', name: 'Subscriptions', why: 'Your agents work with your own subscriptions. One is enough to begin.', need: 'Connect a subscription first. Without one no agent can start.' },
   { id: 'git', name: 'Git accounts', why: 'A Git server keeps the code, the tasks and the board of your projects. You choose the project later, for each piece of work.', need: 'Connect a Git account first. Your agents keep their work there.' },
   { id: 'places', name: 'Where agents run', why: 'Your lead chooses one of these places for each agent.', need: 'Choose at least one place first.' },
-  { id: 'voice', name: 'Voice', why: 'Speak with your agents instead of typing. You can skip this and switch it on later.' },
+  { id: 'voice', name: 'Voice', why: 'Talk with your agents, or keep typing. You can just go on, and change this later.' },
 ];
 
 /** Asks the daemon. What it refuses is an error with its own words. */
