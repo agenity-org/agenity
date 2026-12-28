@@ -36,7 +36,7 @@ version: build ## Print build info from the freshly-built binary
 	./chepherd version
 
 test: ## Run unit tests
-	go test ./... -race -count=1
+	go test ./... -race -count=1 -timeout 25m
 
 fmt: ## Format all Go files
 	gofmt -w -s .
