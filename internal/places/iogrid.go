@@ -42,6 +42,7 @@ type gridOrder struct {
 	Processor    string            `json:"processor,omitempty"`
 	CPUs         int               `json:"cpus,omitempty"`
 	MemoryMiB    int               `json:"memory_mib,omitempty"`
+	CardMemory   int               `json:"card_memory_mib,omitempty"`
 	EndsAfter    int               `json:"ends_after_secs,omitempty"`
 	Stays        bool              `json:"stays,omitempty"`
 	Port         int               `json:"port,omitempty"`
@@ -107,10 +108,12 @@ func (g *IoGrid) fits(o Order) error {
 		return &Refusal{Code: NoLevel, Field: "level", Message: noLevel}
 	}
 	if o.Internet && !g.Internet {
-		return &Refusal{Code: NoInternet, Field: "internet", Message: "Programs on ioGrid cannot reach the internet yet, so an agent there could not call home."}
+		return &Refusal{Code: NoInternet, Field: "internet", Message: noInternet}
 	}
 	return nil
 }
+
+const noInternet = "Programs on ioGrid cannot reach the internet yet, and this one needs it."
 
 const noLevel = "This project is not public, and no computer on ioGrid keeps it from its owner yet. The agent can run here or on your own Kubernetes."
 
@@ -125,7 +128,7 @@ func (g *IoGrid) Start(ctx context.Context, o Order) (Status, error) {
 	}
 	name := strings.Trim(badInName.ReplaceAllString(o.Name, "-"), " ._-")
 	body := gridOrder{
-		Name: name[:min(len(name), 63)], Image: o.Image, Processor: o.Processor, CPUs: o.CPUs, MemoryMiB: o.MemoryMiB,
+		Name: name[:min(len(name), 63)], Image: o.Image, Processor: o.Processor, CPUs: o.CPUs, MemoryMiB: o.MemoryMiB, CardMemory: o.CardMemoryMiB,
 		EndsAfter: int(o.EndsAfter / time.Second), Stays: o.Stays, Port: o.Port, Ready: o.Ready, Internet: o.Internet,
 		Checked: len(o.Settings) > 0, Arguments: o.Arguments, Settings: o.Settings,
 	}
@@ -223,11 +226,11 @@ func (g *IoGrid) ask(ctx context.Context, method, path string, header http.Heade
 	return answer(client, req, "ioGrid", into, func(r *Refusal) {
 		switch {
 		case r.Code == Off:
-			r.Message = "ioGrid does not take agents yet."
+			r.Message = "ioGrid does not rent out computers yet."
 		case r.Code == NoAccount:
 			r.Message = "ioGrid does not know this key (any more). Paste a new one."
 		case r.Code == BadOrder && r.Field == "internet":
-			r.Code, r.Message = NoInternet, "Programs on ioGrid cannot reach the internet yet, so an agent there could not call home."
+			r.Code, r.Message = NoInternet, noInternet
 		case r.Code == BadOrder && r.Field == "level":
 			r.Code, r.Message = NoLevel, noLevel
 		}

@@ -54,6 +54,21 @@ async function chosenOne(page: Page, words: string) {
   return said;
 }
 
+test("a rented graphics card: what it costs, the key, and what it waits for", async ({ page }) => {
+  await opens(page);
+  await choice(page);
+  const rented = card(page, "The voice on a rented graphics card");
+  await rented.click();
+  await expect(rented).toContainText("for every minute that it is switched on, also when nobody talks");
+  await expect(box(page)).toContainText("It belongs to somebody else.");
+  await expect(use(page)).toBeDisabled();
+  await box(page).getByLabel("Your key for ioGrid").fill("good");
+  api.voiceWaits = "It waits for a computer with a graphics card at ioGrid. No computer is free now.";
+  await use(page).click();
+  await expect(state(page)).toContainText("It waits for a computer with a graphics card at ioGrid.");
+  expect(await paleTexts(page, '[data-testid="setup-voice"]')).toEqual([]);
+});
+
 test("it can be left out, and switched on later", async ({ page }) => {
   await opens(page);
   await choice(page);

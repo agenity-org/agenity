@@ -114,6 +114,12 @@ it has said a word and written it down. When it ends it is started again, four t
 After another choice it may finish the sentence under way, for a minute at most. Without containers Agenity starts none; an installation
 names the address of a service that it runs itself.
 
+**A voice on a rented graphics card** (`internal/runtime/rented.go`) runs at ioGrid, over its interface for programs: one program for listening
+and one for reading out, because an order there takes no file with settings. Requests go through ioGrid, which wants the key of the person's
+workspace and does not give it to the program. Only computers that ioGrid has checked get it. It costs by the minute, so no program is left
+behind: Agenity stops it with the choice and at its own end, before each new start, and at the start of the daemon what an earlier one that
+was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-<daemon>`. While the daemon stays away, it goes on.
+
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
 those below it until a person has approved the plan, and afterwards what goes over it: another program or model, or more helpers at the
@@ -463,7 +469,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited |
-| `build.iogrid.org` | The daemon | When a person chose the voice of ioGrid: what they say, and what is read out |
+| `build.iogrid.org` | The daemon | When a person chose a voice at ioGrid: what they say, what is read out, and the orders for programs on a rented card. Somebody who opens the choice of voices asks it whether it is there |
 | The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
 

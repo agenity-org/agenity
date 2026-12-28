@@ -73,6 +73,50 @@
    ]
   },
   {
+   "id": "card",
+   "name": "The voice on a rented graphics card",
+   "about": "As good as the better voice, and nobody else uses it. It reads out in English.",
+   "needs": "Nothing on your computer. Each start takes some minutes.",
+   "costs": "ioGrid takes it from your credit there, for every minute that it is switched on, also when nobody talks. Listening and reading out need a card each.",
+   "listens": {
+    "model": "ear",
+    "languages": [
+     "ar",
+     "de",
+     "el",
+     "en",
+     "es",
+     "fr",
+     "it",
+     "ja",
+     "ko",
+     "nl",
+     "pl",
+     "pt",
+     "vi",
+     "zh"
+    ]
+   },
+   "speaks": {
+    "model": "mouth",
+    "voices": [
+     "Savannah_en-American_F_1",
+     "Imogen_en-British_F_1"
+    ],
+    "languages": [
+     "en"
+    ]
+   },
+   "at": [
+    {
+     "place": "iogrid",
+     "about": "What you say goes to a computer that ioGrid has checked. It belongs to somebody else.",
+     "needs_key": "iogrid-api",
+     "key_for": "ioGrid"
+    }
+   ]
+  },
+  {
    "id": "own",
    "name": "Your own service",
    "about": "As good as the service that you choose. Every service with the interface of OpenAI's audio API will do.",

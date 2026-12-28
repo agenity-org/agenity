@@ -26,7 +26,7 @@ between it and the person.
 **4. Agenity starts a program through one small interface,** `StartProgram(place, order)` in `internal/runtime/programs.go`. The order
 stands in the register: the image by its digest, its arguments, its limits and what it keeps. `here` is a container beside the agents,
 with the podman or docker that they use, without rights, on a file system that it cannot write, with a key of its own, and only this
-machine reaches its port. For a cluster there is only the refusal so far. At ioGrid nothing is started, its service is there already.
+machine reaches its port. For a cluster there is only the refusal so far. At ioGrid the service is there already, and nothing is started for it; see point 8 for a card of one's own.
 
 **5. Ready means that it has spoken and listened.** The server says that it is well before its models are there. So the daemon lets it
 say one word and write that down. A program that ends is started again, four times in a row at most, then the choice says why it does not
@@ -36,6 +36,19 @@ work. After another choice it finishes the sentence that it is working on.
 
 **7. No sound and no word is kept.** The log of the container is switched off, and an error names the status of the service and never its
 answer, which could repeat what was said.
+
+**8. A graphics card can be rented at ioGrid** (added on 28 December 2026). ioGrid sells voice in two ways: as a service, by the minute of
+sound, and as a computer with a card, by the minute that it is switched on. The second is an entry of the register too (`listens` and
+`speaks` of a place, each with its image and arguments). The program is the same server of llama.cpp, in its image for cards, with the bigger
+models: Cohere Transcribe 2.0 and ZONOS3 Mini (both Apache-2.0). It is no agent, so point 8 of [ADR 0008](0008-programs-run-in-places.md)
+is not touched: no subscription and no code of a project goes there, only sound and the text that is read out.
+
+- *Ordered once:* each order has a key of its own, so a repeated request is one program (idempotent, at least once). A program is stopped by
+  its name, also when the answer about it got lost.
+- *Rejected:* one program for both halves (an order takes arguments and no files, and our own image with the models would have to be public
+  and built anew for each model); a time after which it ends by itself (six hours at most there, then a gap of minutes in the middle of a talk).
+- *The price of that:* when the machine of Agenity is gone for good, the program runs until its owner stops it at ioGrid or the credit is used up.
+- *Measured:* the two models with the real server on processors, through a stand-in for ioGrid. **Not measured:** a real card at ioGrid.
 
 ## The small models: which program
 

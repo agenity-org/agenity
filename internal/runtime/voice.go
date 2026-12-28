@@ -141,6 +141,7 @@ func (r *Runtime) loadVoice() {
 	r.programs = map[string]programStarter{
 		register.Here:         &besideAgenity{r: r},
 		register.OnKubernetes: onCluster{},
+		register.OnIoGrid:     rented{r},
 	}
 	b, err := os.ReadFile(r.voiceFile())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -162,6 +163,30 @@ func (r *Runtime) StartVoice() {
 	r.voice.mu.Lock()
 	defer r.voice.mu.Unlock()
 	r.startVoicesLocked()
+	r.endLeftoversLocked()
+}
+
+// endLeftoversLocked stops the programs on rented computers that nobody wants and that a daemon
+// which was killed has left running. They would go on to cost.
+func (r *Runtime) endLeftoversLocked() {
+	for _, v := range allVoices() {
+		for _, at := range v.At {
+			for _, half := range []string{speech.Listens, speech.Speaks} {
+				w, ok := programFor(v, at, half)
+				if !ok || !at.Rents() || r.voice.programs[w.key] != nil || closed(r.voice.over) {
+					continue
+				}
+				over := make(chan struct{})
+				r.voice.last[w.key] = over // a new one waits for this
+				r.voice.running.Go(func() {
+					defer close(over)
+					ctx, cancel := context.WithTimeout(context.Background(), stopTime)
+					defer cancel()
+					rented{r}.leftovers(ctx, w.name, w.order)
+				})
+			}
+		}
+	}
 }
 
 // endVoice ends the programs, with the daemon.
@@ -295,14 +320,15 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 	if len(h.Voices) > 0 {
 		s.Voice = h.Voices[0]
 	}
+	w, runs := programFor(v, at, half)
 	switch {
-	case at.Program != nil:
-		if p = r.voice.programs[now.Voice+"@"+now.Place]; p == nil {
+	case runs:
+		if p = r.voice.programs[w.key]; p == nil {
 			return fails("It does not run.")
 		}
 		now.State, now.Reason = p.state, p.reason
 		if p.run != nil {
-			s.Address, s.Key = p.run.Address+at.Program.Path, p.run.Key
+			s.Address, s.Key = p.run.Address+w.order.Path, p.run.Key
 		}
 	case ofPerson(at):
 		if c == nil || c.Own == nil {
@@ -341,7 +367,16 @@ const (
 
 // voiceAnswers says whether somebody listens or speaks at an address.
 func (r *Runtime) voiceAnswers(s speech.Service, half string) voiceAnswer {
-	key := s.Address + half + "\n" + s.Key
+	return r.askedOnce(s.Address+half+"\n"+s.Key, func(ctx context.Context) (a voiceAnswer) {
+		if err := s.Answers(ctx, half); err != nil {
+			a.why, a.key = err.Error()+".", errors.Is(err, speech.ErrKey)
+		}
+		return a
+	})
+}
+
+// askedOnce asks, and for a while it knows the answer.
+func (r *Runtime) askedOnce(key string, ask func(context.Context) voiceAnswer) voiceAnswer {
 	r.voice.mu.Lock()
 	a, ok := r.voice.asked[key]
 	r.voice.mu.Unlock()
@@ -350,10 +385,8 @@ func (r *Runtime) voiceAnswers(s speech.Service, half string) voiceAnswer {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), answerTime)
 	defer cancel()
-	a = voiceAnswer{at: time.Now()}
-	if err := s.Answers(ctx, half); err != nil {
-		a.why, a.key = err.Error()+".", errors.Is(err, speech.ErrKey)
-	}
+	a = ask(ctx)
+	a.at = time.Now()
 	r.voice.mu.Lock()
 	r.voice.asked[key] = a
 	r.voice.mu.Unlock()
@@ -366,6 +399,14 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 	switch {
 	case at.Program != nil:
 		o.Missing = r.NoProgram(at.Place, programOf(v), *at.Program)
+	case at.Rents():
+		a := rented{r}.answers(at.Rented(register.ProgramOrder{}))
+		if o.Missing = a.why; a.key {
+			o.NeedsKey, o.KeyFor = at.Account, serviceName(v, at)
+		}
+		if a.key && r.voiceKey(at) == "" { // nothing else is missing
+			o.Missing = ""
+		}
 	case at.Address != "":
 		s := speech.Service{Name: serviceName(v, at), Address: at.Address, Key: r.voiceKey(at)}
 		for _, half := range []string{speech.Listens, speech.Speaks} {
@@ -502,14 +543,12 @@ func (r *Runtime) startVoicesLocked() {
 	if r.voice.chosen == nil || closed(r.voice.over) {
 		return
 	}
-	type wanted struct {
-		v  register.Voice
-		at register.VoicePlace
-	}
-	want := map[string]wanted{}
+	want := map[string]wantedProgram{}
 	for _, half := range []string{speech.Listens, speech.Speaks} {
-		if v, at, ok := r.voice.chosen.of(half).found(half); ok && at.Program != nil {
-			want[v.ID+"@"+at.Place] = wanted{v, at}
+		if v, at, ok := r.voice.chosen.of(half).found(half); ok {
+			if w, runs := programFor(v, at, half); runs {
+				want[w.key] = w
+			}
 		}
 	}
 	for key, p := range r.voice.programs {
@@ -532,7 +571,7 @@ func (r *Runtime) startVoicesLocked() {
 			if before != nil {
 				<-before // both would have the same name and the same folder
 			}
-			r.keepVoice(ctx, p, w.v, w.at)
+			r.keepVoice(ctx, p, w)
 		})
 	}
 }
@@ -540,9 +579,33 @@ func (r *Runtime) startVoicesLocked() {
 // programOf is the name of the program of a voice.
 func programOf(v register.Voice) string { return "voice-" + v.ID }
 
+// wantedProgram is a program that a voice needs for one half or for both.
+type wantedProgram struct {
+	key, name, place string
+	v                register.Voice // with the halves that this program does
+	order            register.ProgramOrder
+}
+
+// programFor is the program that does one half at a place. A rented computer does one half only.
+func programFor(v register.Voice, at register.VoicePlace, half string) (w wantedProgram, ok bool) {
+	w = wantedProgram{key: v.ID + "@" + at.Place, name: programOf(v), place: at.Place, v: v}
+	switch {
+	case at.Program != nil:
+		w.order = *at.Program
+	case half == speech.Listens && at.Listens != nil:
+		w.key, w.name, w.v.Speaks, w.order = w.key+"/listens", w.name+"-listens", nil, at.Rented(*at.Listens)
+	case half == speech.Speaks && at.Speaks != nil:
+		w.key, w.name, w.v.Listens, w.order = w.key+"/speaks", w.name+"-speaks", nil, at.Rented(*at.Speaks)
+	default:
+		return w, false
+	}
+	return w, true
+}
+
 // keepVoice runs the program of a voice until ctx ends, and starts it again when it ends by
 // itself. After voiceStarts in a row it gives up.
-func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, v register.Voice, at register.VoicePlace) {
+func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, w wantedProgram) {
+	v := w.v
 	is := func(state, reason string, run *RunningProgram) {
 		r.voice.mu.Lock()
 		changed := p.state != state
@@ -556,13 +619,13 @@ func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, v register.Voi
 	pause := pace.pause
 	for starts := 1; ctx.Err() == nil; starts++ {
 		is(VoiceStarting, cmp.Or(p.reason, "Its program is starting."), nil)
-		run, err := r.StartProgram(ctx, at.Place, programOf(v), *at.Program)
+		run, err := r.StartProgram(ctx, w.place, w.name, w.order)
 		why := ""
 		if err != nil {
 			why = "Its program does not start: " + strings.TrimRight(err.Error(), ".") + "."
 		} else {
-			s := speech.Service{Name: v.Name, Address: run.Address + at.Program.Path, Key: run.Key, Sound: v.Sound}
-			why = r.untilVoiceAnswers(ctx, run, s, v, at, func(reason string) { is(VoiceStarting, reason, nil) })
+			s := speech.Service{Name: v.Name, Address: run.Address + w.order.Path, Key: run.Key, Sound: v.Sound}
+			why = r.untilVoiceAnswers(ctx, run, s, w, func(reason string) { is(VoiceStarting, reason, nil) })
 			if why == "" && ctx.Err() == nil {
 				is(VoiceReady, "", run)
 				since := time.Now()
@@ -610,20 +673,22 @@ func (r *Runtime) lastWords(p *voiceProgram) {
 // untilVoiceAnswers waits until a program that was started does its work, and says why it does
 // not. The first time that takes as long as the models need to come here: as long as something
 // comes, it is not stuck.
-func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s speech.Service, v register.Voice, at register.VoicePlace, says func(string)) string {
+func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s speech.Service, w wantedProgram, says func(string)) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	works := make(chan error)
 	go func() {
 		for {
-			err := tryVoice(ctx, s, v)
-			select {
-			case works <- err:
-			case <-ctx.Done():
-				return
-			}
-			if err == nil {
-				return
+			if run.Waits == nil || run.Waits() == "" {
+				err := tryVoice(ctx, s, w.v)
+				select {
+				case works <- err:
+				case <-ctx.Done():
+					return
+				}
+				if err == nil {
+					return
+				}
 			}
 			select {
 			case <-time.After(r.voice.pace.look):
@@ -632,7 +697,7 @@ func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s 
 			}
 		}
 	}()
-	why, most, moved, still := "", int64(-1), time.Now(), r.voice.pace.still
+	why, most, moved, still, words := "", int64(-1), time.Now(), r.voice.pace.still, ""
 	if run.Kept == "" { // nobody here sees whether something comes
 		still = r.voice.pace.unseen
 	}
@@ -654,15 +719,21 @@ func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s 
 				most, moved = has, time.Now()
 			}
 			mib := int(most >> 20)
-			if run.Kept == "" {
+			if run.Waits != nil && run.Waits() != "" {
+				if now := run.Waits(); now != words {
+					words, moved = now, time.Now()
+				}
+				why = words
+				says(words)
+			} else if run.Kept == "" {
 				says("Its program is starting. The first time that takes some minutes.")
-			} else if mib < at.Program.FetchesMiB && at.Program.FetchesMiB > 0 {
-				says(fmt.Sprintf("It fetches its models, only this once: %d of %d MB are here.", mib, at.Program.FetchesMiB))
+			} else if mib < w.order.FetchesMiB && w.order.FetchesMiB > 0 {
+				says(fmt.Sprintf("It fetches its models, only this once: %d of %d MB are here.", mib, w.order.FetchesMiB))
 			} else {
 				says("Its program is starting.")
 			}
 			if time.Since(moved) > still {
-				return "Its program runs, but it does not work: " + cmp.Or(why, "no answer") + "."
+				return "Its program runs, but it does not work: " + strings.TrimRight(cmp.Or(why, "no answer"), ".") + "."
 			}
 		}
 	}

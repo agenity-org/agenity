@@ -56,6 +56,19 @@ type VoicePlace struct {
 	KeyFile string        `yaml:"key_file" json:"-"` // the key of the installation
 	GetKey  string        `yaml:"get_key" json:"get_key,omitempty"`
 	Program *ProgramOrder `yaml:"program" json:"-"`
+	// Listens and Speaks, only at ioGrid: a program for each half, on a computer that the person
+	// rents. Address is then where it is ordered, and Account who pays.
+	Listens *ProgramOrder `yaml:"listens" json:"-"`
+	Speaks  *ProgramOrder `yaml:"speaks" json:"-"`
+}
+
+// Rents says that a person rents a computer for each half there.
+func (p VoicePlace) Rents() bool { return p.Listens != nil || p.Speaks != nil }
+
+// Rented is a program with where it is ordered.
+func (p VoicePlace) Rented(o ProgramOrder) ProgramOrder {
+	o.From, o.Account = p.Address, p.Account
+	return o
 }
 
 // ProgramOrder is a program that is no agent and that Agenity starts for itself, from an
@@ -74,6 +87,12 @@ type ProgramOrder struct {
 	Settings   SettingsFile `yaml:"settings"`
 	MemoryMiB  int          `yaml:"memory_mib"` // it gets no more
 	Cores      int          `yaml:"cores"`      // likewise
+	// On a rented computer: the memory of its graphics card, and a path that answers once the
+	// program can work. From and Account come from the VoicePlace.
+	CardMemoryMiB int    `yaml:"card_memory_mib"`
+	Ready         string `yaml:"ready"`
+	From          string `yaml:"-"`
+	Account       string `yaml:"-"`
 }
 
 // SettingsFile is a file that a program reads at its start.
@@ -107,6 +126,9 @@ func (v Voice) check() error {
 		}
 		if err := p.check(); err != nil {
 			return fmt.Errorf("%s: %s: %w", v.ID, p.Place, err)
+		}
+		if p.Rents() && ((p.Listens == nil) != (v.Listens == nil) || (p.Speaks == nil) != (v.Speaks == nil)) {
+			return fmt.Errorf("%s: %s: want a program for each half that it does, and for no other", v.ID, p.Place)
 		}
 		named = named && p.Address == "" && p.Program == nil
 	}
@@ -143,6 +165,8 @@ func (p VoicePlace) check() error {
 	switch {
 	case p.Program != nil && !starts:
 		return errors.New("a program: Agenity starts no program there")
+	case p.Rents() && (p.Place != OnIoGrid || p.Address == "" || p.Account == "" || p.Program != nil):
+		return errors.New("a rented computer: only at iogrid, with the address where it is ordered and the account that pays")
 	case p.Program != nil && p.Address != "":
 		return errors.New("want an address or a program, not both")
 	case p.Program == nil && p.Address == "" && (starts || p.Place == OnIoGrid):
@@ -151,6 +175,19 @@ func (p VoicePlace) check() error {
 		return errors.New("the browser has no address")
 	case p.Program != nil:
 		return p.Program.check()
+	}
+	for _, o := range []*ProgramOrder{p.Listens, p.Speaks} {
+		if o == nil {
+			continue
+		}
+		if o.KeyEnv != "" || o.Keeps != "" || o.Settings.At != "" {
+			return errors.New("a rented computer: it takes no key_env, no settings and keeps nothing")
+		}
+		rented := *o
+		rented.KeyEnv = "NONE" // only ioGrid leads to it, and that asks for the key
+		if err := rented.check(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -171,6 +208,8 @@ func (o ProgramOrder) check() error {
 		return errors.New("memory_mib and cores are its limits, both are needed")
 	case o.KeyEnv == "" || !isVariable.MatchString(o.KeyEnv):
 		return fmt.Errorf("key_env %q is no name of a variable: others on the machine must not use it", o.KeyEnv)
+	case o.CardMemoryMiB < 0 || o.Ready != "" && !strings.HasPrefix(o.Ready, "/"):
+		return errors.New("card_memory_mib is a number of MB, and ready a path such as /health")
 	case o.Path != "" && (!strings.HasPrefix(o.Path, "/") || path.Clean(o.Path) != o.Path):
 		return fmt.Errorf("path %q, want one such as /v1", o.Path)
 	case o.Keeps != "" && (!path.IsAbs(o.Keeps) || path.Clean(o.Keeps) != o.Keeps || strings.Contains(o.Keeps, ":")):

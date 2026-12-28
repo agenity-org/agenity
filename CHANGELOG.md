@@ -7,6 +7,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Added
 
 - **Join a project of somebody else with one command:** `agenity run --invitation '<link>'`. After the setup the page shows whose project it is, and your yes also starts a lead that works for it.
+- **A voice on a graphics card that you rent at ioGrid,** beside the voice that ioGrid offers as a service. You choose it under "Settings", "Voice". It costs for every minute that it is switched on, and Agenity ends it when nobody wants it any more. It needs ioGrid to rent out cards; until then the choice says so.
 
 ### Changed
 

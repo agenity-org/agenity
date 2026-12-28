@@ -32,6 +32,7 @@ type RunningProgram struct {
 	Ended   <-chan struct{} // closed when it does not run any more
 	Why     func() string   // the reason for that, in words
 	Stop    func()          // comes back when it has ended
+	Waits   func() string   // nil, or what it still waits for, in words, "" once it can work
 }
 
 // programStarter starts programs in one kind of place.

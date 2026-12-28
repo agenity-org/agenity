@@ -23,6 +23,10 @@ func noVoiceOutside(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: The better voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"http://127.0.0.1:1\", account: iogrid-api}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	program := `{image: "voice:1", memory_mib: 1, cores: 1}`
+	if err := os.WriteFile(filepath.Join(dir, "card.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: card\nname: The rented voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"http://127.0.0.1:1\", account: iogrid-api, speaks: "+program+"}]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -90,7 +94,7 @@ func TestAPersonChoosesTheVoice(t *testing.T) {
 		}
 		return st
 	}
-	if _, got := call("GET", "/api/v1/voice", ""); state(got).Chosen || state(got).Listen.State != "ready" || len(state(got).Voices) != 4 {
+	if _, got := call("GET", "/api/v1/voice", ""); state(got).Chosen || state(got).Listen.State != "ready" || len(state(got).Voices) != 5 {
 		t.Errorf("at first: %s", got)
 	}
 
