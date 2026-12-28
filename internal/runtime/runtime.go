@@ -1032,6 +1032,7 @@ type SpawnSpec struct {
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
 	cameBack bool     // then: nobody asked for it
+	asked    bool     // then: a person asked for this start, and not the daemon by itself
 
 	// DisableGraphify opts this session out of the Graphify code-graph
 	// plugin (#725). Default false → graphify builds on spawn (default-on);

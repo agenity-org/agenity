@@ -237,7 +237,7 @@ type FullOf struct {
 
 // Subscriptions are the accounts in the order of ClaudeAccounts, and whether agents hand over
 // by themselves.
-func (r *Runtime) Subscriptions() (all []Subscription, byItself bool) {
+func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 	now := time.Now()
 	all = []Subscription{}
 	accounts, rooms := r.ClaudeAccounts(), r.rooms(now)
@@ -264,7 +264,7 @@ func (r *Runtime) Subscriptions() (all []Subscription, byItself bool) {
 			}
 		}
 		slices.Sort(s.Agents)
-		if used, _, _ := m.used(now); len(s.Agents) > 0 && used > most {
+		if used, _, _ := m.used(now); len(s.Agents) > 0 && used > most && s.Use != ForItself {
 			fullest, lead, most = a.ID, leads, used
 		}
 		all = append(all, s)

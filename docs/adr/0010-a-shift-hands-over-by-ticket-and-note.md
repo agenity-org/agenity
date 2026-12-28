@@ -35,6 +35,12 @@ the teams. What the old one still wants to do as the lead is refused, because it
 can also go to the subscription of another maker, when the plan that the person approved names its program. When nothing has room, the agents pause and go on at
 the reset, and the person hears it once.
 
+**7. All subscriptions are one pool, unless the person says that one is by itself** ("only what I start on it"). In the pool a new helper gets the
+subscription of the agent that starts it, as long as that one is for helpers and has room, and otherwise the one with the most room. An agent of
+another program has none, so the nearest one above it that has one counts. On one that is by itself only the agents run that the person starts there,
+and those that they start. It takes part in no shift, on neither side: its agents pause until it is fresh again. When the person removes it,
+they wait for the person and get no other one by themselves. An agent that the person starts without picking a subscription gets it last.
+
 ## What follows
 
 - With the stand-in for Claude Code the next lead reads 4,936 characters for a hand-over, with the rules for a lead, and at most 7,789 with the longest

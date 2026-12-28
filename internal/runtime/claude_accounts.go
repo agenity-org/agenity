@@ -568,7 +568,11 @@ func (r *Runtime) hasAccount(id string) bool {
 // agent that runs must stay.
 //
 // An agent stays on its account. While that one needs a sign-in, the agent waits for it. Only
-// one whose account a person removed gets another; see rooms for the order.
+// one whose account a person removed gets another; see rooms for the order. A new helper gets
+// that of the one that starts it, as long as that one is for helpers and has room.
+//
+// The agents of an account that is by itself get no other one unless a person starts them, also
+// when it is gone, and nobody else gets it by himself. See ForItself.
 func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	if !register.IsClaude(spec.AgentSlug) || spec.account != "" {
 		return nil
@@ -584,14 +588,43 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		spec.account = want
 		return nil
 	}
-	// The one with the most room comes first. What a subscription is for, and that its agents
-	// hand over, holds for the agents of agents. A person's own start always gets one.
+	byPerson := spec.asked || spec.startedBy == "" && (want == "" || spec.desired == nil)
 	rooms := r.rooms(time.Now())
+	r.mu.Lock()
 	if r.ownMachine() && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
-		rooms = append(rooms, room{id: hostAccount}) // nobody asked yet whether somebody is signed in
+		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in
 	}
+	near := r.accountAboveLocked(spec)
+	itsOwn, nearsOwn := r.shifts.Use[want] == ForItself, r.shifts.Use[near] == ForItself // it is known of one that is gone too
+	r.mu.Unlock()
+	if !byPerson && itsOwn {
+		return errItsOwnIsGone
+	}
+	if nearsOwn {
+		if r.hasAccount(near) {
+			return r.staysWith(spec, near, rooms)
+		} else if !byPerson {
+			return errItsOwnIsGone
+		}
+	}
+	// What a subscription is for, and that its agents hand over, holds for the agents of agents.
+	// A person's own start always gets one. In each part the one with the most room comes first.
 	free := func(s room) bool { return !s.closed && s.allows(spec.Goal != "" || Leads(spec.Role)) }
-	rooms = append(slices.DeleteFunc(slices.Clone(rooms), func(s room) bool { return !free(s) }), slices.DeleteFunc(rooms, free)...)
+	part := func(s room) int {
+		switch {
+		case s.id == near && free(s):
+			return 0
+		case free(s):
+			return 1
+		case s.use != ForItself:
+			return 2
+		}
+		return 3
+	}
+	slices.SortStableFunc(rooms, func(a, b room) int { return cmp.Compare(part(a), part(b)) })
+	if !byPerson {
+		rooms = slices.DeleteFunc(rooms, func(s room) bool { return s.use == ForItself })
+	}
 	full := time.Time{}
 	for _, s := range rooms {
 		if !r.signInOf(s.id, true).signedIn {
@@ -606,14 +639,56 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		}
 	}
 	if !full.IsZero() {
-		return fmt.Errorf("no subscription has room for another agent now. The first one is fresh again at %s. Write down where the work stands and end your turn; the work goes on then", full.UTC().Format("15:04 UTC on 2 January"))
+		return fmt.Errorf("no subscription has room for another agent now. The first one is fresh again at %s. %s", full.UTC().Format(freshAgain), thenItGoesOn)
 	} else if len(rooms) > 0 && spec.startedBy != "" {
 		return errNoRoom
 	}
 	return errNoClaudeAccount
 }
 
-var errNoRoom = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, in the settings under Accounts & Providers")
+const (
+	freshAgain   = "15:04 UTC on 2 January"
+	thenItGoesOn = "Write down where the work stands and end your turn; the work goes on then"
+)
+
+var (
+	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, in the settings under Accounts & Providers")
+	errItsOwnIsGone = errors.New("its subscription was only for what a person starts on it, and is not here any more. It gets no other one by itself. Start it to give it another one")
+)
+
+// accountAboveLocked is the account of the nearest agent above spec that has one. An agent of
+// another program has none.
+func (r *Runtime) accountAboveLocked(spec *SpawnSpec) string {
+	if spec.startedBy == "" {
+		return ""
+	}
+	for _, id := range append([]string{spec.startedBy}, spec.further...) {
+		if d := r.desired[id]; d != nil && register.IsClaude(d.spec.AgentSlug) && d.spec.ClaudeAccount != "" {
+			return d.spec.ClaudeAccount
+		}
+	}
+	return ""
+}
+
+// staysWith gives spec the account of the one that starts it, which is by itself, or says why
+// it has to wait.
+func (r *Runtime) staysWith(spec *SpawnSpec, account string, rooms []room) error {
+	if !r.signInOf(account, true).signedIn {
+		return signInNeeded{r.accountName(account)}
+	}
+	for _, s := range rooms {
+		if s.id != account || !s.closed || spec.desired != nil {
+			continue
+		}
+		when := ""
+		if !s.reset.IsZero() {
+			when = fmt.Sprintf(". It is fresh again at %s", s.reset.UTC().Format(freshAgain))
+		}
+		return fmt.Errorf("your subscription has no room for another agent now, and you get no other one%s. %s", when, thenItGoesOn)
+	}
+	spec.account = account
+	return nil
+}
 
 // pickToKeep is the pick that a session goes on with: none when it gave way to
 // the account the agent runs on.

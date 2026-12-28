@@ -232,6 +232,14 @@ test('of several subscriptions a person sees how full they are, who works on the
 
   await row('Home').getByLabel('What Home is for').selectOption({ label: 'helpers' });
   await expect.poll(() => api.claude[1].use).toBe('helpers');
+  await row('Work').getByLabel('What Work is for').selectOption({ label: 'only what I start on it' });
+  await expect.poll(() => api.claude[0].use).toBe('itself');
+  await expect(row('Work')).toContainText('they pause until it is fresh again');
+  await expect(row('Work').getByRole('button', { name: /Hand over/ })).toHaveCount(0);
+  expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('by-itself.png') });
+  await row('Work').getByLabel('What Work is for').selectOption({ label: 'everything' });
+  await expect(row('Work')).not.toContainText('they pause');
   const byItself = page.getByRole('checkbox', { name: /its agents hand their work over to the next one/ });
   await expect(byItself).toBeChecked();
   await byItself.uncheck();
