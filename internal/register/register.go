@@ -233,8 +233,10 @@ type Git struct {
 	KeyFile string `yaml:"key_file"` // a file with a token
 	// ClientID is Agenity's registration at this server (gitea and gitlab), for a sign-in instead of
 	// a token: OAuth 2, authorization code with PKCE. The way back is <--public-url>/api/v1/git-accounts/callback.
+	// ClientIDFile is a file with it instead, for a server that makes the ID up (see Client).
 	// ClientSecretFile is a file with the secret of the client; without one it has to be a public client there.
 	ClientID         string `yaml:"client_id"`
+	ClientIDFile     string `yaml:"client_id_file"`
 	ClientSecretFile string `yaml:"client_secret_file"`
 }
 
@@ -676,6 +678,16 @@ func (p Place) check() error {
 	return nil
 }
 
+// Client is the ID of Agenity's registration at this server, "" when there is none. A file is
+// read each time: whoever registers Agenity may write it after the start.
+func (g Git) Client() string {
+	if g.ClientIDFile == "" {
+		return g.ClientID
+	}
+	text, _ := os.ReadFile(g.ClientIDFile)
+	return strings.TrimSpace(string(text))
+}
+
 func (g Git) check() error {
 	switch {
 	case !isID.MatchString(g.ID):
@@ -686,7 +698,9 @@ func (g Git) check() error {
 		return fmt.Errorf("%s: %q is no address", g.ID, g.Address)
 	case g.KeyFile != "" && !filepath.IsAbs(g.KeyFile):
 		return fmt.Errorf("%s: key_file %q: want the full path of a file with a token", g.ID, g.KeyFile)
-	case g.ClientSecretFile != "" && (g.ClientID == "" || !filepath.IsAbs(g.ClientSecretFile)):
+	case g.ClientIDFile != "" && (g.ClientID != "" || !filepath.IsAbs(g.ClientIDFile)):
+		return fmt.Errorf("%s: client_id_file %q: want the full path of a file with the ID, and no client_id beside it", g.ID, g.ClientIDFile)
+	case g.ClientSecretFile != "" && (g.ClientID+g.ClientIDFile == "" || !filepath.IsAbs(g.ClientSecretFile)):
 		return fmt.Errorf("%s: client_secret_file %q: want the full path of a file with the secret of client_id", g.ID, g.ClientSecretFile)
 	}
 	return nil

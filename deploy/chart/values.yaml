@@ -41,8 +41,8 @@ register:
   #    version: agenity.org/v1
   #    kind: git
   #    ...
-  # A Secret of this namespace. Its keys are files in /etc/agenity/keys, for `key_file` and
-  # `client_secret_file`.
+  # A Secret of this namespace. Its keys are files in /etc/agenity/keys, for `key_file`,
+  # `client_id_file` and `client_secret_file`.
   keysSecret: ""
 
 # Persistence — SQLite file lives here; agent state dirs hang off it.

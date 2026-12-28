@@ -41,7 +41,7 @@ func (s GitSignIn) lasts(longer time.Duration) bool {
 // GitClient is the registration that the installation has at a git server. Its secret is read
 // each time, so that a new one counts at once.
 func GitClient(g register.Git, back string) (c discovery.Client, err error) {
-	c = discovery.Client{Kind: discovery.Kind(g.Server), Address: g.Address, ID: g.ClientID, Back: back}
+	c = discovery.Client{Kind: discovery.Kind(g.Server), Address: g.Address, ID: g.Client(), Back: back}
 	if g.ClientSecretFile != "" {
 		text, err := os.ReadFile(g.ClientSecretFile)
 		if c.Secret = strings.TrimSpace(string(text)); c.Secret == "" {
@@ -54,7 +54,7 @@ func GitClient(g register.Git, back string) (c discovery.Client, err error) {
 func (p *GitProvider) client() (discovery.Client, error) {
 	kind := discovery.Kind(p.Kind)
 	for _, g := range register.Current().Git {
-		if g.ClientID != "" && g.Server == string(p.Kind) && discovery.Home(kind, g.Address) == discovery.Home(kind, p.RepoURL) {
+		if g.Server == string(p.Kind) && discovery.Home(kind, g.Address) == discovery.Home(kind, p.RepoURL) && g.Client() != "" {
 			return GitClient(g, p.SignIn.Back)
 		}
 	}
