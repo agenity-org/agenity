@@ -1,30 +1,22 @@
-# The walk of the first person on the published workspace image: connect a Claude account, start an agent, talk to it, restart.
-# Claude Code is the real one of the image; only the servers of Claude are a stand-in.
+# The walk of the first person on the workspace image. Claude Code is the real one of the image; only the servers of Claude are a stand-in.
 name: openova-signin
 on: {push: {branches: [image/signin]}}
 permissions: {contents: read}
 jobs:
   walk:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix: {case: [good, wrong, lead]}
+    timeout-minutes: 30
     permissions: {contents: read, packages: read}
     env:
-      REF: "ghcr.io/agenity-org/agenity:openova-0.17.0-9b1a61ed@sha256:d1e0c0861d982625d3cb08d269796ef1411066f0574b1e325b9c9c618eabc149" # a published image, or "img": then it is built here from this commit
-      AGENITY: ""
-      CLAUDE: "2.1.357"
-      OPENOVA: 49d1edec20f13a2f0228ffdb67dc7c77d7b4872d
+      REF: "img" # a published image, or "img": then it is built here from this commit
+      AGENITY: "34ac29e0274e1750ec9329a39af2eaf5297473d6"
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "${{ env.OPENOVA }}", path: openova}
+        with: {repository: openova-io/openova, ref: "5178960f0f4b6e7efb8e9cb0dbd0dd6de18d694e", path: openova}
       - if: env.REF == 'img'
-        run: |
-          sed -i 's/^FROM golang:1.25-alpine AS go-builder/FROM golang:1.27-alpine AS go-builder/' openova/products/agenity/Containerfile
-          docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=$CLAUDE -t img openova
+        run: docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
       - if: env.REF != 'img'
         env: {TOKEN: "${{ github.token }}"}
         run: |
@@ -32,7 +24,7 @@ jobs:
           docker pull -q "$REF"
           docker logout ghcr.io
       - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null
-      - run: python3 .github/try/signin.py "$REF" "${{ matrix.case }}"
+      - run: python3 .github/try/first.py "$REF"
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "shots-${{ matrix.case }}", path: shots}
+        with: {name: shots, path: shots}
