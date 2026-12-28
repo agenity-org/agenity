@@ -1467,7 +1467,7 @@
     </header>
     <WsTopLine {silent} {sessions} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
-    <WsProjects {sessions} {teams} bind:open={showProjects} />
+    <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
 
     <!-- ===================== BODY — ONE GENERIC SPLIT-TREE ===================== -->
     <!-- No fixed roster/inspector regions. The whole desktop is a single

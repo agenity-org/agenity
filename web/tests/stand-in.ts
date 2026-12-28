@@ -73,6 +73,7 @@ export async function standIn() {
     moved: [] as any[], // bodies of the calls that move an issue
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
+    invitation: '', // with which it was started
     projectSays: { ok: true } as any, // the answer to that
     projectNo: '', // or why not
     runtime: 'bare',
@@ -199,7 +200,7 @@ export async function standIn() {
       s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };
     }
     if (path === '/api/v1/voice') return json(s.voice);
-    if (path === '/api/v1/projects' && method === 'GET') return json({ hub: '', projects: s.projects });
+    if (path === '/api/v1/projects' && method === 'GET') return json({ hub: '', projects: s.projects, invitation: s.invitation || undefined });
     if (path.startsWith('/api/v1/projects')) {
       s.projectCalls.push({ method, path: path.slice('/api/v1/projects'.length), ...body });
       return s.projectNo ? json({ error: s.projectNo }, 409) : json(s.projectSays);

@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **Join a project of somebody else with one command:** `agenity run --invitation '<link>'`. After the setup the page shows whose project it is, and your yes also starts a lead that works for it.
+
+### Changed
+
+- **You can join a project without a team of your own.** Agenity makes one, with a lead.
+
 ## [0.20.0] — 2026-12-28
 
 **What to do:** nothing. If your agents run without containers and you want the built-in Git server, install the program `gitea`. Our image for OpenOva has it.

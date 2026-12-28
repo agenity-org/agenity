@@ -53,7 +53,11 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	}
 	const at = "/api/v1/projects"
 	handle("GET "+at, func(*http.Request, projectAsk) (any, error) {
-		return map[string]any{"hub": s.Projects.Hub(), "projects": s.Projects.List()}, nil
+		all := map[string]any{"hub": s.Projects.Hub(), "projects": s.Projects.List()}
+		if link := s.Invitation; link != "" && !s.invitationOver.Load() && s.Projects.Waits(link) {
+			all["invitation"] = link
+		}
+		return all, nil
 	})
 	handle("POST "+at, func(_ *http.Request, a projectAsk) (any, error) {
 		id, err := s.Projects.Create(a.Name, a.Repo, a.Team, a.You, a.Code == nil || *a.Code)
@@ -66,7 +70,11 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 		}
 		return nil, s.Projects.Change(r.PathValue("id"), a.Code, a.Self, team, a.Sure)
 	})
-	handle("DELETE "+at+"/{id}", func(r *http.Request, _ projectAsk) (any, error) { return nil, s.Projects.Stop(r.PathValue("id")) })
+	handle("DELETE "+at+"/{id}", func(r *http.Request, a projectAsk) (any, error) {
+		err := s.Projects.Stop(r.PathValue("id"))
+		s.over(a.Link, err == nil)
+		return nil, err
+	})
 	handle("POST "+at+"/{id}/invitations", func(r *http.Request, _ projectAsk) (any, error) {
 		link, one, err := s.Projects.Invite(r.Context(), r.PathValue("id"))
 		return map[string]any{"link": link, "id": one.ID, "until": one.Until}, err
@@ -78,7 +86,12 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 		number, _ := strconv.Atoi(r.PathValue("number"))
 		return nil, s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
 	})
-	handle("POST "+at+"/look", func(r *http.Request, a projectAsk) (any, error) { return s.Projects.Look(r.Context(), a.Link) })
+	handle("POST "+at+"/look", func(r *http.Request, a projectAsk) (any, error) {
+		one, err := s.Projects.Look(r.Context(), a.Link)
+		var no project.Refusal
+		s.over(a.Link, errors.As(err, &no) && no.Status == http.StatusGone)
+		return one, err
+	})
 	handle("POST "+at+"/join", func(r *http.Request, a projectAsk) (any, error) {
 		return nil, s.Projects.Join(r.Context(), a.ID, a.You, a.Team, a.Self != nil && *a.Self)
 	})
@@ -92,4 +105,12 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	handle("POST "+at+"/free", func(_ *http.Request, a projectAsk) (any, error) {
 		return nil, s.Projects.Release(project.Writer{}, a.Project, a.Number, a.Text)
 	})
+}
+
+// over notes that the invitation with which Agenity was started needs no answer any more: the
+// person said no, or nobody can use it now. After a yes the project itself says so.
+func (s *Server) over(link string, is bool) {
+	if is && link != "" && link == s.Invitation {
+		s.invitationOver.Store(true)
+	}
 }
