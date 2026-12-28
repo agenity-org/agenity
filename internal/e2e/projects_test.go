@@ -213,7 +213,7 @@ func TestTwoAgenitiesWorkOnOneProject(t *testing.T) {
 		s := ada.project()
 		if len(s.Work) == 1 && s.Work[0].Commit != "" {
 			pull = s.Work[0].Pull
-			ada.does("project_ticket", map[string]any{"do": "accept", "number": 1, "commit": s.Work[0].Commit, "text": "Thank you"})
+			ada.does("project_ticket", map[string]any{"do": "accept", "number": 1, "commit": s.Work[0].Commit, "into": "main", "text": "Thank you"})
 		}
 		return pull > 0
 	})
