@@ -986,6 +986,31 @@ func TestAPushThatNobodyCanRead(t *testing.T) {
 			t.Errorf("%s goes on", name)
 		}
 	}
+	// Of what a push can ask the server for, that goes on with which git itself pushes.
+	asks := func(words string) *noPush {
+		_, no := readPush(strings.NewReader(line(zero+" "+one+" refs/heads/x\x00"+words)+"0000PACK"), "refs/heads/x")
+		return no
+	}
+	for _, words := range []string{
+		"", " report-status-v2 side-band-64k quiet atomic object-format=sha1 agent=git/2.43.0-Linux session-id=1a-2b\n",
+	} {
+		if no := asks(words); no != nil {
+			t.Errorf("%q is refused: %s", words, no.why)
+		}
+	}
+	for words, why := range map[string]string{
+		"push-options":          "without options",
+		"push-options=1":        "without options",
+		"push-options=":         "without options",
+		"quiet\tpush-options":   "without options",
+		"merge-it":              "does not know",
+		"agent=git\x00merge-it": "does not know",
+		"quiet=merge-it":        "does not know",
+	} {
+		if no := asks("report-status " + words); no == nil || !no.report || len(no.refs) != 1 || !strings.Contains(no.why, why) {
+			t.Errorf("%q: %+v, want a report that says %q", words, no, why)
+		}
+	}
 	// A program that hears no report gets the sentence.
 	_, no = readPush(strings.NewReader(line(zero+" "+one+" refs/heads/main\x00")+"0000"), "refs/heads/x")
 	res := httptest.NewRecorder()
