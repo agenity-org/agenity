@@ -38,7 +38,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: The Helm chart names the images of this version
         if: startsWith(github.ref, 'refs/tags/v')
-        run: grep -qx "appVersion: ${GITHUB_REF_NAME#v}" deploy/chart/Chart.yaml
+        run: |
+          grep -qx "appVersion: ${GITHUB_REF_NAME#v}" deploy/chart/Chart.yaml
       - name: Name it
         run: |
           tag=latest
