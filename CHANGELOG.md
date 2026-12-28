@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-28
+
+**What to do:** nothing.
+
 ### Added
 
 - **Join a project of somebody else with one command:** `agenity run --invitation '<link>'`. After the setup the page shows whose project it is, and your yes also starts a lead that works for it.
