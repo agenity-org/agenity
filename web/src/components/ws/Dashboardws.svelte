@@ -122,7 +122,7 @@
   // ---- chrome / overlays ----
   let theme = $state('dark');
   let fontSize = $state(14);
-  let showSettings = $state(false);
+  let showSettings = $state(''); // the section with which they open, '' when they are closed
   let showProjects = $state(false);
   let showWizard = $state(false);
   let showStart = $state(false); // the conversation with a new lead, over the panes
@@ -1045,7 +1045,7 @@
     if (editTeam) { editTeam = null; return; }
     if (showWizard) { onWizardClose(); return; }
     if (showStart) { showStart = false; return; }
-    if (showSettings) { showSettings = false; return; }
+    if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
     if (userMenuOpen || overflowOpen || viewsMenuOpen) { closeAllMenus(); return; }
     if (renamingId) { cancelRename(); return; }
@@ -1257,6 +1257,8 @@
     if (!takesToken) keepToken('');
     const url = new URL(location.href);
     if (url.searchParams.has('token')) { url.searchParams.delete('token'); history.replaceState(null, '', url.toString()); }
+    // From a sign-in at a Git server that began in the settings (lib/git.js).
+    if (url.searchParams.get('settings') === 'accounts') { showSettings = 'accounts'; url.searchParams.delete('settings'); history.replaceState(null, '', url.toString()); }
 
     // Load persisted workspaces, else seed the 3 defaults.
     const loaded = T.loadWorkspaces();
@@ -1399,7 +1401,7 @@
                 <div class="um-sep"></div>
                 {#if takesToken}<div class="um-head">Signed in</div>{/if}
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showProjects = true; }}>⚭ Projects</button>
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showSettings = true; }}>⚙ Settings</button>
+                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showSettings = 'appearance'; }}>⚙ Settings</button>
                 {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
             {/if}
@@ -1455,7 +1457,7 @@
               <div class="user-menu" role="menu">
                 {#if takesToken}<div class="um-head">Signed in</div>{/if}
                 <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showProjects = true; }}>⚭ Projects</button>
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showSettings = true; }}>⚙ Settings</button>
+                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showSettings = 'appearance'; }}>⚙ Settings</button>
                 {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
               </div>
             {/if}
@@ -1550,7 +1552,7 @@
     {/if}
 
     {#if showSettings}
-      <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} onclose={() => (showSettings = false)} />
+      <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} begin={showSettings} onclose={() => (showSettings = '')} />
     {/if}
 
     {#if showStart}

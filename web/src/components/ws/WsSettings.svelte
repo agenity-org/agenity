@@ -25,6 +25,7 @@
   bridge calm CSS tokens. ESC closes the modal (root owns the listener).
 -->
 <script>
+  import { untrack } from 'svelte';
   import SetupModels from '../setup/SetupModels.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import SetupPlaces from '../setup/SetupPlaces.svelte';
@@ -43,11 +44,12 @@
     sessions = [],
     teams = [],
     focusedSession = null,
+    begin = 'appearance', // the section that is open first
     onclose = () => {},
   } = $props();
 
   const API = '/api/v1';
-  let section = $state('appearance');
+  let section = $state(untrack(() => begin));
 
   // The parts of the setup that stand together; the voice has a section of its own.
   const PARTS = [SetupModels, SetupGit, SetupPlaces];

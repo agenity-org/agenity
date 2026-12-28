@@ -1,5 +1,5 @@
 // The Git accounts of a person and the repositories that they see.
-import { ask } from './setup.js';
+import { ask, stepOfAddress } from './setup.js';
 
 /** The server of an address, as a person knows it. */
 export function hostOf(address) {
@@ -15,6 +15,29 @@ export async function repositoriesOf(account) {
   const { orgs } = await ask('/discovery/?token-id=' + encodeURIComponent(account.id));
   return (orgs || []).flatMap((o) => o.repos || [])
     .map((r) => ({ account: account.id, on: account.name, full_name: r.full_name, name: r.full_name.split('/').at(-1), clone_url: r.clone_url }));
+}
+
+/**
+ * Leaves for a Git server of the installation, where the person signs in and agrees. It sends
+ * them back to this part of the page, with one word in the address (howItWas).
+ */
+export async function signInAt(server) {
+  const { address } = await ask('/git-accounts/sign-in', 'POST', { server, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
+  location.assign(address);
+}
+const HOW = {
+  connected: 'You signed in, and your account is connected.',
+  refused: 'You did not agree there, so nothing is connected.',
+  again: 'This sign-in was too old, or it did not begin in this browser. Nothing is connected. Try it once more.',
+  failed: 'The sign-in did not work, and nothing is connected. Try it once more. If it stays so, connect with a token.',
+};
+/** How a sign-in was from which the person comes back: { good, words }, else null. It says it once. */
+export function howItWas() {
+  const url = new URL(location.href), how = url.searchParams.get('git');
+  if (!Object.hasOwn(HOW, how ?? '')) return null;
+  url.searchParams.delete('git');
+  history.replaceState(history.state, '', url);
+  return { good: how === 'connected', words: HOW[how] };
 }
 
 export const EMBEDDED = 'embedded'; // the ID of the built-in Git server as an account

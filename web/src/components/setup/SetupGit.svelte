@@ -11,7 +11,7 @@
   import Entry from './Entry.svelte';
   import GitAccountForm from './GitAccountForm.svelte';
   import { ask } from '../../lib/setup.js';
-  import { EMBEDDED, hostOf } from '../../lib/git.js';
+  import { EMBEDDED, hostOf, howItWas, signInAt } from '../../lib/git.js';
   import './setup.css';
 
   let { onchange = () => {} } = $props();
@@ -26,15 +26,19 @@
 
   let git = $state(null);
   let error = $state('');
-  let news = $state('');
+  const back = howItWas(); // from a sign-in at a Git server
+  let news = $state(back?.good ? back.words : '');
+  let trouble = $state(back && !back.good ? back.words : '');
   async function load() {
     error = '';
     try {
       git = (await ask('/setup')).git;
-      if (!git.accounts.length && !what) what = brought();
+      if (!what && (trouble || !git.accounts.length)) what = brought();
+      if (trouble && what) open = true;
     } catch (e) { error = e?.message || String(e); }
   }
-  $effect(() => { load(); });
+  let words = $state(null);
+  $effect(() => { load().then(tick).then(() => { if (back) words?.focus(); }); }); // it can be far down in the settings
 
   let open = $state(false);
   let what = $state(null); // { kind, address, signIn } of the account to connect
@@ -43,13 +47,20 @@
     const s = git.servers.find((s) => !git.accounts.some((a) => hostOf(a.address) === hostOf(s.address)));
     return s ? of(s) : null;
   };
-  const of = (s) => ({ kind: s.kind, address: s.address, signIn: s.sign_in });
+  const of = (s) => ({ kind: s.kind, address: s.address, signIn: s.sign_in ? s.id : '' });
+  // Where the person of an account signs in again, for an account that began so.
+  const door = (a) => a.sign_in && git.servers.find((s) => s.sign_in && s.kind === a.kind && hostOf(s.address) === hostOf(a.address));
+  async function again(server) {
+    news = trouble = '';
+    try { await signInAt(server.id); } catch (e) { trouble = e?.message || String(e); }
+  }
   const adding = $derived(open || (!!git && !git.accounts.length));
   let adder = $state(null);
 
   async function changed(words) {
     open = false;
     what = null;
+    trouble = '';
     news = words;
     await load();
     onchange();
@@ -82,18 +93,23 @@
   {#if git?.accounts.length}
     <ul class="entries" aria-label="Connected Git accounts">
       {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : `${named(a.kind)}${a.name.includes(hostOf(a.address)) ? '' : ` at ${hostOf(a.address)}`}`} installation={a.installation} remove={remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : `${named(a.kind)}${a.name.includes(hostOf(a.address)) ? '' : ` at ${hostOf(a.address)}`}`} says={a.ended ? 'Sign-in ended' : ''} wrong={a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={`New projects on ${a.name}`} /> for new projects</label>
           {/if}
-          {#if !a.installation}
+          {#if door(a)}
+            <button class="link" type="button" aria-label={`Sign in again for ${a.name}`} onclick={() => again(door(a))}>Sign in again</button>
+          {:else if !a.installation}
             <button class="link" type="button" aria-label={`New token for ${a.name}`} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address }; }}>New token</button>
           {/if}
         </Entry>
       {/each}
     </ul>
   {/if}
-  <p role="status" hidden={!news}>{news}</p>
+  <div bind:this={words} tabindex="-1">
+    <p role="status" hidden={!news}>{news}</p>
+    {#if trouble}<p class="bad" role="alert">{trouble}</p>{/if}
+  </div>
 
   {#if git?.accounts.length}
     <p><button bind:this={adder} class="link" type="button" aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? 'Close' : 'Add a Git account'}</button></p>
