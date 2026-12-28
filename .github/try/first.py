@@ -59,7 +59,8 @@ open(at + '/app.ini', 'w').write(f'RUN_MODE = prod\n[server]\nHTTP_ADDR = 0.0.0.
 run = f'cd {at} && GITEA_WORK_DIR={at}/work HOME={at}/work ./gitea --config {at}/app.ini '
 must(run + 'migrate'); must(run + 'admin user create --username ada --email ada@example.org --password made-up-word-1 --must-change-password=false')
 TOKEN = must(run + 'admin user generate-access-token --username ada --token-name agenity --scopes read:user,read:organization,write:repository,write:issue,write:user --raw').split('\n')[-1]
-subprocess.Popen(run + f'web > {at}/log 2>&1', shell=True, start_new_session=True)
+# its shell must not hold the output of this walk: who reads that would wait for ever
+subprocess.Popen(run + 'web', shell=True, start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(at + '/log', 'w'), stderr=subprocess.STDOUT)
 if not until(60, lambda: ask('GET', GIT + '/api/healthz')[0] == 200): sys.exit('Gitea does not answer')
 hub = lambda p: json.loads(ask('GET', GIT + '/api/v1' + p, TOKEN)[1])
 
@@ -136,7 +137,7 @@ def walk(page):
     t = time.time(); must('docker restart -t 30 work'); around(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
     page.wait_for_timeout(4000); shot('after-restart'); out(page.get_by_test_id('setup').count() == 0, 'the four steps are not asked again')
-    page.get_by_role('tab', name='Talk').click(); out(page.get_by_test_id('transcript-row').filter(has_text='Finished.').count(), 'the conversation is still there')
+    page.get_by_role('tab', name='Talk').click(); row = page.get_by_test_id('transcript-row'); row.filter(has_text='Finished.').first.wait_for(timeout=soon); out(row.count() == 6, 'the conversation is still there', row.count())
     box = page.get_by_test_id('transcript-compose'); box.fill('Once more: ' + GOAL); page.get_by_test_id('transcript-send').click()
     out(until(240, lambda: len(hub(at_ + '/issues?state=all')) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in hub(at_ + '/issues?state=all')]); shot('works-on')
     page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(1500); shot('phone'); w = page.evaluate('document.documentElement.scrollWidth'); out(w <= 390, 'it fits on a phone', w)
@@ -153,4 +154,11 @@ with sync_playwright() as p:
         page.screenshot(path='shots/99-failed.png'); out(False, 'the person cannot go on', f'{type(e).__name__} {e}'[:300]); print(page.locator('body').inner_text()[:3000])
         print(sh('docker exec work tail -n 12 /tmp/said.txt').stdout[:6000]); print(sh("docker exec work sh -c 'cut -d\" \" -f2- /tmp/asked.txt | sort | uniq -c | sort -rn | head -20'").stdout)
 print(sh('docker logs work 2>&1 | grep -v "eyJ" | grep -iE "error|fail|warn|cannot|refus" | cut -c1-240 | tail -25').stdout)
+# three more agents that are signed in: do they leave the half processor free again?
+cpu = lambda: int(sh('docker exec work cat /sys/fs/cgroup/cpu.stat').stdout.split()[1]) / 1e6
+if not bad:
+    made = [ask('POST', B + '/api/v1/sessions', body={'name': f'load-{i}', 'agent': 'claude-code'}) for i in range(3)]; last, each = cpu(), []
+    for _ in range(5): time.sleep(15); now = cpu(); each.append(round(now - last, 1)); last = now
+    out(all(c == 200 for c, _ in made) and len(agents()) == 4 and each[-1] < 2, 'three more agents start, and then the processor is free: its seconds in each 15 s (7.5 is all)', [each, sorted(agents()), [r[:120] for c, r in made if c != 200]])
+heard = [e for e in api('/api/v1/events?limit=500').get('events') or [] if e.get('kind') == 'tool_refused']; out(not heard, 'no agent was refused a tool', [e.get('body') for e in heard])
 print('RESULT first', 'BAD: ' + '; '.join(bad) if bad else 'nothing BAD'); sys.exit(bool(bad))

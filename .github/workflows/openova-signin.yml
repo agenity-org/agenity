@@ -8,13 +8,13 @@ jobs:
     timeout-minutes: 30
     permissions: {contents: read, packages: read}
     env:
-      REF: "img" # a published image, or "img": then it is built here from this commit
-      AGENITY: "34ac29e0274e1750ec9329a39af2eaf5297473d6"
+      REF: "ghcr.io/agenity-org/agenity:openova-0.18.1-760e447a@sha256:637f748784d5d62bb7218c69406286034f36bbb6eafe39e424dbda913bf6a151" # a published image, or "img": then it is built here from this commit
+      AGENITY: ""
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "5178960f0f4b6e7efb8e9cb0dbd0dd6de18d694e", path: openova}
+        with: {repository: openova-io/openova, ref: "78754e19f1f1dcaf230b50a69fcff8d336e733a6", path: openova}
       - if: env.REF == 'img'
         run: docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
       - if: env.REF != 'img'

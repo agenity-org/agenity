@@ -53,7 +53,7 @@ def leads(b):
     knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(told[at]['content'])))
     got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
     if not knock: return PLAIN
-    name = lambda n: next((t for t in tools if t == n or t.endswith('_' + n)), n)
+    name = lambda n: min((t for t in tools if t == n or t.endswith('_' + n)), key=len, default=n)
     if len(got) < len(knock): return name('get_task'), {'taskID': knock[len(got)][0]}
     way = next((w(knock[-1][1]) for words, w in WAYS if re.search(words, got[len(knock) - 1])), []); n = len(got) - len(knock)
     return (name(way[n][0]), way[n][1]) if n < len(way) else PLAIN
