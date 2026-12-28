@@ -99,11 +99,12 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await press(page, 'Next');
     await isOpen(page, 'Voice');
     await look('voice');
-    // What is picked counts, also without "Use this".
+    // What is picked counts, also without "Switch it on".
+    await part(page, 'Voice').getByText('More voices').click();
     await part(page, 'Voice').getByRole('radio', { name: /^Your own service/ }).check();
     await press(page, 'Go to your lead');
-    await expect(part(page, 'Voice').getByRole('alert')).toContainText('Fill in what is missing for this voice');
-    await part(page, 'Voice').getByRole('radio', { name: /^The small voice/ }).check();
+    await expect(part(page, 'Voice').getByRole('alert')).toContainText('Fill in what is missing, or choose another voice.');
+    await part(page, 'Voice').getByRole('radio', { name: /^Private voice/ }).check();
     await press(page, 'Go to your lead');
 
     await expect(lead(page)).toBeVisible();

@@ -4,6 +4,16 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-28
+
+**What to do:** nothing. What you chose before stays.
+
+### Changed
+
+- **Choosing a voice is one question now:** no voice, your browser's voice, or a natural voice. A click is enough. A voice asks only for what it lacks, in its own card, with a link to where you get it, and says there how it goes. Everything else is under "More voices". The questions where it should run and who listens and who speaks are gone from the page.
+- **The voices have plain names and prices:** "Private voice" was "The small voice", "Natural voice" was "The better voice".
+- **The page says before the choice what your browser cannot do,** for example that Firefox cannot listen.
+
 ## [0.21.0] — 2026-12-28
 
 **What to do:** nothing.

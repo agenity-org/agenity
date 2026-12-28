@@ -20,7 +20,7 @@ import (
 func noVoiceOutside(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: The better voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"http://127.0.0.1:1\", account: iogrid-api}]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"http://127.0.0.1:1\", account: iogrid-api}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	program := `{image: "voice:1", memory_mib: 1, cores: 1}`
@@ -105,7 +105,7 @@ func TestAPersonChoosesTheVoice(t *testing.T) {
 		"{": "This is no choice of a voice.",
 		`{"listen":{"voice":"own","place":"service"}}`:                                               "The address of the service is missing.",
 		`{"speak":{"voice":"own","place":"service"},"own":{"address":"` + first + `","speak":"mo"}}`: "The model that speaks or its voice is missing.",
-		`{"speak":{"voice":"better","place":"iogrid"}}`:                                              "The better voice cannot be used yet: ioGrid does not answer.",
+		`{"speak":{"voice":"better","place":"iogrid"}}`:                                              "Natural voice cannot be used yet: ioGrid does not answer.",
 		mine("javascript:alert(1)", ""):                                                              `"javascript:alert(1)" is no address, such as https://voice.example.com/v1.`,
 		`{"listen":{"voice":"small","place":"moon"}}`:                                                `There is no voice "small" at "moon" for this.`,
 	} {
@@ -175,7 +175,7 @@ func TestAVoiceThatIsNotReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Body.Close()
-	if b, _ := io.ReadAll(r.Body); r.StatusCode != 502 || !strings.Contains(string(b), "The small voice is not ready. ") {
+	if b, _ := io.ReadAll(r.Body); r.StatusCode != 502 || !strings.Contains(string(b), "Private voice is not ready. ") {
 		t.Errorf("%d %s", r.StatusCode, b)
 	}
 }

@@ -17,6 +17,8 @@ type Voice struct {
 	About string `yaml:"about" json:"about"`           // how good it is, in one sentence
 	Needs string `yaml:"needs" json:"needs,omitempty"` // of the computer
 	Costs string `yaml:"costs" json:"costs,omitempty"`
+	// Suggest: the page shows it at first. The others are folded away under "More voices".
+	Suggest bool `yaml:"suggest" json:"suggest,omitempty"`
 	// Listens and Speaks are the two halves. One of them may be missing.
 	Listens *VoiceHalf `yaml:"listens" json:"listens,omitempty"`
 	Speaks  *VoiceHalf `yaml:"speaks" json:"speaks,omitempty"`

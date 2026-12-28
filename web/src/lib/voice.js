@@ -7,6 +7,9 @@ const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRe
 /** What a person has to know about who turns their speech into text. */
 export const listenerSays = (name) => name ? `${name} turns your speech into text.` : "Your browser turns your speech into text. Chrome, for example, sends the sound to Google for that.";
 
+/** What this browser can do itself. */
+export const browserCan = () => ({ listens: !!Listener(), reads: !!globalThis.speechSynthesis });
+
 /** The language that a person speaks here: what they chose last, else the one of the browser. */
 export function spokenLanguage() {
   const all = [...new Set(navigator.languages || [navigator.language])];

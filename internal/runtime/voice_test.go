@@ -77,7 +77,7 @@ func nobodyThere(t *testing.T) string {
 }
 
 func betterAt(address string) string {
-	return "version: agenity.org/v1\nkind: voice\nid: better\nname: The better voice\nabout: Better.\nlistens: {model: ear}\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"" + address + "\", account: iogrid-api}]\n"
+	return "version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nlistens: {model: ear}\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"" + address + "\", account: iogrid-api}]\n"
 }
 
 func (e *engine) file(name string) string { return filepath.Join(e.dir, name) }
@@ -324,7 +324,7 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 	shows(VoiceReady, "")
 	live.Store(false)
 	clear(r.voice.asked)
-	if st := r.Voice(); st.Speak.State != VoiceFailed || st.Speak.Reason != "The better voice does not answer." || st.Listen.State != VoiceReady {
+	if st := r.Voice(); st.Speak.State != VoiceFailed || st.Speak.Reason != "Natural voice does not answer." || st.Listen.State != VoiceReady {
 		t.Errorf("when it goes away: %+v", st)
 	}
 	if e.starts() > 0 {
@@ -367,7 +367,7 @@ func TestTheSmallVoiceRunsHere(t *testing.T) {
 	if how(r) != "ready ready" || e.starts() != 1 {
 		t.Errorf("%s after %d starts", how(r), e.starts())
 	}
-	if now, _, done := r.Speech(speech.Speaks); now.Name != "The small voice" || !slices.Equal(now.Languages, []string{"en"}) {
+	if now, _, done := r.Speech(speech.Speaks); now.Name != "Private voice" || !slices.Equal(now.Languages, []string{"en"}) {
 		t.Errorf("who speaks: %+v", now)
 	} else {
 		done()
