@@ -154,5 +154,11 @@ with sync_playwright() as p:
         page.screenshot(path='shots/99-failed.png'); out(False, 'the person cannot go on', f'{type(e).__name__} {e}'[:300]); print(page.locator('body').inner_text()[:3000])
         print(sh('docker exec work tail -n 12 /tmp/said.txt').stdout[:6000]); print(sh("docker exec work sh -c 'cut -d\" \" -f2- /tmp/asked.txt | sort | uniq -c | sort -rn | head -20'").stdout)
 print(sh('docker logs work 2>&1 | grep -v "eyJ" | grep -iE "error|fail|warn|cannot|refus" | cut -c1-240 | tail -25').stdout)
+# three more agents that are signed in: do they leave the half processor free again?
+cpu = lambda: int(sh('docker exec work cat /sys/fs/cgroup/cpu.stat').stdout.split()[1]) / 1e6
+if not bad:
+    made = [ask('POST', B + '/api/v1/sessions', body={'name': f'load-{i}', 'agent': 'claude-code'}) for i in range(3)]; last, each = cpu(), []
+    for _ in range(5): time.sleep(15); now = cpu(); each.append(round(now - last, 1)); last = now
+    out(all(c in (200, 201) for c, _ in made) and len(agents()) == 4 and each[-1] < 2, 'three more agents start, and then the processor is free: its seconds in each 15 s (7.5 is all)', [each, sorted(agents()), [r[:120] for c, r in made if c not in (200, 201)]])
 heard = [e for e in api('/api/v1/events?limit=500').get('events') or [] if e.get('kind') == 'tool_refused']; out(not heard, 'no agent was refused a tool', [e.get('body') for e in heard])
 print('RESULT first', 'BAD: ' + '; '.join(bad) if bad else 'nothing BAD'); sys.exit(bool(bad))
