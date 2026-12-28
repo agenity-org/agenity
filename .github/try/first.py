@@ -93,7 +93,7 @@ def walk(page):
     page.goto(B + '/?token=sso')  # the bare address, as a person types it
     setup = page.get_by_test_id('setup'); setup.wait_for(timeout=soon); shot('setup')
     out(urllib.parse.urlsplit(page.url).path == '/app/', 'the bare address opens the setup', page.url)
-    part = lambda name: setup.get_by_role('region', name=re.compile('^' + name))
+    part = lambda name: setup.get_by_role('region', name=re.compile('^' + name)).first
     step = lambda name: setup.get_by_role('button', name=re.compile('^' + name))
     go = lambda name='Next': setup.get_by_role('button', name=name, exact=True).click()
 
