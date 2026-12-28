@@ -11,6 +11,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Fixed
 
 - **The images of the version are there.** GitHub could not read the file that builds them, so 0.18.0 has none: not of Agenity, not of the agents and not of the hub.
+- **The hub does not start with an option that it does not know.** It wrote that down and went on without it. `--help` ends too.
 
 ## [0.18.0] — 2026-12-28
 
