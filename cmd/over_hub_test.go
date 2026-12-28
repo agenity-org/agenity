@@ -29,6 +29,7 @@ type homeOnAHub struct {
 	key  ed25519.PrivateKey
 	url  string
 	hub  atomic.Pointer[rooms.Hub]
+	ends func()       // the connections to the hub, as when it ends
 	went atomic.Int64 // what the hub got to read
 }
 
@@ -41,7 +42,7 @@ func newHomeOnAHub(t *testing.T) *homeOnAHub {
 		h.hub.Load().ServeHTTP(w, r)
 	}))
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
-	h.url = srv.URL
+	h.url, h.ends = srv.URL, srv.CloseClientConnections
 	var err error
 	if h.Host, err = line.NewHost(h.key); err != nil {
 		t.Fatal(err)
@@ -203,6 +204,7 @@ func TestAContainerFindsHomeAfterTheHubStartedAgain(t *testing.T) {
 	cut, _ := atHome(t, h.invites("ada"))
 	h.comesIn(t, "ada", start)
 	h.hub.Store(rooms.NewHub())
+	h.ends()
 	start = time.Now()
 	cut()
 	h.comesIn(t, "ada", start)
