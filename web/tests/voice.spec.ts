@@ -128,6 +128,23 @@ test("the natural voice asks for one click and a yes at ioGrid, and nobody types
   await expect(box(page)).not.toContainText("In use");
 });
 
+test("a page that is loaded again while ioGrid asks still sees the yes", async ({ page, context }) => {
+  await context.route("https://iogrid.example/**", (route) => route.fulfill({ body: "" }));
+  await opens(page);
+  await choice(page);
+  await pick(page, NATURAL);
+  await press(page, "Connect ioGrid").click();
+  await expect(card(page, NATURAL)).toContainText("Say yes on the page of ioGrid.");
+  await page.reload();
+  await choice(page);
+  await pick(page, NATURAL);
+  await expect(card(page, NATURAL)).toContainText("Say yes on the page of ioGrid. It shows the code ABCD.");
+  api.connects("yes");
+  await expect(press(page, "Switch it on")).toBeVisible();
+  await press(page, "Switch it on").click();
+  await expect(state(page)).toHaveText("It is ready.");
+});
+
 test("who picks another voice while ioGrid asks keeps that one", async ({ page, context }) => {
   await context.route("https://iogrid.example/**", (route) => route.fulfill({ body: "" }));
   await opens(page);

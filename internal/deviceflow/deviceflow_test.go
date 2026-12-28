@@ -18,12 +18,13 @@ func service(t *testing.T, code string, answers ...string) (base string, asked *
 	t.Cleanup(func() { second = time.Second })
 	asked = &[]map[string]string{}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
 		var q map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&q)
+		if q["device_code"] == "none" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+			return
+		}
 		*asked = append(*asked, q)
 		if r.URL.Path == "/device/code" {
 			_, _ = io.WriteString(w, code)

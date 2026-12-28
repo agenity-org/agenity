@@ -135,7 +135,11 @@ func (s *Server) voiceConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.rt.ConnectVoice(r.Context(), pick, func(kind, label, key string) error {
-		_, err := s.Vault.Set("", kind, label, "", key)
+		id := "" // or that of the newest, which counts: it is refused by now, and nobody needs it again
+		for _, before := range s.Vault.ListByProvider(kind) {
+			id = before.ID
+		}
+		_, err := s.Vault.Set(id, kind, label, "", key)
 		return err
 	})
 	if err != nil {

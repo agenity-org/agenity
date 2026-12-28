@@ -80,8 +80,9 @@
   function shows(next) {
     rest();
     now = next;
-    const v = voiceOf(waits), asked = v && placeOf(v).connect?.url;
-    if (v && !asked) {
+    const asks = (v) => !!placeOf(v).connect?.url;
+    const v = voiceOf(waits), asked = voices.some(asks); // also by a page that was loaded again since
+    if (v && !asks(v)) {
       const good = !placeOf(v).needs_key;
       waits = "";
       if (good && picked === v.id && plain(v.id)) { save(); return; } // connected: that is what they wanted it for

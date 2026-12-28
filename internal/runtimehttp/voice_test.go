@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
@@ -177,5 +180,66 @@ func TestAVoiceThatIsNotReady(t *testing.T) {
 	defer r.Body.Close()
 	if b, _ := io.ReadAll(r.Body); r.StatusCode != 502 || !strings.Contains(string(b), "Private voice is not ready. ") {
 		t.Errorf("%d %s", r.StatusCode, b)
+	}
+}
+
+// The account at ioGrid is connected with a yes there: twice, and still one key is kept. The page
+// never gets it.
+func TestAPersonConnectsTheAccountForTheVoice(t *testing.T) {
+	var given atomic.Int32
+	grid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/device/code" {
+			_, _ = io.WriteString(w, `{"device_code":"d","user_code":"ABCD","verification_uri":"https://grid.example/yes","expires_in":60,"interval":1}`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"access_token":"grid-key-%d"}`, given.Add(1))
+	}))
+	defer grid.Close()
+	h, dir := newHousehold(t), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \""+grid.URL+"\", account: iogrid-api, connect: \""+grid.URL+"/device\", scope: ai}]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	v, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.person.Vault = v
+	h.rt.SetVault(keysOf{v})
+	door := httptest.NewServer(h.person.Handler())
+	defer door.Close()
+	connect := func(body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", door.URL+"/api/v1/voice/connect", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, strings.TrimSpace(string(b))
+	}
+	for n := int32(1); n <= 2; n++ {
+		if code, said := connect(`{"voice":"better","place":"iogrid"}`); code != 200 || said != `{"url":"https://grid.example/yes","code":"ABCD"}` {
+			t.Fatalf("%d %s", code, said)
+		}
+		want := fmt.Sprintf("grid-key-%d", n)
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if all := v.ListByProvider("iogrid-api"); len(all) == 1 {
+				if key, _ := v.GetValue(all[0].ID); key == want && all[0].Label == "ioGrid" {
+					break
+				}
+			}
+			if time.Now().After(end) {
+				t.Fatalf("no %s: %+v", want, v.ListByProvider("iogrid-api"))
+			}
+		}
+	}
+	if code, said := connect(`{"voice":"browser","place":"browser"}`); code != 502 || !strings.Contains(said, "There is no account to connect for this voice.") {
+		t.Errorf("the voice of the browser: %d %s", code, said)
+	}
+	if code, _ := connect(`x`); code != 400 {
+		t.Errorf("no voice: %d", code)
 	}
 }
