@@ -10,12 +10,12 @@ jobs:
     strategy: {fail-fast: false, matrix: {git: [given, builtin]}}
     env:
       REF: "img" # a published image, or "img": then it is built here from this commit
-      AGENITY: "67cf0f5e4088bc38a4030b35553dd30408f935f7"
+      AGENITY: "7ac486f85b69c13d223d4f632870b1c246688302"
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "8135db1f312f45a0788aa997d6ebcca6a75bd75b", path: openova}
+        with: {repository: openova-io/openova, ref: "87c31e51cfd642eba9a5de50224b85ed13acefee", path: openova}
       - if: env.REF == 'img'
         env: {TOKEN: "${{ github.token }}", IMAGE: ghcr.io/agenity-org/agenity, BASE_OF: 2026-12, CLAUDE: 2.1.357, SEED: "ghcr.io/agenity-org/agenity:openova-0.20.0-99de8cd2@sha256:f9873fe63283e6eca98370bb8d55099a21be86e724ff3573338e55200d926627"}
         run: |

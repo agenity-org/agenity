@@ -16,8 +16,12 @@ def run(*a, may_fail=False):
         sys.exit(f'{" ".join(a)[:200]}: {x.returncode}\n{x.stdout[-1500:]}{x.stderr[-1500:]}')
     return '' if x.returncode else x.stdout
 
+def plain(ref):
+    """skopeo takes a tag or a digest, and not both"""
+    return re.sub(r':[^:@/]+@', '@', ref)
+
 def manifest(ref):
-    m = json.loads(run('skopeo', 'inspect', '--raw', 'docker://' + ref))
+    m = json.loads(run('skopeo', 'inspect', '--raw', 'docker://' + plain(ref)))
     if 'manifests' in m:
         one = [d for d in m['manifests'] if d.get('platform', {}).get('architecture') == 'amd64']; assert len(one) == 1, m
         return manifest(re.sub(r'(:[^:@/]+)?(@.*)?$', '', ref) + '@' + one[0]['digest'])
@@ -26,7 +30,7 @@ def manifest(ref):
 def cut(seed, tag):
     """the layers of seed below the program, under tag; every one stays as it is"""
     d = 'base-of-seed'; shutil.rmtree(d, ignore_errors=True)
-    run('skopeo', 'copy', '-q', '--override-arch', 'amd64', '--override-os', 'linux', 'docker://' + seed, 'dir:' + d)
+    run('skopeo', '--override-arch', 'amd64', '--override-os', 'linux', 'copy', '-q', 'docker://' + plain(seed), 'dir:' + d)
     m = json.load(open(d + '/manifest.json')); c = json.load(open(f"{d}/{m['config']['digest'][7:]}"))
     at = [i for i, h in enumerate(c['history']) if h.get('created_by', '').startswith('COPY /usr/local/bin/chepherd ')]
     assert len(at) == 1 and LAST in c['history'][at[0] - 1]['created_by'], [h.get('created_by', '')[:80] for h in c['history']]
