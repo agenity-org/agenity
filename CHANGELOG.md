@@ -4,6 +4,23 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-28
+
+**What to do:** nothing. If your agents run without containers and you want the built-in Git server, install the program `gitea`. Our image for OpenOva has it.
+
+### Added
+
+- **The built-in Git server is there without containers too,** for example in a Pod. It is the program `gitea`, reached only from its own machine, and connected from the beginning: you can start without an account at GitHub or elsewhere ([why so](docs/adr/0012-the-built-in-git-server-without-containers.md)).
+- **A GitHub of your company** is connected on the page: type its address, as with GitLab. That was possible only over the API.
+
+### Changed
+
+- **ioGrid is no longer a place where your agents run.** It never took any. People of ioGrid work on your project with an Agenity of their own, on their own computer and with their own subscription: invite them as you invite anybody ([why](docs/adr/0008-programs-run-in-places.md)). A key for ioGrid that you stored stays for the voice.
+
+### Fixed
+
+- **The last place for agents that is ticked says why it stays.** The message read as if none was chosen.
+
 ## [0.19.0] — 2026-12-28
 
 **What to do:** if you build the image of the agents yourself, build it again (`make agent-image`). For everybody else there is nothing to do. Going back to 0.18.1 works, but there you connect with a token, and an entry with `client_id_file` or `client_secret_file` is not read.

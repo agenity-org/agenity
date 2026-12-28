@@ -134,7 +134,7 @@ export async function standIn() {
     const text = (t: string, code: number) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(t); };
     if (path === '/api/v1/setup') {
       if (method === 'PUT') {
-        if (body.places && !body.places.length) return json({ error: 'Choose at least one place, for an agent has to run somewhere.' }, 422);
+        if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         Object.assign(s.chosen, body);
       }
       return json(setup());

@@ -1,6 +1,6 @@
 # Architecture of Agenity
 
-This is what the code of version 0.19.0 does (December 2026), written for a developer or operator who is new to it. The older
+This is what the code of version 0.20.0 does (December 2026), written for a developer or operator who is new to it. The older
 [V0.9.2-ARCHITECTURE.md](V0.9.2-ARCHITECTURE.md) is the design of June 2026, and parts of it were never built. Where the two disagree, this
 document describes the code. Its sections 2, 5, 22 and 23 (ideas), 6 (A2A methods) and 19 (hub) still help.
 
@@ -24,7 +24,7 @@ flowchart LR
   end
   agents --> models[Model vendors]
   daemon --> git[Git hosts]
-  far["Agents on other computers (Kubernetes, ioGrid)"] -- "one line for all" --> daemon
+  far["Agents on other computers (Kubernetes)"] -- "one line for all" --> daemon
   daemon -. "optional" .-> hub[Hub]
   other[Agenity of somebody else] -.-> hub
 ```
@@ -60,7 +60,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Phone apps | `mobile/ios/`, `mobile/android/` | Pre-release. They need that relay |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
-| The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)). ioGrid takes no agents yet |
+| The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
 | The program that creates Pods for them | `internal/pods/`, `cmd/pods.go` | Built, off by default. Tried in a real cluster (kind) with a stand-in for the model |
 
 ## 3. How an agent starts
@@ -263,7 +263,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
-| The built-in git server of `scripts/start.sh`, with its password | `embedded-gitea/` | Yes |
+| The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
@@ -463,8 +463,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited |
-| The hub of `--hub-url` | The daemon; the containers on ioGrid | When agents may run on ioGrid |
-| `build.iogrid.org` | The daemon | When a person connected an ioGrid workspace: what it takes, orders, states |
+| `build.iogrid.org` | The daemon | When a person chose the voice of ioGrid: what they say, and what is read out |
 | The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |
 

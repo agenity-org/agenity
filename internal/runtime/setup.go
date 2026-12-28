@@ -68,7 +68,7 @@ func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bo
 			}
 		}
 		if len(s.Places) == 0 {
-			return SetupRefusal("Choose at least one place, for an agent has to run somewhere.")
+			return SetupRefusal("One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.")
 		}
 	}
 	if gitAccount != nil {

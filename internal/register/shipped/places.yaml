@@ -17,19 +17,3 @@ trust: own
 internet: true
 levels: [standard]
 ready: true
----
-version: agenity.org/v1
-kind: place
-id: iogrid
-name: ioGrid
-about: Computers of other people, for little money. The owner of such a computer can read what runs there, so only work that may be public goes there.
-trust: stranger
-account: iogrid-api
-address: https://build.iogrid.org
-get_key: https://iogrid.org
-image: ghcr.io/agenity-org/agenity-agent # of the same version as Agenity
-usd_per_hour: 0.0096
-levels: [standard]
-# It does not take agents yet, and programs there reach nobody, so that none could call home.
-internet: false
-ready: false

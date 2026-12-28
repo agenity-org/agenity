@@ -83,6 +83,8 @@ func API(kind Kind, address string) string {
 	case home == "":
 	case kind == KindGitHub && strings.HasSuffix(home, "://github.com"):
 		return "https://api.github.com"
+	case kind == KindGitHub && strings.HasSuffix(home, ".ghe.com"): // GitHub runs it for one company
+		return strings.Replace(home, "://", "://api.", 1)
 	case kind == KindGitHub:
 		return home + "/api/v3"
 	case kind == KindGitLab:

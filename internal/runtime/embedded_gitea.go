@@ -1,4 +1,4 @@
-// Package runtime — embedded Gitea sidecar (#137).
+// Package runtime — embedded Gitea sidecar (#137). Without containers it is a program: gitea_program.go.
 //
 // When the operator picks "Embedded Gitea" in the spawn wizard, chepherd
 // boots a gitea/gitea container in the same inner-podman storage as the
@@ -56,10 +56,16 @@ var (
 	giteaStateDir string
 )
 
-// ReachesEmbeddedGitea says whether the daemon could reach that container. It shares
-// the network of the agents, so the daemon has to be there too. A network that the person
-// chose for the agents (CHEPHERD_CONTAINER_NETWORK) says nothing about that.
-func (r *Runtime) ReachesEmbeddedGitea() bool { return !r.sharedHome() && besideAgents() }
+// ReachesEmbeddedGitea says whether there is a built-in Git server here: where agents run
+// without containers the program gitea, else a container. That one shares the network of the
+// agents, so the daemon has to be there too. A network that the person chose for the agents
+// (CHEPHERD_CONTAINER_NETWORK) says nothing about that.
+func (r *Runtime) ReachesEmbeddedGitea() bool {
+	if r.sharedHome() {
+		return giteaProgram() != ""
+	}
+	return besideAgents()
+}
 
 // EnsureEmbeddedGitea returns a running embedded Gitea, booting it if
 // necessary. Thread-safe (sync.Mutex) — concurrent spawn requests share
@@ -75,6 +81,13 @@ func EnsureEmbeddedGitea(stateDir, repoName string) (*EmbeddedGiteaInfo, error) 
 	defer giteaMu.Unlock()
 
 	giteaStateDir = stateDir
+	if program := giteaProgram(); program != "" {
+		info, err := ensureGiteaProgram(stateDir, program, repoName)
+		if err != nil {
+			return nil, fmt.Errorf("the built-in Git server: %w", err)
+		}
+		return info, nil
+	}
 
 	// Embedded Gitea + every agent container run on the same host
 	// podman (sibling containers). podArgs is the flag prefix that
@@ -282,7 +295,7 @@ func ensureGiteaRepo(info *EmbeddedGiteaInfo, name string) error {
 	req, _ := http.NewRequest("POST", info.CloneURLBase+"/api/v1/user/repos", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth(info.AdminUser, info.AdminPass)
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -321,12 +334,12 @@ func splitGiteaPassword(out string) (pass, rest string) {
 
 // ─── persistent credential store ────────────────────────────────────────────
 //
-// $stateDir/embedded-gitea/credentials.json — mode 0600, owned by the
+// credentials.json in giteaDir — mode 0600, owned by the
 // chepherd process. Survives across restarts so the random admin
 // password isn't lost.
 
 func saveGiteaCredsToState(stateDir string, info *EmbeddedGiteaInfo) error {
-	p := filepath.Join(stateDir, "embedded-gitea", "credentials.json")
+	p := filepath.Join(giteaDir(stateDir), "credentials.json")
 	b, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
 		return err
@@ -335,7 +348,7 @@ func saveGiteaCredsToState(stateDir string, info *EmbeddedGiteaInfo) error {
 }
 
 func loadGiteaCredsFromState(stateDir string) (*EmbeddedGiteaInfo, error) {
-	p := filepath.Join(stateDir, "embedded-gitea", "credentials.json")
+	p := filepath.Join(giteaDir(stateDir), "credentials.json")
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return nil, err

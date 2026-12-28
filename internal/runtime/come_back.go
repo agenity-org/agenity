@@ -453,7 +453,7 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	_ = r.changeLocked(c) // also what could not be saved before
 	r.mu.Unlock()
 	done := make(chan struct{})
-	go func() { all.Wait(); close(done) }()
+	go func() { all.Wait(); r.endBuiltInGit(); close(done) }() // an agent can push until its end
 	over, long := time.After(limit), time.After(time.Second)
 	for {
 		select {

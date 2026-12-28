@@ -17,7 +17,7 @@
   let { onchange = () => {} } = $props();
 
   const KINDS = [
-    { kind: 'github', name: 'GitHub', about: 'github.com' },
+    { kind: 'github', name: 'GitHub', about: 'github.com or your company\'s own' },
     { kind: 'gitlab', name: 'GitLab', about: 'gitlab.com or your own' },
     { kind: 'gitea', name: 'Gitea', about: 'your own server' },
     { kind: 'bitbucket', name: 'Bitbucket', about: 'bitbucket.org' },
