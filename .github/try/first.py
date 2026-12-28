@@ -118,7 +118,7 @@ def walk(page):
 
     if BUILTIN:
         has(step('Git accounts'), 'The built-in Git server'); shot('git'); out(True, 'the built-in Git server is connected already', part('Git accounts').inner_text()); go()
-    else: git = part('Git accounts'); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
+    else: git = part('Git accounts'); has(git, 'The built-in Git server'); git.get_by_role('button', name='Add a Git account').click(); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
     if not BUILTIN: git.get_by_role('button', name='Save + Connect').click(); has(step('Git accounts'), 'ada'); out(True, 'the Git account is there', step('Git accounts').inner_text()); go()
     page.wait_for_timeout(1500); shot('places'); places = part('Where agents run'); out(places.get_by_role('checkbox', name='This installation').is_checked(), 'the place is chosen already', places.inner_text()); go()
     page.wait_for_timeout(1500); shot('voice'); out(True, 'the voice is offered, and may wait', part('Voice').inner_text()); go('Go to your lead')
