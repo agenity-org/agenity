@@ -40,10 +40,10 @@ func TestStandInGitea(t *testing.T) {
 	case does == "create":
 		fmt.Println("generated random password is 'markerPassword'")
 		if is("user") {
-			fmt.Println("Command error: CreateUser: user already exists [name: chepherd-admin]")
+			fmt.Println("Command error: CreateUser: user already exists [name: agenity]")
 			os.Exit(1)
 		}
-		note("user", "chepherd-admin")
+		note("user", "agenity")
 	case does == "generate-access-token":
 		fmt.Println(standInToken)
 	}
@@ -56,7 +56,7 @@ func TestStandInGitea(t *testing.T) {
 		os.Exit(1)
 	}
 	err = http.ListenAndServe(strings.TrimPrefix(address, "http://"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user, word, _ := r.BasicAuth(); user != giteaAdminUser || word != standInToken {
+		if user, word, _ := r.BasicAuth(); user != giteaOwner || word != standInToken {
 			w.WriteHeader(http.StatusUnauthorized)
 		} else if r.Method == http.MethodPost {
 			note("repositories", r.URL.Path)
@@ -109,7 +109,7 @@ func TestBuiltInGitWithoutContainers(t *testing.T) {
 	if info.AdminPass != standInToken || !strings.HasPrefix(info.CloneURLBase, "http://127.0.0.1:") {
 		t.Fatalf("got %s and another token than the server gave", info.CloneURLBase)
 	}
-	if address, login := r.EmbeddedGitea(); address != info.CloneURLBase || login != giteaAdminUser+":"+standInToken {
+	if address, login := r.EmbeddedGitea(); address != info.CloneURLBase || login != giteaOwner+":"+standInToken {
 		t.Errorf("the account has the address %q", address)
 	}
 	if read("repositories") != "/api/v1/user/repos\n" {

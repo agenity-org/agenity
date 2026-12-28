@@ -86,7 +86,8 @@ func giteaLogin(stateDir string) gitLogin {
 	if err != nil {
 		return gitLogin{}
 	}
-	return gitLogin{info.CloneURLBase, giteaAdminUser, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), giteaAdminUser, nil}
+	user := cmp.Or(info.AdminUser, giteaAdminUser)
+	return gitLogin{info.CloneURLBase, user, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), user, nil}
 }
 
 // gitLogins are the logins that the daemon has: that of the embedded Gitea, and

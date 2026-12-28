@@ -42,6 +42,7 @@ func giteaDir(stateDir string) string {
 }
 
 const (
+	giteaOwner     = "agenity" // of the projects: people read it in their addresses
 	giteaFirstPort = 23480 // below those that the system gives to outgoing calls
 	giteaPorts     = 100
 	giteaStarts    = 2 * time.Minute // on half a processor, with a new version of its tables
@@ -209,11 +210,11 @@ func firstGiteaAccount(stateDir, program, dir, base string) (*EmbeddedGiteaInfo,
 	if _, err := call("migrate"); err != nil {
 		return nil, err
 	}
-	if said, err := call("admin", "user", "create", "--username", giteaAdminUser, "--email", giteaAdminUser+"@chepherd.local",
+	if said, err := call("admin", "user", "create", "--username", giteaOwner, "--email", giteaOwner+"@agenity.local",
 		"--random-password", "--random-password-length", "32", "--admin", "--must-change-password=false"); err != nil && !strings.Contains(said, "already exists") {
 		return nil, err
 	}
-	said, err := call("admin", "user", "generate-access-token", "--username", giteaAdminUser,
+	said, err := call("admin", "user", "generate-access-token", "--username", giteaOwner,
 		"--token-name", fmt.Sprintf("agenity-%d", time.Now().UnixNano()), "--scopes", "all", "--raw")
 	if err != nil {
 		return nil, err
@@ -222,7 +223,7 @@ func firstGiteaAccount(stateDir, program, dir, base string) (*EmbeddedGiteaInfo,
 	if !giteaToken.MatchString(token) {
 		return nil, errors.New("gitea gave no token for its account")
 	}
-	info := &EmbeddedGiteaInfo{CloneURLBase: base, AdminUser: giteaAdminUser, AdminPass: token}
+	info := &EmbeddedGiteaInfo{CloneURLBase: base, AdminUser: giteaOwner, AdminPass: token}
 	return info, saveGiteaCredsToState(stateDir, info)
 }
 
