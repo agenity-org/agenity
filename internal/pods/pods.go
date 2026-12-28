@@ -43,12 +43,13 @@ type Pods struct {
 	Settings
 	cluster *Cluster
 
-	mu      sync.Mutex
-	known   map[string]*entry // by the ID of the order
-	changed chan struct{}     // closed at each change, and made anew
-	stopped map[string]bool   // whom somebody stopped
-	owner   object            // of the Pods: the account of this program
-	synced  bool              // known has been read from the cluster
+	mu       sync.Mutex
+	known    map[string]*entry // by the ID of the order
+	starting map[string]int    // how many orders of an ID are on their way to the cluster
+	changed  chan struct{}     // closed at each change, and made anew
+	stopped  map[string]bool   // whom somebody stopped
+	owner    object            // of the Pods: the account of this program
+	synced   bool              // known has been read from the cluster
 }
 
 type entry struct {
@@ -64,7 +65,7 @@ func New(c *Cluster, s Settings) *Pods {
 	if s.Say == nil {
 		s.Say = func(string, ...any) {}
 	}
-	return &Pods{Settings: s, cluster: c, known: map[string]*entry{}, stopped: map[string]bool{}, changed: make(chan struct{})}
+	return &Pods{Settings: s, cluster: c, known: map[string]*entry{}, starting: map[string]int{}, stopped: map[string]bool{}, changed: make(chan struct{})}
 }
 
 func (p *Pods) path(name string) string {
@@ -261,21 +262,10 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 	if err != nil {
 		return places.Status{}, err
 	}
-	p.mu.Lock()
-	run := 0
-	for _, e := range p.known {
-		if !e.status.State.Over() {
-			run++
-		}
+	if err := p.reserve(o.ID); err != nil {
+		return places.Status{}, err
 	}
-	synced := p.synced
-	p.mu.Unlock()
-	if !synced {
-		return places.Status{}, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer yet.", Later: true}
-	}
-	if p.Pods > 0 && run >= p.Pods {
-		return places.Status{}, &places.Refusal{Code: places.TooMany, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time.", p.Pods)}
-	}
+	defer p.release(o.ID)
 	form["metadata"].(object)["ownerReferences"] = []object{p.owner}
 	var made pod
 	err = p.cluster.call(ctx, http.MethodPost, p.path(""), nil, form, &made)
@@ -298,6 +288,42 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 		p.changedLocked()
 	}
 	return p.known[o.ID].status, nil
+}
+
+// reserve gives an order its place among the most Pods. It has it from here on, and not only
+// when the cluster has taken the Pod: two orders in one moment would both see the last place
+// free. One lock around all of a start would do that too, but then a cluster that is slow with
+// one Pod holds up everybody. The place of the same order is its own.
+func (p *Pods) reserve(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.synced {
+		return &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer yet.", Later: true}
+	}
+	others := map[string]bool{}
+	for other := range p.starting {
+		others[other] = true
+	}
+	for other, e := range p.known {
+		if !e.status.State.Over() {
+			others[other] = true
+		}
+	}
+	delete(others, id)
+	if p.Pods > 0 && len(others) >= p.Pods {
+		return &places.Refusal{Code: places.TooMany, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time.", p.Pods)}
+	}
+	p.starting[id]++
+	return nil
+}
+
+// release: the order has its Pod now, which counts by itself, or it gets none.
+func (p *Pods) release(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.starting[id]--; p.starting[id] == 0 {
+		delete(p.starting, id)
+	}
 }
 
 // State waits until a program is not as known any more, at most as long as ctx lasts.
