@@ -261,7 +261,7 @@
   .empty .hint { font-size: 0.78rem; }
 
   .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-  .badge { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; font-size: 1.1rem; color: #0a0a0a; font-weight: 700; flex: 0 0 auto; }
+  .badge { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; font-size: 1.1rem; color: var(--calm-surface, #0a0a0a); font-weight: 700; flex: 0 0 auto; }
   .ident-text { min-width: 0; flex: 1; }
   .ident-name { font-weight: 700; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ident-sub { color: var(--calm-fg-muted); font-size: 0.78rem; display: flex; gap: 0.3rem; }
