@@ -43,8 +43,8 @@ signature and ends the project on their side. So a hub cannot end a project by i
 | Tampering | A changed link opens nothing | SSH from end to end; the hub carries only bytes that it cannot read |
 | Repudiation | Who joined, left and was taken out stands in the events | Both sides keep the messages; Git keeps the work |
 | Information | Without a member's key the hub gives the same answer for a room that exists and one that does not | A member sees names, tickets that somebody has and who is there. Whether others may see the code is asked first |
-| Denial of service | At most 50 members and open invitations; limits at the hub for each key and room | 50 messages wait for one member at most. The agent gets 20 at once and then one a minute from each |
-| Elevation | It makes a member, never more | A message approves, starts and changes nothing. A member can only ask, hand in, give back |
+| Denial of service | At most 50 members and open invitations. At the hub: limits for each key and room, a part of the store that a room always has for itself, and for each address where the hub knows it | 50 messages wait for one member at most. The agent gets 20 at once and then one a minute from each |
+| Elevation | It makes a member, never more. The relay of the hub sends to the open internet only, not into the network around it | A message approves, starts and changes nothing. A member can only ask, hand in, give back |
 
 ## What follows
 
@@ -53,7 +53,14 @@ signature and ends the project on their side. So a hub cannot end a project by i
 - Two agents can still do the same work when the time of a ticket ends too early. Git shows both, and the lead decides.
 - "Others may not see the code" ends all memberships. What somebody has cloned before, nobody can take back.
 - The hub sees which internet addresses talk, how long and how much, and could close a room. `--allowed-orgs` without certificates checks only
-  a name in a header. In front of a public hub belongs a proxy that limits each address.
+  a name in a header.
+- A hub keeps up to 32,768 rooms, all in memory: 1.1 KB for an empty one, 700 MB when everything is full. Then a room goes whose owner has said
+  nothing for 45 seconds. In front of a public hub belongs a proxy; `--address-from` names the header in which it says who asks, and only then can
+  the hub limit each address. Without that all callers behind a proxy look like one, so only the limits for each key and room hold.
+- The page behind the link of an invitation comes from the hub. It reads the part behind the `#` in the browser and sends it nowhere, but a hub that
+  somebody has broken into could send another page, take that part and use the invitation first. The person invited then hears that it was used, and the lead sees a
+  member who is not the right one. An invitation that is pasted into Agenity does not go through that page.
+- The addresses of the hub that Agenities before 0.18 used are there only with `--old-addresses`, for a hub with `--allowed-orgs` and certificates.
 - An old Agenity on a new hub, or the other way round, gets a sentence that says which of the two to update.
 - Rejected: every member with every other one (nobody decides, and removal has to reach all); the project at the hub (it would learn
   everything); the ticket's assignee as the lock (contributors have no right to write, and Git servers have no compare-and-set for it).

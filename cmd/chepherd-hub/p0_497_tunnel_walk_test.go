@@ -12,7 +12,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +44,7 @@ func TestV094Walk_F7_TunnelRoundTrip_ThroughRealHubBinary(t *testing.T) {
 		"--listen", fmt.Sprintf("127.0.0.1:%d", port),
 		"--stun-listen", "",
 		"--turn-listen", "",
+		"--old-addresses",
 		"--allowed-orgs", "alice.example,bob.example",
 	)
 	logFile, _ := os.CreateTemp("", "hub-f7-live-*.log")
@@ -105,7 +105,7 @@ func TestV094Walk_F7_TunnelRoundTrip_ThroughRealHubBinary(t *testing.T) {
 				Direction: "to-hub",
 				Status:    http.StatusOK,
 				Headers: map[string]string{
-					sentinelHeader: frame.Path,
+					sentinelHeader:  frame.Path,
 					"X-Echo-Method": frame.Method,
 				},
 				Body: frame.Body,
@@ -113,35 +113,23 @@ func TestV094Walk_F7_TunnelRoundTrip_ThroughRealHubBinary(t *testing.T) {
 		}
 	}()
 
-	// Confirm healthz reports the active tunnel. Retry briefly because
-	// the hub registers the tunnel asynchronously after the WS upgrade;
-	// on a loaded CI runner there is a small window where healthz reads
-	// tunnels.active=0 right after Dial returns. (#F7 race gate)
-	var tunnels map[string]any
-	for i := 0; i < 20; i++ {
-		hResp, _ := http.Get(baseURL + "/healthz")
-		var health map[string]any
-		_ = json.NewDecoder(hResp.Body).Decode(&health)
-		hResp.Body.Close()
-		tunnels, _ = health["tunnels"].(map[string]any)
-		if active, _ := tunnels["active"].(float64); active >= 1 {
+	// Alice POSTs an opaque blob through the hub. The hub knows of the tunnel a moment after
+	// the WS upgrade, and says 502 until then. (#F7 race gate)
+	const opaqueBody = "this-is-encrypted-DTLS-wrapped-A2A-XYZ-987!@#"
+	var resp *http.Response
+	for range 20 {
+		req, _ := http.NewRequest("POST", baseURL+"/v1/relay/bob.example/a2a/123/jsonrpc",
+			bytes.NewReader([]byte(opaqueBody)))
+		req.Header.Set("X-Chepherd-Org", "alice.example")
+		req.Header.Set("Content-Type", "application/octet-stream")
+		if resp, err = http.DefaultClient.Do(req); err != nil {
+			t.Fatalf("alice POST: %v", err)
+		}
+		if resp.StatusCode != http.StatusBadGateway {
 			break
 		}
+		resp.Body.Close()
 		time.Sleep(50 * time.Millisecond)
-	}
-	if active, _ := tunnels["active"].(float64); active < 1 {
-		t.Errorf("healthz.tunnels.active = %v, want >= 1 (after 1s of retries)", tunnels["active"])
-	}
-
-	// Alice POSTs an opaque blob through the hub.
-	const opaqueBody = "this-is-encrypted-DTLS-wrapped-A2A-XYZ-987!@#"
-	req, _ := http.NewRequest("POST", baseURL+"/v1/relay/bob.example/a2a/123/jsonrpc",
-		bytes.NewReader([]byte(opaqueBody)))
-	req.Header.Set("X-Chepherd-Org", "alice.example")
-	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("alice POST: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

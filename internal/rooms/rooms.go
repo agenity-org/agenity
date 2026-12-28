@@ -85,16 +85,16 @@ func sign(r *http.Request, key ed25519.PrivateKey, body []byte) {
 var errProof = errors.New("the request is not signed, or not as it should be. Is the clock of this computer right?")
 
 // signer is the name of the key that a request comes from.
-func signer(r *http.Request, body []byte) (name, once string, err error) {
+func signer(r *http.Request, body []byte) (name, once string, sent int64, err error) {
 	key, bad := base64.RawURLEncoding.DecodeString(r.Header.Get(headKey))
 	proof, worse := base64.RawURLEncoding.DecodeString(r.Header.Get(headProof))
 	at, once := r.Header.Get(headTime), r.Header.Get(headOnce)
 	sent, worst := strconv.ParseInt(at, 10, 64)
 	if bad != nil || worse != nil || worst != nil || len(key) != ed25519.PublicKeySize || len(once) < 16 || len(once) > 64 ||
 		time.Since(time.Unix(sent, 0)).Abs() > clocks || !ed25519.Verify(key, what(r, at, once, body), proof) {
-		return "", "", errProof
+		return "", "", 0, errProof
 	}
-	return Name(key), once, nil
+	return Name(key), once, sent, nil
 }
 
 // farewell is what an owner signs for a key that may not come in any more. The hub shows it

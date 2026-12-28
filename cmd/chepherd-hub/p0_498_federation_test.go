@@ -11,7 +11,6 @@
 //     never the body's claim)
 //   - Body-blind: hub forwards bytes through; daemon-Y's response
 //     proxied verbatim
-//   - Healthz: federation block surfaces target_orgs + counters
 //
 // Refs #498 V0.9.2-ARCHITECTURE.md §10 Pattern 2 Phase 2.
 package main
@@ -45,14 +44,15 @@ func TestWaveF8_FederationRegistry_ParseFromConfig(t *testing.T) {
 func TestWaveF8_FederationRegistry_EmptyConfig(t *testing.T) {
 	t.Parallel()
 	reg := loadFederationTargetsFromConfig(&config{})
-	if got := len(reg.known()); got != 0 {
-		t.Errorf("known = %d, want 0", got)
+	if got := len(reg.targets); got != 0 {
+		t.Errorf("targets = %d, want 0", got)
 	}
 }
 
 func TestWaveF8_FederationAuth_MissingOrg_401(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{
+		oldAddresses:      true,
 		federationTargets: "bob.example=https://daemon-b.example",
 	})
 	resp, err := http.Post(hub.URL+"/v1/federation/auth", "application/json",
@@ -68,7 +68,7 @@ func TestWaveF8_FederationAuth_MissingOrg_401(t *testing.T) {
 
 func TestWaveF8_FederationAuth_NoTargetRegistered_502(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{}) // no federation targets
+	hub, _ := newHubServer(t, &config{oldAddresses: true}) // no federation targets
 	req, _ := http.NewRequest("POST", hub.URL+"/v1/federation/auth",
 		strings.NewReader(`{"targetOrgId":"bob.example","scope":"read"}`))
 	req.Header.Set("X-Chepherd-Org", "alice.example")
@@ -85,6 +85,7 @@ func TestWaveF8_FederationAuth_NoTargetRegistered_502(t *testing.T) {
 func TestWaveF8_FederationAuth_MissingFields_400(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{
+		oldAddresses:      true,
 		federationTargets: "bob.example=https://daemon-b.example",
 	})
 	for _, body := range []string{
@@ -130,6 +131,7 @@ func TestWaveF8_FederationAuth_HappyPath_ProxiesToTargetDaemon(t *testing.T) {
 	defer daemonY.Close()
 
 	hub, _ := newHubServer(t, &config{
+		oldAddresses:      true,
 		federationTargets: "bob.example=" + daemonY.URL,
 	})
 	req, _ := http.NewRequest("POST", hub.URL+"/v1/federation/auth",
@@ -173,6 +175,7 @@ func TestWaveF8_FederationAuth_SpoofingDefense_BodyClaimIgnored(t *testing.T) {
 	}))
 	defer daemonY.Close()
 	hub, _ := newHubServer(t, &config{
+		oldAddresses:      true,
 		federationTargets: "bob.example=" + daemonY.URL,
 	})
 	// Note: federationAuthRequest type doesn't even have a Caller
@@ -193,6 +196,7 @@ func TestWaveF8_FederationAuth_SpoofingDefense_BodyClaimIgnored(t *testing.T) {
 func TestWaveF8_FederationAuth_NonAllowlistedTarget_403(t *testing.T) {
 	t.Parallel()
 	hub, _ := newHubServer(t, &config{
+		oldAddresses:      true,
 		allowedOrgs:       "alice.example,bob.example",
 		federationTargets: "carol.example=https://carol-daemon.example",
 	})
@@ -206,34 +210,5 @@ func TestWaveF8_FederationAuth_NonAllowlistedTarget_403(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("status = %d, want 403 (carol not in allowlist)", resp.StatusCode)
-	}
-}
-
-func TestWaveF8_Healthz_AdvertisesFederationImplementedAndBlock(t *testing.T) {
-	t.Parallel()
-	hub, _ := newHubServer(t, &config{
-		federationTargets: "alice.example=https://a.example,bob.example=https://b.example",
-	})
-	resp, err := http.Get(hub.URL + "/healthz")
-	if err != nil {
-		t.Fatalf("healthz: %v", err)
-	}
-	defer resp.Body.Close()
-	var body map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	impl, _ := body["implemented"].(map[string]any)
-	if impl["federation"] != "F8 #498" {
-		t.Errorf("implemented.federation = %v, want F8 #498", impl["federation"])
-	}
-	fed, _ := body["federation"].(map[string]any)
-	if fed == nil {
-		t.Fatal("body.federation missing")
-	}
-	if fed["enabled"] != true {
-		t.Errorf("federation.enabled = %v, want true", fed["enabled"])
-	}
-	targets, _ := fed["target_orgs"].([]any)
-	if len(targets) != 2 {
-		t.Errorf("target_orgs count = %d, want 2", len(targets))
 	}
 }

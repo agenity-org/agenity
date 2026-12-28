@@ -43,7 +43,7 @@ HUB_LOG="${LOG_DIR}/hub-turn.log"
     -turn-listen "127.0.0.1:${PORT_TURN_UDP}" \
     -turn-realm "chepherd-hub" \
     -turn-relay-ip "127.0.0.1" \
-    -turn-public-host "127.0.0.1:${PORT_TURN_UDP}" \
+    -turn-public-host "127.0.0.1:${PORT_TURN_UDP}" -old-addresses \
     -allowed-orgs "alice.example,bob.example" \
     > "${HUB_LOG}" 2>&1 &
   echo $! > "${LOG_DIR}/hub-turn.pid"
@@ -90,15 +90,6 @@ fi
 echo "--- OnAllocation* lines from hub stderr ---"
 grep -E "turn alloc|turn auth|turn channel" "${HUB_LOG}" > "${EVIDENCE_DIR}/B4-allocation-lines.log" || true
 cat "${EVIDENCE_DIR}/B4-allocation-lines.log"
-
-echo
-echo "--- healthz before / during / after ---"
-echo "BEFORE (active_allocations):"
-jq -c '.turn // {}' "${EVIDENCE_DIR}/B4-healthz.before.json"
-echo "DURING:"
-jq -c '.turn // {}' "${EVIDENCE_DIR}/B4-healthz.during.json"
-echo "AFTER:"
-jq -c '.turn // {}' "${EVIDENCE_DIR}/B4-healthz.after.json"
 
 echo
 echo "=== B.4 walk complete. Evidence: ${EVIDENCE_DIR} ==="

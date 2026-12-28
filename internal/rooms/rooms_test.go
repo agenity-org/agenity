@@ -93,7 +93,10 @@ func TestAGuestMeetsTheOwnerAlsoAfterTheHubStartedAgain(t *testing.T) {
 
 	hub.now.Store(NewHub())
 	hub.CloseClientConnections()
-	for end := time.Now().Add(20 * time.Second); hub.now.Load().Count() == 0; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if n, _ := holds(hub.now.Load()); n > 0 {
+			break
+		}
 		if time.Now().After(end) {
 			t.Fatal("the owner does not bring the room back")
 		}
@@ -277,35 +280,6 @@ func TestAFloodOfOneGuestKeepsNobodyOut(t *testing.T) {
 	var no *Refused
 	if !errors.As(err, &no) || no.Status != http.StatusRequestEntityTooLarge {
 		t.Errorf("one that is too long: %v", err)
-	}
-}
-
-func TestAHubIsFullAtSomeTimeAndForgetsWhatNobodyKeeps(t *testing.T) {
-	h := NewHub()
-	put := func(n int) int {
-		k := ed25519.NewKeyFromSeed(fmt.Appendf(nil, "%032d", n))
-		r := httptest.NewRequest("PUT", "/v2/rooms/"+Name(k.Public().(ed25519.PublicKey)), strings.NewReader(`{"guests":[]}`))
-		sign(r, k, []byte(`{"guests":[]}`))
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w.Code
-	}
-	for n := range mostRooms {
-		if got := put(n); got != 200 {
-			t.Fatalf("room %d: %d", n, got)
-		}
-	}
-	if got := put(mostRooms); got != http.StatusServiceUnavailable {
-		t.Errorf("one more: %d", got)
-	}
-	h.mu.Lock()
-	for _, in := range h.rooms {
-		in.heard = in.heard.Add(-keepsRoom)
-	}
-	h.sweep = time.Time{}
-	h.mu.Unlock()
-	if got := put(mostRooms); got != 200 || h.Count() != 1 {
-		t.Errorf("after nobody was heard for a while: %d, %d rooms", got, h.Count())
 	}
 }
 

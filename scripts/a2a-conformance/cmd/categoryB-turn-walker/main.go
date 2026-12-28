@@ -6,8 +6,8 @@
 //  2. pion/turn/v5 Client.Allocate against the real hub UDP listener
 //     with minted creds → assert RELAYED-ADDRESS returned
 //  3. Tamper password → re-Allocate → assert pion returns auth fail
-//  4. Hub /healthz before + after to capture active_allocations
-//     counter increment
+//
+// How many places the relay gave stands in the log of the hub.
 //
 // Output: writes evidence files under --out-dir.
 package main
@@ -23,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/pion/logging"
 	"github.com/pion/turn/v5"
@@ -39,27 +38,12 @@ func main() {
 		log.Fatalf("--hub-url, --turn-udp, --out-dir required")
 	}
 
-	// ─── Healthz BEFORE ──────────────────────────────────────────
-	mustWriteHealthz(*hubURL, filepath.Join(*outDir, "B4-healthz.before.json"))
-
 	// ─── Mint REST creds via the hub HTTP endpoint ──────────────
 	creds := mintCreds(*hubURL, *asOrg, filepath.Join(*outDir, "B4-mint"))
 
 	// ─── pion Allocate with VALID creds ──────────────────────────
 	allocVerdict, relayAddr := runAllocate(*turnUDP, creds.Username, creds.Password, filepath.Join(*outDir, "B4-allocate-valid.log"))
 	fmt.Printf("VALID allocate: %s relay=%s\n", allocVerdict, relayAddr)
-
-	// ─── Healthz DURING (between Allocate + Close) ───────────────
-	// Note: runAllocate above already closed the alloc on exit. Re-do
-	// with a held-open allocate to capture the during-state.
-	relayAddr2 := runAllocateHeldOpen(*turnUDP, creds.Username, creds.Password, filepath.Join(*outDir, "B4-allocate-heldopen.log"),
-		filepath.Join(*outDir, "B4-healthz.during.json"), *hubURL)
-	fmt.Printf("HELD-OPEN relay=%s\n", relayAddr2)
-
-	// ─── Healthz AFTER (post-close) ──────────────────────────────
-	// Short sleep so OnAllocationDeleted callback decrements counter.
-	time.Sleep(500 * time.Millisecond)
-	mustWriteHealthz(*hubURL, filepath.Join(*outDir, "B4-healthz.after.json"))
 
 	// ─── pion Allocate with TAMPERED password ────────────────────
 	tamperVerdict, _ := runAllocate(*turnUDP, creds.Username, "xx"+creds.Password+"xx",
@@ -144,46 +128,4 @@ func runAllocate(turnUDP, user, pass, outLog string) (verdict, relayAddr string)
 	addr := relayConn.LocalAddr()
 	fmt.Fprintf(f, "Allocate OK relay=%s\n", addr)
 	return "ALLOCATE-OK", addr.String()
-}
-
-func runAllocateHeldOpen(turnUDP, user, pass, outLog, healthzPath, hubURL string) string {
-	f, _ := os.Create(outLog)
-	defer f.Close()
-
-	conn, _ := net.ListenPacket("udp4", "0.0.0.0:0")
-	defer conn.Close()
-	loggerFactory := logging.NewDefaultLoggerFactory()
-	loggerFactory.DefaultLogLevel = logging.LogLevelWarn
-	loggerFactory.Writer = f
-	client, _ := turn.NewClient(&turn.ClientConfig{
-		STUNServerAddr: turnUDP,
-		TURNServerAddr: turnUDP,
-		Conn:           conn,
-		Username:       user,
-		Password:       pass,
-		Realm:          "chepherd-hub",
-		LoggerFactory:  loggerFactory,
-	})
-	defer client.Close()
-	_ = client.Listen()
-	relayConn, err := client.Allocate()
-	if err != nil {
-		fmt.Fprintf(f, "Allocate FAILED: %v\n", err)
-		return ""
-	}
-	// Capture healthz while alloc is held open
-	mustWriteHealthz(hubURL, healthzPath)
-	addr := relayConn.LocalAddr().String()
-	_ = relayConn.Close()
-	return addr
-}
-
-func mustWriteHealthz(hubURL, outPath string) {
-	resp, err := http.Get(hubURL + "/healthz")
-	if err != nil {
-		log.Fatalf("healthz: %v", err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	_ = os.WriteFile(outPath, body, 0o644)
 }

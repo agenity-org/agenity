@@ -6,8 +6,6 @@
 //
 //   - Allocate with valid minted creds succeeds + relay addr returned
 //   - Allocate with TAMPERED creds fails (401 from pion's auth handler)
-//   - Healthz active_allocations counter increments on Allocate +
-//     decrements on close
 //   - Hub log carries the OnAllocationCreated / OnAllocationDeleted
 //     audit lines (metadata only — username + addrs + timestamps;
 //     NO relayed payload bytes per the body-blind invariant)
@@ -57,6 +55,7 @@ func TestV094Walk_F6_PionClientAllocates_AgainstRealHubTURN(t *testing.T) {
 		"--listen", fmt.Sprintf("127.0.0.1:%d", httpPort),
 		"--stun-listen", "",
 		"--turn-listen", turnListen,
+		"--old-addresses",
 		"--turn-secret", secret,
 		"--turn-relay-ip", "127.0.0.1",
 		"--turn-public-host", publicHost,
@@ -93,7 +92,7 @@ func TestV094Walk_F6_PionClientAllocates_AgainstRealHubTURN(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// Healthz should advertise turn enabled with the configured realm.
+	// Healthz should advertise turn enabled.
 	hResp, _ := http.Get(hubURL + "/healthz")
 	var health map[string]any
 	_ = json.NewDecoder(hResp.Body).Decode(&health)
@@ -151,17 +150,6 @@ func TestV094Walk_F6_PionClientAllocates_AgainstRealHubTURN(t *testing.T) {
 	}
 	t.Logf("F6 live walk: pion client Allocate via real chepherd-hub TURN succeeded; relay=%s",
 		relayConn.LocalAddr())
-
-	// active_allocations should have incremented.
-	time.Sleep(150 * time.Millisecond) // give the EventHandler time to fire
-	hResp2, _ := http.Get(hubURL + "/healthz")
-	var health2 map[string]any
-	_ = json.NewDecoder(hResp2.Body).Decode(&health2)
-	hResp2.Body.Close()
-	turnBlock2, _ := health2["turn"].(map[string]any)
-	if active, _ := turnBlock2["active_allocations"].(float64); active < 1 {
-		t.Errorf("active_allocations = %v, want >= 1 after Allocate", turnBlock2["active_allocations"])
-	}
 
 	// Tampered creds: same username but mangled password.
 	conn2, _ := net.ListenPacket("udp4", "0.0.0.0:0")

@@ -1,10 +1,13 @@
 package rooms
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"hash/maphash"
 	"io"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -16,30 +19,53 @@ import (
 
 // What a hub holds at most. All of it is in memory, and gone when the hub starts again: the
 // owners then bring their rooms by themselves.
+//
+// An empty room costs 1.1 KB as measured. Every room has a little of its own that others cannot
+// use up, and all that is more comes from one store for everybody. So the most is
+// mostRooms * (1 KB + ofItsOwn) + mostBytes, that is not quite 700 MB.
 const (
-	mostRooms  = 4096
+	mostRooms  = 1 << 15
 	mostGuests = 200       // in a room, and as many notes
 	mostFrames = 16        // that wait for one key
 	mostBody   = 64 << 10  // of a request; an offer has a few thousand
-	mostBytes  = 128 << 20 // that wait in all rooms together
-	mostSeen   = 1 << 20   // requests that it remembers
+	ofItsOwn   = 16 << 10  // a room has always
+	mostInRoom = 2 << 20   // one room holds
+	mostBytes  = 128 << 20 // all rooms hold together
 
 	keepsRoom  = 3 * time.Minute  // without a word of its owner
+	keepsShort = 45 * time.Second // the same when no room is left; an owner speaks every 25 seconds
 	keepsFrame = 90 * time.Second // that nobody fetches; who sent it has given up by then
 	longest    = 25 * time.Second // that a question waits for an answer
 )
 
+// What things cost beside the bytes in them, as measured and a little more.
+const (
+	keyCosts   = 400
+	entryCosts = 100
+	onceCosts  = 32
+)
+
 // What one key may ask in a room: so many times a second, and so many at once. An owner
-// answers all guests.
+// answers all guests. The last number is how many of its requests the hub remembers.
 var (
-	guestAsks = limit{2, 30}
-	ownerAsks = limit{20, 2 * mostGuests}
+	guestAsks = limit{2, 30, 128}
+	ownerAsks = limit{20, 2 * mostGuests, 1024}
 )
 
 type limit struct {
-	often  rate.Limit
-	atOnce int
+	often     rate.Limit
+	atOnce    int
+	remembers int
 }
+
+// What comes from one address, where the hub knows it. Behind one there can be a whole company
+// whose Agenities all come back at the moment when the hub starts again.
+const (
+	roomsFromOne = 512
+	asksFromOne  = 50 // a second
+	burstFromOne = 2000
+	mostCallers  = 1 << 16 // addresses that it counts; more than that are not held back
+)
 
 // Hub keeps the rooms. It writes nothing about them into a log.
 type Hub struct {
@@ -48,28 +74,51 @@ type Hub struct {
 	May func(r *http.Request) bool
 	// Relay makes what somebody in a room needs to use the relay of the hub. It is nil where
 	// the hub has none.
-	Relay func() (any, error)
+	// It is told whose key asks, and whether that one is the owner of the room.
+	Relay func(key string, owner bool) (any, error)
+	// From is the address of the one who asks. It is nil, or says nothing, where the hub does not
+	// know it: behind a proxy all come from one address, and a limit for that one would let one
+	// caller keep all others out.
+	From func(r *http.Request) netip.Addr
 
-	mu    sync.Mutex
-	rooms map[string]*room
-	bytes int                  // that wait
-	seen  map[string]time.Time // requests of the last minutes, so that nobody sends one again
-	sweep time.Time
+	most    int // rooms
+	mu      sync.Mutex
+	rooms   map[string]*room
+	callers map[netip.Addr]*caller
+	bytes   int // that all rooms hold
+	salt    maphash.Seed
+	sweep   time.Time
 }
 
 type room struct {
 	guests  []string
 	gone    map[string]string
 	heard   time.Time // of the owner
+	from    *caller   // who made it, where the hub knows that
 	waiting map[string][]frame
 	bells   map[string]chan struct{} // rings when something comes for a key
-	asks    map[string]*rate.Limiter
+	keys    map[string]*known
+	bytes   int
+}
+
+// known is what the hub knows of one key in a room.
+type known struct {
+	asks *rate.Limiter
+	was  memory
+}
+
+// caller is one address.
+type caller struct {
+	asks  *rate.Limiter
+	rooms int
 }
 
 var aKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // NewHub makes a hub without rooms.
-func NewHub() *Hub { return &Hub{rooms: map[string]*room{}, seen: map[string]time.Time{}} }
+func NewHub() *Hub {
+	return &Hub{most: mostRooms, rooms: map[string]*room{}, callers: map[netip.Addr]*caller{}, salt: maphash.MakeSeed()}
+}
 
 // ServeHTTP answers /v2/rooms/{room} and what is under it.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +154,11 @@ func (a asker) owns() bool { return a.room == a.key }
 // as finds out who asks, and whether that one may.
 func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		from := h.caller(r)
+		if from != nil && !from.asks.Allow() {
+			no(w, http.StatusTooManyRequests, tooMuch)
+			return
+		}
 		slow := http.NewResponseController(w)
 		_ = slow.SetReadDeadline(time.Now().Add(20 * time.Second)) // not every writer knows it
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostBody))
@@ -113,7 +167,7 @@ func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.Handle
 			no(w, http.StatusRequestEntityTooLarge, "This is too long for a hub.")
 			return
 		}
-		key, once, err := signer(r, body)
+		key, once, at, err := signer(r, body)
 		if err != nil {
 			no(w, http.StatusUnauthorized, "The hub does not take it: "+err.Error())
 			return
@@ -123,7 +177,7 @@ func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.Handle
 			no(w, http.StatusForbidden, "Whoever runs this hub has not allowed your Agenity to have projects on it.")
 			return
 		}
-		if status, answer := h.letIn(a, once, r.Method == http.MethodPut); status != 0 {
+		if status, answer := h.letIn(a, from, request{maphash.String(h.salt, once), at}, r.Method == http.MethodPut); status != 0 {
 			say(w, status, answer)
 			return
 		}
@@ -131,19 +185,50 @@ func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.Handle
 	}
 }
 
+const tooMuch = "That is too much at once. Try again in a minute."
+
+// caller is who asks by the address, or nil where the hub does not know that.
+func (h *Hub) caller(r *http.Request) *caller {
+	if h.From == nil {
+		return nil
+	}
+	at := h.From(r).Unmap().WithZone("")
+	if !at.IsValid() {
+		return nil
+	}
+	if at.Is6() { // whoever has one has as many as fit into this
+		net, _ := at.Prefix(64)
+		at = net.Addr()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.callers[at]
+	if c == nil && len(h.callers) < mostCallers {
+		c = &caller{asks: rate.NewLimiter(asksFromOne, burstFromOne)}
+		h.callers[at] = c
+	}
+	return c
+}
+
 // letIn is 0 for one who may ask in the room.
-func (h *Hub) letIn(a asker, once string, makes bool) (int, refusal) {
+func (h *Hub) letIn(a asker, from *caller, this request, makes bool) (int, refusal) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweepLocked()
 	in := h.rooms[a.room]
 	switch {
 	case in == nil && a.owns() && makes:
-		if len(h.rooms) >= mostRooms {
+		if from != nil && from.rooms >= roomsFromOne {
+			return http.StatusTooManyRequests, refusal{Error: "Too many projects come from your address already."}
+		}
+		if len(h.rooms) >= h.most {
 			return http.StatusServiceUnavailable, refusal{Error: "This hub is full. Try again later."}
 		}
-		in = &room{heard: time.Now(), waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, asks: map[string]*rate.Limiter{}}
+		in = &room{heard: time.Now(), from: from, waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, keys: map[string]*known{}}
 		h.rooms[a.room] = in
+		if from != nil {
+			from.rooms++
+		}
 	case in == nil || makes && !a.owns():
 		return http.StatusNotFound, refusal{Error: notHere}
 	case a.owns():
@@ -154,45 +239,112 @@ func (h *Hub) letIn(a asker, once string, makes bool) (int, refusal) {
 		}
 		return http.StatusNotFound, refusal{Error: notHere}
 	}
-	asks := in.asks[a.key]
-	if asks == nil {
-		may := guestAsks
-		if a.owns() {
-			may = ownerAsks
+	may := guestAsks
+	if a.owns() {
+		may = ownerAsks
+	}
+	who := in.keys[a.key]
+	if who == nil {
+		if !h.holdLocked(in, keyCosts) {
+			return http.StatusTooManyRequests, refusal{Error: tooMuch}
 		}
-		asks = rate.NewLimiter(may.often, may.atOnce)
-		in.asks[a.key] = asks
+		who = &known{asks: rate.NewLimiter(may.often, may.atOnce)}
+		in.keys[a.key] = who
 	}
-	if !asks.Allow() || len(h.seen) >= mostSeen {
-		return http.StatusTooManyRequests, refusal{Error: "That is too much at once. Try again in a minute."}
+	if !who.asks.Allow() || !h.holdLocked(in, onceCosts) {
+		return http.StatusTooManyRequests, refusal{Error: tooMuch}
 	}
-	if _, again := h.seen[a.key+once]; again {
+	had := len(who.was.seen) + 1
+	again := who.was.again(this, may.remembers)
+	h.holdLocked(in, (len(who.was.seen)-had)*onceCosts)
+	if again {
 		return http.StatusUnauthorized, refusal{Error: "The hub got this very request before."}
 	}
-	h.seen[a.key+once] = time.Now()
 	return 0, refusal{}
+}
+
+// request is one that was here: its number, made short, and the second in which it was signed.
+type request struct {
+	once uint64
+	at   int64
+}
+
+// memory is which requests of one key were here, so that nobody sends one again. It has an end:
+// then the oldest go, and nothing is taken any more that was signed as early as those. So a
+// key that asks without a pause costs nobody else a place.
+type memory struct {
+	seen  []request
+	floor int64
+}
+
+func (m *memory) again(this request, most int) bool {
+	m.forget()
+	if this.at <= m.floor || slices.ContainsFunc(m.seen, func(r request) bool { return r.once == this.once }) {
+		return true
+	}
+	if len(m.seen) >= most {
+		m.floor = slices.MinFunc(m.seen, func(a, b request) int { return cmp.Compare(a.at, b.at) }).at
+		m.seen = slices.DeleteFunc(m.seen, func(r request) bool { return r.at <= m.floor })
+		if this.at <= m.floor {
+			return true
+		}
+	}
+	m.seen = append(m.seen, this)
+	return false
+}
+
+// forget drops what is too old to be taken again anyway.
+func (m *memory) forget() {
+	over := time.Now().Add(-clocks - time.Minute).Unix()
+	m.seen = slices.DeleteFunc(m.seen, func(r request) bool { return r.at < over })
+}
+
+// holdLocked counts n bytes that a room wants to hold, or gives back. It says no when that is
+// too much, but never for what a room has of its own.
+func (h *Hub) holdLocked(in *room, n int) bool {
+	if n > 0 && in.bytes+n > ofItsOwn && (in.bytes+n > mostInRoom || h.bytes+n > mostBytes) {
+		return false
+	}
+	in.bytes += n
+	h.bytes += n
+	return true
 }
 
 // sweepLocked forgets what is over. It looks at everything, so it does that only now and then.
 func (h *Hub) sweepLocked() {
-	if time.Since(h.sweep) < 10*time.Second {
+	pause, keeps := 10*time.Second, keepsRoom
+	if len(h.rooms) >= h.most { // whose owner speaks keeps the place
+		pause, keeps = time.Second, keepsShort
+	}
+	if time.Since(h.sweep) < pause {
 		return
 	}
 	h.sweep = time.Now()
-	for once, at := range h.seen {
-		if time.Since(at) > 2*clocks {
-			delete(h.seen, once)
-		}
-	}
 	for name, in := range h.rooms {
+		if time.Since(in.heard) > keeps {
+			h.bytes -= in.bytes
+			if in.from != nil {
+				in.from.rooms--
+			}
+			delete(h.rooms, name)
+			continue
+		}
 		for key := range in.waiting {
 			h.freshLocked(in, key)
 		}
-		if time.Since(in.heard) > keepsRoom {
-			for key := range in.waiting {
-				h.emptyLocked(in, key)
+		for key, who := range in.keys {
+			had := len(who.was.seen)
+			who.was.forget()
+			h.holdLocked(in, (len(who.was.seen)-had)*onceCosts)
+			if len(who.was.seen) == 0 && key != name {
+				h.holdLocked(in, -keyCosts)
+				delete(in.keys, key)
 			}
-			delete(h.rooms, name)
+		}
+	}
+	for at, c := range h.callers {
+		if c.rooms == 0 && c.asks.Tokens() >= burstFromOne {
+			delete(h.callers, at)
 		}
 	}
 }
@@ -202,7 +354,7 @@ func (h *Hub) freshLocked(in *room, key string) {
 	in.waiting[key] = slices.DeleteFunc(in.waiting[key], func(f frame) bool {
 		old := time.Since(f.at) > keepsFrame
 		if old {
-			h.bytes -= len(f.Payload)
+			h.holdLocked(in, -f.costs())
 		}
 		return old
 	})
@@ -216,7 +368,7 @@ func (h *Hub) emptyLocked(in *room, key string) []frame {
 	h.freshLocked(in, key)
 	all := in.waiting[key]
 	for _, f := range all {
-		h.bytes -= len(f.Payload)
+		h.holdLocked(in, -f.costs())
 	}
 	delete(in.waiting, key)
 	return all
@@ -243,6 +395,10 @@ func (h *Hub) put(w http.ResponseWriter, _ *http.Request, a asker) {
 		no(w, http.StatusNotFound, notHere)
 		return
 	}
+	if !h.holdLocked(in, list.costs()-List{in.guests, in.gone}.costs()) {
+		no(w, http.StatusTooManyRequests, tooMuch)
+		return
+	}
 	in.guests, in.gone = list.Guests, list.Gone
 	for key := range in.waiting { // of one who may not come in any more
 		if key != a.room && !slices.Contains(in.guests, key) {
@@ -252,7 +408,7 @@ func (h *Hub) put(w http.ResponseWriter, _ *http.Request, a asker) {
 	in.waiting[a.room] = slices.DeleteFunc(in.waiting[a.room], func(f frame) bool {
 		out := !slices.Contains(in.guests, f.From)
 		if out {
-			h.bytes -= len(f.Payload)
+			h.holdLocked(in, -f.costs())
 		}
 		return out
 	})
@@ -260,7 +416,6 @@ func (h *Hub) put(w http.ResponseWriter, _ *http.Request, a asker) {
 		if key != a.room && !slices.Contains(in.guests, key) {
 			close(bell)
 			delete(in.bells, key)
-			delete(in.asks, key)
 		}
 	}
 	say(w, http.StatusOK, struct{}{})
@@ -291,12 +446,11 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 			mine++
 		}
 	}
-	if mine >= mostFrames || h.bytes+len(f.Payload) > mostBytes {
+	if mine >= mostFrames || !h.holdLocked(in, f.costs()) {
 		no(w, http.StatusTooManyRequests, "Too much waits there already. Try again in a minute.")
 		return
 	}
 	in.waiting[f.To] = append(in.waiting[f.To], f)
-	h.bytes += len(f.Payload)
 	if bell := in.bells[f.To]; bell != nil {
 		close(bell)
 		delete(in.bells, f.To)
@@ -346,12 +500,12 @@ func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 }
 
 // relay gives what the relay of the hub wants from somebody who is in a room.
-func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, _ asker) {
+func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, a asker) {
 	if h.Relay == nil {
 		no(w, http.StatusServiceUnavailable, "This hub has no relay.")
 		return
 	}
-	answer, err := h.Relay()
+	answer, err := h.Relay(a.key, a.owns())
 	if err != nil {
 		no(w, http.StatusInternalServerError, "The relay of this hub does not work.")
 		return
@@ -359,9 +513,15 @@ func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, _ asker) {
 	say(w, http.StatusOK, answer)
 }
 
-// Count is how many rooms there are, for the one who runs the hub.
-func (h *Hub) Count() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.rooms)
+func (f frame) costs() int { return len(f.Payload) + len(f.Talk) + entryCosts }
+
+func (l List) costs() int {
+	n := 0
+	for _, key := range l.Guests {
+		n += len(key) + 16
+	}
+	for key, note := range l.Gone {
+		n += len(key) + len(note) + entryCosts
+	}
+	return n
 }

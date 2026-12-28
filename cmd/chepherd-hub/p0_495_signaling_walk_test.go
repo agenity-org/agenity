@@ -43,6 +43,7 @@ func TestV094Walk_F5_CrossOrg_OfferAnswerICEThroughRealBinary(t *testing.T) {
 		"--listen", fmt.Sprintf("127.0.0.1:%d", port),
 		"--stun-listen", "",
 		"--turn-listen", "",
+		"--old-addresses",
 		"--allowed-orgs", "alice.example,alice.example~bob",
 	)
 	logFile, _ := os.CreateTemp("", "hub-f5-live-*.log")

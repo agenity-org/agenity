@@ -164,7 +164,7 @@ func getSignaling(t *testing.T, baseURL, path, org string) *http.Response {
 
 func TestWaveF5_Offer_Accepts202_AndPendingDrains(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	body := `{"toOrgId":"alice.example~bob","sessionId":"s-1","payload":{"sdp":"v=0"}}`
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example", body)
 	if resp.StatusCode != http.StatusAccepted {
@@ -210,7 +210,7 @@ func TestWaveF5_Offer_Accepts202_AndPendingDrains(t *testing.T) {
 
 func TestWaveF5_Offer_MissingOrgHeader_401(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "",
 		`{"toOrgId":"x","sessionId":"y","payload":{}}`)
 	defer resp.Body.Close()
@@ -221,7 +221,7 @@ func TestWaveF5_Offer_MissingOrgHeader_401(t *testing.T) {
 
 func TestWaveF5_Offer_SpoofedFromOrgId_403(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	// Auth'd as alice.example but claims to be carol.example.
 	body := `{"fromOrgId":"carol.example","toOrgId":"alice.example~bob","sessionId":"s","payload":{}}`
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example", body)
@@ -233,7 +233,7 @@ func TestWaveF5_Offer_SpoofedFromOrgId_403(t *testing.T) {
 
 func TestWaveF5_Offer_AllowlistedOrgsOnly(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{allowedOrgs: "alice.example,alice.example~bob"})
+	hub, _ := newHubServer(t, &config{oldAddresses: true, allowedOrgs: "alice.example,alice.example~bob"})
 	resp := postSignaling(t, hub.URL, "/v1/signaling/offer", "carol.example",
 		`{"toOrgId":"alice.example~bob","sessionId":"s","payload":{}}`)
 	defer resp.Body.Close()
@@ -258,7 +258,7 @@ func TestWaveF5_Offer_AllowlistedOrgsOnly(t *testing.T) {
 
 func TestWaveF5_Pending_OrgIdMismatch_403(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	// Auth'd as alice but querying carol's mailbox.
 	resp := getSignaling(t, hub.URL, "/v1/signaling/pending?orgId=carol.example", "alice.example")
 	defer resp.Body.Close()
@@ -269,7 +269,7 @@ func TestWaveF5_Pending_OrgIdMismatch_403(t *testing.T) {
 
 func TestWaveF5_FullExchange_OfferAnswerICERoundTrip(t *testing.T) {
 	t.Parallel()
-	hub, _ := newHubServer(t, &config{})
+	hub, _ := newHubServer(t, &config{oldAddresses: true})
 	// alice → bob: offer
 	r := postSignaling(t, hub.URL, "/v1/signaling/offer", "alice.example",
 		`{"toOrgId":"alice.example~bob","sessionId":"sess-A","payload":{"sdp":"alice-offer"}}`)

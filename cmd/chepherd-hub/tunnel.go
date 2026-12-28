@@ -17,19 +17,20 @@
 //
 // Architecture:
 //
-//   runner-X (org X)                  chepherd-hub
-//   ────────                          ────────────
-//   ws.Dial → /v1/relay/tunnel ──────► tunnelManager.register(orgX, conn)
-//                                      stores in map[orgID]→tunnel
-//   ◄──── relayFrame{reqID, body} ──── inbound A2A → handleRelayInbound
-//                                      lookup orgID's tunnel + push frame
-//   ──── relayFrame{reqID, body} ────► tunnel.send(response frame)
-//                                      hub matches reqID + writes HTTP response
+//	runner-X (org X)                  chepherd-hub
+//	────────                          ────────────
+//	ws.Dial → /v1/relay/tunnel ──────► tunnelManager.register(orgX, conn)
+//	                                   stores in map[orgID]→tunnel
+//	◄──── relayFrame{reqID, body} ──── inbound A2A → handleRelayInbound
+//	                                   lookup orgID's tunnel + push frame
+//	──── relayFrame{reqID, body} ────► tunnel.send(response frame)
+//	                                   hub matches reqID + writes HTTP response
 //
 // Body-blind invariant (per V0.9.2-ARCH §10 Pattern 4):
-//   Bodies traverse the tunnel opaquely (DTLS-or-mTLS wrapping
-//   intact from runner perspective; hub never decodes). Hub stores
-//   nothing past the request lifecycle.
+//
+//	Bodies traverse the tunnel opaquely (DTLS-or-mTLS wrapping
+//	intact from runner perspective; hub never decodes). Hub stores
+//	nothing past the request lifecycle.
 //
 // Refs #497 V0.9.2-ARCHITECTURE.md §5 #28 §10 Pattern 4.
 package main
@@ -38,11 +39,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,6 +74,8 @@ type relayFrame struct {
 	Headers   map[string]string `json:"headers,omitempty"`
 	Status    int               `json:"status,omitempty"`
 	Body      []byte            `json:"body,omitempty"`
+
+	size int // that it has in the hub's count of what waits, until somebody gives it back
 }
 
 // tunnel is one runner's open WS connection. Safe for concurrent
@@ -82,12 +83,13 @@ type relayFrame struct {
 type tunnel struct {
 	orgID string
 	conn  *websocket.Conn
+	waits *held // what waits in all tunnels
 
 	writeMu sync.Mutex
 
-	mu      sync.Mutex
-	pending map[string]chan *relayFrame
-	closed  bool
+	mu       sync.Mutex
+	pending  map[string]chan *relayFrame
+	closed   bool
 	openedAt time.Time
 
 	// sendFn overrides the WS write in tests so a unit test can make a
@@ -127,6 +129,13 @@ func (t *tunnel) roundTrip(ctx context.Context, frame *relayFrame) (*relayFrame,
 		t.mu.Lock()
 		delete(t.pending, frame.RequestID)
 		t.mu.Unlock()
+		select {
+		case late, ok := <-ch: // it came when nobody waited any more
+			if ok {
+				t.waits.give(late.size)
+			}
+		default:
+		}
 	}()
 
 	if err := t.send(frame); err != nil {
@@ -150,17 +159,19 @@ func (t *tunnel) roundTrip(ctx context.Context, frame *relayFrame) (*relayFrame,
 
 // dispatch is the read pump's hand-off: an incoming response frame
 // finds its waiter via RequestID. Frames with no waiter (unsolicited
-// or post-timeout) are dropped silently.
-func (t *tunnel) dispatch(frame *relayFrame) {
+// or post-timeout) are dropped silently, and it says so.
+func (t *tunnel) dispatch(frame *relayFrame) bool {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	ch, ok := t.pending[frame.RequestID]
-	t.mu.Unlock()
 	if !ok {
-		return
+		return false
 	}
 	select {
 	case ch <- frame:
+		return true
 	default:
+		return false
 	}
 }
 
@@ -195,17 +206,18 @@ type tunnelManager struct {
 	// for the same orgID evicts the first (so a runner that
 	// reconnects after a network blip replaces its stale slot).
 	tunnels map[string]*tunnel
-	total   atomic.Int64
+	waits   held // all messages that are on their way
 }
 
 func newTunnelManager() *tunnelManager {
-	return &tunnelManager{tunnels: map[string]*tunnel{}}
+	return &tunnelManager{tunnels: map[string]*tunnel{}, waits: held{most: mostRelayWaits}}
 }
 
 func (m *tunnelManager) register(orgID string, conn *websocket.Conn) *tunnel {
 	t := &tunnel{
 		orgID:    orgID,
 		conn:     conn,
+		waits:    &m.waits,
 		pending:  map[string]chan *relayFrame{},
 		openedAt: time.Now().UTC(),
 	}
@@ -215,7 +227,6 @@ func (m *tunnelManager) register(orgID string, conn *websocket.Conn) *tunnel {
 	}
 	m.tunnels[orgID] = t
 	m.mu.Unlock()
-	m.total.Add(1)
 	return t
 }
 
@@ -288,22 +299,23 @@ func (s *server) handleRelayTunnel(w http.ResponseWriter, r *http.Request) {
 		s.tunnels.deregister(authOrg, t)
 		t.close()
 	}()
+	conn.SetReadLimit(mostRelayFrame)
 	for {
-		_, payload, err := conn.ReadMessage()
+		_, message, err := conn.NextReader()
 		if err != nil {
 			return
 		}
-		var frame relayFrame
-		if err := json.Unmarshal(payload, &frame); err != nil {
-			continue
+		payload, err := s.tunnels.waits.read(message)
+		if err != nil {
+			return
 		}
+		frame := relayFrame{size: len(payload)}
 		// Direction enforcement: tunnel-side messages MUST be
 		// "to-hub" responses; "to-runner" frames flowing the
 		// wrong way are protocol violations and dropped.
-		if frame.Direction != "to-hub" {
-			continue
+		if json.Unmarshal(payload, &frame) != nil || frame.Direction != "to-hub" || !t.dispatch(&frame) {
+			s.tunnels.waits.give(len(payload))
 		}
-		t.dispatch(&frame)
 	}
 }
 
@@ -354,7 +366,12 @@ func (s *server) handleRelayInbound(w http.ResponseWriter, r *http.Request) {
 			map[string]string{"error": "no tunnel for org", "org": targetOrg})
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 8*1024*1024))
+	body, err := s.tunnels.waits.read(http.MaxBytesReader(w, r.Body, mostRelayBody))
+	if errors.Is(err, errFull) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	defer s.tunnels.waits.give(len(body))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest,
 			map[string]string{"error": "read body: " + err.Error()})
@@ -400,6 +417,7 @@ func (s *server) handleRelayInbound(w http.ResponseWriter, r *http.Request) {
 			map[string]string{"error": "tunnel send: " + err.Error()})
 		return
 	}
+	defer s.tunnels.waits.give(resp.size)
 	for k, v := range resp.Headers {
 		if isHopByHop(k) {
 			continue
@@ -425,17 +443,4 @@ func isHopByHop(name string) bool {
 		return true
 	}
 	return false
-}
-
-// ─── healthz extension ────────────────────────────────────────────
-
-func (s *server) tunnelsStatus() map[string]any {
-	if s.tunnels == nil {
-		return map[string]any{"enabled": false}
-	}
-	return map[string]any{
-		"enabled":        true,
-		"active":         s.tunnels.active(),
-		"total_lifetime": s.tunnels.total.Load(),
-	}
 }
