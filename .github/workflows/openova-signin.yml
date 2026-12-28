@@ -6,18 +6,25 @@ jobs:
   walk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions: {contents: read, packages: read}
+    permissions: {contents: read, packages: write} # write: for the base alone
     strategy: {fail-fast: false, matrix: {git: [given, builtin]}}
     env:
       REF: "img" # a published image, or "img": then it is built here from this commit
-      AGENITY: "9e68155905ba45665292a649d07a067a6fe42a1b"
+      AGENITY: "67cf0f5e4088bc38a4030b35553dd30408f935f7"
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "e75a6217d3751c26bf6030f1026384f23e292d9a", path: openova}
+        with: {repository: openova-io/openova, ref: "8135db1f312f45a0788aa997d6ebcca6a75bd75b", path: openova}
       - if: env.REF == 'img'
-        run: python3 .github/try/gitea-in-recipe.py openova/products/agenity/Containerfile && docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
+        env: {TOKEN: "${{ github.token }}", IMAGE: ghcr.io/agenity-org/agenity, BASE_OF: 2026-12, CLAUDE: 2.1.357, SEED: "ghcr.io/agenity-org/agenity:openova-0.20.0-99de8cd2@sha256:f9873fe63283e6eca98370bb8d55099a21be86e724ff3573338e55200d926627"}
+        run: |
+          python3 .github/try/gitea-in-recipe.py openova/products/agenity/Containerfile
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 .github/try/base.py use openova/products/agenity/Containerfile
+          docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY -t img openova
+          docker logout ghcr.io
+          docker run --rm --entrypoint sh img -c 'set -e; node --version; /usr/bin/claude --version; opencode --version; gitea --version; podman --version; test -x /usr/local/bin/openova-mcp'
       - if: env.REF != 'img'
         env: {TOKEN: "${{ github.token }}"}
         run: |

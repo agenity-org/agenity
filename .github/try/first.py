@@ -121,7 +121,7 @@ def walk(page):
     else: git = part('Git accounts'); has(git, 'The built-in Git server'); git.get_by_role('button', name='Add a Git account').click(); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
     if not BUILTIN: git.get_by_role('button', name='Save + Connect').click(); has(step('Git accounts'), 'ada'); out(True, 'the Git account is there', step('Git accounts').inner_text()); go()
     page.wait_for_timeout(1500); shot('places'); places = part('Where agents run'); out(places.get_by_role('checkbox', name='This installation').is_checked(), 'the place is chosen already', places.inner_text()); go()
-    page.wait_for_timeout(1500); shot('voice'); out(True, 'the voice is offered, and may wait', part('Voice').inner_text()); go('Go to your lead')
+    page.wait_for_timeout(1500); shot('voice'); voice = part('Voice'); has(voice, 'Choose a voice'); out(voice.get_by_role('radio').and_(page.locator(':checked')).count() == 1 and voice.get_by_role('textbox').count() == 0, 'the voice is one question, and is answered already', voice.inner_text()); go('Go to your lead')
 
     lead = page.get_by_test_id('ws-start'); lead.wait_for(timeout=soon); shot('lead'); lead.get_by_role('textbox').first.fill(GOAL); send = lead.get_by_role('button', name='Send')
     until(60, send.is_enabled) or out(False, 'the goal can be sent', lead.inner_text()); send.click()
