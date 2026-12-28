@@ -28,7 +28,7 @@ they have gone on meanwhile. After 12 hours without an Agenity a container ends 
 
 **5. No secret of the person travels.** A key of a model stays with the daemon, as for the agents beside it ([0003](0003-a-lead-decides-a-person-approves-once.md)).
 Git asks the daemon, which adds the account for one repository only. The agent can fetch all of that, and push to one branch,
-`agenity/<its name>`: no other branch, no tag, no removal, no wishes to the server, no other repository
+`agenity/<its name>`: no other branch, no tag, no removal, no other repository, and no wish to the server besides those of git itself
 (`internal/runtime/git_elsewhere.go`). An agent that another agent started gets an account only when that one has it itself.
 
 **6. A Claude subscription is signed in there or not at all.** Before anything of the project is in the container, its terminal runs

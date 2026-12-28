@@ -223,6 +223,10 @@ func (r *Runtime) farGitConfig(run *farRun) string {
 	return text
 }
 
+// pushWord is what git itself asks for with a push. Some servers do more when one asks for it, for
+// example merge, so a word that is not here goes to no server.
+var pushWord = regexp.MustCompile(`^(report-status|report-status-v2|side-band-64k|quiet|atomic|(object-format|agent|session-id)=[!-~]*)$`)
+
 var pushLine = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$`)
 
 // noPush is a push that does not go on, and what the server would say about it.
@@ -267,8 +271,12 @@ func readPush(body io.Reader, branch string) (io.Reader, *noPush) {
 			all := strings.Fields(can)
 			no.report = slices.Contains(all, "report-status") || slices.Contains(all, "report-status-v2")
 			no.band = slices.Contains(all, "side-band-64k")
-			if slices.Contains(all, "push-options") { // some servers merge when one asks for it
-				why = "an agent on another computer pushes without options"
+			for _, word := range all {
+				if name, _, _ := strings.Cut(word, "="); name == "push-options" {
+					why = "an agent on another computer pushes without options"
+				} else if !pushWord.MatchString(word) && why == "" {
+					why = "Agenity does not know all that this push asks for"
+				}
 			}
 		} else if more {
 			return refuse("this is no push")
