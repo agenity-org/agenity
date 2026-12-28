@@ -75,6 +75,22 @@ spec:
   variables:
     - name: main
       expression: object.spec.containers[0]
+    # A closed list, so that a field of a later Kubernetes does not come in by itself: what the
+    # form of internal/pods has, and what the API server or a default of the cluster adds.
+    - name: others
+      expression: >-
+        dyn(object.spec).filter(k, !(k in ["containers", "volumes", "restartPolicy", "terminationGracePeriodSeconds", "activeDeadlineSeconds",
+        "securityContext", "automountServiceAccountToken", "enableServiceLinks", "imagePullSecrets", "nodeSelector",
+        "serviceAccountName", "serviceAccount", "dnsPolicy", "schedulerName", "tolerations", "affinity", "topologySpreadConstraints",
+        "priority", "priorityClassName", "preemptionPolicy"]))
+        + dyn(object.spec.securityContext).filter(k, !(k in ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "seccompProfile"]))
+        + dyn(variables.main).filter(k, !(k in ["name", "image", "imagePullPolicy", "args", "workingDir", "env", "ports", "resources", "resizePolicy",
+        "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]))
+        + dyn(variables.main.securityContext).filter(k, !(k in ["allowPrivilegeEscalation", "privileged", "readOnlyRootFilesystem", "capabilities"]))
+        + dyn(variables.main).?readinessProbe.orValue({}).filter(k, !(k in ["httpGet", "tcpSocket", "periodSeconds", "timeoutSeconds", "successThreshold", "failureThreshold"]))
+        + dyn(variables.main).?readinessProbe.?httpGet.orValue({}).filter(k, !(k in ["port", "path", "scheme"]))
+        + dyn(variables.main).?readinessProbe.?tcpSocket.orValue({}).filter(k, !(k in ["port"]))
+        + dyn(object.metadata).?annotations.orValue({}).filter(k, k.matches("cni|cri-o|containerd|katacontainers|gvisor|ovn"))
   validations:
     - message: These Pods have the labels of Agenity and no other, so that no Service and no rule for other Pods counts for them.
       expression: >-
@@ -109,6 +125,7 @@ spec:
     - message: These Pods have no rights of root and cannot get any.
       expression: >-
         object.spec.securityContext.runAsNonRoot && object.spec.securityContext.runAsUser == 1000
+        && object.spec.securityContext.runAsGroup == 1000 && object.spec.securityContext.fsGroup == 1000
         && object.spec.securityContext.seccompProfile.type == "RuntimeDefault"
         && !variables.main.securityContext.allowPrivilegeEscalation && !variables.main.securityContext.?privileged.orValue(false)
         && variables.main.securityContext.readOnlyRootFilesystem
@@ -119,6 +136,10 @@ spec:
       expression: >-
         has(variables.main.resources.requests) && has(variables.main.resources.limits)
         && ["cpu", "memory"].all(r, r in variables.main.resources.requests && r in variables.main.resources.limits)
+    - message: These Pods have only what Agenity writes and what Kubernetes adds by itself.
+      expression: size(variables.others) == 0
+      messageExpression: >-
+        "These Pods have only what Agenity writes and what Kubernetes adds by itself, and not: " + variables.others.join(", ")
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

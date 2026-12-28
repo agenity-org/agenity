@@ -31,9 +31,12 @@ counts until it expires, also when its Pod is gone, so it lasts ten minutes.
 **5. The cluster takes one form of Pod from it.** A right to create Pods reaches each Secret, volume and account of the namespace, and no
 role can limit that. So the chart brings a ValidatingAdmissionPolicy for that account: one container, an image of the settings with a
 fixed tag, no account and no token of the cluster, only empty folders with a size limit, no Secret as a variable, nothing of the node,
-no rights of root, requests and limits, labels that no Service and no rule for other Pods matches. A network policy lets such a Pod
-reach Agenity, the names of the cluster and what the settings open. This needs Kubernetes 1.30. A cluster that has a policy of its own
-for these Pods, which it finds by the label `app.kubernetes.io/component: agent-pod`, switches ours off.
+no rights of root, requests and limits, labels that no Service and no rule for other Pods matches. Every other field is refused by its
+name: the list is of what may be there (what the program writes, and what Kubernetes adds by itself), so that a field of a later
+Kubernetes does not come in unseen. Only for annotations it is the other way round, because clusters add many: those that give a Pod
+another network or other settings of its runtime are refused. A network policy lets such a Pod reach Agenity, the names of the cluster
+and what the settings open. This needs Kubernetes 1.30. A cluster that has a policy of its own for these Pods, which it finds by the
+label `app.kubernetes.io/component: agent-pod`, switches ours off. So does one that adds more to each Pod; the refusal names the field.
 
 The folder where a person signs in to Claude is memory and no disk of the node.
 
