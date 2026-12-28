@@ -158,8 +158,8 @@ func (r *Runtime) EmbeddedGitea() (address, login string) {
 }
 
 // DefaultGitAccount is the account that is offered first: the one that the person chose, else
-// the one that the installation brings, else the newest. builtin says that there is the
-// built-in Git server.
+// the one that the installation brings, else the newest of their own, else the built-in Git
+// server, when builtin says that there is one: who connects an account means that one.
 func (r *Runtime) DefaultGitAccount(builtin bool) string {
 	accounts, err := LoadGitProviders(r.stateDir)
 	if err != nil {
@@ -174,11 +174,11 @@ func (r *Runtime) DefaultGitAccount(builtin bool) string {
 	if i := slices.IndexFunc(accounts, (*GitProvider).OfInstallation); i >= 0 {
 		return accounts[i].ID
 	}
-	if builtin {
-		return string(GitProviderEmbedded)
-	}
 	if len(accounts) > 0 {
 		return accounts[0].ID
+	}
+	if builtin {
+		return string(GitProviderEmbedded)
 	}
 	return ""
 }
