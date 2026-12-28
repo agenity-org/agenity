@@ -81,4 +81,17 @@ func TestASavedTeamKeepsThePickedAccounts(t *testing.T) {
 	rec = httptest.NewRecorder()
 	s.resurrectTeamHandler(rec, httptest.NewRequest(http.MethodPost, "/api/v1/teams/crew/resurrect", nil), "crew")
 	runsOn("its removal", rec, "another")
+
+	// Without any account a person has to sign in first. That is no fault of the server.
+	if err := rt.Stop("m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.RemoveClaudeAccount("another"); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	s.sessionsRoot(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions", strings.NewReader(`{"name":"m2","agent":"claude-code","cwd":"`+t.TempDir()+`"}`)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no Claude account is signed in") {
+		t.Errorf("a start without an account: %d %s", rec.Code, rec.Body)
+	}
 }

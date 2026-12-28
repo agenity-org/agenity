@@ -115,6 +115,10 @@ func (e signInNeeded) Error() string {
 }
 func (signInNeeded) Is(target error) bool { return target == errNoClaudeAccount }
 
+// NeedsClaudeAccount says that an agent was refused only because no Claude account can take it:
+// a person signs in, and the same start works.
+func NeedsClaudeAccount(err error) bool { return errors.Is(err, errNoClaudeAccount) }
+
 var isAccount = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // ownMachine says whether the machine is a person's own, with a sign-in that agents can use.

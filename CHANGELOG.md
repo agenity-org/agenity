@@ -4,6 +4,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hub that cannot be reached says what to do.** An installation that calls only named addresses has to allow the hub; the message says so now.
+- **The API refuses a start without a signed-in Claude account with 409**, no longer with 500. The words are the same.
+
 ## [0.18.1] — 2026-12-28
 
 **What to do:** if you use the Helm chart or an image from our registry, take this version. For everybody else it changes little.
