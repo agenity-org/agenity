@@ -86,7 +86,7 @@ func (p *GitLabProvider) Discover(ctx context.Context, token string) (*Discovery
 			orgsByName[ns].Repos = append(orgsByName[ns].Repos, Repo{
 				Name: pr.Path, FullName: pr.PathWithNamespace,
 				DefaultBranch: pr.DefaultBranch, Visibility: pr.Visibility,
-				CloneURL: pr.HTTPURLToRepo, UpdatedAt: pr.LastActivityAt,
+				CloneURL: cloneAt(base, pr.HTTPURLToRepo, pr.PathWithNamespace), UpdatedAt: pr.LastActivityAt,
 			})
 		}
 		if len(projects) < 100 {

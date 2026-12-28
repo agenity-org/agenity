@@ -90,7 +90,7 @@ func (p *GiteaProvider) Discover(ctx context.Context, token string) (*DiscoveryR
 			orgsByName[owner].Repos = append(orgsByName[owner].Repos, Repo{
 				Name: r.Name, FullName: r.FullName,
 				DefaultBranch: r.DefaultBranch, Visibility: vis,
-				CloneURL: r.CloneURL, UpdatedAt: r.UpdatedAt,
+				CloneURL: cloneAt(p.BaseURL, r.CloneURL, r.FullName), UpdatedAt: r.UpdatedAt,
 			})
 		}
 		if len(resp.Data) < 50 {

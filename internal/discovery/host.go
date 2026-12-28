@@ -62,6 +62,19 @@ func Home(kind Kind, address string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Host) + strings.TrimRight(u.EscapedPath(), "/")
 }
 
+// cloneAt is the address of a repository at the server of an account. home is the address
+// of that server, named is what the server says. A Gitea or a GitLab that has two
+// addresses names the one in its settings, and a login is only for the other one, which
+// the person typed.
+func cloneAt(home, named, fullName string) string {
+	at, err := url.Parse(home)
+	said, err2 := url.Parse(named)
+	if err != nil || err2 != nil || named == "" || fullName == "" || strings.EqualFold(at.Scheme+"://"+at.Host, said.Scheme+"://"+said.Host) {
+		return named
+	}
+	return strings.TrimRight(home, "/") + "/" + fullName + ".git"
+}
+
 // API is where the host of an account answers. A token goes nowhere else. It is
 // empty where there is no such host.
 func API(kind Kind, address string) string {

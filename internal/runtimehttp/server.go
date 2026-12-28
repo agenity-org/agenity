@@ -1086,15 +1086,11 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			if _, err := os.Stat(filepath.Join(old, ".git")); user != "" && !os.IsNotExist(err) {
 				dir = old
 			}
-			// The stored token goes over plain http only to the server that it was
-			// registered for. One at another address (a Gitea can have two) may ask
-			// for it for this clone, and no agent gets it there.
+			// The login of an account goes only to the server of the account: one
+			// scheme, one name, one port. A repository elsewhere is cloned without one.
 			server := runtime.GitServer(address)
-			keep = server != "" && server == runtime.GitServer(p.RepoURL)
-			if keep || strings.HasPrefix(server, "https:") {
+			if keep = server != "" && server == runtime.GitServer(p.RepoURL); keep {
 				user, password = cmp.Or(user, p.User), p.Token
-			}
-			if keep {
 				dir = s.rt.ProjectDir(dir, p)
 			}
 		}

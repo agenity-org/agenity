@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/cgi"
@@ -562,9 +563,8 @@ func TestOurFilesStayOutOfTheCommits(t *testing.T) {
 	}
 }
 
-// The token of a git server helps to clone from another address, which can be a
-// second one of the same server. It is not kept for that address: the agents there
-// do not get it.
+// The login of an account goes only to the server of the account, which is one scheme,
+// one name and one port.
 func TestStoredTokenStaysWithItsServer(t *testing.T) {
 	h := newGitHost(t, "ada", leak)
 	h.anyName = true
@@ -572,33 +572,62 @@ func TestStoredTokenStaysWithItsServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	logins := 0 // that came in
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, given := r.BasicAuth(); given {
+			mu.Lock()
+			logins++
+			mu.Unlock()
+		}
+		proxy.ServeHTTP(w, r)
+	}))
 	t.Cleanup(other.Close)
 	t.Setenv("GIT_SSL_NO_VERIFY", "1")
 	s, _, state := bareServer(t)
 
-	github := &runtime.GitProvider{ID: "github:https://github.com", Kind: runtime.GitProviderGitHub, RepoURL: "https://github.com", Token: leak}
-	own := &runtime.GitProvider{ID: "own", Kind: runtime.GitProviderGitea, RepoURL: other.URL, Token: leak}
 	for _, c := range []struct {
-		with   *runtime.GitProvider
-		logins int // in the settings of the clone
-	}{{github, 0}, {own, 1}} {
-		if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{c.with}); err != nil {
+		account string
+		its     bool
+	}{
+		{"https://github.com", false},
+		{"http" + strings.TrimPrefix(other.URL, "https"), false},
+		{"https" + strings.TrimPrefix(h.url, "http"), false}, // another port
+		{other.URL, true},
+	} {
+		if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{
+			{ID: "one", Kind: runtime.GitProviderGitea, RepoURL: c.account, Token: leak},
+		}); err != nil {
 			t.Fatal(err)
 		}
-		dir, err := s.resolveProviderCwd(t.Context(), c.with.ID, "", other.URL+"/ada/demo.git")
+		dir, err := s.resolveProviderCwd(t.Context(), "one", "", other.URL+"/ada/demo.git")
+		mu.Lock()
+		came := logins > 0
+		logins = 0
+		mu.Unlock()
+		if came != c.its {
+			t.Errorf("%s: a login came to the server: %v, want %v", c.account, came, c.its)
+		}
+		var refused *runtime.GitRefusal
+		if !c.its {
+			if !errors.As(err, &refused) || !refused.Private {
+				t.Errorf("%s: %v, want that it is private", c.account, err)
+			}
+			continue
+		}
 		if err != nil {
-			t.Fatalf("%s: %v", c.with.ID, err)
+			t.Fatalf("%s: %v", c.account, err)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(string(b), "[credential "); n != c.logins {
-			t.Errorf("%s: %d logins in the settings of the clone, want %d", c.with.ID, n, c.logins)
+		if n := strings.Count(string(b), "[credential "); n != 1 {
+			t.Errorf("%s: %d logins in the settings of the clone, want 1", c.account, n)
 		}
 		if ps, err := runtime.LoadGitProviders(state); err != nil || len(ps) != 1 {
-			t.Errorf("%s: %d entries in the list of git servers, want 1 (%v)", c.with.ID, len(ps), err)
+			t.Errorf("%s: %d entries in the list of git servers, want 1 (%v)", c.account, len(ps), err)
 		}
 	}
 }
