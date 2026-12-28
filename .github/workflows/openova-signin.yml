@@ -7,16 +7,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: {contents: read, packages: read}
+    strategy: {fail-fast: false, matrix: {git: [given, builtin]}}
     env:
-      REF: "ghcr.io/agenity-org/agenity:openova-0.18.1-760e447a@sha256:637f748784d5d62bb7218c69406286034f36bbb6eafe39e424dbda913bf6a151" # a published image, or "img": then it is built here from this commit
-      AGENITY: ""
+      REF: "img" # a published image, or "img": then it is built here from this commit
+      AGENITY: "5380b60cce6ea3eed6c1ed52193335fade5bbf00"
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "78754e19f1f1dcaf230b50a69fcff8d336e733a6", path: openova}
+        with: {repository: openova-io/openova, ref: "ea46a9a4a423282e386b95f89fcb6b5a3deacd46", path: openova}
       - if: env.REF == 'img'
-        run: docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
+        run: python3 .github/try/gitea-in-recipe.py openova/products/agenity/Containerfile && docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
       - if: env.REF != 'img'
         env: {TOKEN: "${{ github.token }}"}
         run: |
@@ -24,7 +25,7 @@ jobs:
           docker pull -q "$REF"
           docker logout ghcr.io
       - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null
-      - run: python3 .github/try/first.py "$REF"
+      - run: python3 .github/try/first.py "$REF" ${{ matrix.git == 'builtin' && 'builtin' || '' }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: shots, path: shots}
+        with: {name: "shots-${{ matrix.git }}", path: shots}

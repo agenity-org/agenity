@@ -1,10 +1,10 @@
 """The first person on a new workspace, in a real browser: the four steps, the sign-in to Claude, a real Git server, a goal, the plan, a helper, the ticket, a restart.
 The image starts as the chart of OpenOva starts it: half a processor, no containers, and what is not allowed out gets no answer.
-Claude Code is the real one of the image, and the Git server is a real Gitea; only the servers of Claude are a stand-in. All data is made up.   first.py <image>"""
+Claude Code is the real one of the image, and the Git server is a real Gitea; only the servers of Claude are a stand-in. All data is made up.   first.py <image> [builtin]   builtin: the person has no Git account and takes the built-in Git server"""
 import hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from playwright.sync_api import sync_playwright
 
-IMG = sys.argv[1]
+IMG, BUILTIN = sys.argv[1], sys.argv[2:] == ['builtin']
 os.makedirs('shots', exist_ok=True)
 sh = lambda c: subprocess.run(c, shell=True, capture_output=True, text=True)
 B, S, bad, began = 'http://127.0.0.1:8080', '/tmp/state', [], time.time()
@@ -62,7 +62,10 @@ TOKEN = must(run + 'admin user generate-access-token --username ada --token-name
 # its shell must not hold the output of this walk: who reads that would wait for ever
 subprocess.Popen(run + 'web', shell=True, start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(at + '/log', 'w'), stderr=subprocess.STDOUT)
 if not until(60, lambda: ask('GET', GIT + '/api/healthz')[0] == 200): sys.exit('Gitea does not answer')
-hub = lambda p: json.loads(ask('GET', GIT + '/api/v1' + p, TOKEN)[1])
+def hub(p):
+    if not BUILTIN: return json.loads(ask('GET', GIT + '/api/v1' + p, TOKEN)[1])
+    c = json.loads(must('docker exec work cat /var/chepherd/state/built-in-git/credentials.json'))
+    return json.loads(must(f"docker exec work curl -s -u {c['admin_user']}:{c['admin_pass']} '{c['clone_url_base']}/api/v1{p}'"))
 
 # the home on the volume and the placeholder, as the first container of the chart writes them
 trust = {'hasTrustDialogAccepted': True, 'hasCompletedProjectOnboarding': True}
@@ -113,8 +116,10 @@ def walk(page):
     out('sk-ant-' not in seen, 'no log holds the sign-in; it lies in', [l for l in seen.split('\n') if l.startswith(S)])
     go()
 
-    git = part('Git accounts'); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
-    git.get_by_role('button', name='Save + Connect').click(); has(step('Git accounts'), 'ada'); out(True, 'the Git account is there', step('Git accounts').inner_text()); go()
+    if BUILTIN:
+        has(step('Git accounts'), 'The built-in Git server'); shot('git'); out(True, 'the built-in Git server is connected already', part('Git accounts').inner_text()); go()
+    else: git = part('Git accounts'); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
+    if not BUILTIN: git.get_by_role('button', name='Save + Connect').click(); has(step('Git accounts'), 'ada'); out(True, 'the Git account is there', step('Git accounts').inner_text()); go()
     page.wait_for_timeout(1500); shot('places'); places = part('Where agents run'); out(places.get_by_role('checkbox', name='This installation').is_checked(), 'the place is chosen already', places.inner_text()); go()
     page.wait_for_timeout(1500); shot('voice'); out(True, 'the voice is offered, and may wait', part('Voice').inner_text()); go('Go to your lead')
 
@@ -133,6 +138,9 @@ def walk(page):
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=3')]; out(any('The word done, #1' in x for x in log), 'what the helper made is on the Git server', log)
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents())); page.get_by_role('tab', name='Changes').click(); page.wait_for_timeout(4000); shot('changes')
 
+    if BUILTIN:
+        r = sh("docker exec work sh -c 'ps -eo rss,args | grep [g]itea'").stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
+        r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
     # a new Pod: another container on the same volume
     t = time.time(); must('docker restart -t 30 work'); around(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
@@ -159,6 +167,6 @@ cpu = lambda: int(sh('docker exec work cat /sys/fs/cgroup/cpu.stat').stdout.spli
 if not bad:
     made = [ask('POST', B + '/api/v1/sessions', body={'name': f'load-{i}', 'agent': 'claude-code'}) for i in range(3)]; last, each = cpu(), []
     for _ in range(5): time.sleep(15); now = cpu(); each.append(round(now - last, 1)); last = now
-    out(all(c == 200 for c, _ in made) and len(agents()) == 4 and each[-1] < 2, 'three more agents start, and then the processor is free: its seconds in each 15 s (7.5 is all)', [each, sorted(agents()), [r[:120] for c, r in made if c != 200]])
+    out(all(c in (200, 201) for c, _ in made) and len(agents()) == 4 and each[-1] < 2, 'three more agents start, and then the processor is free: its seconds in each 15 s (7.5 is all)', [each, sorted(agents()), [r[:120] for c, r in made if c not in (200, 201)]])
 heard = [e for e in api('/api/v1/events?limit=500').get('events') or [] if e.get('kind') == 'tool_refused']; out(not heard, 'no agent was refused a tool', [e.get('body') for e in heard])
 print('RESULT first', 'BAD: ' + '; '.join(bad) if bad else 'nothing BAD'); sys.exit(bool(bad))
