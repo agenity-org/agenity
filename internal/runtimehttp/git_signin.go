@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -160,7 +161,8 @@ func (s *Server) connectSignedIn(r *http.Request, one gitSignIn, code string) er
 		Kind: runtime.GitProviderKind(one.at.Server), RepoURL: one.at.Address, Token: pair.Token,
 		SignIn: runtime.GitSignIn{Refresh: pair.Refresh, Back: client.Back, Ends: pair.Ends},
 	}
-	if err := runtime.ConnectGitProvider(r.Context(), s.rt.StateDir(), p); err != nil {
+	// The server gives the pair once, so it is kept also when the browser goes away now.
+	if err := runtime.ConnectGitProvider(context.WithoutCancel(r.Context()), s.rt.StateDir(), p); err != nil {
 		return err
 	}
 	s.discovery.Forget(p.ID)

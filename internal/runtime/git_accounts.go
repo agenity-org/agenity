@@ -196,6 +196,15 @@ func (p *project) loginOf(logins []gitLogin, address, config string) (gitLogin, 
 	return chooseLogin(logins, address, config)
 }
 
+// signedInAt says whether the account of the project at a server is one that a person signed in to.
+func (p *project) signedInAt(logins []gitLogin, server string) bool {
+	if p == nil || !slices.ContainsFunc(p.Accounts, func(b boundAccount) bool { return b.Server == server }) {
+		return false
+	}
+	l, found := p.loginOf(logins, server, "")
+	return found && l.signedIn != nil
+}
+
 // bindProject keeps the accounts that a clone uses now.
 func bindProject(stateDir, clone string, used []gitLogin) error {
 	return changeProjects(stateDir, func(all map[string]*project) bool {

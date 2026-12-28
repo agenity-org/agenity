@@ -6,7 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.19.0] — 2026-12-28
 
-**What to do:** if you build the image of the agents yourself, build it again (`make agent-image`). For everybody else there is nothing to do.
+**What to do:** if you build the image of the agents yourself, build it again (`make agent-image`). For everybody else there is nothing to do. Going back to 0.18.1 works, but there you connect with a token, and an entry with `client_id_file` or `client_secret_file` is not read.
 
 ### Added
 

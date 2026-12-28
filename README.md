@@ -149,10 +149,10 @@ client_secret_file: /etc/agenity/keys/git-client
 With a `client_id`, people of a Gitea or GitLab press "Connect", agree on the page of the server, and need no token. For that:
 
 - Tell Agenity the address at which people open it: `agenity run --public-url https://agents.example.com`, `AGENITY_PUBLIC_URL`, or `chepherd.publicURL` in the Helm chart. Without it the page offers the token only.
-- Register Agenity at the Git server as an OAuth2 application, with exactly this redirect URI: that address and `/api/v1/git-accounts/callback`.
+- Register Agenity at the Git server as an OAuth2 application, with exactly this one redirect URI: that address and `/api/v1/git-accounts/callback`. Each Agenity needs an application of its own. In one that several share, a person's account can end up in the Agenity of somebody else.
 - If the server makes the ID up, `client_id_file: /etc/agenity/keys/git-id` can name a file with it instead of `client_id`. Until that file is there, the page offers the token only.
 - On GitLab give it the scopes `api` and `write_repository`. On Gitea there is nothing to choose; Agenity asks for `read:organization write:issue write:repository write:user`. A Gitea before 1.23 knows no scopes for this and gives all that the person may do.
-- Make it a confidential application and put its secret into the file of `client_secret_file`. A public one, without a secret, works too, but an older Gitea (1.21 to 1.23) does not check at the first sign-in of a person that the code comes from the Agenity that asked for it.
+- Make it a confidential application and put its secret into the file of `client_secret_file`. A public one, without a secret, works too where the installation brings only this one Git server, but an older Gitea (1.21 to 1.23) does not check at the first sign-in of a person that the code comes from the Agenity that asked for it.
 
 ### Without the images
 

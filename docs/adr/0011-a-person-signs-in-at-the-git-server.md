@@ -42,6 +42,12 @@ token ends.
 
 - Register a **confidential** client. Gitea 1.21 to 1.23 stores no challenge at the first consent of a person, so PKCE protects nothing
   there; the secret does. Gitea 28.5 checks it.
+- Register **one client for each Agenity**, with one redirect address. The secret protects a code only from those who do not have it: with a
+  client that several share, a code that was never used opens the account of its person in another Agenity. And a server that takes each
+  refresh token once can end the sign-in of a person in one when they sign in at the next.
+- A public client is only for an installation that brings one Git server. With two, a dishonest one could get the code of the other.
+- A project whose account is one of a sign-in keeps it. A token in an address of its clone is taken out and not stored: it is mostly an
+  earlier one of the same account, which an agent wrote there.
 - We ask Gitea for `read:organization write:issue write:repository write:user` and GitLab for `api write_repository`: code, issues, pull
   requests, new repositories, who the person is. Gitea before 1.23 knows no scopes for this and gives all that the person may do. Another
   list needs a new consent of everybody.
@@ -49,8 +55,8 @@ token ends.
 - An agent can ask for the token of its project and read it, as it could read one in its environment. It is good for an hour or two.
 - The program of an agent's image has to know `git-login`. With an older image git says that it does not.
 - GitLab ends the old token when it gives a new one, so a push under way at that moment can fail once.
-- When the answer to a renewal is lost on its way, a server that accepts a refresh token once can refuse the next one. Then the person
-  signs in again. There is no way around it for a client.
+- When the answer to a renewal is lost on its way, or the disk is full just then, a server that accepts a refresh token once can refuse
+  the next one. Then the person signs in again. There is no way around it for a client.
 - Removing the account in Agenity forgets the tokens and does not end the consent at the server. The person does that there.
 
 ## Sources

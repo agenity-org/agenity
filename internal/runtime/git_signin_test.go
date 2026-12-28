@@ -281,6 +281,53 @@ func TestTheTokenOfASignInIsNoOtherAccount(t *testing.T) {
 	}
 }
 
+// An agent may ask for the token and write it into the address of its remote. Later that one has
+// ended, and the next agent starts in the clone: the project keeps the account.
+func TestAnEarlierTokenInTheRemote(t *testing.T) {
+	r, state, h := adaSignedIn(t)
+	ada, dir := inAProject(t, r, "ada", "one", "[remote \"origin\"]\n\turl = "+h.Repository()+"\n", theAccount(t, state).login())
+	_, token, err := r.GitLoginFor(ada, h.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, ".git", "config")
+	put(t, config, strings.Replace(got(t, config), "url = http://", "url = http://oauth2:"+token+"@", 1))
+	endsIn(t, state, 0)
+	if _, now, err := r.GitLoginFor(ada, h.URL); err != nil || now == token {
+		t.Fatalf("the token was not renewed: %v", err)
+	}
+	r.prepareWorkspace(dir)
+	account := theAccount(t, state) // it is the only one
+	if _, now, err := r.GitLoginFor(ada, h.URL); err != nil || now != account.Token || !account.SignedIn() {
+		t.Errorf("the agent gets the earlier token: %v, %v", now == token, err)
+	}
+	if text := got(t, config); strings.Contains(text, token) || !strings.Contains(text, "url = "+h.Repository()) {
+		t.Errorf("the settings of the clone are %s", text)
+	}
+}
+
+// An account that needs a new sign-in, or cannot be renewed for the moment, hides no other one.
+func TestAnAccountWithoutATokenHidesNoOther(t *testing.T) {
+	r, state, h := adaSignedIn(t)
+	theirs := theAccount(t, state).Token
+	signIn(t, state, h)
+	put(t, register.Current().Git[0].ClientSecretFile, "another")
+	for _, ended := range []bool{false, true} {
+		ada := theAccount(t, state)
+		ada.SignIn.Ends, ada.SignIn.Ended = time.Now().Add(-time.Minute), ended
+		bob := &GitProvider{ID: "gitea:" + h.URL + "#bob", Kind: GitProviderGitea, RepoURL: h.URL, Token: theirs, Login: "bob", RegisteredAt: ada.RegisteredAt.Add(-time.Hour)}
+		if err := SaveGitProviders(state, []*GitProvider{ada, bob}); err != nil {
+			t.Fatal(err)
+		}
+		if a, err := r.RepositoryAccess(h.Repository()); err != nil || a == nil || a.Login != "bob" {
+			t.Errorf("ended %v: %+v, %v", ended, a, err)
+		}
+		if err := SaveGitProviders(state, []*GitProvider{ada}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestACloneWithASignIn(t *testing.T) {
 	r, state, h := adaSignedIn(t)
 	endsIn(t, state, 0)
