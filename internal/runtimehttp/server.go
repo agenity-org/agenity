@@ -1388,7 +1388,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) {
 			refuse(w, err)
 			return
 		}
@@ -1500,11 +1500,11 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // busyOr400 is the status for a stop, a restart or a handoff that was refused: 409
-// when one of the agents is only just being started, restarted or handed off, 500
-// when a stop could not be saved.
+// when one of the agents is only just being started, restarted or handed off, or when
+// a person has to sign in to Claude first, 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError

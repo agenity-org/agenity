@@ -97,7 +97,7 @@ func (r Room) ask(ctx context.Context, method, path string, send, out any) error
 		if errors.As(err, &why) {
 			err = why.Err
 		}
-		return fmt.Errorf("the hub %s does not answer: %w", host(r.Hub), err)
+		return fmt.Errorf("the hub %s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), err)
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get(speaks) == "" {
