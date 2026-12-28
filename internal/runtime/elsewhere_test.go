@@ -795,7 +795,8 @@ func TestWhereAgentsMayStart(t *testing.T) {
 
 // With two accounts at one git server an agent elsewhere works with that of its project, also
 // one that another agent started there. When a person removes the account it has none, and not
-// that of the other person. Its tickets are those of its repository.
+// that of the other person. One that began without an account gets none later, and neither does
+// one that it starts. Its tickets are those of its repository.
 func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
@@ -803,11 +804,28 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := twoPeople(t, map[string]string{"a1": "ada", "b1": "bob"})
-	ada, bob := connect(t, a.state, server, "a1"), connect(t, a.state, server, "b1")
 	repo := server + "/o/r"
+	before := &farRun{Repo: repo, Account: r.farAccount(SpawnSpec{RepoURL: repo})}
+	ada, bob := connect(t, a.state, server, "a1"), connect(t, a.state, server, "b1")
 	r.mu.Lock()
 	r.desired["lead"] = &desired{id: "lead", repo: &repo}
 	r.mu.Unlock()
+	for what, run := range map[string]*farRun{
+		"it began before there was one":     before,
+		"its account is gone, without name": {Repo: repo, Account: boundAccount{server, "gone", ""}},
+		"its account is of another server":  {Repo: repo, Account: boundAccount{"https://elsewhere.example", ada.ID, ada.Login}},
+	} {
+		if l, ok := r.farLogin(run); ok {
+			t.Errorf("%s, and it gets that of %s", what, l.login)
+		}
+	}
+	without := a.start2(r, "without", repo)
+	r.mu.Lock()
+	r.desired[without.AgentID].far = before
+	r.mu.Unlock()
+	if _, account, none := r.farRepositoryFor("without"); account != "" || !none {
+		t.Errorf("one that it starts gets %q, without an account %v", account, none)
+	}
 
 	for _, who := range []*GitProvider{ada, bob} {
 		spec := SpawnSpec{RepoURL: repo, GitProvider: who.ID}

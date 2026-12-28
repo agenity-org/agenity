@@ -38,7 +38,9 @@ another network or other settings of its runtime are refused. A network policy l
 and what the settings open. This needs Kubernetes 1.30. A cluster that has a policy of its own for these Pods, which it finds by the
 label `app.kubernetes.io/component: agent-pod`, switches ours off. So does one that adds more to each Pod; the refusal names the field.
 
-The folder where a person signs in to Claude is memory and no disk of the node.
+The folder where a person signs in to Claude is memory and no disk of the node. The order stands in the Pod, and in it the token that
+opens the line of an agent once ([0007](0007-agents-call-home.md), point 2). So nobody but `agenity pods` and whoever runs the cluster
+should have the right to read Pods in that namespace.
 
 **6. A Pod is one run.** It belongs to the account of the second program and goes away with it, so nothing stays behind when the chart
 is removed. A Pod that ended is not started again by the cluster: whoever started the agent decides.

@@ -84,7 +84,7 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 			case res.StatusCode/100 == 3: // to somewhere that the account is not for
 				say, res.StatusCode = "The repository has another address now. Start the agent with that one.", http.StatusBadGateway
 			case (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound) && !has:
-				say, res.StatusCode = "The git server wants an account for this, and Agenity has none for this agent. A person can add one under Accounts.", http.StatusForbidden
+				say, res.StatusCode = "The git server wants an account for this, and Agenity has none for this agent. A person can add one under Accounts. The next agent that a person starts gets it.", http.StatusForbidden
 			case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 				// Not 401: git would ask for a password, and nobody there has one.
 				say, res.StatusCode = "The git server refuses the account that Agenity has for it.", http.StatusForbidden
@@ -129,13 +129,15 @@ func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
 	return boundAccount{}
 }
 
-// farLogin is the login that the daemon uses for the repository of a run: that of the account
-// that it began with, and when a person removed that one, not that of somebody else.
+// farLogin is the login that the daemon uses for the repository of a run: only that of the
+// account that it began with. When a person removed that one it has none, and one that began
+// without an account gets none later.
 func (r *Runtime) farLogin(run *farRun) (gitLogin, bool) {
-	if run.NoAccount {
+	login, has := (&project{Accounts: []boundAccount{run.Account}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
+	if !has || run.NoAccount || !run.Account.is(login) {
 		return gitLogin{}, false
 	}
-	return (&project{Accounts: []boundAccount{run.Account}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
+	return login, true
 }
 
 // farRepositoryFor is what an agent that the agent called name starts elsewhere works on: the
