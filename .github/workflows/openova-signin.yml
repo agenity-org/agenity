@@ -10,12 +10,12 @@ jobs:
     strategy: {fail-fast: false, matrix: {git: [given, builtin]}}
     env:
       REF: "img" # a published image, or "img": then it is built here from this commit
-      AGENITY: "143ce8decdc72bc010732208ba91a5186a74f0ac"
+      AGENITY: "9e68155905ba45665292a649d07a067a6fe42a1b"
     steps:
       - uses: actions/checkout@v4
       - if: env.REF == 'img'
         uses: actions/checkout@v4
-        with: {repository: openova-io/openova, ref: "7f137026221d4364a3db084609633238073139cc", path: openova}
+        with: {repository: openova-io/openova, ref: "e75a6217d3751c26bf6030f1026384f23e292d9a", path: openova}
       - if: env.REF == 'img'
         run: python3 .github/try/gitea-in-recipe.py openova/products/agenity/Containerfile && docker build -q -f openova/products/agenity/Containerfile --build-arg AGENITY_REF=$AGENITY --build-arg VERSION=0.0.0-try --build-arg COMMIT=$AGENITY --build-arg CLAUDE_CODE_VERSION=2.1.357 -t img openova
       - if: env.REF != 'img'
