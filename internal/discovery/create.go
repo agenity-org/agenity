@@ -21,7 +21,11 @@ func Create(ctx context.Context, kind Kind, address, token, name string, private
 	if api == "" {
 		return Repo{}, fmt.Errorf("%w: %s at %s", ErrUnknownProvider, kind, address)
 	}
-	return create(ctx, kind, api, token, name, private)
+	repo, err := create(ctx, kind, api, token, name, private)
+	if kind == KindGitea || kind == KindGitLab {
+		repo.CloneURL = cloneAt(Home(kind, address), repo.CloneURL, repo.FullName)
+	}
+	return repo, err
 }
 
 func create(ctx context.Context, kind Kind, api, token, name string, private bool) (Repo, error) {
