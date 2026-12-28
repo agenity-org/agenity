@@ -322,7 +322,7 @@ func TestThreeAgenitiesWorkOnOneProject(t *testing.T) {
 	commit := git.Push("ben", "ticket-1")
 	pull := must[board.Pull](t)(ben.now.HandIn(ctx, boss, "", 1, "", "I took linseed oil."))
 	got = ada.hears("has handed in ticket #1")
-	if !strings.Contains(got.text, commit) || !strings.Contains(got.text, "by “ben” into main") || !strings.Contains(got.text, "(Agenity says this itself)") {
+	if !strings.Contains(got.text, commit) || !strings.Contains(got.text, "by “ben” into “main”") || !strings.Contains(got.text, "(Agenity says this itself)") {
 		t.Errorf("Ada hears: %s", got.text)
 	}
 	ada.hears("> I took linseed oil.")
@@ -335,12 +335,12 @@ func TestThreeAgenitiesWorkOnOneProject(t *testing.T) {
 		t.Errorf("the pull request: %+v", p)
 	}
 	newer := git.Push("ben", "ticket-1")
-	refuses(t, ada.now.Accept(ctx, boss, "shop", 1, commit, ""), "Nobody has handed in")
+	refuses(t, ada.now.Accept(ctx, boss, "shop", 1, commit, "main", ""), "Nobody has handed in")
 	must[board.Pull](t)(ben.now.HandIn(ctx, boss, "", 1, "ticket-1", ""))
 	ada.hears(newer)
-	refuses(t, ada.now.Accept(ctx, boss, "shop", 1, commit, ""), "ends with commit "+newer)
-	refuses(t, ben.now.Accept(ctx, boss, "shop", 1, newer, ""), "for the lead of a project")
-	ok(t, ada.now.Accept(ctx, boss, "shop", 1, newer[:10], "Thank you."))
+	refuses(t, ada.now.Accept(ctx, boss, "shop", 1, commit, "main", ""), "ends with commit "+newer)
+	refuses(t, ben.now.Accept(ctx, boss, "shop", 1, newer, "main", ""), "for the lead of a project")
+	ok(t, ada.now.Accept(ctx, boss, "shop", 1, newer, "main", "Thank you."))
 	ben.hears("has taken your work for ticket #1 over")
 	ben.hears("> Thank you.")
 	until(t, "the ticket is closed", func() bool { i := git.See(1); return i.Closed && slices.Contains(i.Labels, "status/completed") })
@@ -575,9 +575,18 @@ func TestNobodyPassesForSomebodyElse(t *testing.T) {
 	refuses(t, eve.say(Message{Step: &Step{Do: accepted, Number: 1}}), "does not know what to do")
 	refuses(t, eve.say(Message{Text: strings.Repeat("x", mostText+1)}), "too long")
 	refuses(t, eve.say(Message{}), "empty")
-	// A ticket that she does not have.
+	// A ticket that she does not have: only she hears that.
 	ok(t, eve.say(Message{Step: &Step{Do: handIn, Number: 1, Pull: 5}}))
-	ada.hears("“eve” says that pull request #5 is for ticket #1, but does not have that ticket")
+	ok(t, eve.say(Message{Text: "Did you hear it?"}))
+	ada.hears("Did you hear it?")
+	if n := ada.times("#5") + ada.times("#1"); n > 0 {
+		t.Errorf("the agent of Ada hears of it %d times", n)
+	}
+	var hers fetched
+	ok(t, request(ctx, eve.client, http.MethodGet, "/news", nil, &hers))
+	if !slices.ContainsFunc(hers.Messages, func(m Message) bool { return m.Step != nil && m.Step.Do == notYours && m.Step.Number == 1 }) {
+		t.Errorf("she hears %+v", hers.Messages)
+	}
 
 	// Those who only know where the room is, or have opened an invitation and not said yes.
 	fay := newHome(t, "", "", nil)

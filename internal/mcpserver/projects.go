@@ -20,11 +20,11 @@ func (s *Server) SetProjects(p *project.Projects) { s.projects = p }
 
 func projectTool() map[string]any {
 	text := map[string]any{"type": "string"}
-	return map[string]any{"name": "agenity.project_ticket", "description": "A ticket of a project on which several Agenities work; agenity.list shows their people as name@project. When another Agenity leads the project: do 'take' asks for a ticket with the label " + board.Free + " and says where to push the work, 'hand_in' opens the pull request with the Git account of your person once the branch is pushed, 'give_back' gives the ticket up. When you lead the project: 'accept' merges the pull request as it was at the commit that you have looked at and closes the ticket, 'send_back' says in text what is missing, 'free' takes the ticket back from the one who has it. To let others take a ticket of yours, use agenity.write_ticket with free. Args: do, number, project (its name, needed only when you are in more than one), branch (for hand_in, ticket-<number> when left out), commit (for accept), text (goes to the other side). A ticket that nobody says a word about is free again after a while, so write to the lead how it goes.", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.project_ticket", "description": "A ticket of a project on which several Agenities work; agenity.list shows their people as name@project. When another Agenity leads the project: do 'take' asks for a ticket with the label " + board.Free + " and says where to push the work, 'hand_in' opens the pull request with the Git account of your person once the branch is pushed, 'give_back' gives the ticket up. When you lead the project: 'accept' merges the pull request as it was at the commit that you have looked at, into the branch that you were told, and closes the ticket, 'send_back' says in text what is missing, 'free' takes the ticket back from the one who has it. To let others take a ticket of yours, use agenity.write_ticket with free. Args: do, number, project (its name, needed only when you are in more than one), branch (for hand_in, ticket-<number> when left out), commit (for accept: the whole one, all 40 characters) and into (for accept: the branch), both as the message about the work names them, text (goes to the other side). A ticket that nobody says a word about is free again after a while, so write to the lead how it goes.", "inputSchema": map[string]any{
 		"type": "object", "required": []string{"do", "number"},
 		"properties": map[string]any{
 			"do":     map[string]any{"type": "string", "enum": []string{"take", "hand_in", "give_back", "accept", "send_back", "free"}},
-			"number": map[string]any{"type": "integer"}, "project": text, "branch": text, "commit": text, "text": text,
+			"number": map[string]any{"type": "integer"}, "project": text, "branch": text, "commit": text, "into": text, "text": text,
 		},
 	}}
 }
@@ -66,8 +66,8 @@ func (s *Server) sendToProject(w who, to, text string) (result map[string]any, i
 
 func (s *Server) projectTicket(args json.RawMessage, w who) (any, *rpcErr) {
 	var a struct {
-		Do, Project, Branch, Commit, Text string
-		Number                            int
+		Do, Project, Branch, Commit, Into, Text string
+		Number                                  int
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -94,7 +94,7 @@ func (s *Server) projectTicket(args json.RawMessage, w who) (any, *rpcErr) {
 	case "give_back":
 		err = s.projects.GiveBack(by, a.Project, a.Number, a.Text)
 	case "accept":
-		err = s.projects.Accept(ctx, by, a.Project, a.Number, a.Commit, a.Text)
+		err = s.projects.Accept(ctx, by, a.Project, a.Number, a.Commit, a.Into, a.Text)
 	case "send_back":
 		err = s.projects.SendBack(ctx, by, a.Project, a.Number, a.Text)
 	case "free":

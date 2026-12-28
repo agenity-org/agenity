@@ -22,17 +22,19 @@ Each Agenity: its own agents, team, and whether they take tickets without asking
 than a wait. Messages, handed-in work and given-back tickets wait where they were written, are counted, and arrive once each, in order (AP).
 
 **4. An invitation is a key for one, for a day.** The part behind the `#` of the link never reaches the hub, and names no project. The first
-key that shows it owns it. From then on both sides check each other's key, and names count for nothing.
+key that shows it owns it. From then on both sides check each other's key, and names count for nothing. Before saying yes a person sees the
+project, its repository and its lead, and joins only these: when one of them has changed by then, they are asked again.
 
 **5. A ticket is lent.** The lead marks it `free-to-take`. The list of the lead's Agenity decides first, then Git shows it. After the time in the
 ticket (24 hours when it names none) without a word it is free again, with a reminder before. Work comes as a pull request from the member's
-own Git account, and is merged only at the commit that the lead has looked at.
+own Git account. To accept it, the lead's agent names the whole commit that it has looked at and the branch that the work goes into, and
+Agenity says no when one of the two is another one by then (optimistic concurrency).
 
 **6. What others write is told as such:** who says it, quoted line by line, as information, a question or an offer. It starts nothing here.
 Sentences of Agenity itself travel as a code and are written where they are read.
 
-**7. Somebody who is taken out while away** has lost at once what counts: their key opens no line, their tickets are free, their open messages
-are dropped. The hub keeps a note for 30 days, signed by the project's key: "this key is out". Whoever comes back reads it, checks the
+**7. Somebody who is taken out while away** has lost at once what counts: their line ends before anything else, their key opens no other, their tickets
+are free, their open messages are dropped. The hub keeps a note for 30 days, signed by the project's key: "this key is out". Whoever comes back reads it, checks the
 signature and ends the project on their side. So a hub cannot end a project by itself. After 30 days they only hear that nobody answers.
 
 ## Who could do what (STRIDE)
@@ -43,7 +45,7 @@ signature and ends the project on their side. So a hub cannot end a project by i
 | Tampering | A changed link opens nothing | SSH from end to end; the hub carries only bytes that it cannot read |
 | Repudiation | Who joined, left and was taken out stands in the events | Both sides keep the messages; Git keeps the work |
 | Information | Without a member's key the hub gives the same answer for a room that exists and one that does not | A member sees names, tickets that somebody has and who is there. Whether others may see the code is asked first |
-| Denial of service | At most 50 members and open invitations. At the hub: limits for each key and room, a part of the store that a room always has for itself, and for each address where the hub knows it | 50 messages wait for one member at most. The agent gets 20 at once and then one a minute from each |
+| Denial of service | At most 50 members and open invitations. At the hub: limits for each key and room, a part of the store that a room always has for itself, and for each address where the hub knows it | 50 messages wait for one member at most. The agent gets 20 at once and then one a minute from each. What Agenity itself says because of a member counts as well |
 | Elevation | It makes a member, never more. The relay of the hub sends to the open internet only, not into the network around it | A message approves, starts and changes nothing. A member can only ask, hand in, give back |
 
 ## What follows

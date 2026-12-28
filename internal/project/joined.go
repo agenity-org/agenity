@@ -221,13 +221,15 @@ func (p *Projects) Look(ctx context.Context, link string) (Invited, error) {
 		return Invited{}, p.noInvitation(j, err)
 	}
 	if v = clean(v); v.Name == "" || v.Repo == "" || v.Lead == "" {
-		return Invited{}, no(http.StatusBadGateway, "The other Agenity does not say which project it is.")
+		return Invited{}, errNoProject
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	j.View = v
 	return Invited{ID: j.ID, Name: v.Name, Repo: v.Repo, Lead: v.Lead, Hub: strings.TrimPrefix(d.To, "hub+")}, p.keepJoinedLocked(j)
 }
+
+var errNoProject = no(http.StatusBadGateway, "The other Agenity does not say which project it is.")
 
 // noInvitation says why somebody cannot come in, and forgets an invitation that is over.
 func (p *Projects) noInvitation(j *joined, err error) error {
@@ -356,8 +358,17 @@ func (p *Projects) Join(ctx context.Context, id, name, team string, self bool) e
 	if j.State != asked {
 		return nil // somebody has clicked twice
 	}
-	v = clean(v)
-	j.Local = p.freeNameLocked(cmp.Or(v.Name, j.View.Name))
+	if v = clean(v); v.Name == "" || v.Repo == "" || v.Lead == "" {
+		return errNoProject
+	}
+	if v.Name != j.View.Name || v.Repo != j.View.Repo || v.Lead != j.View.Lead { // the person has said yes to something else
+		j.View = v
+		if err := p.keepJoinedLocked(j); err != nil {
+			return err
+		}
+		return no(http.StatusConflict, "The invitation is for something else by now: the project “%s” of “%s” with the repository %s. Look at it, and say yes again if you want that one.", v.Name, v.Lead, v.Repo)
+	}
+	j.Local = p.freeNameLocked(v.Name)
 	j.State, j.Since, j.Team, j.Self, j.View, j.Door.Token = isIn, time.Now().UTC(), team, self, v, ""
 	j.In.news("%s", j.welcome())
 	if err := p.keepJoinedLocked(j); err != nil {
@@ -698,7 +709,7 @@ func (j *joined) took(got fetched) (full bool) {
 		j.Heard = m.N
 		if m.Step != nil {
 			if text := m.Step.says(); text != "" {
-				j.In.news("%s", text)
+				j.In.newsOf(j.View.Lead, "%s", text)
 			}
 		} else if checkName(m.From) == nil {
 			j.In.add(Message{From: m.From, To: j.View.You, By: oneLine(m.By, 60), Text: cut(m.Text, mostText), At: time.Now().UTC()})
