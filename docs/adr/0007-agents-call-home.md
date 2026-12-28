@@ -17,7 +17,9 @@ and opens it again when it breaks (`internal/line/`).
 **2. One line, and two ways to lay it.** The line is an SSH connection, whatever carries it: in a cluster a WebSocket to `/line` on the
 port of the tools, everywhere else the hub, over WebRTC. It is encrypted from end to end, so neither the hub nor who runs the computer
 between them reads it. The container knows Agenity by the fingerprint of its key, and Agenity the container by a token that opens the
-line once and then by the key that the container made for itself.
+line once and then by the key that the container made for itself. The token stands in the order, so whoever runs the place can read it.
+It opens the line for whoever comes first, for at most 15 minutes, and whoever comes first has what the agent gets. A container that
+comes second is refused, says so and ends, and the agent is shown as gone.
 
 **3. All that the agent has comes over the line.** Its terminal, its first files, the tools of Agenity, the way to its model, and git.
 Programs in the container find them at `127.0.0.1:9090`. Who asks is decided by the line and never by what a request says.
@@ -29,7 +31,9 @@ they have gone on meanwhile. After 12 hours without an Agenity a container ends 
 **5. No secret of the person travels.** A key of a model stays with the daemon, as for the agents beside it ([0003](0003-a-lead-decides-a-person-approves-once.md)).
 Git asks the daemon, which adds the account for one repository only. The agent can fetch all of that, and push to one branch,
 `agenity/<its name>`: no other branch, no tag, no removal, no other repository, and no wish to the server besides those of git itself
-(`internal/runtime/git_elsewhere.go`). An agent that another agent started gets an account only when that one has it itself.
+(`internal/runtime/git_elsewhere.go`). An agent that another agent started gets an account only when that one has it itself. The account
+is the one that the agent began with: when a person removes it, the agent has none, and an agent that began without one gets none
+later. The next one that a person starts gets it.
 
 **6. A Claude subscription is signed in there or not at all.** Before anything of the project is in the container, its terminal runs
 `claude auth login`, and a person signs in. The agent starts afterwards, as a process of its own. No sign-in is copied from one
