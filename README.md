@@ -51,7 +51,7 @@ You can talk with your lead aloud. Until you choose something else, your browser
 |---|---|---|
 | Your browser's voice | It is free and ready at once. Some browsers cannot listen, and some send what you say to their maker | In your browser |
 | Private voice | Nobody else hears you. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
-| Natural voice | It sounds like a person. It understands 14 languages and speaks English | At ioGrid, for credit that you have there. When no computer there has it, the choice says so |
+| Natural voice | It sounds like a person. It understands 14 languages and speaks English | At ioGrid, for credit that you have there. You connect your account with a click, as soon as ioGrid offers that. When no computer there has the voice, the choice says so |
 | Natural voice on a rented card | The same, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
 | Your own service | What you make of it | At an address that you give. Every service with the interface of OpenAI's audio API will do |
 

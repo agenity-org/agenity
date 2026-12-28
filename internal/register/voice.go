@@ -53,10 +53,14 @@ type VoicePlace struct {
 	Place string `yaml:"place" json:"place"`
 	About string `yaml:"about" json:"about,omitempty"` // who gets the sound there
 	// Address of a service with OpenAIAudio. A service without it: a person gives the address.
-	Address string        `yaml:"address" json:"-"`
-	Account string        `yaml:"account" json:"-"`  // the kind of the stored key for the address
-	KeyFile string        `yaml:"key_file" json:"-"` // the key of the installation
-	GetKey  string        `yaml:"get_key" json:"get_key,omitempty"`
+	Address string `yaml:"address" json:"-"`
+	Account string `yaml:"account" json:"-"`  // the kind of the stored key for the address
+	KeyFile string `yaml:"key_file" json:"-"` // the key of the installation
+	GetKey  string `yaml:"get_key" json:"get_key,omitempty"`
+	// Connect is where the account is connected with a click, by RFC 8628, and Scope what for.
+	// Then nobody types a key.
+	Connect string        `yaml:"connect" json:"-"`
+	Scope   string        `yaml:"scope" json:"-"`
 	Program *ProgramOrder `yaml:"program" json:"-"`
 	// Listens and Speaks, only at ioGrid: a program for each half, on a computer that the person
 	// rents. Address is then where it is ordered, and Account who pays.
@@ -155,10 +159,16 @@ func (p VoicePlace) check() error {
 	if !slices.Contains(voicePlaces, p.Place) {
 		return fmt.Errorf("want one of %s", strings.Join(voicePlaces, ", "))
 	}
-	if p.Address != "" {
-		if err := AudioAddress(p.Address); err != nil {
+	for _, address := range []string{p.Address, p.Connect} {
+		if address == "" {
+			continue
+		}
+		if err := AudioAddress(address); err != nil {
 			return err
 		}
+	}
+	if p.Connect != "" && (p.Address == "" || p.Account == "") {
+		return errors.New("connect: want the address and the account that it is for")
 	}
 	if p.KeyFile != "" && !path.IsAbs(p.KeyFile) {
 		return fmt.Errorf("key_file %q is no full path", p.KeyFile)

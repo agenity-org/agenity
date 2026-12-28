@@ -10,8 +10,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
-- **Choosing a voice is one question now:** no voice, your browser's voice, or a natural voice. A click is enough. A voice asks only for what it lacks, in its own card, with a link to where you get it, and says there how it goes. Everything else is under "More voices". The questions where it should run and who listens and who speaks are gone from the page.
+- **Choosing a voice is one question now:** no voice, your browser's voice, or a natural voice. A click is enough. A voice asks only for what it lacks, in its own card, and says there how it goes. Everything else is under "More voices". The questions where it should run and who listens and who speaks are gone from the page.
 - **The voices have plain names and prices:** "Private voice" was "The small voice", "Natural voice" was "The better voice".
+- **You connect ioGrid with a click** and a yes on its page. Nobody types a key for it any more. As long as ioGrid does not offer that, the natural voice says so and cannot be chosen; a key that you stored before still counts.
 - **The page says before the choice what your browser cannot do,** for example that Firefox cannot listen.
 
 ## [0.21.0] — 2026-12-28

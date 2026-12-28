@@ -248,6 +248,7 @@ func TestThePagesVoices(t *testing.T) {
 		r.voice.asked[at.Address+half+"\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	}
 	r.voice.asked["https://build.iogrid.org\nprograms\n"] = voiceAnswer{at: time.Now().Add(time.Hour), why: "Who are you?", key: true}
+	r.voice.asked["https://build.iogrid.org/v1/device\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	b, err := json.MarshalIndent(r.Voice(), "", " ")
 	if err != nil {
 		t.Fatal(err)

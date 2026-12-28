@@ -54,9 +54,9 @@
     {
      "place": "iogrid",
      "about": "What you say goes to ioGrid. It says that it keeps nothing of it.",
-     "get_key": "https://iogrid.org/builds",
      "needs_key": "iogrid-api",
-     "key_for": "ioGrid"
+     "key_for": "ioGrid",
+     "connect": {}
     }
    ]
   },
@@ -113,9 +113,9 @@
     {
      "place": "iogrid",
      "about": "What you say goes to a computer that ioGrid has checked. It belongs to somebody else.",
-     "get_key": "https://iogrid.org/builds",
-     "needs_key": "iogrid-api",
-     "key_for": "ioGrid"
+     "needs_key": "iogrid-programs",
+     "key_for": "ioGrid",
+     "connect": {}
     }
    ]
   },

@@ -121,6 +121,30 @@ func (s *Server) voiceNow(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.rt.Voice())
 }
 
+// voiceConnect begins to connect the account that pays for a voice. The person says yes on the page
+// that it answers with; the key goes from the service into the vault.
+func (s *Server) voiceConnect(w http.ResponseWriter, r *http.Request) {
+	refuse := func(code int, why string) { writeJSON(w, code, map[string]string{"error": why}) }
+	var pick runtime.VoicePick
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&pick); err != nil {
+		refuse(http.StatusBadRequest, "This is no voice.")
+		return
+	}
+	if s.Vault == nil {
+		refuse(http.StatusServiceUnavailable, "The account cannot be kept: the store for keys is closed.")
+		return
+	}
+	c, err := s.rt.ConnectVoice(r.Context(), pick, func(kind, label, key string) error {
+		_, err := s.Vault.Set("", kind, label, "", key)
+		return err
+	})
+	if err != nil {
+		refuse(http.StatusBadGateway, sentence(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
 // voiceChoose takes the choice of a person. A key goes into the vault, belongs to the address
 // that came with it, and never comes back to the page.
 func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {

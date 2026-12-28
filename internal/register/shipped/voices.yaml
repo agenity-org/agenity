@@ -72,7 +72,8 @@ at:
     about: What you say goes to ioGrid. It says that it keeps nothing of it.
     address: https://build.iogrid.org/v1/ai
     account: iogrid-api
-    get_key: https://iogrid.org/builds
+    connect: https://build.iogrid.org/v1/device
+    scope: ai
 ---
 # 28 December 2026. The server of llama.cpp again, build b13728, for a graphics card (CUDA 12). An
 # order at ioGrid takes no file, so each model has a program and a card of its own. The models are
@@ -91,8 +92,9 @@ at:
   - place: iogrid
     about: What you say goes to a computer that ioGrid has checked. It belongs to somebody else.
     address: https://build.iogrid.org
-    account: iogrid-api
-    get_key: https://iogrid.org/builds
+    account: iogrid-programs # another key: that for the voice is good for nothing else
+    connect: https://build.iogrid.org/v1/device
+    scope: programs
     listens:
       image: ghcr.io/ggml-org/llama.cpp@sha256:e338e717d16dca5cfcfc65164fa480004429a414af71eff50e3acab935da4274
       args:
