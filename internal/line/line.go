@@ -39,8 +39,8 @@ const Variable = "AGENITY_LINE"
 
 // Door is what a container needs for its line.
 type Door struct {
-	// To is a WebSocket (ws://host:9090/line, wss://...), or an Agenity on a hub
-	// (hub+https://hub.example/name).
+	// To is a WebSocket (ws://host:9090/line, wss://...), or the hub on which Agenity has a
+	// room (hub+https://hub.example).
 	To string `json:"to"`
 	// As names the container for Agenity.
 	As string `json:"as"`

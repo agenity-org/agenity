@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -15,29 +14,29 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // runElsewhere makes the places of the register that this Agenity has a way to. What comes back
-// is where their containers call home.
-func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, error) {
+// is where their containers call home, and the room for those that come over the hub, nil when
+// there are none.
+func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, *hubRoom, error) {
 	key, err := lineKey(filepath.Join(stateDir, "line.key"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	host, err := line.NewHost(key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	client := &http.Client{Timeout: 5 * time.Minute} // a question about a Pod waits up to 4 for news
 	hub := ""
 	if runFlagHubURL != "" {
-		hub = "hub+" + strings.TrimRight(runFlagHubURL, "/") + "/" + orgOnHub(rt)
+		hub = overHub + strings.TrimRight(runFlagHubURL, "/")
 	}
 	all := map[string]runtime.FarPlace{}
 	for _, p := range register.Current().Places {
@@ -62,8 +61,12 @@ func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, error) {
 		}
 		all[p.ID] = far
 	}
+	var room *hubRoom
+	if hub != "" && callsOverHub() { // it hears from the first container on who may come in
+		room = newHubRoom(rooms.Room{Hub: runFlagHubURL, Key: key, Home: runFlagOrgID}, host)
+	}
 	rt.RunElsewhere(host, all)
-	return host, nil
+	return host, room, nil
 }
 
 var isRelease = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
@@ -83,29 +86,6 @@ func withTag(image, version string) string {
 // hub. Without one nobody has to listen there.
 func callsOverHub() bool {
 	return slices.ContainsFunc(register.Current().Places, func(p register.Place) bool { return p.ID == "iogrid" && p.Ready })
-}
-
-// answerOnHub takes the calls of containers that come over the hub, until ctx ends. All of it
-// goes out from here, and what is said on a line the hub cannot read.
-func answerOnHub(ctx context.Context, me string, home *line.Host) {
-	client := &http.Client{Timeout: 30 * time.Second}
-	ice := webrtcrtc.Config{}
-	if relay, err := webrtcrtc.FetchHubTURN(ctx, client, runFlagHubURL, me); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: the hub has no relay for agents on other computers, so some of them may not reach this one: %v\n", err)
-	} else {
-		ice = webrtcrtc.MergeTURN(ice, relay)
-	}
-	answerer := federation.NewHubAnswerer(runFlagHubURL, me, ice, client)
-	answerer.Line = home.Serve
-	answerer.Start(ctx)
-}
-
-// orgOnHub is the name of this Agenity on its hub.
-func orgOnHub(rt *runtime.Runtime) string {
-	if runFlagOrgID != "" {
-		return runFlagOrgID
-	}
-	return "org-" + rt.InstanceUUID()
 }
 
 // lineKey is the key by which containers know this Agenity again. It is made once.

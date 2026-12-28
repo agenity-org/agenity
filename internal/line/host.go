@@ -30,8 +30,12 @@ type Host struct {
 	OnKey func(id, key string)
 	// OnRefused is told when somebody comes as this container and is not let in.
 	OnRefused func(id, why string)
+	// OnGuest is told who may come in, for a way on which a container has to be let in before it
+	// reaches Agenity: the token of one that is invited, later its key, and neither when it is
+	// dropped. It must not call the Host.
+	OnGuest func(id, token, key string)
 	// Most is how many ways to Agenity one of them may have open at once, 0 for any number.
-	// Set it, as the two above, before the first line.
+	// Set it, as the three above, before the first line.
 	Most int
 
 	mu      sync.Mutex
@@ -77,7 +81,7 @@ func (h *Host) changedLocked() {
 // What was there under this id is dropped.
 func (h *Host) Invite(id string, lasts time.Duration) string {
 	token, sum := NewToken()
-	h.Expect(id, sum, time.Now().Add(lasts))
+	h.expect(id, token, sum, time.Now().Add(lasts))
 	return token
 }
 
@@ -92,11 +96,24 @@ func NewToken() (token string, sum [sha256.Size]byte) {
 // Expect is Invite with a token that is there already: an invitation goes on when Agenity
 // starts again.
 func (h *Host) Expect(id string, token [sha256.Size]byte, until time.Time) {
+	h.expect(id, "", token, until)
+}
+
+func (h *Host) expect(id, token string, sum [sha256.Size]byte, until time.Time) {
 	h.Drop(id)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.guests[id] = &guest{token: token, until: until, since: time.Now()}
+	h.guests[id] = &guest{token: sum, until: until, since: time.Now()}
+	if token != "" {
+		h.tellLocked(id, token, "")
+	}
 	h.changedLocked()
+}
+
+func (h *Host) tellLocked(id, token, key string) {
+	if h.OnGuest != nil {
+		h.OnGuest(id, token, key)
+	}
 }
 
 // Admit lets a container in that an earlier Agenity knew by this key.
@@ -104,6 +121,7 @@ func (h *Host) Admit(id, key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.guests[id] = &guest{key: key, since: time.Now()}
+	h.tellLocked(id, "", key)
 	h.changedLocked()
 }
 
@@ -112,6 +130,7 @@ func (h *Host) Drop(id string) {
 	h.mu.Lock()
 	g := h.guests[id]
 	delete(h.guests, id)
+	h.tellLocked(id, "", "")
 	h.changedLocked()
 	h.mu.Unlock()
 	if g != nil && g.conn != nil {
@@ -230,6 +249,7 @@ func (h *Host) spend(id, key string, token []byte) error {
 		return errLate
 	}
 	g.key, g.until = key, time.Time{}
+	h.tellLocked(id, "", key)
 	return nil
 }
 

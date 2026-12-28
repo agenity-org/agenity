@@ -4,21 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 
 	"github.com/agenity-org/agenity/internal/line"
-	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 var elsewhereCmd = &cobra.Command{
@@ -46,29 +40,14 @@ func elsewhere() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-	g := &line.Guest{Door: door, Say: log.Printf}
-	if hub, ok := strings.CutPrefix(door.To, "hub+"); ok {
-		at := strings.LastIndex(hub, "/")
-		g.Dial = overHub(hub[:max(at, 0)], hub[at+1:], door.As)
+	g, err := guestOf(door, nil)
+	if err != nil {
+		return err
 	}
 	if err := g.Run(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
-}
-
-// overHub finds the way to an Agenity that has no address of its own, as two of them find each
-// other. The hub knows the agent as home~id.
-func overHub(hub, home, id string) func(context.Context) (net.Conn, error) {
-	me, client := home+"~"+id, &http.Client{Timeout: 30 * time.Second}
-	signaler := webrtcrtc.NewHubSignaler(hub, me, client)
-	return func(ctx context.Context) (net.Conn, error) {
-		relay, err := webrtcrtc.FetchHubTURN(ctx, client, hub, me) // it is good for some minutes
-		if err != nil {
-			return nil, err
-		}
-		return webrtcrtc.DialStream(ctx, webrtcrtc.MergeTURN(webrtcrtc.Config{}, relay), signaler, webrtcrtc.HubPeerScheme+home)
-	}
 }
 
 // asInit is what the first process of a container does: it starts the real one, passes signals

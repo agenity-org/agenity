@@ -261,16 +261,7 @@ func (p *Projects) call(ctx context.Context, j *joined) (*line.Visit, *http.Clie
 	door, key := j.Door, j.private()
 	p.mu.Unlock()
 	room := rooms.Room{Hub: strings.TrimPrefix(door.To, "hub+"), Name: rooms.Of(door.Key), Key: key, Home: p.o.Home, ICE: p.o.ICE}
-	visit, err := line.Call(ctx, door, key, room.Dial)
-	if errors.Is(err, rooms.ErrNotThere) && door.Token != "" { // the room knows the invitation and not the key
-		room.Key = rooms.KeyOf(door.Token)
-		if visit, err = line.Call(ctx, door, key, room.Dial); errors.Is(err, rooms.ErrFarewell) { // or has just learned the key
-			room.Key = key
-			if again, no := line.Call(ctx, door, key, room.Dial); no == nil {
-				visit, err = again, nil
-			}
-		}
-	}
+	visit, err := line.Call(ctx, door, key, func(ctx context.Context) (net.Conn, error) { return room.DialWith(ctx, door.Token) })
 	if err != nil {
 		return nil, nil, err
 	}
