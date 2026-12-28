@@ -52,22 +52,17 @@ var client = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// Offered says whether the service connects accounts this way. It asks for no code.
+const grantType = "urn:ietf:params:oauth:grant-type:device_code"
+
+// Offered says whether the service connects accounts this way. It begins nothing: it asks for the
+// token of a grant that there is not, which a service that knows this way refuses.
 func Offered(ctx context.Context, base string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/code", nil)
-	if err != nil {
-		return err
-	}
-	a, err := client.Do(req)
-	if err != nil {
-		return ErrSilent
-	}
-	_ = a.Body.Close()
+	_, status, err := post(ctx, base+"/token", map[string]string{"grant_type": grantType, "device_code": "none", "client_id": "agenity", "client_name": "Agenity"}, &struct{}{})
 	switch {
-	case a.StatusCode == http.StatusNotFound:
+	case status == http.StatusNotFound:
 		return ErrNotOffered
-	case a.StatusCode >= 500:
-		return ErrSilent
+	case status == 0 || status >= 500:
+		return cmp.Or(err, ErrSilent)
 	}
 	return nil
 }
@@ -114,7 +109,7 @@ func (g *Grant) Wait(ctx context.Context) (string, error) {
 			Token string `json:"access_token"`
 		}
 		refused, _, err := post(ctx, g.base+"/token", map[string]string{
-			"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": g.device, "client_id": "agenity", "client_name": "Agenity",
+			"grant_type": grantType, "device_code": g.device, "client_id": "agenity", "client_name": "Agenity",
 		}, &got)
 		switch {
 		case err != nil: // the way was broken, or the service starts anew: less often then

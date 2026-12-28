@@ -35,8 +35,6 @@ func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 			}
 		case !offered.Load():
 			http.NotFound(w, q)
-		case q.Method == http.MethodGet:
-			w.WriteHeader(http.StatusMethodNotAllowed)
 		case q.URL.Path == "/v1/device/code":
 			_, _ = io.WriteString(w, `{"device_code":"d","user_code":"ABCD","verification_uri_complete":"https://grid.example/yes?code=ABCD","expires_in":600,"interval":1}`)
 		case answer.Load() == "yes":
