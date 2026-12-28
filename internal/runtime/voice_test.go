@@ -267,13 +267,18 @@ func TestThePagesVoices(t *testing.T) {
 // needed, and with both nothing is started.
 func TestAVoiceAtAnAddress(t *testing.T) {
 	r, e := voiceEngine(t, "podman")
-	var live atomic.Bool
+	var live, computer atomic.Bool
 	grid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
 		switch {
 		case !live.Load():
 			http.NotFound(w, r)
 		case r.Header.Get("Authorization") != "Bearer grid-key":
 			http.Error(w, "who are you?", http.StatusUnauthorized)
+		case string(body) != "{}" && computer.Load():
+			listensAndSpeaks(w, r)
+		case string(body) != "{}":
+			http.Error(w, "no computer has it", http.StatusServiceUnavailable)
 		default:
 			http.Error(w, "the model is missing", http.StatusBadRequest)
 		}
@@ -305,6 +310,18 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 	if _, s, _ := r.Speech(speech.Speaks); s.Address != grid.URL+"/v1" || s.Key != "grid-key" || s.Voice != "anna" || s.Speak != "mouth" || how(r) != "ready ready" {
 		t.Errorf("%+v, %s", s, how(r))
 	}
+	// Its door answers, and still nobody there can speak. That is known after the first word.
+	shows := func(state, reason string) {
+		t.Helper()
+		comesTrue(t, state+" "+reason, func() bool { st := r.Voice().Speak; return st.State == state && st.Reason == reason })
+	}
+	if st := r.Voice().Speak; st.State != VoiceStarting {
+		t.Errorf("before the first word: %+v", st)
+	}
+	shows(VoiceFailed, "No computer at ioGrid has this voice at the moment.")
+	computer.Store(true)
+	clear(r.voice.asked)
+	shows(VoiceReady, "")
 	live.Store(false)
 	clear(r.voice.asked)
 	if st := r.Voice(); st.Speak.State != VoiceFailed || st.Speak.Reason != "The better voice does not answer." || st.Listen.State != VoiceReady {

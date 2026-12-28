@@ -29,7 +29,8 @@ with the podman or docker that they use, without rights, on a file system that i
 machine reaches its port. For a cluster there is only the refusal so far. At ioGrid the service is there already, and nothing is started for it; see point 8 for a card of one's own.
 
 **5. Ready means that it has spoken and listened.** The server says that it is well before its models are there. So the daemon lets it
-say one word and write that down. A program that ends is started again, four times in a row at most, then the choice says why it does not
+say one word and write that down. The door of ioGrid's service answers also while no computer there has the model, so the choice asks it for a
+word too, every ten minutes at most and only while somebody looks. A program that ends is started again, four times in a row at most, then the choice says why it does not
 work. After another choice it finishes the sentence that it is working on.
 
 **6. When the chosen voice does not answer, the browser does it,** and the page says so once.
