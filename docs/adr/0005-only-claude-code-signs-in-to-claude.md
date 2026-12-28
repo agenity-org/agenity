@@ -1,7 +1,8 @@
 # 0005: Only Claude Code signs in to Claude
 
 - Status: accepted, 28 December 2026
-- Patterns: single writer; least knowledge (the daemon holds no sign-in); bulkhead (one folder for each account); feature detection
+- Patterns: single writer; least knowledge (the daemon holds no sign-in); least privilege (a command gets the one folder it needs); bulkhead
+  (one folder for each account); feature detection
 
 ## The problem
 
@@ -27,6 +28,10 @@ same file.
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` makes that possible. Anthropic does not document it, so Agenity tries it once, with a made-up sign-in in
 an empty folder. When it does not work, the agents share the whole folder of their account, and the output says so.
 
+Claude Code's own commands on an account (`auth login`, `auth status`, `auth logout`) are run the same way: with empty settings, which are
+removed afterwards, and with nothing of the account but the folder of the sign-in. That folder is a real one, or no command and no agent
+gets it. One window at a time signs in to an account.
+
 **5. An agent stays on its account.** When that needs a new sign-in, the agent waits. It does not go over to another subscription by
 itself: whose plan pays is the choice of a person.
 
@@ -34,6 +39,8 @@ itself: whose plan pays is the choice of a person.
 
 - An agent can read the whole sign-in of its account. Before, one in a container had only a token for some hours. Who does not trust what
   an agent works on connects an account of its own for it, and can end that by removing it.
+- The mail address of an account is the one of the last sign-in in the window. Claude Code keeps it with the settings and not with the sign-in,
+  so Agenity asks once, right after the window, and notes it. Whatever changes the sign-in otherwise does not change the address on the page.
 - Whoever comes from an earlier version signs in once more for each account. The old entry in the vault is removed then.
 - `scripts/start.sh` does not use the sign-in of the person's own Claude Code any more. It would need a copy, and a copy and the original end
   each other. Without containers it can be used, where it lies, as the account "This computer".

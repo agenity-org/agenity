@@ -796,20 +796,27 @@ func TestAnAgentStartedInACloneGetsItsLogin(t *testing.T) {
 }
 
 // The window in which a person signs in to Claude is no agent. Of the state folder its container
-// has the folder of the account, and the name of its user as every container has it.
+// has the folder with the sign-in of the account, a home that nobody else has, and the name of
+// its user as every container has it.
 func TestTheWindowOfASignInHasOneFolder(t *testing.T) {
 	h := newHousehold(t)
 	h.t.Cleanup(h.rt.EndClaudeLogins)
 	login := answered(t, h.person, http.MethodPost, "/api/v1/claude-logins", "{}")
 	container := h.container()
+	accounts := filepath.Join(h.state, "claude-accounts")
 	want := map[string][2]string{
-		"/home/agent": {filepath.Join(h.state, "claude-accounts", login["account"].(string)), "rw,U"},
+		"/run/claude-login": {filepath.Join(accounts, login["account"].(string), ".claude"), "rw,U"},
 	}
 	if os.Getuid() != 1000 { // the image has a name for 1000 itself
 		want["/etc/passwd"] = [2]string{filepath.Join(h.state, "agents-passwd"), "ro"}
 	}
 	got := mounts(container)
 	maps.DeleteFunc(got, func(_ string, m [2]string) bool { return m == [2]string{os.Args[0], "ro"} }) // the program itself
+	home := got["/home/agent"]
+	delete(got, "/home/agent")
+	if !strings.HasPrefix(home[0], filepath.Join(accounts, ".run-")) || home[1] != "rw,U" {
+		t.Errorf("its home is %q", home)
+	}
 	if !maps.Equal(got, want) {
 		t.Errorf("it has %q, want %q", got, want)
 	}

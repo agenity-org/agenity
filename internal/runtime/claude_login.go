@@ -51,22 +51,32 @@ func (r *Runtime) StartClaudeLogin(account string) (*ClaudeLogin, error) {
 	if account != "" && !r.hasAccount(account) {
 		return nil, ErrNoSuchAccount
 	}
-	home := ""
+	was := account
 	if account == "" {
 		account = "claude-" + uuid.NewString()[:8]
 	}
+	// From here to the entry in logins one at a time: the next one ends this window first.
+	defer r.claude.window(account)()
 	r.endLoginsOf(account) // it may remove the folder
+	if was != "" && !r.hasAccount(account) {
+		return nil, ErrNoSuchAccount // somebody removed it meanwhile
+	}
 	if account != hostAccount {
 		if !isAccount.MatchString(account) {
 			return nil, ErrNoSuchAccount
 		}
-		home = r.accountFolder(account)
 		if err := os.MkdirAll(r.signInFolder(account), 0o700); err != nil {
 			return nil, err
 		}
 	}
-	s, stop, err := r.startClaude(home, "", "auth", "login")
+	in, remove, err := r.foldersFor(account)
+	var s *session.Session
+	var stop func()
+	if err == nil {
+		s, stop, err = r.startClaude(in, "auth", "login")
+	}
 	if err != nil {
+		remove()
 		r.forgetUnfinished(account)
 		return nil, fmt.Errorf("the window for the sign-in: %w", err)
 	}
@@ -77,11 +87,13 @@ func (r *Runtime) StartClaudeLogin(account string) (*ClaudeLogin, error) {
 	}
 	r.claude.logins[s.ID] = l
 	r.claude.mu.Unlock()
-	go r.finishLogin(l, stop)
+	go r.finishLogin(l, in, stop, remove)
 	return l, nil
 }
 
-func (r *Runtime) finishLogin(l *ClaudeLogin, stop func()) {
+// finishLogin waits for the end of a window in the folders in, and keeps what came of it. stop
+// ends its program, and remove takes its folders away.
+func (r *Runtime) finishLogin(l *ClaudeLogin, in claudeFolders, stop, remove func()) {
 	ended := false
 	select {
 	case <-l.Session.Done():
@@ -91,14 +103,19 @@ func (r *Runtime) finishLogin(l *ClaudeLogin, stop func()) {
 		fmt.Fprintf(os.Stderr, "[agenity] the window for a Claude sign-in ended: nobody signed in for %s\n", r.loginLimit)
 	}
 	stop()
+	is := signInState{}
 	if ended && l.Session.ExitCode() == 0 {
+		done := r.claude.turn(l.Account)
 		r.claude.mu.Lock()
-		delete(r.claude.said, l.Account) // ask again, whatever the file looks like
+		delete(r.claude.said, l.Account) // whoever that was
 		r.claude.mu.Unlock()
-		l.done = r.signInOf(l.Account, true).signedIn
+		// In the same folders, because the address of the account is with the settings.
+		is = r.askState(l.Account, in, r.signInIsHere(l.Account))
+		done()
 	}
-	if l.done {
-		if err := r.keepAccount(l.Account); err != nil {
+	remove()
+	if l.done = is.signedIn; l.done {
+		if err := r.keepAccount(l.Account, is.email); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity] %s: %v\n", r.accountName(l.Account), err)
 		}
 		r.signedIn(l.Account, true)
@@ -114,22 +131,23 @@ func (r *Runtime) finishLogin(l *ClaudeLogin, stop func()) {
 	})
 }
 
-// keepAccount notes a new account, and removes what a version before 0.18 kept of it.
-func (r *Runtime) keepAccount(id string) error {
+// keepAccount notes an account with the address of its new sign-in, and removes what a version
+// before 0.18 kept of it.
+func (r *Runtime) keepAccount(id, email string) error {
 	if id == hostAccount {
 		return nil
 	}
-	var err error
-	if _, ok := r.accountNote(id); !ok {
-		a := ClaudeAccount{ID: id, Added: time.Now().UTC()}
+	a, ok := r.accountNote(id)
+	if !ok {
+		a = ClaudeAccount{ID: id, Added: time.Now().UTC()}
 		for _, was := range r.earlierAccounts() {
 			if was.ID == id {
 				a.Name = was.Name
 			}
 		}
-		err = r.writeAccountNote(a)
 	}
-	return errors.Join(err, r.forgetEarlier(id))
+	a.Email = email
+	return errors.Join(r.writeAccountNote(a), r.forgetEarlier(id))
 }
 
 // forgetUnfinished removes the folder of an account that nobody has signed in to.

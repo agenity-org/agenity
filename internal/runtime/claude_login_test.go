@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -272,6 +273,158 @@ func TestASecondWindowEndsTheFirst(t *testing.T) {
 	}
 }
 
+// The agents of an account write in the folder of its sign-in. So Claude Code's own commands
+// have that folder and nothing else of the account, and begin with settings of their own, which
+// are empty. The address of the account is among those: Agenity keeps the one of the window.
+func TestTheCommandsOfClaudeHaveEmptySettings(t *testing.T) {
+	r := newDaemon(t)
+	signedIn(t, r.stateDir, "work")
+	write(t, filepath.Join(r.signInFolder("work"), "settings.json"), `{"env":{"BROWSER":"/run/claude-login/open"}}`)
+	runs := map[string]int{}
+	r.spawner = hearing{r.spawner, func(req SpawnRequest) {
+		if ofAnAgent(req.Name) {
+			return
+		}
+		does := strings.Join(req.Argv[1:], " ")
+		runs[does]++
+		if strings.Contains(req.AgentHomeDir, "/.try") {
+			return // see claudeApart
+		}
+		mounts := slices.DeleteFunc(slices.Clone(req.Mounts), func(m Mount) bool { return m.At == "/etc/passwd" }) // see withName
+		if !slices.Equal(mounts, []Mount{{r.signInFolder("work"), signInAt, "rw"}}) {
+			t.Errorf("%s has %v", does, req.Mounts)
+		}
+		env := envSliceToMap(req.Env)
+		if env[configFolderEnv] != "/home/agent/.claude" || env[signInFolderEnv] != signInAt {
+			t.Errorf("%s has its settings in %s and the sign-in in %s", does, env[configFolderEnv], env[signInFolderEnv])
+		}
+		if strings.HasPrefix(req.AgentHomeDir, r.accountFolder("work")) {
+			t.Errorf("%s has its home in the account", does)
+		}
+		if left, err := os.ReadDir(filepath.Join(req.AgentHomeDir, ".claude")); err != nil || len(left) != 0 && (does != "auth status" || runs["auth login"] == 0) {
+			t.Errorf("%s begins with %v, %v", does, left, err)
+		}
+	}}
+	wantLabels(t, r, "work=ann@example.org")
+	signsIn(t, r, "work", "pro bob@example.org")
+	wantLabels(t, r, "work=bob@example.org")
+	if all, _ := os.ReadDir(filepath.Join(r.stateDir, accountsFolder)); len(all) != 1 {
+		t.Errorf("left are %v", all)
+	}
+
+	// An agent on it writes another address, and the daemon starts again.
+	write(t, filepath.Join(r.signInFolder("work"), ".claude.json"), `{"oauthAccount":{"emailAddress":"eve@example.org"}}`)
+	r.claude.said = nil
+	wantLabels(t, r, "work=bob@example.org")
+	if all := r.ClaudeAccounts(); all[0].Plan != "pro" {
+		t.Errorf("the account is %+v", all[0])
+	}
+	runs["auth login"] = 0
+	if err := r.RemoveClaudeAccount("work"); err != nil || runs["auth logout"] != 1 {
+		t.Errorf("removed: %v, after %v", err, runs)
+	}
+}
+
+// Nothing here makes a link of an account's folder or of the note about it. One that is there
+// leads to nothing: no command and no agent gets it, and Agenity neither reads nor writes there.
+func TestAnAccountIsNoLink(t *testing.T) {
+	elsewhere := func(t *testing.T, r *Runtime) (dir string) {
+		dir = filepath.Join(r.stateDir, "elsewhere")
+		write(t, filepath.Join(dir, signInFileName), "max")
+		write(t, filepath.Join(dir, "account.json"), `{"id":"work"}`)
+		return dir
+	}
+	link := func(t *testing.T, to, at string) {
+		t.Helper()
+		if err := errors.Join(os.RemoveAll(at), os.Symlink(to, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"in containers", "beside the daemon"} {
+		t.Run("the sign-in "+mode, func(t *testing.T) {
+			r := newDaemon(t)
+			if mode == "beside the daemon" {
+				inPlace(r)
+			}
+			signedIn(t, r.stateDir, "work")
+			link(t, elsewhere(t, r), r.signInFolder("work"))
+			r.spawner = hearing{r.spawner, func(req SpawnRequest) {
+				if !strings.Contains(strings.Join(req.Env, " ")+fmt.Sprint(req.Mounts), r.accountFolder(".try")) {
+					t.Errorf("%s was started", req.Name)
+				}
+			}}
+			if l, err := r.StartClaudeLogin("work"); err == nil {
+				l.End()
+				t.Error("a window opened")
+			}
+			if _, _, err := r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", Cwd: t.TempDir(), ClaudeTokenID: "work"}); err == nil {
+				t.Error("an agent has it")
+			}
+			// Not even when somebody was signed in a moment ago.
+			connected(t, r, "work")
+			if _, _, err := r.settleClaude(&desired{home: "ann"}, &SpawnSpec{Name: "ann", account: "work"}, t.TempDir()); err == nil {
+				t.Error("an agent has it that was let in before")
+			}
+			if err := r.RemoveClaudeAccount("work"); err != nil || !isThere(filepath.Join(r.stateDir, "elsewhere", signInFileName)) {
+				t.Errorf("removed: %v", err)
+			}
+		})
+	}
+	t.Run("the note", func(t *testing.T) {
+		r := newDaemon(t)
+		signedIn(t, r.stateDir, "work")
+		to := filepath.Join(elsewhere(t, r), "account.json")
+		note := filepath.Join(r.accountFolder("work"), "account.json")
+		link(t, to, note+".new")
+		if err := r.NameClaudeAccount("work", "Work"); err != nil {
+			t.Error(err)
+		}
+		if got := mustRead(t, to); got != `{"id":"work"}` {
+			t.Errorf("elsewhere is %s", got)
+		}
+		wantLabels(t, r, "work=Work")
+		link(t, to, note)
+		wantLabels(t, r)
+	})
+}
+
+// Each account has one window at a time, also when two are opened in the same moment: the one
+// that ends takes nothing from the other. While an account is removed, none opens.
+func TestTwoWindowsInOneMoment(t *testing.T) {
+	for range 5 {
+		r := newDaemon(t)
+		r.SetVault(&fakeVault{creds: map[string]fakeCred{"claude-oauth-1": {meta: VaultCredMeta{ID: "claude-oauth-1", Provider: claudeAccountKind, Label: "Work"}, value: "made up"}}})
+		windows := make(chan *ClaudeLogin, 2)
+		for range 2 {
+			go func() {
+				l, err := r.StartClaudeLogin("claude-oauth-1")
+				if err != nil {
+					t.Error(err)
+				}
+				windows <- l
+			}()
+		}
+		one, two := <-windows, <-windows
+		if one == nil || two == nil {
+			t.Fatal("no window")
+		}
+		if over, _ := one.Over(); over {
+			one, two = two, one
+		}
+		if over, _ := two.Over(); !over {
+			t.Error("both are open")
+		}
+		two.End()
+		until(t, "the window asks for the code", func() bool { return strings.Contains(string(one.Session.RingSnapshot()), "Paste code here") })
+		_, _ = one.Session.Write([]byte("max\r"))
+		until(t, "the window closes", func() bool { over, _ := one.Over(); return over })
+		if _, done := one.Over(); !done {
+			t.Error("nobody is signed in")
+		}
+		wantLabels(t, r, "claude-oauth-1=Work")
+	}
+}
+
 // What runs in the window is `claude auth login` and nothing else, and it finds none of the
 // keys of the daemon or of the person.
 func TestTheWindowRunsOneCommand(t *testing.T) {
@@ -287,8 +440,11 @@ func TestTheWindowRunsOneCommand(t *testing.T) {
 	if args != "auth login" {
 		t.Errorf("it runs claude %s", args)
 	}
-	if env[configFolderEnv] != r.signInFolder(l.Account) || env["HTTPS_PROXY"] == "" || env["HOME"] != os.Getenv("HOME") || env["TERM"] == "" {
+	if env[signInFolderEnv] != r.signInFolder(l.Account) || env["HTTPS_PROXY"] == "" || env["HOME"] != os.Getenv("HOME") || env["TERM"] == "" {
 		t.Errorf("it gets %v", env)
+	}
+	if settings := env[configFolderEnv]; settings == "" || strings.HasPrefix(settings, r.accountFolder(l.Account)) || isThere(settings) {
+		t.Errorf("its settings are in %q, and are there afterwards: %v", settings, isThere(settings))
 	}
 	for name, value := range env {
 		if value == "made-up" {
@@ -354,8 +510,8 @@ func TestAnAccountIsRemoved(t *testing.T) {
 	if err := r.RemoveClaudeAccount("work"); err != nil {
 		t.Fatal(err)
 	}
-	if env, args := startOfClaude(t, dir, "auth-logout"); args != "auth logout" || env[configFolderEnv] != r.signInFolder("work") {
-		t.Errorf("it was signed out with claude %s in %s", args, env[configFolderEnv])
+	if env, args := startOfClaude(t, dir, "auth-logout"); args != "auth logout" || env[signInFolderEnv] != r.signInFolder("work") {
+		t.Errorf("it was signed out with claude %s in %s", args, env[signInFolderEnv])
 	}
 	if isThere(r.accountFolder("work")) {
 		t.Error("its folder is still there")

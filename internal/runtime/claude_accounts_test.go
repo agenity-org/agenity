@@ -15,22 +15,27 @@ import (
 )
 
 // asClaude is how a stand-in for Claude Code begins: it says who is signed in, and signs in
-// and out, all in the folder that the real one takes for that. The person types the plan.
+// and out, all in the folder that the real one takes for that. The person types the plan, and
+// an address when it is not ann's. Like the real one it has the address with the settings, and
+// not with the sign-in.
 const asClaude = `#!/bin/sh
 login=${CLAUDE_SECURESTORAGE_CONFIG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/.credentials.json
+settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 case "$1 $2" in
 "auth status")
 	[ -s "$login" ] || { echo '{"loggedIn": false}'; exit 1; }
 	plan=$(cat "$login")
 	case "$plan" in *[!a-z]*) plan=max ;; esac
-	printf '{\n  "loggedIn": true,\n  "email": "ann@example.org",\n  "subscriptionType": "%s"\n}\n' "$plan"
+	mail=$(sed -n 's/.*"emailAddress":\("[^"]*"\).*/\1/p' "$settings/.claude.json" 2>/dev/null)
+	printf '{\n  "loggedIn": true,\n  "email": %s,\n  "subscriptionType": "%s"\n}\n' "${mail:-null}" "$plan"
 	exit 0 ;;
 "auth logout") rm -f "$login"; exit 0 ;;
 "auth login")
 	printf 'Paste code here if prompted > '
-	read -r plan
+	read -r plan mail
 	[ "$plan" = wrong ] && exit 1
 	printf %s "$plan" > "$login"
+	printf '{"oauthAccount":{"emailAddress":"%s"}}' "${mail:-ann@example.org}" > "$settings/.claude.json"
 	exit 0 ;;
 esac
 `
@@ -44,7 +49,7 @@ func signedIn(t *testing.T, state, id string) {
 	dir := filepath.Join(state, accountsFolder, id)
 	write(t, filepath.Join(dir, ".claude", signInFileName), "max")
 	if !isThere(filepath.Join(dir, "account.json")) {
-		write(t, filepath.Join(dir, "account.json"), fmt.Sprintf(`{"id":%q,"added":%q}`, id, time.Now().Format(time.RFC3339Nano)))
+		write(t, filepath.Join(dir, "account.json"), fmt.Sprintf(`{"id":%q,"email":"ann@example.org","added":%q}`, id, time.Now().Format(time.RFC3339Nano)))
 	}
 }
 

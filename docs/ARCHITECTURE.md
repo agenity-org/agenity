@@ -246,7 +246,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 |---|---|---|
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
 | Keys and the other accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
-| Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, date), `.claude/` belongs to Claude Code | Yes |
+| Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, mail address, date), `.claude/` belongs to Claude Code | Yes |
 | How full each subscription is, what it is for, how long the last hand-overs took, and whether agents hand over by themselves | `shifts.json` | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
@@ -401,9 +401,11 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **The window** (`internal/runtime/claude_login.go`) is the terminal of `claude auth login`: in a container of the agents' image, or beside
   the daemon. There is no shell behind it, and it gets no variable of the daemon but the language, the way to the network and what
   `claudeNeeds` lists. It ends with the command, when the person cancels or leaves the page, and after 15 minutes. The folder of a new account
-  to which nobody signed in then goes away.
-- Who is signed in, the mail address and the plan are what `claude auth status` says. The daemon asks again when the file with the sign-in
-  has a new date. The page says that an account needs a new sign-in when Claude Code says so, or when an agent on it was refused.
+  to which nobody signed in then goes away. An account has one window at a time: the next one ends the one before.
+- **What the daemon runs on an account** (`auth login`, `auth status`, `auth logout`) gets empty settings in a folder `claude-accounts/.run-…`,
+  which goes away afterwards, and of the account only `.claude/`. A link in the place of `.claude/` or of `account.json` is not followed.
+- Who is signed in and the plan are what `claude auth status` says. The daemon asks again when the file with the sign-in
+  has a new date. The mail address is noted once, when the window ends. The page says that an account needs a new sign-in when Claude Code says so, or when an agent on it was refused.
 - **An agent stays on the account that it started with.** Only when a person removed that one does it get another.
   A new agent gets the account with the most room, see the shifts below.
 - **"This computer"** is the sign-in of the person's own Claude Code, used where it lies. It is there only without containers, not on
