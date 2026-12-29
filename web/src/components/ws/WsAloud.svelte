@@ -9,6 +9,8 @@
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
   import { listenerSays, spokenLanguage } from "../../lib/voice.js";
+  import DeviceChoice from "./DeviceChoice.svelte";
+  import MicLevel from "./MicLevel.svelte";
 
   const ways = $derived(waysNow());
   let hearing = $state(""); // what the service does with the sound: listens, hears or writes
@@ -19,6 +21,8 @@
   let reads = $state(""); // who is read out at the moment
   let trouble = $state("");
   let rests = $state(false); // nobody has spoken for a while
+  let microphone = $state(""); // its name, "" while the page does not hear it itself
+  let level = $state(0);
   let language = $state("");
   let languages = $state([]);
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
@@ -65,7 +69,7 @@
   }
   function stop() {
     run++;
-    aloud.team = reads = ""; line = [];
+    aloud.team = reads = microphone = ""; line = [];
     stream?.close(); clearInterval(poll);
     deaf(); voice?.stop(); voice = null;
   }
@@ -79,6 +83,8 @@
       onSaid: (w) => { note = ""; send(w); },
       onListener: (name) => { listener = name; },
       onState: (s) => { hearing = s; },
+      onMicrophone: (name) => { microphone = name || "the microphone"; },
+      onLevel: (l) => { level = l; },
       onNote: (w) => { hearing = ""; note = w; },
       onQuiet: () => { stopEar = null; rests = true; },
       onTrouble: (why) => { stopEar = null; trouble = why; },
@@ -126,6 +132,11 @@
   }
   function quiet() { line = []; voice?.stop(); }
 
+  function anotherMicrophone() {
+    microphone = trouble = note = "";
+    if (!voice) { deaf(); hear(); }
+  }
+
   function speaks(l) {
     language = l;
     try { localStorage.setItem("ws-voice-language", l); } catch {}
@@ -145,6 +156,10 @@
     {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
     {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
     <button type="button" onclick={stop}>Stop talking aloud</button>
+    {#if can.listen && ways.chooses(language)}
+      <DeviceChoice kind="audioinput" look={microphone} onchange={anotherMicrophone} />
+      {#if microphone && !trouble}{#key microphone}<MicLevel {level} name={microphone} rests={!!reads || rests} />{/key}{/if}
+    {/if}
     {#if languages.length > 1}
       <label>Language
         <select value={language} onchange={(e) => speaks(e.currentTarget.value)}>
@@ -158,7 +173,7 @@
 
 <style>
   .aloud {
-    flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; text-align: center; gap: 0.3rem 0.8rem;
     padding: 0.5rem 0.8rem; font-size: 0.85rem; color: var(--calm-fg);
     background: color-mix(in srgb, var(--calm-accent) 14%, var(--calm-surface)); border-top: 1px solid var(--calm-border);
   }

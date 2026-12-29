@@ -4,6 +4,14 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-29
+
+**What to do:** nothing.
+
+### Added
+
+- **You choose the microphone and the speaker,** and a bar shows whether the microphone hears you. The microphone stands in the line of the conversation, both are under "Settings", "Voice", "Microphone and speaker". When nothing comes from the microphone, Agenity says so; before, it just went on listening. The choice stays in your browser. Your browser's own voice always speaks through the standard speaker, and Safari and phones listen with the standard microphone when they turn speech into text themselves.
+
 ### Fixed
 
 - **After you connected ioGrid, the natural voice said "ioGrid does not answer" and could not be chosen.** Agenity asked ioGrid without the name of a model, and took its answer "no such model" for nobody at all.

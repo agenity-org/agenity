@@ -1,6 +1,7 @@
 // A conversation aloud with a voice that a person chose: the page records what they say, sentence
 // by sentence, and plays what the voice reads out. The daemon passes both on (internal/runtimehttp/speech.go),
 // because the key of the service stays there.
+import { microphone, nameOf, throughSpeaker } from "./devices.js";
 
 const API = "/api/v1/speech";
 const RATE = 16000;
@@ -10,7 +11,7 @@ const BEFORE = 0.4; // so much from before the first loud piece belongs to the s
 const SHORTEST = 0.25; // less is a click or a cough
 const LONGEST = 120; // the service takes no longer sound at once
 const QUIET = 60000;
-const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
+export const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
 
 /**
  * Who listens and who speaks now, or null when the daemon does not say: { name, languages, state,
@@ -27,6 +28,37 @@ export const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && global
 
 let sound; // one for the page: a browser lets it play only after a click
 const context = () => (sound ??= new AudioContext());
+
+const loudness = (piece) => Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
+
+/** Why there is no microphone, for a person. */
+const noMicrophone = (e) => e?.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it in the address bar, then try again."
+  : e?.name === "NotFoundError" ? "There is no microphone." : "The microphone does not work here. Try again.";
+const GONE = "The microphone is gone. Try again.";
+
+/**
+ * Opens the microphone until the returned function is called, only to say how loud it is there.
+ * onStream gets its track, onMicrophone its name, onLevel ten times in a second 0 to 1, onTrouble
+ * why there is none. After that it is over.
+ */
+export function lookAt({ onStream = () => {}, onMicrophone = () => {}, onLevel = () => {}, onTrouble = () => {} }) {
+  let over = false, stream, from, timer;
+  const stop = () => { over = true; clearInterval(timer); from?.disconnect(); stream?.getTracks().forEach((t) => t.stop()); };
+  const fails = (why) => { if (!over) { stop(); onTrouble(why); } };
+  (async () => {
+    stream = await microphone();
+    if (over) return stop();
+    const c = context(), look = c.createAnalyser(), piece = new Float32Array(look.fftSize), [track] = stream.getAudioTracks();
+    c.resume().catch(() => {});
+    from = c.createMediaStreamSource(stream);
+    from.connect(look);
+    timer = setInterval(() => { look.getFloatTimeDomainData(piece); onLevel(loudness(piece)); }, 100);
+    track.onended = () => fails(GONE);
+    onMicrophone(nameOf(stream));
+    onStream(track);
+  })().catch((e) => fails(noMicrophone(e)));
+  return stop;
+}
 
 /** Lets this page play later. Call it in a click. */
 export function mayPlay() {
@@ -56,7 +88,7 @@ export function sentences({ onStart, onSentence }) {
   let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
   const seconds = (n) => Math.round(n / PIECE);
   return (piece) => {
-    const level = Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
+    const level = loudness(piece);
     floor = Math.min(level, floor * 1.01 + 1e-6);
     const isLoud = level > Math.max(LOUD, floor * 3);
     kept.push(piece);
@@ -93,8 +125,9 @@ async function ask(path, init, signal) {
  * Listens until the returned function is called. onState says "listens", "hears" or "writes",
  * onSaid gets each sentence, onQuiet comes when nobody has spoken for a minute, onTrouble says
  * why there is no sound, onGone comes when the service does not answer. After the last three it is over.
+ * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  */
-export function listenHere({ language, onState = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+export function listenHere({ language, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
   const over = new AbortController();
   let stream, from, ear, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
@@ -118,7 +151,7 @@ export function listenHere({ language, onState = () => {}, onSaid, onQuiet, onTr
   }
   (async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      stream = await microphone();
       const c = context();
       await Promise.all([c.resume(), c.ears ??= c.audioWorklet.addModule("/ear.worklet.js")]);
       if (over.signal.aborted) return stream.getTracks().forEach((t) => t.stop());
@@ -132,14 +165,13 @@ export function listenHere({ language, onState = () => {}, onSaid, onQuiet, onTr
           still(); state();
         },
       });
-      ear.port.onmessage = (e) => take(e.data);
+      ear.port.onmessage = (e) => { onLevel(loudness(e.data)); take(e.data); };
       from.connect(ear);
-      stream.getAudioTracks()[0].onended = () => end(onTrouble, "The microphone is gone. Try again.");
-      still(); state();
+      stream.getAudioTracks()[0].onended = () => end(onTrouble, GONE);
+      onMicrophone(nameOf(stream)); still(); state();
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
-      end(onTrouble, e?.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it in the address bar, then try again."
-        : e?.name === "NotFoundError" ? "There is no microphone." : "The microphone does not work here. Try again.");
+      end(onTrouble, noMicrophone(e));
     }
   })();
   return () => end();
@@ -155,6 +187,8 @@ export function playHere(pieces) {
   const make = async (text) => c.decodeAudioData(await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, over.signal)).arrayBuffer());
   const done = (async () => {
     let next = pieces.length ? make(pieces[0]) : null;
+    next?.catch(() => {}); // it is looked at in its turn
+    await throughSpeaker(c);
     for (let i = 0; i < pieces.length; i++) {
       let heard;
       try { heard = await next; } catch { return over.signal.aborted ? [] : pieces.slice(i); }

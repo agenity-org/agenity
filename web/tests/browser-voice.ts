@@ -26,9 +26,10 @@ export async function withVoice(page: Page, { hears = true, speaks = true } = {}
     const w = window as any;
     w.ears = []; w.read = [];
     class Ear {
-      on = false; onresult: any; onerror: any; onend: any; lang = "";
+      on = false; onaudiostart: any; onresult: any; onerror: any; onend: any; lang = "";
       constructor() { w.ears.push(this); }
-      start() { this.on = true; }
+      from: string | undefined; // the name of the microphone that the page gave it
+      start(track?: MediaStreamTrack) { this.on = true; this.from = track?.label; }
       abort() { this.on = false; }
       hears(...parts: string[]) { this.onresult({ results: parts.map((transcript) => [{ transcript }]) }); }
     }
