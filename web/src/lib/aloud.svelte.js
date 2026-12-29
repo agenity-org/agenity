@@ -15,6 +15,7 @@ export const aloud = $state({
   reads: false,
   /** Begins it, in a click. The messages are those the person knows already, null: all that are there. */
   start: (_team, _messages) => {},
+  stop: () => {},
   /** Something was chosen in the settings: it goes on with that. */
   anew: () => {},
 });

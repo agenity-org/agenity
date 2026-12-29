@@ -43,6 +43,7 @@
     hold = holds();
     askWays();
     aloud.start = start;
+    aloud.stop = stop;
     aloud.anew = anew;
     return stop;
   });
@@ -190,8 +191,8 @@
 <svelte:window {onkeydown} {onkeyup} onblur={release} />
 
 {#if aloud.team}
-  <section class="aloud" aria-label="Talking aloud" data-testid="talk-aloud-state">
-    <span>Aloud with <strong>{aloud.team}</strong></span>
+  <section class="aloud" aria-label="Speaking with your lead" data-testid="talk-aloud-state">
+    <span>Speaking with the lead of <strong>{aloud.team}</strong></span>
     <span role="status">
       {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
     </span>
@@ -201,7 +202,7 @@
     {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
     {#if can.listen && microphone && !trouble}{#key microphone}<MicLevel {level} name={microphone} rests={!!reads || rests || (hold && !held)} />{/key}{/if}
     <button type="button" onclick={onsettings}>Voice settings</button>
-    <button type="button" onclick={stop}>Stop talking aloud</button>
+    <button type="button" onclick={stop}>Stop</button>
     {#if can.listen}<small>{listenerSays(listener)}</small>{/if}
     {#if hold && can.listen}
       <!-- the last row, so that it stays where it is when the words above it change -->

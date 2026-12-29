@@ -49,7 +49,7 @@ async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await page.goto(api.url + "/app/");
 }
 const button = (page: Page) => page.getByTestId("talk-aloud");
-const stop = (page: Page) => page.getByRole("button", { name: "Stop talking aloud" });
+const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
 const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
 const hears = (page: Page, ...parts: string[]) => page.evaluate((p) => (window as any).ears.at(-1).hears(...p), parts);
 const listening = (page: Page) => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length);
@@ -115,7 +115,8 @@ test("the conversation goes on while the person looks at another tab, and in ano
   api.sessions.push(agent("mia", { team: "blog" }));
   await talk(page);
   await button(page).click();
-  await expect(button(page), "one way to stop it is enough").toHaveCount(0);
+  await expect(button(page), "it is pressed while it listens").toHaveAttribute("aria-pressed", "true");
+  await expect(button(page)).toHaveAccessibleName("Stop speaking with your lead");
   await page.getByRole("tab", { name: "Changes" }).click();
   await expect(page.getByTestId("transcript-compose")).toHaveCount(0);
   await hears(page, "Make a page");
@@ -126,14 +127,15 @@ test("the conversation goes on while the person looks at another tab, and in ano
   await page.getByRole("tab", { name: "Talk" }).click();
   await expect(state(page)).toHaveText(/^Listening/);
   await page.getByTestId("team-picker").selectOption("blog");
-  await expect(button(page), "it can go on with the other team").toHaveText("Talk aloud");
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Aloud with shop");
+  await expect(button(page), "it can go on with the other team").toHaveAccessibleName("Speak with your lead");
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of shop");
   expect(await listening(page)).toBe(1);
   await button(page).click();
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Aloud with blog");
+  await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of blog");
   expect(await listening(page), "with one team at a time").toBe(1);
-  await stop(page).click();
-  expect(await listening(page)).toBe(0);
+  await button(page).click();
+  expect(await listening(page), "the microphone ends it too").toBe(0);
+  await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
 });
 
 test("what did not arrive can be sent again", async ({ page }) => {
@@ -244,7 +246,7 @@ test("who typed the first message is not read to", async ({ page }) => {
   await opens(page);
   await page.getByTestId("ws-start").getByRole("textbox").fill("A website");
   await page.getByTestId("ws-start").getByRole("button", { name: "Send" }).click();
-  await expect(button(page)).toHaveText("Talk aloud");
+  await expect(button(page)).toHaveAttribute("aria-pressed", "false");
   expect(await listening(page)).toBe(0);
 });
 
