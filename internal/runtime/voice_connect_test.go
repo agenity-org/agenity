@@ -28,8 +28,8 @@ func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 		case strings.HasPrefix(q.URL.Path, "/v1/audio/"):
 			if q.Header.Get("Authorization") != "Bearer of-ada" {
 				http.Error(w, "who are you?", http.StatusUnauthorized)
-			} else if string(body) == "{}" {
-				http.Error(w, "the model is missing", http.StatusBadRequest)
+			} else if asksOnly(body) {
+				answersTheQuestion(w, q, body)
 			} else {
 				listensAndSpeaks(w, q)
 			}

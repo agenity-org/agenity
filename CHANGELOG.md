@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Fixed
+
+- **After you connected ioGrid, the natural voice said "ioGrid does not answer" and could not be chosen.** Agenity asked ioGrid without the name of a model, and took its answer "no such model" for nobody at all.
+
 ## [0.22.0] — 2026-12-28
 
 **What to do:** nothing. What you chose before stays.
