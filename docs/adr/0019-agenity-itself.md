@@ -17,7 +17,7 @@ An agent that answers at once is a small, quick model. It must not be taken for 
 conversation in the Chat, and there is one for each installation (`internal/runtime/itself.go`).
 
 **2. It does no work.** It has no files, no shell, no web and no tool but four: look at the projects, pass something on, begin a new project, open the person's own chat with an agent
-(`internal/mcpserver/itself.go`). Everybody else is told that these tools do not exist. So it cannot do what it should not, whatever a model makes of its instructions.
+(`internal/mcpserver/itself.go`). Everybody else is told that these tools do not exist. Other agents may do everything in their container without a question; this one runs in the mode of Claude Code that refuses everything but these four. So it cannot do what it should not, whatever a model makes of its instructions.
 
 **3. It knows its limits.** From its own mouth come only a greeting and what stands on the board or was reported by a lead. What is possible, what it costs, how long it takes and which
 way is better goes to the lead, and so does every wish. Its instructions say that (`internal/runtimehttp/itself.go`), and a test with trick questions measures each model that is meant for it.
@@ -60,4 +60,15 @@ shows that the rules hold for such questions, not that they hold for every one.
 
 - What the person says passes through one more model. That is why their own words always go along, and why the chat with each lead stays one click away.
 - One more agent runs, and it uses some of the subscription. `AGENITY_ITSELF=false` (or `--itself=false`) switches it off.
-- The conversation aloud can use it: it is the one that answers at once.
+- The live conversation is with it: it is the one that answers at once (see below).
+
+## The live conversation
+
+The message box has two buttons. The **microphone** speaks with the agent of the open chat and waits as long as that one thinks. The **sound wave** speaks with Agenity itself, from every chat. It is the same conversation as the chat with it: what is said stands there, and nothing is decided on another way. Only the page behaves differently:
+
+- **A sentence ends sooner**, after 0.6 to 1 second of silence instead of 1.3.
+- **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it starts only then.
+- **Nobody is cut off.** An answer that comes while the person speaks is read when they have finished.
+- **It goes on with whom Agenity connects.** After its last words the lead or another agent has the microphone, with a voice of its own, and one button leads back.
+
+There is no second model for the voice and no shortcut to one: a quick model that answered for a lead would say things that no lead has said.

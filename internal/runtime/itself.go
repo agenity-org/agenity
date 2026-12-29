@@ -465,8 +465,12 @@ func (r *Runtime) PassedOn() {
 
 // ─── how it runs ─────────────────────────────────────────────────
 
-// itselfArgs are what it gets beside the arguments of every agent: no tool but those of Agenity,
-// and nothing of what a person or a repository has set for other agents.
+// mayAll is the argument that lets an agent do everything in its container without a question.
+const mayAll = "--dangerously-skip-permissions"
+
+// itselfArgs are what it gets instead of the freedom of every other agent (mayAll): no tool but
+// those of Agenity, all else is refused without a question, and nothing counts of what a person or
+// a repository has set for other agents.
 func (r *Runtime) itselfArgs() []string {
-	return []string{"--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing()}
+	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing()}
 }

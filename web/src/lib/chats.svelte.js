@@ -17,15 +17,20 @@ export const itself = () => (all || []).find((c) => c.itself && c.state !== "off
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
-const heard = new Set();
-/** Calls it whenever something may be new. Returns what ends that. */
-export function onNews(call) { heard.add(call); return () => heard.delete(call); }
+const heard = new Set(), hasty = new Set();
+/** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
+export function onNews(call, { soon = false } = {}) {
+  const who = soon ? hasty : heard;
+  who.add(call);
+  return () => who.delete(call);
+}
 
 let asks = false, again = false, last = 0;
 const REST = 600; // an agent at work is news many times a second
 
 /** Reads the list. What comes in while it reads leads to one more reading. */
 export async function loadChats() {
+  for (const call of hasty) call();
   if (asks) { again = true; return; }
   asks = true;
   try {

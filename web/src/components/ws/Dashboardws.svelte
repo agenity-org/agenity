@@ -62,6 +62,7 @@
   import * as T from './layoutWs.js';
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
+  import { aloud } from '../../lib/aloud.svelte.js';
   import { choose, itself, loadChats, openChat, unread, watchChats } from '../../lib/chats.svelte.js';
 
   let version = $state(''); // of the daemon
@@ -280,12 +281,16 @@
   let evRetries = 0;
   let evRetryTimer = null;   // queued bounded-retry setTimeout id (so we can cancel it)
   // The person asked Agenity for somebody else: the page in front of them that shows its chat
-  // opens theirs.
+  // opens theirs. A live conversation goes on with them, whatever is in front of the person.
   async function connects(e) {
     let to = '';
     try { to = JSON.parse(e.data).meta?.agent; } catch {}
-    if (!to || !itself() || !T.hasPane(activeWs, 'chat') || document.visibilityState !== 'visible') return;
-    if ((openChat() || itself().name) === itself().name) { await loadChats(); choose(to); }
+    if (!to || !itself()) return;
+    const here = itself().name, speaks = aloud.live && aloud.agent === here;
+    const shows = T.hasPane(activeWs, 'chat') && document.visibilityState === 'visible' && (openChat() || here) === here;
+    if (!speaks && !shows) return;
+    if (speaks) aloud.goesTo(to);
+    if (shows) { await loadChats(); choose(to); }
   }
   function startEventStream() {
     // No-op while signed out: a queued retry must NOT revive the stream after

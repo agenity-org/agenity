@@ -46,7 +46,7 @@ The other programs (Claude Code, Gemini, Qwen, Copilot, aider) call their maker 
 
 ## Voice
 
-You can talk with your lead aloud. Until you choose something else, your browser does the listening and the reading. Under "Settings", "Voice", you choose another voice with one click, and you can try it there. You can also switch it off.
+You can talk instead of typing. The microphone in the message box speaks with the agent of that chat. The sound wave beside it is a live conversation with Agenity itself: it answers at once, you can interrupt it, and when you ask for a lead you speak with that lead. Until you choose something else, your browser does the listening and the reading. Under "Settings", "Voice", you choose another voice with one click, and you can try it there. You can also switch it off.
 
 | Voice | What it is good for | Where it runs |
 |---|---|---|

@@ -40,7 +40,7 @@ case "$1 $2" in
   exit;;
 'auth logout') rm -f "$at"; exit;;
 esac
-case "$*" in *--disable-slash-commands*) exec node "$(dirname "$0")/itself.mjs";; esac
+case "$*" in *--disable-slash-commands*) exec node "$(dirname "$0")/itself.mjs" "$@";; esac
 { git commit -q --allow-empty -m "the lead was here" && git push -q origin HEAD:refs/heads/from-the-lead; } >> "$HOME/said.txt" 2>&1
 exec cat
 `;
@@ -54,6 +54,9 @@ const call = async (name, args) => {
   console.log(name, JSON.stringify(answer));
   return answer.result?.isError ? 'It did not work: ' + answer.result.content[0].text : '';
 };
+// It is not one of those that may do everything.
+const has = process.argv;
+if (has.includes('--dangerously-skip-permissions') || has[has.indexOf('--permission-mode') + 1] !== 'dontAsk' || has[has.indexOf('--allowedTools') + 1] !== 'mcp__agenity__*') throw new Error('it may do too much: ' + has.join(' '));
 console.log('bypass permissions on (shift+tab to cycle)');
 for await (const line of createInterface({ input: process.stdin })) {
   const [, by, text] = line.match(/^\\[([^\\]]+)\\] (.*)/) ?? [];
