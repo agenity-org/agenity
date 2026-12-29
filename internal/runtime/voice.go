@@ -67,8 +67,9 @@ const (
 // VoiceNow is who does one half at the moment.
 type VoiceNow struct {
 	VoicePick
-	Name      string   `json:"name"`      // "" for the browser
-	Languages []string `json:"languages"` // empty: any
+	Name      string   `json:"name"`             // "" for the browser
+	Languages []string `json:"languages"`        // empty: any
+	Voices    []string `json:"voices,omitempty"` // of who speaks, the usual one first
 	State     string   `json:"state"`
 	Reason    string   `json:"reason,omitempty"` // of starting and failed, in words
 }
@@ -328,7 +329,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 	now.Name, now.Languages = v.Name, append(now.Languages, h.Languages...)
 	s = speech.Service{Name: v.Name, Address: at.Address, Listen: h.Model, Speak: h.Model, Sound: v.Sound}
 	if len(h.Voices) > 0 {
-		s.Voice = h.Voices[0]
+		now.Voices, s.Voice = h.Voices, h.Voices[0]
 	}
 	w, runs := programFor(v, at, half)
 	switch {

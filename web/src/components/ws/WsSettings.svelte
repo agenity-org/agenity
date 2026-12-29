@@ -30,6 +30,7 @@
   import SetupGit from '../setup/SetupGit.svelte';
   import SetupPlaces from '../setup/SetupPlaces.svelte';
   import SetupVoice from '../setup/SetupVoice.svelte';
+  import VoiceRows from './VoiceRows.svelte';
   import { STEPS, setupChanged } from '../../lib/setup.js';
   import WidgetRoleMatrix from '../v08/widgets/WidgetRoleMatrix.svelte';
   import WidgetCanon from '../v08/widgets/WidgetCanon.svelte';
@@ -225,6 +226,7 @@
       {:else if section === 'voice'}
         <h2>Voice</h2>
         <p class="lede">Speak with your lead, and let its answers be read to you.</p>
+        <VoiceRows />
         <SetupVoice onchange={setupChanged} />
 
       {:else if section === 'about'}

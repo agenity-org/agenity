@@ -12,9 +12,9 @@
   import { onDestroy, onMount } from "svelte";
   import { askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { browserCan, listenerSays, spokenLanguage } from "../../lib/voice.js";
+  import { spokenLanguage } from "../../lib/talk.js";
+  import { browserCan, listenerSays } from "../../lib/voice.js";
   import MicLevel from "../ws/MicLevel.svelte";
-  import VoiceDevices from "./VoiceDevices.svelte";
 
   let { onchange = () => {} } = $props();
 
@@ -162,12 +162,10 @@
   let listener = $state("");
   let note = $state("");
   let microphone = $state(""), level = $state(0);
-  let devices = $state(); // the part with the microphone and the speaker
   let stop = null, turn = 0;
   function quiet() { turn++; stop?.(); stop = null; tries = microphone = ""; }
   async function tryIt() {
     quiet();
-    devices?.close();
     const mine = turn, language = spokenLanguage().now;
     heard = note = "";
     waysNow()?.ready(); // in this click, else the browser lets the page make no sound
@@ -276,7 +274,6 @@
               {#if tries === "speaks"}You hear: “{TRY}”{:else if tries === "listens"}{heard ? `You are saying: “${heard}”` : "Now say a sentence."} {listenerSays(listener)}{:else if heard}You said: “{heard}”{/if}</span>
             {#if tries === "listens" && microphone}{#key microphone}<MicLevel {level} name={microphone} />{/key}{/if}
           </p>
-          {#if now.listen.state !== "off"}<VoiceDevices bind:this={devices} listener={now.listen.name} speaker={now.speak.name} />{/if}
         {/if}
       </div>
     {:else if on && error}<p class="bad body" role="alert">{error} <button class="link" type="submit" disabled={busy}>Try again</button></p>{/if}

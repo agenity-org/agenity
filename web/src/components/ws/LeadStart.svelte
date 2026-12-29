@@ -24,7 +24,8 @@
   import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
   import { onDestroy, onMount } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
-  import { listenerSays, spokenLanguage } from '../../lib/voice.js';
+  import { spokenLanguage } from '../../lib/talk.js';
+  import { listenerSays } from '../../lib/voice.js';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 

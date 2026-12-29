@@ -24,18 +24,22 @@ export async function withVoice(page: Page, { hears = true, speaks = true } = {}
   await page.addInitScript(([hears, speaks]) => {
     localStorage.setItem("chepherd-token", "x");
     const w = window as any;
-    w.ears = []; w.read = [];
+    w.ears = []; w.read = []; w.voices = []; w.spoke = [];
     class Ear {
       on = false; onaudiostart: any; onresult: any; onerror: any; onend: any; lang = "";
       constructor() { w.ears.push(this); }
       from: string | undefined; // the name of the microphone that the page gave it
       start(track?: MediaStreamTrack) { this.on = true; this.from = track?.label; }
       abort() { this.on = false; }
+      last: string | undefined; // what it still says after the end, as browsers do
+      stop() { this.on = false; if (this.last) this.hears(this.last); this.onend?.(); }
       hears(...parts: string[]) { this.onresult({ results: parts.map((transcript) => [{ transcript }]) }); }
     }
     Object.defineProperty(w, "SpeechRecognition", { value: undefined, configurable: true });
     Object.defineProperty(w, "webkitSpeechRecognition", { value: hears ? Ear : undefined, configurable: true });
-    const voice = { now: null as any, speak(u: any) { if (u.text) { w.read.push(u.text); voice.now = u; u.onstart?.(); } }, cancel() { const u = voice.now; voice.now = null; u?.onend?.(); }, ends() { const u = voice.now; voice.now = null; u.onend(); } };
+    const voice = { now: null as any, speak(u: any) { if (u.text) { w.read.push(u.text); w.spoke.push([u.voice?.name ?? "", u.rate, u.lang]); voice.now = u; u.onstart?.(); } }, cancel() { const u = voice.now; voice.now = null; u?.onend?.(); }, getVoices: () => w.voices, ends() { const u = voice.now; voice.now = null; u.onend(); } };
+    // The real one takes no voice that a page has made up.
+    w.SpeechSynthesisUtterance = class { voice: any = null; rate = 1; lang = ""; onstart: any; onend: any; onerror: any; constructor(public text: string) {} };
     Object.defineProperty(w, "speechSynthesis", { value: speaks ? voice : undefined, configurable: true });
   }, [hears, speaks]);
 }
