@@ -145,9 +145,9 @@ type Model struct {
 	// Leads: a person who has an account for it begins with it as the lead. It is a choice of
 	// whoever wrote the file, for models that nobody has measured.
 	Leads bool `yaml:"leads" json:"leads,omitempty"`
-	// Skills is how many skills help it at most, 0 for a model that does as well or better
-	// without: it gets only the rules of the work.
-	Skills int `yaml:"skills" json:"skills,omitempty"`
+	// Skills was how many skills help it. A file of an installation may have it still; what a
+	// model gets is measured now (internal/fit).
+	Skills int `yaml:"skills" json:"-"`
 }
 
 // Price is what a model costs.

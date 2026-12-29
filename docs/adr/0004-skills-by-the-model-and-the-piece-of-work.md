@@ -1,6 +1,6 @@
 # 0004: Skills by the model and the piece of work
 
-- Status: accepted, 27 December 2026
+- Status: accepted, 27 December 2026. Point 1 is replaced by [0016](0016-skills-are-measured-by-model.md): the version of each skill is measured, there is no number any more
 - Patterns: configuration as data (registers); policy apart from judgement; graceful degradation
 
 ## The problem

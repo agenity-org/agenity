@@ -28,6 +28,7 @@ import (
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -321,6 +322,7 @@ type Runtime struct {
 	teamTexts     sync.Mutex     // held while the text of a team is replaced; whoever takes mu too takes it after this one
 	comeBack      bool           // BringBack runs
 	stopping      bool           // the daemon ends
+	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
@@ -885,6 +887,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		desired: make(map[string]*desired),
 		wake:    make(chan struct{}, 1),
 		pace:    usualPace,
+		trials:  trials{wait: 8 * time.Minute, look: 2 * time.Second},
 	}
 	// #216 closes the Spawn ↔ SessionRepository seam left open by
 	// PR #211 (runtime migration) + PR #213 (daemon retire). With a
@@ -982,6 +985,8 @@ type SpawnSpec struct {
 	// Skills are the IDs of what it gets from the library, see skills.go.
 	Skills []string
 	skills []skills.Skill
+	asks   []string  // what the skills of its roles ask for, on every model
+	trial  fit.Level // it does an exercise with this version of its skill, see skill_fit.go
 
 	// Carries are the roles that it answers for, as IDs of the library. See carries.go.
 	Carries []string

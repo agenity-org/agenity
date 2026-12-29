@@ -73,6 +73,7 @@ export async function standIn() {
     board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
     moved: [] as any[], // bodies of the calls that move an issue
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
+    skillFit: { skills: [], models: [], checks: true } as any,
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -288,6 +289,12 @@ export async function standIn() {
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (/^\/api\/v1\/teams\/[^/]+\/stream$/.test(path)) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }
     if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
+    if (path.startsWith('/api/v1/skill-fit')) {
+      if (method === 'PUT' && body.checks !== undefined) s.skillFit.checks = body.checks;
+      else if (method === 'PUT') s.skillFit.models.find((m: any) => m.model === body.model).fits[body.skill] = body.level ? { level: body.level, by: 'person', on: '2026-03-10', models: [body.model] } : { level: 'full', by: '' };
+      else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
+      return json(s.skillFit);
+    }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];

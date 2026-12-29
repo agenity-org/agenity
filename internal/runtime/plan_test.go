@@ -13,14 +13,16 @@ import (
 )
 
 // planHouse is a runtime with a program "coder" and two models of the source "house".
-func planHouse(t *testing.T) *Runtime {
+func planHouse(t *testing.T) *Runtime { return houseWith(t, "/bin/cat") }
+
+func houseWith(t *testing.T, coder string) *Runtime {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	for name, text := range map[string]string{
 		"house.yaml": "version: agenity.org/v1\nkind: provider\nid: house\nname: House\naccount: house-api\nenv: HOUSE_KEY\noffers: {openai-chat: \"http://127.0.0.1:1/v1\"}\n" +
 			"models: [{id: small, price: {in: 1, out: 10}, skills: 3}, {id: big, price: {in: 5, out: 50}}]\n",
-		"coder.yaml": "version: agenity.org/v1\nkind: program\nid: coder\nname: Coder\nspeaks: [openai-chat]\nany_source: true\ncommand: {binary: /bin/cat}\n",
+		"coder.yaml": "version: agenity.org/v1\nkind: program\nid: coder\nname: Coder\nspeaks: [openai-chat]\nany_source: true\ncommand: {binary: " + coder + "}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)

@@ -128,6 +128,10 @@ it; `agenity.plan_answered` notes their yes, which counts only when they have wr
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
+**How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
+state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
+agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
+
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
 of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
 draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).

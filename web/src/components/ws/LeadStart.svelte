@@ -14,12 +14,12 @@
 -->
 <script>
   import RunsOn from './RunsOn.svelte';
-  import { EMPTY, loadRegister } from '../../lib/register.js';
+  import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { free, startLead, there, trustFolder } from '../../lib/lead.js';
   import { EMBEDDED, pathOf, repositoriesOf } from '../../lib/git.js';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
   import { spokenLanguage } from '../../lib/talk.js';
   import { listenerSays } from '../../lib/voice.js';
@@ -32,8 +32,9 @@
   let says = $state('');
   let register = $state(EMPTY);
   let registerError = $state('');
+  let read = $state(false);
   async function readRegister() {
-    try { register = await loadRegister(); registerError = ''; } catch (e) { registerError = e?.message || String(e); }
+    try { register = await loadRegister(); read = true; registerError = ''; } catch (e) { registerError = e?.message || String(e); }
   }
   $effect(() => { readRegister(); });
 
@@ -41,6 +42,7 @@
   let model = $state('');
   let account = $state('');
   let runs = $state(false); // it can start with them
+  let settled = $state(false);
 
   let git = $state(null);     // the accounts, as the setup says them
   let recent = $state([]);    // the projects of earlier work, the last one first
@@ -87,7 +89,18 @@
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
 
+  // Who is quicker than the page: what is sent before the accounts and the project are known
+  // goes out as soon as they are.
+  let waits = $state(false);
+  const looks = $derived(!registerError && !gitError && (!read || !project || (!!leadOn(register) && !settled)));
+  $effect(() => {
+    if (!waits || (looks && !ready)) return;
+    waits = false;
+    untrack(start); // without an account it does nothing, and the form asks for one
+  });
+
   async function start() {
+    if (!ready && looks && says.trim()) waits = true;
     if (!ready || busy || writes) return;
     busy = true;
     error = trust = '';
@@ -171,7 +184,7 @@
       <button class="on" type="button" onclick={() => onstarted(s.name, s.team)}>Go on with <b>{s.name}</b> in {s.team}</button>
     {/each}
 
-    <textarea rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy}
+    <textarea rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy || waits}
       placeholder="For example: a website for my coffee shop, with the menu and the opening hours"></textarea>
 
     {#if canSpeak}
@@ -199,14 +212,14 @@
     {#if registerError}
       <p class="bad" role="alert">Agenity did not say what is there: {registerError} <button class="link" type="button" onclick={readRegister}>Try again</button></p>
     {:else}
-      <RunsOn who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} />
+      <RunsOn who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
     {/if}
 
     {#if error}
       <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}</p>
     {/if}
     <div class="foot">
-      <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy ? 'Your lead is starting…' : 'Send'}</button>
+      <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy || waits ? 'Your lead is starting…' : 'Send'}</button>
     </div>
   </div>
 </section>

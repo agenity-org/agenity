@@ -43,6 +43,12 @@ type Skill struct {
 	// JSON-on-disk compat. Conceptually = "PromptBody" per #194 spec.
 	PromptOverride string `json:"prompt_override"`
 
+	// Asks is what good work of this kind has, whoever does it. Every agent whose role names the
+	// skill reads it, on every model. How much more a model has to be told differs
+	// (internal/fit): nothing, Light, or the whole text.
+	Asks  string `json:"asks,omitempty"`
+	Light string `json:"light,omitempty"`
+
 	// OrgOverrideBody is the admin-edited Layer-2 override (#194 spec).
 	// When non-empty, supersedes PromptOverride at spawn-time merge.
 	OrgOverrideBody string `json:"org_override_body,omitempty"`
@@ -72,6 +78,9 @@ type Skill struct {
 
 	// TeamOnly is left from earlier versions. What a person stored may have it.
 	TeamOnly bool `json:"team_only,omitempty"`
+
+	// Version names the text when it is not the whole one, on the copy that an agent gets.
+	Version string `json:"-"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

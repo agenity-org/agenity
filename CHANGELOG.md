@@ -4,6 +4,29 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-30
+
+**What to do:** nothing. A file of your own in the register may still have a number of `skills` for a model; it does not count any more.
+
+### Added
+
+- **Agenity measures how much of a skill a model needs.** What good work has stands in one sentence, the same for every agent on every model. How much more a
+  model is told follows from a measurement: nothing, a light text or the whole one. Three agents do the same exercise with planted faults, each with another text, and
+  the shortest one that does about as well as the best stays.
+- **A new model is measured by itself** when that costs less than 25 cents or its subscription has room, and again after 90 days, because makers change models under
+  the same name. Until then it gets the whole text. You can switch that off.
+- **"Settings", "Skills"** shows it for each model that your agents use: what good work has, what the model is told, since when, and what was measured. You can
+  choose otherwise; your word counts most.
+
+### Changed
+
+- A model that Agenity does not know gets the skills of its roles. Before it got none.
+- The list of agents says when a skill is there in its light version.
+
+### Fixed
+
+- Who wrote a goal and pressed Enter before the page knew the accounts was not heard, and nothing started. Now it is sent as soon as they are known.
+
 ## [0.27.0] — 2026-12-30
 
 **What to do:** nothing. The new tab "Project" appears by itself; you can close it like any other.

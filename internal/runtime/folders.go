@@ -138,7 +138,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 		return nil, nil, err
 	}
 	spec.StatSheet.ModelTier = model
-	if err := cmp.Or(r.CheckRoles(spec.Carries), r.checkSkills(spec.Skills, spec.AgentSlug, spec.StatSheet.ModelTier)); err != nil {
+	if err := cmp.Or(r.CheckRoles(spec.Carries), r.checkSkills(spec.Skills)); err != nil {
 		return nil, nil, err
 	}
 	if spec.Skills == nil { // it named none, and not that it wants none

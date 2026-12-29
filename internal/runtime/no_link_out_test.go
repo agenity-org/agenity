@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 )
 
@@ -472,8 +473,8 @@ func TestALinkPutThereMeanwhileIsNotFollowed(t *testing.T) {
 
 // withSkills gives an agent one of the library, so that a file of it is in its home.
 func withSkills(r *Runtime, spec SpawnSpec) SpawnSpec {
-	spec.Skills = []string{"tdd"}
-	spec.skills = r.skillsOf(spec)
+	spec.Skills, spec.trial = []string{"tdd"}, fit.Full
+	spec.skills, _ = r.skillsOf(spec)
 	return spec
 }
 
