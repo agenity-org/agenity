@@ -1,52 +1,19 @@
 <!--
-  Dashboardws — root of the WORKSPACES ("ws") dashboard.
+  Dashboardws: the page. On the left (on a phone: below) the bar with the views, beside it the view that is open.
 
-  LAYOUT PHILOSOPHY · OS VIRTUAL DESKTOPS
-  ───────────────────────────────────────
-  A WORKSPACE is a named, saved, fully-composed desktop — its own recursive
-  split-tree of panes. The operator creates / names / reorders / deletes /
-  duplicates workspaces and switches between them like Windows / Ubuntu
-  virtual desktops. Each workspace can hold ANY mix of the 7 pane types
-  (terminal / kanban / events / transcript / inspector / mesh / tasks), so
-  workspaces SUBSUME the dock / grid / chat ideas as user-made arrangements.
+  A view is a named tree of panes that the person can change: split, resize, collapse, close, save as an
+  arrangement. The views, their order and the one that is open stay in this browser (localStorage).
+  Chat, Project, Team room and Board are for every day; Agents, Terminal and Changes stand behind a line.
+  Ctrl+1 to 9 goes to a view, Ctrl+` to the next one, Escape closes what is open, the topmost first.
 
-  · STRIP — the header strip (WsStrip) shows the workspaces; '+' adds one,
-    double-click / right-click renames, drag reorders. Numeric badges hint
-    the Ctrl+N shortcut.
-  · SWITCH — Ctrl+1..9 jump to workspace N; Ctrl+` and Ctrl+Tab cycle
-    next/prev (reused muscle memory); clicking the strip also switches.
-  · PERSIST — the full workspace list + active id + per-workspace focus/max
-    are saved per-user to localStorage (survives reloads), seeded with 3
-    editable/deletable defaults (Terminals / Board / Conversation) on first
-    run.
-
-  ONE GENERIC SPLIT-TREE — there are NO fixed roster/inspector regions. The
-  whole body is a single recursive tree of GENERIC panes; agents are reached
-  through a `sessions` pane (replacing the old roster). Every pane — including
-  the former side regions — is uniformly drag-resizable, collapsible,
-  maximizable AND content-changeable through its own content picker.
-
-  · Pane content types: Sessions / Inspector / Terminal / Kanban / Events /
-    Transcript / Mesh / Tasks / MCP Log. Click a pane to focus it; its picker
-    switches what it shows.
-  · Real data + live xterm — sessions/teams/memberships/events @2.5s +
-    EventSource + WidgetTerminal; agentIdentity colors/icons everywhere; both
-    --calm-* themes; user / sign-out menu (themed).
-  · Right-click an AGENT (in a Sessions pane) → "Agent settings" (reuses v08
-    AgentSettings). Right-click a TEAM → "Team settings" (reuses v08
-    TeamSettings). Right-click a pane header → split/collapse/maximize/close.
-  · ESC closes popups/menus/modals/overlays in priority order.
-  · Settings (WsSettings) is config-only, reached from the 👤 user menu (no
-    gear in the header). Font size lives there, under Appearance.
-
-  Self-contained under components/ws/. Reuses calm/* + v08 components read-only.
-  Owns its own --calm-* tokens (two full palettes) so it never collides.
+  The page asks the daemon for the agents and hears news over /api/v1/events/stream; the panes get both from here.
 -->
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import '@xterm/xterm/css/xterm.css';
   import WsPane from './WsPane.svelte';
-  import WsStrip from './WsStrip.svelte';
+  import WsRail from './WsRail.svelte';
+  import Icon from '../Icon.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
@@ -136,8 +103,8 @@
   let refused = $state('');    // what to do when a gate in front refuses, in the middle
   let rebuilds = $state(0);    // of the panes, after that
   let notice = $state('');
-  let userMenuOpen = $state(false);
-  let overflowOpen = $state(false);
+  let menuOpen = $state(false);  // the one of the bar
+  let smallRail = $state((() => { try { return localStorage.getItem('ws-rail') === 'small'; } catch { return false; } })());
 
   // ---- saved views (server-side, durable named snapshots) ----
   // The `workspaces` array above is the live working set (auto-persisted to
@@ -145,7 +112,6 @@
   // server (GET/PUT /api/v1/workspaces[/{name}]) so it survives a browser
   // clear + is reachable cross-device. Loading a view replaces the working
   // set + re-persists it to localStorage.
-  let viewsMenuOpen = $state(false);   // the "Views" dropdown
   let savedViews = $state([]);         // [name, …] from GET /api/v1/workspaces
   let viewsBusy = $state(false);       // a save/load is in flight
   let savingView = $state(false);      // the inline "name this view" input is showing
@@ -797,7 +763,7 @@
       activeId = workspaces[0].id;
       T.saveWorkspaces(viewSnapshot());
       T.saveActiveId(activeId);
-      viewsMenuOpen = false;
+      menuOpen = false;
       flash(`Loaded view “${name}”`);
     } catch (e) {
       flash('Load failed');
@@ -865,11 +831,17 @@
     } catch {}
   }
 
-  function toggleViewsMenu(e) {
+  function toggleMenu(e) {
     e.stopPropagation();
+    const opens = !menuOpen;
     closeAllMenus();
-    viewsMenuOpen = !viewsMenuOpen;
-    if (viewsMenuOpen) { savingView = false; saveViewName = ''; loadSavedViewNames(); }
+    menuOpen = opens;
+    if (opens) { savingView = false; saveViewName = ''; loadSavedViewNames(); }
+  }
+  function usualViews() {
+    const had = workspaces.length;
+    workspaces = T.usualViews(workspaces);
+    flash(workspaces.length > had ? 'They are back.' : 'All of them are there.');
   }
   // Mark (or unmark) a saved view as the STARTUP default (#3). Persisted so a
   // reload honours it over the hardcoded seeds. Toggling the current default
@@ -958,7 +930,7 @@
     }
   }
   function signOut() {
-    userMenuOpen = false;
+    menuOpen = false;
     keepToken('');
     stopLiveLoop();
     needLogin = true;
@@ -973,8 +945,9 @@
       items: [
         { label: 'Rename', onpick: () => startRename(w.id) },
         { label: 'Duplicate', onpick: () => duplicateWorkspace(w.id) },
-        { label: 'Move left', disabled: idx <= 0, onpick: () => moveWorkspace(w.id, -1) },
-        { label: 'Move right', disabled: idx >= workspaces.length - 1, onpick: () => moveWorkspace(w.id, 1) },
+        { label: 'Move up', disabled: idx <= 0, onpick: () => moveWorkspace(w.id, -1) },
+        { label: 'Move down', disabled: idx >= workspaces.length - 1, onpick: () => moveWorkspace(w.id, 1) },
+        { label: 'Add a pane', onpick: () => { selectWorkspace(w.id); onSplit(T.leaves(w.layout)[0].id, 'h'); } },
         { label: 'Delete', danger: true, disabled: workspaces.length <= 1, onpick: () => deleteWorkspace(w.id) },
       ],
     };
@@ -1042,7 +1015,7 @@
     ctxMenu = null;
     item.onpick();
   }
-  function closeAllMenus() { userMenuOpen = false; overflowOpen = false; viewsMenuOpen = false; ctxMenu = null; }
+  function closeAllMenus() { menuOpen = false; ctxMenu = null; }
 
   // ---------------- keyboard (#switch + #6) ----------------
   function onKey(e) {
@@ -1069,7 +1042,7 @@
     if (showStart) { showStart = false; return; }
     if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
-    if (userMenuOpen || overflowOpen || viewsMenuOpen) { closeAllMenus(); return; }
+    if (menuOpen) { closeAllMenus(); return; }
     if (renamingId) { cancelRename(); return; }
     if (maximizedLeafId) { setMaxLeaf(''); return; }
   }
@@ -1133,12 +1106,10 @@
   // user / overflow menus (ESC is handled separately in onKey).
   function onGlobalClick() {
     if (ctxMenu) ctxMenu = null;
-    if (userMenuOpen) userMenuOpen = false;
-    if (overflowOpen) overflowOpen = false;
     // Don't auto-close the Views menu while its inline save-name input is
     // active (clicks inside it stopPropagation, but a focus/blur shouldn't
     // wipe a half-typed name); only the menu's own controls close it.
-    if (viewsMenuOpen && !savingView) viewsMenuOpen = false;
+    if (menuOpen && !savingView) menuOpen = false;
   }
 
   // ---------------- responsive ----------------
@@ -1294,7 +1265,8 @@
     const savedActive = loaded?.some((w) => T.hasPane(w, 'chat')) || !T.hasPane(workspaces[0], 'chat') ? T.loadActiveId() : '';
     activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
     // An address can name the one to open: /app/#work, /app/#team-room. It counts once.
-    const named = location.hash && workspaces.find((w) => '#' + w.name.toLowerCase().replace(/\s+/g, '-') === location.hash.toLowerCase());
+    const asked = { '#work': '#agents', '#talk': '#team-room' }[location.hash.toLowerCase()] ?? location.hash.toLowerCase(); // the names they had before
+    const named = asked && workspaces.find((w) => '#' + w.name.toLowerCase().replace(/\s+/g, '-') === asked);
     if (named) { activeId = named.id; history.replaceState(history.state, '', location.pathname + location.search); }
     // Seed per-workspace focus to the first leaf of each.
     const focusSeed = {};
@@ -1372,132 +1344,67 @@
       </div>
     </div>
   {:else}
-    <!-- ===================== TOP BAR ===================== -->
-    <header class="topbar">
-      <div class="top-left">
-        <span class="brand"><span class="brand-dot"></span>Agenity{#if version}<span class="brand-ver" title={version}>{version}</span>{/if}</span>
-      </div>
-
-      <div class="top-center">
-        <WsStrip
-          {workspaces}
-          news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
-          {activeId}
-          {renamingId}
-          bind:renameVal
-          onselect={selectWorkspace}
-          onadd={addWorkspace}
-          onstartrename={startRename}
-          oncommitrename={commitRename}
-          oncancelrename={cancelRename}
-          onreorder={reorderWorkspace}
-          onctxmenu={openWsMenu}
-          onclose={deleteWorkspace}
-        />
-      </div>
-
-      <div class="top-right">
-        <!-- #5 no A−/A+ in header (font lives in Settings → Appearance).
-             #9 no gear in header (Settings reached from 👤 menu).
-             #12 no +Pane in header (panes added by splitting + per-pane picker). -->
+    {#snippet menu(others)}
+      <div class="user-menu" role="menu" tabindex="-1" onclick={(e) => { if (savingView) e.stopPropagation(); }} onkeydown={() => {}}>
+        {#each others as w (w.id)}<button class="um-item" class:now={w.id === activeId} role="menuitem" onclick={() => selectWorkspace(w.id)}><Icon name={T.kindOf(w)} />{w.name}</button>{/each}
         {#if tight}
-          <div class="overflow-wrap">
-            <button class="icon-btn" onclick={(e) => { e.stopPropagation(); overflowOpen = !overflowOpen; if (overflowOpen) { savingView = false; saveViewName = ''; loadSavedViewNames(); } }} title="More" aria-label="More controls">⋯</button>
-            {#if overflowOpen}
-              <div class="user-menu" role="menu" onclick={(e) => { if (savingView) e.stopPropagation(); }} onkeydown={() => {}} tabindex="-1">
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showStart = true; }}>✦ New work</button>
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); toggleTheme(); }}>{theme === 'dark' ? '☀ Light theme' : '☾ Dark theme'}</button>
-                <div class="um-sep"></div>
-                <div class="um-head">Views</div>
-                {#if savingView}
-                  <div class="view-save-row">
-                    <input
-                      class="view-save-input"
-                      type="text"
-                      placeholder="View name…"
-                      bind:value={saveViewName}
-                      onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitSaveView(); } else if (e.key === 'Escape') { e.preventDefault(); cancelSaveView(); } }}
-                      aria-label="View name"
-                    />
-                    <button class="view-save-go" disabled={viewsBusy} onclick={(e) => { e.stopPropagation(); commitSaveView(); }} title="Save view">Save</button>
-                  </div>
-                {:else}
-                  <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); loadSavedViewNames(); beginSaveView(); }}>＋ Save view…</button>
-                {/if}
-                {#if savedViews.length === 0}
-                  <div class="views-empty">{viewsBusy ? 'Loading…' : 'No saved views'}</div>
-                {:else}
-                  {#each savedViews as v (v)}
-                    <button class="um-item" role="menuitem" disabled={viewsBusy} onclick={(e) => { e.stopPropagation(); overflowOpen = false; loadSavedView(v); }} title={`Load “${v}”`}>▸ {v}</button>
-                  {/each}
-                {/if}
-                <div class="um-sep"></div>
-                {#if takesToken}<div class="um-head">Signed in</div>{/if}
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showProjects = true; }}>⚭ Projects</button>
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); overflowOpen = false; showSettings = 'appearance'; }}>⚙ Settings</button>
-                {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
-              </div>
-            {/if}
+          <div class="um-sep"></div>
+          <button class="um-item" role="menuitem" onclick={() => (showStart = true)}><Icon name="plus" />New work</button>
+          <button class="um-item" role="menuitem" onclick={() => (showSettings = 'appearance')}><Icon name="settings" />Settings</button>
+        {/if}
+        <button class="um-item" role="menuitem" onclick={() => (showProjects = true)}><Icon name="agents" />Projects with others</button>
+        <button class="um-item" role="menuitem" onclick={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light' : 'Dark'} theme</button>
+        <div class="um-sep"></div>
+        <div class="um-head">Arrangements</div>
+        {#each savedViews as v (v)}
+          <div class="view-row">
+            <button class="um-item view-load" role="menuitem" disabled={viewsBusy} onclick={() => loadSavedView(v)} title={`Load “${v}”`}><Icon name="view" />{v}</button>
+            <button
+              class="view-star" class:is-default={defaultViewName === v} type="button" aria-pressed={defaultViewName === v}
+              title={defaultViewName === v ? 'Agenity opens with it. Press to end that.' : 'Open Agenity with it'}
+              aria-label={defaultViewName === v ? `No longer open with ${v}` : `Open with ${v}`}
+              onclick={(e) => { e.stopPropagation(); setDefaultView(v); }}
+            ><Icon name="star" size={16} /></button>
+          </div>
+        {/each}
+        {#if savingView}
+          <div class="view-save-row">
+            <input
+              class="view-save-input" type="text" placeholder="Name" aria-label="Name of the arrangement" bind:value={saveViewName}
+              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitSaveView(); } else if (e.key === 'Escape') { e.preventDefault(); cancelSaveView(); } }}
+            />
+            <button class="view-save-go" type="button" disabled={viewsBusy} onclick={commitSaveView}>Save</button>
           </div>
         {:else}
-          <button class="pill-btn accent" onclick={() => (showStart = true)} title="Tell a lead what you want to get done">✦ New work</button>
-          <div class="views-wrap">
-            <button class="pill-btn" onclick={toggleViewsMenu} title="Save / load named views (durable, cross-device)" aria-haspopup="menu" aria-expanded={viewsMenuOpen}>▦ Views</button>
-            {#if viewsMenuOpen}
-              <div class="user-menu views-menu" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
-                <div class="um-head">Save current</div>
-                {#if savingView}
-                  <div class="view-save-row">
-                    <input
-                      class="view-save-input"
-                      type="text"
-                      placeholder="View name…"
-                      bind:value={saveViewName}
-                      onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitSaveView(); } else if (e.key === 'Escape') { e.preventDefault(); cancelSaveView(); } }}
-                      aria-label="View name"
-                    />
-                    <button class="view-save-go" disabled={viewsBusy} onclick={commitSaveView} title="Save view">Save</button>
-                  </div>
-                {:else}
-                  <button class="um-item" role="menuitem" onclick={beginSaveView}>＋ Save view…</button>
-                {/if}
-                <div class="um-sep"></div>
-                <div class="um-head">Saved views</div>
-                {#if savedViews.length === 0}
-                  <div class="views-empty">{viewsBusy ? 'Loading…' : 'No saved views yet'}</div>
-                {:else}
-                  {#each savedViews as v (v)}
-                    <div class="view-row">
-                      <button class="um-item view-load" role="menuitem" disabled={viewsBusy} onclick={() => loadSavedView(v)} title={`Load “${v}”`}>▸ {v}</button>
-                      <button
-                        class="view-star {defaultViewName === v ? 'is-default' : ''}"
-                        title={defaultViewName === v ? 'Default startup view (click to clear)' : 'Set as default startup view'}
-                        aria-label={defaultViewName === v ? `Clear default view ${v}` : `Set ${v} as default view`}
-                        aria-pressed={defaultViewName === v}
-                        onclick={(e) => { e.stopPropagation(); setDefaultView(v); }}
-                      >{defaultViewName === v ? '★' : '☆'}</button>
-                    </div>
-                  {/each}
-                {/if}
-              </div>
-            {/if}
-          </div>
-          <button class="icon-btn" onclick={toggleTheme} title="Toggle light / dark" aria-label="Toggle theme">{theme === 'dark' ? '☀' : '☾'}</button>
-          <div class="divider-y"></div>
-          <div class="user-wrap">
-            <button class="icon-btn" onclick={(e) => { e.stopPropagation(); userMenuOpen = !userMenuOpen; }} title="Account" aria-label="Account menu" aria-haspopup="menu" aria-expanded={userMenuOpen}>👤</button>
-            {#if userMenuOpen}
-              <div class="user-menu" role="menu">
-                {#if takesToken}<div class="um-head">Signed in</div>{/if}
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showProjects = true; }}>⚭ Projects</button>
-                <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); userMenuOpen = false; showSettings = 'appearance'; }}>⚙ Settings</button>
-                {#if takesToken}<button class="um-item danger" role="menuitem" onclick={(e) => { e.stopPropagation(); signOut(); }}>⎋ Sign out</button>{/if}
-              </div>
-            {/if}
-          </div>
+          <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); beginSaveView(); }}><Icon name="plus" />Save this one</button>
         {/if}
+        <button class="um-item" role="menuitem" onclick={usualViews}><Icon name="reload" />The usual views</button>
+        {#if takesToken}<div class="um-sep"></div><button class="um-item danger" role="menuitem" onclick={signOut}><Icon name="out" />Sign out</button>{/if}
+        {#if version}<div class="um-foot">Agenity {version}</div>{/if}
       </div>
-    </header>
+    {/snippet}
+    {#snippet rail()}
+      <WsRail
+        {workspaces}
+        news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
+        {activeId} {renamingId} bind:renameVal
+        phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
+        {menuOpen} {menu}
+        onselect={selectWorkspace}
+        onadd={addWorkspace}
+        onnew={() => (showStart = true)}
+        onsettings={() => (showSettings = 'appearance')}
+        onmenu={toggleMenu}
+        onsmall={() => { smallRail = !smallRail; try { localStorage.setItem('ws-rail', smallRail ? 'small' : ''); } catch {} }}
+        onstartrename={startRename}
+        oncommitrename={commitRename}
+        oncancelrename={cancelRename}
+        onreorder={reorderWorkspace}
+        onctxmenu={openWsMenu}
+      />
+    {/snippet}
+    {#if !tight}{@render rail()}{/if}
+    <div class="page">
     <WsTopLine {silent} {sessions} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
     <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
@@ -1541,16 +1448,12 @@
               <WsPane
                 node={phoneLeaf ? phoneLeaf : maximizedLeafId && T.findLeaf(activeWs.layout, maximizedLeafId) ? T.findLeaf(activeWs.layout, maximizedLeafId) : activeWs.layout}
                 sessions={shown} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
-                {focusedLeafId} {maximizedLeafId}
+                {focusedLeafId}
                 onfocusleaf={onFocusLeaf}
                 onsetratio={onSetRatio}
                 onsetfixed={onSetFixed}
-                onsplit={onSplit}
-                onclose={onCloseLeaf}
                 onsetagent={onSetAgent}
                 onsetwidget={onSetWidget}
-                onmaximize={onMaximizeLeaf}
-                oncollapse={onCollapseLeaf}
                 onleafctxmenu={openPaneMenu}
                 onpickagent={selectAgent}
                 onopenagentnew={openAgentInNewPane}
@@ -1564,6 +1467,8 @@
       </div>
     </main>
     <WsAloud onsettings={() => (showSettings = 'voice')} />
+    </div>
+    {#if tight}{@render rail()}{/if}
 
     <!-- ===================== CONTEXT MENU ===================== -->
     {#if ctxMenu}
@@ -1585,7 +1490,7 @@
     {/if}
 
     {#if showSettings}
-      <WsSettings {theme} {fontSize} {events} {sessions} {teams} {focusedSession} ontheme={applyTheme} onfont={applyFont} begin={showSettings} onclose={() => (showSettings = '')} />
+      <WsSettings {theme} {fontSize} {teams} {version} team={focusedSession?.team} ontheme={applyTheme} onfont={applyFont} begin={showSettings} onclose={() => (showSettings = '')} />
     {/if}
 
     {#if showStart}
@@ -1614,7 +1519,7 @@
     --calm-chip: #1d222b; --calm-chip-hover: #242a34; --calm-input: #0f1217;
     --calm-border: #242a33; --calm-border-strong: #333b47;
     --calm-fg: #eef1f5; --calm-fg-muted: #a7b0bd; --calm-fg-faint: #6b7480;
-    --calm-accent: #6ea8fe; --calm-accent-2: #5ce0c6; --calm-ok: #5cd6a0;
+    --calm-primary: #6ea8fe; --calm-on-primary: #06121f; --calm-accent-text: #6ea8fe; --calm-accent: #6ea8fe; --calm-accent-2: #5ce0c6; --calm-ok: #5cd6a0;
     --calm-warn: #f0c060; --calm-danger: #ff7a7a;
     /* the same four as text: at least 4.5 to 1 on the grounds of the theme */
     --calm-accent-2-text: #5ce0c6; --calm-ok-text: #5cd6a0;
@@ -1632,7 +1537,7 @@
     --calm-chip: #eef1f6; --calm-chip-hover: #e3e8f0; --calm-input: #ffffff;
     --calm-border: #e2e7ef; --calm-border-strong: #cdd5e1;
     --calm-fg: #1b2330; --calm-fg-muted: #51607a; --calm-fg-faint: #8a97aa;
-    --calm-accent: #3b7bff; --calm-accent-2: #14a08a; --calm-ok: #1f9d6b;
+    --calm-primary: #2a63e0; --calm-on-primary: #ffffff; --calm-accent-text: #2459cc; --calm-accent: #3b7bff; --calm-accent-2: #14a08a; --calm-ok: #1f9d6b;
     --calm-warn: #b67d18; --calm-danger: #d23d3d;
     --calm-accent-2-text: #0c6e5f; --calm-ok-text: #146c49;
     --calm-warn-text: #7d5408; --calm-danger-text: #b42828;
@@ -1656,68 +1561,52 @@
     --ws-side-w: clamp(220px, 22vw, 300px);
 
     position: fixed; inset: 0;
-    display: flex; flex-direction: column;
+    display: flex;
     background: var(--calm-bg); color: var(--calm-fg);
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased; overflow: hidden;
   }
 
-  /* ===================== TOP BAR ===================== */
-  .topbar { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; background: var(--calm-surface); border-bottom: 1px solid var(--calm-border); flex: 0 0 auto; z-index: 30; }
-  .top-left { display: flex; align-items: center; gap: 0.5rem; flex: 0 0 auto; }
-  .top-center { flex: 1; min-width: 0; display: flex; }
-  .top-right { display: flex; align-items: center; gap: 0.25rem; flex: 0 0 auto; }
-
-  .brand { display: inline-flex; align-items: baseline; gap: 0.35rem; font-weight: 800; font-size: 1rem; letter-spacing: -0.01em; }
-  .brand-dot { width: 9px; height: 9px; border-radius: 50%; align-self: center; background: linear-gradient(135deg, var(--calm-accent), var(--calm-accent-2)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-accent) 20%, transparent); }
-  .brand-ver { font-size: 0.62rem; font-weight: 600; color: var(--calm-fg-muted); background: var(--calm-chip); padding: 0.1rem 0.4rem; border-radius: 6px; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
   /* #10 — user / overflow menus fully tokened so they match light AND dark. */
-  .user-menu, .ctx-menu { position: absolute; z-index: 80; min-width: 11rem; background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 8px; padding: 0.3rem; box-shadow: var(--calm-shadow-lg); display: flex; flex-direction: column; gap: 0.1rem; }
-  .user-menu .um-item, .ctx-menu .ctx-item { display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.55rem; border-radius: 6px; background: transparent; border: 0; color: var(--calm-fg); font: inherit; font-size: 0.82rem; text-align: left; cursor: pointer; width: 100%; }
+  .user-menu, .ctx-menu { position: absolute; z-index: 80; min-width: 11rem; background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 12px; padding: 0.35rem; box-shadow: var(--calm-shadow-lg); display: flex; flex-direction: column; gap: 0.1rem; }
+  .user-menu .um-item, .ctx-menu .ctx-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 8px; background: transparent; border: 0; color: var(--calm-fg); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; width: 100%; }
   .user-menu .um-item:hover, .ctx-menu .ctx-item:hover:not(:disabled) { background: var(--calm-chip-hover); }
   .user-menu .um-item.danger, .ctx-menu .ctx-item.danger { color: var(--calm-danger); }
   .user-menu .um-item.danger:hover { background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
   .um-sep { height: 1px; background: var(--calm-border); margin: 0.25rem 0.2rem; }
   .ctx-menu .ctx-item:disabled { opacity: 0.4; cursor: not-allowed; }
 
-  .icon-btn { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.88rem; font-weight: 600; transition: background 0.14s ease, color 0.14s ease; }
-  .icon-btn:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
-  .icon-btn.on { color: var(--calm-accent); background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
-  .pill-btn { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.7rem; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); border-radius: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .pill-btn:hover { background: var(--calm-chip-hover); }
-  .pill-btn.accent { background: linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; border-color: transparent; }
-  .pill-btn.accent:hover { filter: brightness(1.06); }
-  .divider-y { width: 1px; height: 20px; background: var(--calm-border); margin: 0 0.15rem; }
-
-  .user-wrap, .overflow-wrap, .views-wrap { position: relative; }
-  .user-menu { top: calc(100% + 8px); right: 0; }
-  .views-menu { min-width: 14rem; max-height: 60vh; overflow-y: auto; }
-  .views-empty { padding: 0.5rem 0.55rem; color: var(--calm-fg-faint); font-size: 0.78rem; }
+  .user-menu { bottom: calc(100% + 6px); left: 0; width: 15rem; max-height: 75vh; overflow-y: auto; }
+  .um-item.now { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
+  .um-item :global(.icon) { color: var(--calm-fg-muted); }
+  .um-item.danger :global(.icon) { color: inherit; }
+  .um-foot { padding: 0.45rem 0.6rem 0.25rem; font-size: 0.72rem; color: var(--calm-fg-muted); }
   .view-save-row { display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.3rem 0.4rem; }
   .view-save-input { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font: inherit; font-size: 0.8rem; }
   .view-save-input:focus { outline: none; border-color: var(--calm-accent); }
-  .view-save-go { flex: 0 0 auto; padding: 0.35rem 0.6rem; background: var(--calm-accent); color: #06121f; border: 0; border-radius: 6px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+  .view-save-go { flex: 0 0 auto; padding: 0.35rem 0.6rem; background: var(--calm-primary); color: var(--calm-on-primary); border: 0; border-radius: 6px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
   .view-save-go:hover:not(:disabled) { filter: brightness(1.06); }
   .view-save-go:disabled { opacity: 0.5; cursor: progress; }
   /* Saved-view row: load button + a star to mark the startup default (#3). */
   .view-row { display: flex; align-items: center; gap: 0.1rem; }
   .view-row .view-load { flex: 1; min-width: 0; }
-  .view-star { flex: 0 0 auto; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 6px; color: var(--calm-fg-faint); cursor: pointer; font-size: 0.95rem; line-height: 1; }
+  .view-star { flex: 0 0 auto; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 6px; color: var(--calm-fg-muted); cursor: pointer; font-size: 0.95rem; line-height: 1; }
   .view-star:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
   .view-star.is-default { color: var(--calm-accent); }
   .user-menu .um-item:disabled { opacity: 0.5; cursor: progress; }
-  .um-head { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--calm-fg-faint); font-weight: 700; padding: 0.35rem 0.55rem 0.25rem; }
+  .um-head { font-size: 0.74rem; color: var(--calm-fg-muted); font-weight: 600; padding: 0.35rem 0.6rem 0.2rem; }
 
   /* ===================== BODY — ONE GENERIC TREE ===================== */
-  .center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0.45rem; }
+  .center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .canvas-body { flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative; background: var(--calm-bg); display: flex; flex-direction: column; }
   .stage-grid { flex: 1; width: 100%; min-height: 0; min-width: 0; }
 
   /* AUTO-SELECTOR (roster > 4): a compact strip above the ≤4-pane grid that
      lets the operator swap which agents fill the panes. Every agent reachable. */
   .agent-selector { flex: 0 0 auto; display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.4rem 0.4rem; min-width: 0; }
-  .as-lede { flex: 0 0 auto; font-size: 0.7rem; font-weight: 600; color: var(--calm-fg-faint); padding: 0.1rem 0.4rem; border: 1px solid var(--calm-border); border-radius: 999px; white-space: nowrap; }
+  .as-lede { flex: 0 0 auto; font-size: 0.7rem; font-weight: 600; color: var(--calm-fg-muted); padding: 0.1rem 0.4rem; border: 1px solid var(--calm-border); border-radius: 999px; white-space: nowrap; }
   .as-chips { display: flex; align-items: center; gap: 0.3rem; overflow-x: auto; min-width: 0; padding-bottom: 0.1rem; }
   .as-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; max-width: 14rem; padding: 0.2rem 0.55rem; font-size: 0.74rem; line-height: 1.2; color: var(--calm-fg-muted); background: var(--calm-chip); border: 1px solid var(--calm-border); border-radius: 999px; cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }
   .as-chip:hover { background: var(--calm-chip-hover); }
@@ -1744,9 +1633,9 @@
   .login-card textarea { width: 100%; box-sizing: border-box; padding: 0.6rem 0.7rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 0.82rem; resize: vertical; }
   .login-card textarea:focus { outline: none; border-color: var(--calm-accent); }
   .login-err { color: var(--calm-danger); font-size: 0.84rem; }
-  .login-btn { padding: 0.6rem; border: 0; border-radius: 8px; cursor: pointer; background: linear-gradient(135deg, var(--calm-accent), var(--calm-accent-2)); color: #06121f; font-weight: 700; font-size: 0.92rem; }
+  .login-btn { padding: 0.6rem; border: 0; border-radius: 8px; cursor: pointer; background: var(--calm-primary); color: var(--calm-on-primary); font-weight: 700; font-size: 0.92rem; }
   .login-btn:hover { filter: brightness(1.06); }
-  .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 70%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
+  .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, #0b1220 42%, transparent); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
 
   /* ===================== SCROLLBARS ===================== */
   .ws-root :global(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
@@ -1757,11 +1646,9 @@
 
   /* A phone: one pane fills the page, everything one taps is 40 px or more,
      and a menu comes up from below. */
-  .tight .topbar { padding: 0.25rem 0.4rem; }
-  .tight .brand { display: none; }
-  .writing .topbar, .writing :global(.leaf-head) { display: none; }
-  .tight .icon-btn { width: 40px; height: 40px; }
-  .tight .center { padding: 0; }
+  .ws-root.tight { flex-direction: column; }
+  .writing :global(.bar), .writing :global(.leaf-head) { display: none; }
+  .tight .user-menu { left: 8px; right: 8px; width: auto; }
   .tight .um-item, .tight .view-save-input, .tight .view-save-go { min-height: 44px; }
   .tight .view-save-input { font-size: 16px; }
   .tight .ctx-menu { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 80vh; overflow-y: auto; }

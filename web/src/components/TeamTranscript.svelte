@@ -9,6 +9,9 @@
   import { agentIdentity } from '../lib/agentIdentity.js';
   import { notAnswered, timesHere } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
+  import Face from './chat/Face.svelte';
+  import Icon from './Icon.svelte';
+  import { chatOf } from '../lib/chats.svelte.js';
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
@@ -203,6 +206,8 @@
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
   // Consecutive same-author messages within 3 min group under one chip.
+  const faceOf = (name) => (name === 'operator' ? { name: 'You' } : chatOf(name) || { name });
+
   function isGrouped(msgs, i) {
     // #709.9 (review fix) — compute the row's POSITION within its
     // consecutive same-author run and chip at every 7th position
@@ -509,10 +514,12 @@
 </script>
 
 <section class="transcript" data-testid="team-transcript">
+  {#if !team}<!-- in a project it stands under the name of the project -->
   <header class="header">
     <div class="header-row">
-      <label>Teams:
-        <select bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
+      <h1>Team room</h1>
+      <label>
+        <select aria-label="Project"  bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
           {#each teams as t}
             <option value={t}>{t}</option>
           {/each}
@@ -523,26 +530,26 @@
       </label>
       <div class="members">
         {#each (transcript.channel?.members || []).slice(0, 8) as mem}
-          <span class="member-chip" style="color: {agentIdentity(mem).color}">{agentIdentity(mem).icon} {mem === 'operator' ? 'You' : mem}</span>
+          <span class="member-chip" title={mem === 'operator' ? 'You' : mem}><Face chat={faceOf(mem)} size={26} /></span>
         {/each}
         {#if (transcript.channel?.members || []).length > 8}
           <span class="member-chip muted">+{(transcript.channel?.members || []).length - 8}</span>
         {/if}
-        {#if !(transcript.channel?.members || []).length}(none){/if}
       </div>
     </div>
   </header>
+  {/if}
 
   {#if ticketFilter && ticketFilter.num}
     <div class="filter-chip" data-testid="transcript-filter-chip">
-      filtering <strong>#{ticketFilter.num}</strong>
-      <button class="x" onclick={() => ticketFilter = null} title="Clear filter">×</button>
+      Only what names <strong>#{ticketFilter.num}</strong>
+      <button class="x" onclick={() => ticketFilter = null} aria-label="Show all messages"><Icon name="close" size={14} /></button>
     </div>
   {/if}
 
   <div class="messages" bind:this={messagesEl} onscroll={onScroll} onclick={onMessagesClick}>
     {#each groupedMessages as [day, msgs]}
-      <div class="day-divider">── {day} ──</div>
+      <div class="day-divider"><span>{day}</span></div>
       {#each msgs as m, mi (m.id)}
         <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
              Consecutive same-author messages (3-min window) suppress the chip;
@@ -551,10 +558,11 @@
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
         <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>
+          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author)} size={34} /></span>{/if}
           <span class="chip-col">
             <!-- #709.9 — chip always rendered; grouped rows reveal it on
                  hover so orphaned runs keep their author reachable. -->
-            <span class="chip from" class:ghost={isGrouped(msgs, mi)} style="color: {agentIdentity(m.author).color}" title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}><span aria-hidden="true">{agentIdentity(m.author).icon}</span> {m.author === 'operator' ? 'You' : m.author}</span>
+            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? 'You' : m.author}</span>
           </span>
           <span class="content-col">
             <!-- #695 row was "<author> > <team> ▸ <recipient> <body>" — the
@@ -574,12 +582,12 @@
           {#if isLong(m.body) && !expanded[m.id]}
             <span class="body">
               {@html renderBody({ body: preview(m.body), team_github_url: m.team_github_url })}
-              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: true }}>▾ more</button>
+              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: true }}>Show all of it</button>
             </span>
           {:else}
             <span class="body">{@html renderBody(m)}</span>
             {#if isLong(m.body) && expanded[m.id]}
-              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: false }}>▴ less</button>
+              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: false }}>Show less</button>
             {/if}
           {/if}
           {#each became(m) as b}
@@ -592,7 +600,7 @@
       {/each}
     {/each}
     {#if !transcript.messages?.length}
-      <p class="empty">No messages yet. Use the compose box below to start the conversation.</p>
+      <p class="empty">Nobody has written here yet.</p>
     {/if}
     {#if atWork.length && transcript.messages?.length}
       <p class="at-work" data-testid="at-work">{new Intl.ListFormat('en').format(atWork)} {atWork.length > 1 ? 'are' : 'is'} working…</p>
@@ -607,7 +615,7 @@
       <textarea
         bind:this={composeEl}
         bind:value={composeBody}
-        placeholder={defaultTarget ? `Message @${defaultTarget} (team lead) — @-mention to address someone else · Enter sends` : 'Type a message — @-mention an agent or @everyone · Enter sends'}
+        placeholder={defaultTarget ? `Write to ${defaultTarget}, or @name for somebody else` : 'Write to the team. @name for one agent, @everyone for all'}
         onkeydown={handleKeydown}
         oninput={handleInput}
         onclick={handleClickOrSelect}
@@ -616,6 +624,14 @@
         disabled={composeSending}
         data-testid="transcript-compose"
       ></textarea>
+      <button
+        class="primary" type="button" aria-label="Send"
+        onclick={send}
+        disabled={composeSending || !composeBody.trim()}
+        data-testid="transcript-send"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      </button>
       {#if mentionOpen && mentionFiltered.length > 0}
         <ul class="mention-popup" data-testid="mention-popup">
           {#each mentionFiltered as cand, i}
@@ -643,14 +659,6 @@
       {:else}
         <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
       {/if}
-      <button
-        class="primary"
-        onclick={send}
-        disabled={composeSending || !composeBody.trim()}
-        data-testid="transcript-send"
-      >
-        {composeSending ? '⟳ sending…' : 'Send'}
-      </button>
     </div>
     {#if composeError}
       <p class="err">{composeError}</p>
@@ -659,124 +667,70 @@
 </section>
 
 <style>
-  .transcript {
-    display: flex; flex-direction: column; height: 100%;
-    background: var(--bg, #0a0a0a); color: var(--fg, #f5f5f5);
-    border: 1px solid var(--border, #2a2a2a); border-radius: 8px;
-    overflow: hidden; min-height: 24rem;
-  }
-  .at-work { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--fg-muted, #888); }
-  .header { padding: 0.6rem 1rem; border-bottom: 1px solid var(--border, #2a2a2a); }
-  .header-row { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  .team-picker {
-    background: var(--bg-elevated, #1a1a1a); color: var(--fg, #f5f5f5);
-    border: 1px solid var(--border, #2a2a2a); border-radius: 4px;
-    padding: 0.25rem 0.5rem; font: inherit; font-size: 0.88rem;
-  }
-  .members { color: var(--fg-muted, #888); font-size: 0.78rem; flex: 1; }
-  .filter-chip {
-    display: flex; align-items: center; gap: 0.5rem;
-    padding: 0.35rem 1rem; background: rgba(135,206,235,0.10);
-    border-bottom: 1px solid var(--border, #2a2a2a);
-    color: var(--calm-accent-2-text, #87ceeb); font-size: 0.8rem;
-  }
-  .filter-chip .x { background: transparent; border: 0; color: inherit; font-size: 1.05rem; cursor: pointer; padding: 0 0.3rem; }
-  .filter-chip .x:hover { color: #fff; }
-  .messages { flex: 1; overflow-y: auto; padding: 0.8rem 1rem; }
-  .day-divider { color: var(--fg-muted, #666); font-size: 0.75rem; text-align: center; margin: 0.8rem 0 0.5rem; }
-  .msg { margin-bottom: 0.85rem; padding-left: 0.5rem; border-left: 3px solid transparent; }
-  .msg.alert-failure { border-left-color: #e74c3c; background: rgba(231,76,60,0.04); }
-  .msg.alert-stuck { border-left-color: #f39c12; background: rgba(243,156,18,0.04); }
-  .msg.alert-question { border-left-color: #f1c40f; background: rgba(241,196,15,0.04); }
-  .msg.alert-accomplishment { border-left-color: #5cd57f; background: rgba(92,213,127,0.04); }
-  .row1 { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
-  .shift { margin: 0.5rem 0; text-align: center; color: var(--fg-muted, #666); font-size: 0.8rem; }
-  .kind-label { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.4rem; border-radius: 3px; text-transform: lowercase; }
-  .kind-label.kind-failure { background: rgba(231,76,60,0.12); color: var(--calm-danger-text, #e74c3c); }
-  .kind-label.kind-stuck { background: rgba(243,156,18,0.12); color: var(--calm-warn-text, #f39c12); }
-  .kind-label.kind-question { background: rgba(241,196,15,0.12); color: var(--calm-warn-text, #f1c40f); }
-  .kind-label.kind-accomplishment { background: rgba(92,213,127,0.12); color: var(--calm-ok-text, #5cd57f); }
-  .chip {
-    background: var(--bg-elevated, #1a1a1a); border: 1px solid var(--border, #333);
-    padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.78rem; font-family: ui-monospace, monospace;
-  }
-  .chip.from { color: var(--calm-accent-2-text, #87ceeb); border-color: var(--accent-2, #87ceeb); }
-  .arrow { color: var(--fg-muted, #666); }
-  .ts { color: var(--fg-muted, #666); font-size: 0.75rem; margin-left: auto; }
-  .badge.multi { background: rgba(135,206,235,0.18); color: var(--calm-accent-2-text, #87ceeb); font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 3px; }
-  .routed-sub { font-size: 0.75rem; color: var(--fg-muted, #888); margin: 0.1rem 0 0.25rem 0.1rem; }
-  .routed-sub .muted { color: var(--fg-muted, #666); }
-  .routed-sub .mention { color: var(--calm-accent-2-text, #87ceeb); font-weight: 600; }
-  .body { padding: 0.35rem 0.6rem 0.35rem 0.8rem; background: var(--bg-elevated, #131313); border-left: 2px solid var(--border, #2a2a2a); border-radius: 0 4px 4px 0; white-space: pre-wrap; word-break: break-word; font-size: 0.88rem; }
-  .body :global(.mention) { color: var(--calm-accent-2-text, #87ceeb); font-weight: 600; }
-  .body :global(.ticket) { color: var(--calm-accent-2-text, #ffb86c); text-decoration: none; font-weight: 600; cursor: pointer; }
+  .transcript { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--calm-surface); color: var(--calm-fg); }
+  .header { flex: 0 0 auto; padding: 0.7rem 1.4rem; border-bottom: 1px solid var(--calm-border); }
+  .header-row { display: flex; align-items: center; gap: 0.9rem; min-height: 36px; }
+  h1 { margin: 0; font-size: 1.12rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .team-picker { min-height: 36px; padding: 0 0.6rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.9rem; font-weight: 600; }
+  .members { display: flex; flex: 1; min-width: 0; justify-content: flex-end; align-items: center; }
+  .member-chip { flex: 0 0 auto; display: inline-flex; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--calm-surface); }
+  .member-chip.muted { margin-left: 0.4rem; box-shadow: none; font-size: 0.8rem; color: var(--calm-fg-muted); }
+  .filter-chip { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 1.4rem; border-bottom: 1px solid var(--calm-border); font-size: 0.84rem; background: color-mix(in srgb, var(--calm-accent) 10%, transparent); }
+  .filter-chip .x { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+  .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 1.4rem 1rem; container-type: inline-size; }
+  .day-divider { display: flex; align-items: center; gap: 0.8rem; margin: 1rem 0 0.5rem; font-size: 0.78rem; font-weight: 600; color: var(--calm-fg-muted); }
+  .day-divider::before, .day-divider::after { content: ''; flex: 1; height: 1px; background: var(--calm-border); }
+  .shift { margin: 0.8rem 0; text-align: center; color: var(--calm-fg-muted); font-size: 0.82rem; }
+
+  /* One who writes: the face, the name and the time, and below it what they say. */
+  .msg.compact { position: relative; display: grid; grid-template-columns: 34px max-content minmax(0, 1fr); column-gap: 0.75rem; align-items: baseline; margin-top: 0.85rem; padding: 0.1rem 0.6rem; margin-inline: -0.6rem; border-radius: 8px; }
+  .msg.compact:hover { background: var(--calm-surface-2); }
+  .msg.compact.grouped { margin-top: 0.1rem; }
+  .face-col { grid-column: 1; grid-row: 1 / span 2; align-self: start; padding-top: 0.15rem; }
+  .chip-col { grid-column: 2; grid-row: 1; min-width: 0; }
+  .chip.from { font-size: 0.92rem; font-weight: 700; color: var(--calm-fg); }
+  .chip.from.ghost { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ts { grid-column: 3; grid-row: 1; font-size: 0.74rem; color: var(--calm-fg-muted); }
+  .grouped .ts { grid-column: 1; grid-row: 2; opacity: 0; font-size: 0.68rem; }
+  .grouped:hover .ts { opacity: 1; }
+  .content-col { grid-column: 2 / -1; grid-row: 2; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.5; }
+  .body { white-space: pre-wrap; }
+  .body :global(.mention), .routed-sub .mention { color: var(--calm-accent-text); font-weight: 600; }
+  .body :global(.ticket) { color: var(--calm-accent-text); font-weight: 600; text-decoration: none; cursor: pointer; }
   .body :global(.ticket:hover) { text-decoration: underline; }
-  .expand {
-    display: inline-block; margin-top: 0.2rem; padding: 0.05rem 0.4rem;
-    background: transparent; border: 0; color: var(--calm-accent-2-text, #87ceeb);
-    cursor: pointer; font: inherit; font-size: 0.75rem; text-decoration: underline;
-  }
-  .empty { color: var(--fg-muted, #888); font-size: 0.85rem; }
-  .err { color: var(--calm-danger-text, #e74c3c); font-size: 0.8rem; }
-  .compose { border-top: 1px solid var(--border, #2a2a2a); padding: 0.7rem 1rem; }
-  .compose-wrap { position: relative; }
-  .compose textarea { width: 100%; box-sizing: border-box; min-height: 3.5rem; padding: 0.45rem 0.6rem; background: var(--bg-elevated, #1a1a1a); color: var(--fg, #f5f5f5); border: 1px solid var(--border, #2a2a2a); border-radius: 4px; font: inherit; font-family: ui-monospace, monospace; font-size: 0.85rem; resize: vertical; }
-  .mention-popup {
-    position: absolute; left: 0.4rem; bottom: calc(100% + 0.2rem);
-    list-style: none; margin: 0; padding: 0.25rem 0;
-    background: var(--bg-elevated, #1a1a1a);
-    border: 1px solid var(--border, #2a2a2a); border-radius: 6px;
-    min-width: 12rem; max-height: 14rem; overflow-y: auto;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.4);
-    font-family: ui-monospace, monospace; font-size: 0.82rem;
-    z-index: 50;
-  }
-  .mention-popup li { padding: 0.25rem 0.7rem; cursor: pointer; color: var(--fg, #f5f5f5); }
-  .mention-popup li.active, .mention-popup li:hover { background: rgba(135,206,235,0.18); color: var(--calm-accent-2-text, #87ceeb); }
-  .compose-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
-  .cost-preview { color: var(--fg-muted, #888); font-size: 0.78rem; flex: 1; }
-  .cost-preview.muted { color: var(--fg-muted, #666); }
-  .cost-preview .muted { color: var(--fg-muted, #666); margin-left: 0.3rem; }
-  .primary { background: var(--accent-2, #87ceeb); border: 0; color: #0a0a0a; padding: 0.4rem 1rem; border-radius: 4px; cursor: pointer; font-weight: 600; }
-  .primary:disabled { background: var(--calm-border, #333); color: var(--calm-fg-muted, #aaa); cursor: not-allowed; }
-  /* #695 — compact one-line transcript rows */
-  .msg.compact { display: grid; grid-template-columns: minmax(72px, max-content) minmax(0, 1fr) max-content; width: 100%; box-sizing: border-box; gap: 0 0.5rem; align-items: baseline; padding: 0.1rem 0.2rem; margin-bottom: 0.15rem; }
-  /* #709.9 — grouped chips ghost until hover */
-  .msg.compact .chip.from.ghost { visibility: hidden; }
-  .msg.compact:hover .chip.from.ghost { visibility: visible; opacity: 0.6; }
-  /* #709.10 — narrow panes STACK instead of squeezing content to ~0 */
-  .messages { container-type: inline-size; }
-  @container (max-width: 360px) {
-    .msg.compact { grid-template-columns: minmax(0, 1fr) max-content; }
-    .msg.compact .chip-col { grid-column: 1 / -1; }
-    .msg.compact .chip.from.ghost { display: none; }
-  }
-  .msg.compact.grouped { padding-top: 0; }
-  .msg.compact .chip-col { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .msg.compact .chip.from { font-weight: 600; font-size: 0.82rem; }
-  .msg.compact .content-col { min-width: 0; overflow-wrap: anywhere; font-size: 0.85rem; }
-  .msg.compact .body { display: inline; }
-  .msg.compact .ts { color: var(--fg-muted, #666); font-size: 0.72rem; white-space: nowrap; }
-  .msg.compact .routed-sub { display: inline; font-size: 0.78rem; color: var(--fg-muted, #999); margin-right: 0.3rem; }
-  .became { font-size: 0.72rem; color: var(--fg-muted, #888); margin-left: 0.4rem; }
-  .became.bad { color: var(--calm-danger-text, #e74c3c); font-weight: 600; }
-  .member-chip { font-size: 0.74rem; margin-right: 0.4rem; white-space: nowrap; }
-  .member-chip.muted { color: var(--fg-muted, #888); }
-  /* A phone: Talk takes the height that is left above the keyboard. 16 px
-     keeps the phone from zooming in when the box is tapped. */
+  .expand { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--calm-accent-text); font: inherit; font-size: 0.84rem; cursor: pointer; }
+  .expand:hover { text-decoration: underline; }
+  .kind-label, .badge.multi { display: inline-block; margin-right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 7px; font-size: 0.76rem; font-weight: 600; background: var(--calm-chip); color: var(--calm-fg-muted); }
+  .kind-label.kind-failure { background: color-mix(in srgb, var(--calm-danger) 13%, transparent); color: var(--calm-danger-text); }
+  .kind-label.kind-stuck, .kind-label.kind-question { background: color-mix(in srgb, var(--calm-warn) 15%, transparent); color: var(--calm-warn-text); }
+  .kind-label.kind-accomplishment { background: color-mix(in srgb, var(--calm-ok) 15%, transparent); color: var(--calm-ok-text); }
+  .routed-sub { font-size: 0.82rem; color: var(--calm-fg-muted); margin-right: 0.3rem; }
+  .became { display: block; margin-top: 0.05rem; font-size: 0.76rem; color: var(--calm-fg-muted); }
+  .became.bad { color: var(--calm-danger-text); font-weight: 600; }
+  .at-work { margin: 0.9rem 0 0; padding-left: calc(34px + 0.75rem); font-size: 0.84rem; color: var(--calm-fg-muted); }
+  .empty { margin: 3rem 0; text-align: center; color: var(--calm-fg-muted); }
+  .err { margin: 0.4rem 0 0; color: var(--calm-danger-text); font-size: 0.84rem; }
+
+  .compose { flex: 0 0 auto; padding: 0.5rem 1.4rem 1rem; }
+  .compose-wrap { position: relative; display: flex; align-items: flex-end; gap: 0.4rem; padding: 0.35rem 0.4rem 0.35rem 1rem; border: 1px solid var(--calm-border-strong); border-radius: 24px; background: var(--calm-input); }
+  .compose-wrap:focus-within { border-color: var(--calm-accent); }
+  .compose textarea { flex: 1; min-width: 0; box-sizing: border-box; min-height: 40px; max-height: 30vh; padding: 0.55rem 0; border: 0; outline: none; resize: none; field-sizing: content; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.94rem; line-height: 1.4; }
+  .compose textarea::placeholder { color: var(--calm-fg-muted); }
+  .primary { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--calm-primary); color: var(--calm-on-primary); cursor: pointer; }
+  .primary:disabled { background: var(--calm-chip); color: var(--calm-fg-muted); cursor: default; }
+  .compose-meta { min-height: 1.1rem; margin: 0.25rem 1rem 0; font-size: 0.78rem; color: var(--calm-fg-muted); }
+  .mention-popup { position: absolute; left: 0.6rem; bottom: calc(100% + 6px); z-index: 50; min-width: 12rem; max-height: 14rem; margin: 0; padding: 0.35rem; overflow-y: auto; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); box-shadow: var(--calm-shadow-lg); font-size: 0.88rem; }
+  .mention-popup li { padding: 0.4rem 0.65rem; border-radius: 8px; cursor: pointer; }
+  .mention-popup li.active, .mention-popup li:hover { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
+
   @media (max-width: 719px) {
-    .transcript { min-height: 0; border: 0; border-radius: 0; }
-    .header { padding: 0.3rem 0.6rem; }
-    .header-row { gap: 0.5rem; flex-wrap: nowrap; }
-    .header-row label { white-space: nowrap; }
-    .team-picker { font-size: 16px; min-height: 40px; max-width: 45vw; }
-    .members { min-width: 0; overflow-x: auto; white-space: nowrap; }
-    .messages { min-height: 0; }
-    .msg.compact .body { display: inline-block; }
-    .compose { padding: 0.4rem 0.6rem; }
-    .compose textarea { font-size: 16px; min-height: 2.75rem; max-height: 30vh; }
-    .compose textarea::placeholder { font-size: 13px; }
-    .mention-popup li { min-height: 40px; box-sizing: border-box; padding: 0.55rem 0.7rem; }
-    .primary { min-height: 40px; min-width: 5rem; }
+    .header { padding: 0.45rem 0.9rem; }
+    .header-row { gap: 0.6rem; }
+    h1 { font-size: 1.25rem; }
+    .team-picker { min-height: 40px; max-width: 36vw; font-size: 16px; }
+    .messages { padding: 0 0.9rem 0.6rem; }
+    .compose { padding: 0.3rem 0.6rem 0.4rem; }
+    .compose textarea { font-size: 16px; }
+    .mention-popup li { min-height: 44px; box-sizing: border-box; padding: 0.7rem; }
   }
 </style>

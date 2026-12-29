@@ -10,6 +10,7 @@ import { paleTexts } from "./contrast";
 import { agenity, dashboard, endAll, listening, notBuilt, soon } from "./program";
 import { MICROPHONE, voice, withVoice } from "./browser-voice";
 import { wav } from "../src/lib/speech.js";
+import { openSettings } from "./page";
 
 let api: StandIn;
 let pageErrors: string[];
@@ -43,9 +44,7 @@ const pale = (page: Page) => paleTexts(page, '[data-testid="setup-voice"]');
 
 /** Opens Settings, Voice. */
 async function choice(page: Page) {
-  await page.getByLabel(/^(Account menu|More controls)$/).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "♪ Voice" }).click();
+  await openSettings(page, 'Voice');
   await expect(card(page, NONE)).toBeVisible();
 }
 async function opens(page: Page, can = {}) {
@@ -347,9 +346,7 @@ test("when the daemon refuses a choice, or does not answer, the page says it", a
   await opens(page);
   let down = true;
   await page.route("**/api/v1/voice", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 400, json: { error: "Private voice cannot be used yet: podman does not answer." } }) : down ? route.abort() : route.fallback()));
-  await page.getByLabel("Account menu").click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "♪ Voice" }).click();
+  await openSettings(page, 'Voice');
   await expect(box(page).getByRole("alert")).toContainText("Agenity does not answer. Try again in a moment.");
   down = false;
   await box(page).getByRole("button", { name: "Try again" }).click();

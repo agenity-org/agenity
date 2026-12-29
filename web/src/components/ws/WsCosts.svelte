@@ -51,7 +51,7 @@
   {:else}
     <p class="hint">There is no subscription here.</p>
   {/each}
-  {#if e.subscriptions.length > 1}<p class="hint">{e.hands_over_by_itself ? 'Agents on one that is nearly full hand over to the next one by themselves.' : 'Agents stay on their subscription. You can change that under “Accounts & Providers”.'}</p>{/if}
+  {#if e.subscriptions.length > 1}<p class="hint">{e.hands_over_by_itself ? 'Agents on one that is nearly full hand over to the next one by themselves.' : 'Agents stay on their subscription. You can change that under “Accounts”.'}</p>{/if}
 
   <h3>{only ? 'The agents of this project' : 'Your agents'}</h3>
   {#if agents.length}

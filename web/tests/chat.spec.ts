@@ -40,7 +40,7 @@ const open = (page: Page, path = '/app/') => page.goto(api.url + path);
 const row = (page: Page, text: string) => page.getByTestId('chat-row').filter({ hasText: text });
 const messages = (page: Page) => page.getByTestId('message');
 const box = (page: Page) => page.getByTestId('chat-box');
-const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name });
+const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name });
 
 for (const theme of ['light', 'dark']) {
   test(`the page opens on the Chat, and one look tells who said what, ${theme}`, async ({ page }, info) => {
@@ -171,7 +171,7 @@ test('the quiet line leads to the terminal of the agent, and a stopped one can b
   await open(page);
   await expect(page.getByTestId('at-work')).toContainText('Working on it');
   await page.getByTestId('at-work').click();
-  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'Agents')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.term-pane[data-agent="blog-lead"]')).toBeVisible();
   await tab(page, 'Chat').click();
   await row(page, 'writer').click();
@@ -185,17 +185,17 @@ test('whoever had the older page gets the Chat once, and Talk is the Team room',
   const old = [{ id: 'w1', name: 'Work', layout: pane('l1', 'terminal') }, { id: 'w2', name: 'Talk', layout: pane('l2', 'transcript') }];
   await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-active-v6', 'w2'); localStorage.setItem('ws-changes-tab', 'added'); localStorage.setItem('ws-project-tab', 'added'); }, JSON.stringify(old));
   await open(page);
-  const names = page.getByRole('tablist', { name: 'Workspaces' }).locator('.chip-name');
-  await expect(names).toHaveText(['Chat', 'Work', 'Team room']);
+  const names = page.getByRole('tablist', { name: 'Views' }).locator('.word');
+  await expect(names).toHaveText(['Chat', 'Team room', 'Work']);
   await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
   await tab(page, 'Team room').click();
   await expect(page.getByTestId('team-transcript')).toBeVisible();
   await page.reload();
   await expect(tab(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
-  await tab(page, 'Chat').hover();
-  await page.getByRole('button', { name: 'Close workspace Chat' }).click();
+  await tab(page, 'Chat').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.reload();
-  await expect(names).toHaveText(['Work', 'Team room']);
+  await expect(names).toHaveText(['Team room', 'Work']);
 });
 
 test('a phone shows the list or one conversation', async ({ page }, info) => {

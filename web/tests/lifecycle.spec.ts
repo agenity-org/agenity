@@ -39,7 +39,7 @@ test.describe('with a stand-in for the daemon', () => {
   });
   async function open(page: Page) {
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-    await page.goto(api.url + '/app/#work');
+    await page.goto(api.url + '/app/#agents');
     await expect(page.locator('.srow')).toHaveCount(api.sessions.length);
   }
 
@@ -209,7 +209,7 @@ test.describe('with the real program', () => {
     const second = await fetch(`${url}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'other', agent: 'sovereign-shell', cwd: a.work }) });
     expect(second.status, await second.text()).toBe(201);
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-    await page.goto(url + '/app/#work');
+    await page.goto(url + '/app/#agents');
     await expect(page.locator('.xterm-rows')).toHaveCount(2, soon);
     return a;
   }
@@ -227,7 +227,7 @@ test.describe('with the real program', () => {
     await page.getByTestId('transcript-compose').press('Enter');
     await expect(page.getByText('mine is stopped. Start it, then write again.')).toBeVisible(soon);
 
-    await page.getByRole('tab', { name: '2 Work' }).click();
+    await page.getByRole('tab', { name: 'Agents' }).click();
     await pick(page, 'mine', 'Start');
     await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
     await expect(pane(page, 'mine').locator('.xterm-rows')).toBeVisible(soon);

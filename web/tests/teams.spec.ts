@@ -15,7 +15,7 @@ async function call(a: Agenity, method: string, path: string, body?: object) {
 }
 const joins = (a: Agenity, name: string, team: string) => call(a, 'POST', 'sessions', { name, team, agent: 'sovereign-shell', cwd: a.work });
 async function opens(page: Page, a: Agenity) {
-  await page.goto(at(a) + '/app/#work');
+  await page.goto(at(a) + '/app/#agents');
   await expect(page.locator('.xterm-rows').first()).toBeVisible(soon);
 }
 const desktop = (page: Page, name: string) => page.getByRole('tab', { name }).first().click();
@@ -31,7 +31,7 @@ test('Talk stays on the team that the person chose last', async ({ page }) => {
   await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('default');
   await chosen(page).selectOption('solo');
-  await desktop(page, 'Work');
+  await desktop(page, 'Agents');
   await expect(chosen(page)).toHaveCount(0);
   await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('solo');

@@ -5,6 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
 import { addAgent, sheet } from './start';
 import { paleTexts } from './contrast';
+import { bar, openSettings } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -24,8 +25,8 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/#work');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await page.goto(api.url + '/app/#agents');
+  await expect(bar(page)).toBeVisible();
 }
 const start = (page: Page) => sheet(page).getByRole('button', { name: 'Start it' });
 const role = (page: Page, name: string) => sheet(page).getByRole('checkbox', { name });
@@ -295,9 +296,7 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
     agents: [{ name: 'lead', roles: ['tech-lead'], program: 'claude-code', model: 'claude-opus-5-6', runs: true, worth_usd: 3.5 }, { name: 'helper', program: 'opencode', model: 'deepseek/deepseek-flash', runs: true, usd_used: 0.4, usd_most: 2 }],
   };
   await open(page, 'light');
-  await page.getByLabel(/^(Account menu|More controls)$/).click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Costs and limits' }).click();
+  await openSettings(page, 'Costs and limits');
   await expect(page.getByRole('region', { name: 'work' })).toContainText('62 % used');
   await expect(page.getByRole('region', { name: 'work' })).toContainText('lasts about 40 minutes at this speed');
   await expect(page.getByRole('region', { name: 'home' })).toContainText('takes over next');
@@ -310,9 +309,7 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
 test('the person writes what every agent has to know about the place', async ({ page }, info) => {
   api.place = { installation: 'You work on a cloud platform.', tools: ['platform'] };
   await open(page, 'light');
-  await page.getByLabel(/^(Account menu|More controls)$/).click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Runtime / Global' }).click();
+  await openSettings(page, 'All agents');
   await expect(page.getByText('You work on a cloud platform.')).toBeVisible();
   await expect(page.getByText('with the tools of platform')).toBeVisible();
   const about = page.getByLabel('What every agent has to know about this place');

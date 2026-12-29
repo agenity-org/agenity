@@ -60,7 +60,7 @@
   // What the person has in front of them is read, on every device of theirs.
   let told = '';
   function read() {
-    const last = rows?.findLast((m) => !m.by_person)?.at;
+    const last = rows?.filter((m) => !m.by_person).pop()?.at;
     if (!last || last === told || document.visibilityState !== 'visible') return;
     told = last;
     if (untrack(() => chat.unread)) fetch(at('read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: last }) }).then(loadChats).catch(() => { told = ''; });
@@ -253,7 +253,7 @@
   .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
   textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: #06121f; background: var(--calm-accent); }
+  .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-on-primary); background: var(--calm-primary); }
   .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
   .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }
   @media (max-width: 719px) {

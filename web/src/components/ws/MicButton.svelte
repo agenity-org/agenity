@@ -23,7 +23,7 @@
 <style>
   .mic { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-fg); background: transparent; cursor: pointer; }
   .mic:hover { background: color-mix(in srgb, var(--calm-fg) 10%, transparent); }
-  .mic[aria-pressed="true"] { color: #06121f; background: var(--calm-accent); }
+  .mic[aria-pressed="true"] { color: var(--calm-on-primary); background: var(--calm-primary); }
   .mic:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   .mic:disabled { opacity: 0.5; cursor: not-allowed; }
   @media (max-width: 700px) { .mic { width: 44px; height: 44px; } }

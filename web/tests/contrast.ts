@@ -37,7 +37,7 @@ export async function paleTexts(page: Page, root: string, least = 4.5): Promise<
       const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim();
       const field = el as HTMLInputElement;
       let text = own, css = getComputedStyle(el);
-      if (el.matches('input:not([type=checkbox]), select')) {
+      if (el.matches('input:not([type=checkbox], [type=range]), select')) {
         text = field.value || field.placeholder || '';
         if (!field.value && field.placeholder) css = getComputedStyle(el, '::placeholder');
       }

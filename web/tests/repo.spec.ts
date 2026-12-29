@@ -2,6 +2,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { bar } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -19,8 +20,8 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/#work');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await page.goto(api.url + '/app/#agents');
+  await expect(bar(page)).toBeVisible();
 }
 
 test('an address that cannot be used says why, and what was typed stays', async ({ page }, info) => {
@@ -80,22 +81,22 @@ for (const [server, repo, name] of [
     await open(page);
     const column = (title: string) => page.locator('.kanban .col').filter({ has: page.locator('.col-label', { hasText: new RegExp(`^${title}$`) }) });
     const door = page.getByTestId('kanban-card').filter({ hasText: 'The door does not open' });
-    await expect(column('UAT').getByTestId('kanban-card')).toHaveText(/The door does not open\s*#4\s*bug\s*plain/);
+    await expect(column('In review').getByTestId('kanban-card')).toHaveText(/The door does not open\s*#4\s*bug\s*plain/);
     await expect(column('Backlog').getByText('Oil the door')).toBeVisible();
     await expect(page.locator('.repo-hint')).toHaveText(name);
     await expect(page.getByTestId('kanban-more')).toHaveText(`These are the newest 2 open issues. The older ones are only at ${server}.`);
 
-    await door.dragTo(column('UAT').locator('.col-head')); // where it is already
-    await door.dragTo(column('In Progress'));
-    await expect(column('In Progress').getByText('The door does not open')).toBeVisible();
-    await expect(column('UAT').getByTestId('kanban-card')).toHaveCount(0);
+    await door.dragTo(column('In review').locator('.col-head')); // where it is already
+    await door.dragTo(column('In progress'));
+    await expect(column('In progress').getByText('The door does not open')).toBeVisible();
+    await expect(column('In review').getByTestId('kanban-card')).toHaveCount(0);
     expect(api.moved).toEqual([{ repo, issue_number: 4, status_label: 'status/in-progress' }]);
 
     // A refusal says why, and the card stays where it was.
     api.boardError = `The connected account at ${server} (Ada) may not change the issues of this repository.`;
     await door.dragTo(column('Backlog'));
     await expect(page.getByTestId('kanban-error')).toHaveText(api.boardError);
-    await expect(column('In Progress').getByText('The door does not open')).toBeVisible();
+    await expect(column('In progress').getByText('The door does not open')).toBeVisible();
     expect(api.moved[1]).toEqual({ repo, issue_number: 4, status_label: null });
   });
 }

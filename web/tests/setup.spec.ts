@@ -5,6 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, signsIn } from './claude';
+import { bar, openSettings } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -34,7 +35,7 @@ const bob = { ...ada, id: 'github-bob', login: 'bob', display_name: 'bob at gith
 async function open(page: Page, theme: 'dark' | 'light' = 'dark', at = '/app/') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + at);
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(bar(page)).toBeVisible();
 }
 const setup = (page: Page) => page.getByTestId('setup');
 const lead = (page: Page) => page.getByTestId('ws-start');
@@ -183,9 +184,7 @@ test('an installation that brings everything asks nothing, and the settings say 
   await expect(lead(page)).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await expect(lead(page).locator('.runs')).toContainText('Your lead is OpenCode with Big.');
-  await page.getByLabel('Account menu').click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  await openSettings(page, 'Accounts');
   for (const [name, what] of [['Subscriptions', 'Our models'], ['Git accounts', 'Our Gitea'], ['Where agents run', 'Our cluster']]) {
     const row = page.getByRole('region', { name }).getByRole('listitem').filter({ hasText: what });
     await expect(row, name).toContainText('from your installation');
@@ -269,9 +268,7 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   api.gitServers = [COMPANY];
   api.providers = [ada, { ...ada, id: 'gitea-ada', kind: 'gitea', repo_url: COMPANY.address, display_name: 'ada at git.example.com', sign_in: true, ended: true }];
   await open(page, 'light');
-  await page.getByLabel('Account menu').click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  await openSettings(page, 'Accounts');
   const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'ada at git.example.com' });
   await expect(row).toContainText('Sign-in ended');
   expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
@@ -390,7 +387,7 @@ test('an installation with agents and no Git account is asked for one with the n
   await open(page);
   await expect(page.getByTestId('chat-row').first()).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
-  await page.getByRole('button', { name: '✦ New work' }).click();
+  await page.getByRole('button', { name: 'New work', exact: true }).click();
   await isOpen(page, 'Git accounts');
   await page.reload();
   await isOpen(page, 'Git accounts');
@@ -400,7 +397,7 @@ test('an installation with agents and no Git account is asked for one with the n
   await page.reload();
   await expect(page.getByTestId('chat-row').first()).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
-  await page.getByRole('tab', { name: '2 Work' }).click();
+  await page.getByRole('tab', { name: 'Agents' }).click();
   await addAgent(page);
   await expect(setup(page)).toHaveCount(0);
 });
@@ -622,9 +619,7 @@ test('the settings have the same parts, and the page of the lead follows them', 
   api.providers = [ada];
   await open(page);
   await expect(lead(page).locator('.project')).toContainText('A new project on ada at github.com.');
-  await page.getByLabel('Account menu').click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  await openSettings(page, 'Accounts');
   const git = page.getByRole('region', { name: 'Git accounts' });
   await git.getByRole('button', { name: 'Add a Git account' }).click();
   await connectGit(git, 'GitLab', 'good of bob');

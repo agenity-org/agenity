@@ -133,7 +133,7 @@
   [role='region'][hidden] { display: none; }
   .bad { color: var(--calm-danger-text); }
   .foot { display: flex; align-items: center; justify-content: flex-end; gap: 1.2rem; }
-  .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 10px; background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; font: inherit; font-weight: 700; cursor: pointer; }
+  .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 10px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
   .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); }
   .link { min-height: 44px; padding: 0 0.4rem; border: 0; background: none; color: var(--calm-accent-2-text); font: inherit; text-decoration: underline; cursor: pointer; }
   .x { position: absolute; top: 0.8rem; right: 0.9rem; width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--calm-fg-muted); font-size: 1.3rem; cursor: pointer; }

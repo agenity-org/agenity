@@ -165,7 +165,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await expect(page.getByTestId('message').first()).toContainText('website for my coffee shop', soon);
 
   // Work of another account on the same server, beside the first.
-  await page.getByRole('button', { name: '✦ New work' }).click();
+  await page.getByRole('button', { name: 'New work', exact: true }).click();
   await expect(lead.locator('.project')).toContainText('Project ada/coffee-shop');
   await lead.getByRole('button', { name: 'Change the project' }).click();
   await lead.getByRole('button', { name: 'Git accounts' }).click();
@@ -191,7 +191,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   expect(existsSync(join(a.home, 'state', 'setup.json'))).toBe(true);
   expect(JSON.parse(readFileSync(join(a.home, 'state', 'setup.json'), 'utf8')).finished).toBe(true);
   await page.goto(`http://127.0.0.1:${a.port}/app/`);
-  await page.getByRole('button', { name: '✦ New work' }).click();
+  await page.getByRole('button', { name: 'New work', exact: true }).click();
   await expect(lead.locator('.project')).toContainText('Project bob/shop on bob at', soon);
   await expect(setup).toHaveCount(0);
 });

@@ -138,7 +138,7 @@ func (r *Runtime) checkPlan(p Plan) error {
 	case p.Together < 0 || p.Together > mostTogether:
 		return fmt.Errorf("together: between 0 and %d", mostTogether)
 	case p.Together > most:
-		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under Runtime / Global", most)
+		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under All agents", most)
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
@@ -252,7 +252,7 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	}
 	p.State, p.Together, p.USD, p.Before = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil
 	if p.Together < 0 || p.Together > most {
-		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under Runtime / Global", most)
+		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under All agents", most)
 	}
 	if d.count(&p); !d.enough(p) {
 		return Plan{}, d.moreThan()
@@ -367,7 +367,7 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		}
 		switch {
 		case runs >= set:
-			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under Runtime / Global. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
+			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0):
 			return fmt.Errorf("%w: %d helpers of %q are there. More are bigger work, and for that the person says yes first: the lead proposes a plan with agenity.propose_plan and tells them about it in the conversation", ErrPlan, runs, lead.spec.Name)
 		case runs >= most:

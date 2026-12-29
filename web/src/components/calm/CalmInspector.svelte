@@ -4,12 +4,12 @@
   via the documented session-action endpoints.
 -->
 <script>
-  import { agentIdentity } from '../../lib/agentIdentity.js';
+  import Face from '../chat/Face.svelte';
+  import { chatOf } from '../../lib/chats.svelte.js';
   import { comingBack } from '../../lib/comingBack.js';
   import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
   import AskFirst from '../ws/AskFirst.svelte';
-  import WidgetSpider from '../v08/widgets/WidgetSpider.svelte';
 
   let { boundSession = null, sessions = [] } = $props();
 
@@ -18,12 +18,8 @@
   let actionError = $state('');
   let handoffOpen = $state(false);
   let handoffTarget = $state('');
-  // Scorecard radar starts EXPANDED so the radar is visible without a click
-  // (#2). Still collapsible via its toggle.
-  let spiderOpen = $state(true);
 
   let s = $derived(boundSession);
-  let id = $derived(s ? agentIdentity(s) : null);
 
   // Repo URL for THIS agent. Prefer an explicit session field; otherwise
   // decode it from the cwd workspace path.
@@ -112,12 +108,6 @@
     if (sec < 3600) return `${Math.round(sec / 60)}m`;
     return `${Math.round(sec / 3600)}h`;
   }
-  function fmtBytes(n) {
-    if (!n) return '0 B';
-    if (n < 1024) return `${n} B`;
-    if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
-    return `${(n / 1048576).toFixed(1)} MB`;
-  }
 
   let asking = $state(null);   // { title, text, yes, danger?, onyes }: a question that stands open
 
@@ -152,21 +142,17 @@
 </script>
 
 <div class="inspector">
-  <div class="panel-head">Details</div>
   {#if !s}
     <div class="empty">
-      <div class="empty-glyph">◉</div>
-      <p>No agent in focus.</p>
-      <p class="hint">Pick an agent in this pane's header or click one in the rail.</p>
+      <p>Choose an agent to see more about it.</p>
     </div>
   {:else}
     <div class="ident">
-      <span class="badge" style={`background:${id.color}`}>{id.icon}</span>
+      <Face chat={chatOf(s.name) || s} size={42} />
       <div class="ident-text">
         <div class="ident-name">{s.name}</div>
         <div class="ident-sub">
-          <span>{s.role || 'agent'}</span>
-          {#if s.team}<span class="sep">·</span><span>{s.team}</span>{/if}
+          {[chatOf(s.name)?.lead ? 'Tech Lead' : s.role === 'worker' ? '' : s.role, s.team].filter(Boolean).join(' · ') || 'agent'}
         </div>
       </div>
       <span class="state {s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s) ? 'halted' : s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live'}">
@@ -195,16 +181,15 @@
     {/if}
 
     <div class="facts">
-      <div class="fact"><span>Idle</span><b>{fmtIdle(s.idle_seconds)}</b></div>
-      <div class="fact"><span>5m I/O</span><b>{fmtBytes(s.bytes_5m)}</b></div>
-      <div class="fact"><span>Total</span><b>{fmtBytes(s.total_bytes)}</b></div>
-      {#if s.where}<div class="fact"><span>Runs on</span><b>{s.far?.place ?? s.where}</b></div>
-      {:else}<div class="fact"><span>PID</span><b>{s.pid ?? '—'}</b></div>{/if}
-      {#if s.branch}<div class="fact wide"><span>Branch</span><b class="mono">{s.branch}</b></div>{/if}
+      {#if s.model}<div class="fact"><span>Model</span><b>{s.model}</b></div>{/if}
+      {#if s.agent}<div class="fact"><span>Program</span><b>{s.agent}</b></div>{/if}
+      <div class="fact"><span>Runs on</span><b>{s.where ? s.far?.place ?? s.where : 'This installation'}</b></div>
+      <div class="fact"><span>Last active</span><b>{s.idle_seconds == null || s.idle_seconds < 0 ? 'not yet' : s.idle_seconds < 6 ? 'now' : `${fmtIdle(s.idle_seconds)} ago`}</b></div>
+      {#if s.branch}<div class="fact"><span>Branch</span><b>{s.branch}</b></div>{/if}
       {#if repoUrl}
-        <div class="fact wide">
-          <span>Repo</span>
-          <a class="repo-link mono ellip" href={repoUrl} target="_blank" rel="noreferrer noopener" title={repoUrl}>{repoLabel} ↗</a>
+        <div class="fact">
+          <span>Repository</span>
+          <a class="repo-link" href={repoUrl} target="_blank" rel="noreferrer noopener" title={repoUrl}>{repoLabel}</a>
         </div>
       {/if}
     </div>
@@ -221,7 +206,7 @@
         <button class="act" class:danger={it.danger} disabled={!!busy || it.disabled} onclick={() => pick(it.kind)}>{busy === it.kind ? '…' : it.label}</button>
       {/each}
       {#if !s.coming_back}
-        <button class="act" disabled={!!busy || !handoffOptions.length} onclick={() => (handoffOpen = !handoffOpen)}>Handoff</button>
+        <button class="act" disabled={!!busy || !handoffOptions.length} onclick={() => (handoffOpen = !handoffOpen)}>Hand over</button>
       {/if}
     </div>
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
@@ -237,90 +222,50 @@
     {/if}
 
     {#if actionError}<div class="err">{actionError}</div>{/if}
-
-    <!-- Expandable operator surface for THIS agent: the full scorecard radar
-         (WidgetSpider reads the live scorecard). Default-expanded (#2). The
-         former Prompt editor lives in Settings, not here (#3). -->
-    <div class="more">
-      <button class="more-tog {spiderOpen ? 'on' : ''}" onclick={() => (spiderOpen = !spiderOpen)}>
-        <span>Scorecard radar</span><span class="chev">{spiderOpen ? '▾' : '▸'}</span>
-      </button>
-      {#if spiderOpen}
-        <div class="more-body spider"><WidgetSpider selectedAgent={s.name} {sessions} /></div>
-      {/if}
-    </div>
-
   {/if}
 </div>
 
 <style>
-  .inspector { height: 100%; overflow: auto; padding: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; color: var(--calm-fg); }
-  .panel-head { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; color: var(--calm-fg-faint); flex: 0 0 auto; }
-  .empty { margin: auto; text-align: center; color: var(--calm-fg-faint); display: flex; flex-direction: column; gap: 0.3rem; }
-  .empty-glyph { font-size: 2rem; opacity: 0.5; }
-  .empty .hint { font-size: 0.78rem; }
-
-  .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-  .badge { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; font-size: 1.1rem; color: var(--calm-surface, #0a0a0a); font-weight: 700; flex: 0 0 auto; }
+  .inspector { height: 100%; box-sizing: border-box; overflow: auto; padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1rem; color: var(--calm-fg); }
+  .empty { margin: auto; text-align: center; color: var(--calm-fg-muted); font-size: 0.88rem; }
+  .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
   .ident-text { min-width: 0; flex: 1; }
-  .ident-name { font-weight: 700; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ident-sub { color: var(--calm-fg-muted); font-size: 0.78rem; display: flex; gap: 0.3rem; }
-  .ident-sub .sep { opacity: 0.5; }
-  .state { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.45rem; border-radius: 8px; font-weight: 700; flex: 0 0 auto; }
-  .state.live { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 16%, transparent); }
-  .state.halted { color: var(--calm-warn); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
-  .state.halted { flex: 1 0 100%; text-align: center; } /* longer words, on a line of their own */
-  .state.exited, .state.offline, .state.unknown, .state.stopped { color: var(--calm-fg-faint); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
+  .ident-name { font-weight: 700; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ident-sub { color: var(--calm-fg-muted); font-size: 0.82rem; }
+  .state { flex: 0 0 auto; padding: 0.12rem 0.55rem; border-radius: 8px; font-size: 0.76rem; font-weight: 600; }
+  .state.live { color: var(--calm-ok-text); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
+  .state.halted { color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 15%, transparent); flex: 1 0 100%; box-sizing: border-box; text-align: center; } /* longer words, on a line of their own */
+  .state.exited, .state.offline, .state.unknown, .state.stopped { color: var(--calm-fg-muted); background: var(--calm-chip); }
+  .note { padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--calm-surface-2); font-size: 0.84rem; line-height: 1.45; overflow-wrap: anywhere; }
 
-  .score { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; }
-  .score-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.78rem; color: var(--calm-fg-muted); }
-  .score-num { font-size: 1.3rem; font-weight: 800; color: var(--calm-fg); }
-  .score-bar { height: 6px; background: var(--calm-border); border-radius: 999px; margin: 0.5rem 0; overflow: hidden; }
-  .score-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--calm-accent-2), var(--calm-accent)); border-radius: 999px; }
-  .score-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
-  .score-cell { text-align: center; background: var(--calm-chip); border-radius: 6px; padding: 0.25rem 0; }
-  .sk { display: block; font-size: 0.62rem; color: var(--calm-fg-faint); }
-  .sv { display: block; font-weight: 700; font-size: 0.85rem; }
-
-  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
-  .fact { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.4rem 0.55rem; display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
-  .fact.wide { grid-column: 1 / -1; }
-  .fact span { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--calm-fg-faint); }
-  .fact b { font-size: 0.85rem; font-weight: 600; }
-  .mono { font-family: ui-monospace, monospace; font-size: 0.76rem; }
-  .ellip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .verdict { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.5rem 0.6rem; }
-  .verdict-head { font-size: 0.72rem; font-weight: 700; color: var(--calm-fg-muted); }
-  .verdict-msg { font-size: 0.78rem; margin-top: 0.2rem; color: var(--calm-fg); }
-
-  .note { font-size: 0.78rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.5rem 0.6rem; overflow-wrap: anywhere; }
-
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
-  .act { padding: 0.45rem 0.5rem; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background 0.14s ease; }
-  .act:hover:not(:disabled) { background: var(--calm-chip-hover); }
-  .act:disabled { opacity: 0.45; cursor: not-allowed; }
-  .act.danger { color: var(--calm-danger); border-color: color-mix(in srgb, var(--calm-danger) 35%, var(--calm-border)); }
-  .act.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
-
-  .handoff { display: flex; gap: 0.4rem; }
-  .handoff select { flex: 1; padding: 0.4rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.8rem; }
-
-  .err { color: var(--calm-danger); font-size: 0.78rem; background: color-mix(in srgb, var(--calm-danger) 10%, transparent); border-radius: 8px; padding: 0.4rem 0.55rem; }
-  .repo-link { color: var(--calm-accent-2); text-decoration: none; display: block; }
+  .facts { display: flex; flex-direction: column; }
+  .fact { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--calm-border); font-size: 0.86rem; }
+  .fact:first-child { border-top: 0; }
+  .fact span { flex: 0 0 auto; color: var(--calm-fg-muted); }
+  .fact b, .repo-link { min-width: 0; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+  .repo-link { color: var(--calm-accent-text); text-decoration: none; }
   .repo-link:hover { text-decoration: underline; }
 
-  /* Expandable per-agent surfaces (radar + prompt editor). */
-  .more { display: flex; flex-direction: column; gap: 0.4rem; }
-  .more-tog {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0.45rem 0.6rem; background: var(--calm-surface-2);
-    border: 1px solid var(--calm-border); border-radius: 6px;
-    color: var(--calm-fg-muted); font: inherit; font-size: 0.78rem; font-weight: 600;
-    cursor: pointer; transition: background 0.14s ease, color 0.14s ease;
-  }
-  .more-tog:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
-  .more-tog.on { color: var(--calm-fg); border-color: var(--calm-border-strong); }
-  .more-tog .chev { color: var(--calm-fg-faint); }
-  .more-body { border: 1px solid var(--calm-border); border-radius: 6px; overflow: hidden; background: var(--calm-surface-2); }
+  .score { padding: 0.8rem; border-radius: 12px; background: var(--calm-surface-2); }
+  .score-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.84rem; color: var(--calm-fg-muted); }
+  .score-num { font-size: 1.3rem; font-weight: 700; color: var(--calm-fg); }
+  .score-bar { height: 6px; margin: 0.5rem 0; overflow: hidden; border-radius: 6px; background: var(--calm-border); }
+  .score-bar span { display: block; height: 100%; border-radius: 6px; background: var(--calm-primary); }
+  .score-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
+  .score-cell { text-align: center; }
+  .sk { display: block; font-size: 0.72rem; color: var(--calm-fg-muted); }
+  .sv { display: block; font-size: 0.86rem; font-weight: 600; }
+  .verdict { padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--calm-surface-2); }
+  .verdict-head { font-size: 0.8rem; font-weight: 600; color: var(--calm-fg-muted); }
+  .verdict-msg { margin-top: 0.2rem; font-size: 0.86rem; }
+
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .act { min-height: 36px; padding: 0 0.6rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.86rem; font-weight: 500; cursor: pointer; }
+  .act:hover:not(:disabled) { background: var(--calm-chip-hover); }
+  .act:disabled { opacity: 0.45; cursor: not-allowed; }
+  .act.danger { color: var(--calm-danger-text); }
+  .handoff { display: flex; gap: 0.5rem; }
+  .handoff select { flex: 1; min-width: 0; min-height: 36px; padding: 0 0.5rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.86rem; }
+  .err { padding: 0.5rem 0.7rem; border-radius: 10px; color: var(--calm-danger-text); background: color-mix(in srgb, var(--calm-danger) 10%, transparent); font-size: 0.84rem; }
+  @media (max-width: 719px) { .act, .handoff select { min-height: 44px; } }
 </style>

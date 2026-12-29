@@ -1,6 +1,6 @@
 <!--
   WidgetKanban: the issues of a repository on GitHub, GitLab or Gitea.
-  Columns: Backlog | In Progress | UAT | Completed | Parked
+  Columns: Backlog, In progress, In review, Done, Parked
   Data source: the repository of the selected agent, via /api/v1/kanban, which asks its
   server with the connected account and says in which column an issue is
   (internal/board). The answer is the same for all three.
@@ -16,6 +16,7 @@
 -->
 <script>
   import { onMount } from 'svelte';
+  import Icon from '../../Icon.svelte';
 
   let { agent, sessions, team } = $props();
 
@@ -23,10 +24,10 @@
   const TRANSCRIPT_API = '/api/v1';
 
   const COLUMNS = [
-    { id: 'backlog',     label: 'Backlog',     label_val: null,                  color: '#555' },
-    { id: 'in-progress', label: 'In Progress', label_val: 'status/in-progress',  color: '#0072F5' },
-    { id: 'uat',         label: 'UAT',         label_val: 'status/uat',           color: '#f5a623' },
-    { id: 'completed',   label: 'Completed',   label_val: 'status/completed',     color: '#5cd57f' },
+    { id: 'backlog',     label: 'Backlog',     label_val: null,                  color: '#8a97aa' },
+    { id: 'in-progress', label: 'In progress', label_val: 'status/in-progress',  color: '#0072F5' },
+    { id: 'uat',         label: 'In review',   label_val: 'status/uat',           color: '#f5a623' },
+    { id: 'completed',   label: 'Done',        label_val: 'status/completed',     color: '#5cd57f' },
     { id: 'parked',      label: 'Parked',      label_val: 'status/parked',        color: '#888' },
   ];
 
@@ -174,7 +175,7 @@
     {:else}
       <span class="repo-hint muted">Select an agent that works in a repository to see its issues.</span>
     {/if}
-    <button class="reload" onclick={loadIssues} title="Reload issues" disabled={loading || !repoUrl}>↻</button>
+    <button class="reload" onclick={loadIssues} title="Load them again" aria-label="Load the issues again" disabled={loading || !repoUrl}><Icon name="reload" size={16} /></button>
   </div>
 
   {#if error}
@@ -197,7 +198,7 @@
           ondrop={(e) => { e.preventDefault(); onDrop(col.id); }}
           ondragleave={() => { if (dragOverCol === col.id) dragOverCol = null; }}
         >
-          <div class="col-head" style="border-top: 2px solid {col.color}">
+          <div class="col-head"><i style:background={col.color}></i>
             <span class="col-label">{col.label}</span>
             <span class="col-count">{colIssues(col.id).length}</span>
           </div>
@@ -222,7 +223,7 @@
                       title="Filter transcript to messages mentioning #{issue.number}"
                       data-testid="mention-badge"
                       onclick={(e) => onBadgeClick(issue.number, e)}
-                    >💬 {mentionCounts[String(issue.number)]}</button>
+                    ><Icon name="chat" size={13} />{mentionCounts[String(issue.number)]}</button>
                   {/if}
                   {#each (issue.labels || []).filter(l => !l.name.startsWith('status/')) as lbl}
                     <span class="label-chip" style="background: #{lbl.color || '555'}">{lbl.name}</span>
@@ -231,7 +232,7 @@
               </div>
             {/each}
             {#if colIssues(col.id).length === 0}
-              <div class="empty-col">—</div>
+              <div class="empty-col">Nothing here</div>
             {/if}
           </div>
         </div>
@@ -241,43 +242,32 @@
 </div>
 
 <style>
-  .kanban { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
-  .toolbar { display: flex; align-items: center; padding: 0.35rem 0.6rem; gap: 0.5rem; border-bottom: 1px solid var(--border); background: var(--bg-elev); }
-  .repo-hint { flex: 1; font-size: 0.72rem; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .repo-hint.muted { color: var(--fg-faint); }
-  button.reload { background: transparent; border: 1px solid var(--border); border-radius: 4px; color: var(--fg-muted); cursor: pointer; padding: 0.15rem 0.4rem; font-size: 0.82rem; }
-  button.reload:hover { color: var(--accent); }
-  .err { color: var(--danger); font-size: 0.78rem; padding: 0.5rem 0.7rem; }
-  .hint { color: var(--fg-muted); font-size: 0.78rem; padding: 0.5rem 0.7rem; }
-  .board { display: flex; flex: 1; overflow-x: auto; overflow-y: hidden; gap: 0; }
-  .col { display: flex; flex-direction: column; min-width: 160px; flex: 1; border-right: 1px solid var(--border); }
-  .col:last-child { border-right: none; }
-  .col.drop-target { background: color-mix(in srgb, var(--accent) 5%, transparent); }
-  .col-head { display: flex; align-items: center; padding: 0.4rem 0.55rem 0.3rem; background: var(--bg-elev); gap: 0.4rem; }
-  .col-label { font-size: 0.76rem; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; flex: 1; }
-  .col-count { font-size: 0.7rem; color: var(--fg-faint); background: var(--bg); border-radius: 999px; padding: 0.05rem 0.4rem; }
-  .col-body { flex: 1; overflow-y: auto; padding: 0.4rem 0.35rem; display: flex; flex-direction: column; gap: 0.35rem; }
-  .empty-col { color: var(--fg-faint); font-size: 0.72rem; text-align: center; padding: 0.5rem; }
-  .card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 5px; padding: 0.45rem 0.55rem; cursor: grab; user-select: none; transition: box-shadow 0.2s, border-color 0.2s; }
+  .kanban { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--calm-surface); color: var(--calm-fg); }
+  .toolbar { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.9rem 0 1.4rem; }
+  .repo-hint { flex: 1; font-size: 0.92rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .repo-hint.muted { font-weight: 400; color: var(--calm-fg-muted); }
+  .reload { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--calm-fg-muted); cursor: pointer; }
+  .reload:hover:not(:disabled) { background: var(--calm-chip-hover); color: var(--calm-fg); }
+  .err { margin: 0; padding: 0.4rem 1.4rem; color: var(--calm-danger-text); font-size: 0.86rem; }
+  .hint { margin: 0; padding: 0.4rem 1.4rem; color: var(--calm-fg-muted); font-size: 0.86rem; }
+  .board { flex: 1; min-height: 0; display: flex; gap: 0.7rem; padding: 0.2rem 1.2rem 1.1rem; overflow-x: auto; overflow-y: hidden; }
+  .col { flex: 1 0 200px; display: flex; flex-direction: column; min-height: 0; border-radius: 12px; background: var(--calm-surface-2); }
+  .col.drop-target { background: color-mix(in srgb, var(--calm-accent) 12%, var(--calm-surface-2)); }
+  .col-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 0.85rem 0.45rem; font-size: 0.86rem; }
+  .col-head i { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; }
+  .col-label { font-weight: 600; }
+  .col-count { color: var(--calm-fg-muted); font-size: 0.8rem; }
+  .col-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0.2rem 0.55rem 0.6rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .empty-col { padding: 0.6rem 0.3rem; color: var(--calm-fg-muted); font-size: 0.82rem; }
+  .card { padding: 0.65rem 0.75rem; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); cursor: grab; user-select: none; transition: box-shadow 0.15s, border-color 0.15s; }
   .card:active { cursor: grabbing; }
-  .card:hover { border-color: var(--border-strong); }
-  .card.highlighted {
-    border-color: var(--accent, #87ceeb);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #87ceeb) 45%, transparent);
-    animation: pulse 0.6s ease-in-out 2;
-  }
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #87ceeb) 45%, transparent); }
-    50%      { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent, #87ceeb) 25%, transparent); }
-  }
-  .card-title { font-size: 0.8rem; color: var(--fg); line-height: 1.35; margin-bottom: 0.3rem; }
-  .card-meta { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
-  .card-num { font-size: 0.68rem; color: var(--fg-faint); font-family: ui-monospace, monospace; }
-  .mention-badge {
-    font-size: 0.66rem; padding: 0.05rem 0.4rem; border-radius: 999px;
-    background: rgba(135,206,235,0.18); color: var(--accent, #87ceeb);
-    border: 0; cursor: pointer; font-family: ui-monospace, monospace;
-  }
-  .mention-badge:hover { background: rgba(135,206,235,0.32); }
-  .label-chip { font-size: 0.62rem; padding: 0.05rem 0.35rem; border-radius: 999px; color: #fff; font-weight: 500; }
+  .card:hover { border-color: var(--calm-border-strong); box-shadow: var(--calm-shadow-sm); }
+  .card.highlighted { border-color: var(--calm-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--calm-accent) 30%, transparent); }
+  .card-title { font-size: 0.88rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .card-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .card-num { font-size: 0.78rem; color: var(--calm-fg-muted); }
+  .mention-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.45rem; border: 0; border-radius: 7px; background: var(--calm-chip); color: var(--calm-fg-muted); font: inherit; font-size: 0.74rem; cursor: pointer; }
+  .mention-badge:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
+  .label-chip { padding: 0.08rem 0.45rem; border-radius: 7px; font-size: 0.72rem; font-weight: 500; color: #fff; }
+  @media (max-width: 719px) { .toolbar { padding: 0 0.6rem 0 0.9rem; } .board { padding: 0.2rem 0.7rem 0.8rem; scroll-snap-type: x mandatory; } .col { flex: 0 0 78vw; scroll-snap-align: center; } }
 </style>

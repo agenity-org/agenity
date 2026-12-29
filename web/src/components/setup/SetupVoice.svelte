@@ -327,7 +327,7 @@
   summary { display: inline-block; min-height: 44px; line-height: 44px; padding: 0 0.2rem; color: var(--calm-accent-2-text, #87ceeb); text-decoration: underline; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   a { justify-self: start; font-size: 0.9rem; color: var(--calm-accent-2-text, #87ceeb); }
-  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; font: inherit; font-weight: 700; cursor: pointer; }
+  .go { min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 10px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
   .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
   p { margin: 0; color: inherit; }
   .try { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; }

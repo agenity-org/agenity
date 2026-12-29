@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
 import { paleTexts } from './contrast';
+import { menu } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
@@ -48,7 +49,7 @@ test('Talk shows a message once, and says when it has not arrived', async ({ pag
   for (const theme of ['first', 'other']) {
     await page.mouse.move(0, 0);
     expect(await paleTexts(page, '[data-testid="team-transcript"]'), theme).toEqual([]);
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    await menu(page, theme === 'first' ? 'Light theme' : 'Dark theme');
     await page.waitForTimeout(200);
   }
 });

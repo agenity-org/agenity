@@ -1,27 +1,6 @@
 <!--
-  WsSettings — the CONFIG-ONLY operator console for the WORKSPACES layout.
-
-  Observability (Kanban / Events / Tasks / Mesh / MCP Log) are WORKSPACE
-  PANE TYPES, NOT here — MCP Log moved out per the operator's punch-list
-  (#6). This modal holds CONFIGURATION only, reached from the 👤 user menu:
-
-    Workspace : Appearance (incl. text size), About
-    Fleet     : Accounts & Providers (the parts of the setup), Roles, Grants
-    Agent     : Prompts, Skills, Canon (org default), Review axes
-    Runtime   : Runtime / Global config (global-md)
-
-  Notes:
-    · Skills        → WsSkills: what each model is told (docs/adr/0016).
-    · Canon (#7)    → the DEFAULT / org-level canon teams inherit; per-team
-                       canon is edited via Team settings (right-click a team).
-    · Grants        → GET/POST /api/v1/grants, PATCH/DELETE /api/v1/grants/{id}
-    · Review axes    → GET /api/v1/reviews/{target}  (NO trailing slash after
-                       the target — the backend trims only "/api/v1/reviews/"
-                       then looks up the remainder verbatim, so a trailing
-                       slash would query "{target}/" and never match)
-
-  Re-hosts v08 widgets unchanged (they already hit real endpoints); we only
-  bridge calm CSS tokens. ESC closes the modal (root owns the listener).
+  WsSettings: what a person sets, in four groups. What the agents do is seen in the views, not here.
+  On a phone the list comes first, and a section takes the whole screen. Escape closes it (the page listens).
 -->
 <script>
   import { untrack } from 'svelte';
@@ -33,30 +12,30 @@
   import WsCosts from './WsCosts.svelte';
   import WsSkills from './WsSkills.svelte';
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
-  import WidgetRoleMatrix from '../v08/widgets/WidgetRoleMatrix.svelte';
-  import WidgetCanon from '../v08/widgets/WidgetCanon.svelte';
-  import WidgetAgentPrompt from '../v08/widgets/WidgetAgentPrompt.svelte';
+  import WsRoles from './WsRoles.svelte';
+  import WsTeamText from './WsTeamText.svelte';
+  import Icon from '../Icon.svelte';
 
   let {
     theme = 'dark',
     fontSize = 14,
     ontheme = () => {},
     onfont = () => {},
-    events = [],
-    sessions = [],
     teams = [],
-    focusedSession = null,
+    team = '', // of the agent that is in front
+    version = '',
     begin = 'appearance', // the section that is open first
     onclose = () => {},
   } = $props();
 
   const API = '/api/v1';
   let section = $state(untrack(() => begin));
+  let inside = $state(untrack(() => begin !== 'appearance')); // a phone shows the list or a section
 
   // The parts of the setup that stand together; the voice has a section of its own.
   const PARTS = [SetupModels, SetupGit, SetupPlaces];
 
-  // ---- Runtime / Global config ----
+  // ---- What holds for all agents ----
   let globalMd = $state('');
   let runtimeErr = $state('');
   let together = $state(null); // helpers of one lead at the same time
@@ -89,119 +68,48 @@
     } catch (e) { runtimeErr = String(e); }
   }
 
-  // ---- Grants ----
-  let grants = $state([]);
-  let grantsErr = $state('');
-  let grantBusy = $state('');
-  let newGrant = $state({ granter_org: '', grantee_org: '', scope: '', granted_by: 'operator' });
-  async function loadGrants() {
-    grantsErr = '';
-    try {
-      const r = await fetch(`${API}/grants`);
-      if (r.ok) { const j = await r.json(); grants = j.grants || []; } else grantsErr = `HTTP ${r.status}`;
-    } catch (e) { grantsErr = String(e); }
-  }
-  async function createGrant() {
-    if (!newGrant.granter_org || !newGrant.grantee_org || !newGrant.scope) { grantsErr = 'all fields required'; return; }
-    grantBusy = 'new'; grantsErr = '';
-    try {
-      const r = await fetch(`${API}/grants`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newGrant) });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); grantsErr = e.error || `HTTP ${r.status}`; }
-      else { newGrant = { granter_org: '', grantee_org: '', scope: '', granted_by: 'operator' }; await loadGrants(); }
-    } catch (e) { grantsErr = String(e); }
-    grantBusy = '';
-  }
-  async function patchGrant(id, status) {
-    grantBusy = id; grantsErr = '';
-    try {
-      const r = await fetch(`${API}/grants/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); grantsErr = e.error || `HTTP ${r.status}`; } else await loadGrants();
-    } catch (e) { grantsErr = String(e); }
-    grantBusy = '';
-  }
-  async function deleteGrant(id) {
-    grantBusy = id; grantsErr = '';
-    try {
-      const r = await fetch(`${API}/grants/${id}`, { method: 'DELETE' });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); grantsErr = e.error || `HTTP ${r.status}`; } else await loadGrants();
-    } catch (e) { grantsErr = String(e); }
-    grantBusy = '';
-  }
-
-  // ---- Review axes (NO trailing slash after target — see header note) ----
-  let reviews = $state([]);
-  let reviewsErr = $state('');
-  let reviewTarget = $state('');
-  async function loadReviews(target) {
-    reviewsErr = ''; reviews = [];
-    if (!target) return;
-    try {
-      const r = await fetch(`${API}/reviews/${encodeURIComponent(target)}`);
-      if (r.ok) { const j = await r.json(); reviews = j.reviews || []; } else reviewsErr = `HTTP ${r.status}`;
-    } catch (e) { reviewsErr = String(e); }
-  }
-
-  $effect(() => {
-    if (section === 'runtime' && !runtimeLoaded) loadRuntime();
-    if (section === 'grants' && grants.length === 0 && !grantsErr) loadGrants();
-    if (section === 'reviews' && focusedSession && reviewTarget !== focusedSession.name) {
-      reviewTarget = focusedSession.name;
-      loadReviews(reviewTarget);
-    }
-  });
+  $effect(() => { if (section === 'runtime' && !runtimeLoaded) loadRuntime(); });
 
   const GROUPS = [
-    { title: 'Workspace', items: [
-      { id: 'appearance', label: 'Appearance', glyph: '◐' },
-      { id: 'voice', label: 'Voice', glyph: '♪' },
-      { id: 'about', label: 'About', glyph: 'ⓘ' },
+    { title: 'This browser', items: [
+      { id: 'appearance', label: 'Appearance', icon: 'sun' },
+      { id: 'voice', label: 'Voice', icon: 'wave' },
     ] },
-    { title: 'Fleet', items: [
-      { id: 'accounts', label: 'Accounts & Providers', glyph: '⚿' },
-      { id: 'costs', label: 'Costs and limits', glyph: '◔' },
-      { id: 'roles', label: 'Roles', glyph: '🜲' },
-      { id: 'grants', label: 'Grants', glyph: '⇄' },
+    { title: 'What you have', items: [
+      { id: 'accounts', label: 'Accounts', icon: 'person' },
+      { id: 'costs', label: 'Costs and limits', icon: 'costs' },
     ] },
-    { title: 'Agent', items: [
-      { id: 'prompts', label: 'Prompts', glyph: '✎' },
-      { id: 'skills', label: 'Skills', glyph: '◇' },
-      { id: 'canon', label: 'Canon', glyph: '❡' },
-      { id: 'reviews', label: 'Review axes', glyph: '⚖' },
+    { title: 'Your agents', items: [
+      { id: 'runtime', label: 'All agents', icon: 'agents' },
+      { id: 'roles', label: 'Roles', icon: 'role' },
+      { id: 'skills', label: 'Skills', icon: 'skill' },
+      { id: 'rules', label: 'Project rules', icon: 'text' },
     ] },
-    { title: 'Runtime', items: [
-      { id: 'runtime', label: 'Runtime / Global', glyph: '⚙' },
-    ] },
+    { title: '', items: [{ id: 'about', label: 'About', icon: 'info' }] },
   ];
-  const WIDGET_SECTIONS = new Set(['roles', 'canon', 'prompts']);
-
-  function fmtTime(t) {
-    if (!t) return '';
-    try { return new Date(typeof t === 'number' ? t * (t < 1e12 ? 1000 : 1) : t).toLocaleString(); } catch { return String(t); }
-  }
-  const AXES = ['G', 'V', 'F', 'E', 'D'];
 </script>
 
 <div class="settings-overlay" role="dialog" aria-label="Settings" aria-modal="true">
-  <div class="settings-card">
+  <div class="settings-card" class:inside>
     <aside class="settings-nav">
-      <div class="nav-title">Settings</div>
-      <div class="nav-scroll">
-        {#each GROUPS as grp}
+      <h1>Settings <button class="x" onclick={onclose} aria-label="Close the settings"><Icon name="close" size={20} /></button></h1>
+      <nav class="nav-scroll" aria-label="Settings">
+        {#each GROUPS as grp (grp.title)}
           <div class="nav-group">{grp.title}</div>
-          {#each grp.items as s}
-            <button class="nav-item {section === s.id ? 'active' : ''}" onclick={() => (section = s.id)}>
-              <span class="nav-glyph">{s.glyph}</span>{s.label}
+          {#each grp.items as s (s.id)}
+            <button class="nav-item {section === s.id ? 'active' : ''}" aria-current={section === s.id ? 'page' : undefined} onclick={() => { section = s.id; inside = true; }}>
+              <Icon name={s.icon} />{s.label}<span class="go-in"><Icon name="next" size={16} /></span>
             </button>
           {/each}
         {/each}
-      </div>
-      <button class="nav-close" onclick={onclose}>Close ✕</button>
+      </nav>
     </aside>
 
-    <main class="settings-body {WIDGET_SECTIONS.has(section) ? 'flush' : ''}">
+    <main class="settings-body">
+      <div class="over"><button class="up" onclick={() => (inside = false)}><Icon name="back" size={20} />Settings</button><button class="x" onclick={onclose} aria-label="Close the settings"><Icon name="close" size={20} /></button></div>
       {#if section === 'appearance'}
         <h2>Appearance</h2>
-        <p class="lede">Tune Agenity to your light. Saved to this browser.</p>
+        <p class="lede">It holds in this browser only.</p>
         <div class="field">
           <div class="field-label">Theme</div>
           <div class="theme-toggle">
@@ -216,29 +124,34 @@
             <input type="range" min="9" max="22" value={fontSize} oninput={(e) => onfont(Number(e.target.value) - fontSize)} />
             <button class="fbtn" onclick={() => onfont(1)} aria-label="Larger text">A+</button>
           </div>
-          <p class="aaa">Scales every pane, the roster, the inspector, and the live terminal alike.</p>
+          <p class="aaa">It holds everywhere, also in the terminals.</p>
         </div>
 
       {:else if section === 'voice'}
         <h2>Voice</h2>
-        <p class="lede">Speak with your lead, and let its answers be read to you.</p>
+        <p class="lede">Speak with Agenity and with your agents, and let their answers be read to you.</p>
         <VoiceRows />
         <SetupVoice onchange={setupChanged} />
 
       {:else if section === 'about'}
-        <h2>Agenity</h2>
-        <p class="lede">An OS-virtual-desktop dashboard for the Agenity mesh.</p>
-        <ul class="about-list">
-          <li><b>Workspaces</b> — named, saved desktops; each holds its own split-tree of panes.</li>
-          <li><b>Switch fast</b> — Ctrl+1..9 jump, Ctrl+` / Ctrl+Tab cycle, or click the strip.</li>
-          <li><b>Compose freely</b> — split / resize / collapse / maximize panes; 7 pane types.</li>
-          <li><b>Persisted</b> — every workspace + layout saved per-user to localStorage.</li>
-          <li><b>Nothing hidden</b> — accounts, roles, grants, skills, canon, prompts, reviews, runtime config, mcp-log.</li>
-        </ul>
+        <h2>About</h2>
+        <p class="lede">Agenity runs your agents as a team: you say what you want, they share the work, and you stay the one who decides.</p>
+        <dl>
+          {#if version}<dt>Version</dt><dd>{version.replace(/^v/, '')}</dd>{/if}
+          <dt>Source and guide</dt><dd><a href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</a></dd>
+          <dt>What is new</dt><dd><a href="https://github.com/agenity-org/agenity/releases" target="_blank" rel="noreferrer noopener">All releases</a></dd>
+        </dl>
+        <h3>Keys</h3>
+        <dl>
+          <dt><kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd></dt><dd>Go to a view</dd>
+          <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>The next view</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Close what is open</dd>
+        </dl>
 
       {:else if section === 'runtime'}
-        <h2>Runtime / Global config</h2>
-        {#if runtimeErr}<div class="hollow">Note: {runtimeErr}</div>{/if}
+        <h2>All agents</h2>
+        <p class="lede">What holds for every agent, whatever its model is.</p>
+        {#if runtimeErr}<p class="says" role="alert">{runtimeErr}</p>{/if}
         {#if together !== null}
           <div class="field">
             <label class="field-label" for="together">Helpers of one lead at the same time, at most</label>
@@ -259,78 +172,17 @@
             </div>
           {/if}
         {/if}
-        <p class="lede">What you wrote for your own Claude Code (read-only). The agents have instructions of their own.</p>
-        <div class="field">
-          <div class="field-label">Global CLAUDE.md <span class="fs-val">~/.claude/CLAUDE.md</span></div>
-          {#if globalMd}<pre class="codeblock">{globalMd}</pre>{:else}<div class="hollow sm">Empty or unavailable.</div>{/if}
-        </div>
-
-      {:else if section === 'grants'}
-        <h2>Grants</h2>
-        <p class="lede">Federation permission grants between orgs. Create, approve, revoke.</p>
-        {#if grantsErr}<div class="hollow">Note: {grantsErr}</div>{/if}
-        <div class="grant-new">
-          <input placeholder="granter_org" bind:value={newGrant.granter_org} />
-          <input placeholder="grantee_org" bind:value={newGrant.grantee_org} />
-          <input placeholder="scope" bind:value={newGrant.scope} />
-          <button class="act" disabled={grantBusy === 'new'} onclick={createGrant}>{grantBusy === 'new' ? '…' : '+ Grant'}</button>
-        </div>
-        {#if grants.length === 0}
-          <div class="hollow">No grants.</div>
-        {:else}
-          <div class="rows">
-            {#each grants as g (g.id)}
-              <div class="srow">
-                <div class="srow-main">
-                  <div class="srow-name">{g.granter_org} → {g.grantee_org}</div>
-                  <div class="srow-sub mono">{g.scope} · {fmtTime(g.issued_at)}{g.granted_by ? ` · by ${g.granted_by}` : ''}</div>
-                </div>
-                <span class="state-chip {g.status}">{g.status || '—'}</span>
-                {#if g.status !== 'approved'}
-                  <button class="mini" disabled={grantBusy === g.id} onclick={() => patchGrant(g.id, 'approved')} title="Approve">✓</button>
-                {:else}
-                  <button class="mini" disabled={grantBusy === g.id} onclick={() => patchGrant(g.id, 'revoked')} title="Revoke">⦸</button>
-                {/if}
-                <button class="mini danger" disabled={grantBusy === g.id} onclick={() => deleteGrant(g.id)} title="Delete">✕</button>
-              </div>
-            {/each}
+        {#if globalMd}
+          <div class="field">
+            <div class="field-label">What you wrote for your own Claude Code <span class="fs-val">~/.claude/CLAUDE.md</span></div>
+            <pre class="codeblock">{globalMd}</pre>
+            <p class="says">Only to read here. The agents have instructions of their own.</p>
           </div>
-        {/if}
-
-      {:else if section === 'reviews'}
-        <h2>Review axes</h2>
-        <p class="lede">Historical GVFED reviews for the focused agent.</p>
-        {#if !focusedSession}
-          <div class="hollow">Focus an agent in the roster to load its reviews.</div>
-        {:else}
-          <div class="rev-head">
-            <span class="rev-target">{focusedSession.name}</span>
-            <button class="mini" onclick={() => loadReviews(focusedSession.name)} title="Refresh">↻</button>
-          </div>
-          {#if reviewsErr}<div class="hollow">Note: {reviewsErr}</div>{/if}
-          {#if reviews.length === 0}
-            <div class="hollow">No reviews recorded.</div>
-          {:else}
-            <div class="rows">
-              {#each reviews as rv (rv.id)}
-                <div class="rev-row">
-                  <div class="rev-row-top">
-                    <span class="rev-reviewer">{rv.reviewer || 'reviewer'}</span>
-                    {#if rv.verdict}<span class="state-chip {rv.verdict}">{rv.verdict}</span>{/if}
-                    <span class="srow-meta">{fmtTime(rv.at)}</span>
-                  </div>
-                  <div class="rev-axes">
-                    {#each AXES as ax}<span class="axc"><span class="axk">{ax}</span><span class="axv">{rv.axes?.[ax] ?? '—'}</span></span>{/each}
-                  </div>
-                  {#if rv.note}<div class="rev-note">{rv.note}</div>{/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
         {/if}
 
       {:else if section === 'accounts'}
-        <h2>Accounts & Providers</h2>
+        <h2>Accounts</h2>
+        <p class="lede">Your subscriptions, your Git accounts and the places where agents run.</p>
         {#each STEPS.slice(0, PARTS.length) as s, i (s.id)}
           {@const Part = PARTS[i]}
           <section class="setup-part" aria-labelledby={`settings-${s.id}`}>
@@ -341,127 +193,86 @@
       {:else if section === 'costs'}
         <WsCosts />
       {:else if section === 'roles'}
-        <div class="widget-host"><WidgetRoleMatrix /></div>
-      {:else if section === 'prompts'}
-        {#if !focusedSession}
-          <div class="widget-host pad"><div class="hollow">Focus an agent to read or edit its prompt.</div></div>
-        {:else}
-          <div class="widget-host"><WidgetAgentPrompt agent={focusedSession} /></div>
-        {/if}
+        <WsRoles />
       {:else if section === 'skills'}
         <WsSkills />
-      {:else if section === 'canon'}
-        <h2>Canon (org default — teams inherit)</h2>
-        <p class="lede">The DEFAULT / org-level canon every team inherits. To edit a single team's canon, right-click that team in a Sessions pane → Team settings.</p>
-        <div class="widget-host canon-host"><WidgetCanon agent={focusedSession} {teams} /></div>
+      {:else if section === 'rules'}
+        <WsTeamText {teams} {team} />
       {/if}
     </main>
   </div>
 </div>
 
 <style>
-  .settings-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 78%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2.5vh 2.5vw; }
-  .settings-card { width: 100%; max-width: 1000px; height: 100%; max-height: 780px; display: flex; background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 10px; overflow: hidden; box-shadow: var(--calm-shadow-lg); }
-  .settings-nav { width: 220px; flex: 0 0 auto; background: var(--calm-surface-2); border-right: 1px solid var(--calm-border); padding: 1.1rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; min-height: 0; }
-  .nav-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-muted); font-weight: 700; padding: 0 0.6rem 0.6rem; }
-  .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.1rem; }
-  .nav-group { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-muted); font-weight: 700; padding: 0.7rem 0.6rem 0.25rem; }
-  .nav-group:first-child { padding-top: 0.1rem; }
-  .nav-item { display: flex; align-items: center; gap: 0.55rem; padding: 0.5rem 0.65rem; border-radius: 6px; background: transparent; border: 0; color: var(--calm-fg-muted); font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer; }
+  .settings-overlay { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 2.5rem; background: color-mix(in srgb, #0b1220 42%, transparent); }
+  .settings-card { width: 100%; max-width: 1040px; height: 100%; max-height: 800px; display: flex; overflow: hidden; border: 1px solid var(--calm-border); border-radius: 18px; background: var(--calm-surface); color: var(--calm-fg); box-shadow: var(--calm-shadow-lg); }
+  .settings-nav { flex: 0 0 auto; width: 15rem; box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; padding: 1.3rem 0.8rem 1rem; background: var(--calm-surface-2); border-right: 1px solid var(--calm-border); }
+  h1 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0 0.7rem 0.6rem; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+  h1 .x { display: none; }
+  .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .nav-group { padding: 0.9rem 0.7rem 0.3rem; font-size: 0.78rem; font-weight: 600; color: var(--calm-fg-muted); }
+  .nav-item { flex: 0 0 auto; display: flex; align-items: center; gap: 0.7rem; min-height: 38px; padding: 0 0.7rem; border: 0; border-radius: 10px; background: transparent; color: var(--calm-fg-muted); font: inherit; font-size: 0.92rem; text-align: left; cursor: pointer; }
   .nav-item:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
-  .nav-item.active { background: color-mix(in srgb, var(--calm-accent) 16%, transparent); color: var(--calm-fg); font-weight: 600; }
-  .nav-glyph { width: 1.1rem; text-align: center; }
-  .nav-close { margin-top: 0.6rem; flex: 0 0 auto; padding: 0.55rem 0.65rem; background: transparent; border: 1px solid var(--calm-border); color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.82rem; }
-  .nav-close:hover { color: var(--calm-fg); border-color: var(--calm-border-strong); }
+  .nav-item.active { background: color-mix(in srgb, var(--calm-accent) 15%, transparent); color: var(--calm-fg); font-weight: 600; }
+  .nav-item.active :global(.icon) { color: var(--calm-accent-text); }
+  .go-in { display: none; margin-left: auto; }
+  .x { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--calm-fg-muted); cursor: pointer; }
+  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
 
-  .settings-body { flex: 1; min-width: 0; overflow: auto; padding: 1.6rem 1.8rem; color: var(--calm-fg); }
-  .settings-body.flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .widget-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .widget-host > :global(*) { flex: 1; min-height: 0; }
-  .widget-host.pad { padding: 1.6rem 1.8rem; }
+  .settings-body { position: relative; flex: 1; min-width: 0; overflow: auto; padding: 1.5rem 2.2rem 2.2rem; }
+  .over { position: sticky; top: 0; z-index: 3; float: right; margin: -0.5rem -1.2rem 0 0; }
+  .up { display: none; }
 
-  h2 { font-size: 1.3rem; font-weight: 700; margin: 0 0 0.3rem; }
-  .lede { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0 0 1.4rem; }
+  .settings-body :global(h2) { margin: 0 0 0.25rem; font-size: 1.4rem; font-weight: 700; letter-spacing: -0.01em; }
+  .settings-body :global(.lede) { max-width: 40rem; margin: 0 0 1.4rem; color: var(--calm-fg-muted); font-size: 0.92rem; line-height: 1.5; }
+  .setup-part { margin: 0 0 1.8rem; }
+  h3 { margin: 0 0 0.6rem; font-size: 1rem; }
+  .field { max-width: 40rem; margin-bottom: 1.7rem; }
+  .field-label { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.55rem; font-size: 0.9rem; font-weight: 600; }
+  .fs-val { font-weight: 400; font-size: 0.84rem; color: var(--calm-fg-muted); }
 
-  .setup-part { margin: 0 0 1.4rem; }
-  h3 { margin: 0 0 0.5rem; font-size: 1rem; }
-  .field { margin-bottom: 1.6rem; }
-  .field-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 0.55rem; display: flex; gap: 0.5rem; align-items: baseline; }
-  .fs-val { color: var(--calm-fg-muted); font-weight: 500; font-size: 0.76rem; }
-
-  .theme-toggle { display: flex; gap: 0.6rem; }
-  .theme-opt { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.9rem; border-radius: 6px; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); cursor: pointer; font-size: 0.85rem; font-weight: 600; }
+  .theme-toggle { display: flex; gap: 0.7rem; }
+  .theme-opt { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 12px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.92rem; font-weight: 500; cursor: pointer; }
   .theme-opt:hover { background: var(--calm-chip-hover); }
-  .theme-opt.on { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
+  .theme-opt.on { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); font-weight: 600; }
   .swatch { width: 18px; height: 18px; border-radius: 6px; border: 1px solid var(--calm-border-strong); }
-  .swatch.light { background: linear-gradient(135deg, #ffffff, #e8eef6); }
-  .swatch.dark { background: linear-gradient(135deg, #1a1f29, #0a0d12); }
+  .swatch.light { background: #fff; }
+  .swatch.dark { background: #14181f; }
 
   .font-row { display: flex; align-items: center; gap: 0.8rem; }
-  .font-row input[type="range"] { flex: 1; accent-color: var(--calm-accent); }
-  .fbtn { padding: 0.4rem 0.7rem; background: var(--calm-chip); border: 1px solid var(--calm-border); border-radius: 6px; color: var(--calm-fg); cursor: pointer; font-weight: 700; font-size: 0.8rem; }
+  .font-row input[type='range'] { flex: 1; min-width: 0; accent-color: var(--calm-primary); }
+  .fbtn { width: 44px; height: 38px; padding: 0; border: 1px solid var(--calm-border-strong); border-radius: 10px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
   .fbtn:hover { background: var(--calm-chip-hover); }
-  .aaa { color: var(--calm-fg-muted); font-size: 0.76rem; margin-top: 0.5rem; }
+  .aaa, .says { margin: 0.45rem 0 0; color: var(--calm-fg-muted); font-size: 0.86rem; }
 
-  #together, #about-here { box-sizing: border-box; padding: 0.5rem 0.65rem; font: inherit; font-size: 0.9rem; color: var(--calm-fg); background: var(--calm-input); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
+  #together, #about-here { box-sizing: border-box; padding: 0.6rem 0.8rem; border: 1px solid var(--calm-border-strong); border-radius: 10px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.92rem; }
   #together { width: 5.5rem; }
   #about-here { display: block; width: 100%; resize: vertical; line-height: 1.5; }
   :is(#together, #about-here):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   #about-here::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  .says { margin: 0.35rem 0 0; color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .hollow { color: var(--calm-fg-muted); font-size: 0.86rem; padding: 1.4rem; text-align: center; background: var(--calm-surface-2); border: 1px dashed var(--calm-border); border-radius: 6px; }
-  .hollow.sm { padding: 0.7rem; }
+  .codeblock { max-height: 18rem; margin: 0; padding: 0.8rem 0.9rem; overflow: auto; border-radius: 10px; background: var(--calm-surface-2); color: var(--calm-fg-muted); font: inherit; font-size: 0.84rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .about-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.6rem; }
-  .about-list li { font-size: 0.88rem; color: var(--calm-fg-muted); }
-  .about-list b { color: var(--calm-fg); }
+  dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.7rem 2rem; margin: 0 0 1.8rem; font-size: 0.92rem; }
+  dt { color: var(--calm-fg-muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  dd a { color: var(--calm-accent-text); }
+  kbd { display: inline-block; min-width: 1.2em; padding: 0.1rem 0.45rem; border: 1px solid var(--calm-border-strong); border-radius: 6px; background: var(--calm-surface-2); color: var(--calm-fg); font: inherit; font-size: 0.82rem; text-align: center; }
 
-  .rows { display: flex; flex-direction: column; gap: 0.4rem; }
-  .srow { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; }
-  .srow-main { flex: 1; min-width: 0; }
-  .srow-name { font-weight: 600; font-size: 0.86rem; }
-  .srow-sub { color: var(--calm-fg-muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .srow-meta { color: var(--calm-fg-muted); font-size: 0.72rem; white-space: nowrap; }
-  .mono { font-family: ui-monospace, monospace; }
-  .state-chip { font-size: 0.66rem; text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 8px; font-weight: 700; background: var(--calm-chip); color: var(--calm-fg-muted); flex: 0 0 auto; }
-  .state-chip.approved, .state-chip.pass, .state-chip.completed { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
-  .state-chip.pending, .state-chip.working { color: var(--calm-accent-2); background: color-mix(in srgb, var(--calm-accent-2) 15%, transparent); }
-  .state-chip.revoked, .state-chip.fail, .state-chip.failed { color: var(--calm-danger); background: color-mix(in srgb, var(--calm-danger) 15%, transparent); }
-
-  .mini { width: 26px; height: 26px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg-muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
-  .mini:hover:not(:disabled) { background: var(--calm-chip-hover); color: var(--calm-accent); }
-  .mini.danger:hover:not(:disabled) { color: var(--calm-danger); background: color-mix(in srgb, var(--calm-danger) 14%, transparent); }
-  .mini:disabled { opacity: 0.5; cursor: progress; }
-
-  .grant-new { display: flex; gap: 0.4rem; margin-bottom: 1rem; flex-wrap: wrap; }
-  .grant-new input { flex: 1 1 8rem; min-width: 0; padding: 0.45rem 0.6rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.8rem; }
-  .act { padding: 0.45rem 0.8rem; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
-  .act:hover:not(:disabled) { background: var(--calm-chip-hover); }
-  .act:disabled { opacity: 0.5; cursor: progress; }
-
-  .codeblock { background: var(--calm-input); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.7rem; font-family: ui-monospace, monospace; font-size: 0.74rem; color: var(--calm-fg-muted); white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; margin: 0; }
-
-  .rev-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; }
-  .rev-target { font-weight: 700; font-size: 0.95rem; }
-  .rev-row { background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; padding: 0.6rem 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; }
-  .rev-row-top { display: flex; align-items: center; gap: 0.6rem; }
-  .rev-reviewer { font-weight: 600; font-size: 0.84rem; flex: 1; }
-  .rev-axes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
-  .axc { text-align: center; background: var(--calm-chip); border-radius: 6px; padding: 0.25rem 0; }
-  .axk { display: block; font-size: 0.6rem; color: var(--calm-fg-muted); }
-  .axv { display: block; font-weight: 700; font-size: 0.85rem; }
-  .rev-note { font-size: 0.8rem; color: var(--calm-fg-muted); }
-
-  .canon-host { min-height: 22rem; }
-
-  @media (max-width: 700px) { /* the sections lie in a row above: beside them there is no room to read */
+  @media (max-width: 700px) {
     .settings-overlay { padding: 0; }
-    .settings-card { flex-direction: column; max-height: none; border: 0; border-radius: 0; }
-    .settings-nav { width: auto; flex-direction: row; align-items: center; padding: 0.4rem; border-right: 0; border-bottom: 1px solid var(--calm-border); }
-    .nav-title, .nav-group { display: none; }
-    .nav-scroll { flex-direction: row; overflow: auto hidden; }
-    .nav-item, .nav-close { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
-    .nav-close { margin: 0 0 0 0.4rem; }
-    .settings-body { padding: 1rem 0.9rem; }
+    .settings-card { max-height: none; border: 0; border-radius: 0; }
+    .settings-nav { width: 100%; padding: 0.6rem 0.6rem 1rem; border-right: 0; background: var(--calm-surface); }
+    .inside .settings-nav, .settings-card:not(.inside) .settings-body { display: none; }
+    h1 { padding: 0 0 0 0.7rem; font-size: 1.4rem; }
+    h1 .x { display: inline-grid; width: 44px; height: 44px; }
+    .nav-item, .nav-item.active { min-height: 50px; background: transparent; color: var(--calm-fg); font-size: 1rem; font-weight: 500; }
+    .go-in { display: inline; color: var(--calm-fg-muted); }
+    .settings-body { padding: 0 1rem 1.5rem; }
+    .over { float: none; display: flex; align-items: center; justify-content: space-between; margin: 0 -0.8rem 0.6rem; padding: 0.4rem 0; background: var(--calm-surface); }
+    .over .x { width: 44px; height: 44px; }
+    .up { display: inline-flex; align-items: center; gap: 0.2rem; min-height: 44px; padding: 0 0.7rem 0 0.3rem; border: 0; border-radius: 10px; background: transparent; color: var(--calm-accent-text); font: inherit; font-size: 1rem; cursor: pointer; }
+    #together, #about-here { font-size: 16px; }
+    dl { grid-template-columns: 1fr; gap: 0.1rem; }
+    dd { margin-bottom: 0.7rem; }
   }
 </style>
