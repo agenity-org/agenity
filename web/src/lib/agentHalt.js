@@ -1,14 +1,15 @@
 // Why an agent does not answer (GET /api/v1/sessions, halt): its sign-in to Claude has
-// ended, or the plan's limit is reached. '' for every other agent. One that waits for a
+// ended, the plan's limit is reached, or its account does not have its model. '' for every other agent. One that waits for a
 // sign-in to start has a halt, too.
 export function agentHalt(s) {
   if (!s?.halt || s.exited || s.live === false && !s.coming_back || s.unknown) return '';
-  return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : 'Sign-in ended';
+  return s.halt.kind === 'limit' ? `Limit reached, free again ${clock(s.halt.until)}` : s.halt.kind === 'model' ? 'Its model is not there' : 'Sign-in ended';
 }
 
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
+  if (s.halt.kind === 'model') return `Its account has no model "${s.stat_sheet?.model_tier ?? ''}". Its lead was told. An agent on another model can take its place.`;
   return s.halt.kind === 'limit'
     ? `${agentHalt(s)}. The agent goes on by itself then.`
     : 'Its Claude sign-in has ended. The agent goes on after you sign in again.';
@@ -26,6 +27,7 @@ export function notAnswered(m, sessions) {
     if (!m.delivered?.includes(s.name) || !agentHalt(s) || Date.parse(s.halt.answered) >= at) continue;
     const why = s.halt.kind === 'limit'
       ? `the limit of the Claude plan is reached, free again ${clock(s.halt.until)}.`
+      : s.halt.kind === 'model' ? 'its account does not have the model that it was started on.'
       : 'the Claude sign-in has ended. Sign in again to get it.';
     (who[why] ??= []).push(s.name);
   }

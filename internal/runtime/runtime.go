@@ -1075,8 +1075,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.AgentSlug == "" {
 		return nil, nil, errors.New("runtime.Spawn: AgentSlug required")
 	}
+	if set := register.Current(); spec.StatSheet.ModelTier != "" {
+		program, _ := set.Program(spec.AgentSlug)
+		spec.StatSheet.ModelTier = set.OwnName(program, spec.StatSheet.ModelTier)
+	}
 	if spec.ByPerson && spec.desired == nil {
-		spec.Skills = r.skillsForPerson(spec)
+		spec.Skills = r.skillsThatFit(spec)
 	}
 	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
 		spec.StatSheet.TokenBudgetUSD = firstUSD

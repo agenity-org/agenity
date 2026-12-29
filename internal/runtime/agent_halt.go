@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 const (
 	HaltSignIn = "sign_in" // its Claude sign-in has ended, and claude-code could not renew it
 	HaltLimit  = "limit"   // the limit of its Claude plan is reached
+	HaltModel  = "model"   // the service has no such model, or not for this account
 )
 
 // Halt says why an agent does not answer. It goes away by itself: with the next real
@@ -102,6 +105,8 @@ func lastHalt(info *SessionInfo, lines []string) (h *Halt) {
 				return nil // too many requests in a moment, or a time that says nothing
 			}
 			h = &Halt{Kind: HaltLimit, Until: &end, at: line.Timestamp}
+		case line.Error == "model_not_found":
+			h = &Halt{Kind: HaltModel, at: line.Timestamp}
 		default:
 			return nil
 		}
@@ -128,6 +133,32 @@ func (r *Runtime) halted() map[*SessionInfo]*Halt {
 		}
 	}
 	return is
+}
+
+// sayWhoHasNoModel tells whoever started an agent, once, that it cannot answer: its model is not
+// there for its account. Nothing else would end the wait for it.
+func (r *Runtime) sayWhoHasNoModel(halted map[string]*Halt) {
+	type word struct {
+		to   *desired
+		text string
+	}
+	var words []word
+	r.mu.Lock()
+	for id, h := range halted {
+		d := r.desired[id]
+		if d == nil || h.Kind != HaltModel || d.saidNoModel == r.byName[d.spec.Name] {
+			continue
+		}
+		d.saidNoModel = r.byName[d.spec.Name]
+		if by := r.desired[d.spec.startedBy]; by != nil && by.state == stateRuns {
+			words = append(words, word{by, fmt.Sprintf("%s cannot work: its account has no model %q. Stop it, and start one on a model that agenity.choices names.",
+				d.spec.Name, cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier))})
+		}
+	}
+	r.mu.Unlock()
+	for _, w := range words {
+		r.sayTo(w.to, w.text)
+	}
 }
 
 // refusedAccounts are the accounts whose sign-in the service refused, as agents report it, and

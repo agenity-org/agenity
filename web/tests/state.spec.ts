@@ -169,19 +169,20 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await page.clock.setFixedTime(new Date('2026-06-01T08:00:00Z'));
   const said = (id: string, created_at: string, delivered: string[]) =>
     ({ id, author: 'operator', body: `message ${id}`, kind: 'post', mentions: [], recipients: delivered, team: 'default', created_at, delivered });
-  api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } })];
-  api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77'])];
+  api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } }), agent('four', { halt: { kind: 'model' } })];
+  api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77', 'four'])];
   await open(page);
   await page.getByRole('tab', { name: 'Talk' }).click();
   const became = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `message ${id}` }).getByTestId('became');
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([
-    'delivered to one, two, three, seven77',
+    'delivered to one, two, three, seven77, four',
     'No answer yet from one, two: the Claude sign-in has ended. Sign in again to get it.',
     'No answer yet from seven77: the limit of the Claude plan is reached, free again at 15:08.',
+    'No answer yet from four: its account does not have the model that it was started on.',
   ]);
-  api.sessions = [agent('one'), agent('two'), agent('three'), agent('seven77')];
-  await expect(became('late')).toHaveText(['delivered to one, two, three, seven77']);
+  api.sessions = [agent('one'), agent('two'), agent('three'), agent('seven77'), agent('four')];
+  await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
 test.describe('Settings, Accounts & Providers', () => {

@@ -142,14 +142,16 @@ func (r *Runtime) checkPlan(p Plan) error {
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
 	c := r.Choices().ForAgents()
-	for _, a := range p.Agents {
+	for n, a := range p.Agents {
 		i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == a.Program })
 		if i < 0 {
 			return fmt.Errorf("agents: the program %q cannot be used here. agenity.choices names those that can", a.Program)
 		}
+		a.Model = register.Current().OwnName(c.Programs[i].Program, a.Model)
 		if err := c.Programs[i].takes(c.Providers, a.Model); err != nil {
-			return err
+			return fmt.Errorf("agents: %w", err)
 		}
+		p.Agents[n].Model = a.Model
 		if strings.TrimSpace(a.Does) == "" {
 			return fmt.Errorf("agents: say what the %s helper does", a.Program)
 		}
@@ -163,18 +165,34 @@ func (r *Runtime) checkPlan(p Plan) error {
 // takes says whether the program works with a model of these sources: "source/model", or for
 // one with its own sign-in the name alone or none.
 func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
+	var has []string
 	for _, s := range sources {
 		via := p.Providers[s.ID]
 		for _, m := range s.Models {
 			if via != "" && model == m.ID {
 				return nil
 			}
+			if via != "" && len(has) < 6 {
+				has = append(has, m.ID)
+			}
 		}
 		if via == register.Own && model == "" {
 			return nil
 		}
 	}
-	return fmt.Errorf("agents: %s cannot use the model %q here. agenity.choices names those that it can: source/model, for example deepseek/deepseek-flash", p.ID, model)
+	return fmt.Errorf("%s cannot use the model %q here. agenity.choices names those that it can, for example %s", p.ID, model, strings.Join(has, ", "))
+}
+
+// modelFor is the name of a model that an agent chose for a new one, as the program calls it. One
+// that no source here has is refused: the new agent would start and never answer.
+func (r *Runtime) modelFor(program, model string) (string, error) {
+	c := r.Choices().ForAgents()
+	i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == program })
+	if i < 0 || strings.TrimSpace(model) == "" {
+		return model, nil // the start says why the program cannot be used
+	}
+	model = register.Current().OwnName(c.Programs[i].Program, model)
+	return model, c.Programs[i].takes(c.Providers, model)
 }
 
 // PersonSaid notes that the person has written to an agent, in the conversation or in its
@@ -370,8 +388,8 @@ A person talks to you about this work. You decide with them what the goal is, an
 3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one.
    **How many agents** follows from the size, not from the roles: all roles are carried in every work. A piece or two you do alone, with all of them. When pieces can go on side by side, or a second pair of eyes is worth its price, give some of the roles away: one helper can carry several, and whoever wrote a change is not the one who checks it. Who checks runs on a model of another maker when there is one, else on another model: the same model overlooks its own mistakes. A big work has several teams: each gets a helper with the role ` + "`tech-lead`" + ` for its part, which starts its own helpers, and with many tickets one with ` + "`scrum-master`" + `. When the work gets smaller, stop helpers, and their roles are yours again.
 4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
-   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. A model for which ` + "`agenity.choices`" + ` names a number of ` + "`skills`" + ` does better with skills: name at most so many that fit the work. One without that number gets none.
-5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the ` + "`roles`" + ` that it answers for and the skills that you chose, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, what to hand in, and the number of its ticket. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
+   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. A model for which ` + "`agenity.choices`" + ` names a number of ` + "`skills`" + ` does better with skills. It gets those of its roles by itself: name others, at most so many, only when they fit the piece better.
+5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the ` + "`roles`" + ` that it answers for, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, what to hand in, and the number of its ticket. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
 6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.economy`" + ` says what each one has cost, and how full the subscriptions are. When the money or the helpers will not do, propose another plan before they are used up; the one that you have holds until the person agrees.
 7. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
 8. **Keep the state outside your head**, in the tickets of the repository. When it is clear what to do, make one ticket for each piece with ` + "`agenity.write_ticket`" + `: what, where and the check. Give it to its helper, move it to the next column after each step, and close it when the piece is in. Where ` + "`agenity.tickets`" + ` says that there are none, keep the state in the file ` + "`.agenity/state.md`" + ` in your folder. You can be restarted at any time and have to go on from there, so read it first. Names such as ben@shop in ` + "`agenity.list`" + ` are people of other Agenities in a project that you share: the lead of the project makes a ticket free to take with ` + "`agenity.write_ticket`" + `, the others take it, and both do the rest with ` + "`agenity.project_ticket`" + `.
