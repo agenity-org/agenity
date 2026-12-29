@@ -25,7 +25,8 @@ channel between their teams with the tool `agenity.grant_channel`: without one t
 
 - **The agents of one project see and reach only each other.** What one project has to know of another goes over you.
 - **Skills follow from the roles and from the model.** The newest Claude models get none for things that they do well without; DeepSeek and Qwen
-  get up to three. The library is smaller: nine skills, and yours.
+  get up to three. That holds for every agent, whoever starts it, and the list of agents shows what each one really got. The library is smaller: nine
+  skills, and yours.
 - With several subscriptions, new agents go first onto the one whose week ends first.
 
 ### Removed
@@ -36,6 +37,8 @@ channel between their teams with the tool `agenity.grant_channel`: without one t
 ### Fixed
 
 - An account whose Claude sign-in has ended is said at once when you choose who leads, and not only when the start fails.
+- **A helper on another model of Claude could start and never answer:** its lead named the model with its source, and Claude Code does not know it by that
+  name. Both names work now, a model that is not there is refused at once, and a lead hears it when a helper cannot work.
 
 ## [0.25.0] — 2026-12-29
 

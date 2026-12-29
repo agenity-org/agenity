@@ -166,6 +166,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	room := r.rooms(now)
 	r.beginShifts(now, on, room, halted)
 	r.goOnAfterReset(now, halted)
+	r.sayWhoHasNoModel(halted)
 
 	r.mu.Lock()
 	if r.stopping {

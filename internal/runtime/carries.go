@@ -217,9 +217,9 @@ func (r *Runtime) skillsThatHelp(spec SpawnSpec) int {
 // know already. What a person wrote, and what is about Agenity, no model knows.
 func isPractice(one skills.Skill) bool { return one.ReadOnly && !one.House }
 
-// skillsForPerson are the skills of an agent that a person starts: those that its roles name,
-// as many as help its model. A person who names some gets them, but for those that do not help.
-func (r *Runtime) skillsForPerson(spec SpawnSpec) []string {
+// skillsThatFit are the skills of a new agent: those that its roles name, as many as help its
+// model. Whoever starts it and names some gets them, but for those that do not help.
+func (r *Runtime) skillsThatFit(spec SpawnSpec) []string {
 	want := spec.Skills
 	if len(want) == 0 {
 		for _, one := range r.roleLibrary() {

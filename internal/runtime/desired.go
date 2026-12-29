@@ -47,12 +47,14 @@ type desired struct {
 	tookFrom             string // the ID of the agent that handed it over
 	rounds               bool   // it looks after its team by itself; see BootstrapShepherd
 	icon                 string
-	runsOn               string  // the choice of its model at its last start, see ModelFor
-	spent, below         Spent   // what it has used, and what those that it started have used
-	worthSaid, worthOpen float64 // the last note of Claude Code about it, and what is not stored yet; see worthLocked
-	plan                 *Plan   // of a lead, see plan.go
-	far                  *farRun // on another computer, see elsewhere.go
-	leadGone             string  // the name of the lead that was above it, see withoutLeadLocked
+	runsOn               string   // the choice of its model at its last start, see ModelFor
+	spent, below         Spent    // what it has used, and what those that it started have used
+	worthSaid, worthOpen float64  // the last note of Claude Code about it, and what is not stored yet; see worthLocked
+	plan                 *Plan    // of a lead, see plan.go
+	far                  *farRun  // on another computer, see elsewhere.go
+	loaded               []string // the skills that it got at its last start, nil before
+	saidNoModel          string   // the session of which whoever started it knows that its model is not there
+	leadGone             string   // the name of the lead that was above it, see withoutLeadLocked
 	paused               bool
 	home                 string // the name whose home it has: a rename does not move the home
 	place                string // see placeLocked

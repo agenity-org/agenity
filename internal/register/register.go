@@ -302,6 +302,17 @@ func Fits(p Program, s Provider) string {
 	return ""
 }
 
+// OwnName is a chosen model as the program calls it: one with a sign-in of its own knows no
+// sources, so claude/claude-haiku-5-5 is claude-haiku-5-5 there. Any other choice stays.
+func (s *Set) OwnName(p Program, choice string) string {
+	choice = strings.TrimSpace(choice)
+	id, model, _ := strings.Cut(choice, "/")
+	if source, ok := s.Provider(id); ok && model != "" && Fits(p, source) == Own {
+		return model
+	}
+	return choice
+}
+
 var (
 	mu      sync.Mutex
 	current *Set

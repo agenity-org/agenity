@@ -200,7 +200,9 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 		is, _ := r.standingLocked(c.Name)
 		c.Team, c.Role = is.Team, is.Role
 		if d := r.desired[c.AgentID]; d != nil {
-			c.Roles, c.Skills = d.spec.Carries, d.spec.Skills
+			if c.Roles, c.Skills = d.spec.Carries, d.spec.Skills; d.loaded != nil {
+				c.Skills = d.loaded
+			}
 			if d.spent != (Spent{}) || d.below != (Spent{}) {
 				c.Spent, c.SpentBelow = new(d.spent), new(d.below)
 			}
@@ -239,6 +241,15 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 	}
 	spec.roles = r.rolesOf(spec)
 	spec.skills = r.skillsOf(spec)
+	loaded := make([]string, len(spec.skills))
+	for i, one := range spec.skills {
+		loaded[i] = one.ID
+	}
+	r.mu.Lock()
+	if d := r.wantedLocked(spec.Name); d != nil {
+		d.loaded = loaded
+	}
+	r.mu.Unlock()
 	spec.environment = r.environmentText(spec)
 	return spec
 }

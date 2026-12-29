@@ -20,6 +20,7 @@ const (
 	ended      = `{"type":"assistant","timestamp":"%s","message":{"model":"<synthetic>"},"apiErrorParams":{"login_expired":true},"error":"authentication_failed","isApiErrorMessage":true}`
 	refused401 = `{"type":"assistant","timestamp":"%s","message":{"model":"<synthetic>"},"apiErrorParams":{"own_words":"Please run /login"},"error":"authentication_failed","isApiErrorMessage":true,"apiErrorStatus":401}`
 	limited    = `{"type":"assistant","timestamp":"%s","message":{"model":"<synthetic>"},"apiErrorParams":{"rate_limit_info":{"status":"rejected","resetsAt":%d}},"quotaLimits":{"status":"rejected","resetsAt":%[2]d},"error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429}`
+	noModel    = `{"type":"assistant","timestamp":"%s","message":{"model":"<synthetic>"},"error":"model_not_found","isApiErrorMessage":true,"apiErrorStatus":404}`
 	notice     = `{"type":"system","timestamp":"%s","error":{"status":429},"content":"Usage limit reached"}`
 )
 
@@ -42,6 +43,8 @@ func TestWhyAnAgentDoesNotAnswer(t *testing.T) {
 		"a key of its own is refused":     {lines: []string{ago(realAnswer, 9), ago(refused401, 5)}},
 		"the limit is reached":            {lines: []string{ago(realAnswer, 9), ago(limited, 5, soon.Unix()), ago(notice, 5)}, kind: HaltLimit, answered: 9},
 		"the limit is over":               {lines: []string{ago(limited, 5, now.Add(-time.Second).Unix())}},
+		"its account has no such model":   {lines: []string{ago(question, 5), ago(noModel, 5)}, kind: HaltModel},
+		"it is on another model now":      {lines: []string{ago(noModel, 9), ago(question, 5), ago(realAnswer, 5)}},
 		"too many requests in one moment": {lines: []string{ago(limited, 5, 0)}},
 		"a time that says nothing":        {lines: []string{ago(limited, 5, soon.UnixMilli())}},
 		"the service has a fault":         {lines: []string{ago(strings.ReplaceAll(strings.ReplaceAll(ended, "authentication_failed", "server_error"), "true}", "false}"), 5)}},
@@ -176,4 +179,45 @@ func TestANewSignInStartsThoseThatWaitForOne(t *testing.T) {
 		t.Errorf("the next try is at %v, want now", d.next)
 	}
 	delete(r.desired, "1")
+}
+
+// A lead waits for a helper that it started. When the helper has a model that is not there, the
+// lead hears it once, and nobody else does.
+func TestALeadHearsThatTheModelOfAHelperIsNotThere(t *testing.T) {
+	h := newShiftHouse(t)
+	_, info := h.r.Get("helper")
+	write(t, filepath.Join(talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0], info.ClaudeUUID+".jsonl"), fmt.Sprintf(noModel, time.Now().UTC().Format(time.RFC3339Nano))+"\n")
+	h.look(aLook)
+	hears(t, h, "lead", "helper cannot work: its account has no model")
+	for range 3 {
+		h.look(aLook)
+	}
+	if lead, helper := h.heard("lead"), h.heard("helper"); len(lead) != 1 || len(helper) != 0 {
+		t.Errorf("the lead heard %q, the helper %q", lead, helper)
+	}
+}
+
+// Claude Code knows its models by their own names, and agenity.choices names those of other
+// programs with their source. A lead may use either, and one that is not there is refused.
+func TestTheNameOfAModelOfClaude(t *testing.T) {
+	h := newShiftHouse(t)
+	for _, name := range []string{"claude-haiku-5-5", "claude/claude-haiku-5-5", " claude/claude-haiku-5-5 "} {
+		if got, err := h.r.modelFor("claude-code", name); got != "claude-haiku-5-5" || err != nil {
+			t.Errorf("%q is %q, %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"claude-haiku-9", "claude/claude-haiku-9", "deepseek/deepseek-flash", "claude/"} {
+		if _, err := h.r.modelFor("claude-code", name); err == nil || !strings.Contains(err.Error(), "claude-opus-5-6") || strings.Contains(err.Error(), "deepseek/deepseek-v4") {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	if _, _, err := h.r.SpawnFor(h.caller("lead"), SpawnSpec{Name: "x", AgentSlug: "claude-code", StatSheet: AgentStatSheet{ModelTier: "claude-haiku-9"}}); err == nil || !strings.Contains(err.Error(), "claude-haiku-9") {
+		t.Errorf("one starts on a model that is not there: %v", err)
+	}
+	var got SpawnRequest
+	h.r.spawner = recorder{&got}
+	_, _, _ = h.r.Spawn(SpawnSpec{Name: "y", AgentSlug: "claude-code", Cwd: h.folder, ClaudeTokenID: "work", StatSheet: AgentStatSheet{ModelTier: "claude/claude-haiku-5-5"}})
+	if i := slices.Index(got.Argv, "--model"); i < 0 || got.Argv[i+1] != "claude-haiku-5-5" {
+		t.Errorf("it starts as %q", got.Argv)
+	}
 }

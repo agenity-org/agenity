@@ -13,8 +13,8 @@ import (
 )
 
 // A skill is a text of the library that says how a kind of work is done well. Whoever starts
-// an agent chooses which it gets: the page those of the role, a lead those that fit the piece
-// and the model (docs/adr/0004). The names are kept, the texts are read at every start.
+// an agent chooses which it gets: those of its roles, as many as help its model, or what a lead
+// names because it fits the piece better (docs/adr/0004). The names are kept, the texts are read at every start.
 
 // mostSkills is how many an agent can give to another one. With more of them models did worse.
 const mostSkills = 3

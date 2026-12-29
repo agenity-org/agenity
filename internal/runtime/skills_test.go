@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -96,8 +97,41 @@ func TestTheSkillsOfARoleFollowTheModel(t *testing.T) {
 		if len(spec.roles) != 2 {
 			t.Errorf("%s has the roles %v", model, spec.roles)
 		}
+		if _, info := r.Get(name); info == nil || strings.Join(BuildPeerAgentCard(info).Skills, " ") != want {
+			t.Errorf("%s: its card shows %+v, want %q", model, info, want)
+		}
 	}
 	if r.CheckRoles([]string{"juggler"}) == nil {
 		t.Error("a role that there is not")
+	}
+}
+
+// A lead that says nothing about skills gives those of the roles. It can name others, or say
+// that it wants none.
+func TestAHelperGetsTheSkillsOfItsRolesByItself(t *testing.T) {
+	r := planHouse(t)
+	info, _, err := r.Spawn(SpawnSpec{Name: "lead", AgentSlug: "coder", Team: "x", Role: Role(RoleMemberOrchestrator), Cwd: t.TempDir(), ByPerson: true, Goal: "Make it faster", StatSheet: AgentStatSheet{ModelTier: "house/small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("lead") })
+	for i, c := range []struct {
+		model  string
+		skills []string
+		want   string
+	}{
+		{"house/small", nil, "tdd debugging"},
+		{"house/small", []string{"planning"}, "planning"},
+		{"house/small", []string{}, ""},
+	} {
+		name := fmt.Sprintf("h%d", i)
+		_, _, err := r.SpawnFor(Caller{ID: info.AgentID, Name: "lead"}, SpawnSpec{Name: name, AgentSlug: "coder", Carries: []string{"frontend-developer"}, Skills: c.skills, StatSheet: AgentStatSheet{ModelTier: c.model}})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		t.Cleanup(func() { _ = r.Stop(name) })
+		if _, got := r.Get(name); strings.Join(got.Skills, " ") != c.want {
+			t.Errorf("with %#v on %s it has %q, want %q", c.skills, c.model, got.Skills, c.want)
+		}
 	}
 }
