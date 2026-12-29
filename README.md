@@ -212,7 +212,7 @@ Good for demos and internal use. Known limits:
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. They find each other over the hub `signal.openova.io`, which sees that two of them talk, not what they say; `--hub-url` names another one, such as your own (`cmd/chepherd-hub`).
 - Messages between agents carry text only.
-- The phone app is new and in no app store yet: you build it yourself ([mobile/app](mobile/app/README.md)). It cannot tell you anything while it is closed. The hub `signal.openova.io` has to run this version too before phones find their Agenity over it; until then name one of your own with `--hub-url`.
+- The phone app is new and in no app store yet. For Android each release has it as `Agenity-android.apk`; for the iPhone you build it yourself on a Mac ([mobile/app](mobile/app/README.md)). It cannot tell you anything while it is closed. The hub `signal.openova.io` has to run this version too before phones find their Agenity over it; until then name one of your own with `--hub-url`.
 
 [OpenOva](https://github.com/openova-io/openova/tree/main/products/agenity) packages Agenity for its platform and puts its own sign-in in front.
 

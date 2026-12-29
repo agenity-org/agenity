@@ -12,6 +12,10 @@ const SPEECH = 'What you say is turned into text, so that your agents can read i
 const FACE = 'Only you can open your conversations.';
 const NETWORK = 'When your Agenity is in the same network, the phone talks to it directly.';
 
+// A phone takes a newer app only with a higher number: 0.33.0 is 33000.
+const [major, minor, patch] = version.split('.').map(Number);
+const NUMBER = major * 1_000_000 + minor * 1_000 + patch;
+
 const config: ExpoConfig = {
   name: 'Agenity',
   slug: 'agenity',
@@ -23,7 +27,7 @@ const config: ExpoConfig = {
   backgroundColor: LOOK.light,
   ios: {
     bundleIdentifier: 'org.agenity.app',
-    buildNumber: process.env.BUILD_NUMBER ?? '1',
+    buildNumber: String(NUMBER),
     supportsTablet: true,
     infoPlist: {
       NSLocalNetworkUsageDescription: NETWORK,
@@ -32,11 +36,13 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'org.agenity.app',
-    versionCode: Number(process.env.BUILD_NUMBER ?? '1'),
+    versionCode: NUMBER,
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-front.png', backgroundColor: '#2a63e0' },
     allowBackup: false, // the key of a phone is for this phone alone
     softwareKeyboardLayoutMode: 'resize',
     permissions: ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'],
+    // Libraries ask for these, and the app needs none of them.
+    blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
   },
   web: { bundler: 'metro', output: 'single' }, // for the tests of the screens only
   plugins: [

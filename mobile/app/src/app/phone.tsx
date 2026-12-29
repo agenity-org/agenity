@@ -46,7 +46,7 @@ export default function Phone() {
     finally { busy.current = false; }
   }
   // Somebody has tapped the link on this phone.
-  useEffect(() => { if (link && line.isCode(link) && !used.has(link)) { used.add(link); use(link); } }, [link]);
+  useEffect(() => { if (link?.includes('phone#') && !used.has(link)) { used.add(link); use(link); } }, [link]);
 
   async function scan() {
     setWrong('');
