@@ -4,9 +4,10 @@ import "time"
 
 // builtinSet are the skills that Agenity brings (docs/adr/0004 and 0014). There are two kinds.
 //
-// A practice says how a kind of work is done well. The newest models know that, and do worse
-// when they are told; others gain a lot. So only a model whose entry in the register has a
-// number of skills gets some, and at most so many.
+// A practice says how a kind of work is done well. What good work has is the same for every
+// model and stands in one sentence (Asks). The newest models need no more than that, and do
+// worse when they are told more; others gain from a short text or from the whole one. Which
+// one gets what is measured (internal/fit, docs/adr/0016).
 //
 // House knowledge (House) is what no model can know, because it is about Agenity. Whoever
 // carries the role that names it gets it, on every model.
@@ -29,9 +30,10 @@ func builtinSet() []Skill {
 		}
 	}
 	house := func(s Skill) Skill { s.House = true; return s }
+	practice := func(s Skill, asks, light string) Skill { s.Asks, s.Light = asks, light; return s }
 
 	return []Skill{
-		mk("tdd", "Test first", "TestTube2",
+		practice(mk("tdd", "Test first", "TestTube2",
 			"The failing test first, then the code that makes it pass.",
 			`For every change of behaviour:
 
@@ -41,7 +43,9 @@ func builtinSet() []Skill {
 
 A repair of a fault begins with a test that shows the fault. Never change a test to make it pass, unless what it asks for is wrong; then say so.`,
 			"addyosmani/agent-skills", "engineering", "quality"),
-		mk("code-review", "Review of a change", "GitPullRequest",
+			`Each change of behaviour has a test that fails without it.`,
+			`Write the failing test first, and see it fail for the right reason. Never change a test to make it pass, unless what it asks for is wrong; then say so.`),
+		practice(mk("code-review", "Review of a change", "GitPullRequest",
 			"Look at a change along five questions, and say whether it can go in.",
 			`Read the ticket first, then the whole change, then the code around it. Ask in this order:
 
@@ -53,7 +57,9 @@ A repair of a fault begins with a test that shows the fault. Never change a test
 
 For each finding: file and line, what goes wrong and when, the smallest repair. Leave out what is only taste. End with one line: it can go in, or it cannot because of these findings.`,
 			"addyosmani/agent-skills", "quality", "review"),
-		mk("debugging", "Finding the cause", "Bug",
+			`Each finding names the file, the line, the input that shows it and the smallest repair. At the end stands whether the change can go in.`,
+			`Run the code in your head with nothing, with one, with many and with a failure in the middle. Name only what gives a wrong result, with the line and the input that shows it.`),
+		practice(mk("debugging", "Finding the cause", "Bug",
 			"Find the cause of a fault before you change anything.",
 			`1. Make it happen again, with as little as possible. Write down the command.
 2. Read the first error, not the last one. The later ones mostly follow from it.
@@ -63,7 +69,9 @@ For each finding: file and line, what goes wrong and when, the smallest repair. 
 
 After three wrong ideas stop, write down what you know for certain, and ask.`,
 			"agenity", "engineering", "quality"),
-		mk("security-review", "Review for safety", "ShieldAlert",
+			`The cause is shown before anything is changed, and a test shows the fault.`,
+			`Make it happen again first. Read the first error, not the last one. Repair the cause, not the place where it shows.`),
+		practice(mk("security-review", "Review for safety", "ShieldAlert",
 			"Look for what somebody could do who should not.",
 			`Go through each place where something comes in from outside: requests, files, addresses, names, answers of other services, text that a model reads.
 
@@ -75,7 +83,9 @@ After three wrong ideas stop, write down what you know for certain, and ask.`,
 
 For each finding: how one does it, what one gets, how bad it is (serious, middling, small), the smallest repair.`,
 			"addyosmani/agent-skills", "quality", "security"),
-		mk("planning", "Planning", "ListChecks",
+			`Each finding says how somebody would do it, what they would get, and the smallest repair.`,
+			`Follow each thing that comes from outside to where it is used: a command, a query, a path, a page, an address. Ask who may do this, and where that is checked.`),
+		practice(mk("planning", "Planning", "ListChecks",
 			"Cut a goal into steps that can be checked.",
 			`1. Say the goal in one sentence, and how one sees that it is reached.
 2. List the steps in the order in which they need each other, at most fifteen. For each one: what is there afterwards, and the command or the look that shows it.
@@ -84,7 +94,9 @@ For each finding: how one does it, what one gets, how bad it is (serious, middli
 
 What fits into one change with one test needs no plan. When a step shows that the plan is wrong, change the plan first.`,
 			"affaan-m/ECC", "engineering", "planning"),
-		mk("spec-driven", "Writing down what is wanted", "FileText",
+			`Each step has something that shows that it is done.`,
+			`Put the steps in the order in which they need each other, and do the one that is most likely to go wrong as early as possible.`),
+		practice(mk("spec-driven", "Writing down what is wanted", "FileText",
 			"Turn a wish into something that can be checked.",
 			`1. Write what somebody can do afterwards, in their words.
 2. Write how one sees that it works: for each point one line "when ..., then ...". Also what happens when something is wrong or missing.
@@ -93,7 +105,9 @@ What fits into one change with one test needs no plan. When a step shows that th
 
 Build only what stands there. When something new comes up, it becomes a point of its own and not a silent part of this one.`,
 			"addyosmani/agent-skills", "product", "planning"),
-		mk("api-design", "Interfaces", "Plug",
+			`What is wanted stands in sentences that somebody can check, also for what is wrong or missing.`,
+			`One line for each point: "when ..., then ...". Write down too what it does not do, and what is open.`),
+		practice(mk("api-design", "Interfaces", "Plug",
 			"Settle an interface before it is built, and keep it afterwards.",
 			`Write the interface down before anybody builds: the names, what goes in, what comes out, what each error looks like, with one example each.
 
@@ -104,7 +118,9 @@ Build only what stands there. When something new comes up, it becomes a point of
 
 Keep the description in the repository, and a test that compares it with what the program does.`,
 			"affaan-m/ECC", "engineering", "api"),
-		mk("e2e-testing", "Trying it as a user", "TestTube2",
+			`The interface is written down before it is built: the names, what goes in, what comes out, each error. Later it is only added to.`,
+			`Use the words and the shape of errors that the repository has. What is asked twice does no harm. Lists have an end and a way to the next part.`),
+		practice(mk("e2e-testing", "Trying it as a user", "TestTube2",
 			"Use the whole thing as a user does, in a real browser and against the real program.",
 			`1. Start it as a new user finds it: empty, nothing signed in, nothing left from before.
 2. Go the usual way from beginning to end, and look at each page. Take a picture where something is wrong.
@@ -114,6 +130,8 @@ Keep the description in the repository, and a test that compares it with what th
 
 Make a test of each fault and of the usual way. It finds things by what a user reads, and waits for something to appear, never for a time.`,
 			"agenity", "quality", "qa"),
+			`The usual way and those that go wrong were tried against the real program, as a user tries them.`,
+			`Start it as a new user finds it. Go the usual way. Then nothing typed, far too much typed, back, a reload in the middle, a phone, no connection.`),
 		house(mk("token-economy", "Token economy", "Coins",
 			"Reach the goal with little money and with what the subscriptions still have: which model for which piece, when to change the subscription, what costs too much.",
 			"Look with `agenity.economy` before pieces are given out, after each finished piece, and when it says that something is nearly used up. It says for each subscription how full its limits are, when they are fresh again and for how long they last at the speed of now; and for each agent, what it has used: `usd_used` is money, `worth_usd` is what its work on a subscription would cost by use, so that both can be compared.\n\n"+

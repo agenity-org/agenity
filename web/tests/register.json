@@ -302,13 +302,11 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
-     "limits": {},
-     "skills": 3
+     "limits": {}
     },
     {
      "id": "qwen3-coder",
-     "limits": {},
-     "skills": 3
+     "limits": {}
     }
    ],
    "accounts": []
@@ -349,8 +347,7 @@
       "fix": 1,
       "lead": 1,
       "review": 0.96
-     },
-     "skills": 3
+     }
     },
     {
      "id": "deepseek-v4-pro",
@@ -377,8 +374,7 @@
       "fix": 1,
       "lead": 0.95,
       "review": 0.96
-     },
-     "skills": 3
+     }
     }
    ],
    "accounts": []
@@ -476,13 +472,11 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
-     "limits": {},
-     "skills": 3
+     "limits": {}
     },
     {
      "id": "qwen3-coder",
-     "limits": {},
-     "skills": 3
+     "limits": {}
     }
    ],
    "accounts": []

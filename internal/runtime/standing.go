@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -223,7 +224,8 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		spec.Team, spec.Role = is.Team, is.Role
 		r.mu.Lock()
 		if d := r.desired[is.id]; d != nil {
-			spec.place, spec.Skills, spec.Carries = d.place, d.spec.Skills, d.spec.Carries
+			spec.place, spec.Skills, spec.Carries, spec.trial = d.place, d.spec.Skills, d.spec.Carries, d.spec.trial
+			spec.runsOn = cmp.Or(spec.runsOn, d.runsOn, d.spec.StatSheet.ModelTier)
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal
 			}
@@ -240,10 +242,13 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		r.mu.Unlock()
 	}
 	spec.roles = r.rolesOf(spec)
-	spec.skills = r.skillsOf(spec)
+	spec.skills, spec.asks = r.skillsOf(spec)
 	loaded := make([]string, len(spec.skills))
 	for i, one := range spec.skills {
 		loaded[i] = one.ID
+		if one.Version != "" {
+			loaded[i] += " (" + one.Version + ")"
+		}
 	}
 	r.mu.Lock()
 	if d := r.wantedLocked(spec.Name); d != nil {

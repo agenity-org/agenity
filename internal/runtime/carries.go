@@ -7,9 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/roles"
-	"github.com/agenity-org/agenity/internal/skills"
 )
 
 // Roles are not agents (docs/adr/0014). A role is a responsibility, and there are the same
@@ -190,6 +188,9 @@ func rolesText(spec SpawnSpec) string {
 		b.WriteString(strings.Join(short, "\n") + "\n\n")
 	}
 	b.WriteString(othersText(spec))
+	if len(spec.asks) > 0 {
+		b.WriteString("What good work has here, whoever does it:\n\n- " + strings.Join(spec.asks, "\n- ") + "\n\n")
+	}
 	return b.String()
 }
 
@@ -199,7 +200,9 @@ func othersText(spec SpawnSpec) string {
 	if spec.Goal != "" { // a lead gives the roles away, it knows
 		return ""
 	}
-	mine := func(id string) bool { return slices.ContainsFunc(spec.roles, func(one roles.Role) bool { return one.ID == id }) }
+	mine := func(id string) bool {
+		return slices.ContainsFunc(spec.roles, func(one roles.Role) bool { return one.ID == id })
+	}
 	name := func(ids func(roles.Role) []string) string {
 		var names []string
 		for _, one := range spec.roles {
@@ -222,60 +225,21 @@ func othersText(spec SpawnSpec) string {
 // roleNames are those of the roles that Agenity brings. The person is reached over the lead.
 var roleNames = roles.Names()
 
-// skillsThatHelp is how many skills help the model of an agent, as its entry in the register
-// says. The newest models do as well or better without.
-func (r *Runtime) skillsThatHelp(spec SpawnSpec) int {
-	program, _ := register.Current().Program(spec.AgentSlug)
-	choice := cmp.Or(r.modelOf(program, spec), r.firstModel(program))
-	if source, ok := sourceOf(program, choice); ok {
-		return min(source.model.Skills, mostSkills)
-	}
-	for _, s := range register.Current().Providers { // a program with a sign-in of its own
-		if register.Fits(program, s) != register.Own {
-			continue
-		}
-		for i, m := range s.Models {
-			if m.ID == choice || choice == "" && i == 0 {
-				return min(m.Skills, mostSkills)
-			}
-		}
-	}
-	return 0
-}
-
-// isPractice says whether a skill tells how a kind of work is done well, which a model may
-// know already. What a person wrote, and what is about Agenity, no model knows.
-func isPractice(one skills.Skill) bool { return one.ReadOnly && !one.House }
-
-// skillsThatFit are the skills of a new agent: those that its roles name, as many as help its
-// model. Whoever starts it and names some gets them, but for those that do not help.
+// skillsThatFit are the skills of a new agent: those that its roles name, or those that whoever
+// starts it names. How much of each it gets follows from its model at each start (skillsOf).
 func (r *Runtime) skillsThatFit(spec SpawnSpec) []string {
-	want := spec.Skills
-	if len(want) == 0 {
-		for _, one := range r.roleLibrary() {
-			if slices.Contains(spec.Carries, one.ID) {
-				want = append(want, one.DefaultSkills...)
+	if len(spec.Skills) > 0 {
+		return spec.Skills
+	}
+	var want []string
+	for _, one := range r.roleLibrary() {
+		if slices.Contains(spec.Carries, one.ID) {
+			for _, id := range one.DefaultSkills {
+				if !slices.Contains(want, id) {
+					want = append(want, id)
+				}
 			}
 		}
 	}
-	library, err := skills.NewStore(r.stateDir)
-	if err != nil {
-		return nil
-	}
-	all, _ := library.List(skills.ListOpts{})
-	var get []string
-	practices, most := 0, r.skillsThatHelp(spec)
-	for _, id := range want {
-		i := slices.IndexFunc(all, func(one skills.Skill) bool { return one.ID == id })
-		if i < 0 || slices.Contains(get, id) || all[i].House { // skillsOf adds what is about Agenity
-			continue
-		}
-		if isPractice(all[i]) {
-			if practices++; practices > most {
-				continue
-			}
-		}
-		get = append(get, id)
-	}
-	return get
+	return want
 }

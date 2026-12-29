@@ -1,0 +1,64 @@
+# How much of a skill a model needs: none, light or full (docs/adr/0016). A model that does not
+# stand here gets the full text until it is measured. An entry without a skill is for all that
+# have none of their own, and without a program for every one.
+#
+# counts: small pieces of code, nine of twelve with one planted fault. found: of the planted ones;
+# wrong: pieces where it named something that is right. The level follows from them (Decide).
+
+- models: [claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2, claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5]
+  level: none
+  on: 2026-12-27
+  why: Its maker took most instructions out of its own program, because the model does as well or better without, and advises to do the same with skills.
+
+- skill: code-review
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-29
+  counts: {none: {found: 33, of: 35, wrong: 5, tried: 46}, light: {found: 32, of: 32, wrong: 5, tried: 43}, full: {found: 27, of: 30, wrong: 6, tried: 42}}
+
+- skill: code-review
+  models: [glm-5, zai.glm-5]
+  level: light
+  on: 2026-12-29
+  counts: {none: {found: 24, of: 27, wrong: 5, tried: 36}, light: {found: 25, of: 27, wrong: 2, tried: 36}, full: {found: 26, of: 27, wrong: 5, tried: 36}}
+
+- skill: code-review
+  models: [kimi-k2.5, moonshotai.kimi-k2.5]
+  level: none
+  on: 2026-12-29
+  counts: {none: {found: 27, of: 27, wrong: 5, tried: 36}, light: {found: 25, of: 27, wrong: 3, tried: 36}, full: {found: 27, of: 27, wrong: 7, tried: 36}}
+
+- skill: code-review
+  models: [qwen3-coder-next, qwen.qwen3-coder-next]
+  level: light
+  on: 2026-12-29
+  counts: {none: {found: 23, of: 26, wrong: 7, tried: 35}, light: {found: 20, of: 26, wrong: 1, tried: 34}, full: {found: 23, of: 26, wrong: 7, tried: 33}}
+
+- skill: code-review
+  models: [deepseek-v3.2, deepseek.v3.2]
+  level: light
+  on: 2026-12-29
+  counts: {none: {found: 24, of: 27, wrong: 11, tried: 36}, light: {found: 24, of: 26, wrong: 5, tried: 33}, full: {found: 22, of: 25, wrong: 12, tried: 34}}
+
+# From here on measured by Agenity itself, two rounds with real agents.
+
+- skill: security-review
+  program: opencode
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-29
+  counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+
+- skill: debugging
+  program: opencode
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-29
+  counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+
+- skill: debugging
+  program: claude-code
+  models: [claude-haiku-5-5]
+  level: light
+  on: 2026-12-29
+  counts: {none: {found: 16, of: 18, wrong: 2, tried: 24}, light: {found: 18, of: 18, wrong: 1, tried: 24}, full: {found: 18, of: 18, wrong: 1, tried: 24}}

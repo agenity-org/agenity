@@ -349,6 +349,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/grants", s.grantsRoot)
 	mux.HandleFunc("/api/v1/grants/", s.grantByID)
 	// #194 — Skill Library
+	s.skillFitRoutes(mux)
 	mux.HandleFunc("/api/v1/skills", s.skillsRoot)
 	mux.HandleFunc("/api/v1/skills/", s.skillByID)
 	// #194 — Role catalog

@@ -8,44 +8,64 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/skills"
 )
 
 // A skill is a text of the library that says how a kind of work is done well. Whoever starts
-// an agent chooses which it gets: those of its roles, as many as help its model, or what a lead
-// names because it fits the piece better (docs/adr/0004). The names are kept, the texts are read at every start.
+// an agent chooses which it gets: those of its roles, or what a lead names because it fits the
+// piece better (docs/adr/0004). How much of each follows from its model (skill_fit.go). The names are kept, the texts are read at every start.
 
 // mostSkills is how many an agent can give to another one. With more of them models did worse.
 const mostSkills = 3
 
-// skillsOf are the skills of an agent that are in the library now: those that were chosen for
-// it, and what its roles have to know about Agenity.
-func (r *Runtime) skillsOf(spec SpawnSpec) (have []skills.Skill) {
+// skillsOf are the skills of an agent now, and what those of its roles ask for. What a person
+// wrote and what is about Agenity it gets as it is. Of the others, how much its model needs:
+// nothing, the light text or the whole one, and at most mostSkills of them.
+func (r *Runtime) skillsOf(spec SpawnSpec) (have []skills.Skill, asks []string) {
 	if len(spec.Skills) == 0 && len(spec.roles) == 0 {
-		return nil
+		return nil, nil
 	}
 	library, err := skills.NewStore(r.stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-skills] %s starts without its skills: %v\n", spec.Name, err)
-		return nil
+		return nil, nil
 	}
 	all, err := library.List(skills.ListOpts{})
+	table, model, practices := r.fitTable(), r.modelNow(spec), 0
 	for _, id := range spec.Skills {
 		i := slices.IndexFunc(all, func(one skills.Skill) bool { return one.ID == id })
 		if i < 0 || !filepath.IsLocal(id) || strings.TrimSpace(all[i].EffectiveBody()) == "" {
 			fmt.Fprintf(os.Stderr, "[agenity-skills] %s starts without the skill %q: it is not in the library (%v)\n", spec.Name, id, err)
 			continue
 		}
-		have = append(have, all[i])
+		one := all[i]
+		if one.House { // comes with the role
+			continue
+		}
+		if isPractice(one) {
+			switch level := cmp.Or(spec.trial, table.For(id, spec.AgentSlug, model).Level); {
+			case level == fit.None || practices == mostSkills:
+				continue
+			case level == fit.Light && one.Light != "":
+				one.PromptOverride, one.Version = one.Light, string(fit.Light)
+			}
+			practices++
+		}
+		have = append(have, one)
 	}
 	for _, one := range all {
-		names := func(role roles.Role) bool { return slices.Contains(role.DefaultSkills, one.ID) }
-		if one.House && !slices.Contains(spec.Skills, one.ID) && slices.ContainsFunc(spec.roles, names) {
+		if !slices.ContainsFunc(spec.roles, func(role roles.Role) bool { return slices.Contains(role.DefaultSkills, one.ID) }) {
+			continue
+		}
+		if one.House {
 			have = append(have, one)
+		} else if one.Asks != "" {
+			asks = append(asks, one.Name+": "+one.Asks)
 		}
 	}
-	return have
+	return have, asks
 }
 
 // skillChoices are the skills that a lead can give. What is about Agenity comes with the role.
@@ -64,9 +84,8 @@ func (r *Runtime) skillChoices() []SkillChoice {
 	return all
 }
 
-// checkSkills says what is wrong with the skills that an agent chose for another one on that
-// program and model.
-func (r *Runtime) checkSkills(ids []string, program, model string) error {
+// checkSkills says what is wrong with the skills that an agent chose for another one.
+func (r *Runtime) checkSkills(ids []string) error {
 	if len(ids) > mostSkills {
 		return fmt.Errorf("skills: at most %d, those that fit the piece best. More make the work worse", mostSkills)
 	}
@@ -78,22 +97,6 @@ func (r *Runtime) checkSkills(ids []string, program, model string) error {
 		if !slices.ContainsFunc(have, func(one SkillChoice) bool { return one.ID == id }) {
 			return fmt.Errorf("skills: there is no %q. agenity.choices names those that are there", id)
 		}
-	}
-	practices := 0
-	if library, err := skills.NewStore(r.stateDir); err == nil {
-		all, _ := library.List(skills.ListOpts{})
-		for _, one := range all {
-			if slices.Contains(ids, one.ID) && isPractice(one) {
-				practices++
-			}
-		}
-	}
-	most := r.skillsThatHelp(SpawnSpec{AgentSlug: program, StatSheet: AgentStatSheet{ModelTier: model}})
-	switch name := cmp.Or(model, program); {
-	case practices > 0 && most == 0:
-		return fmt.Errorf("skills: %s works as well or better without: agenity.choices names no number of skills for it. Leave them out. Only those that a person wrote help every model", name)
-	case practices > most:
-		return fmt.Errorf("skills: at most %d help %s", most, name)
 	}
 	return nil
 }

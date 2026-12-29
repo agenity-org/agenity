@@ -495,6 +495,34 @@ test.describe('a lead decides', () => {
     await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
   });
 
+  // The accounts are slow to come, and the person is not.
+  for (const account of [true, false]) {
+    test(`who presses Enter before the page knows the accounts ${account ? 'is heard' : 'is asked for one, and keeps the words'}`, async ({ page }) => {
+      api.installed = [HOUSE];
+      if (account) api.vault = [{ id: 'h1', label: 'my key', provider: 'house-api' }];
+      else api.installed = [];
+      let go = () => {};
+      const slow = new Promise<void>((done) => { go = done; });
+      await page.route('**/api/v1/vault', async (route) => { await slow; await route.continue(); });
+      await open(page);
+      const start = page.getByTestId('ws-start');
+      await start.getByRole('textbox').fill('Repair the login');
+      await start.getByRole('textbox').press('Enter');
+      await expect(start.getByRole('button', { name: 'Your lead is starting…' })).toBeDisabled();
+      expect(api.launched).toEqual([]);
+      go();
+      if (account) {
+        await expect.poll(() => api.launched.length).toBe(1);
+        expect(api.launched[0]).toMatchObject({ goal: 'Repair the login', claude_token_id: 'h1' });
+      } else {
+        await expect(start.getByRole('heading', { name: /First connect your account/ })).toBeVisible();
+        await expect(start.getByRole('textbox').first()).toHaveValue('Repair the login');
+        await expect(start.getByRole('textbox').first()).toBeEnabled();
+        expect(api.launched).toEqual([]);
+      }
+    });
+  }
+
   test('the person takes another model, code that is there, and allows its settings', async ({ page }) => {
     api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
     api.sessions = [agent('lead', { team: 'first', plan: { goal: 'x' } })];

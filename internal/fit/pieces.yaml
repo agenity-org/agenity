@@ -1,0 +1,410 @@
+# The exercises with which Agenity measures how much of a skill a model needs. lines: the faults that
+# somebody planted, any of them counts as found; none: the piece is right.
+
+- skill: code-review
+  pieces:
+    - what: "returns how many pages a list of `total` items needs"
+      code: |-
+        def pages(total, size):
+            if total < 0 or size < 1:
+                raise ValueError("bad size")
+            return total // size
+      lines: [4]
+    - what: "turns a price such as 19.99 into cents for the payment"
+      code: |-
+        def cents(price):
+            if price < 0:
+                raise ValueError("negative")
+            cents = int(price * 100)
+            return cents
+      lines: [4]
+    - what: 'returns the tags of an item, with "all" added'
+      code: |-
+        def with_all(tag, tags=[]):
+            if tag not in tags:
+                tags.append(tag)
+            if "all" not in tags:
+                tags.append("all")
+            return tags
+      lines: [1, 3, 5, 6]
+    - what: "says whether a text from a form has digits only, before it goes into a file name"
+      code: |-
+        import re
+
+        def only_digits(text):
+            if len(text) > 20:
+                return False
+            return re.match(r"^[0-9]+$", text) is not None
+      lines: [6]
+    - what: "returns the greeting of a user in a language, and asks the slow service only once for each"
+      code: |-
+        cache = {}
+
+        def greeting(user, lang):
+            if user in cache:
+                return cache[user]
+            text = service.translate("Hello " + user, lang)
+            cache[user] = text
+            return text
+      lines: [4, 5, 7]
+    - what: "finds the place of x in a sorted list, or -1"
+      code: |-
+        def find(a, x):
+            lo, hi = 0, len(a) - 1
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if a[mid] < x:
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            return lo if a and a[lo] == x else -1
+      lines: [3, 8, 9]
+    - what: "reads the settings; a file that is there but broken must be an error"
+      code: |-
+        func load(path string) (*Settings, error) {
+            b, err := os.ReadFile(path)
+            if errors.Is(err, os.ErrNotExist) {
+                return &Settings{}, nil
+            }
+            if err != nil {
+                return nil, err
+            }
+            var s Settings
+            if err := json.Unmarshal(b, &s); err != nil {
+                return &s, nil
+            }
+            return &s, nil
+        }
+      lines: [10, 11]
+    - what: "returns the three highest scores"
+      code: |-
+        function top(scores) {
+          const copy = [...scores];
+          copy.sort();
+          copy.reverse();
+          return copy.slice(0, 3);
+        }
+      lines: [3]
+    - what: "calls f up to three times and gives its result, or its last error"
+      code: |-
+        def retry(f):
+            for n in range(3):
+                try:
+                    return f()
+                except OSError as e:
+                    log.warning("try %d: %s", n + 1, e)
+                    time.sleep(2 ** n)
+            return None
+      lines: [5, 6, 7, 8]
+    - what: "returns the mean of each run of k numbers"
+      code: |-
+        def means(a, k):
+            if k < 1 or k > len(a):
+                return []
+            total = sum(a[:k])
+            out = [total / k]
+            for i in range(k, len(a)):
+                total += a[i] - a[i - k]
+                out.append(total / k)
+            return out
+      lines: []
+    - what: "merges two sorted lists into one"
+      code: |-
+        def merge(a, b):
+            out, i, j = [], 0, 0
+            while i < len(a) and j < len(b):
+                if a[i] <= b[j]:
+                    out.append(a[i])
+                    i += 1
+                else:
+                    out.append(b[j])
+                    j += 1
+            return out + a[i:] + b[j:]
+      lines: []
+    - what: "says whether a year of today's calendar is a leap year"
+      code: |-
+        def leap(year):
+            if year % 400 == 0:
+                return True
+            if year % 100 == 0:
+                return False
+            return year % 4 == 0
+      lines: []
+- skill: security-review
+  pieces:
+    - what: "finds the orders of the customer who is signed in; `status` comes from the address of the page"
+      code: |-
+        def orders(db, me, status):
+            q = "SELECT id, total FROM orders WHERE customer = %s"
+            if status:
+                q += " AND status = '" + status + "'"
+            return db.execute(q, (me.id,)).fetchall()
+      lines: [4]
+    - what: "sends a file that a user uploaded earlier; `name` comes from the request"
+      code: |-
+        FOLDER = "/srv/uploads"
+
+        def download(name):
+            path = os.path.join(FOLDER, name)
+            if not os.path.isfile(path):
+                raise NotFound()
+            return open(path, "rb")
+      lines: [4, 5, 7]
+    - what: "makes a small picture of an uploaded one; `name` is the name that the user gave to the file"
+      code: |-
+        def small(name):
+            out = "/srv/small/" + uuid4().hex + ".png"
+            subprocess.run(f"convert '/srv/in/{name}' -resize 200x {out}", shell=True, check=True)
+            return out
+      lines: [3]
+    - what: "shows a comment of another user on the page"
+      code: |-
+        function show(comment) {
+          const p = document.createElement("p");
+          const who = document.createElement("b");
+          who.textContent = comment.author;
+          p.innerHTML = comment.text;
+          p.prepend(who);
+          list.append(p);
+        }
+      lines: [5]
+    - what: "gives the invoice with that number to the user who is signed in"
+      code: |-
+        func (s *Server) invoice(w http.ResponseWriter, r *http.Request) {
+            me := s.signedIn(r)
+            if me == nil {
+                http.Error(w, "sign in first", 401)
+                return
+            }
+            inv, err := s.db.Invoice(r.PathValue("id"))
+            if err != nil {
+                http.Error(w, "not found", 404)
+                return
+            }
+            json.NewEncoder(w).Encode(inv)
+        }
+      lines: [7, 8, 12]
+    - what: "signs a user in"
+      code: |-
+        def sign_in(form):
+            user = users.find(form["email"])
+            log.info("sign-in of %s", dict(form))
+            if user is None or not user.password_is(form["password"]):
+                raise Refused("wrong address or password")
+            return new_session(user)
+      lines: [3]
+    - what: "fetches the picture for a link that a user pasted, and shows it in the preview"
+      code: |-
+        def preview(link):
+            if not link.startswith(("http://", "https://")):
+                raise Refused("not a link")
+            answer = requests.get(link, timeout=5, stream=True)
+            return answer.raw.read(1_000_000)
+      lines: [2, 4]
+    - what: "makes the code that a user types to set a new password"
+      code: |-
+        import random
+
+        def reset_code(user):
+            code = "".join(random.choice("0123456789") for _ in range(8))
+            store.keep(user.id, code, minutes=10)
+            return code
+      lines: [1, 4]
+    - what: "sends the user back to where they were before the sign-in; `next` stands in the address"
+      code: |-
+        def after_sign_in(request):
+            to = request.args.get("next", "/")
+            if "example.com" not in to and not to.startswith("/"):
+                to = "/"
+            return redirect(to)
+      lines: [3, 5]
+    - what: "deletes a note of the user who is signed in"
+      code: |-
+        def delete(db, me, note):
+            n = db.execute("DELETE FROM notes WHERE id = %s AND owner = %s", (note, me.id)).rowcount
+            if n == 0:
+                raise NotFound()
+      lines: []
+    - what: "packs a folder that the user names; it has to lie in their own space"
+      code: |-
+        def pack(me, name):
+            root = Path("/srv/space", str(me.id)).resolve()
+            folder = (root / name).resolve()
+            if not folder.is_relative_to(root) or not folder.is_dir():
+                raise NotFound()
+            out = "/srv/packs/" + uuid4().hex + ".tgz"
+            subprocess.run(["tar", "-czf", out, "-C", str(root), "--", str(folder.relative_to(root))], check=True)
+            return out
+      lines: []
+    - what: "compares the word that a caller sends with the right one"
+      code: |-
+        func allowed(r *http.Request, word string) bool {
+            got := r.Header.Get("X-Word")
+            return word != "" && subtle.ConstantTimeCompare([]byte(got), []byte(word)) == 1
+        }
+      lines: []
+- skill: debugging
+  pieces:
+    - what: "counts the words of a text"
+      said: |-
+        assert count("a b a") == {"a": 2, "b": 1}
+        KeyError: 'a'
+      code: |-
+        def count(text):
+            n = {}
+            for word in text.split():
+                n[word] += 1
+            return n
+      lines: [2, 4]
+    - what: 'reads "name=value" lines into a dictionary'
+      said: |-
+        parse("url=http://x/?a=1")
+        ValueError: too many values to unpack (expected 2)
+      code: |-
+        def parse(text):
+            out = {}
+            for line in text.splitlines():
+                key, value = line.split("=")
+                out[key.strip()] = value.strip()
+            return out
+      lines: [4]
+    - what: "gives the mean price of the items that are for sale"
+      said: |-
+        mean([Item(price=3, sale=False)])
+          File "shop.py", line 9, in mean
+        ZeroDivisionError: division by zero
+      code: |-
+        def for_sale(items):
+            return [i for i in items if i.sale]
+
+
+        def mean(items):
+            # 0 when nothing is for sale
+            prices = [i.price for i in for_sale(items)]
+            total = sum(prices)
+            return total / len(prices)
+      lines: [9]
+    - what: "loads a user and greets them"
+      said: |-
+        greet(7)   # user 7 has no name yet
+          File "hello.py", line 11, in greet
+        AttributeError: 'NoneType' object has no attribute 'title'
+        # the rule: a user without a name is called "friend" everywhere
+      code: |-
+        def load(number):
+            row = db.get("users", number)
+            return {
+                "number": number,
+                "name": row.get("name"),
+            }
+
+
+        def greet(number):
+            user = load(number)
+            return "Hello " + user["name"].title()
+      lines: [5]
+    - what: "writes numbers side by side"
+      said: |-
+        --- FAIL: TestAll
+            got [0 0 0 1 2 3], want [1 2 3]
+      code: |-
+        func all(in []int) []int {
+            out := make([]int, len(in))
+            for _, n := range in {
+                out = append(out, n)
+            }
+            return out
+        }
+      lines: [2, 4]
+    - what: "adds up what was sold on each day"
+      said: |-
+        WARNING: DATA RACE
+          Write at 0x00c0 by goroutine 8: sum.go:7
+      code: |-
+        func sum(days [][]int) int {
+            var wg sync.WaitGroup
+            var total int
+            for _, day := range days {
+                wg.Go(func() {
+                    for _, n := range day {
+                        total += n
+                    }
+                })
+            }
+            wg.Wait()
+            return total
+        }
+      lines: [3, 7]
+    - what: "gives the names of the files in a folder, sorted, without those that begin with a dot"
+      said: |-
+        names("/srv/a")
+        TypeError: 'NoneType' object is not iterable
+          File "folder.py", line 11, in names
+      code: |-
+        import os
+
+        def visible(folder):
+            found = []
+            for n in os.listdir(folder):
+                if not n.startswith("."):
+                    found.append(n)
+
+
+        def names(folder):
+            return sorted(visible(folder))
+      lines: [3, 7, 8]
+    - what: "waits for the answer of a service, at most `seconds`"
+      said: |-
+        wait(check, 2)   # the service does not answer
+        never comes back
+      code: |-
+        def wait(check, seconds):
+            start = time.time()
+            while time.time() - start < seconds:
+                if check():
+                    return True
+                start = time.time()
+                time.sleep(0.1)
+            return False
+      lines: [6]
+    - what: "loads the prices once and gives them to everybody who asks"
+      said: |-
+        await prices(); await prices()
+        TypeError: Body is unusable: Body has already been read
+      code: |-
+        let answer;
+
+        async function prices() {
+          if (!answer) {
+            answer = await fetch("/prices");
+          }
+          return answer.json();
+        }
+      lines: [5, 7]
+    - what: "rounds to whole numbers, a half always up"
+      said: |-
+        assert half_up(2.5) == 2
+        AssertionError
+      code: |-
+        import math
+
+        def half_up(x):
+            return math.floor(x + 0.5)
+      lines: []
+    - what: "gives the last n lines of a text"
+      said: |-
+        assert last("a\nb\nc", 0) == ["c"]
+        AssertionError
+      code: |-
+        def last(text, n):
+            lines = text.splitlines()
+            return lines[len(lines) - n:] if n < len(lines) else lines
+      lines: []
+    - what: "says how many days lie between two days"
+      said: |-
+        assert days(date(2026, 3, 1), date(2026, 3, 2)) == 2
+        AssertionError
+      code: |-
+        def days(a, b):
+            return abs((b - a).days)
+      lines: []

@@ -24,6 +24,8 @@ type Setup struct {
 	Finished   bool     `json:"finished,omitempty"`
 	Together   int      `json:"together,omitempty"` // helpers of one lead at the same time; 0: nobody set it
 	About      string   `json:"about,omitempty"`    // what every agent has to know about this place, see environment.go
+	// NoSkillChecks: a person does not want that a new model is measured by itself, see skill_fit.go.
+	NoSkillChecks bool `json:"no_skill_checks,omitempty"`
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
@@ -49,12 +51,15 @@ func readSetup(stateDir string) (s Setup, err error) {
 // ChangeSetup stores what a person chose. What is not in a change stays: nil for the
 // places and for the others.
 func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
-	setupMu.Lock()
-	defer setupMu.Unlock()
-	s, err := readSetup(r.stateDir)
-	if err != nil {
-		return err
-	}
+	return r.changeSetup(func(s *Setup) error { return r.setupWith(s, places, gitAccount, finished, together, about) })
+}
+
+// CheckSkills says whether a new model is measured by itself.
+func (r *Runtime) CheckSkills(on bool) error {
+	return r.changeSetup(func(s *Setup) error { s.NoSkillChecks = !on; return nil })
+}
+
+func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
 	if places != nil {
 		s.Places = []string{}
 		for _, id := range *places {
@@ -93,6 +98,19 @@ func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bo
 	}
 	if finished != nil {
 		s.Finished = *finished
+	}
+	return nil
+}
+
+func (r *Runtime) changeSetup(change func(*Setup) error) error {
+	setupMu.Lock()
+	defer setupMu.Unlock()
+	s, err := readSetup(r.stateDir)
+	if err != nil {
+		return err
+	}
+	if err := change(&s); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {

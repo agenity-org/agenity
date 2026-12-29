@@ -657,6 +657,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	signal.Notify(stop, ends...)
 	rt.StartVoice()
+	rt.KeepSkillsMeasured()
 	rt.StartBuiltInGit(false)
 	for _, note := range rt.EnvironmentNotes() { // before the first agent has what they are about
 		fmt.Fprintln(os.Stderr, "note: "+note)

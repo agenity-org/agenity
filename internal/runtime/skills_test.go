@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/fit"
 )
 
 // What a lead chooses for a helper is in its briefing, for each kind of program, and also when
@@ -32,10 +34,6 @@ func TestAnAgentHasTheSkillsThatWereChosenForIt(t *testing.T) {
 		if err := helper("refused", skills...); err == nil || !strings.Contains(err.Error(), say) {
 			t.Errorf("%v: %v, want it refused with %q", skills, err, say)
 		}
-	}
-	_, _, err = r.SpawnFor(first, SpawnSpec{Name: "refused", AgentSlug: "coder", Team: "x", Skills: []string{"tdd"}, StatSheet: AgentStatSheet{ModelTier: "house/big"}})
-	if err == nil || !strings.Contains(err.Error(), "house/big works as well or better without") {
-		t.Errorf("a skill for a model that needs none: %v", err)
 	}
 	if err := helper("one", "tdd", "debugging"); err != nil {
 		t.Fatal(err)
@@ -76,10 +74,23 @@ func TestAnAgentHasTheSkillsThatWereChosenForIt(t *testing.T) {
 	}
 }
 
-// An agent of a person gets the skills that its roles name, as many as help its model, and what
-// is about Agenity on every model.
+// An agent of a person gets the skills that its roles name, each in the version that its model
+// needs, and what is about Agenity on every model. What good work has every one of them reads.
 func TestTheSkillsOfARoleFollowTheModel(t *testing.T) {
 	r := planHouse(t)
+	for _, skill := range []string{"tdd", "debugging"} {
+		if err := r.ChooseSkillFit(skill, "", "house/big", fit.None); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.ChooseSkillFit("debugging", "coder", "small", fit.Light); err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{"token-economy", "juggling"} {
+		if r.ChooseSkillFit(wrong, "", "house/big", fit.None) == nil {
+			t.Errorf("a person can take away %s", wrong)
+		}
+	}
 	for model, want := range map[string]string{"house/small": "tdd debugging token-economy", "house/big": "token-economy"} {
 		name := strings.TrimPrefix(model, "house/")
 		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "coder", Cwd: t.TempDir(), ByPerson: true, Carries: []string{"frontend-developer", "finance-manager"}, StatSheet: AgentStatSheet{ModelTier: model}}); err != nil {
@@ -97,6 +108,14 @@ func TestTheSkillsOfARoleFollowTheModel(t *testing.T) {
 		if len(spec.roles) != 2 {
 			t.Errorf("%s has the roles %v", model, spec.roles)
 		}
+		text := rolesText(spec)
+		if !strings.Contains(text, "- Test first: Each change of behaviour has a test") || strings.Contains(text, "Review of a change:") {
+			t.Errorf("%s reads this about good work: %s", model, text)
+		}
+		if model == "house/small" && (spec.skills[1].EffectiveBody() != spec.skills[1].Light || spec.skills[0].EffectiveBody() == spec.skills[0].Light) {
+			t.Errorf("%s has the texts %+v", model, spec.skills)
+		}
+		want = strings.Replace(want, "debugging", "debugging (light)", 1)
 		if _, info := r.Get(name); info == nil || strings.Join(BuildPeerAgentCard(info).Skills, " ") != want {
 			t.Errorf("%s: its card shows %+v, want %q", model, info, want)
 		}

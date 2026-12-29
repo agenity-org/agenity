@@ -8,6 +8,7 @@
     register, readRegister   what there is, and how to read it again after an account was added
     program, model, account  $bindable, the choice
     ready                    $bindable, whether it can start with them
+    settled                  $bindable, whether that is known yet
 -->
 <script>
   import Stage4AgentTypes from '../v09/Stage4AgentTypes.svelte';
@@ -16,7 +17,7 @@
 
   let {
     who, says, what, register, readRegister,
-    program = $bindable(''), model = $bindable(''), account = $bindable(''), ready = $bindable(false),
+    program = $bindable(''), model = $bindable(''), account = $bindable(''), ready = $bindable(false), settled = $bindable(false),
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -47,7 +48,8 @@
     program = types[ME] ?? '';
     model = models[ME] ?? '';
     account = accounts[ME] ?? '';
-    ready = !!runs && !settling && connected;
+    settled = !!runs && !settling;
+    ready = settled && connected;
   });
 </script>
 

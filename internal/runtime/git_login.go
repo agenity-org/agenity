@@ -570,7 +570,7 @@ func (r *Runtime) cloneOf(real string) (dir string, ok bool) {
 		return "", false
 	}
 	name, _, _ := strings.Cut(rel, string(filepath.Separator))
-	return filepath.Join(state, "workspaces", name), true
+	return filepath.Join(state, "workspaces", name), !strings.HasPrefix(name, trialFolder)
 }
 
 // noRepository: the folder has no .git, or it is a worktree, which has a file there.
