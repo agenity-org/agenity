@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { claudeCode, signInWindow, signsIn } from './claude';
+import { bar, openSettings } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -30,15 +31,13 @@ const signIn = { claude_account: 'account-1', halt: { kind: 'sign_in', answered:
 
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-  await page.goto(api.url + '/app/#work');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await page.goto(api.url + '/app/#agents');
+  await expect(bar(page)).toBeVisible();
 }
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
 const line = (page: Page) => page.locator('.top-line');
 async function accounts(page: Page) {
-  await page.getByLabel('Account menu').click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+  await openSettings(page, 'Accounts');
 }
 
 test.describe('the Claude sign-in of an agent has ended', () => {
@@ -67,7 +66,7 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await details(page, 'one');
     await expect(inspector(page)).toContainText('Sign-in ended');
     await expect(inspector(page)).toContainText('The agent goes on after you sign in again.');
-    await expect(inspector(page).getByText('LIVE', { exact: true })).toHaveCount(0);
+    await expect(inspector(page).getByText('live', { exact: true })).toHaveCount(0);
   });
 
   test('it is said about an agent that cannot start because of it, too', async ({ page }) => {
@@ -125,7 +124,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await open(page);
     const start = page.getByTestId('ws-start');
     await expect(start).toContainText('What do you want to get done?');
-    await expect(page.getByText('pick agent')).toHaveCount(0);
+    await expect(page.getByText('Choose an agent')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('start.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
     await expect(start.getByRole('textbox')).toBeInViewport({ ratio: 1 });
@@ -185,7 +184,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   await expect(became('late')).toHaveText(['delivered to one, two, three, seven77, four']);
 });
 
-test.describe('Settings, Accounts & Providers', () => {
+test.describe('Settings, Accounts', () => {
   test('an agent gets another model of its program', async ({ page }) => {
     api.sessions = [agent('one'), agent('three', { agent: 'opencode', stat_sheet: { model_tier: 'groq/an-older-one' } })];
     api.vault = [{ id: 'd', label: 'mine', provider: 'deepseek-api' }];
@@ -297,7 +296,7 @@ test.describe('while the workspace does not answer', () => {
   test('a gate that ends the session of the person is not that', async ({ page }) => {
     api.auth = 'none';
     api.sessions = [agent('one', signIn)];
-    await page.goto(api.url + '/app/#work');
+    await page.goto(api.url + '/app/#agents');
     await expect(line(page)).toContainText(ENDED);
     api.instead = (res) => { res.writeHead(401); res.end(); };
     await expect(page.getByText(/sign in again/i).first()).toBeVisible({ timeout: 15_000 });

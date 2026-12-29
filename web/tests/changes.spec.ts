@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
+import { bar, menu, view } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -38,8 +39,10 @@ const files = {
 
 async function open(page: Page, theme = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/#work');
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await page.goto(api.url + '/app/#agents');
+  await bar(page).waitFor();
+  if (await view(page, 'Changes').count()) await view(page, 'Changes').click();
+  else await menu(page, 'Changes'); // a phone
 }
 const pane = (page: Page) => page.locator('.changes');
 const shows = (page: Page, ...texts: string[]) => Promise.all(texts.map((t) => expect(pane(page)).toContainText(t)));
@@ -147,7 +150,7 @@ test('it follows the agent that the person looks at, and says what to do when th
   api.sessions = [agent('one'), agent('two', { live: false })];
   api.changes.one = { list: busy };
   await shows(page, '4 files changed');
-  await page.getByTitle(/^Work — /).click();
+  await view(page, 'Agents').click();
   await page.locator('.srow', { hasText: 'two' }).click();
   await page.getByRole('tab', { name: 'Changes' }).click();
   await shows(page, 'Start the agent to see its changes.');
@@ -183,14 +186,14 @@ test('who has tabs of an earlier release gets this one once', async ({ page }) =
   const tab = (name: string, widget: string) => ({ id: name, name, layout: { kind: 'leaf', id: widget, widget, config: {} } });
   await page.goto(api.url + '/favicon.svg');
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
-  await page.goto(api.url + '/app/#work');
-  const names = page.getByRole('tab').locator('.chip-name');
-  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Changes', 'Mine']);
-  await page.getByRole('tab', { name: 'Changes' }).hover();
-  await page.getByRole('tab', { name: 'Changes' }).getByTitle('Close this workspace').click();
-  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Mine']);
+  await page.goto(api.url + '/app/#agents');
+  const names = page.getByRole('tab').locator('.word');
+  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Changes', 'Mine']);
+  await page.getByRole('tab', { name: 'Changes' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Mine']);
+  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {

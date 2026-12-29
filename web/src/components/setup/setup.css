@@ -26,8 +26,8 @@
 .setup .form h3 { margin: 0 0 0.5rem; font-size: 0.95rem; color: var(--calm-fg); }
 .setup .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .setup .main {
-  min-height: 2.6rem; padding: 0 1.2rem; font: inherit; font-weight: 700; border: 0; border-radius: 10px; cursor: pointer; color: #06121f;
-  background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent)));
+  min-height: 2.6rem; padding: 0 1.2rem; font: inherit; font-weight: 700; border: 0; border-radius: 10px; cursor: pointer; color: var(--calm-on-primary);
+  background: var(--calm-primary);
 }
 .setup .main:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
 .setup .link { min-height: 1.6rem; padding: 0.2rem 0; border: 0; background: none; color: var(--accent-2); font: inherit; text-decoration: underline; text-align: left; cursor: pointer; }

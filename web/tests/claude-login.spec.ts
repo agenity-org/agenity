@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
 import { signInWindow } from './claude';
+import { openSettings } from './page';
 
 const installed = () => { try { return /Claude Code/.test(execFileSync('claude', ['--version'], { encoding: 'utf8' })); } catch { return false; } };
 
@@ -20,9 +21,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     const accounts = async () => (await (await page.request.get(address + '/api/v1/claude-accounts')).json()).accounts;
     await page.setViewportSize({ width: 1280, height: 800 });
     await dashboard(page, a, address);
-    await page.getByLabel('Account menu').click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Accounts & Providers' }).click();
+    await openSettings(page, 'Accounts');
     await page.setViewportSize(size);
     await page.getByRole('region', { name: 'Subscriptions' }).getByRole('button', { name: 'Claude' }).click();
 

@@ -186,7 +186,7 @@
     // these settings. Earlier "fixes" (convertEol:false, DejaVu font
     // stack, lineHeight/letterSpacing) drifted away from the working
     // baseline. Restored verbatim.
-    term = new Terminal({ convertEol: true, fontFamily: 'ui-monospace, monospace', fontSize: currentWsFont(), theme: colours(), cursorBlink: true, cols: 120, rows: 32 });
+    term = new Terminal({ convertEol: true, fontFamily: 'ui-monospace, monospace', fontSize: currentWsFont(), theme: colours(), minimumContrastRatio: 4.5, cursorBlink: true, cols: 120, rows: 32 });
     // A link of an agent can say one address and lead to another, so xterm asks first. In the
     // other window only Claude Code writes, and its link is what the person is there for.
     if (elsewhere) term.options.linkHandler = { activate: (_, to) => { window.open(to, '_blank', 'noopener'); } };

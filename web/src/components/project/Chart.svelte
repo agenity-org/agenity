@@ -46,7 +46,7 @@
   const at = (m) => (kind === 'steps' ? x(m.at) : (slot(m)[0] + slot(m)[1]) / 2);
   function look(e) {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
-    if (kind === 'steps') here = Math.max(0, marks.findLastIndex((m) => x(m.at) <= px + 4));
+    if (kind === 'steps') here = Math.max(0, marks.map((m) => x(m.at) <= px + 4).lastIndexOf(true));
     else here = marks.findIndex((m) => px >= slot(m)[0] && px < slot(m)[1]);
   }
   function key(e) {

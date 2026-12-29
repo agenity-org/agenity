@@ -96,7 +96,7 @@ test('a person writes before, while and after the lead changes, and each message
   expect(started.status, await started.text()).toBe(201);
 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-  await page.goto(`http://localhost:${a.port}/app/#work`);
+  await page.goto(`http://localhost:${a.port}/app/#agents`);
   await page.getByRole('tab', { name: 'Team room' }).click();
   await expect(rows(page, 'claude-1 answers make a page for the shop')).toHaveCount(1, soon);
   await writes(page, 'before the switch');

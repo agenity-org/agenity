@@ -46,7 +46,7 @@ async function screen(browser: Browser, address: string, name: string, how: Brow
     Object.defineProperty(document, 'hidden', hidden);
     Object.defineProperty(document, 'visibilityState', { get: () => (hidden.get() ? 'hidden' : 'visible') });
   }, layout);
-  await page.goto(address + '/app/#work');
+  await page.goto(address + '/app/#agents');
   const tab = page.getByTestId('phone-tabs').getByRole('tab', { name: 'mine' });
   await expect(tab.or(page.locator('.xterm-rows').first())).toBeVisible(soon);
   if (await tab.isVisible()) await tab.click();

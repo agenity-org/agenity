@@ -7,6 +7,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, endAll, listening, notBuilt, soon, type Agenity } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
+import { bar, menu } from './page';
 
 const HUB = fileURLToPath(new URL('../../chepherd-hub', import.meta.url));
 
@@ -15,8 +16,7 @@ test.beforeEach(() => { pageErrors = []; });
 test.afterEach(async () => { await endAll(); expect(pageErrors, 'errors on the page').toEqual([]); });
 
 const projects = async (page: Page) => {
-  await page.getByLabel('Account menu').click();
-  await page.getByRole('menuitem', { name: 'Projects' }).click();
+  await menu(page, 'Projects with others');
   return page.getByRole('dialog');
 };
 
@@ -29,8 +29,8 @@ test.describe('two people with two Agenities', () => {
     const page = await (await browser.newContext()).newPage();
     page.on('pageerror', (e) => pageErrors.push(e.message));
     await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token);
-    await page.goto(`http://127.0.0.1:${a.port}/app/#work`);
-    await expect(page.locator('.topbar')).toBeVisible(soon);
+    await page.goto(`http://127.0.0.1:${a.port}/app/#agents`);
+    await expect(bar(page)).toBeVisible(soon);
     return page;
   }
 
@@ -145,8 +145,8 @@ test.describe('what the page shows', () => {
   });
   async function open(page: Page) {
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-    await page.goto(api.url + '/app/#work');
-    await expect(page.locator('.topbar')).toBeVisible();
+    await page.goto(api.url + '/app/#agents');
+    await expect(bar(page)).toBeVisible();
   }
 
   test('started with an invitation: first the setup, then whose project it is, then a lead that works for it', async ({ page }) => {
@@ -305,8 +305,7 @@ test.describe('what the page shows', () => {
     api.sessions = [agent('boss')];
     api.projects = [shop({ repo: 'https://git.example.org/' + 'a'.repeat(120), work: [{ number: 1, title: 'x'.repeat(200), who: 'cem', until: '2026-06-02T07:30:00Z' }] })];
     await open(page);
-    await page.getByRole('button', { name: /more|menu/i }).first().click();
-    await page.getByRole('menuitem', { name: 'Projects' }).click();
+    await menu(page, 'Projects with others');
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('region', { name: 'Project shop' })).toBeVisible();
     expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);

@@ -23,7 +23,7 @@
   const projects = $derived.by(() => {
     const all = new Map();
     for (const c of list || []) if (!c.itself) all.set(c.team, [...(all.get(c.team) || []), c]);
-    return [...all].map(([team, of]) => ({ team, of: of.toSorted((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
+    return [...all].map(([team, of]) => ({ team, of: of.slice().sort((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
   });
   const now = $derived((list || []).find((c) => c.name === openChat()) || (narrow && list?.length !== 1 ? null : (above && above.state !== 'off' && above) || projects[0]?.of[0] || above) || null);
   const groups = $derived([...(above ? [{ team: '', of: [above] }] : []), ...projects]);
@@ -87,6 +87,6 @@
   strong { font-size: 0.95rem; font-weight: 600; }
   .last { font-size: 0.85rem; color: var(--calm-fg-muted); }
   time { flex: 0 0 auto; font-size: 0.75rem; color: var(--calm-fg-muted); }
-  b { flex: 0 0 auto; min-width: 20px; box-sizing: border-box; padding: 0 0.4rem; line-height: 20px; border-radius: 10px; text-align: center; font-size: 0.75rem; font-weight: 700; color: #06121f; background: var(--calm-accent); }
+  b { flex: 0 0 auto; min-width: 20px; box-sizing: border-box; padding: 0 0.4rem; line-height: 20px; border-radius: 10px; text-align: center; font-size: 0.75rem; font-weight: 700; color: var(--calm-on-primary); background: var(--calm-primary); }
   @media (max-width: 719px) { nav.alone { padding: 0.8rem 0.35rem; } nav.alone button { min-height: 66px; } }
 </style>

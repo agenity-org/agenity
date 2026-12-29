@@ -13,6 +13,8 @@
     onclose()             given where it is opened over something else
 -->
 <script>
+  import Icon from '../Icon.svelte';
+  import Face from '../chat/Face.svelte';
   import RunsOn from './RunsOn.svelte';
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
@@ -176,12 +178,12 @@
 
 <section class="start" aria-labelledby="ws-start-title" data-testid="ws-start">
   <div class="card">
-    {#if onclose}<button class="x" type="button" onclick={() => onclose()} aria-label="close">×</button>{/if}
+    {#if onclose}<button class="x" type="button" onclick={() => onclose()} aria-label="close"><Icon name="close" size={20} /></button>{/if}
     <h1 id="ws-start-title">What do you want to get done?</h1>
-    <p>Tell your lead. It asks what it needs to know and begins. When the work needs more agents, it starts them and tells you who does what; for a bigger team it asks you first.</p>
+    <p>Your lead asks what it needs to know and begins. It starts more agents when the work needs them.</p>
 
     {#each mine as s (s.name)}
-      <button class="on" type="button" onclick={() => onstarted(s.name, s.team)}>Go on with <b>{s.name}</b> in {s.team}</button>
+      <button class="on" type="button" onclick={() => onstarted(s.name, s.team)}><Face chat={{ ...s, lead: true }} size={28} /><span>Go on with <b>{s.name}</b> in {s.team}</span></button>
     {/each}
 
     <textarea rows="4" aria-labelledby="ws-start-title" bind:value={says} {onkeydown} disabled={busy || waits}
@@ -226,27 +228,29 @@
 
 <style>
   .start {
-    --accent-2: var(--calm-accent-2-text, #87ceeb); --success: var(--calm-ok-text, #5fd75f); --warn: var(--calm-warn-text, #ffa500); --danger: var(--calm-danger-text, #e74c3c); --fg-faint: var(--fg-muted, #888);
+    --accent-2: var(--calm-accent-text); --success: var(--calm-ok-text, #5fd75f); --warn: var(--calm-warn-text, #ffa500); --danger: var(--calm-danger-text, #e74c3c); --fg-faint: var(--fg-muted, #888);
     flex: 1 1 auto; min-height: 0; max-height: 100%; overflow: auto; display: flex; padding: 1.5rem 1rem; box-sizing: border-box;
   }
-  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; color: var(--calm-fg); line-height: 1.55; }
+  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 18px; color: var(--calm-fg); line-height: 1.55; }
   h1 { margin: 0 1.5rem 0.6rem 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; }
   p { margin: 0 0 1rem; color: var(--calm-fg-muted); }
-  textarea { display: block; box-sizing: border-box; width: 100%; padding: 0.7rem 0.8rem; resize: vertical; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
+  textarea { display: block; box-sizing: border-box; width: 100%; padding: 0.7rem 0.8rem; resize: vertical; font: inherit; color: var(--calm-fg); background: var(--calm-input); border: 1px solid var(--calm-border-strong); border-radius: 14px; }
   textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   textarea:focus-visible, .go:focus-visible, .link:focus-visible, .on:focus-visible, .x:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   .speak { display: flex; align-items: center; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
   .project { margin: 0.7rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
   .bad { color: var(--danger); }
   .link { padding: 0.35rem 0.2rem; border: 0; background: none; color: var(--accent-2); font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
-  .on { display: block; width: 100%; margin: 0 0 0.6rem; padding: 0.6rem 0.8rem; text-align: left; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; cursor: pointer; }
+  .on { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 48px; margin: 0 0 0.6rem; padding: 0.4rem 0.8rem; text-align: left; font: inherit; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; cursor: pointer; }
+  .on:hover { background: var(--calm-chip-hover); }
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-  .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 10px; background: var(--calm-accent) linear-gradient(135deg, var(--calm-accent), color-mix(in srgb, var(--calm-accent-2) 60%, var(--calm-accent))); color: #06121f; font: inherit; font-weight: 700; cursor: pointer; }
+  .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 12px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
   .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); cursor: not-allowed; }
-  .x { position: absolute; top: 0.8rem; right: 0.9rem; width: 2.2rem; height: 2.2rem; border: 0; background: none; color: var(--calm-fg-muted); font-size: 1.3rem; cursor: pointer; }
+  .x { position: absolute; top: 0.8rem; right: 0.9rem; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--calm-fg-muted); cursor: pointer; }
+  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
   @media (max-width: 480px) {
-    .start { padding: 0.6rem; }
-    .card { padding: 1.1rem 1rem; }
+    .start { padding: 0; background: var(--calm-surface); }
+    .card { margin: 0 auto auto; padding: 1.1rem 1rem; border: 0; border-radius: 0; }
     .go { width: 100%; }
     /* Safari enlarges the whole page when one taps into a field with smaller letters. */
     .start :global(:is(input:not([type='checkbox']), select, textarea)) { font-size: 16px !important; }

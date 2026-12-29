@@ -5,6 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
+import { bar, inPane, menu, openSettings } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -22,8 +23,8 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/#work');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await page.goto(api.url + '/app/#agents');
+  await expect(bar(page)).toBeVisible();
 }
 
 test.describe('the window of a sign-in to Claude', () => {
@@ -129,7 +130,7 @@ test.describe('terminals', () => {
     await expect.poll(connections).toEqual({ three: 2 });
 
     // Close a pane.
-    await page.locator('.leaf', { has: page.locator('.term-pane') }).first().getByLabel('Close pane').click();
+    await inPane(page.locator('.leaf', { has: page.locator('.term-pane') }).first(), 'Close pane');
     await expect.poll(connections).toEqual({ three: 1 });
 
     // An agent ends while its pane is open.
@@ -143,7 +144,7 @@ test.describe('terminals', () => {
     await expect.poll(connections).toEqual({ one: 1 });
     const screen = page.locator('.xterm-viewport');
     await expect(screen).toHaveCSS('background-color', 'rgb(10, 10, 10)');
-    await page.getByLabel('Toggle theme').click();
+    await menu(page, 'Light theme');
     await expect(screen).toHaveCSS('background-color', 'rgb(250, 250, 250)');
     await page.waitForTimeout(1500); // a dropped connection is opened again after half a second
     // What is typed into a second one could overtake what the first still has to give.
@@ -152,7 +153,7 @@ test.describe('terminals', () => {
 
   test('a new pane takes the first agent that runs', async ({ page }) => {
     await open(page);
-    await page.getByLabel('Add workspace').click();
+    await page.getByRole('button', { name: 'Add a view' }).click();
     await expect(page.getByTestId('ws-start')).toBeVisible();
     api.sessions = [agent('one')];
     await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
@@ -190,7 +191,7 @@ test.describe('terminals', () => {
     const ownWorkspace = async (page: Page) => {
       api.sessions = [agent('one')];
       await open(page);
-      await page.getByLabel('Add workspace').click();
+      await page.getByRole('button', { name: 'Add a view' }).click();
       await expect(page.locator('.term-pane')).toHaveCount(1);
       await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });
     };
@@ -217,7 +218,7 @@ test.describe('terminals', () => {
       api.sessions = [agent('one'), agent('three')];
       await open(page);
       await expect.poll(connections).toEqual({ one: 1, three: 1 });
-      await page.locator('.leaf', { has: page.locator('.agent-pill', { hasText: 'three' }) }).getByLabel('Close pane').click();
+      await inPane(page.locator('.leaf', { has: page.locator('.agent-pill', { hasText: 'three' }) }), 'Close pane');
       await expect.poll(connections).toEqual({ one: 1 });
       ends([waits]);
       await page.waitForTimeout(6000);
@@ -249,7 +250,7 @@ test.describe('terminals', () => {
     await open(page);
     await expect(page.locator('.term-pane')).toHaveCount(2);
     const loading = page.locator('.leaf', { has: page.locator('.term-pane') }).first();
-    await loading.getByLabel('Close pane').click(); // while its terminal still loads
+    await inPane(loading, 'Close pane'); // while its terminal still loads
     await expect(page.locator('.term-pane')).toHaveCount(1);
     release();
     await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
@@ -284,7 +285,7 @@ test.describe('an agent that no pane is given', () => {
       api.sessions = [row];
       await open(page);
       await expect(page.locator('.srow')).toHaveCount(1);
-      await expect.poll(() => names(page)).toEqual(['pick agent']);
+      await expect.poll(() => names(page)).toEqual(['Choose an agent']);
       expect(connected).toEqual([]);
       await goesOn(page, row);
     });
@@ -294,15 +295,15 @@ test.describe('an agent that no pane is given', () => {
     await open(page);
     await expect.poll(() => names(page)).toEqual(['first']);
     api.sessions = [supervisor];
-    await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['pick agent']);
+    await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['Choose an agent']);
     await goesOn(page, supervisor);
   });
   test('in a workspace of the person too', async ({ page }) => {
     api.sessions = [supervisor];
     await open(page);
-    await page.getByLabel('Add workspace').click();
+    await page.getByRole('button', { name: 'Add a view' }).click();
     await expect(page.locator('.srow')).toHaveCount(1);
-    await expect.poll(() => names(page)).toEqual(['pick agent']);
+    await expect.poll(() => names(page)).toEqual(['Choose an agent']);
     await goesOn(page, supervisor);
   });
 });
@@ -316,9 +317,9 @@ test('the panes a person filled keep their agents over a reload', async ({ page 
     await page.locator('.agent-pill').nth(pane).click();
     await page.locator('.agent-menu .menu-item', { hasText: name }).click();
   };
-  await page.getByLabel('Add workspace').click();
+  await page.getByRole('button', { name: 'Add a view' }).click();
   await expect.poll(names).toEqual(['first']);
-  await page.locator('.leaf', { has: page.locator('.agent-pill') }).getByLabel('Split right').click();
+  await inPane(page.locator('.leaf', { has: page.locator('.agent-pill') }), 'Split right');
   await expect(page.locator('.agent-pill')).toHaveCount(2);
   await give(0, 'second');
   await give(1, 'third');
@@ -334,7 +335,7 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await page.routeWebSocket(/\/attach/, () => {});
   api.sessions = [agent('first'), agent('second')];
   await open(page);
-  await page.getByLabel('Add workspace').click();
+  await page.getByRole('button', { name: 'Add a view' }).click();
   await expect(page.locator('.xterm')).toHaveCount(1);
   // Another agent makes the terminal anew. The observer runs before every timer, so the
   // new terminal is replaced before xterm.js has measured itself.
@@ -354,9 +355,10 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
-test('the header shows the version of the daemon', async ({ page }) => {
+test('the menu shows the version of the daemon', async ({ page }) => {
   await open(page);
-  await expect(page.locator('.brand-ver')).toHaveText('v1.2.3');
+  await menu(page);
+  await expect(page.locator('.um-foot')).toHaveText('Agenity v1.2.3');
 });
 
 test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
@@ -394,7 +396,7 @@ test('an agent that did not come back is shown with the reason, and can be start
   const pick = (name: string) => page.locator('.srow', { hasText: name }).click();
   await pick('failed');
   await expect(inspector).toContainText('It did not come back: the process ended with code 1: no such model');
-  for (const name of ['Pause', 'Restart', 'Handoff']) await expect(inspector.getByRole('button', { name })).toHaveCount(0);
+  for (const name of ['Pause', 'Restart', 'Hand over']) await expect(inspector.getByRole('button', { name })).toHaveCount(0);
   await pick('late'); // another one is being started
   await expect(inspector).toContainText('It is started again when it is its turn. Now it does not run: not enough memory');
   await pick('unsaved');
@@ -492,7 +494,7 @@ test.describe('a lead decides', () => {
     expect(api.launched[0]).toMatchObject({ stat_sheet: { model_tier: 'house/opus' }, claude_token_id: 'h1' });
     api.claude = [{ id: 'c1', label: 'my account' }];
     await page.reload();
-    await page.getByRole('button', { name: '✦ New work' }).click();
+    await page.getByRole('button', { name: 'New work', exact: true }).click();
     await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
   });
 
@@ -532,7 +534,7 @@ test.describe('a lead decides', () => {
     api.repos = { embedded: ['agenity/shop'] };
     api.chosen.git_account = 'embedded';
     await open(page);
-    await page.getByRole('button', { name: '✦ New work' }).click();
+    await page.getByRole('button', { name: 'New work', exact: true }).click();
     const start = page.getByRole('dialog', { name: 'New work' });
     await expect(start.getByRole('button', { name: 'Go on with lead in first' })).toBeVisible();
     await expect(start.locator('.runs')).toContainText('with DeepSeek V4.1 Flash'); // it did best at leading
@@ -575,9 +577,7 @@ test.describe('a lead decides', () => {
 
   test('the person sets how many helpers one lead may have', async ({ page }) => {
     await open(page, 'light');
-    await page.getByLabel(/^(Account menu|More controls)$/).click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Runtime / Global' }).click();
+    await openSettings(page, 'All agents');
     const most = page.getByLabel('Helpers of one lead at the same time, at most');
     await expect(most).toHaveValue('5');
     await most.fill('60');

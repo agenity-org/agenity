@@ -26,7 +26,7 @@
     broken = '';
     try {
       const [all, now] = await Promise.all([ask('/roles'), there(), readRegister()]);
-      roles = (all.roles ?? all).toSorted((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999));
+      roles = (all.roles ?? all).slice().sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999));
       taken = now.names;
     } catch (e) { broken = e?.message || String(e); }
   }

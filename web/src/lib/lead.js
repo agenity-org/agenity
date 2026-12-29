@@ -32,7 +32,7 @@ export const startLead = ({ goal, project, ...agent }) => start(agent, {
 export const startAgent = ({ roles, beside, ...agent }) => start(agent, { roles, beside });
 
 /** The agent of a team whose repository a new one gets: its lead, else one that runs. */
-export const besideIn = (sessions, team) => sessions.filter((s) => s.team === team).toSorted((a, b) => (!!b.plan - !!a.plan) || ((b.live !== false) - (a.live !== false)))[0];
+export const besideIn = (sessions, team) => sessions.filter((s) => s.team === team).sort((a, b) => (!!b.plan - !!a.plan) || ((b.live !== false) - (a.live !== false)))[0];
 
 /** What is wrong with a new name, "" when nothing is. */
 export function nameFault(name, taken) {
@@ -69,8 +69,8 @@ export async function trustFolder(folder) {
 export async function leadFor(address) {
   const [setup, register] = await Promise.all([ask('/setup'), loadRegister()]);
   const best = leadOn(register), host = hostOf(address);
-  if (!best?.account) throw new Error('Connect a subscription first, under “Accounts & Providers” in the settings.');
+  if (!best?.account) throw new Error('Connect a subscription first, under “Accounts” in the settings.');
   const on = setup.git.accounts.find((a) => a.address && hostOf(a.address) === host);
-  if (!on) throw new Error(`The repository of this project is at ${host}. Connect your account there first, under “Accounts & Providers” in the settings.`);
+  if (!on) throw new Error(`The repository of this project is at ${host}. Connect your account there first, under “Accounts” in the settings.`);
   return { ...best, project: { account: on.id, full_name: pathOf(address), clone_url: address } };
 }

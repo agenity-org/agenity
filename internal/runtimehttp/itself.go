@@ -342,7 +342,7 @@ func (a above) NewProject(ctx context.Context, name, goal, repository string) (a
 	}
 	best, ok := s.rt.Choices().WhoLeads()
 	if !ok {
-		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one in the settings under Accounts & Providers")
+		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one in the settings under Accounts")
 	}
 	return a.newProject(ctx, best, name, goal, repository)
 }
@@ -351,7 +351,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, 
 	s := a.s
 	account := s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt))
 	if account == "" {
-		return nil, errors.New("no Git account is connected. The person connects one in the settings under Accounts & Providers")
+		return nil, errors.New("no Git account is connected. The person connects one in the settings under Accounts")
 	}
 	_, words, _ := s.rt.PassesOn()
 	begin := beginAgent{Says: inTheirWords(words, goal), Agent: best.Program, StatSheet: runtime.AgentStatSheet{ModelTier: best.Model}, Goal: goal, ProviderID: account}
@@ -445,5 +445,5 @@ func (s *Server) existing(account, named string) (id, address, fullName string, 
 		at.User, at.Path = nil, strings.TrimRight(at.Path, "/")+"/"+named+".git"
 		return p.ID, at.String(), named, nil
 	}
-	return "", "", "", fmt.Errorf("no Git account of the person is at %s. They connect one in the settings under Accounts & Providers", cmp.Or(host, "that server"))
+	return "", "", "", fmt.Errorf("no Git account of the person is at %s. They connect one in the settings under Accounts", cmp.Or(host, "that server"))
 }

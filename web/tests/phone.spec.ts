@@ -2,6 +2,7 @@
 // a time in full height, every agent one tap away, and the line one writes in stays in sight.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agenity, endAll, notBuilt, soon, types, type Agenity } from './program';
+import { bar, menu } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
@@ -15,7 +16,7 @@ const joins = async (a: Agenity, name: string) => {
 const tab = (page: Page, name: string) => page.getByTestId('phone-tabs').getByRole('tab', { name });
 const box = async (l: Locator) => (await l.boundingBox())!;
 async function opens(page: Page, a: Agenity) {
-  await page.goto(at(a) + '/app/#work');
+  await page.goto(at(a) + '/app/#agents');
   await expect(page.getByTestId('phone-tabs')).toBeVisible(soon);
 }
 
@@ -75,7 +76,7 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   const keyboard = (height: number) => page.evaluate((h) => (window as any).keyboard(h), height);
   const a = await agenity('none');
   await opens(page, a);
-  await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Team room' }).click();
+  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Team room' }).click();
   const write = page.getByTestId('transcript-compose'), send = page.getByTestId('transcript-send');
   await write.fill('written on a phone');
   await keyboard(takes);
@@ -86,12 +87,12 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   await keyboard(0);
   await expect.poll(async () => { const b = await box(send); return b.y + b.height; }).toBeGreaterThan(tall - 144);
   // In a terminal what is left above the keyboard belongs to the agent.
-  await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Work' }).click();
+  await menu(page, 'Agents');
   await tab(page, 'mine').click();
   await page.locator('.xterm').click();
   await keyboard(takes);
-  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(bar(page)).toBeHidden();
   await expect.poll(async () => (await box(page.locator('.term-pane'))).height).toBeGreaterThan(tall - takes - 80);
   await keyboard(0); // the cursor stays in the terminal
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(bar(page)).toBeVisible();
 });

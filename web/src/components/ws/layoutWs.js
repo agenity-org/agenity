@@ -34,18 +34,18 @@ export function nextId(prefix = 'n') {
 // runtime pane. Every entry here is a generic, composable pane the operator
 // can put anywhere in the split-tree.
 export const PANE_TYPES = [
-  { id: 'chat',       label: 'Chat',       glyph: '❝' },
-  { id: 'sessions',   label: 'Sessions',   glyph: '☰' },
-  { id: 'terminal',   label: 'Terminal',   glyph: '▦' },
-  { id: 'inspector',  label: 'Details', glyph: '◉' },
-  { id: 'project',    label: 'Project',    glyph: '◈' },
-  { id: 'kanban',     label: 'Kanban',     glyph: '☷' },
-  { id: 'events',     label: 'Events',     glyph: '〜' },
-  { id: 'transcript', label: 'Team room',  glyph: '✉' },
-  { id: 'changes',    label: 'Changes',    glyph: '±' },
-  { id: 'mesh',       label: 'Mesh',       glyph: '⇄' },
-  { id: 'tasks',      label: 'Tasks',      glyph: '☑' },
-  { id: 'mcplog',     label: 'MCP Log',    glyph: '⛁' },
+  { id: 'chat',       label: 'Chat' },
+  { id: 'sessions',   label: 'Agents' },
+  { id: 'terminal',   label: 'Terminal' },
+  { id: 'inspector',  label: 'Details' },
+  { id: 'project',    label: 'Project' },
+  { id: 'kanban',     label: 'Board' },
+  { id: 'events',     label: 'Events' },
+  { id: 'transcript', label: 'Team room' },
+  { id: 'changes',    label: 'Changes' },
+  { id: 'mesh',       label: 'Mesh' },
+  { id: 'tasks',      label: 'Tasks' },
+  { id: 'mcplog',     label: 'Tool calls' },
 ];
 const KNOWN = new Set(PANE_TYPES.map((p) => p.id));
 
@@ -172,6 +172,15 @@ export function findLeaf(node, id) {
 }
 export function countLeaves(node) { return leaves(node).length; }
 
+// kindOf is what a view is for, by the panes that it holds: its sign in the bar, and its place there.
+export function kindOf(w) {
+  const has = (widget) => hasPane(w, widget);
+  return has('chat') ? 'chat' : has('project') ? 'project' : has('transcript') ? 'room' : has('kanban') ? 'board'
+    : has('sessions') ? 'agents' : has('changes') ? 'changes' : has('terminal') ? 'terminal' : 'view';
+}
+// behind: it shows how the agents work in detail, not what a person looks at every day.
+export const behind = (w) => !['chat', 'project', 'room', 'board'].includes(kindOf(w));
+
 export function splitLeaf(tree, leafId, dir, newWidget = 'terminal', newConfig = {}) {
   const fresh = leaf(newWidget, newConfig);
   function rec(node) {
@@ -204,7 +213,7 @@ export function removeLeaf(tree, leafId) {
     const a = rec(node.a);
     const b = rec(node.b);
     if (node.a.kind === 'leaf' && node.a.id === leafId) return b;
-    if (node.b.kind === 'leaf' && node.b.id === leafId) return a;
+    if (node.b?.kind === 'leaf' && node.b.id === leafId) return a;
     return { ...node, a, b };
   }
   return rec(tree) || defaultLayout();
@@ -335,7 +344,7 @@ export function sanitizeNode(node) {
     const b = sanitizeNode(node.b);
     if (!a && !b) return null;
     if (!a) return b;
-    if (!b) return a;
+    if (!b) return node.autoRegion === AUTO_REGION ? { ...vsplit(a, null, 1), autoRegion: AUTO_REGION } : a;
     // Clamp the ratio away from the degenerate extremes (0 / 1 / NaN /
     // negative) that would render ONE side at zero size → the "View is empty
     // / unreadable" / blank-pane bug (#3). The [0.02,0.98] band still
@@ -373,7 +382,7 @@ export function cloneTreeFreshIds(node) {
     const b = cloneTreeFreshIds(node.b);
     if (!a && !b) return defaultLayout();
     if (!a) return b;
-    if (!b) return a;
+    if (!b) return node.autoRegion === AUTO_REGION ? { ...vsplit(a, null, 1), autoRegion: AUTO_REGION } : a;
     const ratio = typeof node.ratio === 'number' ? node.ratio : 0.5;
     const out = { kind: node.kind, id: nextId('split'), a, b, ratio };
     if ((node.fixed === 'a' || node.fixed === 'b') && typeof node.fixedPx === 'number') {
@@ -411,9 +420,7 @@ function terminalSeedLayout() {
   // tiny collapsed events strip; this gives the autoRegion marker a split to
   // ride while keeping the terminals dominant. Operators can grow `b` if they
   // want a log under the grid.
-  const inner = vsplit(leaf('terminal', {}), leaf('events', {}), 0.82);
-  inner.autoRegion = AUTO_REGION;
-  return inner;
+  return { ...vsplit(leaf('terminal', {}), null, 1), autoRegion: AUTO_REGION };
 }
 
 // retrofitAutoRegion upgrades a layout that predates the autoRegion marker
@@ -453,9 +460,7 @@ export function retrofitAutoRegion(layout) {
   // terminalSeedLayout(): a vsplit whose `a` is the managed grid (the existing
   // pure-terminal tree, which syncAutoTerminalRegions will rebuild count-driven)
   // and whose `b` is a thin collapsed events strip, carrying the marker.
-  const wrapped = vsplit(layout, leaf('events', {}), 0.82);
-  wrapped.autoRegion = AUTO_REGION;
-  return wrapped;
+  return { ...vsplit(layout, null, 1), autoRegion: AUTO_REGION };
 }
 
 // ---------------- seed compositions ----------------
@@ -480,9 +485,12 @@ export function retrofitAutoRegion(layout) {
 export function seedWorkspaces() {
   return [
     chatTab(),
+    projectTab(),
+    { id: nextId('ws'), name: ROOM, layout: leaf('transcript', {}) },
+    { id: nextId('ws'), name: 'Board', layout: leaf('kanban', {}) },
     {
       id: nextId('ws'),
-      name: 'Work',
+      name: AGENTS,
       layout: workSeedLayout(),
     },
     {
@@ -490,33 +498,11 @@ export function seedWorkspaces() {
       name: 'Terminal',
       layout: terminalSeedLayout(),
     },
-    {
-      id: nextId('ws'),
-      name: ROOM,
-      // It gets the SAME fixed Sessions rail as Work, then a large
-      // Transcript filling the rest.
-      layout: fixedSplit(
-        leaf('sessions', {}),
-        leaf('transcript', {}),
-        'a', SESSIONS_W,
-      ),
-    },
-    projectTab(),
     changesTab(),
-    {
-      id: nextId('ws'),
-      name: 'Board',
-      // Kanban on the left, Events over MCP Log on the right.
-      layout: hsplit(
-        leaf('kanban', {}),
-        vsplit(leaf('events', {}), leaf('mcplog', {}), 0.5),
-        0.62,
-      ),
-    },
   ];
 }
 
-const ROOM = 'Team room';
+const ROOM = 'Team room', AGENTS = 'Agents';
 function chatTab() { return { id: nextId('ws'), name: 'Chat', layout: leaf('chat', {}) }; }
 function projectTab() { return { id: nextId('ws'), name: 'Project', layout: leaf('project', {}) }; }
 function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
@@ -528,7 +514,7 @@ function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf
 const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab], ['chat', 'ws-chat-tab', chatTab]];
 export const hasPane = (w, widget) => leaves(w.layout).some((l) => l.widget === widget);
 export function withNewTabs(list, anyway = false) {
-  list = list.map((w) => (w.name === 'Talk' && hasPane(w, 'transcript') ? { ...w, name: ROOM } : w));
+  list = list.map((w) => (w.name === 'Talk' && hasPane(w, 'transcript') ? { ...w, name: ROOM } : w.name === 'Work' && hasPane(w, 'sessions') ? { ...w, name: AGENTS } : w));
   for (const [widget, key, make] of NEW_TABS) {
     try {
       if (!anyway && localStorage.getItem(key)) continue;
@@ -539,7 +525,30 @@ export function withNewTabs(list, anyway = false) {
     const here = widget === 'chat' ? 0 : room < 0 ? list.length : room + 1;
     list = [...list.slice(0, here), make(), ...list.slice(here)];
   }
-  return list;
+  return anyway ? list : inNewOrder(list);
+}
+
+// inNewOrder brings the tabs of before 0.32 into the order of the bar, once in a browser. Of two
+// it takes the old side panes away, where nobody has changed them: the list of agents beside the
+// Team room, and what the program notes beside the Board.
+const SEEDS = ['Chat', 'Project', ROOM, 'Board', AGENTS, 'Terminal', 'Changes'];
+function inNewOrder(list) {
+  try {
+    if (localStorage.getItem('ws-bar')) return list;
+    localStorage.setItem('ws-bar', 'sorted');
+  } catch { return list; }
+  const shape = (n) => (!n || n.kind === 'leaf' ? n?.widget : `${n.kind}(${shape(n.a)},${shape(n.b)})`);
+  const lean = { 'h(sessions,transcript)': 'transcript', 'h(kanban,v(events,mcplog))': 'kanban' };
+  const at = (w) => (SEEDS.includes(w.name) ? SEEDS.indexOf(w.name) : SEEDS.length); // a person's own come last
+  return list.map((w) => (lean[shape(w.layout)] ? { ...w, layout: leaf(lean[shape(w.layout)], {}) }
+    : w.name === 'Terminal' && w.layout.autoRegion && w.layout.b?.widget === 'events' ? { ...w, layout: { ...w.layout, b: null, ratio: 1 } } : w))
+    .sort((a, b) => at(a) - at(b));
+}
+
+// usualViews is the list with those of the first ones that are missing in it.
+export function usualViews(list) {
+  const kinds = new Set(list.map(kindOf));
+  return [...list, ...seedWorkspaces().filter((w) => !kinds.has(kindOf(w)))];
 }
 
 // ---------------- persistence (per-user → localStorage) ----------------

@@ -26,18 +26,11 @@
     selectedAgent = '',
     refused = '',
     focusedLeafId = '',
-    maximizedLeafId = '',
-    parentSplit = null,
-    parentSide = '',
     onfocusleaf = () => {},
     onsetratio = () => {},
     onsetfixed = () => {},
-    onsplit = () => {},
-    onclose = () => {},
     onsetagent = () => {},
     onsetwidget = () => {},
-    onmaximize = () => {},
-    oncollapse = () => {},
     onleafctxmenu = () => {},
     onpickagent = () => {},
     onopenagentnew = () => {},
@@ -90,11 +83,6 @@
   }
 
   let aPct = $derived(node.kind !== 'leaf' ? (node.ratio ?? 0.5) * 100 : 0);
-  let leafCollapse = $derived.by(() => {
-    if (node.kind !== 'leaf' || !parentSplit) return null;
-    const small = T.collapsedSide(parentSplit);
-    return { axis: parentSplit.kind, collapsed: small === parentSide };
-  });
 </script>
 
 {#if node.kind === 'leaf'}
@@ -111,15 +99,9 @@
     {refused}
     focused={focusedLeafId === node.id}
     {canClose}
-    maximized={maximizedLeafId === node.id}
-    collapse={leafCollapse}
     onfocus={() => onfocusleaf(node.id)}
-    onsplit={(dir) => onsplit(node.id, dir)}
-    onclose={() => onclose(node.id)}
     onsetagent={(name) => onsetagent(node.id, name)}
     onsetwidget={(w) => onsetwidget(node.id, w)}
-    onmaximize={() => onmaximize(node.id)}
-    oncollapse={() => oncollapse(node.id)}
     onctxmenu={(x, y) => onleafctxmenu(node.id, x, y)}
     {onpickagent}
     {onopenagentnew}
@@ -136,12 +118,12 @@
       <svelte:self
         node={node.a}
         {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
-        {focusedLeafId} {maximizedLeafId}
-        parentSplit={node} parentSide="a"
-        {onfocusleaf} {onsetratio} {onsetfixed} {onsplit} {onclose} {onsetagent} {onsetwidget} {onmaximize} {oncollapse} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
+        {focusedLeafId}
+        {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}
       />
     </div>
+    {#if node.b}
     <div class="divider {node.kind === 'h' ? 'divider-h' : 'divider-v'} {dragging ? 'is-dragging' : ''}" onmousedown={startDrag} ontouchstart={startDrag} role="separator" aria-orientation={node.kind === 'h' ? 'vertical' : 'horizontal'} aria-label="Resize panes" tabindex="-1">
       <span class="grip"></span>
     </div>
@@ -153,12 +135,12 @@
       <svelte:self
         node={node.b}
         {sessions} {teams} {memberships} {events} {peers} {tasks} {focusedSession} {selectedAgent} {refused}
-        {focusedLeafId} {maximizedLeafId}
-        parentSplit={node} parentSide="b"
-        {onfocusleaf} {onsetratio} {onsetfixed} {onsplit} {onclose} {onsetagent} {onsetwidget} {onmaximize} {oncollapse} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
+        {focusedLeafId}
+        {onfocusleaf} {onsetratio} {onsetfixed} {onsetagent} {onsetwidget} {onleafctxmenu} {onpickagent} {onopenagentnew} {onagentctxmenu} {onteamctxmenu}
         canClose={true}
       />
     </div>
+    {/if}
   </div>
 {/if}
 
@@ -168,22 +150,19 @@
   .split-v { flex-direction: column; }
   .split-side { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 
-  .divider { flex: 0 0 auto; position: relative; display: flex; align-items: center; justify-content: center; background: transparent; transition: background 0.15s ease; z-index: 4; }
-  .divider-h { width: 10px; cursor: col-resize; }
-  .divider-v { height: 10px; cursor: row-resize; }
-  .divider:hover, .divider.is-dragging { background: color-mix(in srgb, var(--calm-accent) 22%, transparent); }
-
-  .grip { background: var(--calm-border-strong); border-radius: 999px; transition: background 0.15s ease; }
-  .divider-h .grip { width: 3px; height: 34px; }
-  .divider-v .grip { width: 34px; height: 3px; }
-  .divider:hover .grip, .divider.is-dragging .grip { background: var(--calm-accent); }
+  /* One line. What one takes hold of is wider than it, over both panes. */
+  .divider { flex: 0 0 1px; position: relative; background: var(--calm-border); z-index: 4; }
+  .grip { position: absolute; transition: background 0.15s ease; }
+  .divider-h .grip { inset: 0 -4px; cursor: col-resize; }
+  .divider-v .grip { inset: -4px 0; cursor: row-resize; }
+  .divider:hover .grip, .divider.is-dragging .grip { background: color-mix(in srgb, var(--calm-accent) 45%, transparent); }
 
   /* A phone is too narrow for two panes side by side: they stand one above the
      other, and the side rails leave most of the height to the rest (#770). */
   @media (max-width: 719px) {
     .split-h { flex-direction: column; }
     .split-h > .rail { max-height: 30%; }
-    .divider-h { width: auto; height: 10px; pointer-events: none; }
+    .divider-h { pointer-events: none; }
     .divider-h .grip { display: none; }
   }
 </style>

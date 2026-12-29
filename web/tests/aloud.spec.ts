@@ -504,7 +504,7 @@ key_file: ${join(register, "key")}
     expect([sound.path, sound.key]).toEqual(["/v1/audio/transcriptions", "Bearer " + KEY]);
     for (const part of ["name=\"model\"\r\n\r\near\r\n", "name=\"language\"\r\n\r\nen\r\n", "RIFF"]) expect(sound.body.toString("latin1")).toContain(part);
     // The agent answers with its tool, as every agent does.
-    await page.getByRole("tab", { name: "2 Work" }).click();
+    await page.getByRole("tab", { name: "Agents" }).click();
     const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "agenity.send_to_session", arguments: { name: "operator", body: "What is its name?" } } };
     await types(page, a, "answered", `u=\${CHEPHERD_MCP_URL%/ws}; curl -s -H "authorization: Bearer $CHEPHERD_TOKEN" -H "content-type: application/json" -d '${JSON.stringify(call)}' "http\${u#ws}"`);
     await expect.poll(() => asked.filter((x) => x.path === "/v1/audio/speech").map((x) => JSON.parse(x.body.toString()).input), soon).toEqual(["What is its name?"]);

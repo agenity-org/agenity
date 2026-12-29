@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
+import { bar } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -46,8 +47,8 @@ function team() {
 async function open(page: Page, theme = 'light') {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
-  await page.goto(api.url + '/app/#work');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await page.goto(api.url + '/app/#agents');
+  await expect(bar(page)).toBeVisible();
   await page.getByRole('tab', { name: 'Project' }).click();
 }
 const project = (page: Page) => page.getByTestId('project-page');

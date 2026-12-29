@@ -113,7 +113,7 @@
 </div>
 
 <style>
-  .project { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--calm-bg); color: var(--calm-fg); }
+  .project { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--calm-surface); color: var(--calm-fg); }
   header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.2rem; padding: 0.5rem 1rem 0; border-bottom: 1px solid var(--calm-border); background: var(--calm-surface); }
   h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
   select { font: inherit; font-weight: 600; max-width: 16rem; min-height: 2.2rem; padding: 0.2rem 0.5rem; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 8px; }

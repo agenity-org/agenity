@@ -263,6 +263,6 @@
   button { font: inherit; min-height: 32px; padding: 0.3rem 0.8rem; border-radius: 6px; cursor: pointer; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); }
   div { flex-basis: 100%; }
   .hold { width: 100%; max-width: 24rem; min-height: 44px; font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; border-color: var(--calm-accent); }
-  .held { color: #06121f; background: var(--calm-accent); }
+  .held { color: var(--calm-on-primary); background: var(--calm-primary); }
   @media (max-width: 700px) { button { min-height: 40px; } .hold { min-height: 56px; } }
 </style>

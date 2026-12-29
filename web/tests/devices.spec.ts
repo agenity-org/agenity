@@ -9,6 +9,7 @@ import { paleTexts } from "./contrast";
 import { silence, voice, withVoice } from "./browser-voice";
 import { canHearChosen } from "../src/lib/devices.js";
 import { wav } from "../src/lib/speech.js";
+import { openSettings } from "./page";
 
 const FILE = join(tmpdir(), `agenity-quiet-microphone-${process.pid}.wav`);
 writeFileSync(FILE, Buffer.from(wav(Float32Array.from([...silence(8), ...voice(3), ...silence(30)]))));
@@ -44,9 +45,7 @@ async function talks(page: Page, can = {}) {
   await page.getByTestId("talk-aloud").click();
 }
 async function settings(page: Page) {
-  await page.getByLabel(/^(Account menu|More controls)$/).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "♪ Voice" }).click();
+  await openSettings(page, 'Voice');
 }
 
 for (const width of [1280, 390]) {
