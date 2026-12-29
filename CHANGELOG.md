@@ -16,6 +16,7 @@ channel between their teams with the tool `agenity.grant_channel`: without one t
   it lasts, and which model is worth it for which piece. You see the same in "Settings", "Costs and limits".
 - **Every agent hears where it works,** on every model: the place, the repository, the tools that the installation adds, and what you write in
   "Settings", "Runtime / Global". Whoever installs Agenity for others can say it in `/etc/agenity/environment.md`.
+- **Who checks a change runs on another model** than whoever wrote it, of another maker when you have one: the same model overlooks its own mistakes.
 - **"Add an agent"** in the menu of a team: what it answers for, a name, done. It works on the same project as the others.
 
 ### Changed

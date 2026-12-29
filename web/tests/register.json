@@ -302,11 +302,13 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
-     "limits": {}
+     "limits": {},
+     "skills": 3
     },
     {
      "id": "qwen3-coder",
-     "limits": {}
+     "limits": {},
+     "skills": 3
     }
    ],
    "accounts": []
@@ -474,11 +476,13 @@
    "models": [
     {
      "id": "qwen3-coder-plus",
-     "limits": {}
+     "limits": {},
+     "skills": 3
     },
     {
      "id": "qwen3-coder",
-     "limits": {}
+     "limits": {},
+     "skills": 3
     }
    ],
    "accounts": []
