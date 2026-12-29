@@ -654,6 +654,9 @@ func (s *Server) post(ctx context.Context, ch *persistence.Channel, team, author
 		if s.rt == nil {
 			continue
 		}
+		if author == "operator" {
+			s.rt.PersonSaid(rcpt) // before it hears it: it may answer at once
+		}
 		out := out
 		out.ContextID = rcpt
 		// #669 — when the recipient is an externally-registered A2A peer

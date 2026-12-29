@@ -58,12 +58,25 @@
   // ---- Runtime / Global config ----
   let globalMd = $state('');
   let runtimeErr = $state('');
+  let together = $state(null); // helpers of one lead at the same time
+  let togetherSays = $state('');
+  async function saveTogether(e) {
+    togetherSays = '';
+    try {
+      const r = await fetch(`${API}/setup`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ together: Math.trunc(Number(e.currentTarget.value)) || 0 }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) together = j.together;
+      togetherSays = r.ok ? 'Saved. It holds from the next start of a helper on.' : j.error || `HTTP ${r.status}`;
+    } catch (e) { togetherSays = String(e); }
+  }
   let runtimeLoaded = $state(false);
   async function loadRuntime() {
     runtimeErr = '';
     try {
       const r = await fetch(`${API}/runtime/global-md`);
       globalMd = (r.ok && (await r.json()).body) || '';
+      const setup = await fetch(`${API}/setup`);
+      if (setup.ok) together = (await setup.json()).together;
       runtimeLoaded = true;
     } catch (e) { runtimeErr = String(e); }
   }
@@ -242,8 +255,15 @@
 
       {:else if section === 'runtime'}
         <h2>Runtime / Global config</h2>
-        <p class="lede">What you wrote for your own Claude Code (read-only). The agents have instructions of their own.</p>
         {#if runtimeErr}<div class="hollow">Note: {runtimeErr}</div>{/if}
+        {#if together !== null}
+          <div class="field">
+            <label class="field-label" for="together">Helpers of one lead at the same time, at most</label>
+            <input id="together" type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} />
+            <p class="hollow sm" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
+          </div>
+        {/if}
+        <p class="lede">What you wrote for your own Claude Code (read-only). The agents have instructions of their own.</p>
         <div class="field">
           <div class="field-label">Global CLAUDE.md <span class="fs-val">~/.claude/CLAUDE.md</span></div>
           {#if globalMd}<pre class="codeblock">{globalMd}</pre>{:else}<div class="hollow sm">Empty or unavailable.</div>{/if}

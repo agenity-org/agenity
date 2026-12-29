@@ -123,9 +123,9 @@ was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-
 is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
-`agenity.choices`, and proposes a plan with `agenity.propose_plan`. `reserve` in `internal/runtime/desired.go` refuses every start by it or by
-those below it until a person has approved the plan, and afterwards what goes over it: another program or model, or more helpers at the
-same time. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
+`agenity.choices`, and starts up to three helpers without asking. For more it notes a plan with `agenity.propose_plan` and tells the person about
+it; `agenity.plan_answered` notes their yes, which counts only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)).
+`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
 The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
@@ -320,7 +320,7 @@ the live state, such as the terminals, is in the memory of one process. A second
   |---|---|
   | Every agent | send and read messages, ask for a person, see its peers, use the code graph, start workers in its own teams, pause and stop those that it started. In a team, read the tickets of its repository, and write in one that it was given |
   | A reviewer, a tester, an architect | also review others |
-  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams, make and change tickets and give them to others, propose a plan. One with a goal starts others only as a person approved it |
+  | An orchestrator | also review others, start all kinds but a shepherd and an orchestrator in every team, pause and stop others, arrange teams, make and change tickets and give them to others, propose a plan and note the answer to it. One with a goal starts at most three others until a person has agreed to more |
   | A shepherd | what an orchestrator may, but for arranging teams; also write scores and verdicts |
   | A person | everything. Nobody else makes, changes or stops a shepherd or an orchestrator |
 

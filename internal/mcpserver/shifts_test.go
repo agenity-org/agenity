@@ -15,7 +15,7 @@ func TestOnlyOneLeads(t *testing.T) {
 	for tool := range rights {
 		reads := false
 		switch tool {
-		case "spawn", "spawn_worker", "propose_plan", "write_ticket", "alert_human", "stop_session", "pause", "hand_over", "note", "record_event",
+		case "spawn", "spawn_worker", "propose_plan", "plan_answered", "write_ticket", "alert_human", "stop_session", "pause", "hand_over", "note", "record_event",
 			"assign", "create_team", "join_team", "leave_team", "grant_channel", "set_review_axis", "set_scorecard", "record_verdict", "project_ticket":
 		default:
 			reads = true

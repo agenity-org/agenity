@@ -1,6 +1,6 @@
 # 0003: A lead decides, a person approves once
 
-- Status: accepted, 27 December 2026
+- Status: accepted, 27 December 2026. Points 2 and 3 are changed by [0013](0013-a-yes-is-a-word-in-the-conversation.md)
 - Patterns: orchestration by one agent; policy apart from judgement; a reverse proxy that holds the key (gateway);
   reservation under one lock; graceful degradation
 

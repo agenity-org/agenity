@@ -52,6 +52,7 @@ var whoMay = map[string]string{
 	"join_team":       "orchestrator",
 	"leave_team":      "orchestrator",
 	"propose_plan":    "orchestrator",
+	"plan_answered":   "orchestrator",
 	"grant_channel":   "",
 }
 

@@ -108,7 +108,7 @@ func (r *Runtime) leadText(n, old *desired) string {
 	b.WriteString("3. Call `agenity.take_over`. From then on you are the lead. Before that you start nobody, tell the person nothing and change no ticket.\n")
 	b.WriteString("4. The person goes on in the same conversation, which says already that a new lead goes on. So do not introduce yourself. Answer what is open, look after the helpers, and go on.\n\n")
 	if p := old.plan.holds(); p != nil {
-		fmt.Fprintf(&b, "The person approved this plan, and it holds for you too: %s\n", strings.TrimSpace(p.How))
+		fmt.Fprintf(&b, "The person agreed to this plan, and it holds for you too: %s\n", strings.TrimSpace(p.How))
 		for _, a := range p.Agents {
 			fmt.Fprintf(&b, "- %s: `%s` %s", a.Does, a.Program, a.Model)
 			if len(a.Skills) > 0 {
@@ -123,7 +123,7 @@ func (r *Runtime) leadText(n, old *desired) string {
 		b.WriteString("\n\n")
 	}
 	if old.plan != nil && old.plan.State == PlanWaits {
-		fmt.Fprintf(&b, "Another plan waits for the person's answer, which will come to you: %s\n\n", strings.TrimSpace(old.plan.How))
+		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(old.plan.How))
 	}
 	var helpers []string
 	for _, d := range r.desired {

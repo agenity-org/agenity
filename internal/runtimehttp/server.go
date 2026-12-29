@@ -1428,56 +1428,6 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// answerPlan is a person's answer to the plan of a lead: POST /api/v1/sessions/{name}/plan.
-// The lead hears it as a message of the person.
-func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request, info *runtime.SessionInfo) {
-	var req struct {
-		At       time.Time // of the plan that the person read
-		Yes      bool
-		Together int
-		USD      float64
-		Says     string
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	req.Says = strings.TrimSpace(req.Says)
-	if !req.Yes && req.Says == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Say what should be different."})
-		return
-	}
-	p, err := s.rt.AnswerPlan(info.Name, req.At, req.Yes, req.Together, req.USD)
-	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": plain(err)})
-		return
-	}
-	says := "I do not agree to the plan yet. Change it and propose it again."
-	if p.State == runtime.PlanApproved && !req.Yes {
-		says = "I do not agree to the new plan. The one that I agreed to before still holds."
-	}
-	if req.Yes {
-		says = "I agree to the plan"
-		if p.Together > 0 {
-			says += fmt.Sprintf(". Helpers at the same time: at most %d", p.Together)
-		}
-		if p.USD > 0 {
-			says += fmt.Sprintf(". Money in all: at most $%.2f", p.USD)
-		}
-		says += ". Begin."
-	}
-	if req.Says != "" {
-		says += "\n\n" + req.Says
-	}
-	s.rt.RecordEvent(runtime.Event{Kind: "plan_answered", Actor: "operator", Body: says, Meta: map[string]any{"name": info.Name}})
-	delivered, err := s.tell(r.Context(), info.Team, info.Name, says)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"plan": p, "delivered": delivered})
-}
-
 // giveMoney lets an agent go on that has used its money: POST /api/v1/sessions/{name}/money.
 func (s *Server) giveMoney(w http.ResponseWriter, r *http.Request, info *runtime.SessionInfo) {
 	var req struct{ USD float64 }
@@ -1800,8 +1750,6 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, info)
-	case sub == "plan" && r.Method == http.MethodPost:
-		s.answerPlan(w, r, info)
 	case sub == "money" && r.Method == http.MethodPost:
 		s.giveMoney(w, r, info)
 	case sub == "poke-prompt" && r.Method == http.MethodPost:

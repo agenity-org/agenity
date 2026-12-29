@@ -1,12 +1,11 @@
 <!--
-  WsPlan — what only the person can say yes to. An agent that has used its money stops, and a
-  line lets the person give it more. A lead has proposed a plan and waits: one line under the top bar, and the whole
-  plan in a dialog. The person sets how many agents and how much money, and says yes, or
-  what should be different. The lead hears the answer as a message.
+  WsPlan: what waits for the person. An agent that has used its money stops, and a line lets the
+  person give it more. A lead has told them its plan in the conversation and waits for their
+  word there: one line under the top bar says so and shows the whole plan. Nothing is approved here.
 
   Props:
     sessions    as the workspace told them last
-    onchanged() the lead has its answer
+    onchanged() an agent has more money
 -->
 <script>
   let { sessions = [], onchanged } = $props();
@@ -14,13 +13,7 @@
   let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
   let lead = $state('');   // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
-  let together = $state(0);
-  let usd = $state(0);
-  let says = $state('');
-  let error = $state('');
-  let sending = $state(false);
   let dialog = $state(null);
-  let changed = $state(''); // whose plan was replaced by another one while it was read
 
   const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
@@ -47,40 +40,22 @@
 
   function open(s) {
     lead = s.name;
-    changed = '';
     shown = $state.snapshot(s.plan);
-    together = shown.together ?? 0;
-    usd = shown.usd ?? 0;
-    says = error = '';
   }
   function close() { lead = ''; shown = null; }
   $effect(() => { if (dialog && !dialog.open) dialog.showModal(); });
-  // Somebody else answered, or the lead proposed another one meanwhile.
+  // It is answered, or the lead proposed another one meanwhile: that one is shown.
   $effect(() => {
-    if (lead && !sending && !waiting.some((s) => s.name === lead && s.plan.at === shown.at)) {
-      if (waiting.some((s) => s.name === lead)) changed = lead;
-      close();
-    }
+    if (!lead) return;
+    const now = waiting.find((s) => s.name === lead);
+    if (!now) close();
+    else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
   });
-
-  async function answer(yes) {
-    sending = true;
-    error = '';
-    try {
-      await post(lead, 'plan', { at: shown.at, yes, together: Number(together) || 0, usd: Number(usd) || 0, says });
-      close();
-      await onchanged?.();
-    } catch (e) {
-      error = e.message || String(e);
-    } finally {
-      sending = false;
-    }
-  }
 </script>
 
 {#each waiting as s (s.name)}
   <div class="plan-line" role="status" data-testid="plan-line">
-    <span><strong>{s.name}</strong> {changed === s.name ? 'has changed its plan and waits for you.' : 'has a plan and waits for you.'}</span>
+    <span><strong>{s.name}</strong> has a plan. Say yes in the conversation, or what should be different.</span>
     <button type="button" onclick={() => open(s)}>Read the plan</button>
   </div>
 {/each}
@@ -110,25 +85,11 @@
       {:else}
         <p class="how">{lead} does it alone.</p>
       {/if}
-      <div class="limits">
-        {#if shown.agents?.length}
-          <label>Helpers at the same time <input type="number" min="1" max="50" step="1" bind:value={together} /></label>
-        {/if}
-        {#if shown.usd}
-          <label>At most, in US dollars <input type="number" min="0" step="0.5" bind:value={usd} /></label>
-        {/if}
-      </div>
+      {#if shown.agents?.length}<p class="how">At most {shown.together} {shown.together === 1 ? 'helper' : 'helpers'} at the same time{shown.usd ? `, and ${money(shown.usd)} in all` : ''}.</p>
+      {:else if shown.usd}<p class="how">At most {money(shown.usd)}.</p>{/if}
       {#if shown.usd}<p class="note">{money(used(sessions.find((s) => s.name === lead)))} are used so far. When the money is used up, all of them stop asking their models.</p>{/if}
       {#if shown.uncounted?.length}<p class="note" data-testid="uncounted">{shown.uncounted.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.</p>{/if}
-      <label class="says">What should be different, or a word to go with your yes
-        <textarea rows="2" bind:value={says}></textarea>
-      </label>
-      {#if error}<p class="err" role="alert">{error}</p>{/if}
-      <div class="row">
-        <button type="button" onclick={close}>Later</button>
-        <button type="button" disabled={sending || !says.trim()} onclick={() => answer(false)}>Ask for a change</button>
-        <button type="button" class="yes" disabled={sending} onclick={() => answer(true)}>Approve</button>
-      </div>
+      <div class="row"><button type="button" onclick={close}>Close</button></div>
     </div>
   </dialog>
 {/if}
@@ -143,8 +104,6 @@
     font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.4rem 0.9rem; border-radius: 6px;
     color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong);
   }
-  button:disabled { color: var(--calm-fg-muted); cursor: not-allowed; }
-  .yes { border-color: var(--calm-accent); font-weight: 600; }
   dialog {
     margin: auto; padding: 0; width: min(36rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); overflow-y: auto;
     background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 10px; box-shadow: var(--calm-shadow-lg);
@@ -159,13 +118,9 @@
   li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.3rem 0; border-top: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   li strong { font-weight: 600; }
   li span, .note { color: var(--calm-fg-muted); }
-  .limits { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; margin: 0.8rem 0 0.4rem; }
-  .limits input, .plan-line input { width: 5rem; margin-left: 0.4rem; }
-  input, textarea { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
-  .says { display: block; }
-  textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 0.3rem; resize: vertical; }
+  .plan-line input { width: 5rem; margin-left: 0.4rem; }
+  input { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
   .err { color: var(--calm-danger-text); }
-  p.err { margin-top: 0.5rem; }
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.9rem; }
-  @media (max-width: 719px) { input, textarea { font-size: 16px; } button { min-height: 40px; } }
+  @media (max-width: 719px) { input { font-size: 16px; } button { min-height: 40px; } }
 </style>

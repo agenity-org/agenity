@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -109,7 +110,7 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		typeInto(sess, conn)
+		typeInto(sess, conn, func() { s.rt.PersonSaid(sess.ID) })
 	}()
 	for {
 		if send() != nil {
@@ -143,8 +144,8 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 // Binary frames are raw stdin bytes. Text frames carry a tiny JSON
 // control protocol; today only {"type":"resize","rows":N,"cols":N}
 // is honored — the page of whoever uses the terminal sends one, so the
-// PTY child gets a SIGWINCH and the size that fits there.
-func typeInto(sess *session.Session, conn *websocket.Conn) {
+// PTY child gets a SIGWINCH and the size that fits there. said is called at each Enter.
+func typeInto(sess *session.Session, conn *websocket.Conn, said func()) {
 	for {
 		mt, msg, err := conn.ReadMessage()
 		if err != nil {
@@ -161,6 +162,9 @@ func typeInto(sess *session.Session, conn *websocket.Conn) {
 			}
 			// Unknown text frame — fall through to PTY stdin so legacy
 			// clients sending plain text still work.
+		}
+		if bytes.ContainsRune(msg, '\r') {
+			said()
 		}
 		if _, err := sess.Write(msg); err != nil {
 			return

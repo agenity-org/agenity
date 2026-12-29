@@ -2,12 +2,12 @@ package runtime
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -31,14 +31,84 @@ func planHouse(t *testing.T) *Runtime {
 	return r
 }
 
-// planTime names the plan of the agent that is there now, as the page does after it showed it.
-func planTime(r *Runtime, name string) time.Time {
+// answers is the lead's note of what the person has just said to its plan.
+func answers(r *Runtime, yes bool, together int, usd float64) (Plan, error) {
+	r.PersonSaid("lead")
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if d := r.wantedLocked(name); d != nil && d.plan != nil {
-		return d.plan.At
+	id := r.wantedLocked("lead").id
+	r.mu.Unlock()
+	return r.AnswerPlan(Caller{ID: id, Name: "lead"}, yes, "their words", together, usd)
+}
+
+// Up to three helpers are small work: the lead asks nobody. The setting of the person is above all.
+func TestSmallWorkBeginsAtOnce(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	for i, name := range []string{"a", "b", "c", "d"} {
+		_, err := startsOne(t, r, lead, name, "house/big")
+		if small := i < withoutPlan; small != (err == nil) {
+			t.Errorf("helper %d without a plan: %v", i+1, err)
+		} else if !small && (!errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "agenity.propose_plan")) {
+			t.Errorf("the lead does not hear what to do: %v", err)
+		}
 	}
-	return time.Time{}
+	for _, name := range []string{"b", "c"} {
+		if err := r.Stop(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, wrong := range []int{0, -1, mostTogether + 1} {
+		if err := r.ChangeSetup(nil, nil, nil, &wrong); err == nil {
+			t.Errorf("%d helpers at the same time can be set", wrong)
+		}
+	}
+	one := 1
+	if err := r.ChangeSetup(nil, nil, nil, &one); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startsOne(t, r, lead, "e", "house/small"); err == nil || !strings.Contains(err.Error(), "has set at most 1") {
+		t.Errorf("over the setting: %v", err)
+	}
+	if err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err == nil || !strings.Contains(err.Error(), "at most 1") {
+		t.Errorf("a plan over the setting: %v", err)
+	}
+}
+
+// The lead says what the person answered. Agenity knows whether they said anything at all since
+// they could know the plan, in the conversation or in the terminal of the lead.
+func TestAYesIsAWordOfThePerson(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	plan := Plan{How: "x", Together: 4, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}
+	r.PersonSaid("lead") // before there is a plan
+	if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) {
+		t.Errorf("a yes to no plan: %v", err)
+	}
+	_, run := r.Get("lead")
+	for _, by := range []string{"lead", run.ID} {
+		if err := r.ProposePlan(lead, plan); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "written nothing") {
+			t.Errorf("the person has said nothing, and the lead has a yes: %v", err)
+		}
+		r.PersonSaid("nobody")
+		r.PersonSaid(by)
+		if _, err := r.AnswerPlan(lead, true, " ", 0, 0); err == nil {
+			t.Error("a yes without a word")
+		}
+		if _, err := r.AnswerPlan(lead, true, "yes, but with 60", 60, 0); err == nil {
+			t.Error("more than the settings allow")
+		}
+		if p, err := r.AnswerPlan(lead, true, "yes", 0, 0); err != nil || p.State != PlanApproved || p.Together != 4 || p.USD != 3 {
+			t.Errorf("yes, named by %s: %+v, %v", by, p, err)
+		}
+	}
+	for i := range 5 {
+		if _, err := startsOne(t, r, lead, fmt.Sprintf("h%d", i), "house/big"); (err == nil) != (i < 4) {
+			t.Errorf("helper %d of 4: %v", i+1, err)
+		}
+	}
 }
 
 func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
@@ -64,13 +134,11 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 			t.Errorf("%s: %v, want it refused with %q", what, err, say)
 		}
 	}
-	_, err = start(lead, "early", "house/small")
-	refused("without a plan", err, "no plan that a person approved")
 	if got := r.info[r.byName["lead"]].StatSheet.TokenBudgetUSD; got != firstUSD {
 		t.Errorf("before its plan the lead has $%v", got)
 	}
 
-	plan := Plan{How: "Two make it, I look.", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "writes code"}}}
+	plan := Plan{How: "Two make it, I look.", Together: 2, USD: 5, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "writes code"}}}
 	for what, bad := range map[string]func(p *Plan){
 		"how":             func(p *Plan) { p.How = " " },
 		"together":        func(p *Plan) { p.Together = 0 },
@@ -88,18 +156,19 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 	if err := r.ProposePlan(lead, plan); err != nil {
 		t.Fatal(err)
 	}
-	_, err = start(lead, "early", "house/small")
-	refused("while the plan waits", err, "no plan that a person approved")
-	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), false, 0, 0); err != nil || p.State != PlanNone {
+	if p, err := answers(r, false, 0, 0); err != nil || p.State != PlanNone {
 		t.Fatalf("no: %+v, %v", p, err)
 	}
-	if _, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 3); err == nil {
+	if _, err := answers(r, true, 2, 3); err == nil {
 		t.Error("a plan that was answered was approved afterwards")
 	}
 	if err := r.ProposePlan(lead, plan); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 4); err != nil || p.State != PlanApproved || p.USD != 4 {
+	if p, err := answers(r, true, 0, 5.5); err == nil {
+		t.Errorf("more money than the person has read: %+v", p)
+	}
+	if p, err := answers(r, true, 0, 4); err != nil || p.State != PlanApproved || p.USD != 4 {
 		t.Fatalf("yes: %+v, %v", p, err)
 	}
 	if got := r.info[r.byName["lead"]].StatSheet.TokenBudgetUSD; got != 4 {
@@ -110,13 +179,9 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = start(lead, "dear", "house/big")
-	refused("another model", err, `the model "house/big"`)
 	if err := r.ProposePlan(one, plan); !errors.Is(err, ErrPlan) {
 		t.Errorf("a helper proposed a plan: %v", err)
 	}
-	_, err = start(one, "below-dear", "house/big")
-	refused("another model below a helper", err, `the model "house/big"`)
 
 	// Of many at once only the one that is left gets the place, also below a helper.
 	var all sync.WaitGroup
@@ -145,8 +210,8 @@ func TestALeadStartsOthersOnlyAsAPersonApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = start(lead, "third", "house/small")
-	refused("while a second plan waits", err, "approved 2 at the same time")
-	if p, err := r.AnswerPlan("lead", planTime(r, "lead"), false, 0, 0); err != nil || p.State != PlanApproved || p.Together != 2 || p.USD != 4 {
+	refused("while a second plan waits", err, "agreed to 2 at the same time")
+	if p, err := answers(r, false, 0, 0); err != nil || p.State != PlanApproved || p.Together != 2 || p.USD != 4 {
 		t.Errorf("after a no to the second plan: %+v, %v", p, err)
 	}
 

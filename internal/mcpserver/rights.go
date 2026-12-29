@@ -31,11 +31,12 @@ var rights = map[string]right{
 
 	"project_ticket": {only: arranging},
 
-	"spawn":        {also: mayStart},
-	"propose_plan": {only: arranging},
-	"spawn_worker": {only: leading, also: mayStart},
-	"pause":        {also: mayStop},
-	"stop_session": {also: mayStop},
+	"spawn":         {also: mayStart},
+	"propose_plan":  {only: arranging},
+	"plan_answered": {only: arranging},
+	"spawn_worker":  {only: leading, also: mayStart},
+	"pause":         {also: mayStop},
+	"stop_session":  {also: mayStop},
 
 	"set_review_axis": {only: []runtime.MembershipRole{runtime.RoleMemberReviewer, runtime.RoleMemberTester, runtime.RoleMemberArchitect, runtime.RoleMemberOrchestrator, runtime.RoleMemberShepherd}},
 	"set_scorecard":   {only: []runtime.MembershipRole{runtime.RoleMemberShepherd}},

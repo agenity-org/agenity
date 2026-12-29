@@ -219,7 +219,7 @@ func TestTheAccountForNewProjects(t *testing.T) {
 	}
 	is("old")
 	builtin := string(GitProviderEmbedded)
-	if err := r.ChangeSetup(nil, &builtin, nil); err != nil {
+	if err := r.ChangeSetup(nil, &builtin, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	is("embedded")
