@@ -13,6 +13,7 @@ const useStyles = styles((c) => ({
   all: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: c.ground, alignItems: 'center', justifyContent: 'center', gap: 18, padding: 32 },
   text: { color: c.text, fontSize: 20, fontWeight: '600' },
 }));
+export function Cover() { const s = useStyles(); return <View style={s.all}><Icon name="lock" size={40} color={s.c.quiet} /></View>; }
 export function Locked({ onopen }: { onopen(): void }) {
   const s = useStyles();
   const ask = async () => { if (await itsMe().catch(() => false)) onopen(); };

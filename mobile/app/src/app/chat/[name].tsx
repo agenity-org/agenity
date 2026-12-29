@@ -56,7 +56,7 @@ export default function Conversation() {
   useEffect(() => look(name), [name]);
   useEffect(() => { if (text) drafts.set(name, text); else drafts.delete(name); }, [text]);
 
-  const title = titleOf(chat) || name;
+  const title = titleOf(chat) || name, low = Math.max(edge.bottom, 10);
   const rows = useMemo(() => {
     const all = [...(said ?? []), ...mine];
     return all.map((m, i): Shown => {
@@ -81,7 +81,7 @@ export default function Conversation() {
         onPress={chat && !chat.itself && chat.team ? () => router.push({ pathname: '/project/[name]', params: { name: chat.team } }) : undefined}
         right={above ? <Round icon="wave" label="Talk with Agenity live" color={s.c.link} onPress={() => talk(above, true)} /> : null} />
       <LineNote />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={8 - low} style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
           {rows.length || !said ? (
             <FlatList ref={list} inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log"
@@ -107,7 +107,7 @@ export default function Conversation() {
           )}
           {away ? <Pressable role="button" style={s.newer} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}><Icon name="down" size={18} color={s.c.text} /><Text style={s.newerText}>Newest</Text></Pressable> : null}
         </View>
-        <View style={[s.foot, { paddingBottom: Math.max(edge.bottom, 10) }]}>
+        <View style={[s.foot, { paddingBottom: low }]}>
           {chat?.state === 'starts' ? <Text style={s.note} role="status">Agenity is starting. You can write already.</Text> : null}
           {chat?.state === 'off' ? <Text style={s.note} role="status">Agenity cannot answer now: {chat.why}</Text> : null}
           {chat?.state === 'stopped' ? <Text style={s.note} role="status">{title} is stopped and gets no messages. Start it on the page.</Text> : null}
