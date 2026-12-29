@@ -40,6 +40,7 @@ import (
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/profile"
+	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -496,6 +497,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
+		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID}); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
+		} else {
+			rs.Phones = known
+			defer known.Close()
+			go known.Serve(rs.ForPhones())
+		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
 		if rs.OrgID == "" {

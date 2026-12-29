@@ -1,0 +1,77 @@
+package runtimehttp
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/agenity-org/agenity/internal/phones"
+)
+
+func phonesOf(t *testing.T, hub string) *phones.Phones {
+	t.Helper()
+	p, err := phones.New(phones.Options{Dir: t.TempDir(), Hub: hub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+// Whoever finds a phone finds no key, no terminal and no setting with it.
+func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
+	s := &Server{Phones: phonesOf(t, "")}
+	h := s.ForPhones()
+	for _, one := range []string{
+		"GET /api/v1/vault", "POST /api/v1/vault", "GET /api/v1/claude-accounts", "POST /api/v1/claude-logins", "GET /api/v1/setup", "PUT /api/v1/setup",
+		"GET /api/v1/sessions", "POST /api/v1/sessions", "DELETE /api/v1/sessions/lead", "GET /api/v1/sessions/lead/stream", "GET /api/v1/git-providers",
+		"GET /api/v1/phones", "POST /api/v1/phones", "DELETE /api/v1/phones/a", "POST /api/v1/jwt/mint", "PUT /api/v1/voice", "PUT /api/v1/roles/lead",
+		"POST /api/v1/teams", "DELETE /api/v1/teams/a", "POST /api/v1/teams/a/messages", "GET /api/v1/teams/a/canon", "GET /api-v08/v1/vault", "GET /", "GET /app/",
+	} {
+		method, path, _ := strings.Cut(one, " ")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader("{}")))
+		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: a phone gets %d %s", one, w.Code, w.Body)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/teams/..%2Fa/raci", nil))
+	if w.Code == http.StatusOK {
+		t.Error("a phone gets out of the folder of a team")
+	}
+}
+
+func TestThePageAsksForACode(t *testing.T) {
+	ask := func(s *Server, method, path string) (int, map[string]any) {
+		mux := http.NewServeMux()
+		s.phoneRoutes(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader("{}")))
+		var said map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &said); err != nil {
+			t.Fatalf("%s %s: %v: %s", method, path, err, w.Body)
+		}
+		return w.Code, said
+	}
+	if code, said := ask(&Server{}, "GET", "/api/v1/phones"); code != http.StatusServiceUnavailable || said["error"] == "" {
+		t.Error("phones are off", code, said)
+	}
+	none := &Server{Phones: phonesOf(t, "")}
+	if code, said := ask(none, "GET", "/api/v1/phones"); code != http.StatusOK || said["hub"] != "" || len(said["phones"].([]any)) != 0 {
+		t.Error("the list", code, said)
+	}
+	if code, said := ask(none, "POST", "/api/v1/phones"); code != http.StatusConflict || !strings.Contains(said["error"].(string), "--hub-url") {
+		t.Error("without a hub", code, said)
+	}
+	if code, _ := ask(none, "DELETE", "/api/v1/phones/a"); code != http.StatusNotFound {
+		t.Error("a phone that is not there", code)
+	}
+	away := httptest.NewServer(http.NotFoundHandler()) // it has no rooms
+	defer away.Close()
+	if code, said := ask(&Server{Phones: phonesOf(t, away.URL)}, "POST", "/api/v1/phones"); code != http.StatusBadGateway || !strings.HasPrefix(said["error"].(string), "There is no code now") {
+		t.Error("the hub cannot do it", code, said)
+	}
+}

@@ -73,6 +73,11 @@ export async function standIn() {
     boardError: '', // why the Board has no issues, or why one stays where it is
     board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
     moved: [] as any[], // bodies of the calls that move an issue
+    phones: [] as any[],
+    hub: 'https://hub.example' as string, // where phones find this Agenity
+    phoneCode: null as any, // the one on the screen
+    /** A phone uses the code that is on the screen. */
+    phoneComes(name: string) { s.phones.unshift({ id: s.phoneCode.id, name, added: new Date().toISOString(), seen: new Date().toISOString(), here: true }); s.phoneCode = null; },
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
     skillFit: { skills: [], models: [], checks: true } as any,
     itself: null as { state?: 'starts' | 'works' | 'off'; why?: string } | null, // Agenity itself, when it is there
@@ -262,6 +267,13 @@ export async function standIn() {
     if (window) return json(s.logins.find((l) => l.id === window) ?? { error: 'This window has ended. Start again.' }, s.logins.some((l) => l.id === window) ? 200 : 404);
     const [, whom] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)$/) ?? [];
     if (whom && method === 'PATCH') { Object.assign(s.claude.find((a) => a.id === whom), 'use' in body ? { use: body.use } : { name: body.name, label: body.name }); return json({ id: whom }); }
+    if (path === '/api/v1/phones' && method === 'POST') {
+      const door = Buffer.from(JSON.stringify({ to: 'hub+' + s.hub, as: 'p' + s.calls.length, token: 'k'.repeat(43), key: 'SHA256:' + 'f'.repeat(43) })).toString('base64url');
+      s.phoneCode = { id: 'p' + s.calls.length, link: s.hub + '/phone#' + door, until: new Date(Date.now() + 600_000).toISOString() };
+      return json(s.phoneCode, 201);
+    }
+    const [, phone] = path.match(/^\/api\/v1\/phones\/([^/]+)$/) ?? [];
+    if (phone && method === 'DELETE') { s.phones = s.phones.filter((p) => p.id !== phone); return json({ ok: true }); }
     if (path === '/api/v1/claude-accounts' && method === 'PATCH') { s.handOver = body.hand_over; return json({}); }
     const [, moves] = path.match(/^\/api\/v1\/claude-accounts\/([^/]+)\/hand-over$/) ?? [];
     if (moves && s.accountInUse) return json({ error: s.accountInUse }, 400);
@@ -328,6 +340,7 @@ export async function standIn() {
       '/api/v1/sessions': { sessions: s.sessions },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
+      '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,

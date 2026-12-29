@@ -50,6 +50,7 @@ import (
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/profile"
+	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -110,6 +111,8 @@ type Server struct {
 
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
+	// Phones are those of the person, nil when they are off.
+	Phones *phones.Phones
 	// Invitation is the link to a project of somebody else with which Agenity was started. The
 	// page asks about it until the person has said yes or no.
 	Invitation     string
@@ -322,6 +325,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 	s.projectRoutes(mux)
+	s.phoneRoutes(mux)
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
