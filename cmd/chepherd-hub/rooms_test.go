@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -83,6 +85,24 @@ func TestTheHubWritesNothingAboutARoom(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized || strings.Contains(string(b), "password") {
 		t.Errorf("anybody gets the relay: %d %s", resp.StatusCode, b)
+	}
+}
+
+// A phone's own camera opens this one. The browser runs only the script whose sum the page names.
+func TestThePageOfAPhone(t *testing.T) {
+	hub, _ := newHubServer(t, &config{})
+	resp, err := http.Get(hub.URL + "/phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	_, script, _ := strings.Cut(string(b), "<script>")
+	script, _, _ = strings.Cut(script, "</script>")
+	sum := sha256.Sum256([]byte(script))
+	if policy := resp.Header.Get("Content-Security-Policy"); resp.StatusCode != 200 || !strings.Contains(script, `"agenity://phone" + location.hash`) ||
+		!strings.Contains(policy, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
+		t.Errorf("%d %q %s", resp.StatusCode, policy, b)
 	}
 }
 
