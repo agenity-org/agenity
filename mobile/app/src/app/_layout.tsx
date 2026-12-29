@@ -1,0 +1,51 @@
+import { Stack, usePathname, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as splash from 'expo-splash-screen';
+import { useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { Locked } from '../parts/Locked';
+import { liked } from '../liked';
+import { begin, state, toBack, toFront, useApp } from '../store';
+import { useLook } from '../theme';
+import { stopTalk } from '../voice/talk';
+
+splash.preventAutoHideAsync().catch(() => {});
+begin();
+
+const FORGETS = 60_000; // so long the app may be away and is still open
+
+export default function Root() {
+  const c = useLook(), router = useRouter(), path = usePathname();
+  const phase = useApp((a) => a.phase);
+  const [locked, lock] = useState(() => liked.get().lock && state().phase === 'ready');
+
+  useEffect(() => { splash.hideAsync().catch(() => {}); }, []);
+  useEffect(() => {
+    let away = 0;
+    const end = AppState.addEventListener('change', (is) => {
+      if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); }
+      if (is === 'background') { away = Date.now(); stopTalk(); toBack(); }
+    });
+    return () => end.remove();
+  }, []);
+  useEffect(() => { if (phase === 'new' && path !== '/phone') router.replace('/phone'); }, [phase]);
+
+  return (
+    <KeyboardProvider>
+      <StatusBar style="auto" />
+      <View style={{ flex: 1, backgroundColor: c.ground }}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground } }}>
+          <Stack.Screen name="index" options={{ animation: 'none' }} />
+          <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+          <Stack.Screen name="chat/[name]" />
+          <Stack.Screen name="project/[name]" />
+          <Stack.Screen name="room/[name]" />
+          <Stack.Screen name="live" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
+          <Stack.Screen name="phone" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: phase === 'ready' }} />
+        </Stack>
+        {locked ? <Locked onopen={() => lock(false)} /> : null}
+      </View>
+    </KeyboardProvider>
+  );
+}

@@ -35,7 +35,7 @@ type chat struct {
 	Unread int       `json:"unread"`
 
 	Itself bool   `json:"itself,omitempty"` // it is that with Agenity itself, see itself.go
-	State  string `json:"state,omitempty"`  // of Agenity itself: "starts", "works" when it is about to answer, or "off"
+	State  string `json:"state,omitempty"`  // "works" while it is at work, "stopped"; and of Agenity itself also "starts" and "off"
 	Why    string `json:"why,omitempty"`    // why it is off
 }
 
@@ -77,6 +77,10 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.rt.HasItself() {
 		names = append(names, runtime.Itself)
 	}
+	runs := map[string]*runtime.SessionInfo{}
+	for _, is := range s.rt.List() {
+		runs[is.Name] = is
+	}
 	for _, name := range names {
 		is, known := s.chatPartner(name)
 		if !known {
@@ -90,14 +94,18 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself}
 		if c.Itself {
 			c.Lead = false
-			switch _, runs, why := s.rt.ItselfState(); {
-			case runs && s.rt.ItselfWorks():
+			switch _, up, why := s.rt.ItselfState(); {
+			case up && s.rt.ItselfWorks():
 				c.State = "works"
-			case !runs && why == "":
+			case !up && why == "":
 				c.State = "starts"
-			case !runs:
+			case !up:
 				c.State, c.Why = "off", plain(errors.New(why))
 			}
+		} else if s.rt.IsStopped(name) {
+			c.State = "stopped"
+		} else if atWork(runs[name]) {
+			c.State = "works"
 		}
 		seen := s.read.until(s.rt.StateDir(), name)
 		for _, m := range chatWith(rows, name, c.Lead) {
@@ -121,6 +129,11 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 		return cmp.Or(at(b).Compare(at(a)), cmp.Compare(a.Name, b.Name))
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"chats": all})
+}
+
+// atWork is an agent whose screen has just moved. The page draws the line at the same place.
+func atWork(is *runtime.SessionInfo) bool {
+	return is != nil && !is.Exited && is.Bytes5m > 0 && is.IdleSeconds < 6
 }
 
 func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {

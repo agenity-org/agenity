@@ -1,0 +1,58 @@
+import Core
+import ExpoModulesCore
+
+/// What the Go code says about a no is a sentence for the person already.
+private final class Said: Exception, @unchecked Sendable {
+  init(_ why: Error?) {
+    super.init(name: "ERR_LINE", description: why?.localizedDescription ?? "This did not work.", code: "ERR_LINE")
+  }
+}
+
+private final class Ear: NSObject, CoreNewsProtocol {
+  weak var module: AgenityCoreModule?
+  init(_ module: AgenityCoreModule) { self.module = module }
+  func state(_ state: String?, why: String?) { module?.sendEvent("state", ["state": state ?? "", "why": why ?? ""]) }
+  func event(_ kind: String?, data: String?) { module?.sendEvent("news", ["kind": kind ?? "", "data": data ?? ""]) }
+}
+
+/// The door from the screens to mobile/core.
+public final class AgenityCoreModule: Module {
+  private var phone: CorePhone?
+  private let questions = DispatchQueue(label: "org.agenity.questions", attributes: .concurrent)
+
+  public func definition() -> ModuleDefinition {
+    Name("AgenityCore")
+    Events("state", "news")
+
+    Function("isCode") { (link: String) -> Bool in CoreIsCode(link) }
+    AsyncFunction("connect") { (link: String, name: String, promise: Promise) in
+      questions.async {
+        var why: NSError?
+        let connection = CoreConnect(link, name, &why)
+        if let why { promise.reject(Said(why)) } else { promise.resolve(connection) }
+      }
+    }
+    Function("open") { (connection: String) in
+      self.phone?.close()
+      var why: NSError?
+      self.phone = CoreOpen(connection, Ear(self), &why)
+      if let why { throw Said(why) }
+    }
+    // One that waits for the line must not hold up the others.
+    AsyncFunction("ask") { (method: String, path: String, body: String, promise: Promise) in
+      guard let phone = self.phone else { return promise.reject(Exception(name: "ERR_LINE", description: "This phone is not connected.")) }
+      questions.async {
+        do {
+          let answer = try phone.ask(method, path: path, body: body)
+          promise.resolve(["status": answer.status, "text": answer.text()])
+        } catch {
+          promise.reject(Said(error))
+        }
+      }
+    }
+    Function("sleep") { self.phone?.sleep() }
+    Function("wake") { self.phone?.wake() }
+    Function("close") { self.phone?.close(); self.phone = nil }
+    OnDestroy { self.phone?.close(); self.phone = nil }
+  }
+}

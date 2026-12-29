@@ -1,5 +1,6 @@
 // A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
 // itself can do. Then nothing of the sound passes through Agenity.
+import { spoken } from "./spoken.js";
 import { canHearChosen, chosen } from "./devices.js";
 import { canRecord, listenHere, lookAt, mayPlay, notices, playHere } from "./speech.js";
 import { browserVoices, speed, style } from "./talk.js";
@@ -115,20 +116,6 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
     setTimeout(() => closing(), LAST);
     try { ear.stop(); } catch { closing(); } // it still says the last words, and ends
   }) });
-}
-
-/** What a voice says of a text: no signs of Markdown, no code, no address, in pieces of a sentence. */
-export function spoken(text) {
-  return (text || "")
-    .replace(/```[\s\S]*?(```|$)/g, "\n(Here is code.)\n")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/g, "(a link)")
-    .replace(/^\s*(#+|[-*+]|>)\s+/gm, "")
-    .replace(/[`*]/g, "")
-    .replace(/\||(^|\s)_+|_+(?=\s|$)/g, " ")
-    .split(/\n+|(?<=[.!?…:])\s+/)
-    .map((s) => s.replace(/\s+/g, " ").trim())
-    .filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
 /**

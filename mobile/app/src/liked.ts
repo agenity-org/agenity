@@ -1,0 +1,13 @@
+// What the person likes, on this phone only.
+import { useSyncExternalStore } from 'react';
+import { safe } from './safe';
+
+export type Liked = { language: string; voice: string; rate: number; lock: boolean };
+const KEY = 'liked', USUAL: Liked = { language: '', voice: '', rate: 1, lock: false };
+let now: Liked | null = null;
+const ears = new Set<() => void>();
+export const liked = {
+  get(): Liked { if (!now) { try { now = { ...USUAL, ...JSON.parse(safe.get(KEY) ?? '{}') }; } catch { now = USUAL; } } return now!; },
+  set(part: Partial<Liked>) { now = { ...liked.get(), ...part }; safe.set(KEY, JSON.stringify(now)); for (const ear of ears) ear(); },
+};
+export const useLiked = () => useSyncExternalStore((ear) => { ears.add(ear); return () => { ears.delete(ear); }; }, liked.get, liked.get);

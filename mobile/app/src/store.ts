@@ -1,0 +1,230 @@
+// What the phone knows: how its line is, the chats and what was said in them. The screens read it
+// with a hook, and everything that asks Agenity goes through here.
+import { useSyncExternalStore } from 'react';
+import { line, type State } from './line/line';
+import { memory } from './memory';
+import { safe } from './safe';
+
+export type Chat = {
+  name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
+  state?: 'starts' | 'works' | 'off' | 'stopped'; why?: string;
+  last?: { by_person?: boolean; text: string; at: string };
+};
+export type Message = {
+  id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; repo?: string;
+  waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
+};
+export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
+export type Ticket = { number: number; title: string; url?: string; points?: number; column: string; created: string; closed_at?: string; dropped?: boolean };
+export type Progress = { repo?: string; server?: string; tickets: Ticket[]; more?: boolean; error?: string; agents: { name: string; usd_used?: number; worth_usd?: number; tokens?: number }[] };
+export type Said = { id: string; author: string; recipients?: string[]; body: string; created_at: string; kind?: string };
+
+type Now = {
+  phase: 'new' | 'ready';
+  line: { state: State; why: string };
+  chats: Chat[] | null;
+  said: Record<string, Message[]>; // what Agenity has, by the name of the agent
+  mine: Record<string, Message[]>; // what waits here
+  progress: Record<string, Progress>;
+  raci: Record<string, Raci>;
+  rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
+  trouble: string;
+};
+
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, trouble: '' };
+let now: Now = NOTHING;
+const ears = new Set<() => void>();
+function change(part: Partial<Now>) {
+  now = { ...now, ...part };
+  for (const ear of ears) ear();
+}
+const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
+export const state = () => now;
+/** What `pick` finds in it. It has to return the same thing while nothing has changed. */
+export function useApp<T>(pick: (now: Now) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(now), () => pick(now));
+}
+
+const CONNECTION = 'connection';
+
+/** Asks Agenity. A no comes as an error in its own words. */
+export async function ask<T = unknown>(method: string, path: string, body?: object): Promise<T> {
+  const a = await line.ask(method, '/api/v1' + path, body ? JSON.stringify(body) : '');
+  let said: any = null;
+  try { said = JSON.parse(a.text); } catch { /* it is not Agenity that answers */ }
+  if (a.status < 200 || a.status > 299) throw new Refusal(said?.error || 'Agenity did not answer as expected.');
+  return said as T;
+}
+/** Agenity has heard the question and says no. Every other error is one of the line. */
+export class Refusal extends Error {}
+const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '');
+
+// ---- The line ----
+
+/** At the start of the app. */
+export function begin() {
+  const connection = safe.get(CONNECTION);
+  if (!connection) return;
+  const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]> }>();
+  change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {} });
+  open(connection);
+  beat();
+}
+function open(connection: string) {
+  line.open(connection, {
+    state(state, why) {
+      change({ line: { state, why } });
+      if (state === 'up') { loadChats().then(loadProjects); for (const name of looked.keys()) loadChat(name); sendAgain(); }
+    },
+    news(kind, data) {
+      if (kind === 'chats') { loadChats(); for (const name of looked.keys()) loadChat(name); }
+      if (kind === 'connect') { try { const to = JSON.parse(data); for (const go of guides) go(to.meta?.agent || to.actor || to.body); } catch { /* another version */ } }
+    },
+  });
+}
+const guides = new Set<(agent: string) => void>();
+/** Agenity connects the person with somebody. */
+export const onConnect = (go: (agent: string) => void) => { guides.add(go); return () => { guides.delete(go); }; };
+
+export async function connect(link: string, name: string) {
+  const connection = await line.connect(link, name);
+  await leave();
+  safe.set(CONNECTION, connection);
+  begin();
+}
+/** This phone forgets its Agenity. On the page it stands in the list until somebody removes it there. */
+export async function leave() {
+  clearInterval(beats);
+  line.close();
+  await safe.remove(CONNECTION);
+  memory.forget();
+  change({ ...NOTHING });
+}
+
+// ---- The chats ----
+
+export const titleOf = (c?: Chat) => (c?.lead ? 'Tech Lead' : c?.name ?? '');
+export const itself = (chats: Chat[] | null) => chats?.find((c) => c.itself && c.state !== 'off');
+export const chatOf = (chats: Chat[] | null, name: string) => chats?.find((c) => c.name === name);
+
+const REST = 500; // an agent at work is news many times a second
+/** One call at a time. What comes in meanwhile leads to one more. */
+function paced(what: () => Promise<void>) {
+  let runs = false, again = false;
+  return async () => {
+    if (runs) { again = true; return; }
+    runs = true;
+    try {
+      do { again = false; await what(); if (again) await new Promise((go) => setTimeout(go, REST)); } while (again);
+    } finally { runs = false; }
+  };
+}
+export const loadChats = paced(async () => {
+  try { change({ chats: (await ask<{ chats: Chat[] }>('GET', '/chats')).chats ?? [], trouble: '' }); keep(); }
+  catch (e) { change({ trouble: words(e) }); }
+});
+
+const at = (name: string, what: string) => `/chats/${encodeURIComponent(name)}/${what}`;
+const loads = new Map<string, () => Promise<void>>();
+export function loadChat(name: string) {
+  let load = loads.get(name);
+  if (!load) {
+    load = paced(async () => {
+      try {
+        const got = (await ask<{ messages: Message[] }>('GET', at(name, 'messages'))).messages ?? [];
+        const mine = (now.mine[name] ?? []).filter((m) => !arrived(m, got));
+        change({ said: { ...now.said, [name]: got }, mine: { ...now.mine, [name]: mine } });
+        keep(); read(name);
+        for (const hear of hears) hear(name, got);
+      } catch { /* the line says what is wrong */ }
+    });
+    loads.set(name, load);
+  }
+  return load();
+}
+const hears = new Set<(name: string, all: Message[]) => void>();
+/** The conversation aloud hears here what is new. */
+export const onSaid = (hear: (name: string, all: Message[]) => void) => { hears.add(hear); return () => { hears.delete(hear); }; };
+
+// The news can bring a message before the answer to its sending is here.
+const arrived = (m: Message, all: Message[]) => all.some((r) => r.id === m.id || (!m.missed && r.by_person && r.body === m.body && !m.before?.has(r.id)));
+
+// The conversations that are on the screen, and whether they are read there.
+const looked = new Map<string, number>();
+export function look(name: string) {
+  looked.set(name, (looked.get(name) ?? 0) + 1);
+  loadChat(name);
+  return () => { const n = (looked.get(name) ?? 1) - 1; if (n > 0) looked.set(name, n); else looked.delete(name); };
+}
+let front = true;
+function read(name: string) {
+  const last = now.said[name]?.findLast((m) => !m.by_person)?.at;
+  if (!front || !looked.has(name) || !last || !chatOf(now.chats, name)?.unread) return;
+  change({ chats: now.chats!.map((c) => (c.name === name ? { ...c, unread: 0 } : c)) });
+  ask('POST', at(name, 'read'), { at: last }).catch(() => {});
+}
+
+let n = 0;
+const NEVER = 'It waits for the line';
+export async function send(name: string, body: string, instead?: Message) {
+  body = body.trim();
+  if (!body) return;
+  const m: Message = { id: `mine-${Date.now()}-${++n}`, by_person: true, body, at: new Date().toISOString(), waits: true, before: new Set(now.said[name]?.map((r) => r.id)) };
+  const put = (what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
+  put((all) => [...all.filter((x) => x !== instead), m]);
+  try {
+    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body });
+    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
+    loadChat(name);
+    return a;
+  } catch (e) {
+    const refused = e instanceof Refusal;
+    put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: !refused, unsent: refused ? words(e) : NEVER } : x)));
+    throw e;
+  }
+}
+/** The line is back: what has waited goes out, unless it had arrived after all. */
+async function sendAgain() {
+  for (const name of Object.keys(now.mine)) {
+    if (!now.mine[name].some((m) => m.unsent === NEVER)) continue;
+    await loadChat(name);
+    for (const m of now.mine[name].filter((x) => x.unsent === NEVER)) await send(name, m.body, m).catch(() => {});
+  }
+}
+
+// ---- The projects ----
+
+/** The projects are the teams in which somebody works, in the order of their names. */
+export const projectsOf = (chats: Chat[] | null) => [...new Set((chats ?? []).filter((c) => !c.itself && c.team && c.team !== 'skill-check').map((c) => c.team))].sort();
+export const loadProjects = async () => { await Promise.all(projectsOf(now.chats).map(loadProgress)); };
+export async function loadProgress(team: string) {
+  try { const p = await ask<Progress>('GET', `/teams/${encodeURIComponent(team)}/progress`); change({ progress: { ...now.progress, [team]: p } }); } catch { /* as above */ }
+}
+export async function loadRaci(team: string) {
+  try { const r = await ask<Raci>('GET', `/teams/${encodeURIComponent(team)}/raci`); change({ raci: { ...now.raci, [team]: r } }); } catch { /* as above */ }
+}
+export async function loadRoom(team: string) {
+  try { const r = await ask<{ messages: Said[] }>('GET', `/teams/${encodeURIComponent(team)}/messages`); change({ rooms: { ...now.rooms, [team]: r.messages ?? [] } }); } catch { /* as above */ }
+}
+
+// ---- The app on the screen, and away from it ----
+
+const LOOK = 5000; // nobody says when an agent begins or ends its work, so the list is read again
+let beats: ReturnType<typeof setInterval> | undefined;
+function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') loadChats(); }, LOOK); }
+
+export function toFront() { front = true; if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); } }
+export function toBack() { front = false; clearInterval(beats); if (now.phase === 'ready') line.sleep(); }
+export const wake = () => line.wake();
+
+const MOST = 60; // messages of a chat that are there before the line is
+let later: ReturnType<typeof setTimeout> | undefined;
+/** What the phone shows at its next start, before Agenity has answered. */
+function keep() {
+  clearTimeout(later);
+  later = setTimeout(() => {
+    if (now.phase !== 'ready') return;
+    const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST)]));
+    memory.write({ chats: now.chats, said });
+  }, 1000);
+}
