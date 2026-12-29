@@ -140,7 +140,7 @@ def walk(page):
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents())); page.get_by_role('tab', name='Changes').click(); page.wait_for_timeout(4000); shot('changes')
 
     if sh('docker exec work test -s /etc/agenity/environment.md').returncode == 0:
-        r = sh("docker exec work sh -c 'grep -rl \"OpenOva Sovereign\" /home/chepherd/.local/state/chepherd/sessions'").stdout.split(); out(r, 'the agents hear about the platform', r)
+        r = sh("docker exec work sh -c 'grep -l \"OpenOva[ ]Sovereign\" /proc/[0-9]*/cmdline'").stdout.split(); out(r, 'the lead hears about the platform', r)  # the brackets: not this command itself
     if BUILTIN:
         r = sh("docker exec work sh -c 'ps -eo rss,args | grep [g]itea'").stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
         r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
