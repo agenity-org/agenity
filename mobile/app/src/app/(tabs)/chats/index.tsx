@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineNote, Round } from '../../../parts/basics';
 import { Face } from '../../../parts/Face';
@@ -39,7 +39,7 @@ export default function Chats() {
         renderItem={({ item }) => <One chat={item} onPress={() => router.push({ pathname: '/chat/[name]', params: { name: item.name } })} />}
       />
       {above ? (
-        <View style={[s.talk, { bottom: edge.bottom + 70 }]}>
+        <View style={[s.talk, { bottom: Platform.OS === 'ios' ? edge.bottom + 16 : 20 }]}>
           <Round icon="wave" label="Talk with Agenity live" size={62} color={s.c.onBlue} ground={s.c.blue} onPress={() => { talkWith(above.name, true); router.push('/live'); }} />
         </View>
       ) : null}

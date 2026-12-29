@@ -8,8 +8,9 @@ export function TabHead({ title, more = {} }: { title: string; more?: Record<str
   return (
     <Stack screenOptions={{ contentStyle: { backgroundColor: c.ground } }}>
       <Stack.Screen name="index" options={{
-        title, headerLargeTitle: true, headerShadowVisible: false, headerTintColor: c.text, headerTitleStyle: { color: c.text },
-        headerLargeStyle: { backgroundColor: c.ground }, headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: c.ground },
+        title, headerLargeTitleEnabled: true, headerShadowVisible: false, headerTintColor: c.text, headerTitleStyle: { color: c.text },
+        headerLargeStyle: { backgroundColor: 'transparent' }, headerLargeTitleStyle: { color: c.text }, // behind a colour the iPhone hides the large title
+        headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: c.ground },
       }} />
       {Object.entries(more).map(([name, words]) => <Stack.Screen key={name} name={name} options={{ title: words, headerShadowVisible: false, headerTintColor: c.link, headerTitleStyle: { color: c.text }, headerStyle: Platform.OS === 'ios' ? undefined : { backgroundColor: c.ground } }} />)}
     </Stack>
