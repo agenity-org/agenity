@@ -4,7 +4,7 @@
   page goes on in the chat with it (Dashboardws, nobody). An installation that has all of it, by an update or
   from its own settings, goes to the lead at once.
 
-  Props: those of LeadStart
+  Props: those of LeadStart; `asks` says that the setup is open, and stays so until the person has finished it
 -->
 <script>
   import { onMount } from 'svelte';
@@ -13,11 +13,10 @@
   import { loadChats } from '../../lib/chats.svelte.js';
   import { ask, onSetupChanged, stepOfAddress } from '../../lib/setup.js';
 
-  let { sessions = [], onstarted = () => {}, onclose = null } = $props();
+  let { sessions = [], onstarted = () => {}, onclose = null, asks = $bindable(false) } = $props();
 
   let setup = $state(null);
   let silent = $state(false); // the daemon did not say it: then the lead's page says what is wrong
-  let asks = $state(false);   // the setup is open, and stays so until the person has finished it
   async function look() {
     try {
       const now = await ask('/setup');

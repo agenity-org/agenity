@@ -113,7 +113,7 @@
 </div>
 
 <style>
-  .place { padding: 0.55rem 0.8rem; background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
+  .place { padding: 0.55rem 0.8rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
   .place p { margin: 0.1rem 0 0.2rem 1.65rem; }
   .place .needs { color: var(--warn); }
   .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; color: var(--calm-fg-muted); font-size: 0.85rem; }

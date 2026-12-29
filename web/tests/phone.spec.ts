@@ -81,7 +81,7 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   await write.fill('written on a phone');
   await keyboard(takes);
   for (const l of [write, send]) await expect.poll(async () => { const b = await box(l); return b.y + b.height; }).toBeLessThanOrEqual(tall - takes);
-  expect((await box(page.getByTestId('phone-tabs'))).y).toBeGreaterThanOrEqual(0);
+  expect((await box(page.getByTestId('team-picker'))).y).toBeGreaterThanOrEqual(0);
   await send.click();
   await expect(page.getByTestId('transcript-row').filter({ hasText: 'written on a phone' })).toBeVisible();
   await keyboard(0);

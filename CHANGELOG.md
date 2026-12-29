@@ -4,6 +4,30 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-30
+
+**What to do:** nothing. Your views stand in the new bar in their new order; what you arranged yourself stays as it was. "Work" is called "Agents" now.
+
+### Changed
+
+- **A new look, the same on every screen.** The views stand on the left: Chat, Project, Team room and Board for every day, and below a line Agents, Terminal and Changes for a closer look.
+  The bar can be made narrow, so that only the signs are left. Everything else is in one menu at the bottom. Light and dark have the same shapes, and one colour says what can be pressed.
+- **On a phone** the four views of every day are at the bottom, where the thumb is, and the menu holds the rest. The settings are a list, and each section has the whole screen.
+- **The Team room reads like a conversation:** each writer has a face, a name and a time, messages of one writer stand together, and there is one box to write in.
+- **The Board** has quiet columns with plain names: Backlog, In progress, In review, Done, Parked.
+- **The details of an agent** say its model, its program, where it runs, when it was last active and what it works on.
+- **The settings have four groups.** "Accounts & Providers" is called "Accounts", "Runtime / Global" is "All agents", and "Canon" is "Project rules". The roles are a list now; open one to see and change its skills.
+- Texts in a terminal are never too pale to read, whatever colour a program chooses.
+- An address can name the view: `/app/#agents`, `/app/#team-room`. `#work` still works.
+
+### Removed
+
+- Three parts of the settings: "Grants", which nothing needed; "Review axes", which nothing filled any more; and "Prompts". To tell an agent something new, write to it in the Chat.
+
+### Fixed
+
+- In browsers from before 2023 the page stayed empty as soon as a project had several agents.
+
 ## [0.31.0] — 2026-12-30
 
 **What to do:** nothing. Agenity itself starts by itself when a Claude subscription is connected. `agenity run --itself=false`, or `AGENITY_ITSELF=false`, switches it off. In a browser that can listen, the sound wave stands beside the microphone.

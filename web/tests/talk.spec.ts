@@ -49,7 +49,8 @@ test('Talk shows a message once, and says when it has not arrived', async ({ pag
   for (const theme of ['first', 'other']) {
     await page.mouse.move(0, 0);
     expect(await paleTexts(page, '[data-testid="team-transcript"]'), theme).toEqual([]);
-    await menu(page, theme === 'first' ? 'Light theme' : 'Dark theme');
+    await menu(page);
+    await page.getByRole('menuitem', { name: /theme$/ }).click();
     await page.waitForTimeout(200);
   }
 });

@@ -41,7 +41,7 @@ async function screen(browser: Browser, address: string, name: string, how: Brow
   page.on('websocket', (ws) => ws.on('framesent', (f) => { if (String(f.payload).startsWith('{"type":"resize"')) asked.push(String(f.payload)); }));
   await page.addInitScript((w) => {
     localStorage.setItem('chepherd-token', 'x');
-    if (w) { localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-chat-tab', 'added'); }
+    if (w) { localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-chat-tab', 'added'); localStorage.setItem('ws-bar', 'sorted'); }
     const hidden = { get: () => (window as any).away === true };
     Object.defineProperty(document, 'hidden', hidden);
     Object.defineProperty(document, 'visibilityState', { get: () => (hidden.get() ? 'hidden' : 'visible') });

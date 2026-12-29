@@ -126,7 +126,7 @@
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: 0.75; }
   ul { margin: 0.9rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.6rem; }
-  li { padding: 0.8rem 0.9rem; background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; color: var(--calm-fg); min-width: 0; }
+  li { padding: 0.8rem 0.9rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; color: var(--calm-fg); min-width: 0; }
   li p { margin: 0.2rem 0 0; font-size: 0.88rem; color: var(--calm-fg-muted); }
   .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 0.6rem 1rem; }
   .top > div:first-child { flex: 1 1 16rem; min-width: 0; }

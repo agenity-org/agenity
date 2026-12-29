@@ -156,3 +156,15 @@ test('a pane has one menu, and the last one of a view cannot be closed', async (
   await page.locator('.leaf').getByRole('button', { name: /^More for the pane/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Close pane' })).toBeDisabled();
 });
+
+test('while it is set up for the first time, the bar has no views', async ({ page }) => {
+  api.sessions = [];
+  api.isNew = true;
+  api.providers = [];
+  await open(page);
+  await expect(page.getByTestId('setup')).toBeVisible();
+  await expect(names(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New work' })).toHaveCount(0);
+  await openSettings(page); // these are there from the beginning
+  await expect(settings(page)).toBeVisible();
+});
