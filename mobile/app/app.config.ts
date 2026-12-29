@@ -1,6 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 import { withNothingOfThisMachine } from './machine.ts';
 import { version } from './package.json';
+import { withNobodyToReportTo } from './quiet.ts';
 
 const LOOK = { light: '#eef1f6', dark: '#0c0e12' };
 
@@ -50,4 +51,4 @@ const config: ExpoConfig = {
   experiments: { typedRoutes: false },
 };
 
-export default withNothingOfThisMachine(config);
+export default withNobodyToReportTo(withNothingOfThisMachine(config));

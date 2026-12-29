@@ -24,7 +24,7 @@ done
 new_enough || { echo "ios-build: Xcode 26 or newer is missing" >&2; exit 1; }
 xcodebuild -version
 
-tools=$(mktemp -d); trap 'rm -rf "$tools"' EXIT
+tools=$(mktemp -d); trap 'chmod -R u+w "$tools"; rm -rf "$tools" || true' EXIT
 fetch() { # <address> <sum> <folder>
   mkdir -p "$3"; curl -fsSL --retry 3 "$1" -o "$tools/got.tar.gz"
   echo "$2  $tools/got.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "ios-build: $1 is not what it should be" >&2; exit 1; }
