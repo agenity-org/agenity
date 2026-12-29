@@ -25,11 +25,6 @@ func examHouse(t *testing.T) (r *Runtime, answers string) {
 		t.Fatal(err)
 	}
 	r = houseWith(t, program)
-	t.Cleanup(func() { // the end of an agent is still noted there when the test is over
-		for i := 0; i < 200 && os.RemoveAll(r.stateDir) != nil; i++ {
-			time.Sleep(10 * time.Millisecond)
-		}
-	})
 	r.trials.wait, r.trials.look = 20*time.Second, 20*time.Millisecond
 	return r, answers
 }
