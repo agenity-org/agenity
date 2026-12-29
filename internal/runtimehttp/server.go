@@ -2109,6 +2109,15 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// Who does what in the project, and how far it is.
+	if sub == "raci" && r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, s.rt.Raci(name))
+		return
+	}
+	if sub == "progress" && r.Method == http.MethodGet {
+		s.teamProgress(w, r, name)
+		return
+	}
 	// Sub-resource: /api/v1/teams/{name}/canon — view + edit team CLAUDE.md.
 	if sub == "canon" {
 		switch r.Method {

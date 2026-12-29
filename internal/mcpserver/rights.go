@@ -71,6 +71,7 @@ type asked struct {
 	Assignee                *string
 	Free                    *bool
 	Hours                   int
+	Points                  *int
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a

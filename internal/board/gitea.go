@@ -54,7 +54,7 @@ func (g gitea) move(ctx context.Context, number int, to Column) error {
 			return err
 		}
 	} else {
-		id, err := g.label(ctx, to)
+		id, err := g.labelOf(ctx, to)
 		if err != nil {
 			return err
 		}
@@ -73,9 +73,9 @@ func (g gitea) move(ctx context.Context, number int, to Column) error {
 // Two agents that move their first tickets at once would each make one of that name.
 var making sync.Map
 
-// label finds the number of a column's label in the repository, and makes the label
+// labelOf finds the number of a column's label in the repository, and makes the label
 // when it is not there.
-func (g gitea) label(ctx context.Context, of Column) (int64, error) {
+func (g gitea) labelOf(ctx context.Context, of Column) (int64, error) {
 	lock, _ := making.LoadOrStore(g.api, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()

@@ -138,10 +138,22 @@ func TestALeadHandsWorkOverByATicket(t *testing.T) {
 			fails(t, hand, "write_ticket", map[string]any{"title": "x"}, "may not use agenity.write_ticket", "makes new ones")
 			fails(t, hand, "write_ticket", map[string]any{"number": 2, "agent": "other"}, "says who has a ticket")
 			fails(t, hand, "write_ticket", map[string]any{"number": 2, "assignee": "grace"}, "says who has a ticket")
+			fails(t, hand, "write_ticket", map[string]any{"number": 2, "points": 1}, "says how many points a ticket has")
+			fails(t, lead, "write_ticket", map[string]any{"number": 2, "points": 500}, "points is a number from 1 to 100")
 			fails(t, other, "write_ticket", map[string]any{"number": 2, "closed": true}, "ticket #2 was not given to it")
 			if asked := h.Changes(); len(asked) != 0 {
 				t.Errorf("a refusal asked the server for %q", asked)
 			}
+
+			// The estimate is the lead's. It changes nothing else, and the same again asks for nothing.
+			ok(t, lead, "write_ticket", map[string]any{"number": 2, "points": 8}, nil)
+			if i := h.See(2); !slices.Equal(i.Labels, []string{"status/uat", "points/8"}) {
+				t.Errorf("estimated: %+v", i)
+			}
+			if ok(t, hand, "tickets", map[string]any{"column": "uat"}, &list); list.Tickets[0]["points"] != 8.0 {
+				t.Errorf("the points are not in the list: %+v", list.Tickets)
+			}
+			ok(t, lead, "write_ticket", map[string]any{"number": 2, "points": 0}, nil)
 
 			// A text that is written again names its last writer alone. Then the ticket goes
 			// to another one, and is closed.

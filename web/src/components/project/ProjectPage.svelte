@@ -1,0 +1,141 @@
+<!--
+  ProjectPage: one project on one page. Who does what, the board, the charts, what the agents
+  say to each other, and what it costs. A project is a team of agents with its repository.
+
+  Props:
+    sessions, teams   as the workspace told them last
+    onpickagent(name) show this agent
+-->
+<script>
+  import Raci from './Raci.svelte';
+  import Charts from './Charts.svelte';
+  import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
+  import TeamTranscript from '../TeamTranscript.svelte';
+  import WsCosts from '../ws/WsCosts.svelte';
+  import { ask } from '../../lib/setup.js';
+  import { costs, progress } from '../../lib/progress.js';
+
+  let { sessions = [], teams = [], onpickagent = () => {} } = $props();
+
+  const PARTS = [['overview', 'Overview'], ['board', 'Board'], ['charts', 'Charts'], ['room', 'Team room'], ['costs', 'Costs']];
+  const KEY = 'project-page';
+  const kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
+  let part = $state(PARTS.some(([id]) => id === kept.part) ? kept.part : 'overview');
+  let chosen = $state(kept.team || '');
+  $effect(() => { try { localStorage.setItem(KEY, JSON.stringify({ part, team: chosen })); } catch {} });
+
+  // The projects are the teams in which somebody works, the ones with a lead first.
+  const all = $derived.by(() => {
+    const by = new Map();
+    for (const s of sessions) if (s.team && s.role !== 'shepherd' && !s.exited) by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
+    return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  });
+  const team = $derived(all.includes(chosen) ? chosen : all[0] || '');
+
+  let who = $state(null), data = $state(null), error = $state('');
+  async function read(of) {
+    const [a, b] = await Promise.allSettled([ask(`/teams/${encodeURIComponent(of)}/raci`), ask(`/teams/${encodeURIComponent(of)}/progress`)]);
+    if (of !== team) return; // another one is shown by now
+    if (a.status === 'fulfilled') who = a.value;
+    if (b.status === 'fulfilled') data = b.value;
+    error = a.reason?.message || b.reason?.message || '';
+  }
+  // Again when somebody comes, goes or gets another role, and every minute for the tickets.
+  const signs = $derived(sessions.filter((s) => s.team === team).map((s) => [s.name, s.model, s.exited, ...(s.carries || [])].join()).join('|'));
+  let shown = '';
+  $effect(() => {
+    signs;
+    if (!team) return;
+    if (team !== shown) { who = null; data = null; shown = team; }
+    read(team);
+    const again = setInterval(() => read(team), 60_000);
+    return () => clearInterval(again);
+  });
+
+  const p = $derived(data ? progress(data.tickets) : null);
+  const c = $derived(data ? costs(data.agents, p.done) : null);
+  const works = $derived(data?.tickets.filter((t) => t.column === 'in-progress' && !t.closed_at) || []);
+  const lead = $derived(sessions.find((s) => s.name === who?.lead));
+  const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
+
+  function move(e) {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const n = (PARTS.findIndex(([id]) => id === part) + by + PARTS.length) % PARTS.length;
+    part = PARTS[n][0];
+    e.currentTarget.children[n].focus();
+  }
+</script>
+
+<div class="project" data-testid="project-page">
+  {#if team}
+    <header>
+      {#if all.length > 1}
+        <select aria-label="Project" value={team} onchange={(e) => (chosen = e.currentTarget.value)}>{#each all as t (t)}<option>{t}</option>{/each}</select>
+      {:else}<h2>{team}</h2>{/if}
+      <div class="parts" role="tablist" aria-label="Parts of the project" tabindex="-1" onkeydown={move}>
+        {#each PARTS as [id, name] (id)}
+          <button role="tab" id={`part-${id}`} aria-selected={part === id} aria-controls="project-part" tabindex={part === id ? 0 : -1} onclick={() => (part = id)}>{name}</button>
+        {/each}
+      </div>
+    </header>
+    <div class="body" class:full={part === 'board' || part === 'room'} id="project-part" role="tabpanel" aria-labelledby={`part-${part}`} tabindex="-1">
+      {#if error}<p class="bad" role="alert">{error}</p>{/if}
+      {#if part === 'overview'}
+        {#if who}
+          {#if who.goal}<p class="goal">{who.goal}</p>{/if}
+          <dl>
+            <div><dt>{p?.unit === 'points' ? 'Points' : 'Tickets'} done</dt><dd>{p ? `${p.done} of ${p.all}` : '…'}</dd></div>
+            <div><dt>Agents at work</dt><dd>{who.who.length - 1}</dd></div>
+            <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
+          </dl>
+          {#if works.length}
+            <h3>In work now</h3>
+            <ul class="works">{#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title}{t.points ? ` · ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}</li>{/each}</ul>
+          {/if}
+          <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<button class="to" onclick={() => onpickagent(who.lead)}>Show {who.lead}</button>{/if}</div>
+          {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
+        {:else if !error}<p role="status">Loading…</p>{/if}
+      {:else if part === 'board'}
+        {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} />{:else}<p class="hint pad">This project has no repository at a Git server, so it has no board.</p>{/if}
+      {:else if part === 'charts'}
+        {#if data}<Charts {data} />{:else if !error}<p role="status">Loading…</p>{/if}
+      {:else if part === 'room'}
+        {#key team}<TeamTranscript {team} known={teams} {sessions} />{/key}
+      {:else}
+        <WsCosts only={who ? who.who.map((w) => w.name) : []} />
+      {/if}
+    </div>
+  {:else}
+    <p class="hint pad">There is no project yet. Give a lead a goal, and it stands here with who does what, its board and its charts.</p>
+  {/if}
+</div>
+
+<style>
+  .project { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--calm-bg); color: var(--calm-fg); }
+  header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.2rem; padding: 0.5rem 1rem 0; border-bottom: 1px solid var(--calm-border); background: var(--calm-surface); }
+  h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  select { font: inherit; font-weight: 600; max-width: 16rem; min-height: 2.2rem; padding: 0.2rem 0.5rem; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
+  .parts { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .parts button { flex: 0 0 auto; min-height: 44px; padding: 0 0.8rem; font: inherit; font-size: 0.9rem; cursor: pointer; color: var(--calm-fg-muted); background: none; border: 0; border-bottom: 2px solid transparent; }
+  .parts button[aria-selected='true'] { color: var(--calm-fg); font-weight: 600; border-bottom-color: var(--calm-accent); }
+  .parts button:focus-visible { outline: 2px solid var(--calm-accent); outline-offset: -3px; border-radius: 6px; }
+  .body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 1.1rem max(1rem, calc((100% - 64rem) / 2)) 2rem; }
+  .body.full { padding: 0; }
+  .goal { margin: 0 0 1rem; font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+  h3 { margin: 1.4rem 0 0.6rem; font-size: 1rem; }
+  h3 span { font-weight: 400; font-size: 0.85rem; color: var(--calm-fg-muted); }
+  .to { font: inherit; font-size: 0.85rem; cursor: pointer; min-height: 2.2rem; padding: 0 0.8rem; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.7rem; margin: 0; }
+  dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.7rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); }
+  dt { font-size: 0.82rem; color: var(--calm-fg-muted); }
+  dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
+  .works { margin: 0; padding: 0; list-style: none; }
+  .works li { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
+  .works a { color: inherit; }
+  .hint { color: var(--calm-fg-muted); }
+  .pad { padding: 1.5rem; margin: 0; }
+  .bad { color: var(--calm-danger-text); }
+</style>

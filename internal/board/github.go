@@ -30,6 +30,8 @@ type hubIssue struct {
 	Comments    int             `json:"comments"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
+	ClosedAt    *time.Time      `json:"closed_at"`
+	Reason      string          `json:"state_reason"` // at GitHub
 	PullRequest json.RawMessage `json:"pull_request"`
 }
 
@@ -57,7 +59,11 @@ func (i hubIssue) isIssue() bool {
 func (i hubIssue) issue() Issue {
 	labels := hubLabels(i.Labels)
 	to := Issue{Number: i.Number, Title: i.Title, Text: i.Body, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
-		Author: i.User.Login, Assignees: []string{}, URL: link(i.HTMLURL), Comments: i.Comments, Created: i.CreatedAt, Updated: i.UpdatedAt}
+		Author: i.User.Login, Assignees: []string{}, URL: link(i.HTMLURL), Comments: i.Comments, Created: i.CreatedAt, Updated: i.UpdatedAt,
+		Points: pointsOf(labels)}
+	if to.Closed {
+		to.Ended, to.Dropped = i.ClosedAt, i.Reason == "not_planned" || i.Reason == "duplicate"
+	}
 	for _, user := range i.Assignees {
 		to.Assignees = append(to.Assignees, user.Login)
 	}

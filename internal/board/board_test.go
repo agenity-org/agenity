@@ -96,6 +96,15 @@ func walk(t *testing.T, b *Board, who string) {
 	}
 	refused(t, b.Move(ctx, made.Number, "status/unknown"), http.StatusBadRequest, "no such column")
 
+	for _, points := range []int{5, 5, 13, 0, 3} { // the column stays
+		must("estimate", b.Estimate(ctx, made.Number, points))
+		if i := see(); i.Points != points || i.Column != "parked" || len(i.Labels) != 1+min(points, 1) {
+			t.Errorf("%d points: %+v", points, i)
+		}
+	}
+	refused(t, b.Estimate(ctx, made.Number, 101), http.StatusBadRequest, "from 1 to 100")
+	must("no points", b.Estimate(ctx, made.Number, 0))
+
 	must("change", b.Change(ctx, made.Number, Change{Title: ptr("The door opens"), Text: ptr("Oil helped.")}))
 	if i := see(); i.Title != "The door opens" || i.Text != "Oil helped." || i.Closed {
 		t.Errorf("changed: %+v", i)
@@ -131,11 +140,11 @@ func walk(t *testing.T, b *Board, who string) {
 		return slices.ContainsFunc(list, func(i Issue) bool { return i.Number == made.Number })
 	}
 	must("close", b.Change(ctx, made.Number, Change{Closed: ptr(true)}))
-	if !see().Closed || listed("") || !listed("closed") || !listed("all") {
-		t.Error("a closed one is in the wrong list")
+	if i := see(); !i.Closed || i.Ended == nil || i.Dropped || listed("") || !listed("closed") || !listed("all") {
+		t.Errorf("a closed one is in the wrong list, or does not say when: %+v", i)
 	}
 	must("open again", b.Change(ctx, made.Number, Change{Closed: ptr(false)}))
-	if see().Closed || !listed("open") || listed("closed") || see().Column != "parked" {
+	if i := see(); i.Closed || i.Ended != nil || !listed("open") || listed("closed") || see().Column != "parked" {
 		t.Error("one that is open again is in the wrong list")
 	}
 	_, _, err = b.List(ctx, "some")

@@ -1,0 +1,154 @@
+// One project on one page: who does what, the board, the charts, the team room and the costs.
+import { test, expect, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { paleTexts } from './contrast';
+import { costs, progress, ticks } from '../src/lib/progress.js';
+
+let api: StandIn;
+let pageErrors: string[];
+
+test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+const NOW = '2026-03-10T12:30:00Z';
+const day = (n: number, h = 8) => new Date(Date.UTC(2026, 2, n, h)).toISOString();
+const ticket = (number: number, points: number, created: string, closed_at = '', extra: object = {}) => ({ number, title: `Piece ${number}`, url: `https://github.com/example/app/issues/${number}`, points, column: closed_at ? 'completed' : 'backlog', created, ...(closed_at ? { closed_at } : {}), ...extra });
+const TICKETS = [
+  ticket(9, 0, day(9)), ticket(8, 8, day(1), day(4), { dropped: true }), ticket(7, 5, day(2), '', { column: 'parked' }),
+  ticket(6, 8, day(5), '', { column: 'in-progress' }), ticket(5, 5, day(5), day(9)), ticket(4, 3, day(1), day(7)), ticket(3, 5, day(1), day(6)), ticket(2, 8, day(1), day(4)), ticket(1, 3, day(1), day(3)),
+];
+
+function team() {
+  const repo_url = 'https://github.com/example/app';
+  api.sessions = [agent('lead', { team: 'shop', repo_url, plan: { goal: 'A shop' } }), agent('builder', { team: 'shop', repo_url }), agent('reader', { team: 'shop' })];
+  api.raci.shop = {
+    team: 'shop', lead: 'lead', goal: 'Build the shop, with a basket and payment.',
+    who: [{ name: 'person' }, { name: 'lead', program: 'claude-code', model: 'claude-opus-5-6', leads: true }, { name: 'builder', program: 'opencode', model: 'deepseek/deepseek-flash' }, { name: 'reader', program: 'claude-code', model: 'claude-haiku-5-5' }],
+    rows: [
+      { role: 'product-owner', name: 'Product Owner', what: 'What is built', parts: { person: 'A', lead: 'R', reader: 'I' } },
+      { role: 'tech-lead', name: 'Tech Lead', parts: { lead: 'AR', person: 'I' } },
+      { role: 'backend-developer', name: 'Backend Developer', parts: { lead: 'A', builder: 'R', reader: 'I' } },
+      { role: 'code-reviewer', name: 'Code Reviewer', parts: { lead: 'A', reader: 'R', builder: 'I' } },
+      { role: 'frontend-developer', name: 'Frontend Developer', parts: { lead: 'AR', builder: 'C', reader: 'I' } },
+    ],
+  };
+  api.progress.shop = { repo: repo_url, server: 'GitHub', tickets: TICKETS, agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'builder', program: 'opencode', runs: true, usd_used: 2.4, tokens: 480_000 }] };
+}
+
+async function open(page: Page, theme = 'light') {
+  await page.clock.setFixedTime(NOW);
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
+  await page.goto(api.url + '/app/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.getByRole('tab', { name: 'Project' }).click();
+}
+const project = (page: Page) => page.getByTestId('project-page');
+const part = (page: Page, name: string) => project(page).getByRole('tab', { name });
+
+test('what is left and the speed follow from the tickets', () => {
+  const p = progress(TICKETS, +new Date(NOW));
+  expect(p).toMatchObject({ unit: 'points', all: 32, done: 24, open: 8, tickets: 7, ready: 5, without: 1, parked: 1, each: 'day' });
+  expect(p.left.map((s) => s.left)).toEqual([19, 16, 8, 21, 16, 13, 8]);
+  expect(p.speed.reduce((n, s) => n + s.done, 0)).toBe(24);
+  expect(p.speed).toHaveLength(10);
+  expect(p.pace).toBe((5 + 3 + 0 + 5) / 4);
+  // Nobody has estimated a ticket: each one counts as one.
+  expect(progress([ticket(1, 0, day(1), day(2)), ticket(2, 0, day(1))], +new Date(NOW))).toMatchObject({ unit: 'tickets', all: 2, done: 1, without: 0 });
+  // Work of one morning is cut into hours, work of a year into months.
+  expect(progress([ticket(1, 3, day(10, 8), day(10, 11))], +new Date(NOW)).each).toBe('hour');
+  expect(progress([ticket(1, 3, '2025-03-10T08:00:00Z', day(10, 11))], +new Date(NOW)).each).toBe('month');
+  expect(progress([], +new Date(NOW))).toMatchObject({ all: 0, left: [], speed: [], pace: 0 });
+  expect([ticks(0), ticks(3), ticks(21), ticks(1000)]).toEqual([[0, 1], [0, 1, 2, 3], [0, 10, 20, 30], [0, 500, 1000]]);
+  expect(costs([{ usd_used: 2, worth_usd: 10, tokens: 60 }, { usd_used: 1 }], 13)).toEqual({ paid: 3, worth: 10, tokens: 60, all: 13, each: 1, tokensEach: 60 / 13 });
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`a project shows who does what, and its charts (${theme})`, async ({ page }, info) => {
+    team();
+    await open(page, theme);
+    await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
+    await expect(project(page)).toContainText('24 of 32');
+    await expect(project(page).getByRole('listitem').filter({ hasText: 'Piece 6' })).toContainText('8 points');
+    const raci = page.getByTestId('raci');
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*claude-opus-5-6/s, /builder/, /reader/]);
+    await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
+    await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
+
+    await part(page, 'Charts').click();
+    await expect(project(page)).toContainText('8 points of 32 are open. At the present speed they are done about Friday, March 13.');
+    await expect(project(page)).toContainText('About 3.3 points a day lately.');
+    await expect(project(page)).toContainText('$0.50');
+    await expect(project(page)).toContainText('1 ticket has no points yet');
+    const left = page.getByRole('group', { name: /What was left/ });
+    await left.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(left.getByRole('status')).toContainText('8 points left');
+    await expect(left.getByRole('status')).toContainText('5 points done');
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
+    await page.getByText('The numbers as a table').click();
+    await expect(page.getByRole('row', { name: /13 points new/ })).toContainText('21');
+  });
+}
+
+test('the lead gives a role away, and the matrix follows', async ({ page }) => {
+  team();
+  await open(page);
+  await expect(page.getByTestId('raci')).toBeVisible();
+  api.raci.shop.rows[4].parts = { lead: 'A', newcomer: 'R' };
+  api.raci.shop.who.push({ name: 'newcomer', program: 'opencode' });
+  api.sessions.push(agent('newcomer', { team: 'shop' }));
+  await expect(page.getByTestId('raci').getByRole('columnheader', { name: /newcomer/ })).toBeVisible({ timeout: 15_000 });
+});
+
+test('each part of a project, on two of them', async ({ page }) => {
+  team();
+  api.sessions.push(agent('writer', { team: 'blog' }));
+  api.raci.blog = { team: 'blog', who: [{ name: 'person' }, { name: 'writer', program: 'claude-code' }], rows: [] };
+  api.progress.blog = { tickets: [], agents: [] };
+  api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
+  await open(page);
+  await part(page, 'Board').click();
+  await expect(project(page)).toContainText('The first issue');
+  await part(page, 'Costs').click();
+  await expect(project(page).getByRole('row', { name: /^lead/ })).toContainText('$9.60');
+  await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
+  await part(page, 'Costs').press('ArrowLeft');
+  await expect(part(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByLabel('Project', { exact: true }).selectOption('blog');
+  await part(page, 'Overview').click();
+  await expect(project(page)).toContainText('Nobody here has a role yet.');
+  await part(page, 'Charts').click();
+  await expect(project(page)).toContainText('This project has no repository at a Git server');
+  await page.reload(); // it stays where the person was
+  await expect(project(page)).toContainText('This project has no repository at a Git server');
+});
+
+test('without an agent there is no project yet', async ({ page }) => {
+  await open(page);
+  await expect(project(page)).toContainText('There is no project yet.');
+});
+
+test('a project fits on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  team();
+  await open(page);
+  await expect(page.getByTestId('raci')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('project-phone.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await part(page, 'Charts').click();
+  await expect(page.getByRole('group', { name: /What was left/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('project-phone-charts.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

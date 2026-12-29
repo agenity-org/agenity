@@ -4,6 +4,7 @@
 package boardtest
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -28,6 +29,7 @@ type Issue struct {
 	Labels      []string
 	Assignees   []string
 	Comments    []string
+	Reason    string // why GitHub says that it was closed, "completed" when it is empty
 }
 
 // Host is a server with one private repository, ada/app.
@@ -312,12 +314,18 @@ func (h *Host) list(state, open string, pulls bool) (found []*Issue) {
 	return found
 }
 
+const closedAt = "2026-12-03T10:00:00Z"
+
 // hub is an issue as GitHub and Gitea write it.
 func (h *Host) hub(i *Issue) map[string]any {
 	to := map[string]any{"number": i.Number, "title": i.Title, "body": i.Text, "state": "open", "html_url": fmt.Sprintf("%s/issues/%d", h.Repo(), i.Number),
 		"user": person(h.Kind, "grace"), "labels": h.hubLabels(i.Labels), "comments": len(i.Comments), "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}
+	to["closed_at"] = nil
 	if i.Closed {
-		to["state"] = "closed"
+		to["state"], to["closed_at"] = "closed", closedAt
+		if h.Kind == "github" {
+			to["state_reason"] = cmp.Or(i.Reason, "completed")
+		}
 	}
 	var assignees []any // Gitea writes null for none
 	if h.Kind == "github" {
@@ -448,8 +456,9 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	write := func(i *Issue) map[string]any {
 		to := map[string]any{"id": 9000 + i.Number, "iid": i.Number, "title": i.Title, "description": i.Text, "state": "opened", "web_url": fmt.Sprintf("%s/-/issues/%d", h.Repo(), i.Number),
 			"author": person("gitlab", "grace"), "user_notes_count": len(i.Comments), "created_at": "2026-12-01T10:00:00.000Z", "updated_at": "2026-12-02T10:00:00.000Z"}
+		to["closed_at"] = nil
 		if i.Closed {
-			to["state"] = "closed"
+			to["state"], to["closed_at"] = "closed", closedAt
 		}
 		labels, assignees := []any{}, []any{}
 		for _, l := range i.Labels {

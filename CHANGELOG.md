@@ -4,6 +4,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-30
+
+**What to do:** nothing. The new tab "Project" appears by itself; you can close it like any other.
+
+### Added
+
+- **A page for each project,** in the tab "Project": what it is about, how much is done, what is in work now, its board, its team room and its costs.
+- **Who does what, as a matrix (RACI).** For each role: who does the work, who has the last word, who is asked before, and who hears about it
+  afterwards. It follows the agents: when the lead gives a role away or takes it back, the matrix shows it. The agents work by the same rules.
+- **Charts of a project:** what is left (burn-down), how fast it goes (velocity), when it is done at the present speed, and what a point costs. Each can be read
+  with the pointer, with the arrow keys and as a table.
+- **Tickets have points.** The lead says how big each ticket is, from 1 to 13, and cuts what is bigger. The points stand on the ticket at your Git
+  server as a label, `points/5`, so you can change them there. Without points each ticket counts as one.
+
+### Changed
+
+- **A ticket is closed only when its check has passed.** So "done" in the charts means done.
+
 ## [0.26.0] — 2026-12-29
 
 **What to do:** nothing. Agents that you have keep their work and their rights. If agents of two projects have to write to each other, open a

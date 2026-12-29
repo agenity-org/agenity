@@ -189,8 +189,38 @@ func rolesText(spec SpawnSpec) string {
 	if len(short) > 0 {
 		b.WriteString(strings.Join(short, "\n") + "\n\n")
 	}
+	b.WriteString(othersText(spec))
 	return b.String()
 }
+
+// othersText says whom an agent asks before it decides, and who hears what it did. Who carries
+// a role changes while the work goes on, so it names the roles and where to see who has them.
+func othersText(spec SpawnSpec) string {
+	if spec.Goal != "" { // a lead gives the roles away, it knows
+		return ""
+	}
+	mine := func(id string) bool { return slices.ContainsFunc(spec.roles, func(one roles.Role) bool { return one.ID == id }) }
+	name := func(ids func(roles.Role) []string) string {
+		var names []string
+		for _, one := range spec.roles {
+			for _, id := range ids(one) {
+				if n := roleNames[id]; !mine(id) && n != "" && !slices.Contains(names, n) {
+					names = append(names, n)
+				}
+			}
+		}
+		return strings.Join(names, ", ")
+	}
+	asks, tells := name(func(one roles.Role) []string { return one.Asks }), name(func(one roles.Role) []string { return one.Tells })
+	if asks == "" && tells == "" {
+		return ""
+	}
+	return fmt.Sprintf("Ask before you decide something that is theirs: %s. Tell when it is done: %s. `agenity.list` shows who carries which role; one that nobody else has is the lead's.\n\n",
+		cmp.Or(asks, "nobody"), cmp.Or(tells, "the lead"))
+}
+
+// roleNames are those of the roles that Agenity brings. The person is reached over the lead.
+var roleNames = roles.Names()
 
 // skillsThatHelp is how many skills help the model of an agent, as its entry in the register
 // says. The newest models do as well or better without.
