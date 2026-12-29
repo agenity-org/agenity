@@ -374,6 +374,7 @@ type Runtime struct {
 	vault VaultProvider
 
 	claude claudeAccounts // see claude_accounts.go
+	hooks  claudeHooks    // see last_words.go
 	shifts shifts         // see shifts.go
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
@@ -405,6 +406,7 @@ type Runtime struct {
 
 	// human-inbox sink
 	humanInbox []HumanInboxEntry
+	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
@@ -1885,6 +1887,9 @@ func (r *Runtime) HumanInbox(from, body string) {
 	now := time.Now()
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
+	if d := r.desired[is.id]; d != nil {
+		d.owes = false
+	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
 	if keep := r.keepAnswer; keep != nil && e.By != "" {
 		r.mu.Unlock() // it asks the runtime, and writes to the database
@@ -1896,7 +1901,11 @@ func (r *Runtime) HumanInbox(from, body string) {
 		r.humanInbox = r.humanInbox[len(r.humanInbox)-500:]
 	}
 	r.cond.Broadcast()
+	told := r.told
 	r.mu.Unlock()
+	if told != nil {
+		told(e.Team)
+	}
 }
 
 // MarkInboxRead flips Read=true on a specific message by ID (idempotent).

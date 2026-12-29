@@ -46,7 +46,7 @@ function team() {
 async function open(page: Page, theme = 'light') {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await expect(page.locator('.topbar')).toBeVisible();
   await page.getByRole('tab', { name: 'Project' }).click();
 }

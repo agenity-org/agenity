@@ -149,7 +149,7 @@ export type Agenity = Awaited<ReturnType<typeof agenity>>;
 /** Opens the dashboard at this address, with the terminal of "mine". */
 export async function dashboard(page: Page, a: Agenity, address: string) {
   await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token || 'x');
-  await page.goto(address + '/app/');
+  await page.goto(address + '/app/#work');
   await expect(page.locator('.xterm-rows')).toBeVisible(soon);
 }
 /** Types a command into it that writes this file, and waits until the shell has done it. */

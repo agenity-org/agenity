@@ -29,6 +29,10 @@ func main() {
 	signal.Notify(end, syscall.SIGTERM)
 	go func() { <-end; os.Exit(143) }()
 
+	if strings.Join(os.Args[1:], " ") == "--version" {
+		fmt.Println("2.1.357 (Claude Code)")
+		return
+	}
 	config := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
 	if strings.Join(os.Args[1:], " ") == "auth status" {
 		_, err := os.Stat(filepath.Join(cmp.Or(os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"), config), ".credentials.json"))

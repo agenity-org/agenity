@@ -149,6 +149,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"alert_human":    "to the person",
 		"choices":        "of the installation",
 		"get_task":       "to the caller",
+		"said":           "to the person",
 		"economy":        "leaves out what the caller may not see",
 		"graph_explain":  "of the caller's own repository",
 		"graph_path":     "of the caller's own repository",

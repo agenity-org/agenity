@@ -34,13 +34,14 @@ export function nextId(prefix = 'n') {
 // runtime pane. Every entry here is a generic, composable pane the operator
 // can put anywhere in the split-tree.
 export const PANE_TYPES = [
+  { id: 'chat',       label: 'Chat',       glyph: '❝' },
   { id: 'sessions',   label: 'Sessions',   glyph: '☰' },
   { id: 'terminal',   label: 'Terminal',   glyph: '▦' },
   { id: 'inspector',  label: 'Details', glyph: '◉' },
   { id: 'project',    label: 'Project',    glyph: '◈' },
   { id: 'kanban',     label: 'Kanban',     glyph: '☷' },
   { id: 'events',     label: 'Events',     glyph: '〜' },
-  { id: 'transcript', label: 'Transcript', glyph: '✉' },
+  { id: 'transcript', label: 'Team room',  glyph: '✉' },
   { id: 'changes',    label: 'Changes',    glyph: '±' },
   { id: 'mesh',       label: 'Mesh',       glyph: '⇄' },
   { id: 'tasks',      label: 'Tasks',      glyph: '☑' },
@@ -464,19 +465,21 @@ export function retrofitAutoRegion(layout) {
 // Sessions pane (the agent list — there is no longer a fixed roster) so agents
 // are reachable out of the box; Terminal is a pure agent wall and Board is the
 // planning surface.
-//   Work (active on load) — Sessions(260px) | terminals | Details(260px).
+//   Work — Sessions(260px) | terminals | Details(260px).
 //     Agent list on the far left, the dashboard-managed live-terminal region
 //     in the centre (1 pane empty, growing to a balanced up-to-4 grid as the
 //     team grows), the focused agent's Details on the right. Both rails are
 //     fixed + EQUAL width (SESSIONS_W === DETAILS_W).
 //   Terminal — a full-width pure auto-region terminal grid (same count-driven
 //     centre, no rails) for an at-a-glance wall of live agents.
-//   Talk — Sessions(260px) | Transcript. Same Sessions rail width as Work.
+//   Chat (first, active on load) — one conversation with one agent at a time.
+//   Team room — Sessions(260px) | Transcript: what a team writes each other.
 //   Project — one project on one page: who does what, board, charts, team room, costs.
 //   Changes — what the chosen agent changed (WsChanges). It names the agent itself.
 //   Board — Kanban | (Events / MCP Log).
 export function seedWorkspaces() {
   return [
+    chatTab(),
     {
       id: nextId('ws'),
       name: 'Work',
@@ -489,8 +492,8 @@ export function seedWorkspaces() {
     },
     {
       id: nextId('ws'),
-      name: 'Talk',
-      // Talk gets the SAME fixed Sessions rail as Work, then a large
+      name: ROOM,
+      // It gets the SAME fixed Sessions rail as Work, then a large
       // Transcript filling the rest.
       layout: fixedSplit(
         leaf('sessions', {}),
@@ -513,22 +516,27 @@ export function seedWorkspaces() {
   ];
 }
 
+const ROOM = 'Team room';
+function chatTab() { return { id: nextId('ws'), name: 'Chat', layout: leaf('chat', {}) }; }
 function projectTab() { return { id: nextId('ws'), name: 'Project', layout: leaf('project', {}) }; }
 function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
 
 // withNewTabs adds the tabs that came later to tabs that were made before there were any. It
 // does so once in a browser: who closes such a tab does not get it again. `anyway` is for tabs
 // that take the place of the first ones.
-const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab]];
+// The Chat stands first. The tab of the team was called Talk until 0.30.
+const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab], ['chat', 'ws-chat-tab', chatTab]];
+export const hasPane = (w, widget) => leaves(w.layout).some((l) => l.widget === widget);
 export function withNewTabs(list, anyway = false) {
+  list = list.map((w) => (w.name === 'Talk' && hasPane(w, 'transcript') ? { ...w, name: ROOM } : w));
   for (const [widget, key, make] of NEW_TABS) {
     try {
       if (!anyway && localStorage.getItem(key)) continue;
       localStorage.setItem(key, 'added');
     } catch { continue; }
     if (list.some((w) => leaves(w.layout).some((l) => l.widget === widget))) continue;
-    const talk = list.findIndex((w) => w.name === 'Talk');
-    const here = talk < 0 ? list.length : talk + 1;
+    const room = list.findIndex((w) => w.name === ROOM);
+    const here = widget === 'chat' ? 0 : room < 0 ? list.length : room + 1;
     list = [...list.slice(0, here), make(), ...list.slice(here)];
   }
   return list;

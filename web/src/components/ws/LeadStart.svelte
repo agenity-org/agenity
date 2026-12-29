@@ -112,7 +112,7 @@
       const team = free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
       await startLead({ name, team, goal: says.trim(), project, program, model, account });
-      if (spoke) aloud.start(team, []); // the conversation goes on as it began
+      if (spoke) aloud.start(name, [], `the lead of ${team}`); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       error = e?.message || String(e);

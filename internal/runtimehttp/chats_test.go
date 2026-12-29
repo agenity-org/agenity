@@ -1,0 +1,219 @@
+package runtimehttp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// says asks one of the addresses of the chats, as the page does it.
+func (h *talkers) says(method, path string, body any, code int, into any) {
+	h.t.Helper()
+	mux := http.NewServeMux()
+	h.person.chatRoutes(mux)
+	rec := h.ask(mux.ServeHTTP, method, "/api/v1/chats"+path, body)
+	if rec.Code != code {
+		h.t.Fatalf("%s %s: %d %s, want %d", method, path, rec.Code, rec.Body, code)
+	}
+	if into != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
+			h.t.Fatalf("%s: %v", rec.Body, err)
+		}
+	}
+}
+
+// chat is the conversation with one agent, the oldest line first.
+func (h *talkers) chat(name string) (lines []string) {
+	h.t.Helper()
+	var got struct{ Messages []chatRow }
+	h.says(http.MethodGet, "/"+url.PathEscape(name)+"/messages", nil, 200, &got)
+	for _, m := range got.Messages {
+		line := name
+		if m.ByPerson {
+			line = "I"
+		}
+		if m.Kind != "" {
+			line += " (" + m.Kind + ")"
+		}
+		if m.Missed {
+			line += " (missed)"
+		}
+		lines = append(lines, line+": "+m.Body)
+	}
+	return lines
+}
+
+func (h *talkers) list() (names []string, by map[string]chat) {
+	h.t.Helper()
+	var got struct{ Chats []chat }
+	h.says(http.MethodGet, "", nil, 200, &got)
+	by = map[string]chat{}
+	for _, c := range got.Chats {
+		names, by[c.Name] = append(names, c.Name), c
+	}
+	return names, by
+}
+
+func (h *talkers) chats(want map[string][]string) {
+	h.t.Helper()
+	for name, lines := range want {
+		if got := h.chat(name); !slices.Equal(got, lines) {
+			h.t.Errorf("the chat with %s:\n  %s\nwant\n  %s", name, strings.Join(got, "\n  "), strings.Join(lines, "\n  "))
+		}
+	}
+}
+
+// A chat has what the person and one agent wrote each other and nothing else. What the agents
+// write each other stands only in the room of their team.
+func TestAChatIsBetweenThePersonAndOneAgent(t *testing.T) {
+	h := newTalkers(t)
+	h.asked("ann", "one", "tech-lead")
+	h.asked("bob", "one", "qa-engineer")
+	h.asked("cat", "two", "tech-lead")
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": " what is new? "}, 201, nil)
+	h.rt.HumanInbox("ann", "I ask bob")
+	h.writes("ann", "bob", "is it done?")
+	h.writes("bob", "ann", "it is")
+	h.rt.HumanInbox("ann", "[question] all is done, shall I go on?")
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "yes, and tell @bob and @everyone"}, 201, nil)
+	h.says(http.MethodPost, "/bob/messages", map[string]any{"body": "hello bob"}, 201, nil)
+	h.posts("one", "to nobody by name")
+	h.posts("one", "@bob from the room")
+	h.rt.HumanInbox("cat", "hello from two")
+	h.rt.HumanInbox("runtime", "[failure] of this moment")
+	h.chats(map[string][]string{
+		"ann": {"I: what is new?", "ann: I ask bob", "ann (question): all is done, shall I go on?", "I: yes, and tell @bob and @everyone", "I: to nobody by name"},
+		"bob": {"I: hello bob", "I: from the room"},
+		"cat": {"cat: hello from two"},
+	})
+	room := h.talk("one")
+	for _, line := range []string{"operator: yes, and tell @bob and @everyone | delivered ann", "ann: is it done? | delivered bob", "operator: hello bob | delivered bob"} {
+		if !slices.Contains(room, line) {
+			t.Errorf("in the room of the team is no %q:\n  %s", line, strings.Join(room, "\n  "))
+		}
+	}
+
+	h.fails("bob")
+	var got struct{ Missed bool }
+	if h.says(http.MethodPost, "/bob/messages", map[string]any{"body": "are you there?"}, 201, &got); !got.Missed {
+		t.Error("the answer does not say that nobody got it")
+	}
+	if last := h.chat("bob"); last[len(last)-1] != "I (missed): are you there?" {
+		t.Errorf("the chat with bob: %q", last)
+	}
+	h.says(http.MethodPost, "/bob/messages", map[string]any{"body": " "}, 400, nil)
+	h.says(http.MethodGet, "/nobody/messages", nil, 404, nil)
+	h.says(http.MethodPost, "/nobody/messages", map[string]any{"body": "x"}, 404, nil)
+	h.says(http.MethodPost, "/nobody/read", map[string]any{"at": time.Now()}, 404, nil)
+}
+
+// The list has the newest chat first, and says how much of each the person has not read, on
+// every device and after a restart too.
+func TestTheListOfTheChats(t *testing.T) {
+	h := lasting(t)
+	h.adds("ann", "one")
+	h.adds("bob", "one")
+	h.adds("eve", "one")
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "hello"}, 201, nil)
+	h.rt.HumanInbox("ann", "one")
+	h.rt.HumanInbox("ann", "two\n\n"+strings.Repeat("long ", 60))
+	h.rt.HumanInbox("ann", "[shift] another one goes on")
+	h.rt.HumanInbox("bob", "from bob")
+	names, by := h.list()
+	if !slices.Equal(names, []string{"bob", "ann", "eve"}) {
+		t.Errorf("in the order %q", names)
+	}
+	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
+		t.Errorf("the chats: %+v", by)
+	}
+	if last := by["ann"].Last; last.ByPerson || !strings.HasPrefix(last.Text, "two long long") || len([]rune(last.Text)) != 141 {
+		t.Errorf("the last message: %+v", last)
+	}
+
+	page, end := h.person.transcripts.subscribe(allTeams)
+	defer end()
+	h.says(http.MethodPost, "/ann/read", map[string]any{"at": by["ann"].Last.At}, 200, nil)
+	select {
+	case <-page:
+	default:
+		t.Error("the other device does not hear that it was read")
+	}
+	h.says(http.MethodPost, "/ann/read", map[string]any{"at": by["ann"].Last.At.Add(-time.Hour)}, 200, nil) // an old page
+	h.says(http.MethodPost, "/ann/read", map[string]any{}, 400, nil)
+	if _, by := h.list(); by["ann"].Unread != 0 || by["bob"].Unread != 1 {
+		t.Errorf("after ann was read: %+v", by)
+	}
+	h.rt.HumanInbox("ann", "three")
+	select {
+	case <-page:
+	default:
+		t.Error("the page does not hear of a message at once")
+	}
+	h.comeBack()
+	h.person.read = readMarks{}
+	if _, by := h.list(); by["ann"].Unread != 1 || by["bob"].Unread != 1 {
+		t.Errorf("after the restart: %+v", by)
+	}
+}
+
+// The page hears of them on the stream that it has open anyway.
+func TestTheNewsOfTheChatsComeWithTheEvents(t *testing.T) {
+	h := newTalkers(t)
+	h.adds("ann", "one")
+	server := httptest.NewServer(http.HandlerFunc(h.person.eventsStream))
+	defer server.Close()
+	ctx, end := context.WithTimeout(t.Context(), 10*time.Second)
+	defer end()
+	ask, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	h.rt.HumanInbox("ann", "hello")
+	for lines := bufio.NewScanner(res.Body); lines.Scan(); {
+		if lines.Text() == "event: chats" {
+			return
+		}
+	}
+	t.Error("the page is not told")
+}
+
+// What an agent wrote only on its own screen is its answer, when it owes the person one.
+func TestTheLastWordsOfATurnAreTheAnswer(t *testing.T) {
+	h := newTalkers(t)
+	h.asked("ann", "one", "tech-lead")
+	_, info := h.rt.Get("ann")
+	ann := runtime.Caller{ID: info.AgentID, Name: "ann"}
+	ends := func(words string, want bool) {
+		t.Helper()
+		if got := h.rt.EndsTurn(ann, words); got != want {
+			t.Errorf("%q went to the person: %v, want %v", words, got, want)
+		}
+	}
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "is it done?"}, 201, nil)
+	ends("from the turn before", false) // it has not read the message yet
+	h.rt.HeardPerson(ann)
+	ends("  ", false)
+	ends("Yes, it is done.\n", true)
+	ends("Yes, it is done.", false) // the hook ran twice
+	h.rt.HeardPerson(ann)
+	h.rt.HumanInbox("ann", "with the tool")
+	ends("I told them.", false)
+	if h.rt.EndsTurn(runtime.Caller{ID: "nobody"}, "x") {
+		t.Error("an agent that is gone has told something")
+	}
+	h.chats(map[string][]string{"ann": {"I: is it done?", "ann: Yes, it is done.", "ann: with the tool"}})
+}

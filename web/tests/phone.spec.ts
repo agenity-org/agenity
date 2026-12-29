@@ -15,7 +15,7 @@ const joins = async (a: Agenity, name: string) => {
 const tab = (page: Page, name: string) => page.getByTestId('phone-tabs').getByRole('tab', { name });
 const box = async (l: Locator) => (await l.boundingBox())!;
 async function opens(page: Page, a: Agenity) {
-  await page.goto(at(a) + '/app/');
+  await page.goto(at(a) + '/app/#work');
   await expect(page.getByTestId('phone-tabs')).toBeVisible(soon);
 }
 
@@ -75,7 +75,7 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   const keyboard = (height: number) => page.evaluate((h) => (window as any).keyboard(h), height);
   const a = await agenity('none');
   await opens(page, a);
-  await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name: 'Team room' }).click();
   const write = page.getByTestId('transcript-compose'), send = page.getByTestId('transcript-send');
   await write.fill('written on a phone');
   await keyboard(takes);

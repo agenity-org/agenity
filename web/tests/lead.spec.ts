@@ -56,10 +56,10 @@ console.log('ready');
 console.log('bypass permissions on');
 `;
 
-const says = (page: Page, text: string | RegExp) => page.getByTestId('transcript-row').filter({ hasText: text });
+const says = (page: Page, text: string | RegExp) => page.getByTestId('message').filter({ hasText: text });
 async function writes(page: Page, text: string) {
-  await page.getByTestId('transcript-compose').fill(text);
-  await page.getByTestId('transcript-compose').press('Enter');
+  await page.getByTestId('chat-box').fill(text);
+  await page.getByTestId('chat-box').press('Enter');
 }
 
 test('small work begins at once, and for more a yes in the conversation is enough', async ({ page }) => {
@@ -77,7 +77,7 @@ test('small work begins at once, and for more a yes in the conversation is enoug
 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.goto(`http://localhost:${a.port}/app/`);
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tab', { name: 'Chat' }).click();
   await expect(says(page, 'No more:'), 'the fourth is bigger work').toContainText('propose_plan', soon);
   expect(await helpers()).toEqual(['helper-1', 'helper-2', 'helper-3']);
   // The log says why.

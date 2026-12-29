@@ -22,7 +22,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await expect(page.locator('.topbar')).toBeVisible();
 }
 
@@ -425,7 +425,7 @@ test.describe('a lead decides', () => {
   const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code', skills: ['tdd', 'debugging'] }] };
 
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
-    test(`work begins with a message to a lead, and the conversation goes on in Talk, ${size.width} wide`, async ({ page }, info) => {
+    test(`work begins with a message to a lead, and the conversation goes on in the Chat, ${size.width} wide`, async ({ page }, info) => {
       await page.setViewportSize(size);
       api.claude = [{ id: 'c1', label: 'my account' }];
       api.vault = [{ id: 'k1', label: 'my key', provider: 'deepseek-api' }];
@@ -441,9 +441,10 @@ test.describe('a lead decides', () => {
       expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
       await expect(send).toBeInViewport({ ratio: 1 });
       await start.getByRole('textbox').press('Enter');
-      await expect(page.getByTestId('transcript-row')).toContainText('Make a website for my coffee shop');
-      await expect(page.getByTestId('team-picker')).toHaveValue('website-coffee-shop');
-      await expect(page.getByTestId('transcript-compose')).toBeVisible();
+      await expect(page.getByTestId('message')).toContainText('Make a website for my coffee shop');
+      await expect(page.getByTestId('conversation')).toContainText('Tech Lead');
+      await expect(page.getByTestId('conversation')).toContainText('website-coffee-shop');
+      await expect(page.getByTestId('chat-box')).toBeVisible();
       await page.screenshot({ path: info.outputPath('talk.png') });
       expect(api.launched).toHaveLength(1);
       expect(api.launched[0]).toMatchObject({ name: 'lead', team: 'website-coffee-shop', goal: 'Make a website for my coffee shop', agent: 'claude-code', claude_token_id: 'c1', provider_id: 'embedded', cwd: '/home/chepherd/repos/website-coffee-shop', stat_sheet: { model_tier: 'claude-opus-5-6' } });

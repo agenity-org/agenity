@@ -62,6 +62,7 @@
   import * as T from './layoutWs.js';
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
+  import { choose, loadChats, unread, watchChats } from '../../lib/chats.svelte.js';
 
   let version = $state(''); // of the daemon
 
@@ -288,7 +289,8 @@
     const q = tok ? '?token=' + encodeURIComponent(tok) : '';
     try {
       evStream = new EventSource(`${API}/events/stream${q}`);
-      evStream.onopen = () => { evRetries = 0; };
+      evStream.onopen = () => { evRetries = 0; loadChats(); }; // what came while it was not there
+      evStream.addEventListener('chats', loadChats);
       evStream.onmessage = (e) => { // each stream begins with the last events again
         try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
       };
@@ -310,14 +312,17 @@
   // first-run token login starts the roster/status/live-count polling without a
   // hard reload. Idempotent: re-entry while already running is a no-op.
   let pollIv = null;
+  let endChats = () => {};
   function startLiveLoop() {
     if (pollIv) return;           // already running — don't double-start
     refresh();
     startEventStream();
+    endChats = watchChats();
     pollIv = setInterval(refresh, 2500);
   }
   function stopLiveLoop() {
     if (pollIv) { clearInterval(pollIv); pollIv = null; }
+    endChats();
     stopEventStream();
   }
   function stopEventStream() {
@@ -528,6 +533,11 @@
 
   function selectAgent(name) {
     selectedAgent = name;
+    // The Chat and the page of a project have no terminals. The desktop that has some shows the agent.
+    if (activeWs && !T.hasPane(activeWs, 'terminal')) {
+      const work = workspaces.find((w) => terminalOf(w.layout, name)) || workspaces.find((w) => T.hasPane(w, 'terminal'));
+      if (work) { selectWorkspace(work.id); tick().then(() => selectAgent(name)); return; }
+    }
     const pane = activeWs && terminalOf(activeWs.layout, name);
     const swapped = !pane && showAgentSelector && workRoster.includes(name) && showInstead(name);
     pushMRU(name);
@@ -1153,12 +1163,12 @@
   let phoneLeaf = $derived.by(() => {
     if (!tight || !activeWs) return null;
     const all = T.leaves(activeWs.layout);
-    return (!phoneChose[activeWs.id] && all.find((l) => l.widget === 'transcript'))
+    return (!phoneChose[activeWs.id] && all.find((l) => l.widget === 'chat' || l.widget === 'transcript'))
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
   // Without agents the panes for them are empty: then the page says how to begin.
   let nobody = $derived(none && !!activeWs
-    && T.leaves(activeWs.layout).some((l) => ['terminal', 'transcript', 'changes'].includes(l.widget)));
+    && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
   function phonePane(id) {
@@ -1265,8 +1275,12 @@
     // Load persisted workspaces, else seed the 3 defaults.
     const loaded = T.loadWorkspaces();
     workspaces = T.withNewTabs(loaded && loaded.length ? loaded : T.seedWorkspaces());
-    const savedActive = T.loadActiveId();
+    // The first time that there is a Chat the page opens on it.
+    const savedActive = loaded?.some((w) => T.hasPane(w, 'chat')) || !T.hasPane(workspaces[0], 'chat') ? T.loadActiveId() : '';
     activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
+    // An address can name the one to open: /app/#work, /app/#team-room. It counts once.
+    const named = location.hash && workspaces.find((w) => '#' + w.name.toLowerCase().replace(/\s+/g, '-') === location.hash.toLowerCase());
+    if (named) { activeId = named.id; history.replaceState(history.state, '', location.pathname + location.search); }
     // Seed per-workspace focus to the first leaf of each.
     const focusSeed = {};
     for (const w of workspaces) focusSeed[w.id] = T.leaves(w.layout)[0]?.id || '';
@@ -1304,16 +1318,17 @@
 
   // name: the agent that was started. A phone shows it at once, a desktop has its pane.
   function onAdded(name = '') { addTo = ''; if (tight) firstNew = name; refresh(); }
-  // The conversation with the lead goes on in Talk.
+  // The conversation with the lead goes on in the Chat.
   async function onLeadStarted(name, team) {
-    await refresh(); // Talk offers only the teams that the page knows
+    await refresh();
     showStart = false;
-    const talk = workspaces.find((w) => T.leaves(w.layout).some((l) => l.widget === 'transcript'));
-    if (talk) {
-      try { localStorage.setItem('ws-talk-team', team); } catch {}
-      window.dispatchEvent(new CustomEvent('agenity-talk-team', { detail: team }));
-      selectWorkspace(talk.id);
-      const { [talk.id]: _, ...rest } = phoneChose; // a phone shows the conversation first again
+    try { localStorage.setItem('ws-talk-team', team); } catch {} // the Team room opens on it too
+    window.dispatchEvent(new CustomEvent('agenity-talk-team', { detail: team }));
+    choose(name);
+    const chat = workspaces.find((w) => T.hasPane(w, 'chat'));
+    if (chat) {
+      selectWorkspace(chat.id);
+      const { [chat.id]: _, ...rest } = phoneChose; // a phone shows the conversation first again
       phoneChose = rest;
     } else if (tight) firstNew = name;
   }
@@ -1351,6 +1366,7 @@
       <div class="top-center">
         <WsStrip
           {workspaces}
+          news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
           {activeId}
           {renamingId}
           bind:renameVal
@@ -1479,7 +1495,7 @@
         {#if nobody}
           {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} />{/if}
         {:else if phoneLeaf}
-          <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
+          {#if phoneLeaf.widget !== 'chat' || T.leaves(activeWs.layout).length > 1}<PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />{/if}
         {:else if showAgentSelector}
           <!-- More agents than panes: a click shows one that has none. -->
           <div class="agent-selector" role="toolbar" aria-label="Choose which agents fill the terminal panes" data-testid="ws-agent-selector">

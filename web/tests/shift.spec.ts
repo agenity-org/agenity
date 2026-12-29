@@ -96,8 +96,8 @@ test('a person writes before, while and after the lead changes, and each message
   expect(started.status, await started.text()).toBe(201);
 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-  await page.goto(`http://localhost:${a.port}/app/`);
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.goto(`http://localhost:${a.port}/app/#work`);
+  await page.getByRole('tab', { name: 'Team room' }).click();
   await expect(rows(page, 'claude-1 answers make a page for the shop')).toHaveCount(1, soon);
   await writes(page, 'before the switch');
   await expect(rows(page, 'claude-1 answers before the switch')).toHaveCount(1, soon);
@@ -122,7 +122,7 @@ test('a person writes before, while and after the lead changes, and each message
   expect(refused.map((l) => l.split(' ')[1])).toEqual(['send_to_session', 'alert_human', 'spawn']);
 
   await page.reload();
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tab', { name: 'Team room' }).click();
   await expect(rows(page, 'after the switch')).toHaveCount(2, soon); // the question and its answer
   for (const [who, text] of [['claude-1', 'before the switch'], ['claude-2', 'during the switch'], ['claude-2', 'after the switch']]) {
     await expect(rows(page, text)).toHaveCount(2);

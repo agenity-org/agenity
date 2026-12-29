@@ -87,6 +87,8 @@ type desired struct {
 	rests  *time.Time // it waits until its subscription is fresh again
 	volume string     // the one that it works in, "" for its own
 
+	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
+
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
 	madeTeam *Team    // the team that it made
@@ -889,11 +891,15 @@ func (r *Runtime) notesTalk(d *desired, t talk, home string) []string {
 	}
 	command := `id=$(sed -n 's/.*"session_id" *: *"\([0-9a-fA-F-]*\)".*/\1/p'); umask 022; ` +
 		`[ -n "$id" ] && mkdir -p ` + quoted(dir) + ` && ln -sfn ` + t.start + `/"$id" ` + quoted(filepath.Join(dir, d.id)) + `; exit 0`
-	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{
+	hooks := map[string]any{"SessionStart": []any{
 		// The next message waits for the note. Without one Agenity does not know the
 		// conversation, so a machine that is busy gets the time.
 		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 60}}},
-	}}})
+	}}
+	if last := r.lastWordsHook(); last != nil {
+		hooks["Stop"] = last
+	}
+	settings, _ := json.Marshal(map[string]any{"hooks": hooks})
 	return []string{"--settings", string(settings)}
 }
 

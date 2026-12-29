@@ -4,6 +4,29 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-30
+
+**What to do:** nothing. The page opens on the new Chat once; after that it opens where you were.
+
+### Added
+
+- **Chat: a conversation with one agent at a time.** It is the first tab. On the left are your projects, each with its Tech Lead and the other agents, the last message
+  and how many are new. Your messages stand on the right, the agent's on the left, and nothing else. While it works there is one line, "Working on it", which
+  leads to its terminal. Tables, lists, code and links look as such.
+- What you have read is read on all your devices, and a message that you began to write waits for you.
+- **An agent's answer no longer gets lost on its own screen.** Some models end their work without sending you the answer. Claude Code now hands it over by itself.
+- An address can name the tab that opens, such as `/app/#work`.
+
+### Changed
+
+- **"Talk" is now "Team room".** There you read what the agents of a team write each other, and write to several of them at once.
+- The microphone, and the conversation aloud, are in the Chat, with the agent that you have open.
+- After you begin new work, the page goes on in the Chat with your lead.
+
+### Fixed
+
+- An answer of an agent shows at once. Before, it could take up to 15 seconds.
+
 ## [0.29.0] — 2026-12-30
 
 **What to do:** nothing. To use a plan for GLM or Kimi, connect it in the settings under "Accounts & Providers".

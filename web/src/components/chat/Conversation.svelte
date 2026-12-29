@@ -1,0 +1,235 @@
+<!--
+  Conversation: what the person and one agent wrote each other, and the box to write in. The
+  person stands on the right and the agent on the left, so that one look tells who said what.
+  What the agent does meanwhile is one quiet line that leads to its terminal.
+
+  Props:
+    chat      of GET /api/v1/chats
+    session   the agent as GET /api/v1/sessions has it, or undefined
+    back      shows the way back to the list (a phone)
+    onback, onwork   the person goes there
+-->
+<script module>
+  const drafts = new Map(); // what somebody began to write, by the name of the agent
+</script>
+
+<script>
+  import { onMount, tick, untrack } from 'svelte';
+  import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
+  import { NO_ANSWER } from '../../lib/answer.js';
+  import { aloud } from '../../lib/aloud.svelte.js';
+  import { chatAddress, fullTitle, loadChats, onNews, titleOf } from '../../lib/chats.svelte.js';
+  import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import MicButton from '../ws/MicButton.svelte';
+  import Face from './Face.svelte';
+  import Words from './Words.svelte';
+
+  let { chat, session, back = false, onback = () => {}, onwork = () => {} } = $props();
+  const name = untrack(() => chat.name); // another agent is another Conversation
+  const title = $derived(titleOf(chat));
+  const at = (what) => chatAddress(name, what);
+
+  let rows = $state.raw(null); // null before the first answer
+  let mine = $state([]); // written here and not in the rows yet
+  let trouble = $state('');
+  let text = $state(drafts.get(name) || '');
+  let paper = $state(), box = $state();
+  let below = $state(true); // the newest message is in sight
+  let fresh = $state(false); // something came while it was not
+
+  async function load() {
+    const r = await fetch(at('messages')).catch(() => null);
+    const got = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    if (!got) { trouble = NO_ANSWER; return; }
+    trouble = '';
+    const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
+    rows = got;
+    mine = mine.filter((m) => !got.some((g) => g.id === m.id));
+    if (newer && !below) fresh = true;
+    read();
+  }
+  onMount(() => {
+    load();
+    const seen = () => read();
+    document.addEventListener('visibilitychange', seen);
+    const quiet = onNews(load);
+    if (matchMedia('(pointer: fine)').matches) box?.focus();
+    return () => { quiet(); document.removeEventListener('visibilitychange', seen); };
+  });
+
+  // What the person has in front of them is read, on every device of theirs.
+  let told = '';
+  function read() {
+    const last = rows?.findLast((m) => !m.by_person)?.at;
+    if (!last || last === told || document.visibilityState !== 'visible') return;
+    told = last;
+    if (untrack(() => chat.unread)) fetch(at('read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: last }) }).then(loadChats).catch(() => { told = ''; });
+  }
+
+  let n = 0;
+  async function send(body, before) {
+    if (!body.trim()) return;
+    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), at: new Date().toISOString(), waits: true };
+    mine = [...mine.filter((x) => x !== before), m];
+    toEnd();
+    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: m.body }) }).catch(() => null);
+    const answer = await r?.json().catch(() => null);
+    mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
+    load();
+  }
+  function write() { const body = text; if (!body.trim()) return; text = ''; send(body); }
+  $effect(() => { if (text) drafts.set(name, text); else drafts.delete(name); });
+
+  function onkeydown(e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault(); // a phone has a button, and its Enter sends too, as in other chats
+    write();
+  }
+
+  // The box grows with the text, as far as its style lets it.
+  $effect(() => { text; if (box) { box.style.height = 'auto'; box.style.height = `${box.scrollHeight}px`; } });
+
+  function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
+  function onscroll() { below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60; if (below) fresh = false; }
+  const all = $derived([...(rows || []), ...mine]);
+  $effect(() => { all; works; if (untrack(() => below)) toEnd(); });
+
+  // One heading for each day, and the time under the last of what one wrote at once.
+  const AT_ONCE = 5 * 60 * 1000;
+  const shown = $derived(all.map((m, i) => {
+    const t = new Date(m.at), p = all[i - 1], q = all[i + 1];
+    const same = (o) => o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && Math.abs(new Date(o.at) - t) < AT_ONCE;
+    return { ...m, day: !p || new Date(p.at).toDateString() !== t.toDateString() ? dayOf(t) : '', first: !same(p), last: !same(q), time: t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+  }));
+  function dayOf(t) {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+    return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  const KINDS = { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' };
+
+  const works = $derived(!!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
+  const off = $derived(!!session && isStopped(session));
+  let starts = $state('');
+  async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); }
+
+  const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
+  const speaks = $derived(aloud.agent === name);
+  /** In the click: some browsers listen only then. */
+  const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
+</script>
+
+<section class="conversation" aria-label={`Your conversation with ${chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
+  <header>
+    {#if back}<button class="back" type="button" aria-label="All conversations" onclick={onback}>‹</button>{/if}
+    <Face {chat} />
+    <div class="who">
+      <h2>{title}</h2>
+      <p>{[chat.team, model].filter(Boolean).join(' · ')}</p>
+    </div>
+    <button class="look" type="button" onclick={() => onwork(name)}>See its work</button>
+  </header>
+
+  <div class="paper" bind:this={paper} {onscroll} role="log" aria-label="Messages">
+    <div class="column">
+      {#if rows && !all.length}
+        <p class="empty">Say what you need. {chat.lead ? 'Your Tech Lead' : title} answers here.</p>
+      {/if}
+      {#each shown as m (m.id)}
+        {#if m.day}<p class="day">{m.day}</p>{/if}
+        {#if m.kind === 'shift'}
+          <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
+        {:else}
+          <article class:person={m.by_person} class:first={m.first} class:waits={m.waits} data-testid="message">
+            <span class="unseen">{m.by_person ? 'You' : title}:</span>
+            {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
+            {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} />{/if}
+            {#if m.unsent}
+              <p class="wrong">Not sent. {m.unsent} <button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button></p>
+            {:else if m.missed}<p class="wrong">It did not get this message.</p>
+            {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
+          </article>
+        {/if}
+      {/each}
+      {#if works}
+        <button class="works" type="button" title="See what it does" onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> Working on it</button>
+      {/if}
+    </div>
+  </div>
+  {#if fresh}<button class="newer" type="button" onclick={toEnd}>New message ↓</button>{/if}
+
+  <footer>
+    {#if off}
+      <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
+    {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
+    <div class="box">
+      <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={`Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
+      {#if aloud.listens}
+        <MicButton label={`${speaks ? 'Stop speaking' : 'Speak'} with ${chat.lead ? 'your lead' : name}`} pressed={speaks} onclick={talk} data-testid="talk-aloud" />
+      {/if}
+      <button class="send" type="button" aria-label="Send" disabled={!text.trim()} onclick={write} data-testid="chat-send">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+      </button>
+    </div>
+    {#if !aloud.listens && aloud.reads}<button type="button" class="reads" aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">Read answers aloud</button>{/if}
+  </footer>
+</section>
+
+<style>
+  .conversation { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--calm-surface); color: var(--calm-fg); }
+  header { flex: 0 0 auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1.1rem; border-bottom: 1px solid var(--calm-border); }
+  .who { flex: 1; min-width: 0; }
+  h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+  .who p { margin: 0.1rem 0 0; font-size: 0.82rem; color: var(--calm-fg-muted); }
+  h2, .who p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
+  .look { flex: 0 0 auto; min-height: 36px; padding: 0 0.9rem; font-size: 0.86rem; border: 1px solid var(--calm-border-strong); border-radius: 18px; background: transparent; }
+  .look:hover { background: var(--calm-chip); }
+  .back { flex: 0 0 auto; width: 44px; height: 44px; margin-left: -0.7rem; border: 0; background: transparent; font-size: 1.9rem; line-height: 1; }
+
+  .paper { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .column { box-sizing: border-box; max-width: 47rem; margin: 0 auto; padding: 1.2rem 1.25rem 1.6rem; font-size: 0.97rem; line-height: 1.6; }
+  .empty { margin: 22vh 0 0; text-align: center; color: var(--calm-fg-muted); }
+  .day { margin: 1.4rem 0 1rem; text-align: center; font-size: 0.78rem; font-weight: 600; color: var(--calm-fg-muted); }
+  .day:first-child { margin-top: 0; }
+  .shift { margin: 1rem auto; max-width: 34rem; text-align: center; font-size: 0.82rem; color: var(--calm-fg-muted); }
+  article { margin-top: 0.45rem; }
+  article.first { margin-top: 1.35rem; }
+  article.person { display: flex; flex-direction: column; align-items: flex-end; }
+  .bubble { max-width: min(85%, 36rem); box-sizing: border-box; padding: 0.6rem 1rem; border-radius: 20px; background: color-mix(in srgb, var(--calm-accent) 17%, var(--calm-surface)); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .waits .bubble { opacity: 0.65; }
+  time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
+  .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
+  .kind.failure { color: var(--calm-danger-text); }
+  .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }
+  .wrong button, .note button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .works { display: inline-flex; align-items: center; gap: 0.28rem; margin-top: 1.2rem; padding: 0.35rem 0; border: 0; background: none; font-size: 0.88rem; color: var(--calm-fg-muted); }
+  .works:hover { color: var(--calm-fg); }
+  .works i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: beat 1.2s infinite ease-in-out; }
+  .works i:nth-child(2) { animation-delay: 0.16s; }
+  .works i:nth-child(3) { animation-delay: 0.32s; margin-right: 0.35rem; }
+  @keyframes beat { 0%, 70%, 100% { opacity: 0.3; } 35% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .works i { animation: none; } }
+
+  .newer { position: absolute; left: 50%; bottom: 6.5rem; transform: translateX(-50%); min-height: 36px; padding: 0 1rem; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--calm-border-strong); border-radius: 18px; background: var(--calm-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
+  footer { flex: 0 0 auto; box-sizing: border-box; width: 100%; max-width: 47rem; margin: 0 auto; padding: 0 1.25rem 1.1rem; }
+  .note { margin: 0 0 0.6rem; padding: 0.55rem 0.9rem; font-size: 0.87rem; border-radius: 12px; background: var(--calm-chip); }
+  .box { display: flex; align-items: flex-end; gap: 0.3rem; padding: 0.4rem 0.45rem 0.4rem 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 26px; background: var(--calm-input); }
+  .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
+  textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
+  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
+  .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: #06121f; background: var(--calm-accent); }
+  .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
+  .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }
+  @media (max-width: 719px) {
+    header { padding: 0.45rem 0.8rem; }
+    .column { padding: 0.9rem 0.95rem 1.2rem; font-size: 1rem; }
+    footer { padding: 0 0.6rem 0.6rem; }
+    textarea { font-size: 16px; }
+    .send { width: 44px; height: 44px; }
+    .look { min-height: 40px; }
+  }
+</style>

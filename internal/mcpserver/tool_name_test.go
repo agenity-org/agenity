@@ -53,6 +53,7 @@ func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 	for _, tool := range New(nil).toolList() {
 		real[strings.TrimPrefix(tool["name"].(string), "agenity.")] = true
 	}
+	real["said"] = true // Claude Code calls it, and no agent hears of it
 	mention := regexp.MustCompile("(?:agenity|chepherd)\\.([a-z]+(?:_[a-z]+)*)\\b")
 	notATool := map[string]bool{ // files, hosts and keys that start with the name
 		"io": true, "org": true, "db": true, "log": true, "service": true, "svc": true, "yaml": true,

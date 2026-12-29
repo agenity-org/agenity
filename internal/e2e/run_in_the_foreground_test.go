@@ -82,7 +82,7 @@ func (d *startedDaemon) shows(want string) {
 }
 
 // saysWhoIsSignedIn begins a script in place of claude-code: Agenity asks it before a start.
-const saysWhoIsSignedIn = "#!/bin/sh\n[ \"$1 $2\" = 'auth status' ] && { echo '{\"loggedIn\": true}'; exit 0; }\n"
+const saysWhoIsSignedIn = "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.357 (Claude Code)'; exit 0; }\n[ \"$1 $2\" = 'auth status' ] && { echo '{\"loggedIn\": true}'; exit 0; }\n"
 
 // inPlaceOfClaude makes dir a home with a sign-in, and gives the settings for a
 // daemon that starts this script there in place of claude-code.

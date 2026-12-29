@@ -1,0 +1,107 @@
+package runtime
+
+import (
+	"context"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// What an agent tells the person goes through a tool of Agenity. Now and then one writes its
+// answer only on its own screen and ends its turn, and the person waits for nothing. So Claude
+// Code hands over the last words of each turn (lastWordsHook), and they are the answer when the
+// agent has read a message of the person and has told them nothing since.
+
+// mostWords is how long such an answer can be.
+const mostWords = 64 << 10
+
+// HeardPerson notes that an agent has read a message of the person.
+func (r *Runtime) HeardPerson(by Caller) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[by.ID]; d != nil {
+		d.owes = true
+	}
+}
+
+// EndsTurn takes the last words of a turn and says whether they went to the person.
+func (r *Runtime) EndsTurn(by Caller, words string) bool {
+	if len(words) > mostWords {
+		words = words[:mostWords] + " …"
+	}
+	words = strings.TrimSpace(strings.ToValidUTF8(words, ""))
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	// For the person there is one lead: neither the one before it nor the next one speaks to them.
+	if words == "" || d == nil || !d.owes || d.led != "" || d.took != nil && r.desired[d.took.From] != nil {
+		r.mu.Unlock()
+		return false
+	}
+	d.owes = false
+	name := d.spec.Name
+	r.mu.Unlock()
+	r.HumanInbox(name, words)
+	return true
+}
+
+// lastWordsHook is the hook of Claude Code that calls EndsTurn, through the tool server that the
+// agent has anyway. nil when this Claude Code does not know such hooks: it could leave out all
+// settings beside one that it does not understand.
+func (r *Runtime) lastWordsHook() []any {
+	if !r.claudeCallsTools() {
+		return nil
+	}
+	return []any{map[string]any{"hooks": []any{map[string]any{
+		"type": "mcp_tool", "server": "agenity", "tool": "agenity.said", "input": map[string]any{"text": "${last_assistant_message}"}, "timeout": 20,
+	}}}}
+}
+
+// callsToolsSince is the first version of Claude Code with hooks that call a tool. Our image has a later one.
+var (
+	callsToolsSince = [3]int{2, 1, 118}
+	versionOfClaude = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
+)
+
+// claudeHooks is whether the hooks of the Claude Code of this machine can call a tool.
+type claudeHooks struct {
+	mu    sync.Mutex
+	can   bool
+	asked time.Time
+}
+
+// askVersionAgain: somebody may have updated it meanwhile, or the machine was too busy to answer.
+const askVersionAgain = 10 * time.Minute
+
+func (r *Runtime) claudeCallsTools() bool {
+	if !r.sharedHome() {
+		return true
+	}
+	h := &r.hooks
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.can && time.Since(h.asked) > askVersionAgain {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ask := exec.CommandContext(ctx, "claude", "--version")
+		ask.WaitDelay = time.Second // what it started may hold the output open
+		said, err := ask.Output()
+		h.can, h.asked = err == nil && atLeast(string(said), callsToolsSince), time.Now()
+	}
+	return h.can
+}
+
+func atLeast(said string, least [3]int) bool {
+	parts := versionOfClaude.FindStringSubmatch(strings.TrimSpace(said))
+	if parts == nil {
+		return false
+	}
+	for i, want := range least {
+		if is, _ := strconv.Atoi(parts[i+1]); is != want {
+			return is > want
+		}
+	}
+	return true
+}

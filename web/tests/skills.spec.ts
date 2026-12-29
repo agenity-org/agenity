@@ -31,7 +31,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme = 'light') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await page.getByLabel(/^(Account menu|More controls)$/).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Skills' }).click();

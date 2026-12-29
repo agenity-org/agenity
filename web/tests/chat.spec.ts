@@ -1,0 +1,200 @@
+// The Chat: one conversation with one agent at a time, the first thing a person sees
+// (docs/adr/0018). In a real browser with a stand-in for the daemon.
+import { test, expect, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { paleTexts } from './contrast';
+
+let api: StandIn;
+let pageErrors: string[];
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+let n = 0;
+const from = (author: string, body: string, minutes = 0, more: object = {}) => ({ id: `t${++n}`, author, body, created_at: ago(minutes), ...more });
+
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  api.sessions = [
+    agent('shop-lead', { team: 'shop', plan: { goal: 'x' }, model: 'Opus 5.6' }), agent('tester', { team: 'shop' }), agent('writer', { team: 'shop' }),
+    agent('blog-lead', { team: 'blog', plan: { goal: 'y' }, idle_seconds: 1, bytes_5m: 400 }),
+  ];
+  api.messages = [
+    from('operator', 'Please make a page for the shop, with a list of all products.', 60 * 26, { delivered: ['shop-lead'] }),
+    from('shop-lead', 'I begin with the list. Do you want prices in it?', 60 * 26 - 1),
+    from('operator', 'Yes, in rial.', 50, { delivered: ['shop-lead'] }),
+    from('shop-lead', 'tester, please try the page', 49, { delivered: ['tester'] }),
+    from('tester', 'it works on a phone too', 45, { delivered: ['shop-lead'] }),
+    from('shop-lead', 'The page is ready:\n\n| Part | State |\n|---|---|\n| List of products | done |\n| Prices in rial | done, see #12 |\n\n1. Open `shop.html`\n2. Tell me what you think\n\n```\nnpm start\n```\nMore is in **[the guide](https://example.org/guide)**.', 40, { team_github_url: 'https://git.example.org/ada/shop' }),
+    from('shop-lead', 'Shall I put it online?', 39, { kind: 'alert:question' }),
+    from('blog-lead', 'The first three posts are written.', 5),
+    from('tester', 'Two tests are red, I tell the lead.', 30),
+  ];
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+const open = (page: Page, path = '/app/') => page.goto(api.url + path);
+const row = (page: Page, text: string) => page.getByTestId('chat-row').filter({ hasText: text });
+const messages = (page: Page) => page.getByTestId('message');
+const box = (page: Page) => page.getByTestId('chat-box');
+const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Workspaces' }).getByRole('tab', { name });
+
+for (const theme of ['light', 'dark']) {
+  test(`the page opens on the Chat, and one look tells who said what, ${theme}`, async ({ page }, info) => {
+    await page.addInitScript((t) => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); }, theme);
+    await open(page);
+    await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(page, 'Chat')).toContainText('Chat 2'); // new from two others, and the open one is read
+    await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
+    // Only what the person and this agent wrote each other.
+    await expect(messages(page)).toHaveCount(5);
+    await expect(page.getByTestId('conversation')).not.toContainText('please try the page');
+    await expect(page.getByTestId('conversation')).not.toContainText('it works on a phone too');
+    const mine = messages(page).filter({ hasText: 'Yes, in rial.' }).locator('.bubble'), theirs = messages(page).filter({ hasText: 'The page is ready' });
+    const [m, t] = [await mine.boundingBox(), await theirs.boundingBox()];
+    expect(m!.x + m!.width, 'the person stands on the right').toBeGreaterThan(t!.x + t!.width - 8);
+    expect(m!.x, 'and the agent on the left').toBeGreaterThan(t!.x + 200);
+    await expect(messages(page).last()).toContainText('A question for you');
+    await expect(theirs.getByRole('table')).toContainText('Prices in rial');
+    await expect(theirs.getByRole('link', { name: '#12' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/12');
+    await expect(theirs.getByRole('link', { name: 'the guide' })).toHaveAttribute('href', 'https://example.org/guide');
+    await expect(theirs.locator('pre')).toHaveText('npm start');
+    await expect(theirs).not.toContainText('**');
+    expect(await paleTexts(page, '[data-testid="chat"]'), 'texts that are hard to read').toEqual([]);
+    await page.screenshot({ path: info.outputPath(`chat-${theme}.png`) });
+  });
+}
+
+test('the list has every agent by project, the lead first, and says what is new', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); });
+  await open(page);
+  const list = page.getByRole('navigation', { name: 'Your conversations' });
+  await expect(list.getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']); // the newest message first
+  await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead.*working on it/s, /Tech Lead/, /tester.*Two tests are red/s, /writer.*No messages yet/s]);
+  await expect(row(page, 'tester').getByLabel('1 new')).toBeVisible();
+  await expect(row(page, 'blog').getByLabel('1 new').or(page.getByTestId('chat-row').first().getByLabel('1 new'))).toBeVisible();
+  await row(page, 'tester').click();
+  await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible();
+  await expect(messages(page)).toHaveCount(1);
+  await expect.poll(() => api.seen.tester, 'it is read on every device').toBeTruthy();
+  await expect(row(page, 'tester').getByLabel('1 new')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible(); // it stays where the person was
+  // Something new in another conversation shows at once, at the tab too.
+  api.messages.push(from('writer', 'The text is ready.'));
+  api.news();
+  await expect(row(page, 'writer').getByLabel('1 new')).toBeVisible();
+  await expect(row(page, 'writer')).toContainText('The text is ready.');
+});
+
+test('a message goes to this one agent, and what was begun is not lost', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); });
+  await open(page);
+  await expect(box(page)).toBeFocused();
+  await box(page).fill('Tell @tester to look again');
+  await box(page).press('Shift+Enter');
+  await box(page).pressSequentially('today');
+  await box(page).press('Enter');
+  await expect(messages(page).last()).toContainText('Tell @tester to look again\ntoday');
+  await expect(box(page)).toHaveValue('');
+  expect(api.messages.at(-1)).toMatchObject({ body: 'Tell @tester to look again\ntoday', delivered: ['shop-lead'] });
+  api.messages.push(from('shop-lead', 'I do.'));
+  api.news();
+  await expect(messages(page).last()).toContainText('I do.');
+
+  await box(page).fill('half a thought');
+  await row(page, 'tester').click();
+  await expect(box(page)).toHaveValue('');
+  await page.getByTestId('chat-row').filter({ hasText: 'I do.' }).click();
+  await expect(box(page)).toHaveValue('half a thought');
+});
+
+test('a message that did not go out stays and can be sent again', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'tester'));
+  await open(page);
+  await expect(messages(page)).toHaveCount(1);
+  let down = true;
+  await page.route('**/api/v1/chats/tester/messages', (route) => (down && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await box(page).fill('Which ones?');
+  await box(page).press('Enter');
+  await expect(messages(page).last()).toContainText('Which ones?');
+  await expect(messages(page).last()).toContainText('Not sent.');
+  down = false;
+  await page.getByRole('button', { name: 'Send it again' }).click();
+  await expect(messages(page).last()).not.toContainText('Not sent.');
+  await expect(messages(page)).toHaveCount(2);
+  api.messages.push(from('operator', 'Are you there?', 0, { undelivered: ['tester'] }));
+  api.news();
+  await expect(messages(page).last()).toContainText('It did not get this message.');
+});
+
+test('nothing that an agent writes runs in the page', async ({ page }) => {
+  api.messages = [from('writer', '<img src=x onerror="window.bad=1"> <script>window.bad=2</script> [press](javascript:window.bad=3) ![p](https://example.org/p.png) <b>not bold</b> &lt;')];
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'writer'));
+  await open(page);
+  await expect(messages(page)).toContainText('<b>not bold</b>');
+  await expect(messages(page).locator('img, script, b')).toHaveCount(0);
+  await expect(messages(page).getByRole('link', { name: 'press' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).bad)).toBeUndefined();
+});
+
+test('the quiet line leads to the terminal of the agent, and a stopped one can be started', async ({ page }) => {
+  api.sessions[2] = agent('writer', { team: 'shop', live: false, coming_back: { state: 'stopped' } });
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'blog-lead'));
+  await open(page);
+  await expect(page.getByTestId('at-work')).toContainText('Working on it');
+  await page.getByTestId('at-work').click();
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.term-pane[data-agent="blog-lead"]')).toBeVisible();
+  await tab(page, 'Chat').click();
+  await row(page, 'writer').click();
+  await expect(page.getByTestId('conversation')).toContainText('writer is stopped and gets no messages.');
+  await page.getByRole('button', { name: 'Start it' }).click();
+  await expect.poll(() => api.calls).toContain('POST /api/v1/sessions/writer/start');
+});
+
+test('whoever had the older page gets the Chat once, and Talk is the Team room', async ({ page }) => {
+  const pane = (id: string, widget: string) => ({ kind: 'leaf', id, widget, config: {} });
+  const old = [{ id: 'w1', name: 'Work', layout: pane('l1', 'terminal') }, { id: 'w2', name: 'Talk', layout: pane('l2', 'transcript') }];
+  await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-active-v6', 'w2'); localStorage.setItem('ws-changes-tab', 'added'); localStorage.setItem('ws-project-tab', 'added'); }, JSON.stringify(old));
+  await open(page);
+  const names = page.getByRole('tablist', { name: 'Workspaces' }).locator('.chip-name');
+  await expect(names).toHaveText(['Chat', 'Work', 'Team room']);
+  await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Team room').click();
+  await expect(page.getByTestId('team-transcript')).toBeVisible();
+  await page.reload();
+  await expect(tab(page, 'Team room')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Chat').hover();
+  await page.getByRole('button', { name: 'Close workspace Chat' }).click();
+  await page.reload();
+  await expect(names).toHaveText(['Work', 'Team room']);
+});
+
+test('a phone shows the list or one conversation', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await open(page);
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('conversation')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('chat-phone-list.png') });
+  await row(page, 'tester').click();
+  await expect(page.getByTestId('conversation')).toContainText('Two tests are red');
+  await expect(page.getByTestId('chat-row')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('conversation')).toContainText('Two tests are red'); // it stays there
+  await page.getByRole('button', { name: 'All conversations' }).click();
+  await page.getByTestId('chat-row').nth(1).click();
+  await expect(messages(page).last()).toBeInViewport();
+  await box(page).fill('Yes, put it online.');
+  await page.getByTestId('chat-send').click();
+  await expect(messages(page).last()).toContainText('Yes, put it online.');
+  for (const b of await page.getByTestId('conversation').getByRole('button').all()) {
+    const at = await b.boundingBox();
+    expect(at!.height, await b.innerText()).toBeGreaterThanOrEqual(40);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(390);
+  await page.screenshot({ path: info.outputPath('chat-phone.png') });
+});

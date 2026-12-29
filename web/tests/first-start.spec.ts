@@ -27,6 +27,7 @@ test.afterEach(async () => {
 
 const CLAUDE = `#!/bin/bash
 at="\${CLAUDE_SECURESTORAGE_CONFIG_DIR:-\${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/.credentials.json"
+[ "$1" = --version ] && { echo '2.1.357 (Claude Code)'; exit; }
 case "$1 $2" in
 'auth status')
   [ -s "$at" ] && { echo '{"loggedIn": true, "email": "person@example.com"}'; exit; }
@@ -131,7 +132,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await expect(lead.locator('.project')).toContainText(`A new project, website-coffee-shop, on ada at ${server}.`);
   await page.screenshot({ path: info.outputPath('lead.png') });
   await lead.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByTestId('transcript-row').first()).toContainText('Make a website for my coffee shop', soon);
+  await expect(page.getByTestId('message').first()).toContainText('Make a website for my coffee shop', soon);
   await expect.poll(() => host.pushed('ada/website-coffee-shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by ada');
 
   // Work of another account on the same server, beside the first.

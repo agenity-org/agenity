@@ -1,4 +1,4 @@
-// The conversation aloud in Talk, in a browser with a voice (browser-voice.ts).
+// The conversation aloud in the Chat, in a browser with a voice (browser-voice.ts).
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
-import { agenity, dashboard, endAll, listening as listens, notBuilt, soon } from "./program";
+import { agenity, dashboard, endAll, listening as listens, notBuilt, soon, types } from "./program";
 import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
 import { sentences, wav } from "../src/lib/speech.js";
 
@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
   api.messages = [from("lead", "An old message.")];
   sent = []; pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
-  await page.route("**/api/v1/teams/shop/messages", (route) => {
+  await page.route("**/api/v1/chats/lead/messages", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     const { body } = route.request().postDataJSON();
     sent.push(body);
@@ -38,11 +38,12 @@ test.afterEach(async () => {
 let n = 0;
 const from = (author: string, body: string, more: object = {}) => ({ id: `t${++n}`, author, body, created_at: new Date(Date.now() + n).toISOString(), ...more });
 
-/** Opens Talk in a browser that can hear and speak, or only one of them. */
+/** Opens the Chat in a browser that can hear and speak, or only one of them. */
 async function talk(page: Page, can: { hears?: boolean; speaks?: boolean } = {}) {
   await opens(page, can);
-  await page.getByRole("tab", { name: "Talk" }).click();
-  await expect(page.getByTestId("transcript-row")).toContainText("An old message.");
+  await page.getByRole("tab", { name: "Chat" }).click();
+  if (!(await page.getByTestId("conversation").isVisible())) await page.getByTestId("chat-row").filter({ hasText: "An old message." }).or(page.getByTestId("conversation")).first().click();
+  await expect(page.getByTestId("message")).toContainText("An old message.");
 }
 async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await withVoice(page, { hears, speaks });
@@ -70,11 +71,11 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await page.screenshot({ path: info.outputPath("aloud.png") });
     expect(await paleTexts(page, "[data-testid=\"talk-aloud-state\"]")).toEqual([]);
     await expect.poll(() => sent, "after a pause").toEqual(["Make a page for my shop"]);
-    await expect(page.getByTestId("transcript-compose")).toHaveValue("");
+    await expect(page.getByTestId("chat-box")).toHaveValue("");
     expect(await read(page), "neither the old message nor the own one").toEqual([]);
 
     await comes(page, { ...from("lead", "Write the page"), delivered: ["helper"] }, from("lead", "A new lead goes on with this.", { kind: "alert:shift" }), from("lead", "**What** is the name of the shop?\n\n- I suggest `Blue`."));
-    await expect(state(page)).toHaveText("Reading what lead wrote.");
+    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
     expect(await read(page), "only what is for the person").toEqual(["What is the name of the shop?"]);
     expect(await listening(page), "it does not hear itself").toBe(0);
     await ends(page);
@@ -93,7 +94,7 @@ test("a person can stop the reading, and then speaks at once", async ({ page }) 
   await talk(page);
   await button(page).click();
   await comes(page, from("lead", "One. Two. Three."), from("lead", "And four."));
-  await expect(state(page)).toHaveText("Reading what lead wrote.");
+  await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
   await page.getByRole("button", { name: "Stop reading" }).click();
   await expect(state(page)).toHaveText(/^Listening/);
   expect(await read(page)).toEqual(["One."]);
@@ -101,38 +102,38 @@ test("a person can stop the reading, and then speaks at once", async ({ page }) 
   await expect.poll(() => sent).toEqual(["Go on"]);
 });
 
-test("what is typed in Talk stays there while a person speaks", async ({ page }) => {
+test("what is typed in the Chat stays there while a person speaks", async ({ page }) => {
   await talk(page);
-  await page.getByTestId("transcript-compose").fill("@helper look at");
+  await page.getByTestId("chat-box").fill("@helper look at");
   await button(page).click();
   await hears(page, "good");
   await hears(page, "good morning");
   await expect.poll(() => sent).toEqual(["good morning"]);
-  await expect(page.getByTestId("transcript-compose")).toHaveValue("@helper look at");
+  await expect(page.getByTestId("chat-box")).toHaveValue("@helper look at");
 });
 
-test("the conversation goes on while the person looks at another tab, and in another team", async ({ page }) => {
+test("the conversation goes on while the person looks at another tab, and at another agent", async ({ page }) => {
   api.sessions.push(agent("mia", { team: "blog" }));
   await talk(page);
   await button(page).click();
   await expect(button(page), "it is pressed while it listens").toHaveAttribute("aria-pressed", "true");
   await expect(button(page)).toHaveAccessibleName("Stop speaking with your lead");
   await page.getByRole("tab", { name: "Changes" }).click();
-  await expect(page.getByTestId("transcript-compose")).toHaveCount(0);
+  await expect(page.getByTestId("chat-box")).toHaveCount(0);
   await hears(page, "Make a page");
   await expect.poll(() => sent).toEqual(["Make a page"]);
   await comes(page, from("lead", "What is its name?"));
   await expect.poll(() => read(page)).toEqual(["What is its name?"]);
   await ends(page);
-  await page.getByRole("tab", { name: "Talk" }).click();
+  await page.getByRole("tab", { name: "Chat" }).click();
   await expect(state(page)).toHaveText(/^Listening/);
-  await page.getByTestId("team-picker").selectOption("blog");
-  await expect(button(page), "it can go on with the other team").toHaveAccessibleName("Speak with your lead");
+  await page.getByTestId("chat-row").filter({ hasText: "No messages yet" }).click();
+  await expect(button(page), "it can go on with the other one").toHaveAccessibleName("Speak with your lead");
   await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of shop");
   expect(await listening(page)).toBe(1);
   await button(page).click();
   await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of blog");
-  expect(await listening(page), "with one team at a time").toBe(1);
+  expect(await listening(page), "with one at a time").toBe(1);
   await button(page).click();
   expect(await listening(page), "the microphone ends it too").toBe(0);
   await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
@@ -142,7 +143,7 @@ test("what did not arrive can be sent again", async ({ page }) => {
   await talk(page);
   await button(page).click();
   let full = true;
-  await page.route("**/api/v1/teams/shop/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
+  await page.route("**/api/v1/chats/lead/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
   await hears(page, "Make a page");
   await expect(state(page)).toContainText("That was not sent. The disk is full.");
   await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page");
@@ -287,7 +288,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(seconds, "the sentence with a little silence around it").toBeGreaterThan(1.5);
     expect(seconds).toBeLessThan(2.8);
     await comes(page, from("lead", "What is its name? And which colour?"));
-    await expect(state(page)).toHaveText("Reading what lead wrote.");
+    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
     await expect(state(page)).toHaveText(LISTENS);
     expect(said).toEqual(["What is its name?", "And which colour?"]);
   });
@@ -317,7 +318,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await listening(page)).toBe(0);
 
     await comes(page, from("lead", "What is its name? And which colour?"));
-    await expect(state(page)).toHaveText("Reading what lead wrote.");
+    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
     const hold = page.getByRole("button", { name: "Hold to talk" });
     await hold.hover(); await page.mouse.down();
     await expect(state(page), "who speaks is not read to").toHaveText(LETGO);
@@ -494,16 +495,18 @@ key_file: ${join(register, "key")}
     const a = await agenity("local", { AGENITY_REGISTER_DIR: register }), seen: string[] = [];
     page.on("response", async (r) => { if (/json|script|html/.test(r.headers()["content-type"] || "")) seen.push(await r.text().catch(() => "")); });
     await dashboard(page, a, `http://127.0.0.1:${a.port}`);
-    await page.getByRole("tab", { name: "Talk" }).click();
+    await page.getByRole("tab", { name: "Chat" }).click();
     await button(page).click(soon);
     await expect(state(page)).toHaveText("You are speaking.", soon);
     await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page.", soon);
-    await expect(page.getByTestId("transcript-row").last()).toContainText("Make a page.", soon);
+    await expect(page.getByTestId("message").last()).toContainText("Make a page.", soon);
     const [sound] = asked;
     expect([sound.path, sound.key]).toEqual(["/v1/audio/transcriptions", "Bearer " + KEY]);
     for (const part of ["name=\"model\"\r\n\r\near\r\n", "name=\"language\"\r\n\r\nen\r\n", "RIFF"]) expect(sound.body.toString("latin1")).toContain(part);
-    const answer = await fetch(`http://127.0.0.1:${a.port}/api/v1/teams/default/messages`, { method: "POST", headers: { Authorization: "Bearer " + a.token, "content-type": "application/json" }, body: JSON.stringify({ author: "mine", body: "What is its name?" }) });
-    expect(answer.status, await answer.text()).toBeLessThan(300);
+    // The agent answers with its tool, as every agent does.
+    await page.getByRole("tab", { name: "2 Work" }).click();
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "agenity.send_to_session", arguments: { name: "operator", body: "What is its name?" } } };
+    await types(page, a, "answered", `u=\${CHEPHERD_MCP_URL%/ws}; curl -s -H "authorization: Bearer $CHEPHERD_TOKEN" -H "content-type: application/json" -d '${JSON.stringify(call)}' "http\${u#ws}"`);
     await expect.poll(() => asked.filter((x) => x.path === "/v1/audio/speech").map((x) => JSON.parse(x.body.toString()).input), soon).toEqual(["What is its name?"]);
     await expect(state(page)).toHaveText(LISTENS, soon);
     expect(seen.join("\n"), "the key stays in the daemon").not.toContain(KEY);

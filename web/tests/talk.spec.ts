@@ -7,7 +7,7 @@ import { paleTexts } from './contrast';
 test.skip(notBuilt, 'the program is not built');
 test.afterEach(endAll);
 
-const talk = (page: Page) => page.getByRole('tab', { name: 'Talk' }).click();
+const talk = (page: Page) => page.getByRole('tab', { name: 'Team room' }).click();
 const row = (page: Page, text: string) => page.getByTestId('transcript-row').filter({ hasText: text });
 async function writes(page: Page, text: string) {
   await page.getByTestId('transcript-compose').fill(text);
