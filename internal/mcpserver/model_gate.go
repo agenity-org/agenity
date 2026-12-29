@@ -115,6 +115,9 @@ func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 				a.Body = &meter{from: a.Body, stream: strings.Contains(a.Header.Get("Content-Type"), "event-stream"), asked: long, done: func(used runtime.Spent) { s.rt.CountModel(call, used) }}
 				return nil
 			}
+			if a.StatusCode == http.StatusTooManyRequests {
+				s.rt.PlanIsFull(by.ID)
+			}
 			why, _ := io.ReadAll(io.LimitReader(a.Body, 1<<20)) // some repeat the key that they do not take
 			_ = a.Body.Close()
 			told := withoutKey(string(why), call.Key)

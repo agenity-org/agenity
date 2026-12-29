@@ -419,7 +419,7 @@ func (r *Runtime) cheapNow(m usedModel) bool {
 	if !ok {
 		return false
 	}
-	if source, paid := sourceOf(program, m.model); paid {
+	if source, paid := sourceOf(program, m.model); paid && source.provider.Plan == nil {
 		p := source.model.Price
 		return p != nil && (p.In*trialIn+p.Out*trialOut)/1e6 <= cheapUSD
 	}

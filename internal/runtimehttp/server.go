@@ -2946,6 +2946,10 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Agenity keeps no sign-in for Claude. Connect the account in the dashboard", http.StatusBadRequest)
 			return
 		}
+		if err := s.rt.TakesPlan(body.Provider, body.Value); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		id, err := s.Vault.Set(body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

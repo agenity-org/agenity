@@ -1,0 +1,403 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	limits "github.com/agenity-org/agenity/internal/quota"
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// Plans of other makers than Anthropic (docs/adr/0017).
+//
+// They fill up and are fresh again as a Claude subscription, and take part in the same shifts:
+// an agent on one has its account where an agent on Claude has it (ClaudeAccount), and each has
+// a meter. Only who reads the meter differs. Claude Code says it to its status line
+// (shift_meter.go); the others Agenity asks, with the key of the plan, at the address that the
+// register names.
+
+const (
+	askEvery = 5 * time.Minute
+	askSoon  = time.Minute // from soonFrom on it can be over before the next look
+	soonFrom = 75          // per cent
+
+	// refusedFor is how long a plan counts as full whose maker refuses calls and does not say
+	// how full it is.
+	refusedFor = 15 * time.Minute
+)
+
+// planBook is what the makers said. mu guards it.
+type planBook struct {
+	asked   map[string]time.Time
+	refused map[string]time.Time // when the maker did not accept the key
+	ask     func(p register.Plan, key string) ([]limits.Limit, error)
+}
+
+func (b *planBook) begin() {
+	if b.asked == nil {
+		b.asked, b.refused = map[string]time.Time{}, map[string]time.Time{}
+	}
+}
+
+func askMaker(p register.Plan, key string) ([]limits.Limit, error) {
+	ctx, end := context.WithTimeout(context.Background(), 20*time.Second)
+	defer end()
+	return limits.Ask(ctx, p.Form, p.Ask, key)
+}
+
+// planAccount is an account of a plan, and its source.
+type planAccount struct {
+	ClaudeAccount
+	of register.Provider
+}
+
+// planAccounts are those that are stored here, of each maker the one of the installation
+// first and the newest last.
+func (r *Runtime) planAccounts() (all []planAccount) {
+	for _, p := range register.Current().Providers {
+		if p.Plan == nil {
+			continue
+		}
+		if keyOfInstallation(p.Account) != "" {
+			all = append(all, planAccount{ClaudeAccount{ID: ofInstallation(p.Account), Label: p.Name, Plan: p.Name}, p})
+		}
+		if r.vault != nil {
+			for _, c := range r.vault.ListByProvider(p.Account) {
+				all = append(all, planAccount{ClaudeAccount{ID: c.ID, Label: cmp.Or(c.Label, p.Name), Plan: p.Name}, p})
+			}
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range all {
+		_, all[i].Ended = r.shifts.plans.refused[all[i].ID]
+	}
+	return all
+}
+
+func (r *Runtime) planByAccount(account string) (planAccount, bool) {
+	all := r.planAccounts()
+	i := slices.IndexFunc(all, func(a planAccount) bool { return a.ID == account })
+	if i < 0 {
+		return planAccount{}, false
+	}
+	return all[i], true
+}
+
+func (r *Runtime) hasSubscription(id string) bool {
+	_, is := r.planByAccount(id)
+	return is || r.hasAccount(id)
+}
+
+// choosePlan gives an agent whose model comes from a plan the account that it works on: the
+// one that it has or that somebody chose, else the first one with room.
+func (r *Runtime) choosePlan(spec *SpawnSpec) error {
+	program, found := register.Current().Program(spec.AgentSlug)
+	if !found || register.IsClaude(spec.AgentSlug) {
+		return nil
+	}
+	s, ok := sourceOf(program, cmp.Or(r.modelOf(program, *spec), r.firstModel(program)))
+	if !ok || s.provider.Plan == nil {
+		return nil
+	}
+	all := slices.DeleteFunc(r.rooms(time.Now()), func(one room) bool { return one.maker != s.provider.ID })
+	if len(all) == 0 {
+		return nil // its key comes another way, and nobody can ask how full it is
+	}
+	lead := spec.Goal != "" || Leads(spec.Role)
+	i := slices.IndexFunc(all, func(one room) bool { return one.id == spec.storedAccount() })
+	if i < 0 {
+		i = slices.IndexFunc(all, func(one room) bool { return one.works && !one.closed && one.allows(lead) })
+	}
+	if i < 0 && spec.startedBy != "" && spec.desired == nil {
+		when := ""
+		if !all[0].reset.IsZero() {
+			when = fmt.Sprintf(". It is fresh again at %s", all[0].reset.UTC().Format(freshAgain))
+		}
+		return fmt.Errorf("%s has no room for another agent now%s. Take a model of another source, or wait. %s", s.provider.Name, when, thenItGoesOn)
+	}
+	spec.plan = all[max(i, 0)].id
+	spec.ClaudeTokenID = spec.plan // the key that the gate takes, see ModelFor
+	return nil
+}
+
+// ─── who goes on there ───────────────────────────────────────────
+
+// leadsWell is the share of points from which a measured model counts as one that can lead.
+const leadsWell = 0.9
+
+type worker struct {
+	Program string `json:"program"`
+	Model   string `json:"model,omitempty"`
+}
+
+// able is with what an agent of another maker goes on at this one.
+type able struct{ lead, helper worker }
+
+func (a able) runs(lead bool) worker {
+	if lead {
+		return a.lead
+	}
+	return a.helper
+}
+
+// whoIsAble looks that up. While there is only Claude nobody needs it.
+func (r *Runtime) whoIsAble(plans []planAccount) func(maker string, told bool) able {
+	if len(plans) == 0 {
+		return func(string, bool) able { return able{} }
+	}
+	set := register.Current()
+	return func(maker string, told bool) (a able) {
+		claude := maker == ""
+		for _, s := range set.Providers {
+			if s.ID != maker && !(claude && s.Account == claudeAccountKind) {
+				continue
+			}
+			for _, p := range set.Programs {
+				if via := register.Fits(p, s); via == "" || p.Hidden || (via == register.Own) != claude || !r.installed(p) {
+					continue
+				}
+				return able{ableOn(p, s, true, told), ableOn(p, s, false, told)}
+			}
+		}
+		return a
+	}
+}
+
+// ableOn is the model of s with which an agent goes on. A lead goes only to one that can lead,
+// but for a plan of which a person said that it is for leads. For a helper the best one counts
+// that was measured, and where none was, the first one that is not there for leads.
+func ableOn(p register.Program, s register.Provider, lead, told bool) worker {
+	if len(s.Models) == 0 {
+		return worker{}
+	}
+	points := func(m register.Model) float64 {
+		switch {
+		case !lead:
+			return (m.Measured["feature"] + m.Measured["fix"]) / 2
+		case m.Leads:
+			return 1
+		}
+		return m.Measured["lead"]
+	}
+	best := s.Models[0]
+	for _, m := range s.Models {
+		if points(m) > points(best) {
+			best = m
+		}
+	}
+	if lead && points(best) < leadsWell && !told {
+		return worker{}
+	}
+	if !lead && points(best) == 0 {
+		if i := slices.IndexFunc(s.Models, func(m register.Model) bool { return !m.Leads }); i >= 0 {
+			best = s.Models[i]
+		}
+	}
+	return worker{p.ID, register.Current().OwnName(p, s.ID+"/"+best.ID)}
+}
+
+// moveTo puts n on the subscription of a room, in the place of d on one of the maker from. At
+// another maker it gets the program and the model that it had there before, else those that fit
+// its work, and with its start its skills in the size for that model (skill_fit.go).
+func (n *desired) moveTo(to room, d *desired, from string, lead bool) {
+	n.spec.ClaudeTokenID, n.spec.ClaudeAccount = "", to.id
+	if to.maker != "" {
+		n.spec.ClaudeTokenID = to.id
+	}
+	if d.took != nil {
+		n.took.Had = maps.Clone(d.took.Had)
+	}
+	if to.maker == from && (from != "" || register.IsClaude(d.spec.AgentSlug)) || to.id == "" {
+		return
+	}
+	goes, had := n.took.Had[to.maker]
+	if !had {
+		goes = to.able.runs(lead)
+	}
+	if goes.Program == "" {
+		return
+	}
+	if n.took.Had == nil {
+		n.took.Had = map[string]worker{}
+	}
+	n.took.Had[from] = worker{d.spec.AgentSlug, d.spec.StatSheet.ModelTier}
+	n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.AgentArgs = goes.Program, goes.Model, nil
+}
+
+// takesAgent says whether an agent can start on a subscription now: somebody is signed in to it,
+// or its maker accepts the key and it is not nearly full. A person can have used a plan
+// elsewhere, so it is asked again.
+func (r *Runtime) takesAgent(account string, now time.Time) bool {
+	a, is := r.planByAccount(account)
+	if !is {
+		return r.signInOf(account, true).signedIn
+	}
+	r.mu.Lock()
+	r.shifts.plans.begin()
+	ask := now.Sub(r.shifts.plans.asked[account]) > askSoon
+	if ask {
+		r.shifts.plans.asked[account] = now
+	}
+	r.mu.Unlock()
+	if ask {
+		r.askNow(a, now, false)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, refused := r.shifts.plans.refused[account]
+	used, _, _ := r.shifts.meterOf(account).used(now)
+	return !refused && used < r.shifts.rules.From
+}
+
+// ─── how full a plan is ──────────────────────────────────────────
+
+// PlanIsFull is said by whoever saw that a maker takes no more calls of an agent. It can be
+// too many at once also, so its maker is asked.
+func (r *Runtime) PlanIsFull(agent string) {
+	r.mu.Lock()
+	account := ""
+	if d := r.desired[agent]; d != nil && !register.IsClaude(d.spec.AgentSlug) {
+		account = d.spec.ClaudeAccount
+	}
+	r.mu.Unlock()
+	if account != "" {
+		r.askPlan(account, time.Now(), true)
+	}
+}
+
+// askPlans asks about those that agents work on, and now and then about one whose maker did
+// not accept the key: a person can have put that right.
+func (r *Runtime) askPlans(now time.Time, on map[string][]string) {
+	due := map[string]bool{}
+	for account := range on {
+		due[account] = true
+	}
+	r.mu.Lock()
+	for account, since := range r.shifts.plans.refused {
+		if now.Sub(since) > triedAgain {
+			due[account] = true
+		}
+	}
+	r.mu.Unlock()
+	for account := range due {
+		r.askPlan(account, now, false)
+	}
+}
+
+// askPlan asks about a plan when it is time for that, and waits for nobody: what the answer
+// brings counts from the next look on. refuses says that its maker has just refused a call.
+func (r *Runtime) askPlan(account string, now time.Time, refuses bool) {
+	a, is := r.planByAccount(account)
+	if !is {
+		return
+	}
+	r.mu.Lock()
+	r.shifts.plans.begin()
+	wait := askEvery
+	if used, _, _ := r.shifts.meterOf(account).used(now); used >= soonFrom {
+		wait = askSoon
+	}
+	if refuses {
+		wait = askSoon / 4 // many calls can fail at once
+	}
+	due := now.Sub(r.shifts.plans.asked[account]) >= wait
+	if due {
+		r.shifts.plans.asked[account] = now
+	}
+	r.mu.Unlock()
+	if due {
+		go func() {
+			r.askNow(a, now, refuses)
+			r.wakeShifts()
+		}()
+	}
+}
+
+func (r *Runtime) askNow(a planAccount, now time.Time, refuses bool) {
+	r.mu.Lock()
+	ask := r.shifts.plans.ask
+	r.mu.Unlock()
+	if ask == nil {
+		ask = askMaker
+	}
+	all, err := ask(*a.of.Plan, r.keyFor(a.of.Account, a.ID))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tookLocked(a, now, all, err, refuses)
+}
+
+// tookLocked puts an answer into the meter. Of several limits for hours the fullest one
+// counts, and the same for those of a week or longer.
+func (r *Runtime) tookLocked(a planAccount, now time.Time, all []limits.Limit, err error, refuses bool) {
+	_, was := r.shifts.plans.refused[a.ID]
+	if err != nil && !(was && errors.Is(err, limits.ErrRefused)) {
+		fmt.Fprintf(os.Stderr, "[agenity-plans] %s (%s): %v\n", a.Label, a.of.ID, err)
+	}
+	if errors.Is(err, limits.ErrRefused) {
+		r.shifts.plans.refused[a.ID] = now
+	} else if err == nil {
+		delete(r.shifts.plans.refused, a.ID)
+	}
+	agents := 0
+	for _, d := range r.desired {
+		if d.spec.ClaudeAccount == a.ID && d.state == stateRuns {
+			agents++
+		}
+	}
+	m := r.shifts.meterOf(a.ID)
+	if err != nil {
+		if refuses { // nobody says until when: it is tried again soon
+			m.Five.add(now, 100, now.Add(refusedFor), agents, r.shifts.rules.Look)
+		}
+		return
+	}
+	fullest := map[*quota]limits.Limit{}
+	for _, one := range all {
+		q := &m.Week
+		if one.Window <= 24*time.Hour {
+			q = &m.Five
+		}
+		if had, is := fullest[q]; !is || one.Used > had.Used {
+			fullest[q] = one
+		}
+	}
+	for q, one := range fullest {
+		reset := one.Reset
+		if reset.IsZero() && q.Reset.After(now) { // the maker does not say it, and it stays what it was
+			reset = q.Reset
+		} else if reset.IsZero() {
+			reset = now.Add(one.Window)
+		}
+		if reset.After(now) && reset.Before(now.Add(latestLimit)) {
+			q.add(now, one.Used, reset, agents, r.shifts.rules.Look)
+		}
+	}
+}
+
+// TakesPlan asks the maker of a plan whether it accepts a key, before a person has it stored.
+// Only a plain no counts: a maker that does not answer now is no reason.
+func (r *Runtime) TakesPlan(kind, key string) error {
+	r.mu.Lock()
+	ask := r.shifts.plans.ask
+	r.mu.Unlock()
+	if ask == nil {
+		ask = askMaker
+	}
+	for _, p := range register.Current().Providers {
+		if p.Account != kind || p.Plan == nil {
+			continue
+		}
+		if _, err := ask(*p.Plan, strings.TrimSpace(key)); errors.Is(err, limits.ErrRefused) {
+			return fmt.Errorf("%s does not accept this key. It has to be the key of the plan", p.Name)
+		}
+	}
+	return nil
+}

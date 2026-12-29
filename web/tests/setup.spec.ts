@@ -339,6 +339,41 @@ test('of several subscriptions a person sees how full they are, who works on the
   await expect(part(page, 'Subscriptions').getByRole('combobox')).toHaveCount(0);
 });
 
+test('a plan of another maker stands beside Claude, and hands over as Claude does', async ({ page }, info) => {
+  isNew();
+  api.claude = [{ id: 'c1', label: 'Work', use: '' }];
+  await open(page, 'light', '/app/?setup=subscriptions');
+  const here = part(page, 'Subscriptions');
+  const row = (name: string) => here.getByRole('listitem').filter({ hasText: name });
+  await here.getByRole('button', { name: 'Add a subscription' }).click();
+  await here.getByRole('button', { name: 'GLM Coding Plan your subscription' }).click();
+  await expect(here.getByRole('link', { name: 'The key of your plan is there' })).toHaveAttribute('href', /^https:\/\/z\.ai\//);
+  await page.screenshot({ path: info.outputPath('plan-key.png') });
+  expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
+  await here.getByLabel('The key for GLM Coding Plan').fill('wrong');
+  await here.getByRole('button', { name: 'Connect' }).click();
+  await expect(here.getByRole('alert')).toHaveText('the key was refused');
+  await here.getByLabel('The key for GLM Coding Plan').fill('good');
+  await here.getByRole('button', { name: 'Connect' }).click();
+  await expect(here.getByRole('status').filter({ hasText: 'is connected' })).toHaveText('GLM Coding Plan is connected.');
+
+  api.claude.push({ id: 'key-glm-plan', label: 'My GLM', maker: 'glm-plan', plan: 'GLM Coding Plan', use: '', five_hours: { used: 12 }, week: { used: 3 }, agents: ['helper'] });
+  await page.reload();
+  await expect(row('My GLM')).toHaveCount(1);
+  await expect(row('My GLM')).toContainText('12 % of the five hours used. 3 % of the week used.');
+  await expect(row('My GLM')).toContainText('At work: helper.');
+  await expect(row('My GLM').getByRole('button', { name: /Sign in/ })).toHaveCount(0);
+  await row('My GLM').getByLabel('What My GLM is for').selectOption({ label: 'helpers' });
+  await expect.poll(() => api.claude[1].use).toBe('helpers');
+  await page.screenshot({ path: info.outputPath('plan-row.png') });
+  api.claude[1].ended = true;
+  await page.reload();
+  await expect(row('My GLM')).toContainText('Its key is not accepted any more');
+  await row('My GLM').getByRole('button', { name: 'Remove My GLM' }).click();
+  await row('My GLM').getByRole('button', { name: 'Yes, remove My GLM' }).click();
+  await expect.poll(() => api.vault.length).toBe(0);
+});
+
 test('an update never sees the setup', async ({ page }) => {
   isNew();
   api.claude = [CLAUDE];

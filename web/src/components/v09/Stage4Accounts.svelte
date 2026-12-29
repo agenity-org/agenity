@@ -115,7 +115,7 @@
         // Those of Claude are not in the vault: only Claude Code keeps them.
         try {
           const c = await fetch(`${API}/claude-accounts`);
-          const claude = (c.ok && (await c.json()).accounts) || [];
+          const claude = ((c.ok && (await c.json()).accounts) || []).filter((x) => !x.maker); // those of other makers are in the vault
           entries.push(...claude.map((x) => ({ id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude' })));
           endedOnes = claude.filter((x) => x.ended).map((x) => x.id);
         } catch {}

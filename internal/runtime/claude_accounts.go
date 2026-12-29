@@ -593,7 +593,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		return nil
 	}
 	byPerson := spec.asked || spec.startedBy == "" && (want == "" || spec.desired == nil)
-	rooms := r.rooms(time.Now())
+	rooms := slices.DeleteFunc(r.rooms(time.Now()), func(s room) bool { return s.maker != "" })
 	r.mu.Lock()
 	if r.ownMachine() && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
 		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in

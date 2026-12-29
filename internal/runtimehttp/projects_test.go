@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"maps"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/project"
@@ -53,17 +56,29 @@ func TestThePersonMakesAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Projects.Close)
-	list := func() map[string]any {
+	shown := func() map[string]any {
 		t.Helper()
-		before := everythingKept(t, state, home+"/none.db")
-		all := ask("GET", "", "", 200, "")
-		if !maps.Equal(before, everythingKept(t, state, home+"/none.db")) {
-			t.Error("a GET has changed something")
-		}
-		if found := all["projects"].([]any); len(found) > 0 {
+		if found := ask("GET", "", "", 200, "")["projects"].([]any); len(found) > 0 {
 			return found[0].(map[string]any)
 		}
 		return nil
+	}
+	list := func() map[string]any {
+		t.Helper()
+		before := everythingKept(t, state, home+"/none.db")
+		found := shown()
+		after := everythingKept(t, state, home+"/none.db")
+		for path := range after {
+			if was, is := before[path]; !is || was != after[path] {
+				t.Errorf("a GET has changed %s: before %q, now %q", path, was, after[path])
+			}
+		}
+		for path := range before {
+			if _, is := after[path]; !is {
+				t.Errorf("a GET has removed %s", path)
+			}
+		}
+		return found
 	}
 	if list() != nil {
 		t.Error("there is a project")
@@ -94,8 +109,18 @@ func TestThePersonMakesAProject(t *testing.T) {
 	ask("DELETE", "/"+id+"/members/none", "", 404, "")
 	ask("DELETE", "/none", "", 404, "no such project")
 	ask("DELETE", "/"+id, "", 200, "")
-	if list() != nil {
+	if shown() != nil {
 		t.Error("it is still there")
+	}
+	// Its file says that it has ended. Agenity removes it by itself.
+	file := filepath.Join(state, "projects", id+".json")
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the file of a project that has ended stays")
+		}
 	}
 }
 

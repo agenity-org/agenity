@@ -50,6 +50,7 @@ type shifts struct {
 	closing map[string]bool      // the subscriptions that get no new agent
 	bad     map[string]time.Time // where an agent could not start, until it is tried again
 	later   map[string]time.Time // the agents that could not hand over, the same
+	plans   planBook             // what the makers of other plans said, see plans.go
 	saved   time.Time            // when the meters were written
 	sent    func(name string, since time.Time) []SentMessage
 }
@@ -90,6 +91,9 @@ type took struct {
 	Begin  bool      `json:"begin,omitempty"`
 	From   string    `json:"from,omitempty"`   // the ID of the lead, as long as that one leads
 	Worked bool      `json:"worked,omitempty"` // it runs; until then it can go elsewhere
+	// Had is with what those before it worked at each maker, "" for Claude. Whoever comes back
+	// to one goes on with that: somebody may have chosen it.
+	Had map[string]worker `json:"had,omitempty"`
 }
 
 // earlier is where the conversation of an agent lies whose work another one goes on with.
@@ -163,6 +167,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 		}
 	}
 	on := r.readMeters(now, halts)
+	r.askPlans(now, on)
 	room := r.rooms(now)
 	r.beginShifts(now, on, room, halted)
 	r.goOnAfterReset(now, halted)
@@ -209,9 +214,11 @@ const (
 	ForItself = "itself"
 )
 
-// room is a subscription of Claude, and what is left of it.
+// room is a subscription, and what is left of it.
 type room struct {
 	id, name string
+	maker    string // "" for Claude, else the source of a plan (plans.go)
+	able     able   // with what an agent of another maker goes on here
 	use      string
 	used     float64   // per cent
 	reset    time.Time // when it is fresh again, zero when that is not known
@@ -233,8 +240,16 @@ const roomy = 60
 // works on nobody says how full it is, and that is the best sign that it is empty; its week
 // begins with its first agent. Of those that are alike the newest one comes first, and that of
 // this computer last.
+//
+// Those of all makers stand in one list. next goes to the same maker first.
 func (r *Runtime) rooms(now time.Time) (all []room) {
-	accounts := r.ClaudeAccounts()
+	plans, accounts := r.planAccounts(), r.ClaudeAccounts()
+	able := r.whoIsAble(plans)
+	makers := map[string]string{}
+	for i, a := range plans { // the newest one is last in this list
+		accounts = slices.Insert(accounts, 0, a.ClaudeAccount)
+		makers[a.ID] = plans[i].of.ID
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, a := range accounts {
@@ -247,6 +262,7 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 			week = time.Time{}
 		}
 		all = append(all, room{week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
+			maker: makers[a.ID], able: able(makers[a.ID], r.shifts.Use[a.ID] == ForLeads),
 			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.bad[a.ID].After(now)})
 	}
 	slices.SortStableFunc(all, func(a, b room) int {
@@ -275,17 +291,29 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 }
 
 // next is the subscription that an agent of from hands over to, "" when none has room. One
-// that is about as full itself is none.
+// that is about as full itself is none. One of the same maker comes first: the same model goes
+// on there. At another maker there has to be a model for this work.
 func (r *Runtime) next(all []room, from string, lead bool) string {
 	if byItself(all, from) {
 		return ""
 	}
-	for _, s := range all {
-		if s.id != from && s.works && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) {
-			return s.id
+	maker := roomOf(all, from).maker
+	for _, same := range []bool{true, false} {
+		for _, s := range all {
+			if s.id != from && s.works && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) &&
+				(s.maker == maker) == same && (same || s.able.runs(lead).Program != "") {
+				return s.id
+			}
 		}
 	}
 	return ""
+}
+
+func roomOf(all []room, id string) room {
+	if i := slices.IndexFunc(all, func(s room) bool { return s.id == id }); i >= 0 {
+		return all[i]
+	}
+	return room{id: id}
 }
 
 // byItself says whether a subscription takes part in no shift, see ForItself.
@@ -667,7 +695,7 @@ func (r *Runtime) HandOver(by Caller, note string) error {
 // HandOverNow is a person's word that the agents of a subscription hand over, whatever is left
 // of it. It returns how many begin.
 func (r *Runtime) HandOverNow(account string) (int, error) {
-	if !r.hasAccount(account) {
+	if !r.hasSubscription(account) {
 		return 0, ErrNoSuchAccount
 	}
 	all := r.rooms(time.Now())
@@ -677,7 +705,7 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 	var begin []*desired
 	there, under := 0, 0
 	for _, d := range r.desired {
-		if !register.IsClaude(d.spec.AgentSlug) || d.spec.ClaudeAccount != account || d.stopped || d.state == stateOff {
+		if d.spec.ClaudeAccount != account || d.stopped || d.state == stateOff {
 			continue
 		}
 		there++
@@ -709,7 +737,7 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 
 // UseFor sets what a subscription is for.
 func (r *Runtime) UseFor(account, use string) error {
-	if !r.hasAccount(account) {
+	if !r.hasSubscription(account) {
 		return ErrNoSuchAccount
 	}
 	if !slices.Contains([]string{ForAll, ForLeads, ForHelpers, ForItself}, use) {
@@ -735,7 +763,7 @@ func (r *Runtime) HandsOver(on bool) error {
 // ─── the next one ────────────────────────────────────────────────
 
 // successorLocked is a new agent that goes on where d stands. The caller puts it in the list.
-func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all []room) *desired {
+func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all []room, lead bool) *desired {
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, spent: d.spent, below: d.below, state: stateQueued,
@@ -748,7 +776,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 		n.took.Name, n.took.On, n.took.Note, n.took.Since, n.took.Begin = d.took.Name, d.took.On, d.took.Note, d.took.Since, d.took.Begin
 	}
 	n.before = n.before[:min(len(n.before), mostBefore)]
-	n.spec.ClaudeTokenID, n.spec.ClaudeAccount = "", account
+	n.moveTo(roomOf(all, account), d, roomOf(all, d.spec.ClaudeAccount).maker, lead)
 	return n
 }
 
@@ -770,7 +798,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 			r.noRoomFor(d, now, all)
 			return
 		}
-	} else if !r.signInOf(account, true).signedIn {
+	} else if !r.takesAgent(account, now) {
 		r.mu.Lock()
 		r.isBadLocked(account, now)
 		r.mu.Unlock()
@@ -797,7 +825,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		release()
 		return
 	}
-	n := r.successorLocked(d, now, account, all)
+	n := r.successorLocked(d, now, account, all, false)
 	n.home, n.place, n.claudeHome = d.home, d.place, d.claudeHome // it is there alone
 	if other.Program != "" {
 		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
@@ -988,7 +1016,7 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 		r.noRoomFor(d, now, all)
 		return
 	}
-	if !r.signInOf(account, true).signedIn {
+	if !r.takesAgent(account, now) {
 		r.mu.Lock()
 		r.isBadLocked(account, now)
 		r.mu.Unlock()
@@ -999,7 +1027,7 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 		r.mu.Unlock()
 		return
 	}
-	n := r.successorLocked(d, now, account, all)
+	n := r.successorLocked(d, now, account, all, true)
 	is, _ := r.standingLocked(d.spec.Name)
 	n.spec.Name, n.spec.Team, n.spec.Role = r.freeNameLocked(d.spec.Name+"-next"), is.Team, RoleWorker
 	n.spec.startedBy, n.spec.further, n.spec.StatSheet.TokenBudgetUSD = "", nil, 0
@@ -1129,7 +1157,9 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 		n.plan = &plan
 	}
 	n.spec.Role, n.spec.Carries, n.spec.Team, n.spec.startedBy, n.spec.further = old.spec.Role, old.spec.Carries, old.spec.Team, old.spec.startedBy, old.spec.further
+	model := n.spec.StatSheet.ModelTier // at another maker it is another one, and it stays also after a restart
 	n.spec.StatSheet = old.spec.StatSheet
+	n.spec.StatSheet.ModelTier = model
 	n.spent, n.below = n.spent.plus(old.spent), old.below
 	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created
 	took := *n.took
