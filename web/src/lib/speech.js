@@ -82,12 +82,18 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
 /**
  * Finds the sentences in the pieces of a microphone. What is loud is measured against the
  * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
- * begins to speak, onSentence with the samples after a pause.
+ * begins to speak, onSentence with the samples after a pause. whole: a pause ends nothing, only
+ * finish() does, a function of what is returned.
  */
-export function sentences({ onStart, onSentence }) {
+export function sentences({ onStart, onSentence, whole = false }) {
   let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
   const seconds = (n) => Math.round(n / PIECE);
-  return (piece) => {
+  function ends(said) {
+    const enough = loud >= seconds(SHORTEST);
+    kept = []; speaks = false; loud = quiet = 0;
+    onSentence(enough ? joined(said) : null);
+  }
+  const take = (piece) => {
     const level = loudness(piece);
     floor = Math.min(level, floor * 1.01 + 1e-6);
     const isLoud = level > Math.max(LOUD, floor * 3);
@@ -98,11 +104,11 @@ export function sentences({ onStart, onSentence }) {
       if (loud >= 2) { speaks = true; onStart(); } else kept = kept.slice(-seconds(BEFORE));
       return;
     }
-    if (quiet < seconds(PAUSE) && kept.length < seconds(LONGEST)) return;
-    const said = kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))), enough = loud >= seconds(SHORTEST);
-    kept = []; speaks = false; loud = quiet = 0;
-    onSentence(enough ? joined(said) : null);
+    if ((whole || quiet < seconds(PAUSE)) && kept.length < seconds(LONGEST)) return;
+    ends(kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))));
   };
+  take.finish = () => { if (speaks) ends(kept); };
+  return take;
 }
 
 /** Thrown when the service does not do it. */
@@ -126,10 +132,12 @@ async function ask(path, init, signal) {
  * onSaid gets each sentence, onQuiet comes when nobody has spoken for a minute, onTrouble says
  * why there is no sound, onGone comes when the service does not answer. After the last three it is over.
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
+ * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
+ * the microphone, and what it returns ends when everything that was said has been written down.
  */
-export function listenHere({ language, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+export function listenHere({ language, whole = false, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
   const over = new AbortController();
-  let stream, from, ear, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
+  let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
   const state = () => { if (!over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
@@ -157,7 +165,8 @@ export function listenHere({ language, onState = () => {}, onMicrophone = () => 
       if (over.signal.aborted) return stream.getTracks().forEach((t) => t.stop());
       from = c.createMediaStreamSource(stream);
       ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
-      const take = sentences({
+      take = sentences({
+        whole,
         onStart: () => { speaks = true; still(); state(); },
         onSentence: (samples) => {
           speaks = false;
@@ -174,17 +183,50 @@ export function listenHere({ language, onState = () => {}, onMicrophone = () => 
       end(onTrouble, noMicrophone(e));
     }
   })();
-  return () => end();
+  return Object.assign(() => end(), { async finish() {
+    if (ear) ear.port.onmessage = null;
+    const track = stream?.getAudioTracks()[0];
+    if (track) track.onended = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    take?.finish();
+    if (ear) await line;
+    end();
+  } });
+}
+
+/** A sound that can be played once in this context: begin(ended) and stop(). */
+async function playable(c, bytes, speed) {
+  const same = speed === 1 ? null : new Blob([bytes]); // decodeAudioData takes the bytes away
+  const from = c.createBufferSource();
+  from.buffer = await c.decodeAudioData(bytes);
+  from.connect(c.destination);
+  const plain = { begin: (ended) => { from.onended = ended; from.start(); }, stop: () => from.stop() };
+  if (!same) return plain;
+  // An element keeps the pitch of a voice that speaks faster, a buffer does not. Some phones let an
+  // element play only in a click; then the voice speaks at its usual speed.
+  let over = false, e;
+  const free = () => { e.pause(); URL.revokeObjectURL(e.src); };
+  return {
+    begin(ended) {
+      e = new Audio(URL.createObjectURL(same));
+      c.createMediaElementSource(e).connect(c.destination);
+      e.preservesPitch = true;
+      e.playbackRate = speed;
+      e.onended = () => { free(); ended(); };
+      e.play().catch(() => { free(); if (!over) plain.begin(ended); });
+    },
+    stop() { over = true; if (e) free(); plain.stop(); },
+  };
 }
 
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.
  * done comes at the end with the pieces that nobody heard because it could not be done.
  */
-export function playHere(pieces) {
+export function playHere(pieces, { voice = "", speed = 1 } = {}) {
   const over = new AbortController(), c = context();
   let now = null;
-  const make = async (text) => c.decodeAudioData(await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, over.signal)).arrayBuffer());
+  const make = async (text) => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, over.signal)).arrayBuffer(), speed);
   const done = (async () => {
     let next = pieces.length ? make(pieces[0]) : null;
     next?.catch(() => {}); // it is looked at in its turn
@@ -197,11 +239,10 @@ export function playHere(pieces) {
       if (c.state !== "running") return pieces.slice(i); // the browser lets it play nothing
       next = i + 1 < pieces.length ? make(pieces[i + 1]) : null;
       next?.catch(() => {}); // it is looked at in its turn
+      now = heard;
       await new Promise((resolve) => {
-        now = c.createBufferSource();
-        now.buffer = heard; now.connect(c.destination); now.onended = resolve;
         over.signal.addEventListener("abort", resolve, { once: true });
-        now.start();
+        now.begin(resolve);
       });
     }
     return [];

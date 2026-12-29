@@ -4,6 +4,21 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-29
+
+**What to do:** nothing. The microphone, the speaker and the language that you chose stay.
+
+### Added
+
+- **The settings of a conversation aloud stand in one row each,** at the top of "Settings", "Voice": microphone, speakers, spoken language, hold to record, style and speed. Each counts at once, also in the middle of a conversation. "Voice settings" in the line of the conversation leads there.
+- **Hold to record:** you hold a button or the space bar while you speak, and let go to send. You may think as long as you want, and who reads to you stops when you begin.
+- **Style and speed:** which of its voices a voice takes, and how fast it speaks. You hear it when you choose.
+- **You choose among 22 languages,** also those that your browser is not set to.
+
+### Changed
+
+- The microphone and the language have left the line of the conversation, and the part "Microphone and speaker" is gone.
+
 ## [0.23.0] — 2026-12-29
 
 **What to do:** nothing.

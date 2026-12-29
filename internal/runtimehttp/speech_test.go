@@ -16,7 +16,7 @@ import (
 // speaks, and nothing of its key or its words about it comes to the page.
 func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	const key = "the-key-of-the-source"
-	fails := false
+	fails, who := false, "anna"
 	log := outputOf(t)
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+key {
@@ -42,7 +42,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 			_, _ = w.Write([]byte(`{"text":" Make a page. "}`))
 		case "/v1/audio/speech":
 			b, _ := io.ReadAll(r.Body)
-			if string(b) != `{"input":"What is its name?","model":"mouth","response_format":"mp3","voice":"anna"}` {
+			if string(b) != `{"input":"What is its name?","model":"mouth","response_format":"mp3","voice":"`+who+`"}` {
 				t.Errorf("%s", b)
 			}
 			_, _ = w.Write([]byte("first half"))
@@ -84,7 +84,8 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	const (
 		browser = `{"voice":"browser","place":"browser","name":"","languages":[],"state":"ready"}`
 		none    = `{"listen":` + browser + `,"speak":` + browser + `}`
-		ours    = `{"voice":"provider:voice","place":"service","name":"Our voice","languages":["en"],"state":"ready"}`
+		ears    = `{"voice":"provider:voice","place":"service","name":"Our voice","languages":["en"],"state":"ready"}`
+		mouth   = `{"voice":"provider:voice","place":"service","name":"Our voice","languages":["en"],"voices":["anna","ben"],"state":"ready"}`
 	)
 	if code, got, _ := call("GET", "/api/v1/speech", ""); code != 200 || got != none {
 		t.Errorf("without a source: %d %s", code, got)
@@ -99,7 +100,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 		t.Errorf("without its key: %s", got)
 	}
 	file("key", key+"\n")
-	if _, got, _ := call("GET", "/api/v1/speech", ""); got != `{"listen":`+ours+`,"speak":`+ours+`}` {
+	if _, got, _ := call("GET", "/api/v1/speech", ""); got != `{"listen":`+ears+`,"speak":`+mouth+`}` {
 		t.Errorf("with its key: %s", got)
 	}
 	if code, got, _ := call("POST", "/api/v1/speech/listen?language=en", "a sound"); code != 200 || got != `{"text":"Make a page."}` {
@@ -107,6 +108,12 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	}
 	if code, got, head := call("POST", "/api/v1/speech/say", `{"text":"What is its name?"}`); code != 200 || got != "first half, second half" || head.Get("Content-Type") != "audio/mpeg" {
 		t.Errorf("it reads out: %d %s %v", code, got, head)
+	}
+	for voice, reads := range map[string]string{"ben": "ben", "somebody else": "anna"} {
+		who = reads
+		if code, got, _ := call("POST", "/api/v1/speech/say", `{"text":"What is its name?","voice":"`+voice+`"}`); code != 200 || got != "first half, second half" {
+			t.Errorf("read by %s: %d %s", voice, code, got)
+		}
 	}
 	if code, _, _ := call("POST", "/api/v1/speech/say", `{"text":" "}`); code != 400 {
 		t.Errorf("nothing to read: %d", code)

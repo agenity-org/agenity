@@ -1530,7 +1530,7 @@
         {/if}
       </div>
     </main>
-    <WsAloud />
+    <WsAloud onsettings={() => (showSettings = 'voice')} />
 
     <!-- ===================== CONTEXT MENU ===================== -->
     {#if ctxMenu}

@@ -30,8 +30,9 @@ test.afterEach(async () => {
 });
 
 const line = (page: Page) => page.getByTestId("talk-aloud-state");
-const microphone = (where: ReturnType<typeof line>) => where.getByLabel("Microphone");
-const bar = (page: Page) => page.getByTestId("mic-level").locator("i").evaluate((e) => parseFloat((e as HTMLElement).style.width));
+const rows = (page: Page) => page.getByTestId("voice-rows");
+const row = (page: Page, name: string) => rows(page).getByLabel(name, { exact: true });
+const bar = (where: ReturnType<typeof line>) => where.getByTestId("mic-level").locator("i").evaluate((e) => parseFloat((e as HTMLElement).style.width));
 /** From which microphone the one that listens now gets its sound: undefined is the browser's own choice. */
 const from = (page: Page) => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).map((e: any) => e.from ?? "its own"));
 /** The browser has opened its microphone for the one that listens. */
@@ -45,7 +46,7 @@ async function talks(page: Page, can = {}) {
 async function settings(page: Page) {
   await page.getByLabel(/^(Account menu|More controls)$/).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Voice" }).click();
+  await page.getByRole("button", { name: "♪ Voice" }).click();
 }
 
 for (const width of [1280, 390]) {
@@ -54,28 +55,33 @@ for (const width of [1280, 390]) {
     await talks(page);
     expect(await from(page), "it listens in the click already").toEqual(["its own"]);
     await begins(page);
-    const silent = page.getByTestId("mic-silent");
-    await expect(microphone(line(page))).toHaveValue("");
-    await expect(silent).toContainText("so far. If you are speaking, choose another microphone, or look whether it is muted.", { timeout: 7000 });
+    const silent = line(page).getByTestId("mic-silent");
+    await expect(silent).toContainText("so far. If you are speaking, choose another microphone in the voice settings, or look whether it is muted.", { timeout: 7000 });
     await page.screenshot({ path: info.outputPath("silent.png") });
     expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "nothing sticks out").toBeLessThanOrEqual(0);
 
-    await expect.poll(() => bar(page), { message: "the bar moves with the voice", timeout: 9000, intervals: ODD }).toBeGreaterThan(20);
+    await expect.poll(() => bar(line(page)), { message: "the bar moves with the voice", timeout: 9000, intervals: ODD }).toBeGreaterThan(20);
     await expect(silent).toBeEmpty();
 
-    await microphone(line(page)).selectOption(ONE);
+    await line(page).getByRole("button", { name: "Voice settings" }).click();
+    await row(page, "Microphone").selectOption(ONE);
     await expect.poll(() => from(page)).toEqual([ONE]);
+    await expect(rows(page)).toContainText("Microphone");
+    await page.screenshot({ path: info.outputPath("rows.png") });
+    expect(await paleTexts(page, '[data-testid="voice-rows"]')).toEqual([]);
+    expect(await rows(page).evaluate((e) => e.scrollWidth - e.clientWidth), "nothing sticks out").toBeLessThanOrEqual(0);
     await page.evaluate(() => (window as any).ears.at(-1).hears("Good morning"));
     await expect(line(page).locator("q")).toHaveText("Good morning");
-    await microphone(line(page)).selectOption(TWO);
+    await row(page, "Microphone").selectOption(TWO);
     await expect.poll(() => from(page), "and only one listens").toEqual([TWO]);
 
     await page.reload();
     await page.getByRole("tab", { name: "Talk" }).first().click();
     await page.getByTestId("talk-aloud").click();
     await expect.poll(() => from(page), "it is kept").toEqual([TWO]);
-    await microphone(line(page)).selectOption({ index: 0 });
+    await line(page).getByRole("button", { name: "Voice settings" }).click();
+    await row(page, "Microphone").selectOption({ index: 0 });
     await expect.poll(() => from(page)).toEqual(["its own"]);
   });
 }
@@ -84,44 +90,83 @@ test("a microphone that is not there any more gives way to the standard one", as
   await page.addInitScript(() => localStorage.setItem("ws-microphone", JSON.stringify({ id: "gone", name: "Old headset" })));
   await talks(page);
   await expect.poll(() => from(page)).toEqual(["Fake Default Audio Input"]);
-  await expect(microphone(line(page)).locator("option").first()).toContainText("(Old headset is not there)");
+  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await expect(row(page, "Microphone").locator("option").first()).toContainText("(Old headset is not there)");
 });
 
-test("in Settings a person tries the microphone and chooses the speaker of a voice", async ({ page }, info) => {
-  const said: string[] = [];
+test("the settings of a voice stand in one row each, and count at once", async ({ page }, info) => {
+  const said: { text: string; voice?: string }[] = [];
   await page.addInitScript(() => {
-    const set = (AudioContext.prototype as any).setSinkId;
-    (window as any).sinks = [];
-    (AudioContext.prototype as any).setSinkId = function (id: string) { (window as any).sinks.push(id); return set.call(this, id); };
+    const w = window as any, set = (AudioContext.prototype as any).setSinkId, play = HTMLMediaElement.prototype.play;
+    w.sinks = []; w.rates = [];
+    (AudioContext.prototype as any).setSinkId = function (id: string) { w.sinks.push(id); return set.call(this, id); };
+    HTMLMediaElement.prototype.play = function () { w.rates.push(this.playbackRate); return play.call(this); };
   });
-  await page.route("**/api/v1/speech/listen*", (route) => route.fulfill({ json: { text: "Hello." } }));
-  await page.route("**/api/v1/speech/say", (route) => { said.push(route.request().postDataJSON().text); return route.fulfill({ contentType: "audio/wav", body: Buffer.from(wav(voice(0.3))) }); });
+  await page.route("**/api/v1/speech/say", (route) => { said.push(route.request().postDataJSON()); return route.fulfill({ contentType: "audio/wav", body: Buffer.from(wav(voice(0.3))) }); });
+  const small = { voice: "small", place: "here", name: "Private voice", languages: ["en"], state: "ready" };
+  api.voice.listen = small; api.voice.speak = { ...small, voices: ["anna", "ben"] };
   await withVoice(page);
   await page.goto(api.url + "/app/");
   await settings(page);
-  const part = page.getByTestId("voice-devices");
-  await part.getByRole("button", { name: "Microphone and speaker" }).click();
-  await expect(microphone(part)).toHaveValue("");
-  await expect(part.getByLabel("Speaker"), "the browser's own voice takes no other one").toHaveCount(0);
-  await expect(part).toContainText("Your browser always speaks through the standard speaker.");
-  await expect.poll(() => bar(page), { timeout: 12000, intervals: ODD }).toBeGreaterThan(20);
-  await part.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByTestId("mic-level")).toHaveCount(0);
+  await expect(rows(page).locator(".row > label > span, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Hold to record", "Style", "Speed"]);
+  await row(page, "Microphone").selectOption(ONE);
+  await expect.poll(() => bar(rows(page)), { timeout: 14000, intervals: ODD }).toBeGreaterThan(20);
 
-  const small = { voice: "small", place: "here", name: "Private voice", languages: ["en"], state: "ready" };
-  api.voice.listen = small; api.voice.speak = small;
-  await page.reload();
-  await settings(page);
-  await part.getByRole("button", { name: "Microphone and speaker" }).click();
-  await part.getByLabel("Speaker").selectOption(LOUDSPEAKER);
-  await microphone(part).selectOption(ONE);
-  await expect(part).toContainText(`Say something: the bar moves when ${ONE} hears you.`);
-  await page.screenshot({ path: info.outputPath("devices.png") });
-  expect(await paleTexts(page, '[data-testid="voice-devices"]')).toEqual([]);
-  await page.getByRole("button", { name: "Try it" }).click();
-  await expect.poll(() => said.length).toBeGreaterThan(0);
+  await row(page, "Speakers").selectOption(LOUDSPEAKER);
+  const HELLO = "Hello. This is how I sound.";
+  await expect.poll(() => said.map((s) => s.text).join(" "), "it shows how it sounds").toBe(HELLO);
   const id = await page.evaluate(async (name) => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.label === name)!.deviceId, LOUDSPEAKER);
   await expect.poll(() => page.evaluate(() => (window as any).sinks)).toEqual([id]);
+
+  await row(page, "Style").selectOption("Ben");
+  await expect.poll(() => said.at(-1)!.voice).toBe("ben");
+  expect(await page.evaluate(() => (window as any).rates), "at its own speed").toEqual([]);
+  await row(page, "Speed").selectOption("Fast");
+  await expect.poll(() => page.evaluate(() => (window as any).rates[0])).toBe(1.25);
+  await page.screenshot({ path: info.outputPath("devices.png") });
+  expect(await paleTexts(page, '[data-testid="voice-rows"]')).toEqual([]);
+
+  await page.reload();
+  await settings(page);
+  await expect(row(page, "Style"), "it is kept").toHaveValue("ben");
+  await expect(row(page, "Speed")).toHaveValue("1.25");
+});
+
+test("a browser names its microphones only once it may use one: a click asks for that", async ({ page }) => {
+  await page.addInitScript(() => {
+    const m = navigator.mediaDevices, names = m.enumerateDevices.bind(m), open = m.getUserMedia.bind(m);
+    let may = false;
+    m.enumerateDevices = async () => (may ? names() : (await names()).map((d) => ({ kind: d.kind, deviceId: "", label: "" }) as any));
+    m.getUserMedia = async (c) => { const s = await open(c); may = true; return s; };
+  });
+  await withVoice(page);
+  await page.goto(api.url + "/app/");
+  await settings(page);
+  await expect(row(page, "Microphone")).toHaveCount(0);
+  await rows(page).getByRole("button", { name: "Choose a microphone" }).click();
+  await expect(row(page, "Microphone")).toBeFocused();
+  await expect(rows(page).getByTestId("mic-level")).toBeVisible();
+  await row(page, "Microphone").selectOption(TWO);
+  await expect(row(page, "Microphone").locator("option:checked")).toHaveText(TWO);
+});
+
+test("the browser's own voice: another language, one of its voices, faster", async ({ page }) => {
+  await withVoice(page);
+  await page.addInitScript(() => { (window as any).voices = [["Daniel", "en-GB"], ["Tolga", "tr-TR"], ["Emel", "tr-TR"]].map(([name, lang]) => ({ name, lang })); });
+  await page.goto(api.url + "/app/");
+  await settings(page);
+  await expect(row(page, "Style"), "one voice is no choice").toHaveCount(0);
+  await expect(rows(page)).toContainText("Your browser's voice always uses the ones that are set in your computer.");
+  await row(page, "Spoken language").selectOption("Turkish");
+  const spoke = () => page.evaluate(() => (window as any).spoke.at(-1));
+  await row(page, "Style").selectOption("Emel");
+  await expect.poll(spoke).toEqual(["Emel", 1, "tr-TR"]);
+  await row(page, "Speed").selectOption("Very fast");
+  await expect.poll(spoke).toEqual(["Emel", 1.5, "tr-TR"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Talk" }).first().click();
+  await page.getByTestId("talk-aloud").click();
+  await expect.poll(() => page.evaluate(() => (window as any).ears.at(-1)?.lang)).toBe("tr-TR");
 });
 
 test("where the browser cannot take another microphone, it says so and offers none", async ({ browser }) => {
@@ -130,11 +175,10 @@ test("where the browser cannot take another microphone, it says so and offers no
   await talks(page);
   await begins(page).catch(() => {});
   await expect(line(page)).toContainText("Listening.");
-  await expect(microphone(line(page))).toHaveCount(0);
   await expect(page.getByTestId("mic-level"), "it leaves the microphone to the browser").toHaveCount(0);
-  await settings(page);
-  await page.getByRole("button", { name: "Microphone and speaker" }).click();
-  await expect(page.getByTestId("voice-devices")).toContainText("Your browser always listens with the standard microphone.");
+  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await expect(rows(page)).toContainText("Your browser always uses the one that is set in your computer.");
+  await expect(row(page, "Microphone")).toHaveCount(0);
   await context.close();
 });
 

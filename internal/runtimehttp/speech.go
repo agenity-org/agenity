@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -37,23 +38,23 @@ func (s *Server) speechWay(w http.ResponseWriter, _ *http.Request) {
 
 // speechOf is who does one half now. ok is false when the browser does it, or nobody, and then
 // the page has been told.
-func (s *Server) speechOf(w http.ResponseWriter, half string) (v speech.Service, done func(), ok bool) {
-	now, v, done := s.rt.Speech(half)
+func (s *Server) speechOf(w http.ResponseWriter, half string) (now runtime.VoiceNow, v speech.Service, done func(), ok bool) {
+	now, v, done = s.rt.Speech(half)
 	switch {
 	case now.Name == "":
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Nothing here listens or speaks for the page."})
 	case now.State != runtime.VoiceReady:
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": now.Name + " is not ready. " + now.Reason})
 	default:
-		return v, done, true
+		return now, v, done, true
 	}
 	done()
-	return v, nil, false
+	return now, v, nil, false
 }
 
 // speechListen takes a sound (WAV) and answers with the words in it.
 func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
-	v, done, ok := s.speechOf(w, speech.Listens)
+	_, v, done, ok := s.speechOf(w, speech.Listens)
 	if !ok {
 		return
 	}
@@ -77,18 +78,22 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 
 // speechSay reads a text out. The sound is passed on while it is made.
 func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
-	v, done, ok := s.speechOf(w, speech.Speaks)
+	now, v, done, ok := s.speechOf(w, speech.Speaks)
 	if !ok {
 		return
 	}
 	defer done()
 	var body struct {
-		Text string `json:"text"`
+		Text  string `json:"text"`
+		Voice string `json:"voice"` // one of those that it has, "" for the usual one
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	if text := strings.TrimSpace(body.Text); err != nil || text == "" || len([]rune(text)) > mostWords {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("A text of 1 to %d letters is read out.", mostWords)})
 		return
+	}
+	if slices.Contains(now.Voices, body.Voice) { // the voice can be another one since the page has asked
+		v.Voice = body.Voice
 	}
 	sound, kind, err := v.ReadOut(r.Context(), body.Text)
 	if err != nil {

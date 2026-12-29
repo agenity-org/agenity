@@ -291,6 +291,80 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   });
 }
 
+const HOLD = "Hold the button or the space bar while you speak.", LETGO = "Listening. Let go to send.";
+const holding = (page: Page) => page.addInitScript(() => localStorage.setItem("ws-voice-hold", "1"));
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
+  test(`hold to record: a pause sends nothing, letting go does, ${size.width} wide`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    await holding(page);
+    await talk(page);
+    await button(page).click();
+    await expect(state(page)).toHaveText(HOLD);
+    expect(await listening(page), "nobody listens yet").toBe(0);
+    await page.keyboard.down("Space");
+    await expect(state(page)).toHaveText(LETGO);
+    await page.screenshot({ path: info.outputPath("hold.png") });
+    expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+    await hears(page, "Make a page");
+    await page.waitForTimeout(1800); // longer than the pause that ends a sentence otherwise
+    expect(sent).toEqual([]);
+    await page.evaluate(() => { (window as any).ears.at(-1).last = "Make a page for my shop."; });
+    await page.keyboard.up("Space");
+    await expect.poll(() => sent, "with the last words, which come late").toEqual(["Make a page for my shop."]);
+    await expect(state(page)).toHaveText(HOLD);
+    expect(await listening(page)).toBe(0);
+
+    await comes(page, from("lead", "What is its name? And which colour?"));
+    await expect(state(page)).toHaveText("Reading what lead wrote.");
+    const hold = page.getByRole("button", { name: "Hold to talk" });
+    await hold.hover(); await page.mouse.down();
+    await expect(state(page), "who speaks is not read to").toHaveText(LETGO);
+    expect(await listening(page)).toBe(1);
+    await page.mouse.up();
+    await expect(state(page)).toHaveText("Nothing was heard. " + HOLD);
+    expect(await read(page)).toEqual(["What is its name?"]);
+    await hold.focus(); await page.keyboard.press("Enter");
+    await expect(state(page), "who cannot hold presses twice").toHaveText(LETGO);
+    await hears(page, "Blue");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => sent).toEqual(["Make a page for my shop.", "Blue"]);
+  });
+}
+
+test("hold to record leaves the space bar to a field where a person types", async ({ page }) => {
+  await holding(page);
+  await talk(page);
+  await button(page).click();
+  const field = page.getByRole("textbox").last();
+  await field.fill("");
+  await field.pressSequentially("a b");
+  await expect(field).toHaveValue("a b");
+  await expect(state(page)).toHaveText(HOLD);
+});
+
+test("hold to record with the service: pressed again at once, and when it fails after the end", async ({ page }) => {
+  await holding(page);
+  const { heard, fails } = await service(page, "Make a page for my shop.");
+  await talk(page);
+  await button(page).click();
+  await expect(state(page)).toHaveText(HOLD);
+  const hold = page.getByRole("button", { name: "Hold to talk" });
+  await hold.hover(); await page.mouse.down();
+  await page.waitForTimeout(3500);
+  expect(heard.length, "a pause ends nothing").toBe(0);
+  fails.listen = true;
+  await page.mouse.up();
+  await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + HOLD);
+  expect(await listening(page), "nobody holds it").toBe(0);
+  expect([heard.length, sent]).toEqual([1, []]);
+  await page.mouse.down();
+  await hears(page, "One");
+  await page.mouse.up(); await page.mouse.down();
+  await hears(page, "Two");
+  await page.mouse.up();
+  await expect.poll(() => sent, "each in its turn").toEqual(["One", "Two"]);
+});
+
 test("the browser helps when the service does not answer", async ({ page }) => {
   const { heard, said, fails } = await service(page, "", { listen: true, say: "And which colour?" });
   await talk(page);
@@ -385,6 +459,12 @@ test("what is a sentence", () => {
   const street = said(over(Float32Array.from([...silence(4), ...voice(2), ...silence(3)]), fan(9, 0.02)));
   expect(street.filter(Boolean).length, "beside a fan").toBe(1);
   expect(said(silence(1), voice(130), silence(2)).length, "one that never ends is cut").toBe(2);
+  const held: number[] = [], all = sentences({ whole: true, onStart() {}, onSentence: (x: Float32Array | null) => held.push(x ? x.length / 16000 : 0) });
+  const long = Float32Array.from([...silence(1), ...voice(1), ...silence(3), ...voice(1)]);
+  for (let i = 0; i + 1024 <= long.length; i += 1024) all(long.slice(i, i + 1024));
+  expect(held, "who holds the button may think").toEqual([]);
+  all.finish();
+  expect(held.length).toBe(1); expect(held[0]).toBeGreaterThan(4.5);
 });
 
 test("the real program passes the sound on, and keeps the key", async ({ page }) => {
