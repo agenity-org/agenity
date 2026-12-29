@@ -12,6 +12,8 @@ export const chatOf = (name) => (all || []).find((c) => c.name === name);
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
+/** Agenity itself: the agent above all projects (docs/adr/0019), where it runs or is about to. */
+export const itself = () => (all || []).find((c) => c.itself && c.state !== "off");
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 

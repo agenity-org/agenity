@@ -115,7 +115,7 @@ func (r *Runtime) busyLocked(name string) error {
 func (r *Runtime) betweenLocked() (all []*SessionInfo) {
 	for name := range r.restarting {
 		d := r.wantedLocked(name)
-		if d == nil || d.state != stateRuns || r.info[r.byName[name]] != nil {
+		if d == nil || d.spec.itself || d.state != stateRuns || r.info[r.byName[name]] != nil {
 			continue
 		}
 		info := d.infoLocked()
@@ -134,8 +134,13 @@ func CheckNewName(name string) error {
 	if near := strings.Join(strings.Fields(name), "-"); near != "" && strings.ContainsFunc(name, unicode.IsSpace) {
 		return fmt.Errorf("a name cannot have a space in it. Try %q", near)
 	}
+	if isItself(name) {
+		return errItsName
+	}
 	return CheckName(name)
 }
+
+var errItsName = fmt.Errorf("the name %s belongs to Agenity itself. Choose another one", Itself)
 
 // ownHomeLocked is the home that a new agent called name gets back when the last agent of
 // this name had one with a number, "" when it had none; see placeLocked. The caller holds mu.

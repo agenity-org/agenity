@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // A chat is the conversation of the person with one agent (docs/adr/0018). It is no store of its
@@ -32,6 +33,10 @@ type chat struct {
 	Lead   bool      `json:"lead,omitempty"`
 	Last   *lastSaid `json:"last,omitempty"`
 	Unread int       `json:"unread"`
+
+	Itself bool   `json:"itself,omitempty"` // it is that with Agenity itself, see itself.go
+	State  string `json:"state,omitempty"`  // of Agenity itself: "starts", "works" when it is about to answer, or "off"
+	Why    string `json:"why,omitempty"`    // why it is off
 }
 
 type lastSaid struct {
@@ -68,9 +73,12 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, tasks := r.Context(), s.readSent(r.Context())
 	teams := map[string][]transcriptRow{}
-	all := []chat{}
-	for _, name := range s.allAgents() {
-		is, known := s.rt.Standing(name)
+	all, names := []chat{}, s.allAgents()
+	if s.rt.HasItself() {
+		names = append(names, runtime.Itself)
+	}
+	for _, name := range names {
+		is, known := s.chatPartner(name)
 		if !known {
 			continue
 		}
@@ -79,7 +87,18 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
 			teams[is.Team] = rows
 		}
-		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name}
+		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself}
+		if c.Itself {
+			c.Lead = false
+			switch _, runs, why := s.rt.ItselfState(); {
+			case runs && s.rt.ItselfWorks():
+				c.State = "works"
+			case !runs && why == "":
+				c.State = "starts"
+			case !runs:
+				c.State, c.Why = "off", plain(errors.New(why))
+			}
+		}
 		seen := s.read.until(s.rt.StateDir(), name)
 		for _, m := range chatWith(rows, name, c.Lead) {
 			if m.Kind == "shift" {
@@ -109,8 +128,22 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows := s.collectTranscriptRows(r.Context(), s.channelOf(r.Context(), team), team, s.readSent(r.Context()))
-	writeJSON(w, http.StatusOK, map[string]any{"messages": chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)})
+	writeJSON(w, http.StatusOK, map[string]any{"messages": s.chatRows(r.Context(), name, team)})
+}
+
+// chatRows are the messages between the person and one agent.
+func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
+	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, s.readSent(ctx))
+	return chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
+}
+
+// chatPartner is what an agent is with which the person can talk. Agenity itself is there also when
+// it does not run now.
+func (s *Server) chatPartner(name string) (runtime.Standing, bool) {
+	if name == runtime.Itself && s.rt.HasItself() {
+		return runtime.Standing{Team: runtime.Itself}, true
+	}
+	return s.rt.Standing(name)
 }
 
 // chatWrite sends a message of the person to this one agent. A name in its text is only a word.
@@ -174,7 +207,7 @@ func (s *Server) chatOf(w http.ResponseWriter, r *http.Request) (name, team stri
 		return "", "", false
 	}
 	name = r.PathValue("name")
-	is, known := s.rt.Standing(name)
+	is, known := s.chatPartner(name)
 	if !known {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is no agent with the name %q any more.", name)})
 		return "", "", false
@@ -211,7 +244,7 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 				continue
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
-			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
+			m.Body = strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule)
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind

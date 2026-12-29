@@ -4,6 +4,22 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-30
+
+**What to do:** nothing. Agenity itself starts by itself when a Claude subscription is connected. `agenity run --itself=false`, or `AGENITY_ITSELF=false`, switches it off.
+
+### Added
+
+- **Agenity itself, the agent above your projects.** It is the first conversation in the Chat, and it answers at once. It knows how far your projects are, passes your words on to the leads and tells you what
+  they answer. Say "start a new project" and what it is about: it makes the repository on your Git account and starts a lead there. Say whom you want to speak with, and that chat opens.
+- It knows its limits. What is possible, what it costs, how long it takes and which way is better is for the lead of the project: it asks there and does not guess. Your own words always go along.
+- **A project can ask another one for something.** The agents of two projects still do not reach each other. They write to Agenity, and it passes the request on, marked as one of an agent and not of yours.
+
+### Changed
+
+- After the setup you are in the chat with Agenity. "New work" still opens the page where you begin a project yourself. Without a Claude subscription the page begins with a lead, as before.
+- A phone with one conversation shows it at once.
+
 ## [0.30.0] — 2026-12-30
 
 **What to do:** nothing. The page opens on the new Chat once; after that it opens where you were.

@@ -1,6 +1,7 @@
 <!--
   Begin: new work. The page of the lead stands here when a lead can begin. Before that it is the
-  setup, which asks for what is missing. An installation that has all of it, by an update or
+  setup, which asks for what is missing. When it is finished and Agenity itself can run, the
+  page goes on in the chat with it (Dashboardws, nobody). An installation that has all of it, by an update or
   from its own settings, goes to the lead at once.
 
   Props: those of LeadStart
@@ -9,6 +10,7 @@
   import { onMount } from 'svelte';
   import LeadStart from '../ws/LeadStart.svelte';
   import SetupWizard from './SetupWizard.svelte';
+  import { loadChats } from '../../lib/chats.svelte.js';
   import { ask, onSetupChanged, stepOfAddress } from '../../lib/setup.js';
 
   let { sessions = [], onstarted = () => {}, onclose = null } = $props();
@@ -30,7 +32,7 @@
 </script>
 
 {#if setup && asks}
-  <SetupWizard {setup} {onclose} onfinish={() => { asks = false; setup = null; look(); }} />
+  <SetupWizard {setup} {onclose} onfinish={async () => { await loadChats(); asks = false; setup = null; look(); }} />
 {:else if setup || silent}
   <LeadStart {sessions} {onstarted} {onclose} />
 {/if}

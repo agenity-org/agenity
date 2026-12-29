@@ -45,7 +45,7 @@ func (r *Runtime) ReachOf(by Caller) Reach {
 	defer r.mu.Unlock()
 	name := r.nowLocked(by)
 	me, _ := r.standingLocked(name)
-	if me.Is(RoleMemberShepherd) { // only a person makes one, to look after all teams
+	if me.id == itselfID || me.Is(RoleMemberShepherd) { // only a person makes one, to look after all teams
 		return Everybody()
 	}
 	type agent struct {
@@ -82,6 +82,7 @@ func (r *Runtime) ReachOf(by Caller) Reach {
 			more = more || len(tops)+len(reach.teams)+len(reach.write) > before
 		}
 	}
+	reach.write[Itself] = true // it carries a word to another project, see itself.go
 	own := reach.teams
 	reach.teams = map[string]bool{}
 	for t := range own {

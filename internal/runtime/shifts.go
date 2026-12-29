@@ -394,7 +394,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		r.mu.Lock()
 		var leads, helpers []*desired
 		for _, id := range ids {
-			if d := r.desired[id]; d == nil {
+			if d := r.desired[id]; d == nil || d.spec.itself { // it begins anew on another one, see itself.go
 			} else if r.leadsNowLocked(d) {
 				leads = append(leads, d)
 			} else {

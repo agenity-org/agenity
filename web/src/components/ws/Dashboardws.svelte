@@ -62,7 +62,7 @@
   import * as T from './layoutWs.js';
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
-  import { choose, loadChats, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { choose, itself, loadChats, openChat, unread, watchChats } from '../../lib/chats.svelte.js';
 
   let version = $state(''); // of the daemon
 
@@ -279,6 +279,14 @@
   let evStream = null;
   let evRetries = 0;
   let evRetryTimer = null;   // queued bounded-retry setTimeout id (so we can cancel it)
+  // The person asked Agenity for somebody else: the page in front of them that shows its chat
+  // opens theirs.
+  async function connects(e) {
+    let to = '';
+    try { to = JSON.parse(e.data).meta?.agent; } catch {}
+    if (!to || !itself() || !T.hasPane(activeWs, 'chat') || document.visibilityState !== 'visible') return;
+    if ((openChat() || itself().name) === itself().name) { await loadChats(); choose(to); }
+  }
   function startEventStream() {
     // No-op while signed out: a queued retry must NOT revive the stream after
     // sign-out/unmount (its `if (evStream) return` guard is null then, so it
@@ -291,6 +299,7 @@
       evStream = new EventSource(`${API}/events/stream${q}`);
       evStream.onopen = () => { evRetries = 0; loadChats(); }; // what came while it was not there
       evStream.addEventListener('chats', loadChats);
+      evStream.addEventListener('connect', connects);
       evStream.onmessage = (e) => { // each stream begins with the last events again
         try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
       };
@@ -1167,7 +1176,8 @@
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
   // Without agents the panes for them are empty: then the page says how to begin.
-  let nobody = $derived(none && !!activeWs
+  // Agenity itself is there to speak with also then.
+  let nobody = $derived(none && !!activeWs && !(itself() && T.leaves(activeWs.layout).every((l) => l.widget === 'chat'))
     && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });

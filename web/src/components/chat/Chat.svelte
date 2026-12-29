@@ -1,6 +1,6 @@
 <!--
   Chat: one conversation with one agent at a time (docs/adr/0018). On the left stands everybody
-  the person can talk to, by project, its Tech Lead first; a phone shows either the list or the
+  the person can talk to: Agenity itself (docs/adr/0019), then by project, its Tech Lead first; a phone shows either the list or the
   conversation. What the agents write each other is not here: that is the Team room.
 
   Props:
@@ -16,15 +16,17 @@
   let wide = $state(1000);
   const narrow = $derived(wide < 640);
   const list = $derived(chats());
+  const above = $derived((list || []).find((c) => c.itself)); // Agenity itself
   const by = $derived(new Map(sessions.map((s) => [s.name, s])));
 
   // The project with the newest message comes first. In it the lead does, then whoever wrote last.
   const projects = $derived.by(() => {
     const all = new Map();
-    for (const c of list || []) all.set(c.team, [...(all.get(c.team) || []), c]);
+    for (const c of list || []) if (!c.itself) all.set(c.team, [...(all.get(c.team) || []), c]);
     return [...all].map(([team, of]) => ({ team, of: of.toSorted((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
   });
-  const now = $derived((list || []).find((c) => c.name === openChat()) || (narrow ? null : projects[0]?.of[0]) || null);
+  const now = $derived((list || []).find((c) => c.name === openChat()) || (narrow && list?.length !== 1 ? null : (above && above.state !== 'off' && above) || projects[0]?.of[0] || above) || null);
+  const groups = $derived([...(above ? [{ team: '', of: [above] }] : []), ...projects]);
   const one = $derived(!!now && (!narrow || showsOne() || list?.length === 1));
 
   function when(at) {
@@ -40,8 +42,8 @@
   {#if !narrow || !one}
     <nav aria-label="Your conversations" class:alone={narrow}>
       <h1>Chat</h1>
-      {#each projects as p (p.team)}
-        <h2>{p.team || 'Without a project'}</h2>
+      {#each groups as p (p.of[0].itself ? 'itself' : `in ${p.team}`)}
+        {#if !p.of[0].itself}<h2>{p.team || 'Without a project'}</h2>{/if}
         <ul>
           {#each p.of as c (c.name)}
             {@const s = by.get(c.name)}
@@ -51,7 +53,7 @@
                 <span class="text">
                   <span class="top"><strong>{titleOf(c)}</strong>{#if c.last}<time datetime={c.last.at}>{when(c.last.at)}</time>{/if}</span>
                   <span class="top">
-                    <span class="last">{#if works(s)}working on it …{:else if c.last}{c.last.by_person ? 'You: ' : ''}{plain(c.last.text)}{:else}No messages yet{/if}</span>
+                    <span class="last">{#if c.state === 'works' || works(s)}{c.itself ? 'writing' : 'working on it'} …{:else if c.state === 'off'}cannot answer now{:else if c.last}{c.last.by_person ? 'You: ' : ''}{plain(c.last.text)}{:else}{c.itself ? 'Speak with me about all your projects' : 'No messages yet'}{/if}</span>
                     {#if c.unread && !(one && now === c)}<b aria-label={`${c.unread} new`}>{c.unread > 99 ? '99+' : c.unread}</b>{/if}
                   </span>
                 </span>

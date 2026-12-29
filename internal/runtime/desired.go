@@ -87,6 +87,8 @@ type desired struct {
 	rests  *time.Time // it waits until its subscription is fresh again
 	volume string     // the one that it works in, "" for its own
 
+	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
+
 	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
 
 	// Until its first start worked.
@@ -134,6 +136,7 @@ type savedSpec struct {
 	Further       []string        `json:"further,omitempty"`    // those above that one
 	Plan          *Plan           `json:"plan,omitempty"`
 	LeadGone      string          `json:"lead_gone,omitempty"`
+	Through       bool            `json:"through,omitempty"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
 	WorthSaid     float64         `json:"worth_said,omitempty"`
@@ -205,7 +208,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home, ClaudeHome: d.claudeHome,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
@@ -277,7 +280,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		s.Below = &Spent{}
 	}
 	return &desired{
-		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
@@ -343,14 +346,18 @@ func (r *Runtime) changeLocked(c changed) error {
 		c.agents = append(c.agents, r.withoutLeadLocked(gone)...)
 	}
 	for _, d := range c.agents {
-		r.unsaved.agents[d.id] = true
+		if d.id != itselfID { // the daemon starts it anew each time
+			r.unsaved.agents[d.id] = true
+		}
 	}
 	for _, gone := range c.gone {
 		delete(r.desired, gone.id)
 		if r.wantedLocked(gone.spec.Name) == nil {
 			gone.memberships = r.takeMembershipsLocked(gone.spec.Name)
 		}
-		r.unsaved.agents[gone.id] = true
+		if gone.id != itselfID {
+			r.unsaved.agents[gone.id] = true
+		}
 	}
 	for _, t := range c.teams {
 		r.unsaved.teams[t.Name] = true
@@ -586,6 +593,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			instead = old
 		}
 		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
+		if spec.itself {
+			d.id = itselfID
+		}
 		if instead != nil && !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.home == instead.home }) {
 			d.home = instead.home // also when it is not named after it
 		}
@@ -830,7 +840,7 @@ func (r *Runtime) conversation(d *desired, home string, again bool) (talk, error
 		}
 		return t, nil
 	}
-	start := uuid.NewString()
+	start, again := uuid.NewString(), again && !d.spec.itself
 	asked, keep, own := conversationIn(args)
 	if own {
 		return talk{id: asked, start: start, args: args, keep: keep, goes: true}, nil

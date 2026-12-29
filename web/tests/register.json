@@ -188,7 +188,8 @@
       "cached": 0.1,
       "out": 10
      },
-     "limits": {}
+     "limits": {},
+     "speaks": true
     },
     {
      "id": "claude-haiku-5-5",
@@ -243,7 +244,8 @@
     },
     {
      "id": "claude-sonnet-5-6",
-     "limits": {}
+     "limits": {},
+     "speaks": true
     },
     {
      "id": "claude-haiku-5-5",

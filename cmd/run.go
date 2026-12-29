@@ -71,6 +71,7 @@ var (
 	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file // #318 (#225 row E1) — iogrid recipe-dispatch endpoint URL
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
+	runFlagItself                   bool   // docs/adr/0019
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
 	runFlagPublicURL                string // where people open the page
@@ -102,6 +103,8 @@ func init() {
 	runCmd.Flags().BoolVar(&runFlagTrustCwd, "trust-cwd", false, "you trust the repository in --cwd: its settings may start programs, and say where agents send their requests")
 	runCmd.Flags().BoolVar(&runFlagNoShepherd, "no-shepherd", true, "skip the default shepherd (4-eyes off); use --no-shepherd=false to enable")
 	runCmd.Flags().StringVar(&runFlagStateDir, "state-dir", "", "runtime state dir (default: ~/.local/state/chepherd-v05)")
+	runCmd.Flags().BoolVar(&runFlagItself, "itself", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_ITSELF"))),
+		"run Agenity itself as an agent that you speak with above all projects; with =false you speak with the leads only (default from $AGENITY_ITSELF)")
 	runCmd.Flags().BoolVar(&runFlagComeBack, "agents-come-back", !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(os.Getenv("CHEPHERD_AGENTS_COME_BACK"))),
 		"start the agents again that ran when Agenity ended, with their conversation; with =false they are shown and a person starts them (default from $AGENITY_AGENTS_COME_BACK)")
 	runCmd.Flags().StringVar(&runFlagPublicURL, "public-url", os.Getenv("CHEPHERD_PUBLIC_URL"),
@@ -455,8 +458,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
 	// and remote-TUI clients. Disabled when --listen "".
 	var httpSrv *http.Server
+	var above *runtimehttp.Server
 	if runFlagListen != "" {
 		rs := runtimehttp.New(rt)
+		if runFlagItself {
+			above = rs
+		}
 		rs.Dashboard = web.Dashboard()
 		if runFlagWebDir != "" {
 			rs.Dashboard = os.DirFS(runFlagWebDir)
@@ -699,6 +706,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 
 	// #769 — the agents that ran come back one after another. By now the tokens and
 	// accounts they need can be read, and the tool server answers them.
+	if above != nil { // before the agents: they write to it
+		mcpSrv.SetItself(above.Above())
+		go above.KeepItself(shepCtx)
+	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}

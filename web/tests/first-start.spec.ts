@@ -40,8 +40,29 @@ case "$1 $2" in
   exit;;
 'auth logout') rm -f "$at"; exit;;
 esac
+case "$*" in *--disable-slash-commands*) exec node "$(dirname "$0")/itself.mjs";; esac
 { git commit -q --allow-empty -m "the lead was here" && git push -q origin HEAD:refs/heads/from-the-lead; } >> "$HOME/said.txt" 2>&1
 exec cat
+`;
+
+// Agenity itself: it reads what is typed to it, uses its tools with its own credential, and ends each
+// turn with its last words, as the real one does by the hook.
+const ITSELF = `import { createInterface } from 'node:readline';
+const at = process.env.CHEPHERD_MCP_URL.replace(/^ws/, 'http').replace(/[/]ws$/, '');
+const call = async (name, args) => {
+  const answer = await (await fetch(at, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.CHEPHERD_TOKEN }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agenity.' + name, arguments: args } }) })).json();
+  console.log(name, JSON.stringify(answer));
+  return answer.result?.isError ? 'It did not work: ' + answer.result.content[0].text : '';
+};
+console.log('bypass permissions on (shift+tab to cycle)');
+for await (const line of createInterface({ input: process.stdin })) {
+  const [, by, text] = line.match(/^\\[([^\\]]+)\\] (.*)/) ?? [];
+  if (!by) continue;
+  let answer = by === 'the person' ? 'I hear you.' : '-';
+  if (text.includes('new project')) answer = (await call('new_project', { name: 'coffee-shop', goal: 'A website for the coffee shop' })) || 'I have begun the project coffee-shop.';
+  if (text.includes('speak with')) answer = (await call('connect', { agent: 'lead' })) || 'Its chat is open.';
+  await call('said', { text: answer });
+}
 `;
 
 /** A Gitea with two people. Each may write only into what is theirs. */
@@ -104,6 +125,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), CLAUDE);
   chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'itself.mjs'), ITSELF);
   const host = await gitea();
   const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
   const setup = page.getByTestId('setup'), lead = page.getByTestId('ws-start');
@@ -126,18 +148,22 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await press('Next');
   await expect(setup.getByRole('checkbox', { name: 'This installation' })).toBeChecked();
   await press('Next');
-  await press('Go to your lead');
+  await press('Begin');
 
-  await lead.getByRole('textbox').fill('Make a website for my coffee shop');
-  await expect(lead.locator('.project')).toContainText(`A new project, website-coffee-shop, on ada at ${server}.`);
-  await page.screenshot({ path: info.outputPath('lead.png') });
-  await lead.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByTestId('message').first()).toContainText('Make a website for my coffee shop', soon);
-  await expect.poll(() => host.pushed('ada/website-coffee-shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by ada');
+  // Agenity itself is there, begins the project, and opens the chat with its lead.
+  await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible(soon);
+  const says = async (text: string) => { await page.getByTestId('chat-box').fill(text); await page.getByTestId('chat-box').press('Enter'); };
+  await says('Start a new project: a website for my coffee shop');
+  await expect.poll(() => page.getByTestId('message').last().textContent(), { ...soon }).toContain('I have begun the project coffee-shop.');
+  await expect.poll(() => host.pushed('ada/coffee-shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by ada');
+  await page.screenshot({ path: info.outputPath('agenity-itself.png') });
+  await says('I want to speak with its lead');
+  await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible(soon);
+  await expect(page.getByTestId('message').first()).toContainText('website for my coffee shop', soon);
 
   // Work of another account on the same server, beside the first.
   await page.getByRole('button', { name: '✦ New work' }).click();
-  await expect(lead.locator('.project')).toContainText('Project ada/website-coffee-shop');
+  await expect(lead.locator('.project')).toContainText('Project ada/coffee-shop');
   await lead.getByRole('button', { name: 'Change the project' }).click();
   await lead.getByRole('button', { name: 'Git accounts' }).click();
   await lead.getByRole('button', { name: 'Add a Git account' }).click();
@@ -149,7 +175,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await lead.getByRole('textbox').first().fill('Repair the menu');
   await lead.getByRole('button', { name: 'Send' }).click();
   await expect.poll(() => host.pushed('bob/shop'), { message: a.said.slice(-2000), ...soon }).toBe('the lead was here by bob');
-  expect(host.made).toEqual(['bob/shop', 'ada/website-coffee-shop']);
+  expect(host.made).toEqual(['bob/shop', 'ada/coffee-shop']);
 
   // Neither token is in a file that an agent could read, nor in what the program says.
   for (const token of ['token-of-ada', 'token-of-bob']) {

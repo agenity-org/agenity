@@ -97,6 +97,7 @@ type Server struct {
 	taskStore persistence.TaskRepository
 
 	projects *project.Projects // with other Agenities, see SetProjects
+	above    Above             // see SetItself
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -266,6 +267,11 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 	}
 	if req.Method == "tools/list" {
 		tools := s.toolList()
+		if w.agent && s.rt != nil {
+			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
+				tools = itsTools()
+			}
+		}
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}}
 	}
@@ -671,6 +677,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		return resp
 	}
 	switch name {
+	case "projects", "pass_on", "new_project", "connect":
+		resp.Result, resp.Error = s.itselfDoes(name, args)
 	case "spawn":
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd, Place string
@@ -1013,14 +1021,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		sess, info := s.rt.Get(a.Name)
-		if sess == nil {
+		itself := a.Name == runtime.Itself && s.rt.HasItself() // what it does not hear now, it hears when it runs
+		if sess == nil && !itself {
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
 		// The screen of claude-code is read before a message is typed, so nobody has to
 		// wait here. Of the other kinds Agenity only knows when a person typed last.
 		const personTypes = 15 * time.Second
-		if last := sess.LastOperatorWrite(); (info == nil || !register.IsClaude(info.AgentSlug)) && time.Since(last) < personTypes {
+		if itself {
+			// one message after the other goes to it anyway
+		} else if last := sess.LastOperatorWrite(); (info == nil || !register.IsClaude(info.AgentSlug)) && time.Since(last) < personTypes {
 			time.Sleep(personTypes - time.Since(last))
 		}
 		body := strings.TrimRight(a.Body, "\r\n")
@@ -1040,7 +1051,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		result := map[string]any{
-			"ok":     task != nil && task.Status.State == a2a.TaskStateWorking,
+			"ok":     task != nil && (itself || task.Status.State == a2a.TaskStateWorking),
 			"taskId": taskIDOrEmpty(task),
 		}
 		if task != nil && task.Status.Message != nil { // it waits, or was refused

@@ -48,6 +48,8 @@ var rights = map[string]right{
 	"assign":      {only: arranging, also: func(s *Server, me runtime.Standing, a asked) no { return mayArrange(s, me, a.Name, a.Role) }},
 
 	"grant_channel": {person: true},
+
+	"projects": {}, "pass_on": {}, "new_project": {}, "connect": {}, // only Agenity itself, see notItsTool
 }
 
 var (
@@ -99,11 +101,14 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 		return &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 	}
 	me, runs := s.rt.StandingOf(w.Caller)
+	if why := notItsTool(tool, w, me); why != "" {
+		return &rpcErr{Code: -32004, Message: why}
+	}
 	if why := notTheLead(tool, args, me); why != "" {
 		return &rpcErr{Code: -32004, Message: why}
 	}
 	if why := s.behindTheWall(tool, a, w); why != "" {
-		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. What the other one has to know, tell the person with agenity.send_to_session to \"operator\": they pass it on", tool, why)
+		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. %s", tool, why, s.whoPassesOn())
 		s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
 		return &rpcErr{Code: -32004, Message: msg}
 	}
@@ -135,6 +140,14 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	msg := fmt.Sprintf("%q (%s) may not use agenity.%s: %s. %s", w.Name, strings.Join(roles, ", "), tool, not.why, help)
 	s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
 	return &rpcErr{Code: -32004, Message: msg}
+}
+
+// whoPassesOn is how something gets to another project.
+func (s *Server) whoPassesOn() string {
+	if s.rt.HasItself() {
+		return fmt.Sprintf("What the other one has to know, write with agenity.send_to_session to %q: it passes it on", runtime.Itself)
+	}
+	return "What the other one has to know, tell the person with agenity.send_to_session to \"operator\": they pass it on"
 }
 
 // mayStart is for the tools that start an agent.

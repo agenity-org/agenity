@@ -148,6 +148,9 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 			return rejected, nil
 		}
 	}
+	if msg.ContextID == Itself && d.rt.HasItself() {
+		return d.toItself(ctx, msg)
+	}
 	// Accept ContextID as EITHER the session ID OR the @-name (#217).
 	// Runtime.GetByContextID tries r.info[ContextID] first (full ID),
 	// then r.byName[ContextID] (short name). Pre-#217 this was a

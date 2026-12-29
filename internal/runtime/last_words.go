@@ -36,9 +36,13 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	r.mu.Lock()
 	d := r.desired[by.ID]
 	// For the person there is one lead: neither the one before it nor the next one speaks to them.
-	if words == "" || d == nil || !d.owes || d.led != "" || d.took != nil && r.desired[d.took.From] != nil {
+	if d == nil || !d.spec.itself && (words == "" || !d.owes || d.led != "" || d.took != nil && r.desired[d.took.From] != nil) {
 		r.mu.Unlock()
 		return false
+	}
+	if d.spec.itself {
+		r.mu.Unlock()
+		return r.itselfSaid(words)
 	}
 	d.owes = false
 	name := d.spec.Name

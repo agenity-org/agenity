@@ -375,7 +375,10 @@ type Runtime struct {
 
 	claude claudeAccounts // see claude_accounts.go
 	hooks  claudeHooks    // see last_words.go
-	shifts shifts         // see shifts.go
+
+	itself      itself        // see itself.go
+	itselfWakes chan struct{} // KeepItself looks again
+	shifts      shifts        // see shifts.go
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -889,8 +892,10 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 
 		desired: make(map[string]*desired),
 		wake:    make(chan struct{}, 1),
-		pace:    usualPace,
-		trials:  trials{wait: 8 * time.Minute, look: 2 * time.Second},
+
+		itselfWakes: make(chan struct{}, 1),
+		pace:        usualPace,
+		trials:      trials{wait: 8 * time.Minute, look: 2 * time.Second},
 	}
 	// #216 closes the Spawn ↔ SessionRepository seam left open by
 	// PR #211 (runtime migration) + PR #213 (daemon retire). With a
@@ -1048,6 +1053,8 @@ type SpawnSpec struct {
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
+	itself bool // it is Agenity itself, see itself.go
+
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
 	cameBack bool     // then: nobody asked for it
@@ -1074,6 +1081,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if err := CheckName(spec.Team); err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: team: %w", err)
+	}
+	if !spec.itself && spec.desired == nil && (isItself(spec.Name) || spec.Team == Itself) {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", errItsName)
 	}
 	if spec.Role == "" {
 		spec.Role = RoleWorker
@@ -1188,7 +1198,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	extraArgs := slices.Clone(talk.args)
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
-	if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
+	if spec.itself {
+		extraArgs = append(extraArgs, r.itselfArgs()...)
+	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
 		systemPrompt = strings.TrimSpace(sharedHomeBriefing(about, r.snapshotPeersForBriefing(about.Team, spec.Name)) + "\n" + systemPrompt)
@@ -1294,7 +1306,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if r.sharedHome() {
 		setAsideOldBriefing(agentHomeDir)
 	}
-	r.writeBriefing(about, agentHomeDir, r.snapshotPeersForBriefing(about.Team, spec.Name))
+	if !spec.itself {
+		r.writeBriefing(about, agentHomeDir, r.snapshotPeersForBriefing(about.Team, spec.Name))
+	}
 	// #741 — for non-claude flavors, register chepherd's MCP server in
 	// the CLI's NATIVE config under the agent home dir (gemini-cli /
 	// qwen-code settings.json, opencode.json, copilot mcp-config.json).
@@ -1482,11 +1496,15 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 			fmt.Fprintf(os.Stderr, "[chepherd-folders] agents cannot start others in %s: %v\n", spec.folder.real, err)
 		}
 	}
-	if err := r.persistInfo(info); err != nil {
+	if spec.itself {
+		go r.beginsItself()
+	} else if err := r.persistInfo(info); err != nil {
 		// Non-fatal: session is live, just won't survive restart.
 		fmt.Fprintf(os.Stderr, "runtime: persist %s failed: %v\n", id, err)
 	}
-	if err := r.persistInitialSessionState(context.Background(), id, spec, info, info.AgentID); err != nil {
+	if spec.itself {
+		// no row of it stays
+	} else if err := r.persistInitialSessionState(context.Background(), id, spec, info, info.AgentID); err != nil {
 		// Non-fatal: session is live, just won't be discovered by shepherd
 		// until the next Spawn happens to write through.
 		fmt.Fprintf(os.Stderr, "runtime: session repo save %s: %v\n", id, err)
@@ -1902,9 +1920,16 @@ func (r *Runtime) HumanInbox(from, body string) {
 	}
 	r.cond.Broadcast()
 	told := r.told
+	var through *Heard
+	if d := r.desired[is.id]; d != nil && d.through {
+		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body}
+	}
 	r.mu.Unlock()
 	if told != nil {
 		told(e.Team)
+	}
+	if through != nil {
+		r.HearsItself(*through)
 	}
 }
 
@@ -2013,6 +2038,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 	}
 	pairs := make([]pair, 0, len(r.info))
 	for id, info := range r.info {
+		if info.AgentID == itselfID {
+			continue // no list of agents has it
+		}
 		pairs = append(pairs, pair{info: r.shownLocked(info), start: info.Team, act: r.activity[id]})
 	}
 	r.mu.Unlock()
@@ -3317,7 +3345,9 @@ func (r *Runtime) writeMCPConfig(sessionName, place, cwd string) ([]string, stri
 	// (the bearer is injected per-server in the chart's stanza). chepherd
 	// never has to know about OpenOva specifics — it just merges what the
 	// deployment hands it.
-	mergeExtraMCPServers(cfg, os.Getenv("CHEPHERD_EXTRA_MCP_JSON"))
+	if sessionName != Itself { // it only speaks
+		mergeExtraMCPServers(cfg, os.Getenv("CHEPHERD_EXTRA_MCP_JSON"))
+	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return nil, "", err

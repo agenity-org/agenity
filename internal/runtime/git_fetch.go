@@ -42,7 +42,7 @@ func (r *Runtime) newsAreDue(clone string, now time.Time) bool {
 // environment of the agent and not with that of the daemon.
 func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []string) {
 	clone, ok := r.cloneOf(folder)
-	if !ok {
+	if !ok || info.AgentID == itselfID { // that one has an empty folder
 		return
 	}
 	if !r.newsAreDue(clone, time.Now()) {
