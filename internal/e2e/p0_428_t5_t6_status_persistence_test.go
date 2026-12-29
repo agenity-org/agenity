@@ -297,7 +297,7 @@ func TestT6_AgentSkillsPersistAcrossChepherdBounce(t *testing.T) {
 	}
 
 	// T6.F2 — PATCH skills.
-	wantSkills := []string{"team-orientation", "peer-message"}
+	wantSkills := []string{"tdd", "code-review"}
 	patchBody, _ := json.Marshal(map[string]any{"skills": wantSkills})
 	patchReq, _ := http.NewRequest(http.MethodPatch,
 		h.base()+"/agents/"+info.AgentID, bytes.NewReader(patchBody))
