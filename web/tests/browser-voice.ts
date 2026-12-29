@@ -24,7 +24,7 @@ export async function withVoice(page: Page, { hears = true, speaks = true } = {}
   await page.addInitScript(([hears, speaks]) => {
     localStorage.setItem("chepherd-token", "x");
     const w = window as any;
-    w.ears = []; w.read = []; w.voices = []; w.spoke = [];
+    w.ears = []; w.read = []; w.voices = []; w.spoke = []; w.pitch = [];
     class Ear {
       on = false; onaudiostart: any; onresult: any; onerror: any; onend: any; lang = "";
       constructor() { w.ears.push(this); }
@@ -37,9 +37,9 @@ export async function withVoice(page: Page, { hears = true, speaks = true } = {}
     }
     Object.defineProperty(w, "SpeechRecognition", { value: undefined, configurable: true });
     Object.defineProperty(w, "webkitSpeechRecognition", { value: hears ? Ear : undefined, configurable: true });
-    const voice = { now: null as any, speak(u: any) { if (u.text) { w.read.push(u.text); w.spoke.push([u.voice?.name ?? "", u.rate, u.lang]); voice.now = u; u.onstart?.(); } }, cancel() { const u = voice.now; voice.now = null; u?.onend?.(); }, getVoices: () => w.voices, ends() { const u = voice.now; voice.now = null; u.onend(); } };
+    const voice = { now: null as any, speak(u: any) { if (u.text) { w.read.push(u.text); w.spoke.push([u.voice?.name ?? "", u.rate, u.lang]); w.pitch.push(u.pitch); voice.now = u; u.onstart?.(); } }, cancel() { const u = voice.now; voice.now = null; u?.onend?.(); }, getVoices: () => w.voices, ends() { const u = voice.now; voice.now = null; u.onend(); } };
     // The real one takes no voice that a page has made up.
-    w.SpeechSynthesisUtterance = class { voice: any = null; rate = 1; lang = ""; onstart: any; onend: any; onerror: any; constructor(public text: string) {} };
+    w.SpeechSynthesisUtterance = class { voice: any = null; rate = 1; pitch = 1; lang = ""; onstart: any; onend: any; onerror: any; constructor(public text: string) {} };
     Object.defineProperty(w, "speechSynthesis", { value: speaks ? voice : undefined, configurable: true });
   }, [hears, speaks]);
 }

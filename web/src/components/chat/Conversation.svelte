@@ -18,7 +18,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { chatAddress, fullTitle, loadChats, onNews, titleOf } from '../../lib/chats.svelte.js';
+  import { chatAddress, choose, fullTitle, itself, loadChats, onNews, titleOf } from '../../lib/chats.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import MicButton from '../ws/MicButton.svelte';
   import Face from './Face.svelte';
@@ -114,9 +114,16 @@
   async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); }
 
   const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
-  const speaks = $derived(aloud.agent === name);
+  const speaks = $derived(aloud.agent === name && !aloud.live);
   /** In the click: some browsers listen only then. */
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
+  /** The live conversation begins with Agenity itself, whatever chat is open. */
+  function live() {
+    if (aloud.live) return aloud.stop();
+    const { name } = itself();
+    aloud.start(name, null, name, { live: true });
+    choose(name);
+  }
 </script>
 
 <section class="conversation" aria-label={`Your conversation with ${chat.itself ? 'Agenity' : chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
@@ -178,8 +185,11 @@
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
     <div class="box">
       <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={`Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
-      {#if aloud.listens}
+      {#if aloud.listens && !(chat.itself && itself())}
         <MicButton label={`${speaks ? 'Stop speaking' : 'Speak'} with ${chat.lead ? 'your lead' : name}`} pressed={speaks} onclick={talk} data-testid="talk-aloud" />
+      {/if}
+      {#if aloud.listens && itself()}
+        <MicButton wave label={aloud.live ? 'End the live conversation' : 'Talk with Agenity live'} pressed={aloud.live} onclick={live} data-testid="talk-live" />
       {/if}
       <button class="send" type="button" aria-label="Send" disabled={!text.trim()} onclick={write} data-testid="chat-send">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>

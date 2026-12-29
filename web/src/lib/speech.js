@@ -7,6 +7,7 @@ const API = "/api/v1/speech";
 const RATE = 16000;
 const PIECE = 0.064; // seconds, see public/ear.worklet.js
 const PAUSE = 1.3; // so long nobody speaks, then a sentence is finished
+const SOON = 0.8; // the same in a live conversation, which has to be quick
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
 const SHORTEST = 0.25; // less is a click or a cough
 const LONGEST = 120; // the service takes no longer sound at once
@@ -60,6 +61,21 @@ export function lookAt({ onStream = () => {}, onMicrophone = () => {}, onLevel =
   return stop;
 }
 
+/**
+ * Calls onVoice once when somebody speaks while this page reads out, until the returned function is
+ * called. The browser takes most of its own sound out of the microphone. What is left of it in the
+ * first moments is the measure for the rest.
+ */
+export function notices(onVoice) {
+  let n = 0, own = 0, loud = 0;
+  const stop = lookAt({ onLevel(level) {
+    if (++n <= 5) { own = Math.max(own, level); return; }
+    loud = level > Math.max(LOUD * 3, own * 2.5) ? loud + 1 : 0;
+    if (loud === 3) { stop(); onVoice(); }
+  } });
+  return stop;
+}
+
 /** Lets this page play later. Call it in a click. */
 export function mayPlay() {
   if (globalThis.AudioContext) context().resume().catch(() => {});
@@ -83,9 +99,10 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
  * Finds the sentences in the pieces of a microphone. What is loud is measured against the
  * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
  * begins to speak, onSentence with the samples after a pause. whole: a pause ends nothing, only
- * finish() does, a function of what is returned.
+ * finish() does, a function of what is returned. pause is how long that is. While over() is true
+ * something is read out: only who speaks clearly louder and longer than what is left of it counts.
  */
-export function sentences({ onStart, onSentence, whole = false }) {
+export function sentences({ onStart, onSentence, whole = false, pause = PAUSE, over = () => false }) {
   let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
   const seconds = (n) => Math.round(n / PIECE);
   function ends(said) {
@@ -96,15 +113,15 @@ export function sentences({ onStart, onSentence, whole = false }) {
   const take = (piece) => {
     const level = loudness(piece);
     floor = Math.min(level, floor * 1.01 + 1e-6);
-    const isLoud = level > Math.max(LOUD, floor * 3);
+    const isLoud = level > Math.max(LOUD, floor * 3) * (!speaks && over() ? 3 : 1);
     kept.push(piece);
     if (isLoud) { loud++; quiet = 0; } else quiet++;
     if (!speaks) {
       if (quiet > 1) loud = 0;
-      if (loud >= 2) { speaks = true; onStart(); } else kept = kept.slice(-seconds(BEFORE));
+      if (loud >= (over() ? 4 : 2)) { speaks = true; onStart(); } else kept = kept.slice(-seconds(BEFORE));
       return;
     }
-    if ((whole || quiet < seconds(PAUSE)) && kept.length < seconds(LONGEST)) return;
+    if ((whole || quiet < seconds(pause)) && kept.length < seconds(LONGEST)) return;
     ends(kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))));
   };
   take.finish = () => { if (speaks) ends(kept); };
@@ -134,8 +151,9 @@ async function ask(path, init, signal) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
+ * live: a shorter pause ends a sentence. over is that of sentences().
  */
-export function listenHere({ language, whole = false, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+export function listenHere({ language, whole = false, live = false, over: reads, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
   const over = new AbortController();
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
@@ -166,7 +184,7 @@ export function listenHere({ language, whole = false, onState = () => {}, onMicr
       from = c.createMediaStreamSource(stream);
       ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
       take = sentences({
-        whole,
+        whole, over: reads, pause: live ? SOON : PAUSE,
         onStart: () => { speaks = true; still(); state(); },
         onSentence: (samples) => {
           speaks = false;

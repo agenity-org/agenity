@@ -1,7 +1,7 @@
 // A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
 // itself can do. Then nothing of the sound passes through Agenity.
 import { canHearChosen, chosen } from "./devices.js";
-import { canRecord, listenHere, lookAt, mayPlay, playHere } from "./speech.js";
+import { canRecord, listenHere, lookAt, mayPlay, notices, playHere } from "./speech.js";
 import { browserVoices, speed, style } from "./talk.js";
 
 const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -13,6 +13,7 @@ export const listenerSays = (name) => name ? `${name} turns your speech into tex
 export const browserCan = () => ({ listens: !!Listener(), reads: !!globalThis.speechSynthesis });
 
 const PAUSE = 1400; // so long nobody speaks, then a sentence is finished
+const SOON = [1000, 600]; // the same in a live conversation, and when the browser is sure of the words
 const QUIET = 60000; // so long nobody speaks, then it does not listen any more
 const LAST = 2000; // so long the last words may take after the end
 const EARLY = 1000; // a browser that ends sooner after its start does not listen
@@ -47,9 +48,9 @@ function together(results) {
  * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1, in a
  * browser that lets the page open it at the same time. whole: a pause ends no sentence, only
- * finish() does, as in listenHere.
+ * finish() does, as in listenHere. live: a shorter pause does.
  */
-function listenBrowser({ language, whole = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
+function listenBrowser({ language, whole = false, live = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
   let closing = null; // what comes after the last words, once finish() was called
   let track = null, blind = null; // blind lets go of the microphone that the page itself has opened
@@ -82,7 +83,7 @@ function listenBrowser({ language, whole = false, onWords, onSaid, onQuiet, onTr
       onWords(words());
       clearTimeout(quiet); quiet = setTimeout(silent, QUIET);
       clearTimeout(pause);
-      if (!whole && !closing) pause = setTimeout(said, PAUSE);
+      if (!whole && !closing) pause = setTimeout(said, live ? SOON[[...e.results].every((r) => r.isFinal) ? 1 : 0] : PAUSE);
     };
     me.onerror = (e) => { if (ear === me && WHY[e.error]) end(WHY[e.error]); };
     // A browser ends by itself after a silence. The sentence goes on in the next one.
@@ -130,8 +131,18 @@ export function spoken(text) {
     .filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
+/**
+ * The voice of an agent who speaks beside Agenity itself: always the same one for the same agent,
+ * and not the chosen one, which is that of Agenity. The names of voices begin with their language.
+ */
+function voiceOf(by, all, chosen) {
+  const own = chosen || all[0] || "", others = all.filter((v) => v !== own && v[0] === own[0]);
+  return by && others.length ? others[[...by].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0) % others.length] : chosen;
+}
+const DEEPER = 0.8; // so another agent sounds in a browser: some of its voices are jokes, so none is picked
+
 /** Reads the pieces of a text out. done comes when it has ended, also in a browser that never says so. */
-function readPieces(pieces, language) {
+function readPieces(pieces, language, by = "") {
   const synth = globalThis.speechSynthesis, rate = speed(), chosen = style("", language);
   const voice = chosen && browserVoices(language).find((v) => v.name === chosen);
   let over = !synth, next = () => {};
@@ -143,6 +154,7 @@ function readPieces(pieces, language) {
         if (language) u.lang = language;
         if (voice) { u.voice = voice; u.lang = voice.lang; }
         u.rate = rate;
+        if (by) u.pitch = DEEPER;
         let timer = setTimeout(resolve, START);
         u.onstart = () => { clearTimeout(timer); timer = setTimeout(resolve, START + piece.length * LETTER / rate); };
         u.onend = u.onerror = next = () => { clearTimeout(timer); resolve(); };
@@ -218,17 +230,22 @@ export function waysOf(now, anew = false) {
       } });
       return Object.assign(() => stop(), { finish: () => { finished = true; return stop.finish(); } });
     },
-    /** Reads a text out: done comes at its end, stop ends it at once. onNote is that of listen. */
-    read(text, language, onNote = () => {}) {
+    /** Calls onVoice once when somebody speaks while this page reads out. Not every browser can. */
+    notices: (onVoice) => (canRecord() && canHearChosen() ? notices(onVoice) : () => {}),
+    /**
+     * Reads a text out: done comes at its end, stop ends it at once. onNote is that of listen. by is
+     * the name of an agent who speaks beside Agenity itself, and has a voice of its own.
+     */
+    read(text, language, onNote = () => {}, by = "") {
       const pieces = spoken(text);
-      if (!uses("speak", language)) { tell("speak", language, onNote); return readPieces(pieces, language); }
-      const some = style(who.speak.name, language);
+      if (!uses("speak", language)) { tell("speak", language, onNote); return readPieces(pieces, language, by); }
+      const some = voiceOf(by, who.speak.voices, style(who.speak.name, language));
       let now = playHere(pieces, { voice: who.speak.voices.includes(some) ? some : "", speed: speed() }), over = false;
       const done = now.done.then((left) => {
         if (over || !left.length) return;
         rests.set(who.speak.name, Date.now() + REST);
         tell("speak", language, onNote);
-        now = readPieces(left, language);
+        now = readPieces(left, language, by);
         return now.done;
       });
       return { done, stop: () => { over = true; now.stop(); } };

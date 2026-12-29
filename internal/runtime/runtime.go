@@ -1273,6 +1273,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
+	if spec.itself {
+		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll })
+	}
 	env = r.inherited(env, set)
 	if register.IsClaude(spec.AgentSlug) {
 		var says string

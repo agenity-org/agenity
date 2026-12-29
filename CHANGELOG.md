@@ -6,7 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.31.0] — 2026-12-30
 
-**What to do:** nothing. Agenity itself starts by itself when a Claude subscription is connected. `agenity run --itself=false`, or `AGENITY_ITSELF=false`, switches it off.
+**What to do:** nothing. Agenity itself starts by itself when a Claude subscription is connected. `agenity run --itself=false`, or `AGENITY_ITSELF=false`, switches it off. In a browser that can listen, the sound wave stands beside the microphone.
 
 ### Added
 
@@ -14,11 +14,18 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   they answer. Say "start a new project" and what it is about: it makes the repository on your Git account and starts a lead there. Say whom you want to speak with, and that chat opens.
 - It knows its limits. What is possible, what it costs, how long it takes and which way is better is for the lead of the project: it asks there and does not guess. Your own words always go along.
 - **A project can ask another one for something.** The agents of two projects still do not reach each other. They write to Agenity, and it passes the request on, marked as one of an agent and not of yours.
+- **A live conversation with Agenity: the sound wave in the message box.** Press it in any chat and speak. Agenity answers at once, you can interrupt it, and it does not talk while you do. Say whom you want to
+  speak with, and you speak with that lead, who has another voice. "Back to Agenity" leads back. The microphone still speaks with the agent of the open chat and waits until that one has thought.
+- Agenity understands names that were written down wrongly while you spoke.
 
 ### Changed
 
 - After the setup you are in the chat with Agenity. "New work" still opens the page where you begin a project yourself. Without a Claude subscription the page begins with a lead, as before.
 - A phone with one conversation shows it at once.
+
+### Fixed
+
+- An answer no longer cuts you off in the middle of a sentence. It is read out when you have finished.
 
 ## [0.30.0] — 2026-12-30
 

@@ -12,10 +12,13 @@ export async function askWays(anew = false) { return (ways = waysOf(await askSer
 export const aloud = $state({
   agent: "", // with whom, "" when there is none
   title: "", // what the person calls that agent
+  live: false, // the quick one, which begins with Agenity itself: short pauses, and one can speak into it
   listens: false, // what is possible here
   reads: false,
   /** Begins it, in a click. The messages are those the person knows already, null: all that are there. */
-  start: (_agent, _messages, _title) => {},
+  start: (_agent, _messages, _title, _how) => {}, // how: { live }
+  /** Agenity connects the person with somebody else: the live conversation goes on with them. */
+  goesTo: (_agent) => {},
   stop: () => {},
   /** Something was chosen in the settings: it goes on with that. */
   anew: () => {},

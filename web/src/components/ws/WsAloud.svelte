@@ -4,6 +4,9 @@
   It goes on whatever tab is open. It listens only while nobody reads, so that it does not hear
   itself. Whoever begins it calls aloud.start (lib/aloud.svelte.js). With "hold to record" it
   listens only while the person holds the button or the space bar, and sends when they let go.
+  The live conversation (the sound wave) is the quick one with Agenity itself: a shorter pause
+  sends, the person can speak into what is read, and when Agenity connects them with somebody
+  else it goes on there.
 
   Props:
     onsettings()   the person wants another microphone, language or voice
@@ -12,10 +15,12 @@
   import { onMount, tick } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { chatAddress, onNews } from "../../lib/chats.svelte.js";
+  import { chatAddress, chatOf, choose, fullTitle, itself, onNews } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { listenerSays } from "../../lib/voice.js";
   import MicLevel from "./MicLevel.svelte";
+
+  const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
 
   let { onsettings = () => {} } = $props();
   const ways = $derived(waysNow());
@@ -32,12 +37,16 @@
   let language = $state("");
   let hold = $state(false);
   let held = $state.raw(null); // while the person holds the button: { parts }, what was said so far
+  let thinks = $state(false); // Agenity has what the person said, and has not answered yet
   let writes = $state(0); // how many of them are still being written down
   let sent = Promise.resolve(); // they go to the lead in their order
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
   let stopEar = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
+  let talks = false; // the person is in the middle of a sentence: nobody speaks into it
+  let next = "", goes; // with whom it goes on after the last words of Agenity
+  const above = $derived(itself()?.name);
 
   onMount(() => {
     language = spokenLanguage().now;
@@ -46,6 +55,7 @@
     aloud.start = start;
     aloud.stop = stop;
     aloud.anew = anew;
+    aloud.goesTo = goesTo;
     return stop;
   });
   $effect(() => {
@@ -56,15 +66,15 @@
   const at = (what) => chatAddress(aloud.agent, what);
   const forMe = (m) => !m.by_person && m.kind !== "shift"; // that is a line of Agenity
 
-  function start(agent, messages, title) {
+  function start(agent, messages, title, { live = false } = {}) {
     stop();
     if (!ways) return;
-    aloud.agent = agent; aloud.title = title;
+    aloud.agent = agent; aloud.title = title; aloud.live = live;
     trouble = note = words = unsent = "";
     if (hold) tick().then(() => button?.focus()); // then the space bar is not that of what was clicked
     known = messages && new Set(messages.map((m) => m.id));
     ways.ready();
-    quietNews = onNews(load);
+    quietNews = onNews(load, { soon: true });
     poll = setInterval(() => { if (ways.waits) askWays(); }, 15000);
     load();
     hear(); // in the click: some browsers listen only then
@@ -78,9 +88,20 @@
   function stop() {
     run++;
     aloud.agent = reads = microphone = ""; line = []; held = null;
+    aloud.live = thinks = false; next = ""; clearTimeout(goes);
     quietNews(); clearInterval(poll);
     deaf(); voice?.stop(); voice = null;
   }
+
+  function goesTo(agent) {
+    next = agent;
+    clearTimeout(goes); goes = setTimeout(goOn, LAST_WORDS);
+  }
+  function goOn() {
+    if (!next || voice || line.length) return; // it comes back when that is read
+    start(next, null, fullTitle(chatOf(next) ?? { name: next }), { live: true });
+  }
+  function back() { choose(above); start(above, null, above, { live: true }); }
 
   function hear() {
     if (!aloud.agent || !can.listen || stopEar || voice || (hold && !held)) return;
@@ -89,15 +110,20 @@
     stopEar = ways.listen({
       language,
       whole: hold,
-      onWords: (w) => { if (held === mine) words = [...(mine?.parts ?? []), w].join(" "); },
-      onSaid: (w) => { note = ""; if (mine) mine.parts.push(w); else send(w); },
+      live: aloud.live,
+      over: () => !!voice,
+      onWords: (w) => { talks = true; if (held === mine) words = [...(mine?.parts ?? []), w].join(" "); },
+      onSaid: (w) => { talks = false; note = ""; if (mine) mine.parts.push(w); else { send(w); readOut(); } },
       onListener: (name) => { listener = name; },
-      onState: (s) => { hearing = s; },
+      onState: (s) => {
+        hearing = s; talks = s === "hears";
+        if (talks && voice) quiet(); else if (s === "listens") readOut();
+      },
       onMicrophone: (name) => { microphone = name || "the microphone"; },
       onLevel: (l) => { level = l; },
       onNote: (w) => { hearing = ""; note = w; },
-      onQuiet: () => { if (mine) release(); else { stopEar = null; rests = true; } },
-      onTrouble: (why) => { trouble = why; if (mine) release(); else stopEar = null; },
+      onQuiet: () => { talks = false; if (mine) release(); else { stopEar = null; rests = true; } },
+      onTrouble: (why) => { talks = false; trouble = why; if (mine) release(); else stopEar = null; },
     });
   }
 
@@ -133,7 +159,7 @@
   function onkeyup(e) { if (mySpace(e) || (held && e.code === "Space")) { e.preventDefault(); release(); } }
   // Enter, or a program that presses buttons for the person, cannot hold it: once begins, once more ends.
   function onclick(e) { if (e.detail === 0) { if (held) release(); else press(); } }
-  function deaf() { stopEar?.(); stopEar = null; }
+  function deaf() { stopEar?.(); stopEar = null; talks = false; }
 
   async function send(said) {
     const mine = run;
@@ -142,10 +168,20 @@
     const answer = await r?.json().catch(() => null);
     if (mine !== run) return;
     if (!r?.ok) { unsent = said; note = `That was not sent. ${answer?.error || NO_ANSWER}`; return; }
+    thinks = aloud.live && aloud.agent === above;
     if (answer?.stopped) note = `${aloud.agent} is stopped. Start it, then speak again.`;
   }
 
+  let loads = false, again = false;
+  /** While it runs, further calls lead to one more. */
   async function load() {
+    if (loads) { again = true; return; }
+    loads = true;
+    try {
+      do { again = false; await loadOnce(); if (again) await new Promise((go) => setTimeout(go, 150)); } while (again && aloud.agent);
+    } finally { loads = false; }
+  }
+  async function loadOnce() {
     const mine = run;
     const r = await fetch(at("messages")).catch(() => null);
     const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
@@ -153,23 +189,29 @@
     const fresh = known ? all.filter((m) => !known.has(m.id)) : [];
     known ??= new Set();
     for (const m of all) known.add(m.id);
+    const words = fresh.filter(forMe);
+    if (words.length) thinks = false;
     if (!can.read) return;
-    line.push(...fresh.filter(forMe));
+    line.push(...words);
     readOut();
   }
 
   async function readOut() {
-    if (voice || !line.length || held) return;
-    const mine = run;
-    deaf();
+    if (voice || !line.length || held || talks) return;
+    const mine = run, live = aloud.live && !hold && can.listen;
+    let deafAgain = () => {};
+    if (live && ways.hears(language)) hear(); // it listens on, and nothing of the first word is lost
+    else { deaf(); if (live) deafAgain = ways.notices(() => { if (mine === run) quiet(); }); }
     while (line.length) {
       const m = line.shift();
       reads = aloud.title;
-      const now = voice = ways.read(m.body, language, (w) => { note = w; });
+      const now = voice = ways.read(m.body, language, (w) => { note = w; }, above && aloud.agent !== above ? aloud.agent : "");
       await now.done;
-      if (mine !== run || voice !== now) return;
+      if (mine !== run || voice !== now) return deafAgain();
     }
+    deafAgain();
     voice = null; reads = "";
+    if (next) return goOn();
     if (!trouble) hear();
   }
   function quiet() { line = []; voice?.stop(); }
@@ -189,13 +231,14 @@
   <section class="aloud" aria-label={`Speaking with ${aloud.title}`} data-testid="talk-aloud-state">
     <span>Speaking with <strong>{aloud.title}</strong></span>
     <span role="status">
-      {#if reads}Reading what {reads} wrote.{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
+      {#if reads}{aloud.live && !hold ? `${reads} speaks. You can interrupt.` : `Reading what ${reads} wrote.`}{:else if trouble}{trouble}{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : thinks ? `${aloud.title} thinks.` : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
     </span>
     {#if words && !reads}<q>{words}</q>{/if}
     {#if unsent}<button type="button" onclick={() => { note = ""; send(unsent); }}>Send it again</button>{/if}
     {#if reads}<button type="button" onclick={quiet}>Stop reading</button>{/if}
     {#if !reads && can.listen && (trouble || rests)}<button type="button" onclick={() => { trouble = note = ""; hear(); }}>{trouble ? "Try again" : "Listen again"}</button>{/if}
     {#if can.listen && microphone && !trouble}{#key microphone}<MicLevel {level} name={microphone} rests={!!reads || rests || (hold && !held)} />{/key}{/if}
+    {#if aloud.live && above && aloud.agent !== above}<button type="button" onclick={back}>Back to {above}</button>{/if}
     <button type="button" onclick={onsettings}>Voice settings</button>
     <button type="button" onclick={stop}>Stop</button>
     {#if can.listen}<small>{listenerSays(listener)}</small>{/if}
