@@ -1,6 +1,7 @@
 // A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
 // itself can do. Then nothing of the sound passes through Agenity.
-import { canRecord, listenHere, mayPlay, playHere } from "./speech.js";
+import { canHearChosen, chosen } from "./devices.js";
+import { canRecord, listenHere, lookAt, mayPlay, playHere } from "./speech.js";
 
 const Listener = () => globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 
@@ -50,9 +51,13 @@ function together(results) {
  * Listens until the returned function is called. onWords gets the words of the sentence while
  * somebody speaks it, onSaid the whole sentence after a pause, onQuiet comes when nobody has
  * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
+ * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1, in a
+ * browser that lets the page open it at the same time.
  */
-function listenBrowser({ language, onWords, onSaid, onQuiet, onTrouble }) {
+function listenBrowser({ language, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
+  let track = null, blind = null; // blind lets go of the microphone that the page itself has opened
+  const sees = canRecord() && canHearChosen();
   let quiet = setTimeout(() => { end(); onQuiet(); }, QUIET);
   const words = () => `${before} ${now}`.replace(/\s+/g, " ").trim();
   const said = () => {
@@ -64,7 +69,7 @@ function listenBrowser({ language, onWords, onSaid, onQuiet, onTrouble }) {
   const stopEar = () => { const e = ear; ear = null; try { e?.abort(); } catch {} };
   const end = (why) => {
     if (over) return;
-    over = true; clearTimeout(pause); clearTimeout(quiet); stopEar();
+    over = true; clearTimeout(pause); clearTimeout(quiet); stopEar(); blind?.();
     if (why) onTrouble(why);
   };
   function begin() {
@@ -90,9 +95,12 @@ function listenBrowser({ language, onWords, onSaid, onQuiet, onTrouble }) {
       if (early > 4) return end("The browser has stopped listening. Try again.");
       begin();
     };
-    try { me.start(); } catch { end("The browser has stopped listening. Try again."); }
+    // Only now, so that the person is asked for the microphone once.
+    me.onaudiostart = () => { if (ear === me && sees) blind ??= lookAt({ onMicrophone, onLevel }); };
+    try { if (track) me.start(track); else me.start(); } catch { end("The browser has stopped listening. Try again."); }
   }
-  begin();
+  if (sees && chosen("audioinput").id) blind = lookAt({ onMicrophone, onLevel, onTrouble: end, onStream: (t) => { track = t; if (!over) begin(); } });
+  else begin(); // in the click: some browsers listen only then
   return () => end();
 }
 
@@ -163,6 +171,8 @@ export function waysOf(now, anew = false) {
     canRead: (language) => who.speak.state !== "off" && (uses("speak", language) || !!globalThis.speechSynthesis),
     /** Who turns speech into text, "" when the browser does it. */
     hears: (language) => (hears(language) ? who.listen.name : ""),
+    /** The person can choose the microphone. */
+    chooses: (language) => canRecord() && (hears(language) || canHearChosen()),
     /** What a person switched off. */
     off: { listen: who.listen.state === "off", read: who.speak.state === "off" },
     /** One of them is starting, so it is worth asking again. */
