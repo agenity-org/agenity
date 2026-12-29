@@ -112,6 +112,30 @@ test('a message goes to this one agent, and what was begun is not lost', async (
   await expect(box(page)).toHaveValue('half a thought');
 });
 
+test('a message that the news brings before its own answer is there once', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'tester'));
+  await open(page);
+  await expect(messages(page)).toHaveCount(1);
+  await page.route('**/api/v1/chats/tester/messages', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const answer = await route.fetch();
+    const read = page.waitForResponse((r) => r.url().endsWith('/chats/tester/messages') && r.request().method() === 'GET');
+    api.news();
+    await read;
+    await page.waitForTimeout(300); // it is on the page, and the answer to the sending is not
+    await expect(messages(page)).toHaveCount(2);
+    await route.fulfill({ response: answer });
+  });
+  await box(page).fill('Which ones?');
+  await box(page).press('Enter');
+  await expect(messages(page).last()).toContainText('Which ones?');
+  await page.waitForTimeout(1000);
+  await expect(messages(page)).toHaveCount(2);
+  api.messages.push(from('tester', 'The two of the basket.'));
+  api.news();
+  await expect(messages(page).last()).toContainText('The two of the basket.'); // the page goes on
+});
+
 test('a message that did not go out stays and can be sent again', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ws-chat', 'tester'));
   await open(page);

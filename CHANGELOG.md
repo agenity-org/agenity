@@ -25,6 +25,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Fixed
 
+- **The Chat no longer stops after you send a message.** In 0.30.0 a fast answer could freeze the conversation until you loaded the page again.
 - An answer no longer cuts you off in the middle of a sentence. It is read out when you have finished.
 
 ## [0.30.0] — 2026-12-30

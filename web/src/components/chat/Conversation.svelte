@@ -69,7 +69,7 @@
   let n = 0;
   async function send(body, before) {
     if (!body.trim()) return;
-    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), at: new Date().toISOString(), waits: true };
+    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     toEnd();
     const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: m.body }) }).catch(() => null);
@@ -91,7 +91,9 @@
 
   function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
   function onscroll() { below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60; if (below) fresh = false; }
-  const all = $derived([...(rows || []), ...mine]);
+  // The news can bring a message before its own answer is here. Then it is in the rows already.
+  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before.has(r.id)));
+  const all = $derived([...(rows || []), ...mine.filter((m) => !arrived(m))]);
   $effect(() => { all; works; if (untrack(() => below)) toEnd(); });
 
   // One heading for each day, and the time under the last of what one wrote at once.
