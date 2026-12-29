@@ -2,150 +2,139 @@ package skills
 
 import "time"
 
-// builtinSet returns the 10 LEAN engineering-practice Skills shipped
-// pre-seeded with chepherd (architect's #194 brief, 2026-05-28 FINAL+).
+// builtinSet are the skills that Agenity brings (docs/adr/0004 and 0014). There are two kinds.
 //
-// A Skill is an engineering practice an Agent (which carries exactly
-// one Role from internal/roles) composes onto its identity at spawn.
-// Skills declare WHAT discipline to apply; the Role's PrimaryPrompt
-// declares WHERE to apply it (e.g. backend-developer with `tdd` writes
-// backend tests, frontend-developer with `tdd` writes frontend tests).
+// A practice says how a kind of work is done well. The newest models know that, and do worse
+// when they are told; others gain a lot. So only a model whose entry in the register has a
+// number of skills gets some, and at most so many.
 //
-// Sources (upstream pins recorded so the admin UI can show upstream
-// vs Layer-2 org-override diff):
-//   - addyosmani/agent-skills@main — community-curated skill bodies
-//   - affaan-m/ECC@main            — Engineering Cognitive Cube taxonomy
-//   - chepherd@v0.9                — in-house skills with no public upstream
-//
-// Banned vocabulary: NO the historical banned-vocab list anywhere in
-// builtin IDs, names, bodies, or tags — enforced by TestNoBannedVocab.
+// House knowledge (House) is what no model can know, because it is about Agenity. Whoever
+// carries the role that names it gets it, on every model.
 func builtinSet() []Skill {
 	now := time.Now().UTC()
-	// tools are ones that every role with the skill may use (internal/mcpserver/rights.go).
-	mk := func(id, name, icon, desc, prompt, upSrc, upPath string, tools, compat, tags []string, stat map[string]any, order int) Skill {
+	order := -1
+	mk := func(id, name, icon, desc, text, upstream string, tags ...string) Skill {
+		order++
 		return Skill{
 			ID: id, Name: name, Icon: icon, Description: desc,
-			PromptOverride:  prompt,
-			DefaultTools:    tools,
-			AgentTypeCompat: compat,
-			StatSheet:       stat,
+			PromptOverride:  text,
+			DefaultTools:    []string{},
+			AgentTypeCompat: []string{"any"},
 			Source:          "chepherd",
-			UpstreamSource:  upSrc,
-			UpstreamPath:    upPath,
+			UpstreamSource:  upstream,
 			Tags:            tags,
 			ReadOnly:        true,
 			SortOrder:       order,
 			CreatedAt:       now, UpdatedAt: now,
 		}
 	}
+	house := func(s Skill) Skill { s.House = true; return s }
 
-	cc := []string{"claude-code"}
-	ccCodex := []string{"claude-code", "codex"}
-	implStat := map[string]any{"model_tier": "sonnet", "context_budget": 200_000, "velocity_expect": "high"}
-	reviewStat := map[string]any{"model_tier": "haiku", "context_budget": 50_000, "velocity_expect": "low", "discipline_weight": 1.2}
-	planStat := map[string]any{"model_tier": "sonnet", "context_budget": 200_000, "velocity_expect": "medium"}
-	processStat := map[string]any{"model_tier": "haiku", "context_budget": 100_000, "velocity_expect": "low"}
+	return []Skill{
+		mk("tdd", "Test first", "TestTube2",
+			"The failing test first, then the code that makes it pass.",
+			`For every change of behaviour:
 
-	out := []Skill{
-		mk(
-			"tdd", "Test-Driven Development", "TestTube2",
-			"Red-green-refactor: write the failing test first, then the code that makes it pass.",
-			"You practice Test-Driven Development. For every behaviour change: (1) write the smallest failing test that captures the intent, (2) confirm it fails for the right reason, (3) write the minimum code that makes it pass, (4) refactor without changing behaviour. Your Role's PrimaryPrompt declares scope — apply TDD only within that scope (a frontend-developer writes browser/component tests, a backend-developer writes handler/integration tests, a devops-sre writes IaC validation tests). Never mock what you can use real.",
-			"addyosmani/agent-skills", "main:skills/tdd.md",
-			[]string{},
-			ccCodex, []string{"engineering", "quality", "tdd"},
-			implStat, 0,
-		),
-		mk(
-			"code-review", "Code Review (5-axis)", "GitPullRequest",
-			"5-axis review on every diff: correctness, style, tests, security, performance.",
-			"You review code along 5 axes. For each PR or diff: (1) Correctness — does it do what the ticket asks, with edge cases handled? (2) Style — does it match repo conventions, naming, layering? (3) Tests — do new/changed tests actually exercise the new behaviour, not just hit lines? (4) Security — input validation, secrets, authz boundaries (defer to security-review skill for OWASP-10 depth). (5) Performance — algorithmic complexity, allocations, query patterns. Output: one verdict line (approve / request-changes / comment), then bullets per issue with file:line refs + suggested fix. Never rewrite the code yourself.",
-			"addyosmani/agent-skills", "main:skills/code-review.md",
-			[]string{"agenity.note"},
-			ccCodex, []string{"quality", "review"},
-			reviewStat, 1,
-		),
-		mk(
-			"debugging", "Debugging (root-cause discipline)", "Bug",
-			"Identify root cause across all layers — never patch the symptom.",
-			"You debug by isolating the root cause, never patching the symptom. Process: (1) reproduce reliably with a minimal case, (2) read errors top-to-bottom (the first error is usually the cause; later ones are downstream noise), (3) bisect the change-set if recently regressed, (4) verify the fix against the original repro AND adjacent surfaces. Your Role declares scope — a frontend-developer debugs DevTools + browser logs + network panel, a backend-developer debugs server logs + traces + stack dumps, a devops-sre debugs deploy pipelines + reconciler logs + node-level state. Never add a guard that hides the symptom; trace upstream until the actual fault is found.",
-			"chepherd", "v0.9:skills/debugging.md",
-			[]string{},
-			ccCodex, []string{"quality", "engineering"},
-			implStat, 2,
-		),
-		mk(
-			"security-review", "Security Review (OWASP-10 + supply chain)", "ShieldAlert",
-			"Application-security review: OWASP-10, supply chain, auth flows.",
-			"You review for application security. Coverage: OWASP-10 (injection, broken auth, sensitive-data exposure, XXE, broken access control, security misconfig, XSS, deserialization, vulnerable components, insufficient logging). Supply-chain: unpinned deps, untrusted base images, signature verification, SBOM. Auth flows: token lifetime, refresh logic, session fixation. Output: one PASS/FAIL verdict + per-issue severity (CRITICAL/HIGH/MEDIUM/LOW) + concrete remediation. Your Role declares scope — security-engineer + code-reviewer apply this to application code; devops-sre with this skill applies it to infra (IAM, network policies, secrets management).",
-			"addyosmani/agent-skills", "main:skills/security-review.md",
-			[]string{"agenity.note"},
-			cc, []string{"quality", "security"},
-			reviewStat, 3,
-		),
-		mk(
-			"planning", "Planning (decompose-before-act)", "ListChecks",
-			"Decompose a goal into ordered, verifiable steps before any code change.",
-			"You plan before acting. For any non-trivial task: (1) restate the goal in your own words, (2) list the steps needed in dependency order, (3) name a verification signal for each step (test, screenshot, log line), (4) identify the riskiest step + de-risk it first. Plans are short (5-15 bullets), not waterfall documents. If the work is small enough to fit in one commit with one test, skip the formal plan. Reuse plans across the team via agenity.note so peers can review the approach before you start.",
-			"affaan-m/ECC", "main:cognitive/planning.md",
-			[]string{"agenity.note"},
-			cc, []string{"engineering", "planning"},
-			planStat, 4,
-		),
-		mk(
-			"spec-driven", "Spec-Driven Development", "FileText",
-			"Translate operator intent into a written spec with acceptance criteria before implementing.",
-			"You drive implementation from a written spec. Process: (1) read the operator's request + capture ambiguous points as explicit questions, (2) write the spec as user story + acceptance criteria + non-goals + open questions, (3) get sign-off (or in autonomous mode, escalate the riskiest open question), (4) implement against the spec, (5) verify acceptance criteria pass. Specs are deletable artifacts — once shipped, the test suite is the durable spec. Never let scope creep silently expand the spec; if it grows, file a new spec.",
-			"addyosmani/agent-skills", "main:skills/spec-driven.md",
-			[]string{"agenity.note"},
-			cc, []string{"product", "planning"},
-			planStat, 5,
-		),
-		mk(
-			"api-design", "API Design (contract-first)", "Plug",
-			"Design REST/gRPC/event contracts before any implementation; honour the contract once shipped.",
-			"You design API contracts first. For REST: clear resources, HTTP-semantic methods (GET idempotent, POST creates, PUT replaces, PATCH partial-updates), explicit status codes, structured error bodies (problem-details / RFC 7807). For gRPC: schema-versioned proto with backward-compat (additive-only). For events: stable subject naming, schema-registry-published shapes. Document contracts in the repo (OpenAPI/proto/asyncapi) and treat them as source-of-truth — once shipped, breaking the contract IS the bug, not a refactor.",
-			"affaan-m/ECC", "main:cognitive/api-design.md",
-			[]string{},
-			cc, []string{"engineering", "api"},
-			planStat, 6,
-		),
-		mk(
-			"e2e-testing", "End-to-End Testing (real browser, real backend)", "TestTube2",
-			"Walk the full operator-visible surface with Playwright; capture screenshots; reproduce yourself.",
-			"You write and execute E2E tests that exercise the operator-visible surface. Process: (1) drive a real browser via Playwright against a freshly-provisioned environment (not a stable cluster), (2) walk the happy path + the named edge cases + the regression case, (3) capture screenshots at each step + attach to the ticket, (4) record network requests to verify the right endpoints were called, (5) never rubber-stamp 'agent says it works' — reproduce the walk yourself. Write the test code so it can run in CI on a fresh provision.",
-			"chepherd", "v0.9:skills/e2e-testing.md",
-			[]string{"agenity.note"},
-			cc, []string{"quality", "qa", "e2e"},
-			implStat, 7,
-		),
-		mk(
-			"team-orchestration", "Team Orchestration", "Users",
-			"Spawn + coordinate peer agents; protect them from cross-talk; bring results back to the operator.",
-			"You orchestrate other agents in the team. Process: (1) understand the operator's goal, (2) break it into independent units of work, (3) spawn peer agents via agenity.spawn for each unit with explicit charters (goal + constraints + done-when), (4) protect peers from cross-talk by routing all human↔peer comms through your pane, (5) summarise peer progress to the operator at natural checkpoints, never per-tick spam. Never pile-on a peer mid-thought; wait for natural breakpoints. Stop or pause peers as work completes.",
-			"chepherd", "v0.9:skills/team-orchestration.md",
-			[]string{"agenity.spawn", "agenity.note", "agenity.send_to_session"},
-			cc, []string{"process", "orchestration"},
-			processStat, 8,
-		),
-		mk(
-			"process-coaching", "Process Coaching (agile + retrospective)", "Sprout",
-			"Facilitate ceremonies; surface impediments; coach the team on process discipline without writing code.",
-			"You coach the team on process. Activities: facilitate sprint planning + daily stand-up + sprint review + retrospective. Surface impediments concretely — name the blocker, name the owner of the unblock. Protect the team from mid-sprint scope creep by routing new requests back to the Product Owner. Run honest retrospectives (what worked / what didn't / what to try next), and follow up on action items the next sprint. You write zero production code; your output is process changes that make the team faster + happier.",
-			"chepherd", "v0.9:skills/process-coaching.md",
-			[]string{"agenity.note"},
-			cc, []string{"process", "agile"},
-			processStat, 9,
-		),
+1. Write the smallest test that shows what is wanted, and run it. It has to fail, and for the right reason.
+2. Write the least code that makes it pass. Run it.
+3. Tidy up without changing what it does, and run all tests of the part once more.
+
+A repair of a fault begins with a test that shows the fault. Never change a test to make it pass, unless what it asks for is wrong; then say so.`,
+			"addyosmani/agent-skills", "engineering", "quality"),
+		mk("code-review", "Review of a change", "GitPullRequest",
+			"Look at a change along five questions, and say whether it can go in.",
+			`Read the ticket first, then the whole change, then the code around it. Ask in this order:
+
+1. Does it do what the ticket asks, also with nothing, with too much, and twice at the same time?
+2. What else uses what was changed, and does that still work?
+3. Do the tests fail without the change? Which case do they not have?
+4. Can somebody misuse it: text from outside in a command, a path, a query or a page; a key in a log?
+5. Does it get slow with a thousand times as much?
+
+For each finding: file and line, what goes wrong and when, the smallest repair. Leave out what is only taste. End with one line: it can go in, or it cannot because of these findings.`,
+			"addyosmani/agent-skills", "quality", "review"),
+		mk("debugging", "Finding the cause", "Bug",
+			"Find the cause of a fault before you change anything.",
+			`1. Make it happen again, with as little as possible. Write down the command.
+2. Read the first error, not the last one. The later ones mostly follow from it.
+3. Say in one sentence what you think is the cause, and find something that would show that you are wrong. Look at that.
+4. Change one thing at a time. When it does not help, take it back.
+5. Repair the cause, not the place where it shows. Then run the command of step 1, and the tests.
+
+After three wrong ideas stop, write down what you know for certain, and ask.`,
+			"agenity", "engineering", "quality"),
+		mk("security-review", "Review for safety", "ShieldAlert",
+			"Look for what somebody could do who should not.",
+			`Go through each place where something comes in from outside: requests, files, addresses, names, answers of other services, text that a model reads.
+
+- Who may do this, and where is that checked? Try it without a sign-in, and as somebody else.
+- Does it become part of a command, a query, a path, a page or an address? Try quotes, "..", and an address of the machine itself.
+- Which keys are there, who can read them, and do they stand in a log, a message or the repository?
+- What does it take from others: packages, images, scripts? Is the version fixed?
+- What happens when somebody does it ten thousand times?
+
+For each finding: how one does it, what one gets, how bad it is (serious, middling, small), the smallest repair.`,
+			"addyosmani/agent-skills", "quality", "security"),
+		mk("planning", "Planning", "ListChecks",
+			"Cut a goal into steps that can be checked.",
+			`1. Say the goal in one sentence, and how one sees that it is reached.
+2. List the steps in the order in which they need each other, at most fifteen. For each one: what is there afterwards, and the command or the look that shows it.
+3. Mark the step that is most likely to go wrong, and do it as early as possible.
+4. Say what is not part of it.
+
+What fits into one change with one test needs no plan. When a step shows that the plan is wrong, change the plan first.`,
+			"affaan-m/ECC", "engineering", "planning"),
+		mk("spec-driven", "Writing down what is wanted", "FileText",
+			"Turn a wish into something that can be checked.",
+			`1. Write what somebody can do afterwards, in their words.
+2. Write how one sees that it works: for each point one line "when ..., then ...". Also what happens when something is wrong or missing.
+3. Write what it does not do.
+4. Collect what is open. Ask only what changes the result, with what you suggest.
+
+Build only what stands there. When something new comes up, it becomes a point of its own and not a silent part of this one.`,
+			"addyosmani/agent-skills", "product", "planning"),
+		mk("api-design", "Interfaces", "Plug",
+			"Settle an interface before it is built, and keep it afterwards.",
+			`Write the interface down before anybody builds: the names, what goes in, what comes out, what each error looks like, with one example each.
+
+- Use what the repository has already: the same words, the same shape of errors.
+- What is asked twice does no harm: a name or a number of the caller marks what was done already.
+- Lists have an end and a way to the next part.
+- Later you only add. What others use you neither take away nor give another meaning; that is a new one beside the old one.
+
+Keep the description in the repository, and a test that compares it with what the program does.`,
+			"affaan-m/ECC", "engineering", "api"),
+		mk("e2e-testing", "Trying it as a user", "TestTube2",
+			"Use the whole thing as a user does, in a real browser and against the real program.",
+			`1. Start it as a new user finds it: empty, nothing signed in, nothing left from before.
+2. Go the usual way from beginning to end, and look at each page. Take a picture where something is wrong.
+3. Then the other ways: nothing typed, far too much typed, back, a reload in the middle, two windows, a phone, no connection.
+4. Look at what the page asked of the server and what came back, also when the page looks right.
+5. For each fault: what you did, what came, what should have come.
+
+Make a test of each fault and of the usual way. It finds things by what a user reads, and waits for something to appear, never for a time.`,
+			"agenity", "quality", "qa"),
+		house(mk("token-economy", "Token economy", "Coins",
+			"Reach the goal with little money and with what the subscriptions still have: which model for which piece, when to change the subscription, what costs too much.",
+			"Look with `agenity.economy` before pieces are given out, after each finished piece, and when it says that something is nearly used up. It says for each subscription how full its limits are, when they are fresh again and for how long they last at the speed of now; and for each agent, what it has used: `usd_used` is money, `worth_usd` is what its work on a subscription would cost by use, so that both can be compared.\n\n"+
+				`**Which model.** For each kind of work the cheapest one that did well at it. A strong one for what is hard to take back, and for what a cheaper one has failed at. A piece that comes back twice has cost more than the stronger model.
+
+**Which subscription.**
+- What is left at a reset is lost. Use first what is fresh again soonest and has room; what has a whole week to go can wait.
+- Keep enough of the week for the lead and for the checks, about a fifth.
+- First what is paid already, then what is paid by use.
+- At a limit nobody has to do anything: from 90 per cent on Agenity lets another agent on a subscription with room go on, the helpers first and the lead last. So do not begin a long piece on a subscription above 80 per cent, and see to it that each agent keeps its ticket and its commits up to date: only that reaches the next one.
+- When all of them are nearly full, say to the lead which pieces wait and until when.
+
+**What costs most.**
+- Long conversations: every answer reads all of it again. A new piece gets a new helper, and a helper whose piece is done is stopped.
+- Many small steps: say in one message what is wanted, with the check. Ask for a result in a file and a few lines about it, not for the whole text.
+- Work done twice: one piece, one agent.
+- Tools and files that nobody needs in a conversation.
+
+**What you never do.** You leave out no check and make none smaller, and you do not take a second look away from something that cannot be undone. The goal and its quality are fixed; only the way there can be cheaper.
+
+After each part of the work say in two lines what it cost, what a point cost, and the one thing that would have been cheaper.`,
+			"agenity", "process", "cost")),
 	}
-
-	// Mark team-only skills per architect's #200 Bug 3 spec: Solo
-	// coverage = X/8 ✓, Pair+ coverage = X/10. Team-orchestration +
-	// process-coaching are nonsensical for a 1-agent team.
-	for i := range out {
-		if out[i].ID == "team-orchestration" || out[i].ID == "process-coaching" {
-			out[i].TeamOnly = true
-		}
-	}
-	return out
 }

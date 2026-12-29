@@ -19,10 +19,12 @@ func (a hears) Deliver(context.Context, a2a.Message) (*a2a.Task, error) {
 func TestSendToSessionSaysWhatBecomesOfTheMessage(t *testing.T) {
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1") // look for no podman and no Docker
 	s, r := newServerWithRuntime(t)
-	if _, _, err := r.Spawn(runtime.SpawnSpec{Name: "ann", AgentSlug: "sovereign-shell", Cwd: t.TempDir()}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"ann", "bob"} {
+		if _, _, err := r.Spawn(runtime.SpawnSpec{Name: name, AgentSlug: "sovereign-shell", Team: "crew", Cwd: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Stop(name) })
 	}
-	t.Cleanup(func() { _ = r.Stop("ann") })
 	says := func(text string) *a2a.Message {
 		return &a2a.Message{Parts: []a2a.Part{{Kind: "text", Text: text}}}
 	}

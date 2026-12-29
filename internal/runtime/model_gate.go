@@ -33,10 +33,11 @@ type Spent struct {
 	NoPrice int64   `json:"no_price,omitempty"`
 	Written int64   `json:"written,omitempty"` // what the maker put into its cache and takes more for
 	Place   float64 `json:"place,omitempty"`   // its computer, when that is another one
+	Worth   float64 `json:"worth,omitempty"`   // of what it used on a subscription, see AgentCost
 }
 
 func (s Spent) plus(o Spent) Spent {
-	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice, s.Written + o.Written, s.Place + o.Place}
+	return Spent{s.Calls + o.Calls, s.In + o.In, s.Cached + o.Cached, s.Out + o.Out, s.USD + o.USD, s.Guessed + o.Guessed, s.NoPrice + o.NoPrice, s.Written + o.Written, s.Place + o.Place, s.Worth + o.Worth}
 }
 
 // ModelCall is the way of one call to the maker of a model.

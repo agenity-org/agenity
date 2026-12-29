@@ -1,10 +1,10 @@
-// The dashboard and its wizard in a real browser (#770). It needs only the built
+// The dashboard in a real browser (#770). It needs only the built
 // page: `npm run build && npm run test:page`.
-import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { addAgent } from './start';
 import { claudeCode, LINK, signInWindow, signsIn, typesCode } from './claude';
-import { teamByHand } from './start';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -25,110 +25,11 @@ async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.goto(api.url + '/app/');
   await expect(page.locator('.topbar')).toBeVisible();
 }
-const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).click();
-
-/** Opens the wizard and goes to the step with the accounts. */
-async function toAccounts(page: Page, shape = 'Solo') {
-  await teamByHand(page);
-  await page.locator('.card', { hasText: shape }).click();
-  await next(page);
-  await page.locator('.card', { hasText: 'Built-in' }).click();
-  await page.locator('#new-sb').fill('my-sandbox');
-  await next(page);
-  await expect(page.locator('.skills-grid')).toBeVisible();
-  await next(page);
-  await next(page);
-  await expect(page.locator('.stage4 .state')).toBeVisible();
-}
-
-for (const theme of ['dark', 'light'] as const) {
-  test(`every step of the wizard can be read in the ${theme} theme`, async ({ page }, info) => {
-    test.slow();
-    const pale: string[] = [];
-    let n = 0;
-    const look = async (what: string) => {
-      await page.mouse.move(0, 0);
-      await page.waitForTimeout(150); // colours change with a short transition
-      n += 1;
-      await page.screenshot({ path: info.outputPath(`${theme}-${String(n).padStart(2, '0')}-${what}.png`) });
-      pale.push(...(await paleTexts(page, '.wiz')).map((t) => `${what}: ${t}`));
-    };
-    api.sessions = [agent('qa')]; // one name of the team is taken
-    api.failLaunchOf = 'frontend';
-    api.launchTakes = 700;
-    await open(page, theme);
-
-    await teamByHand(page);
-    await page.locator('.card', { hasText: 'Trio' }).click();
-    await look('1-shape');
-
-    await next(page);
-    await look('2-repo');
-    await page.locator('.card', { hasText: 'GitLab' }).click();
-    await page.getByPlaceholder('paste here').fill('x');
-    await page.getByRole('button', { name: 'Save + Connect' }).click();
-    await expect(page.locator('.git-account').getByRole('alert')).toBeVisible();
-    await look('2-repo-token-refused');
-    await page.locator('.card', { hasText: 'GitHub' }).click();
-    await page.locator('.repo', { hasText: 'two' }).click();
-    await look('2-repo-tree');
-    await page.locator('.card', { hasText: 'Built-in' }).click();
-    await page.locator('#new-sb').fill('A');
-    await look('2-repo-bad-name');
-    await page.locator('#new-sb').fill('my-sandbox');
-    await look('2-repo-sandbox');
-
-    await next(page);
-    await expect(page.locator('.skills-grid')).toBeVisible();
-    await look('3-skills');
-
-    await next(page);
-    await page.getByLabel('Agent type for qa').selectOption('qwen-code');
-    await look('4-agents');
-
-    await next(page);
-    await page.getByRole('button', { name: '+ Add key' }).click();
-    await page.locator('.keyfield').fill('x');
-    await page.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.locator('.stage4 .err')).toBeVisible();
-    await look('5-accounts-missing');
-    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-    await typesCode(page, 'bad');
-    await expect(signInWindow(page).getByRole('alert')).toBeVisible();
-    await look('5-accounts-sign-in-failed');
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await signsIn(page);
-    // A type with one agent and a type with two: back to one type for all.
-    await page.getByRole('button', { name: '← Back' }).click();
-    await page.getByLabel('Agent type for qa').selectOption('claude-code');
-    await next(page);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await look('5-accounts-ready');
-
-    await next(page);
-    await expect(page.locator('.name-hint')).toBeVisible();
-    await page.getByLabel('Name of the backend agent').fill('my agent');
-    await look('6-launch-bad-name');
-    await page.getByLabel('Name of the backend agent').fill('backend');
-    await expect(page.locator('.coverage-note')).toBeVisible();
-    await page.locator('.preflight-details summary').click();
-    await look('6-launch');
-    await page.locator('.next.launch').click();
-    await expect(page.locator('.status-spawning')).toBeVisible();
-    await look('6-launch-under-way');
-    await expect(page.locator('.status-failed')).toBeVisible();
-    await expect(page.locator('.next.launch')).toHaveText(/Retry 1 failed/);
-    await look('6-launch-one-failed');
-
-    expect(pale, 'text with a contrast under 4.5 to 1').toEqual([]);
-  });
-}
 
 test.describe('the window of a sign-in to Claude', () => {
   const ended = () => api.calls.filter((c) => c.startsWith('DELETE /api/v1/claude-logins/'));
   const connect = async (page: Page) => {
     await open(page);
-    await toAccounts(page);
     await page.getByRole('button', { name: '+ Connect Claude account' }).click();
   };
   const asks = (page: Page) => expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
@@ -142,7 +43,7 @@ test.describe('the window of a sign-in to Claude', () => {
     await signInWindow(page).locator('.xterm-rows > div', { hasText: LINK.slice(0, 20) }).click({ position: { x: 60, y: 5 } });
     expect((await opens).url()).toBe(LINK);
   });
-  test('ends when the person cancels, and the wizard stays', async ({ page }) => {
+  test('ends when the person cancels, and the page of the lead stays', async ({ page }) => {
     await connect(page);
     await asks(page);
     await page.keyboard.press('Escape'); // a key of the program in it
@@ -151,7 +52,7 @@ test.describe('the window of a sign-in to Claude', () => {
     await signInWindow(page).getByRole('button', { name: 'Cancel' }).click();
     await isEnded();
     await expect(signInWindow(page)).toHaveCount(0);
-    await expect(page.locator('.stage4 .state')).toBeVisible();
+    await expect(page.getByTestId('ws-start')).toContainText('First connect your account.');
   });
   test('ends when the person leaves the page', async ({ page }) => {
     await connect(page);
@@ -176,9 +77,8 @@ test.describe('the window of a sign-in to Claude', () => {
     await page.getByLabel('Name (optional)').fill('For work');
     await signInWindow(page).locator('.xterm').click();
     await signsIn(page);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await expect(page.locator('.stage4 .row', { hasText: 'claude-code' })).toContainText('For work');
-    await page.getByLabel('close', { exact: true }).click();
+    await page.getByRole('button', { name: 'Change the lead' }).click();
+    await expect(page.getByLabel('Account for lead')).toContainText('For work');
     await page.waitForTimeout(300);
     expect(ended()).toEqual([]);
     expect(api.asked.filter((a) => a.includes('good')), 'the code in a request').toEqual([]);
@@ -373,8 +273,7 @@ test.describe('an agent that no pane is given', () => {
     await expect.poll(() => names(page), { timeout: 8000 }).toEqual(['worker']);
     await expect(page.locator('.term-pane .xterm')).toHaveCount(1);
     expect(connected.at(-1)).toBe('worker');
-    await teamByHand(page);
-    await expect(page.locator('.wiz')).toBeVisible();
+    await addAgent(page);
   }
 
   for (const [what, row] of [
@@ -455,338 +354,6 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
   await expect(page.locator('.agent-pill .aname')).toHaveText('first');
 });
 
-// What a person chose in a step must fit what the steps before it say now.
-test.describe('a changed choice', () => {
-  const back = (page: Page) => page.getByRole('button', { name: '← Back' }).click();
-  const nextButton = (page: Page) => page.getByRole('button', { name: 'Next →' });
-  const card = (page: Page, name: string) => page.locator('.card', { hasText: name });
-  const skill = (page: Page, row: number, column: number) => page.locator('.skills-grid tbody tr').nth(row).locator('td').nth(column);
-  const teamName = (page: Page) => page.getByLabel('Team name');
-  const account = (page: Page, label: string) => page.locator('.pa-row', { has: page.getByText(label, { exact: true }) }).locator('select');
-  const toRepo = async (page: Page, shape: string) => { await open(page); await teamByHand(page); await card(page, shape).click(); await next(page); };
-  const toSkills = async (page: Page, shape: string) => {
-    await toRepo(page, shape);
-    await card(page, 'Built-in').click();
-    await page.locator('#new-sb').fill('my-sandbox');
-    await next(page);
-    await expect(page.locator('.skills-grid')).toBeVisible();
-  };
-  const claude = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
-  const launch = async (page: Page, n: number) => {
-    await page.locator('.next.launch').click();
-    await expect.poll(() => api.launched.length).toBe(n);
-    await expect(page.locator('.wiz')).toHaveCount(0);
-  };
-  const started = (key: string) => Object.fromEntries(api.launched.map((b) => [b.name, b[key]]));
-
-  test('of the shape starts the agents of the new shape', async ({ page }) => {
-    api.claude = [claude[0]];
-    await toSkills(page, 'Trio');
-    await expect(teamName(page)).toHaveValue('trio');
-    await back(page); await back(page);
-    await card(page, 'Solo').click();
-    await next(page); await next(page);
-    await expect(teamName(page)).toHaveValue('solo');
-    await next(page); await next(page);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await next(page);
-    await launch(page, 1);
-    expect(started('team')).toEqual({ generalist: 'solo' });
-  });
-
-  test('of the shape resets the skills, the type, the model and the account of a member that both shapes have', async ({ page }) => {
-    api.claude = [...claude];
-    api.vault = [{ id: 'q', label: 'Q', provider: 'dashscope-api' }];
-    await toSkills(page, 'Trio');
-    await skill(page, 0, 2).click();
-    await expect(skill(page, 0, 2)).toHaveText('✓');
-    await teamName(page).fill('my-team');
-    await next(page);
-    await page.getByLabel('Agent type for qa').selectOption('qwen-code');
-    await page.getByLabel('Model for backend').selectOption('claude-haiku-4-5');
-    await next(page);
-    await account(page, 'backend').selectOption('b');
-    // The same shape once more is no change.
-    await page.getByRole('button', { name: 'Team', exact: true }).click();
-    await card(page, 'Trio').click();
-    await next(page); await next(page);
-    await expect(skill(page, 0, 2)).toHaveText('✓');
-    await next(page);
-    await expect(page.getByLabel('Agent type for qa')).toHaveValue('qwen-code');
-    // Another one is.
-    await page.getByRole('button', { name: 'Team', exact: true }).click();
-    await card(page, 'Duo').click();
-    await next(page); await next(page);
-    await expect(skill(page, 0, 1)).toHaveText('·');
-    await expect(teamName(page)).toHaveValue('my-team'); // the person wrote it
-    await next(page);
-    await expect(page.getByLabel('Agent type for qa')).toHaveValue('claude-code');
-    await expect(page.getByLabel('Model for backend')).toHaveValue('claude-opus-5-6');
-    await next(page);
-    await expect(account(page, 'backend')).toHaveValue('');
-    await expect(nextButton(page)).toBeDisabled();
-  });
-
-  test('of the provider drops the repo of the other one', async ({ page }) => {
-    await toRepo(page, 'Solo');
-    await expect(page.getByText('Choose where the code is to go on.')).toBeVisible();
-    await expect(nextButton(page)).toBeDisabled();
-    await card(page, 'GitHub').click();
-    await page.locator('.repo', { hasText: 'two' }).click();
-    await expect(nextButton(page)).toBeEnabled();
-    for (const [other, needs] of [['Built-in', 'Give the repo a name'], ['GitLab', 'Connect the account'], ['Bitbucket', 'Connect the account'],
-      ['Gitea', 'Connect the account'], ['By address', 'Give the address of the repository'], ['GitHub', 'Choose a repository']]) {
-      await card(page, other).click();
-      await expect(nextButton(page), other).toBeDisabled();
-      await expect(page.locator('.why-not')).toHaveText(`${needs} to go on.`);
-    }
-  });
-
-  test('of the name counts only while the name is valid', async ({ page }) => {
-    await toRepo(page, 'Solo');
-    await card(page, 'GitHub').click();
-    await page.locator('.repo', { hasText: 'two' }).click();
-    await card(page, 'Built-in').click();
-    const name = page.locator('#new-sb');
-    for (const [typed, valid] of [['My Repo!', false], ['my-repo', true], ['my', false], ['my-repo', true], ['', false]] as const) {
-      await name.fill(typed);
-      await (valid ? expect(nextButton(page), typed).toBeEnabled() : expect(nextButton(page), typed).toBeDisabled());
-      await expect(page.locator('.picked')).toHaveCount(valid ? 1 : 0);
-    }
-    for (const [typed, name2] of [['First', 'first'], ['My Repo ', 'my-repo'], ['my_repo', 'my-repo']]) { // as a phone writes it
-      await name.fill(typed);
-      await expect(page.locator('.picked')).toHaveText(`Selected: ${name2}`);
-    }
-    await name.fill('');
-    await name.pressSequentially('my-repo.v2');
-    await expect(nextButton(page)).toBeDisabled();
-  });
-
-  test('is shown again when a person comes back to the step', async ({ page }) => {
-    await toSkills(page, 'Solo');
-    await back(page);
-    await expect(page.locator('.card.selected .name')).toHaveText('Built-in');
-    await expect(page.locator('#new-sb')).toHaveValue('my-sandbox');
-    await card(page, 'GitHub').click();
-    await page.locator('.repo', { hasText: 'two' }).click();
-    await next(page);
-    await expect(page.locator('.skills-grid')).toBeVisible();
-    await back(page);
-    await expect(page.locator('.card.selected .name')).toHaveText('GitHub');
-    await expect(page.locator('.repo.selected')).toContainText('two');
-    await expect(page.locator('.picked')).toContainText('example/two');
-    await expect(nextButton(page)).toBeEnabled();
-  });
-
-  test('of the token drops the repo that the old token found', async ({ page }) => {
-    api.claude = [claude[0]];
-    await toRepo(page, 'Solo');
-    await card(page, 'GitHub').click();
-    await page.locator('.repo', { hasText: 'two' }).click();
-    await page.getByRole('button', { name: 'Another account, or a new token' }).click();
-    await page.getByPlaceholder('paste here').fill('good');
-    await page.getByRole('button', { name: 'Save + Connect' }).click();
-    await expect(page.locator('.repo', { hasText: 'one' })).toBeVisible();
-    await expect(nextButton(page)).toBeDisabled();
-    await page.locator('.repo', { hasText: 'one' }).click();
-    await next(page);
-    await expect(page.locator('.skills-grid')).toBeVisible();
-    await next(page); await next(page);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await next(page);
-    await launch(page, 1);
-    expect(api.launched[0]).toMatchObject({ provider_id: 'github-2', clone_url: 'https://git.example.org/one.git' });
-  });
-
-  test('of the type drops the account, and the account on the screen is the one that is used', async ({ page }) => {
-    api.claude = [...claude];
-    await toSkills(page, 'Trio');
-    await next(page); await next(page);
-    for (const label of ['backend', 'frontend', 'qa']) await account(page, label).selectOption('b');
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await back(page);
-    await page.getByLabel('Agent type for frontend').selectOption('aider');
-    await page.getByLabel('Agent type for qa').selectOption('gemini-cli');
-    await next(page);
-    await expect(page.locator('.stage4 .state')).toContainText('1 of 3 agents still need an account');
-    await expect(nextButton(page)).toBeDisabled();
-    await back(page);
-    await page.getByLabel('Agent type for frontend').selectOption('qwen-code');
-    await next(page);
-    // One agent of claude-code is left. Its choice is on the screen and can be changed.
-    const only = page.locator('.row', { hasText: 'claude-code' }).locator('select');
-    await expect(only).toHaveValue('b'); // not simply the first one of the list
-    await only.selectOption('a');
-    await next(page);
-    // gemini-cli and qwen-code use the sign-in of the machine: step 5 says so, and the last step lets them go.
-    await launch(page, 3);
-    expect(started('account_id')).toEqual({ backend: 'a', frontend: '', qa: '' });
-    expect(started('agent')).toEqual({ backend: 'claude-code', frontend: 'qwen-code', qa: 'gemini-cli' });
-  });
-
-  test('of the account by a new sign-in reaches every agent, unless there was a choice', async ({ page }) => {
-    const connect = async () => {
-      await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-      await signsIn(page);
-    };
-    const labels = ['backend', 'frontend', 'qa'];
-    api.claude = [claude[0]]; // used up, or the wrong one
-    await toSkills(page, 'Trio');
-    await next(page); await next(page);
-    for (const label of labels) await expect(account(page, label)).toHaveValue('a');
-    await connect();
-    for (const label of labels) await expect(account(page, label)).toHaveValue('account-1');
-
-    api.claude = [...claude];
-    await page.reload();
-    await toSkills(page, 'Trio');
-    await next(page); await next(page);
-    await account(page, 'backend').selectOption('a');
-    await account(page, 'frontend').selectOption('b');
-    await connect();
-    for (const [i, id] of ['a', 'b', 'account-1'].entries()) await expect(account(page, labels[i])).toHaveValue(id);
-  });
-
-  test('of the model drops an account of another provider', async ({ page }) => {
-    api.vault = [{ id: 'g1', label: 'first', provider: 'groq-api' }, { id: 'g2', label: 'second', provider: 'groq-api' }];
-    await toSkills(page, 'Solo');
-    await next(page);
-    await page.getByLabel('Agent type for generalist').selectOption('opencode');
-    await next(page);
-    const only = page.locator('.row', { hasText: 'opencode' }).locator('select');
-    await expect(only).toHaveValue('g1'); // the model names the provider
-    await only.selectOption('g2');
-    await back(page);
-    await page.getByLabel('Model for generalist').selectOption('cerebras/gpt-oss-120b');
-    await next(page);
-    await expect(only).toHaveValue('');
-    await expect(nextButton(page)).toBeDisabled();
-    await back(page);
-    await page.getByLabel('Model for generalist').selectOption('groq/llama-3.3-70b-versatile');
-    await next(page);
-    await only.selectOption('g2');
-    await next(page);
-    await launch(page, 1);
-    expect(started('account_id')).toEqual({ generalist: 'g2' });
-  });
-
-  test('of a key for DeepSeek lets OpenCode work with its models', async ({ page }) => {
-    await toSkills(page, 'Solo');
-    await next(page);
-    await page.getByLabel('Agent type for generalist').selectOption('opencode');
-    await page.getByLabel('Model for generalist').selectOption('deepseek/deepseek-flash');
-    await next(page);
-    await expect(nextButton(page)).toBeDisabled();
-    await page.getByRole('button', { name: '+ Add key' }).click();
-    await expect(page.getByRole('link', { name: 'Get a key →' })).toHaveAttribute('href', /deepseek\.com/);
-    await page.locator('.keyfield').fill('good');
-    await page.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.locator('.stage4 .state.ok')).toBeVisible();
-    await next(page);
-    await launch(page, 1);
-    expect(started('agent')).toEqual({ generalist: 'opencode' });
-    expect(started('account_id')).toEqual({ generalist: 'key-deepseek-api' });
-    expect(api.launched[0].stat_sheet.model_tier).toBe('deepseek/deepseek-flash');
-
-    // The next time its models come first.
-    await page.reload();
-    await toSkills(page, 'Solo');
-    await next(page);
-    await page.getByLabel('Agent type for generalist').selectOption('opencode');
-    await expect(page.getByLabel('Model for generalist')).toHaveValue('deepseek/deepseek-flash');
-  });
-
-  test('of no account, for a type with the sign-in of the machine, is kept when a person goes back', async ({ page }) => {
-    api.vault = [{ id: 'k', label: 'a key', provider: 'google-api' }];
-    await toSkills(page, 'Solo');
-    await next(page);
-    await page.getByLabel('Agent type for generalist').selectOption('gemini-cli');
-    await next(page);
-    const only = page.locator('.row', { hasText: 'gemini-cli' }).locator('select');
-    await expect(only).toHaveValue('k'); // the only one there is
-    await only.selectOption('');
-    await next(page);
-    await back(page);
-    await expect(page.locator('.stage4 .state')).toBeVisible();
-    await expect(only).toHaveValue('');
-    await next(page);
-    await launch(page, 1);
-    expect(started('account_id')).toEqual({ generalist: '' });
-  });
-
-  test('of the last step is kept when a person goes back', async ({ page }) => {
-    api.claude = [claude[0]];
-    await open(page);
-    await toAccounts(page);
-    await next(page);
-    await page.getByLabel(/Graphify/).uncheck();
-    await back(page);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await next(page);
-    await expect(page.getByLabel(/Graphify/)).not.toBeChecked();
-    await launch(page, 1);
-    expect(started('disable_graphify')).toEqual({ generalist: true });
-  });
-
-  test('is not possible while the agents start', async ({ page }) => {
-    api.claude = [claude[0]];
-    api.launchTakes = 700;
-    await open(page);
-    await toAccounts(page);
-    await next(page);
-    await page.locator('.next.launch').click();
-    await expect(page.locator('.status-spawning')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Repo' })).toBeDisabled();
-    await expect(page.locator('.wiz')).toHaveCount(0);
-  });
-});
-
-for (const [runtime, says] of [['bare', /git repository on this machine/], ['podman', /Gitea container, started with podman/]] as const) {
-  test(`the wizard says what the sandbox is with the runtime ${runtime}`, async ({ page }) => {
-    api.runtime = runtime;
-    api.claude = [{ id: 'account-1', label: 'work' }];
-    await open(page);
-    await toAccounts(page);
-    await next(page);
-    await expect(page.locator('.th-meta')).toContainText('my-sandbox');
-    await expect(page.locator('.th-meta')).not.toContainText('chepherd');
-    await page.locator('.preflight-details summary').click();
-    await expect(page.locator('.preflight-details .check', { hasText: 'sandbox' })).toContainText(says);
-    if (runtime === 'bare') await expect(page.locator('.wiz')).not.toContainText('Gitea');
-    await page.locator('.next.launch').click();
-    await expect.poll(() => api.launched.length).toBe(1);
-    expect(api.launched[0].provider_id).toBe('embedded');
-    expect(api.launched[0].cwd).toMatch(/\/my-sandbox$/);
-  });
-}
-
-test('a refused start is told to the end', async ({ page }) => {
-  api.claude = [{ id: 'a', label: 'A' }];
-  api.failLaunchOf = 'generalist';
-  api.launchError = 'the account has expired: ' + 'the service gives no answer. '.repeat(8) + 'Remove this account under Settings.';
-  await open(page);
-  await toAccounts(page);
-  await next(page);
-  await page.locator('.next.launch').click();
-  await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
-});
-
-test('a folder whose settings start programs is asked about once, for all agents', async ({ page }) => {
-  api.claude = [{ id: 'a', label: 'A' }];
-  api.untrusted = '/work/repo';
-  api.launchError = 'the settings in this folder start programs: hooks (/work/repo/.claude/settings.json, line 4). Such a program can read your sign-in for Claude and send it away.';
-  await open(page);
-  await toAccounts(page, 'Trio');
-  await next(page);
-  await page.locator('.next.launch').click();
-  await expect(page.locator('.status-failed')).toHaveCount(3);
-  await expect(page.locator('.status-failed').first()).toContainText('hooks (/work/repo/.claude/settings.json, line 4)');
-  expect(api.sessions).toHaveLength(0);
-  await page.getByRole('button', { name: 'Trust this folder and start' }).first().click();
-  await expect.poll(() => api.sessions.length).toBe(3);
-  expect(api.calls.filter((c) => c === 'POST /api/v1/folders/trusted')).toHaveLength(1);
-});
-
 test('the header shows the version of the daemon', async ({ page }) => {
   await open(page);
   await expect(page.locator('.brand-ver')).toHaveText('v1.2.3');
@@ -853,95 +420,6 @@ test('an agent that did not come back is shown with the reason, and can be start
 
 // Found on a real phone: the keyboard left the name of the repo a strip of a few pixels, and
 // what the step waited for stood below the screen.
-test.describe('the wizard on a phone', () => {
-  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
-  const box = async (l: Locator) => (await l.boundingBox())!;
-  const inside = async (l: Locator, frame: Locator) => {
-    const a = await box(l), b = await box(frame);
-    return a.y >= b.y && a.y + a.height <= b.y + b.height;
-  };
-  // Safari and Chrome make only the visible part of the page smaller, an app's page is itself smaller.
-  for (const kind of ['over the page', 'beside the page']) {
-    test(`shows the field one writes in, with the keyboard ${kind}`, async ({ page }) => {
-      await page.addInitScript(() => {
-        const v = Object.assign(new EventTarget(), { height: 640, width: 360, offsetTop: 0, offsetLeft: 0, scale: 1 });
-        Object.defineProperty(window, 'visualViewport', { value: v });
-        Object.assign(window, { sees: (height: number) => { v.height = height; v.dispatchEvent(new Event('resize')); } });
-      });
-      const sees = async (height: number) => {
-        if (kind === 'beside the page') await page.setViewportSize({ width: 360, height });
-        await page.evaluate((h) => (window as any).sees(h), height);
-      };
-      const body = page.locator('.wiz .body'), name = page.locator('#new-sb');
-      await open(page);
-      await teamByHand(page);
-      await page.locator('.card', { hasText: 'Solo' }).click();
-      await next(page);
-      await page.locator('.card', { hasText: 'Built-in' }).click();
-      await expect.poll(() => inside(name, body)).toBe(true);
-      await expect(page.locator('.why-not')).toHaveText('Give the repo a name to go on.');
-      await name.click();
-      await sees(233);
-      await expect.poll(() => inside(name, body)).toBe(true);
-      expect((await box(page.locator('.foot'))).y + (await box(page.locator('.foot'))).height).toBeLessThanOrEqual(233);
-      await name.pressSequentially('First');
-      await expect(page.locator('.picked')).toHaveText('Selected: first');
-      await sees(640);
-      await next(page);
-      await expect(page.locator('.skills-grid')).toBeVisible();
-      expect(await body.evaluate((b) => b.scrollTop)).toBe(0); // a step begins at its top
-      const lead = await box(page.locator('.stage3 .lead'));
-      expect(lead.width).toBeGreaterThan(220);
-      expect(await inside(page.getByLabel('Team name'), body)).toBe(true);
-    });
-  }
-
-  test('shows the whole window of a sign-in to Claude, and a finger opens the link', async ({ page, context }, info) => {
-    await open(page);
-    await toAccounts(page);
-    await page.getByRole('button', { name: '+ Connect Claude account' }).click();
-    await expect(signInWindow(page).locator('.xterm-rows')).toContainText('Paste code here');
-    await page.screenshot({ path: info.outputPath('claude.png') });
-    for (const name of ['Cancel', 'Paste the code']) await expect(signInWindow(page).getByRole('button', { name })).toBeInViewport({ ratio: 1 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await context.route(LINK, (route) => route.fulfill({ body: 'the page of Anthropic' }));
-    const opens = context.waitForEvent('page');
-    const line = await box(signInWindow(page).locator('.xterm-rows > div', { hasText: LINK.slice(0, 20) }));
-    await page.touchscreen.tap(line.x + 60, line.y + line.height / 2);
-    expect((await opens).url()).toBe(LINK);
-  });
-
-  test('says in which step one is, and why an agent did not start', async ({ page }) => {
-    api.claude = [{ id: 'a', label: 'A' }];
-    api.failLaunchOf = 'generalist';
-    api.launchError = 'the account has expired. Remove this account under Settings.';
-    await open(page);
-    await toAccounts(page);
-    const step = page.locator('.stepper .current .label');
-    await expect(step).toHaveText('Accounts');
-    const s = await box(step), all = await box(page.locator('.stepper'));
-    expect(s.width).toBeGreaterThan(40);
-    expect(s.x + s.width).toBeLessThanOrEqual(all.x + all.width);
-    await next(page);
-    const oneLine = async () => new Set((await page.locator('.foot button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().y))))).size;
-    expect(await oneLine()).toBe(1);
-    await page.locator('.next.launch').click();
-    await expect(page.locator('.status-failed')).toContainText('Remove this account under Settings.');
-    expect((await box(page.locator('.status-failed'))).width).toBeGreaterThan(140);
-    expect(await oneLine()).toBe(1);
-  });
-
-  test('ends at the agent it started', async ({ page }) => {
-    api.claude = [{ id: 'a', label: 'A' }];
-    await open(page);
-    await toAccounts(page);
-    await next(page);
-    await page.locator('.next.launch').click();
-    await expect(page.locator('.wiz')).toHaveCount(0);
-    await expect(page.getByTestId('phone-tabs').getByRole('tab', { name: 'generalist' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.xterm')).toBeVisible();
-  });
-});
 
 test.describe('a lead decides', () => {
   const plan = { goal: 'Make the page fast', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes, I look at it.', together: 2, usd: 3, agents: [{ program: 'opencode', model: 'deepseek/deepseek-flash', does: 'writes the code', skills: ['tdd', 'debugging'] }] };

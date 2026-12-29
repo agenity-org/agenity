@@ -19,7 +19,7 @@ func planHouse(t *testing.T) *Runtime {
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	for name, text := range map[string]string{
 		"house.yaml": "version: agenity.org/v1\nkind: provider\nid: house\nname: House\naccount: house-api\nenv: HOUSE_KEY\noffers: {openai-chat: \"http://127.0.0.1:1/v1\"}\n" +
-			"models: [{id: small, price: {in: 1, out: 10}}, {id: big, price: {in: 5, out: 50}}]\n",
+			"models: [{id: small, price: {in: 1, out: 10}, skills: 3}, {id: big, price: {in: 5, out: 50}}]\n",
 		"coder.yaml": "version: agenity.org/v1\nkind: program\nid: coder\nname: Coder\nspeaks: [openai-chat]\nany_source: true\ncommand: {binary: /bin/cat}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
@@ -58,12 +58,12 @@ func TestSmallWorkBeginsAtOnce(t *testing.T) {
 		}
 	}
 	for _, wrong := range []int{0, -1, mostTogether + 1} {
-		if err := r.ChangeSetup(nil, nil, nil, &wrong); err == nil {
+		if err := r.ChangeSetup(nil, nil, nil, &wrong, nil); err == nil {
 			t.Errorf("%d helpers at the same time can be set", wrong)
 		}
 	}
 	one := 1
-	if err := r.ChangeSetup(nil, nil, nil, &one); err != nil {
+	if err := r.ChangeSetup(nil, nil, nil, &one, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := startsOne(t, r, lead, "e", "house/small"); err == nil || !strings.Contains(err.Error(), "has set at most 1") {

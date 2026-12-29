@@ -160,7 +160,7 @@ func (h *household) ask(handler http.HandlerFunc, method, path string, body any)
 // starts lets the person start an agent and returns what its container is given.
 func (h *household) starts(name, role, folder string) []string {
 	h.t.Helper()
-	rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{"name": name, "agent": "sovereign-shell", "team": "crew", "role": role, "cwd": folder})
+	rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{"name": name, "agent": "sovereign-shell", "team": "crew", "role": role, "roles": []string{"finance-manager"}, "cwd": folder})
 	if rec.Code != http.StatusCreated {
 		h.t.Fatalf("the person cannot start %s in %s: %d %s", name, folder, rec.Code, rec.Body)
 	}

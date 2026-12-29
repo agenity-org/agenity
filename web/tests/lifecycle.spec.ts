@@ -2,7 +2,6 @@
 // in a real browser. The first part needs only the built page, the second the real
 // program (program.ts).
 import { test, expect, type Page } from '@playwright/test';
-import { teamByHand } from './start';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
 
@@ -199,70 +198,6 @@ test.describe('with a stand-in for the daemon', () => {
     expect(await page.locator('.srow .srow-name').allTextContents()).toEqual(['first', 'second', 'third']);
   });
 
-  test.describe('the names in the wizard', () => {
-    const field = (page: Page, label: string) => page.getByLabel(`Name of the ${label} agent`);
-    const launch = (page: Page) => page.locator('.next.launch');
-    async function toLaunch(page: Page, shape: string) {
-      const next = () => page.getByRole('button', { name: 'Next →' }).click();
-      await teamByHand(page);
-      await page.locator('.card', { hasText: shape }).click();
-      await next();
-      await page.locator('.card', { hasText: 'Built-in' }).click();
-      await page.locator('#new-sb').fill('my-sandbox');
-      await next();
-      await expect(page.locator('.skills-grid')).toBeVisible();
-      await next();
-      await next();
-      await expect(page.locator('.stage4 .state')).toBeVisible();
-      await next();
-      await expect(page.locator('.stage6 input.name').first()).toBeVisible();
-    }
-
-    test('the person gives the name, and a taken one is said', async ({ page }) => {
-      api.claude = [{ id: 'account-1', label: 'work' }];
-      api.sessions = [agent('generalist', { live: false, coming_back: { state: 'stopped' } })];
-      await open(page);
-      await toLaunch(page, 'Solo');
-      await expect(field(page, 'generalist')).toHaveValue('generalist-2');
-      await expect(page.locator('.stage6')).toContainText('The name "generalist" is taken.');
-      await expect(page.locator('.stage6')).not.toContainText('runtime.Spawn');
-      await expect(launch(page)).toBeEnabled();
-      for (const [name, says] of [
-        ['generalist', 'The name "generalist" is taken. Choose another one.'],
-        ['my agent', 'A name cannot have a space in it. Try "my-agent".'],
-        ['web/api', 'A name cannot have / or \\ in it.'],
-        [' ', 'Give it a name.'],
-      ]) {
-        await field(page, 'generalist').fill(name);
-        await expect(page.locator('.stage6').getByRole('alert')).toHaveText(says);
-        await expect(launch(page)).toBeDisabled();
-      }
-      await field(page, 'generalist').fill('anna');
-      await expect(page.locator('.stage6').getByRole('alert')).toHaveCount(0);
-      await page.getByRole('button', { name: '← Back' }).click(); // a look at the step before
-      await page.getByRole('button', { name: 'Next →' }).click();
-      await expect(field(page, 'generalist')).toHaveValue('anna');
-      await launch(page).click();
-      await expect.poll(() => api.launched.map((x) => x.name)).toEqual(['anna']);
-    });
-
-    test('two agents have not the same, and one that was refused can be changed', async ({ page }) => {
-      api.claude = [{ id: 'account-1', label: 'work' }];
-      api.failLaunchOf = 'backend';
-      await open(page);
-      await toLaunch(page, 'Duo');
-      await field(page, 'qa').fill('backend');
-      await expect(page.locator('.stage6').getByRole('alert')).toHaveText(Array(2).fill('Two agents have this name. Choose another one.'));
-      await expect(launch(page)).toBeDisabled();
-      await field(page, 'qa').fill('tester');
-      await launch(page).click();
-      await expect(page.locator('.status-failed')).toHaveCount(1);
-      await expect(field(page, 'qa')).toHaveCount(0); // it has started and has its name
-      await field(page, 'backend').fill('server');
-      await launch(page).click();
-      await expect.poll(() => api.launched.map((x) => x.name).sort()).toEqual(['backend', 'server', 'tester']);
-    });
-  });
 });
 
 test.describe('with the real program', () => {

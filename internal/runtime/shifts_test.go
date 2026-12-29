@@ -701,8 +701,11 @@ func TestTheStatusLineNotesTheLimitsAndNothingElse(t *testing.T) {
 		resets[0].Unix() != 1738425600 || resets[1].Unix() != 1738857600 {
 		t.Errorf("%q is read as %v, %v, %v", got, five, week, resets)
 	}
-	if _, got := run("", `{"rate_limits":{"seven_day":{"used_percentage":100,"resets_at":1738857600}}}`); !strings.HasSuffix(got, ",,,100,1738857600") {
+	if _, got := run("", `{"rate_limits":{"seven_day":{"used_percentage":100,"resets_at":1738857600}}}`); !strings.HasSuffix(got, ",,,100,1738857600,") {
 		t.Errorf("only the week: %q", got)
+	}
+	if _, got := run("", `{"cost":{"total_cost_usd":1.25}}`); !strings.HasSuffix(got, ",,,,,1.25") {
+		t.Errorf("only what it was worth: %q", got)
 	}
 	for _, in := range []string{`{"model":{"id":"m"}}`, "", `{"rate_limits":{"five_hour":{"used_percentage":"$(touch x)","resets_at":";"}}}`} {
 		if _, got := run("", in); got != "" {

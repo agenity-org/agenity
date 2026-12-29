@@ -2,7 +2,7 @@
 // with the choice of a project.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { teamByHand } from './start';
+import { addAgent } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, signsIn } from './claude';
 
@@ -365,8 +365,7 @@ test('an installation with agents and no Git account is asked for one with the n
   await page.reload();
   await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
-  await teamByHand(page);
-  await expect(page.locator('.wiz h1')).toBeVisible();
+  await addAgent(page);
   await expect(setup(page)).toHaveCount(0);
 });
 

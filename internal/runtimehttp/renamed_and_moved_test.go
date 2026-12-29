@@ -11,8 +11,8 @@ import (
 func TestWhoLeadsAfterARenameAndAMove(t *testing.T) {
 	h := newHousehold(t)
 	h.asked("boss", "crew", "tech-lead")
-	h.asked("next", "crew", "generalist")
-	h.asked("other", "others", "generalist")
+	h.asked("next", "crew", "backend-developer")
+	h.asked("other", "others", "backend-developer")
 	h.leads("crew", "boss", "at first")
 	h.leads("others", "other", "at first")
 	if err := h.rt.Rename("boss", "chief"); err != nil {

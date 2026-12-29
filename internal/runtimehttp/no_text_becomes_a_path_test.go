@@ -201,7 +201,7 @@ func TestNoTextFromTheAPIBecomesAPath(t *testing.T) {
 		}
 		return rec
 	}
-	for _, place := range []string{"agents", "claude-accounts", "claude-logins", "git-providers", "grants", "inbox", "peers", "prompts", "reviews", "roles", "sessions", "skills", "tasks", "team-templates", "teams", "templates", "vault", "workspaces"} {
+	for _, place := range []string{"agents", "claude-accounts", "claude-logins", "git-providers", "grants", "inbox", "peers", "prompts", "reviews", "roles", "sessions", "skills", "tasks", "teams", "templates", "vault", "workspaces"} {
 		for _, path := range out.paths {
 			for _, more := range []string{"", "/apply", "/canon", "/fork", "/handoff", "/override", "/rename", "/restart", "/resurrect", "/visibility"} {
 				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
@@ -234,12 +234,11 @@ func TestNoTextFromTheAPIBecomesAPath(t *testing.T) {
 			out.untouched(address)
 		}
 		for address, body := range map[string]map[string]any{
-			"roles":          {"id": path, "name": path, "primary_prompt": "p", "icon": path, "category": path, "default_skills": []string{path}},
-			"skills":         {"id": path, "name": path, "description": "d", "body": "b", "category": path, "slug": path},
-			"team-templates": {"id": path, "name": path, "description": "d", "agents": []map[string]any{{"name": path, "role_id": path}}},
-			"git-providers":  {"id": path, "kind": "github", "name": path, "repo_url": "https://example.org/" + path},
-			"vault":          {"id": path, "kind": path, "label": path, "value": "v"},
-			"inbox":          {"id": path, "kind": path, "body": path},
+			"roles":         {"id": path, "name": path, "primary_prompt": "p", "icon": path, "category": path, "default_skills": []string{path}},
+			"skills":        {"id": path, "name": path, "description": "d", "body": "b", "category": path, "slug": path},
+			"git-providers": {"id": path, "kind": "github", "name": path, "repo_url": "https://example.org/" + path},
+			"vault":         {"id": path, "kind": path, "label": path, "value": "v"},
+			"inbox":         {"id": path, "kind": path, "body": path},
 		} {
 			ask(http.MethodPost, "/api/v1/"+address, body)
 			out.untouched("body of " + address)

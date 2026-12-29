@@ -18,7 +18,6 @@ import (
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
-	"github.com/agenity-org/agenity/internal/templateregistry"
 )
 
 // No text sends an agent to a tool that its role does not have. A tool that a text
@@ -85,10 +84,6 @@ func TestNoTextNamesAToolThatItsReaderLacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	templates, err := templateregistry.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	with := func(where, role string, has []string) {
 		t.Helper()
 		for _, id := range has {
@@ -100,21 +95,12 @@ func TestNoTextNamesAToolThatItsReaderLacks(t *testing.T) {
 		}
 	}
 	list, err := allRoles.List()
-	if err != nil || len(list) < 12 {
+	if err != nil || len(list) < 11 {
 		t.Fatalf("%d roles, %v", len(list), err)
 	}
 	for _, role := range list {
 		reads("the role "+role.ID, runtime.Role(role.ID), role.PrimaryPrompt)
 		with("the role "+role.ID, role.ID, role.DefaultSkills)
-	}
-	shapes, err := templates.List(templateregistry.ListOpts{})
-	if err != nil || len(shapes) < 9 {
-		t.Fatalf("%d shapes, %v", len(shapes), err)
-	}
-	for _, shape := range shapes {
-		for _, slot := range shape.Slots {
-			with(shape.ID+": "+slot.Label, slot.RoleID, slot.OwnedSkills)
-		}
 	}
 	if seen < 100 {
 		t.Errorf("only %d tools are named, so something was not read", seen)

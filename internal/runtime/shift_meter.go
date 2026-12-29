@@ -19,8 +19,8 @@ import (
 // How full the subscriptions are.
 //
 // Claude Code gives its status line, after each answer, what the service said about the limits
-// of the plan. Agenity has a status line of its own there, which notes these four numbers and
-// nothing else. It asks nobody and opens no sign-in. The note is a link that leads nowhere, as
+// of the plan. Agenity has a status line of its own there, which notes these four numbers,
+// and what the conversation is worth in dollars, and nothing else. It asks nobody and opens no sign-in. The note is a link that leads nowhere, as
 // the one of the conversation (notesTalk), so nobody has to open a file of an agent.
 //
 // All agents of a subscription read the same meter, so the newest note counts. An agent can
@@ -70,7 +70,8 @@ func (n useNote) command(theirs string) string {
 			`note="$note,$(printf '%s\n' "$w" | ` + fmt.Sprintf(number, "used_percentage") + `),$(printf '%s\n' "$w" | ` + fmt.Sprintf(number, "resets_at") + `)"; `
 	}
 	note := `in=$(cat); note=$(date +%s); ` + part("five_hour") + part("seven_day") +
-		`case "$note" in *[0-9],,,,) ;; *) umask 022; mkdir -p ` + quoted(n.dir) + ` && ln -sfn ` + n.start + `/"$note" ` + quoted(filepath.Join(n.dir, n.name)) + ` ;; esac 2>/dev/null`
+		`note="$note,$(printf %s "$in" | tr -d ' \t\r\n' | sed -n 's/.*"total_cost_usd":\([0-9][0-9.eE+-]*\).*/\1/p')"; ` +
+		`case "$note" in *[0-9],,,,,) ;; *) umask 022; mkdir -p ` + quoted(n.dir) + ` && ln -sfn ` + n.start + `/"$note" ` + quoted(filepath.Join(n.dir, n.name)) + ` ;; esac 2>/dev/null`
 	if theirs == "" {
 		return note + "; exit 0"
 	}
@@ -112,7 +113,7 @@ func (r *Runtime) statusLine(spec SpawnSpec, given map[string]any, personal stri
 // when it is fresh again. One that is not there has no time.
 func readUse(text string, now time.Time) (at time.Time, five, week reading, resets [2]time.Time, ok bool) {
 	parts := strings.Split(text, ",")
-	if len(parts) != 5 {
+	if len(parts) != 5 && len(parts) != 6 { // up to 0.25 without the worth, see readWorth
 		return
 	}
 	seconds, err := strconv.ParseInt(parts[0], 10, 64)
@@ -155,6 +156,7 @@ func (r *Runtime) readMeters(now time.Time, halts map[*SessionInfo]*Halt) (on ma
 		resets     [2]time.Time
 	}
 	var reports []report
+	worth := map[string]float64{}
 	for _, a := range all {
 		dir, _, err := r.talkNotes(agentHome(a.home, r.stateDir))
 		if err != nil {
@@ -164,6 +166,9 @@ func (r *Runtime) readMeters(now time.Time, halts map[*SessionInfo]*Halt) (on ma
 		if err != nil || a.start == "" || filepath.Base(filepath.Dir(to)) != a.start {
 			continue
 		}
+		if usd, known := readWorth(filepath.Base(to)); known {
+			worth[a.id] = usd
+		}
 		if at, five, week, resets, ok := readUse(filepath.Base(to), now); ok {
 			reports = append(reports, report{a.account, at, five, week, resets})
 		}
@@ -172,6 +177,11 @@ func (r *Runtime) readMeters(now time.Time, halts map[*SessionInfo]*Halt) (on ma
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for id, usd := range worth {
+		if d := r.desired[id]; d != nil {
+			r.worthLocked(d, usd)
+		}
+	}
 	for _, one := range reports {
 		m := r.shifts.meterOf(one.account)
 		for i, q := range []*quota{&m.Five, &m.Week} {

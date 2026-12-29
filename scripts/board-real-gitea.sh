@@ -49,7 +49,7 @@ gitea admin user create --username ada --email ada@example.org --password "$pass
 gitea admin user create --username ben --email ben@example.org --password "$password" --must-change-password=false > /dev/null
 token() { gitea admin user generate-access-token --username "${3:-ada}" --token-name "$1" --scopes "$2" --raw | tail -1; }
 all="$(token all all)"
-# What the page tells a person to choose (Stage2Repo.svelte), and one that only reads.
+# What the page tells a person to choose (GitAccountForm.svelte), and one that only reads.
 writes="$(token writes read:user,read:organization,write:repository,write:issue)"
 reads="$(token reads read:user,read:repository,read:issue)"
 guest="$(token writes read:user,read:organization,write:repository,write:issue ben)" # somebody else, who only reads the project

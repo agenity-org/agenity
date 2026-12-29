@@ -71,10 +71,13 @@ type setupPlace struct {
 }
 
 type setupView struct {
-	Done          bool     `json:"done"`     // a lead can begin
-	Finished      bool     `json:"finished"` // the person went through the steps
-	Together      int      `json:"together"` // helpers of one lead at the same time
-	Missing       []string `json:"missing"`  // the steps without which no lead can begin
+	Done          bool     `json:"done"`         // a lead can begin
+	Finished      bool     `json:"finished"`     // the person went through the steps
+	About         string   `json:"about"`        // what the person wrote for every agent about this place
+	Installation  string   `json:"installation"` // what the installation says about itself to every agent
+	Tools         []string `json:"tools"`        // its tool servers, beside ours
+	Together      int      `json:"together"`     // helpers of one lead at the same time
+	Missing       []string `json:"missing"`      // the steps without which no lead can begin
 	Subscriptions struct {
 		Done     bool          `json:"done"`
 		Accounts []setupModels `json:"accounts"`
@@ -98,7 +101,8 @@ type setupView struct {
 func (s *Server) setupNow() (v setupView, err error) {
 	chosen, choices := s.rt.Setup(), s.rt.Choices()
 	can := choices.ForAgents()
-	v.Finished, v.Missing, v.Together = chosen.Finished, []string{}, chosen.MostTogether()
+	v.Finished, v.Missing, v.Together, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.About
+	v.Installation, v.Tools = s.rt.EnvironmentOf()
 
 	v.Subscriptions.Accounts = []setupModels{}
 	ended := map[string]bool{}
@@ -176,12 +180,13 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		GitAccount *string   `json:"git_account"`
 		Finished   *bool     `json:"finished"`
 		Together   *int      `json:"together"`
+		About      *string   `json:"about"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together)
+	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together, req.About)
 	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})
 		return

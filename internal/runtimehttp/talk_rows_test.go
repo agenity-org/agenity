@@ -467,7 +467,7 @@ func TestATeamDoesNotGetTheNameOfOneWithAgents(t *testing.T) {
 // When nobody leads, the agents of the team come before a guest who is older.
 func TestAGuestComesAfterTheAgentsOfTheTeam(t *testing.T) {
 	h := newTalkers(t)
-	h.asked("old", "one", "full-stack-developer")
+	h.asked("old", "one", "backend-developer")
 	h.asked("own", "two", "qa-engineer")
 	if _, err := h.rt.JoinTeam("old", "two", "worker", ""); err != nil {
 		t.Fatal(err)

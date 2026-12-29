@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"maps"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -262,13 +263,21 @@ func TestThePagesVoices(t *testing.T) {
 		if better.ID == "" {
 			t.Fatal("the better voice is gone")
 		}
-		r.voice.asked[at.Address+half+"\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
+		model := "" // as voiceAnswers asks
+		if half == speech.Speaks {
+			model = better.Speaks.Model
+		}
+		r.voice.asked[at.Address+half+"\n"+model+"\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	}
 	r.voice.asked["https://build.iogrid.org\nprograms\n"] = voiceAnswer{at: time.Now().Add(time.Hour), why: "Who are you?", key: true}
 	r.voice.asked["https://build.iogrid.org/v1/device\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
+	known := len(r.voice.asked)
 	b, err := json.MarshalIndent(r.Voice(), "", " ")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(r.voice.asked) != known {
+		t.Errorf("a service outside was asked: %v", slices.Collect(maps.Keys(r.voice.asked)))
 	}
 	path := filepath.Join("..", "..", "web", "tests", "voices.json")
 	if *updateGolden {

@@ -17,17 +17,17 @@ import (
 //
 // JSON tags are camelCase per the A2A convention.
 type PeerAgentCard struct {
-	Name          string            `json:"name"`
-	Role          string            `json:"role"`
-	Team          string            `json:"team"`
-	AgentSlug     string            `json:"agentSlug"`
-	Capabilities  []string          `json:"capabilities"`
-	Skills        []string          `json:"skills"`
-	State         string            `json:"state"` // alive | paused | exited
-	Paused        bool              `json:"paused"`
-	Shepherding   []string          `json:"shepherding,omitempty"`
-	CreatedAt     string            `json:"createdAt"`
-	PID           int               `json:"pid,omitempty"`
+	Name          string             `json:"name"`
+	Role          string             `json:"role"`
+	Team          string             `json:"team"`
+	AgentSlug     string             `json:"agentSlug"`
+	Capabilities  []string           `json:"capabilities"`
+	Skills        []string           `json:"skills"`
+	State         string             `json:"state"` // alive | paused | exited
+	Paused        bool               `json:"paused"`
+	Shepherding   []string           `json:"shepherding,omitempty"`
+	CreatedAt     string             `json:"createdAt"`
+	PID           int                `json:"pid,omitempty"`
 	ScorecardGVFE map[string]float64 `json:"scorecard,omitempty"` // {G, V, F, E, D}
 }
 
@@ -45,8 +45,8 @@ func BuildPeerAgentCard(info *SessionInfo) *PeerAgentCard {
 		Role:         string(info.Role),
 		Team:         info.Team,
 		AgentSlug:    info.AgentSlug,
-		Capabilities: capabilitiesForRole(string(info.Role)),
-		Skills:       skillsForRole(string(info.Role)),
+		Capabilities: capabilitiesOf(info),
+		Skills:       append([]string{}, info.Skills...),
 		State:        stateLabel(info),
 		Paused:       info.Paused,
 		Shepherding:  info.Shepherding,
@@ -75,6 +75,14 @@ func stateLabel(info *SessionInfo) string {
 		return "paused"
 	}
 	return "alive"
+}
+
+// capabilitiesOf are the roles that an agent answers for, else what its rights stand for.
+func capabilitiesOf(info *SessionInfo) []string {
+	if len(info.Roles) > 0 {
+		return append([]string{}, info.Roles...)
+	}
+	return capabilitiesForRole(string(info.Role))
 }
 
 // capabilitiesForRole returns the list of A2A-style capability
@@ -146,23 +154,4 @@ func capabilitiesForRole(role string) []string {
 	default:
 		return []string{"general-purpose"}
 	}
-}
-
-// skillsForRole mirrors the per-role skill set that
-// materializeAgentBriefing writes into /home/agent/.claude/skills/,
-// with the role in the name of the last one, which is "role" there.
-// Peer agents reading the card can see which skill files the target
-// has access to without bind-mounting the dir.
-func skillsForRole(role string) []string {
-	out := []string{
-		"team-orientation",
-		"peer-message",
-		"operator-escalation",
-	}
-	r := strings.ToLower(role)
-	if r == "" {
-		r = "worker"
-	}
-	out = append(out, "role-"+r)
-	return out
 }

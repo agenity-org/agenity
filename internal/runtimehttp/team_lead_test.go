@@ -9,14 +9,13 @@ import (
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
-	"github.com/agenity-org/agenity/internal/templateregistry"
 )
 
-// asked lets the person start an agent as the wizard does.
-func (h *household) asked(name, team, roleID string) {
+// asked lets the person start an agent for a role.
+func (h *household) asked(name, team, role string) {
 	h.t.Helper()
 	rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{
-		"name": name, "agent": "sovereign-shell", "team": team, "role": "worker", "role_id": roleID, "cwd": filepath.Join(h.repos, "a")})
+		"name": name, "agent": "sovereign-shell", "team": team, "roles": []string{role}, "cwd": filepath.Join(h.repos, "a")})
 	if rec.Code != http.StatusCreated {
 		h.t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
 	}
@@ -30,54 +29,28 @@ func (h *household) leads(team, want, when string) {
 	}
 }
 
-// wizardLeads is who gets what a person writes to a team, for each shape of the wizard.
-var wizardLeads = map[string]string{
-	"solo": "generalist", "pair": "full-stack-developer", "trio": "tech-lead", "scrum": "scrum-master", "squad": "scrum-master",
-	"solo-supervised": "tech-lead", "council": "architect", "custom": "qa-engineer",
-}
-
-// wizardTeams are the roles that the wizard starts for each shape, in its order.
-func wizardTeams(t *testing.T) map[string][]string {
-	t.Helper()
-	store, err := templateregistry.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	shapes, err := store.List(templateregistry.ListOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	teams := map[string][]string{}
-	for _, shape := range shapes {
-		var roles []string
-		for _, slot := range shape.Slots {
-			roles = append(roles, slot.RoleID)
-		}
-		if shape.ID == "custom" { // the person chooses
-			roles = []string{"qa-engineer", "generalist", "code-reviewer", "product-owner"}
-		}
-		if len(roles) == 0 {
-			continue
-		}
-		teams[shape.ID] = roles
-		if wizardLeads[shape.ID] == "" {
-			t.Errorf("nobody has decided who leads the shape %s", shape.ID)
-		}
-	}
-	if len(teams) < len(wizardLeads) {
-		t.Fatalf("only the shapes %v", teams)
-	}
-	return teams
+// teamsByHand are teams that a person put together, by who gets what the person writes to them:
+// their agents in the order of their start, each with its role.
+var teamsByHand = []struct {
+	name, lead string
+	roles      []string
+}{
+	{"one", "backend-developer", []string{"backend-developer"}},
+	{"two", "backend-developer", []string{"backend-developer", "code-reviewer"}},
+	{"with-tech-lead", "tech-lead", []string{"backend-developer", "tech-lead", "qa-engineer"}},
+	{"with-scrum-master", "scrum-master", []string{"product-owner", "scrum-master", "frontend-developer", "qa-engineer"}},
+	{"designs", "architect", []string{"architect", "security-engineer", "code-reviewer"}},
+	{"checks", "qa-engineer", []string{"qa-engineer", "code-reviewer", "product-owner"}},
 }
 
 // What a person writes to a team goes to the one who leads it. When nobody does, it goes
-// to the agent that the person started first, in every team that the wizard makes. The
+// to the agent that the person started first, in every team. The
 // helpers that these agents start change nothing about it.
 func TestAHelperNeverTakesTheMessagesToATeam(t *testing.T) {
-	for shape, roles := range wizardTeams(t) {
-		t.Run(shape, func(t *testing.T) {
+	for _, team := range teamsByHand {
+		t.Run(team.name, func(t *testing.T) {
 			h := newHousehold(t)
-			want := wizardLeads[shape]
+			want, roles := team.lead, team.roles
 			for _, role := range roles {
 				h.asked(role, "crew", role)
 			}
@@ -129,8 +102,8 @@ func TestTheFirstAgentOfAPersonGetsTheMessagesAfterARestart(t *testing.T) {
 	}
 	h.tools = "http://" + tools.ExtraListenerAddrs()[0] + "/mcp?token=person"
 
-	h.asked("main", "crew", "generalist")
-	h.asked("b-second", "crew", "full-stack-developer")
+	h.asked("main", "crew", "backend-developer")
+	h.asked("b-second", "crew", "frontend-developer")
 	if answer, no := h.call("main", "spawn", map[string]any{"name": "a-helper", "agent": "sovereign-shell"}); no {
 		t.Fatal(answer)
 	}
@@ -157,7 +130,7 @@ func TestTheFirstAgentOfAPersonGetsTheMessagesAfterARestart(t *testing.T) {
 		h.leads("crew", stop.next, "without "+stop.name)
 	}
 	// A person can say that a helper leads.
-	h.asked("new", "crew", "generalist")
+	h.asked("new", "crew", "backend-developer")
 	h.leads("crew", "new", "with a new one")
 	if _, err := h.rt.JoinTeam("a-helper", "crew", "orchestrator", ""); err != nil {
 		t.Fatal(err)

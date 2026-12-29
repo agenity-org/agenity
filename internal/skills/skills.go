@@ -17,10 +17,10 @@
 package skills
 
 import (
-	"github.com/agenity-org/agenity/internal/persistence"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,10 +32,10 @@ import (
 
 // Skill is the persistent unit.
 type Skill struct {
-	ID              string         `json:"id"`
-	Name            string         `json:"name"`
-	Description     string         `json:"description"`
-	Icon            string         `json:"icon"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
 
 	// PromptOverride is the agent-system-prompt fragment for this skill
 	// at Layer 2 of the v0.9 context model. Historically named
@@ -66,12 +66,11 @@ type Skill struct {
 	ReadOnly        bool           `json:"read_only"`
 	SortOrder       int            `json:"sort_order"`
 
-	// TeamOnly = true means this skill is only applicable when there's
-	// more than one agent on the team (e.g. team-orchestration +
-	// process-coaching make no sense for a Solo team of 1). Coverage
-	// panel uses this to compute applicable-skill denominator per
-	// team size — Solo coverage shows X/8, Pair+ shows X/10.
-	// Architect's #200 Bug 3 spec: "Solo coverage = 8/8 ✓".
+	// House says that it is about Agenity and not about the work: no model can know it, so
+	// each one gets it that carries a role with it (docs/adr/0014).
+	House bool `json:"house,omitempty"`
+
+	// TeamOnly is left from earlier versions. What a person stored may have it.
 	TeamOnly bool `json:"team_only,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`

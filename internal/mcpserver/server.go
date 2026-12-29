@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -317,7 +318,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), skills (optional: at most three IDs of skills that agenity.choices names; the agent has them from its start on), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names, default this installation; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). An orchestrator or a shepherd can choose any team, and also the roles 'reviewer', 'tester' and 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: 'provider/model' as agenity.choices names them), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names, default this installation; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -329,6 +330,7 @@ func (s *Server) toolList() []map[string]any {
 				"cwd":    map[string]any{"type": "string"},
 				"place":  map[string]any{"type": "string"},
 				"usd":    map[string]any{"type": "number"},
+				"roles":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				"skills": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			},
 		}},
@@ -341,7 +343,7 @@ func (s *Server) toolList() []map[string]any {
 				"role": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.grant_channel", "description": "For a person: authorize a cross-team channel. Args: from_team, to_team, scope ('read'|'write'|'both').", "inputSchema": map[string]any{
+		{"name": "agenity.grant_channel", "description": "For a person: let the agents of one team see those of a team of another project (scope 'read'), or write to them too ('write' or 'both'). Without it the agents of a project see and reach only each other. Args: from_team, to_team, scope.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"from_team", "to_team", "scope"},
 			"properties": map[string]any{
@@ -350,10 +352,13 @@ func (s *Server) toolList() []map[string]any {
 				"scope":     map[string]any{"type": "string", "enum": []string{"read", "write", "both"}},
 			},
 		}},
-		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), how many skills help a model at most, the skills that are there, and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
+		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), how many skills help a model at most, the roles and the skills that are there, and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you want to reach it. Tell the person the same in the conversation. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message; then call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
+		{"name": "agenity.economy", "description": "What the work costs and what is left for it. For each subscription: how full its limits of five hours and of the week are, when each is fresh again, for how many minutes it lasts at the speed of now (when that is before it is fresh again), and who works on it. For each agent of your project: its roles, program, model and subscription, what it has used in US dollars where a model is paid by use (usd_used, usd_most), and what its work on a subscription is worth in dollars (worth_usd: nobody pays it, it shows who uses how much).", "inputSchema": map[string]any{
+			"type": "object", "properties": map[string]any{},
+		}},
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you want to reach it. Tell the person the same in the conversation. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model, roles and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message; then call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
@@ -365,6 +370,7 @@ func (s *Server) toolList() []map[string]any {
 						"program": map[string]any{"type": "string"},
 						"model":   map[string]any{"type": "string"},
 						"does":    map[string]any{"type": "string"},
+						"roles":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"skills":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
 				}},
@@ -382,7 +388,7 @@ func (s *Server) toolList() []map[string]any {
 				"usd":      map[string]any{"type": "number"},
 			},
 		}},
-		{"name": "agenity.list", "description": "Enumerate sessions. Args: team (string, optional filter).", "inputSchema": map[string]any{
+		{"name": "agenity.list", "description": "The agents of your project: name, program, team, what each one answers for (roles), where it runs, what it used. Args: team (optional).", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"team": map[string]any{"type": "string"},
@@ -668,15 +674,15 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd, Place string
 			USD                                        float64
-			Skills                                     []string
+			Skills, Roles                              []string
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		role := runtime.Role(a.Role)
-		if role == "" {
-			role = runtime.RoleWorker
+		role := cmp.Or(runtime.Role(a.Role), runtime.RoleWorker)
+		if me, _ := s.rt.StandingOf(w.Caller); a.Role == "" && (!w.agent || me.Leads()) { // see mayStart
+			role = runtime.RightsOf(a.Roles)
 		}
 		info, _, err := s.rt.SpawnFor(w.Caller, runtime.SpawnSpec{
 			Name:      a.Name,
@@ -687,6 +693,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Where:     a.Place,
 			StatSheet: runtime.AgentStatSheet{ModelTier: a.Model, TokenBudgetUSD: max(a.USD, 0)},
 			Skills:    a.Skills,
+			Carries:   a.Roles,
 		})
 		if err != nil {
 			s.changed(w, "agent_not_started", "could not start %q: %s", a.Name, inShort(err.Error(), 400))
@@ -717,17 +724,26 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "from_team and to_team are required"}
 			return resp
 		}
-		s.rt.GrantChannel(a.FromTeam, a.ToTeam, a.Scope)
+		if err := s.rt.GrantChannel(a.FromTeam, a.ToTeam, a.Scope); err != nil {
+			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
+			return resp
+		}
 		s.changed(w, "channel_granted", "opened the channel from %q to %q (%s)", a.FromTeam, a.ToTeam, a.Scope)
 		resp.Result = map[string]any{"ok": true}
 	case "list":
-		infos := s.rt.List()
+		infos, carried, reach := s.rt.List(), s.rt.Carried(), s.reach(w)
 		var out []map[string]any
 		for _, info := range infos {
+			if !reach.Sees(info.Name) {
+				continue
+			}
 			one := map[string]any{
 				"name": info.Name, "agent": info.AgentSlug, "team": info.Team,
 				"role": info.Role, "paused": info.Paused,
 				"shepherding": info.Shepherding, "created_at": info.CreatedAt,
+			}
+			if has := carried[info.Name]; len(has) > 0 {
+				one["roles"] = has
 			}
 			if info.Where != "" {
 				one["place"] = info.Where
@@ -735,8 +751,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 					one["place_state"] = strings.TrimSpace(info.Far.State + ". " + info.Far.Says)
 				}
 			}
-			if info.Spent != nil { // in US dollars, with all that it started
-				one["usd_used"] = math.Round((info.Spent.USD+info.SpentBelow.USD)*1e4) / 1e4
+			if info.Spent != nil { // in US dollars, with all that it started. A subscription costs nothing more
+				if used := info.Spent.USD + info.SpentBelow.USD; used > 0 {
+					one["usd_used"] = math.Round(used*1e4) / 1e4
+				}
 				if most := info.StatSheet.TokenBudgetUSD; most > 0 {
 					one["usd_most"] = most
 				}
@@ -750,6 +768,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// since the peer self-describes via its AgentCard.
 		if s.rt.Peers() != nil {
 			for _, p := range s.rt.Peers().List() {
+				if !reach.SeesTeam(p.Team) {
+					continue
+				}
 				out = append(out, map[string]any{
 					"name": p.Name, "agent": "external-a2a", "team": p.Team,
 					"role": "", "paused": false,
@@ -1093,12 +1114,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		resp.Result = map[string]any{"ok": ok}
 	case "list_teams":
-		teams := s.rt.ListTeams()
+		reach := s.reach(w)
+		teams := slices.DeleteFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return !reach.SeesTeam(t.Name) })
 		resp.Result = map[string]any{"teams": teams}
 	case "list_memberships":
 		var a struct{ Agent, Team string }
 		_ = json.Unmarshal(args, &a)
-		m := s.rt.ListMemberships(a.Agent, a.Team)
+		reach := s.reach(w)
+		m := slices.DeleteFunc(s.rt.ListMemberships(a.Agent, a.Team), func(m *runtime.Membership) bool { return !reach.SeesTeam(m.TeamName) })
 		resp.Result = map[string]any{"memberships": m}
 	case "set_review_axis":
 		var a struct {
@@ -1166,6 +1189,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"plan": p}
 	case "choices":
 		resp.Result = s.rt.Choices().ForAgents()
+	case "economy":
+		resp.Result = s.rt.Economy(s.reach(w))
 	case "read_canon":
 		var a struct{ Team string }
 		_ = json.Unmarshal(args, &a)

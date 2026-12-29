@@ -19,7 +19,7 @@ import (
 // changes or stops a shepherd or an orchestrator. A person may do everything.
 var rights = map[string]right{
 	"get_task": {}, "send_to_session": {}, "alert_human": {},
-	"list": {}, "choices": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
+	"list": {}, "choices": {}, "economy": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
 	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
@@ -66,6 +66,7 @@ type right struct {
 // asked are the arguments that also looks at. The tools read them in the same way.
 type asked struct {
 	Name, Agent, Team, Role string
+	Target                  string
 	Number                  int
 	Assignee                *string
 	Free                    *bool
@@ -92,9 +93,18 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if !w.agent || free && s.rt == nil {
 		return nil
 	}
+	var a asked
+	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 && !free {
+		return &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
+	}
 	me, runs := s.rt.StandingOf(w.Caller)
 	if why := notTheLead(tool, args, me); why != "" {
 		return &rpcErr{Code: -32004, Message: why}
+	}
+	if why := s.behindTheWall(tool, a, w); why != "" {
+		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. What the other one has to know, tell the person with agenity.send_to_session to \"operator\": they pass it on", tool, why)
+		s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
+		return &rpcErr{Code: -32004, Message: msg}
 	}
 	if free {
 		return nil
@@ -108,10 +118,6 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	case right.only != nil && !me.Is(right.only...):
 		not = no{why: "it is for " + names(right.only)}
 	case right.also != nil:
-		var a asked
-		if err := json.Unmarshal(args, &a); err != nil {
-			return &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
-		}
 		not = right.also(s, me, a)
 	}
 	if not.why == "" {

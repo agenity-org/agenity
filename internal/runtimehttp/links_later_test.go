@@ -109,7 +109,7 @@ func TestAStateFolderBehindALink(t *testing.T) {
 	h.startDaemon()
 	starts := func(name string) {
 		t.Helper()
-		for agent, file := range map[string]string{"sovereign-shell": ".claude/skills/peer-message/SKILL.md", "gemini-cli": ".gemini/settings.json"} {
+		for agent, file := range map[string]string{"sovereign-shell": ".claude/CLAUDE.md", "gemini-cli": ".gemini/settings.json"} {
 			name := name + "-" + agent
 			if rec := h.personStarts(name, agent, filepath.Join(h.repos, "a")); rec.Code != http.StatusCreated {
 				t.Fatalf("%s does not start: %d %s", name, rec.Code, rec.Body)

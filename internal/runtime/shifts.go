@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -213,6 +214,7 @@ type room struct {
 	use      string
 	used     float64   // per cent
 	reset    time.Time // when it is fresh again, zero when that is not known
+	week     time.Time // when its week begins anew, zero when that is not known
 	works    bool      // somebody is signed in
 	closed   bool      // it gets no new agent now
 }
@@ -221,9 +223,15 @@ func (s room) allows(lead bool) bool {
 	return s.use == ForAll || lead && s.use == ForLeads || !lead && s.use == ForHelpers
 }
 
-// rooms are the subscriptions with the most room first. Of one that nobody works on nobody
-// says how full it is, and that is the best sign that it is empty. Of those that are alike the
-// newest one comes first, and that of this computer last.
+// roomy is up to how many per cent a subscription counts as one with much room.
+const roomy = 60
+
+// rooms are the subscriptions in the order in which agents get them. What is left of a week
+// when the next one begins is lost. So of those with much room that one comes first whose week
+// ends first, and after them the others, the one with the most room first. Of one that nobody
+// works on nobody says how full it is, and that is the best sign that it is empty; its week
+// begins with its first agent. Of those that are alike the newest one comes first, and that of
+// this computer last.
 func (r *Runtime) rooms(now time.Time) (all []room) {
 	accounts := r.ClaudeAccounts()
 	r.mu.Lock()
@@ -233,11 +241,24 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 		if !reset.After(now) {
 			reset = time.Time{}
 		}
-		all = append(all, room{id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
+		week := r.shifts.meterOf(a.ID).Week.Reset
+		if !week.After(now) {
+			week = time.Time{}
+		}
+		all = append(all, room{week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
 			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.bad[a.ID].After(now)})
 	}
 	slices.SortStableFunc(all, func(a, b room) int {
-		if by := cmp.Compare(a.used, b.used); by != 0 {
+		ends := func(s room) int64 { // 0 comes first
+			switch {
+			case s.used >= roomy:
+				return math.MaxInt64
+			case s.week.IsZero():
+				return math.MaxInt64 - 1
+			}
+			return s.week.Unix() / 3600 // an hour more or less is no reason
+		}
+		if by := cmp.Or(cmp.Compare(ends(a), ends(b)), cmp.Compare(a.used, b.used)); by != 0 {
 			return by
 		}
 		last := func(s room) int {
@@ -1106,7 +1127,7 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 		plan.Term++
 		n.plan = &plan
 	}
-	n.spec.Role, n.spec.Team, n.spec.startedBy, n.spec.further = old.spec.Role, old.spec.Team, old.spec.startedBy, old.spec.further
+	n.spec.Role, n.spec.Carries, n.spec.Team, n.spec.startedBy, n.spec.further = old.spec.Role, old.spec.Carries, old.spec.Team, old.spec.startedBy, old.spec.further
 	n.spec.StatSheet = old.spec.StatSheet
 	n.spent, n.below = n.spent.plus(old.spent), old.below
 	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created

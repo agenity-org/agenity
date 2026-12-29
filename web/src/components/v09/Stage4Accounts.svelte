@@ -40,6 +40,7 @@
     bare = false, // only what has to be chosen, where another part says the rest
     accounts = $bindable({}),
     loading = $bindable(false),
+    ended = $bindable(false), // an account that is chosen needs a new sign-in
   } = $props();
 
   // Resolves the effective agent type for the per-agent row, honoring
@@ -53,7 +54,7 @@
 
   let vaultEntries = $state([]);    // [{ id, label, provider, account_class, ... }]
   let connecting = $state(null);    // the Claude account that is signed in to: '' a new one, null none
-  let ended = $state([]);           // Claude accounts whose sign-in has ended
+  let endedOnes = $state([]);       // Claude accounts whose sign-in has ended
 
   // #741 — inline "+ Add key" state, keyed by agent type. Mirrors the
   // Connect-Claude affordance for key providers so an empty-vault user
@@ -116,7 +117,7 @@
           const c = await fetch(`${API}/claude-accounts`);
           const claude = (c.ok && (await c.json()).accounts) || [];
           entries.push(...claude.map((x) => ({ id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude' })));
-          ended = claude.filter((x) => x.ended).map((x) => x.id);
+          endedOnes = claude.filter((x) => x.ended).map((x) => x.id);
         } catch {}
       }
     } catch {}
@@ -163,7 +164,7 @@
     for (const a of agents) {
       if (accounts[a.label] === '' && loginOf(register, effectiveTypeFor(a))) { next[a.label] = ''; continue; }
       const fit = entriesForAgent(a);
-      const works = fit.filter((v) => !ended.includes(v.id));
+      const works = fit.filter((v) => !endedOnes.includes(v.id));
       const added = works.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
       const best = [added, works, fit].find((some) => some.length) ?? [];
       const entry = fit.find((v) => v.id === accounts[a.label])
@@ -184,8 +185,9 @@
     agents.length > 0 && agents.every(a => isResolved(a))
   );
   // The account of a type that needs a new sign-in.
-  const endedOf = (t) => agentsOfType(t).map((a) => accounts[a.label]).find((id) => ended.includes(id));
+  const endedOf = (t) => agentsOfType(t).map((a) => accounts[a.label]).find((id) => endedOnes.includes(id));
   const needsConnect = $derived(teamTypes.some((t) => endedOf(t)));
+  $effect(() => { ended = needsConnect; });
   const missingCount = $derived.by(() =>
     agents.filter(a => !isResolved(a)).length
   );
@@ -221,7 +223,7 @@
       {loginOf(register, effectiveTypeFor(a)) ? '— optional (host login) —' : '— pick an account —'}
     </option>
     {#each entriesForAgent(a) as v}
-      <option value={v.id}>{v.label || v.id} {ended.includes(v.id) ? '(sign-in ended)' : v.provider ? `(${v.provider_label || v.provider})` : ''}</option>
+      <option value={v.id}>{v.label || v.id} {endedOnes.includes(v.id) ? '(sign-in ended)' : v.provider ? `(${v.provider_label || v.provider})` : ''}</option>
     {/each}
   </select>
 {/snippet}
@@ -263,8 +265,7 @@
         {#if agentsOfType(t).length > 1}
           <!-- duplicated type → one independent account picker PER agent
                instance (operator-reported 2026-06-19: 2× opencode must be
-               able to use e.g. one Cerebras + one Groq). Labels are unique
-               (Stage3Skills). -->
+               able to use e.g. one Cerebras + one Groq). Labels are unique. -->
           <div class="per-agent">
             {#each agentsOfType(t) as a}
               <div class="pa-row">
@@ -324,7 +325,7 @@
     {#if !bare || needsConnect}
     <div class="state" class:ok={allResolved && !needsConnect} class:miss={!allResolved || needsConnect}>
       {#if allResolved && needsConnect}
-        ⚠ The Claude sign-in has ended. Sign in again before you start the team.
+        ⚠ The Claude sign-in has ended. Sign in again, then it can start.
       {:else if allResolved}
         ✓ All {agents.length} agents have an account selected. Next →
       {:else}

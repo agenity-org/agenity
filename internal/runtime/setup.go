@@ -23,6 +23,7 @@ type Setup struct {
 	GitAccount string   `json:"git_account,omitempty"` // the account that is offered first
 	Finished   bool     `json:"finished,omitempty"`
 	Together   int      `json:"together,omitempty"` // helpers of one lead at the same time; 0: nobody set it
+	About      string   `json:"about,omitempty"`    // what every agent has to know about this place, see environment.go
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
@@ -47,7 +48,7 @@ func readSetup(stateDir string) (s Setup, err error) {
 
 // ChangeSetup stores what a person chose. What is not in a change stays: nil for the
 // places and for the others.
-func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int) error {
+func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
 	setupMu.Lock()
 	defer setupMu.Unlock()
 	s, err := readSetup(r.stateDir)
@@ -83,6 +84,12 @@ func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bo
 			return SetupRefusal(fmt.Sprintf("Between 1 and %d helpers can work at the same time.", mostTogether))
 		}
 		s.Together = *together
+	}
+	if about != nil {
+		if len(*about) > mostAbout {
+			return SetupRefusal(fmt.Sprintf("This text can have %d characters. Every agent reads it at each start.", mostAbout))
+		}
+		s.About = strings.TrimSpace(*about)
 	}
 	if finished != nil {
 		s.Finished = *finished

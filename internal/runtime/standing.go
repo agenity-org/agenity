@@ -53,6 +53,7 @@ type Standing struct {
 	Stopped bool
 
 	Tickets []Ticket // that it was given
+	Carries []string // the roles that it was given, see carries.go
 
 	// Led is the name of the lead that came after it: it only answers that one. Takes is the
 	// name of the lead whose place it will take; until then it starts and tells nothing. See
@@ -97,7 +98,7 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
-		s.Stopped, s.Tickets = d.stopped, d.tickets
+		s.Stopped, s.Tickets, s.Carries = d.stopped, d.tickets, d.spec.Carries
 		s.Since, s.Helper, out = d.created, s.startedBy != "", d.out
 		if next := r.desired[d.led]; next != nil {
 			s.Led = next.spec.Name
@@ -199,6 +200,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 		is, _ := r.standingLocked(c.Name)
 		c.Team, c.Role = is.Team, is.Role
 		if d := r.desired[c.AgentID]; d != nil {
+			c.Roles, c.Skills = d.spec.Carries, d.spec.Skills
 			if d.spent != (Spent{}) || d.below != (Spent{}) {
 				c.Spent, c.SpentBelow = new(d.spent), new(d.below)
 			}
@@ -219,7 +221,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		spec.Team, spec.Role = is.Team, is.Role
 		r.mu.Lock()
 		if d := r.desired[is.id]; d != nil {
-			spec.place, spec.Skills = d.place, d.spec.Skills
+			spec.place, spec.Skills, spec.Carries = d.place, d.spec.Skills, d.spec.Carries
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal
 			}
@@ -235,7 +237,9 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		}
 		r.mu.Unlock()
 	}
+	spec.roles = r.rolesOf(spec)
 	spec.skills = r.skillsOf(spec)
+	spec.environment = r.environmentText(spec)
 	return spec
 }
 

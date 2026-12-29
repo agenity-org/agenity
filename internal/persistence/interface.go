@@ -8,7 +8,7 @@
 //
 // This package owns the canonical schema (in migrate/*.sql) and the
 // interface shape. Existing v0.9.1 domain packages (skills, agent, canon,
-// keychain, templateregistry, auth, runtime/events) wrap these
+// keychain, auth, runtime/events) wrap these
 // Repositories with their existing NewStore(...) constructors so v0.9.1
 // consumer code paths stay unchanged.
 //

@@ -31,7 +31,8 @@
   import SetupPlaces from '../setup/SetupPlaces.svelte';
   import SetupVoice from '../setup/SetupVoice.svelte';
   import VoiceRows from './VoiceRows.svelte';
-  import { STEPS, setupChanged } from '../../lib/setup.js';
+  import WsCosts from './WsCosts.svelte';
+  import { STEPS, ask, setupChanged } from '../../lib/setup.js';
   import WidgetRoleMatrix from '../v08/widgets/WidgetRoleMatrix.svelte';
   import WidgetCanon from '../v08/widgets/WidgetCanon.svelte';
   import WidgetAgentPrompt from '../v08/widgets/WidgetAgentPrompt.svelte';
@@ -63,11 +64,18 @@
   async function saveTogether(e) {
     togetherSays = '';
     try {
-      const r = await fetch(`${API}/setup`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ together: Math.trunc(Number(e.currentTarget.value)) || 0 }) });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok) together = j.together;
-      togetherSays = r.ok ? 'Saved. It holds from the next start of a helper on.' : j.error || `HTTP ${r.status}`;
-    } catch (e) { togetherSays = String(e); }
+      together = (await ask('/setup', 'PUT', { together: Math.trunc(Number(e.currentTarget.value)) || 0 })).together;
+      togetherSays = 'Saved. It holds from the next start of a helper on.';
+    } catch (e) { togetherSays = e?.message || String(e); }
+  }
+  let house = $state(null); // what every agent hears about this place: { about, installation, tools }
+  let aboutSays = $state('');
+  async function saveAbout(e) {
+    aboutSays = '';
+    try {
+      house = await ask('/setup', 'PUT', { about: e.currentTarget.value });
+      aboutSays = 'Saved. An agent hears it from its next start on.';
+    } catch (e) { aboutSays = e?.message || String(e); }
   }
   let runtimeLoaded = $state(false);
   async function loadRuntime() {
@@ -75,8 +83,8 @@
     try {
       const r = await fetch(`${API}/runtime/global-md`);
       globalMd = (r.ok && (await r.json()).body) || '';
-      const setup = await fetch(`${API}/setup`);
-      if (setup.ok) together = (await setup.json()).together;
+      house = await ask('/setup');
+      together = house.together;
       runtimeLoaded = true;
     } catch (e) { runtimeErr = String(e); }
   }
@@ -176,6 +184,7 @@
     ] },
     { title: 'Fleet', items: [
       { id: 'accounts', label: 'Accounts & Providers', glyph: '⚿' },
+      { id: 'costs', label: 'Costs and limits', glyph: '◔' },
       { id: 'roles', label: 'Roles', glyph: '🜲' },
       { id: 'grants', label: 'Grants', glyph: '⇄' },
     ] },
@@ -260,8 +269,21 @@
           <div class="field">
             <label class="field-label" for="together">Helpers of one lead at the same time, at most</label>
             <input id="together" type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} />
-            <p class="hollow sm" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
+            <p class="says" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
           </div>
+        {/if}
+        {#if house}
+          <div class="field">
+            <label class="field-label" for="about-here">What every agent has to know about this place</label>
+            <textarea id="about-here" rows="5" value={house.about ?? ''} onchange={saveAbout} placeholder="For example: the test server is staging.example.org. Never write to the production database."></textarea>
+            <p class="says" role="status">{aboutSays || 'Every agent reads it, whatever its model is. Never write a password here.'}</p>
+          </div>
+          {#if house.installation || house.tools?.length}
+            <div class="field">
+              <div class="field-label">What they hear from this installation{house.tools?.length ? `, with the tools of ${house.tools.join(', ')}` : ''}</div>
+              {#if house.installation}<pre class="codeblock">{house.installation}</pre>{/if}
+            </div>
+          {/if}
         {/if}
         <p class="lede">What you wrote for your own Claude Code (read-only). The agents have instructions of their own.</p>
         <div class="field">
@@ -342,6 +364,8 @@
             <Part onchange={setupChanged} />
           </section>
         {/each}
+      {:else if section === 'costs'}
+        <WsCosts />
       {:else if section === 'roles'}
         <div class="widget-host"><WidgetRoleMatrix /></div>
       {:else if section === 'prompts'}
@@ -389,9 +413,9 @@
   .settings-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 78%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2.5vh 2.5vw; }
   .settings-card { width: 100%; max-width: 1000px; height: 100%; max-height: 780px; display: flex; background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 10px; overflow: hidden; box-shadow: var(--calm-shadow-lg); }
   .settings-nav { width: 220px; flex: 0 0 auto; background: var(--calm-surface-2); border-right: 1px solid var(--calm-border); padding: 1.1rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; min-height: 0; }
-  .nav-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-faint); font-weight: 700; padding: 0 0.6rem 0.6rem; }
+  .nav-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-muted); font-weight: 700; padding: 0 0.6rem 0.6rem; }
   .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.1rem; }
-  .nav-group { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-faint); font-weight: 700; padding: 0.7rem 0.6rem 0.25rem; }
+  .nav-group { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--calm-fg-muted); font-weight: 700; padding: 0.7rem 0.6rem 0.25rem; }
   .nav-group:first-child { padding-top: 0.1rem; }
   .nav-item { display: flex; align-items: center; gap: 0.55rem; padding: 0.5rem 0.65rem; border-radius: 6px; background: transparent; border: 0; color: var(--calm-fg-muted); font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer; }
   .nav-item:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
@@ -413,7 +437,7 @@
   h3 { margin: 0 0 0.5rem; font-size: 1rem; }
   .field { margin-bottom: 1.6rem; }
   .field-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 0.55rem; display: flex; gap: 0.5rem; align-items: baseline; }
-  .fs-val { color: var(--calm-fg-faint); font-weight: 500; font-size: 0.76rem; }
+  .fs-val { color: var(--calm-fg-muted); font-weight: 500; font-size: 0.76rem; }
 
   .theme-toggle { display: flex; gap: 0.6rem; }
   .theme-opt { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.9rem; border-radius: 6px; background: var(--calm-chip); border: 1px solid var(--calm-border); color: var(--calm-fg); cursor: pointer; font-size: 0.85rem; font-weight: 600; }
@@ -427,9 +451,15 @@
   .font-row input[type="range"] { flex: 1; accent-color: var(--calm-accent); }
   .fbtn { padding: 0.4rem 0.7rem; background: var(--calm-chip); border: 1px solid var(--calm-border); border-radius: 6px; color: var(--calm-fg); cursor: pointer; font-weight: 700; font-size: 0.8rem; }
   .fbtn:hover { background: var(--calm-chip-hover); }
-  .aaa { color: var(--calm-fg-faint); font-size: 0.76rem; margin-top: 0.5rem; }
+  .aaa { color: var(--calm-fg-muted); font-size: 0.76rem; margin-top: 0.5rem; }
 
-  .hollow { color: var(--calm-fg-faint); font-size: 0.86rem; padding: 1.4rem; text-align: center; background: var(--calm-surface-2); border: 1px dashed var(--calm-border); border-radius: 6px; }
+  #together, #about-here { box-sizing: border-box; padding: 0.5rem 0.65rem; font: inherit; font-size: 0.9rem; color: var(--calm-fg); background: var(--calm-input); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
+  #together { width: 5.5rem; }
+  #about-here { display: block; width: 100%; resize: vertical; line-height: 1.5; }
+  :is(#together, #about-here):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
+  #about-here::placeholder { color: var(--calm-fg-muted); opacity: 1; }
+  .says { margin: 0.35rem 0 0; color: var(--calm-fg-muted); font-size: 0.85rem; }
+  .hollow { color: var(--calm-fg-muted); font-size: 0.86rem; padding: 1.4rem; text-align: center; background: var(--calm-surface-2); border: 1px dashed var(--calm-border); border-radius: 6px; }
   .hollow.sm { padding: 0.7rem; }
 
   .about-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.6rem; }
@@ -440,8 +470,8 @@
   .srow { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; background: var(--calm-surface-2); border: 1px solid var(--calm-border); border-radius: 6px; }
   .srow-main { flex: 1; min-width: 0; }
   .srow-name { font-weight: 600; font-size: 0.86rem; }
-  .srow-sub { color: var(--calm-fg-faint); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .srow-meta { color: var(--calm-fg-faint); font-size: 0.72rem; white-space: nowrap; }
+  .srow-sub { color: var(--calm-fg-muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow-meta { color: var(--calm-fg-muted); font-size: 0.72rem; white-space: nowrap; }
   .mono { font-family: ui-monospace, monospace; }
   .state-chip { font-size: 0.66rem; text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 8px; font-weight: 700; background: var(--calm-chip); color: var(--calm-fg-muted); flex: 0 0 auto; }
   .state-chip.approved, .state-chip.pass, .state-chip.completed { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
@@ -468,7 +498,7 @@
   .rev-reviewer { font-weight: 600; font-size: 0.84rem; flex: 1; }
   .rev-axes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
   .axc { text-align: center; background: var(--calm-chip); border-radius: 6px; padding: 0.25rem 0; }
-  .axk { display: block; font-size: 0.6rem; color: var(--calm-fg-faint); }
+  .axk { display: block; font-size: 0.6rem; color: var(--calm-fg-muted); }
   .axv { display: block; font-weight: 700; font-size: 0.85rem; }
   .rev-note { font-size: 0.8rem; color: var(--calm-fg-muted); }
 
@@ -476,7 +506,7 @@
   .skills-bar { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.9rem; }
   .skills-search { flex: 1; min-width: 0; padding: 0.45rem 0.6rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.82rem; }
   .skills-search:focus { outline: none; border-color: var(--calm-accent); }
-  .skills-count { font-size: 0.72rem; color: var(--calm-fg-faint); white-space: nowrap; }
+  .skills-count { font-size: 0.72rem; color: var(--calm-fg-muted); white-space: nowrap; }
   .skill-ic { font-size: 1.1rem; width: 1.4rem; text-align: center; flex: 0 0 auto; }
   .skill-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.3rem; }
   .tag { font-size: 0.62rem; color: var(--calm-fg-muted); background: var(--calm-chip); border: 1px solid var(--calm-border); border-radius: 5px; padding: 0.05rem 0.35rem; }

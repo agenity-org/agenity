@@ -10,7 +10,7 @@ import (
 
 // TestBannedVocabProjectWide runs scripts/banned-vocab-grep.sh and
 // fails if any banned vocabulary leaks into the catalog or wizard
-// surfaces. Wired here (rather than in roles/skills/templateregistry)
+// surfaces. Wired here (rather than in roles/skills)
 // so the project-wide guard fires from a single test target.
 //
 // The grep script's own allowlist defines which paths are exempt

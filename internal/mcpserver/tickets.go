@@ -73,7 +73,7 @@ func inATeam(s *Server, me runtime.Standing, a asked) no {
 // mayWrite is for the tool that changes tickets.
 func mayWrite(s *Server, me runtime.Standing, a asked) no {
 	switch {
-	case me.Leads():
+	case me.Leads(), me.Answers("scrum-master", "product-owner"): // the backlog is their work
 	case a.Number == 0:
 		return no{why: "it changes only a ticket that it was given. " + capital(names(leading)) + " makes new ones"}
 	case a.Agent != "" || a.Assignee != nil || a.Free != nil || a.Hours != 0:

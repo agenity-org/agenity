@@ -57,7 +57,6 @@ import (
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
-	"github.com/agenity-org/agenity/internal/templateregistry"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
@@ -204,10 +203,6 @@ type Server struct {
 	// #198 — Operator Canon (Layer 1 of the 3-layer agent context).
 	canon *canon.Store
 
-	// #175 — Team Template Registry (6 visible + 3 hidden builtins +
-	// user-defined CRUD). Templates compose Roles + Skills.
-	templates *templateregistry.Store
-
 	// #174 — Discovery Layer service. Initialised in New(); each saved
 	// account gets a provider at its own host (resolveProviderToken), so
 	// SpawnWizard Stage-2 can auto-enumerate orgs + repos.
@@ -265,10 +260,6 @@ func New(rt *runtime.Runtime) *Server {
 		// #198 — Operator Canon.
 		if c, err := canon.NewStore(rt.StateDir()); err == nil {
 			s.canon = c
-		}
-		// #175 — Team Template Registry.
-		if tmpl, err := templateregistry.NewStore(rt.StateDir()); err == nil {
-			s.templates = tmpl
 		}
 	}
 	return s
@@ -362,6 +353,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/skills/", s.skillByID)
 	// #194 — Role catalog
 	mux.HandleFunc("/api/v1/roles", s.rolesRoot)
+	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.rt.Economy(runtime.Everybody()))
+	})
 	mux.HandleFunc("/api/v1/roles/", s.roleByID)
 	// #198 — Operator Canon (Layer 1 of 3-layer agent context)
 	mux.HandleFunc("/api/v1/canon", s.canonRoot)
@@ -387,9 +381,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/webrtc/ice", s.webrtcICE)
 	mux.HandleFunc("/api/v1/canon/history", s.canonHistory)
 	mux.HandleFunc("/api/v1/canon/rollback", s.canonRollback)
-	// #175 — Team Template Registry (Skill-composing templates)
-	mux.HandleFunc("/api/v1/team-templates", s.teamTemplatesRoot)
-	mux.HandleFunc("/api/v1/team-templates/", s.teamTemplateByID)
 	// #174 — discovery layer (auto-enumerate orgs + repos from saved tokens)
 	mux.HandleFunc("/api/v1/discovery/", few(s.discoveryRouter))
 
@@ -1295,23 +1286,6 @@ func infoToMap(info *runtime.SessionInfo, live bool) map[string]any {
 	return out
 }
 
-// wizardRole is what an agent of the wizard is in its team. The wizard sends the role
-// "worker" for all of them and the ID of the real one beside it: a role of ours goes by
-// its ID, one that a person made by its name. It is "" for an ID that is not known.
-func (s *Server) wizardRole(id string) runtime.Role {
-	if s.roles == nil || runtime.CheckName(id) != nil {
-		return ""
-	}
-	role, err := s.roles.Get(id)
-	if err != nil || role == nil {
-		return ""
-	}
-	if role.ReadOnly || runtime.CheckName(role.Name) != nil {
-		return runtime.Role(id)
-	}
-	return runtime.Role(role.Name)
-}
-
 func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -1328,10 +1302,11 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			StatSheet        runtime.AgentStatSheet `json:"stat_sheet"`
 			ClaudeTokenID    string                 `json:"claude_token_id"`
 			DisableGraphify  bool                   `json:"disable_graphify"`
-			RoleID           string                 `json:"role_id"` // see wizardRole
-			Goal             string                 `json:"goal"`    // it leads, see runtime.Plan
+			Roles            []string               `json:"roles"` // what it answers for, see runtime.SpawnSpec.Carries
+			Goal             string                 `json:"goal"`  // it leads, see runtime.Plan
 			Skills           []string               `json:"owned_skills"`
-			Place            string                 `json:"place"` // where it runs, see Runtime.PlaceFor
+			Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
+			Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -1342,15 +1317,24 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			err = runtime.CheckName(req.Team)
 		}
 		if err == nil {
-			err = runtime.CheckRole(req.Role)
+			err = cmp.Or(runtime.CheckRole(req.Role), s.rt.CheckRoles(req.Roles))
 		}
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
 		var cwd string
+		if req.Beside != "" {
+			if cwd, req.CloneURL, req.ProviderID, err = s.rt.Beside(req.Beside); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+		}
 		if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+			cwd = ""
 			req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
+		} else if cwd != "" {
+			// it works in the folder of the other one
 		} else {
 			cwd, err = s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
 		}
@@ -1360,7 +1344,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		role := runtime.Role(req.Role)
 		if role == "" || role == runtime.RoleWorker {
-			role = cmp.Or(s.wizardRole(req.RoleID), runtime.RoleWorker)
+			role = runtime.RightsByPerson(req.Roles)
 		}
 		if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
 			role = runtime.Role(runtime.RoleMemberOrchestrator)
@@ -1399,6 +1383,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			Where:   req.Place,
 			Goal:    req.Goal,
 			Skills:  req.Skills,
+			Carries: req.Roles,
 		})
 		if errors.Is(err, runtime.ErrFolder) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})

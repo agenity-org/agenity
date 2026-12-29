@@ -44,6 +44,7 @@ func (r *Runtime) writeBriefing(spec SpawnSpec, home string, peers []PeerBrief) 
 	spec.Team = cmp.Or(spec.Team, "none")
 	if !r.sharedHome() {
 		r.giveFiles("chepherd-spawn-briefing", spec.Name, home, briefingFiles(spec, peers, canon, source.lowLimit()))
+		r.takeOldSkills(spec, home)
 		return
 	}
 	rel := flavorContextFile(spec.AgentSlug)
@@ -149,7 +150,10 @@ func isGeneratedBriefing(s string) (generated, only bool) {
 	if !generated {
 		return false, false
 	}
-	known := map[string]bool{"## What chepherd is": true, "## What Agenity is": true}
+	known := map[string]bool{}
+	for _, one := range []string{"What chepherd is", "What Agenity is", "Your identity", "Your peers (snapshot at spawn time)", "How to talk to peers", "Inbound peer messages — the knock pattern", "How to talk to the operator", "How to react to team changes", "What good looks like for your role", "MCP tools you have"} {
+		known["## "+one] = true // up to 0.25
+	}
 	for _, line := range strings.Split(renderAgentClaudeMD(SpawnSpec{}, nil), "\n") {
 		if strings.HasPrefix(line, "#") {
 			known[strings.TrimSpace(line)] = true

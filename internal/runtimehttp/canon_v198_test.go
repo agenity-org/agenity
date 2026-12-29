@@ -128,7 +128,7 @@ func TestCanonRoot_RejectsBadJSON(t *testing.T) {
 	}
 }
 
-func TestRolesRoot_ListReturns12Builtins(t *testing.T) {
+func TestRolesRoot_ListReturnsTheBuiltins(t *testing.T) {
 	s := newTestServerWithCanon(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/roles", nil)
 	rr := httptest.NewRecorder()
@@ -138,8 +138,8 @@ func TestRolesRoot_ListReturns12Builtins(t *testing.T) {
 	}
 	var got []roles.Role
 	_ = json.Unmarshal(rr.Body.Bytes(), &got)
-	if len(got) != 12 {
-		t.Fatalf("expected 12 builtin roles, got %d", len(got))
+	if len(got) != 11 {
+		t.Fatalf("expected 11 builtin roles, got %d", len(got))
 	}
 }
 
@@ -167,9 +167,8 @@ func TestRoleByID_GetBuiltin(t *testing.T) {
 	if got.ID != "code-reviewer" {
 		t.Fatalf("id = %q, want code-reviewer", got.ID)
 	}
-	// Pair-conditional clause must be present in the response body
-	if !strings.Contains(got.PrimaryPrompt, "Pair") {
-		t.Error("code-reviewer GET missing Pair-conditional clause")
+	if !strings.HasPrefix(got.PrimaryPrompt, "You answer for") {
+		t.Errorf("its text: %q", got.PrimaryPrompt)
 	}
 }
 

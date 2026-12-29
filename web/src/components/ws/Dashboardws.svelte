@@ -43,7 +43,7 @@
   Owns its own --calm-* tokens (two full palettes) so it never collides.
 -->
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import '@xterm/xterm/css/xterm.css';
   import WsPane from './WsPane.svelte';
   import WsStrip from './WsStrip.svelte';
@@ -57,7 +57,7 @@
   import WsProjects from './WsProjects.svelte';
   import AgentSettings from '../v08/AgentSettings.svelte';
   import TeamSettings from '../v08/TeamSettings.svelte';
-  import SpawnWizardV9 from '../v09/SpawnWizardV9.svelte';
+  import AddAgent from './AddAgent.svelte';
   import { registerRoster, agentIdentity } from '../../lib/agentIdentity.js';
   import * as T from './layoutWs.js';
   import AskFirst from './AskFirst.svelte';
@@ -124,9 +124,8 @@
   let fontSize = $state(14);
   let showSettings = $state(''); // the section with which they open, '' when they are closed
   let showProjects = $state(false);
-  let showWizard = $state(false);
   let showStart = $state(false); // the conversation with a new lead, over the panes
-  let wizardTeam = $state('');         // the wizard adds to this team; '' = the person names one
+  let addTo = $state('');              // the team that gets one more agent, '' = none
   // Whether the daemon takes a token. It says so itself on /healthz, null until then.
   // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
   let takesToken = $state(null);
@@ -865,12 +864,11 @@
     editTeam = null;
     editAgent = s;
   }
-  // addAgentTo opens the wizard for one team.
+  // addAgentTo opens the sheet for one more agent in a team.
   function addAgentTo(teamName) {
     closeAllMenus();
     editTeam = null;
-    wizardTeam = teamName;
-    showWizard = true;
+    addTo = teamName;
   }
   function openTeamSettings(teamName, askDelete = false) {
     const t = teams.find((x) => (x.name || x) === teamName) || { name: teamName, topology: 'hub' };
@@ -1043,7 +1041,7 @@
     if (ctxMenu) { ctxMenu = null; return; }
     if (editAgent) { editAgent = null; return; }
     if (editTeam) { editTeam = null; return; }
-    if (showWizard) { onWizardClose(); return; }
+    if (addTo) { onAdded(); return; }
     if (showStart) { showStart = false; return; }
     if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
@@ -1140,6 +1138,10 @@
     if (v) tallest = Math.max(tallest, v.height);
     low = tight && !!v && v.scale < 1.05 && v.height < tallest * 0.75;
   }
+  // What lies over the page scrolls by itself: there the field comes back into sight.
+  $effect(() => {
+    if (phoneFit || low) tick().then(() => { const field = document.activeElement; if (field?.matches('.wizard-overlay :is(input, textarea)')) field.scrollIntoView({ block: 'center' }); });
+  });
   let wide = 0, tallest = 0; // the page without the keyboard
   // While one writes with the keyboard of a phone, what is left of the screen belongs to the
   // agent: the workspaces and the head of the pane come back when the keyboard goes.
@@ -1300,8 +1302,8 @@
     else { needLogin = true; loginError = wrong; }
   }
 
-  // first: the first agent that the wizard started. A phone shows it at once, a desktop has its pane.
-  function onWizardClose(first = '') { showWizard = false; wizardTeam = ''; if (tight) firstNew = first; refresh(); }
+  // name: the agent that was started. A phone shows it at once, a desktop has its pane.
+  function onAdded(name = '') { addTo = ''; if (tight) firstNew = name; refresh(); }
   // The conversation with the lead goes on in Talk.
   async function onLeadStarted(name, team) {
     await refresh(); // Talk offers only the teams that the page knows
@@ -1475,7 +1477,7 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
-          {#if !showWizard && !showStart}<Begin {sessions} onstarted={onLeadStarted} onteam={() => (showWizard = true)} />{/if}
+          {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} />{/if}
         {:else if phoneLeaf}
           <PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />
         {:else if showAgentSelector}
@@ -1557,11 +1559,11 @@
 
     {#if showStart}
       <div class="wizard-overlay" role="dialog" aria-label="New work" style={phoneFit}>
-        <Begin {sessions} onstarted={onLeadStarted} onteam={() => { showStart = false; showWizard = true; }} onclose={() => (showStart = false)} />
+        <Begin {sessions} onstarted={onLeadStarted} onclose={() => (showStart = false)} />
       </div>
     {/if}
-    {#if showWizard}
-      <div class="wizard-overlay" role="dialog" aria-label="Spawn agents" style={phoneFit}><SpawnWizardV9 team={wizardTeam} onclose={onWizardClose} /></div>
+    {#if addTo}
+      <div class="wizard-overlay" role="dialog" aria-label="Add an agent" style={phoneFit}><AddAgent team={addTo} {sessions} onclose={onAdded} /></div>
     {/if}
 
     <!-- #11 reuse v08 editors, opened from agent/team right-click menus -->
@@ -1714,7 +1716,6 @@
   .login-btn { padding: 0.6rem; border: 0; border-radius: 8px; cursor: pointer; background: linear-gradient(135deg, var(--calm-accent), var(--calm-accent-2)); color: #06121f; font-weight: 700; font-size: 0.92rem; }
   .login-btn:hover { filter: brightness(1.06); }
   .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--calm-bg) 70%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
-  .wizard-overlay :global(.wiz) { max-height: min(92vh, 100%); }
 
   /* ===================== SCROLLBARS ===================== */
   .ws-root :global(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
