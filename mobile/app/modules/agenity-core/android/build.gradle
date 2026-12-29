@@ -12,5 +12,5 @@ android {
 }
 
 dependencies {
-  implementation project(':agenity-core-go')
+  implementation project(':agenity-core$go') // the library of mobile/core, see expo-module.config.json
 }
