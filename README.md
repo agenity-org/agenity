@@ -128,7 +128,7 @@ When Agenity stops or is replaced, the agents that ran come back at its next sta
 
 The first page is a setup in four steps. Each one shows what is connected and has a way to add more.
 
-1. **Subscriptions.** Claude, or the address of a model server of your own; other services that take a key are there too. One is enough.
+1. **Subscriptions.** Claude, the GLM Coding Plan, Kimi Code, or the address of a model server of your own; other services that take a key are there too. One is enough.
 2. **Git accounts.** GitHub, GitLab, Gitea or Bitbucket, with a token that the page helps you make. The Git server keeps the code, the tasks and the board, so Agenity needs one. It can bring one of its own, which is connected already: always with `scripts/start.sh`, and without containers when the program [`gitea`](https://docs.gitea.com/installation/install-from-binary) is installed. A GitHub or GitLab of your company is connected at its own address. You can connect several, also two of the same server, such as one for work and one of your own.
 3. **Where agents run.** This installation is chosen already. Your lead uses only the places that you allow.
 4. **Voice.** You can skip it.
@@ -203,6 +203,7 @@ Good for demos and internal use. Known limits:
 
 - A lead with helpers is new. It was tried with OpenCode and Claude Code and a stand-in for the model, in containers and without, and with a real model in a pretended repository, not yet with a real model on real work. A source with a small limit per minute (the free tiers of Groq and Cerebras) cannot lead.
 - One shared sign-in token. There are no user accounts, roles or single sign-on. To use your own sign-in, put a gate in front and give the program `AGENITY_AUTH_MODE=none`. The gate has to pass `/healthz` on too. `scripts/start.sh` and `compose.yaml` do not pass that setting on: add it to the container's environment there. Agenity then checks nobody who comes to the dashboard, so its port must be reachable only through the gate. An agent can reach that port behind the gate, and there it can do all that you can do.
+- Plans for GLM and Kimi are new, and nobody has used them here with a real plan yet.
 - Several Claude subscriptions in shifts are new. They were tried with the real Claude Code, but with made-up subscriptions and a stand-in for Anthropic's servers.
 - Agents on other computers are new. A lead can start one in a Pod of its own on Kubernetes; that was tried in a real cluster with a stand-in for the model. Claude Code and OpenCode run there.
 - The Helm chart starts no agent with its own settings. Switch on a Pod for each agent with `elsewhere.kubernetes.enabled=true` (Kubernetes 1.30 or newer; see `deploy/chart/values.yaml` for the limits and what the Pods reach). Or run the agents beside the daemon in one Pod, not separated from it: set `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws`, use an image that also holds the agents' programs (ours does not), and give that Pod's account no rights in the cluster, because the agents could use them too.

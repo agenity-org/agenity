@@ -152,7 +152,7 @@ func (c Choices) ForAgents() Choices {
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
 		if len(s.Accounts) > 0 && (s.Speech == nil || len(s.Models) > 0) { // what only listens and speaks is for the page
-			s.Speech = nil
+			s.Speech, s.Plan = nil, nil
 			usable[s.ID] = true
 			if _, own := s.Offers[register.Own]; !own {
 				s.Models = slices.Clone(s.Models)

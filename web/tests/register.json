@@ -97,7 +97,7 @@
   {
    "id": "opencode",
    "name": "OpenCode",
-   "about": "An open coding agent for models of many makers. It needs an API key.",
+   "about": "An open coding agent for models of many makers, also with a plan such as those for GLM and Kimi.",
    "speaks": [
     "openai-chat",
     "anthropic-messages",
@@ -112,8 +112,10 @@
     "cerebras": "openai-chat",
     "dashscope": "openai-chat",
     "deepseek": "openai-chat",
+    "glm-plan": "openai-chat",
     "google": "gemini",
     "groq": "openai-chat",
+    "kimi-plan": "anthropic-messages",
     "openai": "openai-chat",
     "openrouter": "openai-chat"
    }
@@ -380,6 +382,39 @@
    "accounts": []
   },
   {
+   "id": "glm-plan",
+   "name": "GLM Coding Plan",
+   "about": "The subscription of Z.AI. Its key works only for the plan, and your agents use it with OpenCode, which Z.AI names as a tool for it.",
+   "account": "glm-plan",
+   "offers": {
+    "openai-chat": "https://api.z.ai/api/coding/paas/v4"
+   },
+   "env": "ZAI_API_KEY",
+   "get_key": "https://z.ai/manage-apikey/apikey-list",
+   "models": [
+    {
+     "id": "glm-5.4",
+     "name": "GLM-5.4",
+     "limits": {},
+     "leads": true
+    },
+    {
+     "id": "glm-5.3",
+     "name": "GLM-5.3",
+     "limits": {}
+    },
+    {
+     "id": "glm-5.3-flash",
+     "name": "GLM-5.3 Flash",
+     "limits": {}
+    }
+   ],
+   "plan": {
+    "form": "glm"
+   },
+   "accounts": []
+  },
+  {
    "id": "google",
    "name": "Google Gemini API",
    "account": "google-api",
@@ -429,6 +464,36 @@
      }
     }
    ],
+   "accounts": []
+  },
+  {
+   "id": "kimi-plan",
+   "name": "Kimi Code",
+   "about": "The coding subscription of Kimi, outside of China. Your agents use it with OpenCode, for which Kimi has a guide.",
+   "account": "kimi-plan",
+   "offers": {
+    "anthropic-messages": "https://api.kimi.ai/coding"
+   },
+   "env": "KIMI_API_KEY",
+   "get_key": "https://www.kimi.com/code",
+   "models": [
+    {
+     "id": "k3.1-pro",
+     "name": "Kimi K3.1 Pro",
+     "context": 262144,
+     "limits": {},
+     "leads": true
+    },
+    {
+     "id": "k3.2-flash",
+     "name": "Kimi K3.2 Flash",
+     "context": 1048576,
+     "limits": {}
+    }
+   ],
+   "plan": {
+    "form": "kimi"
+   },
    "accounts": []
   },
   {

@@ -46,10 +46,10 @@
           </div>
         {/if}
       {/each}
-      {#if !s.five_hours && !s.week}<p class="hint">Claude Code says how full it is once an agent works on it.</p>{/if}
+      {#if !s.five_hours && !s.week}<p class="hint">You see how full it is once an agent works on it.</p>{/if}
     </section>
   {:else}
-    <p class="hint">There is no Claude subscription here.</p>
+    <p class="hint">There is no subscription here.</p>
   {/each}
   {#if e.subscriptions.length > 1}<p class="hint">{e.hands_over_by_itself ? 'Agents on one that is nearly full hand over to the next one by themselves.' : 'Agents stay on their subscription. You can change that under “Accounts & Providers”.'}</p>{/if}
 

@@ -4,6 +4,24 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-30
+
+**What to do:** nothing. To use a plan for GLM or Kimi, connect it in the settings under "Accounts & Providers".
+
+### Added
+
+- **Your subscriptions for GLM and Kimi work beside Claude.** Connect the GLM Coding Plan or Kimi Code with the key of the plan. The page says how full the five
+  hours and the week are, and you say what each plan is for, as for Claude.
+- **Agents hand over between makers.** When a subscription is nearly used up, its agents go on with another one of the same maker, and else with one of another
+  maker, on a model that fits the work. A lead goes only to a model that can lead, or to a plan that you gave to leads. When nothing has room, they pause and go on by themselves.
+  Back at a maker where the work was before, it goes on with the model that was chosen there.
+- A key that the maker of a plan does not accept is said at once, before it is stored.
+- A file in the register can add a plan of a maker that answers in one of the known forms (`plan`).
+
+### Fixed
+
+- A lead that took over kept the model of the one before it in its settings. After a restart it would have started with that one.
+
 ## [0.28.0] — 2026-12-30
 
 **What to do:** nothing. A file of your own in the register may still have a number of `skills` for a model; it does not count any more.

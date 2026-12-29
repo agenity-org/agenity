@@ -1,8 +1,9 @@
 <!--
   SetupModels: the subscriptions that agents work with, and a way to add one. It is the first
-  step of the setup, and the same part of the settings. Services that take a key are there for
-  who has one, and stand behind the subscriptions. Which sources there are says
-  the register; an address of one's own becomes one (POST /api/v1/setup/models).
+  step of the setup, and the same part of the settings. A plan of another maker comes with a key
+  of its own and stands beside Claude: the agents of all of them hand over to each other. Other
+  services that take a key are there for who has one, and stand behind the subscriptions. Which
+  sources there are says the register; an address of one's own becomes one (POST /api/v1/setup/models).
 
   Props:
     onchange()   an account came, went or was connected again
@@ -21,7 +22,7 @@
   const CLAUDE = 'claude', OWN = 'own';
   let register = $state(EMPTY);
   let vault = $state([]);
-  let claude = $state([]);
+  let claude = $state([]); // the subscriptions, also the plans of other makers: those have a maker
   let handOver = $state(true); // agents hand over to the next subscription by themselves
   let known = $state(false);
   let error = $state('');
@@ -68,27 +69,35 @@
   const rows = $derived.by(() => {
     const places = register.places.map((p) => p.account).filter(Boolean); // they stand in their own step
     const added = (account) => account.startsWith('own-');
+    const known = new Set(claude.map((a) => a.id));
     return [
-      ...claude.map((a) => ({
+      ...claude.filter((a) => a.maker).map((a) => ({
+        id: a.id, name: a.label, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Its key is not accepted any more' : 'Connected', about: a.plan,
+        installation: a.id.startsWith('installation:'),
+        remove: async () => { await ask(`/vault/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
+      })),
+      ...claude.filter((a) => !a.maker).map((a) => ({
         id: a.id, name: a.label, again: a.id, claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
         about: ['Claude', a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
         // The one of this computer a person ends in their own terminal.
         remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
-      ...vault.filter((v) => !places.includes(v.provider)).map((v) => ({
+      ...vault.filter((v) => !places.includes(v.provider) && !known.has(v.id)).map((v) => ({
         id: v.id, name: v.label || v.id, about: register.providers.find((p) => p.account === v.provider)?.name ?? v.provider_label ?? v.provider,
         remove: async () => {
           await ask(added(v.provider) ? `/setup/models/${encodeURIComponent(v.provider)}` : `/vault/${encodeURIComponent(v.id)}`, 'DELETE');
           await changed('');
         },
       })),
-      ...ofInstallation(register).map((a) => ({ id: a.id, name: a.provider_label, installation: true })),
+      ...ofInstallation(register).filter((a) => !known.has(a.id)).map((a) => ({ id: a.id, name: a.provider_label, installation: true })),
     ].map((row) => (row.about === row.name ? { ...row, about: '' } : row));
   });
 
   const sources = $derived(register.providers
     .filter((p) => takesKey(p) && p.account !== 'github-pat' && !p.id.startsWith('own-') && (p.models?.length || !p.speech))
     .sort((a, b) => a.name.localeCompare(b.name)));
+  const plans = $derived(sources.filter((s) => s.plan));
+  const services = $derived(sources.filter((s) => !s.plan));
 
   let open = $state(false);
   let others = $state(false); // the services that take a key are shown
@@ -189,14 +198,17 @@
   {#if known && adding}
     <div class="choices" role="group" aria-label="What do you want to connect?">
       <button class="choice" type="button" disabled={busy} aria-pressed={what === CLAUDE} onclick={() => choose(CLAUDE)}>Claude <small>your subscription</small></button>
+      {#each plans as s (s.id)}
+        <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>your subscription</small></button>
+      {/each}
       <button class="choice" type="button" disabled={busy} aria-pressed={what === OWN} onclick={() => choose(OWN)}>An address of your own <small>models in your company</small></button>
     </div>
-    {#if sources.length}
-      <p><button class="link" type="button" aria-expanded={others} onclick={() => { others = !others; if (source) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</button></p>
+    {#if services.length}
+      <p><button class="link" type="button" aria-expanded={others} onclick={() => { others = !others; if (source && !source.plan) what = ''; }}>{others ? 'Fewer' : 'Other model services'}</button></p>
     {/if}
     {#if others}
       <div class="choices" role="group" aria-label="Other model services">
-        {#each sources as s (s.id)}
+        {#each services as s (s.id)}
           <button class="choice" type="button" disabled={busy} aria-pressed={what === s.id} onclick={() => choose(s.id)}>{s.name} <small>a key</small></button>
         {/each}
       </div>
@@ -229,10 +241,10 @@
       <form class="form" onsubmit={saveKey}>
         <h3>{source.name}</h3>
         {#if source.about}<p>{source.about}</p>{/if}
-        {#if source.get_key}<p><a class="link" href={source.get_key} target="_blank" rel="noreferrer">Get a key there</a></p>{/if}
+        {#if source.get_key}<p><a class="link" href={source.get_key} target="_blank" rel="noreferrer">{source.plan ? 'The key of your plan is there' : 'Get a key there'}</a></p>{/if}
         <label class="field">The key for {source.name} <input type="password" bind:value={key} placeholder="paste the key" autocomplete="off" /></label>
         {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
-        <div class="buttons"><button class="main" disabled={busy || !key.trim()}>{busy ? 'Saving…' : 'Save key'}</button></div>
+        <div class="buttons"><button class="main" disabled={busy || !key.trim()}>{busy ? 'Saving…' : source.plan ? 'Connect' : 'Save key'}</button></div>
       </form>
     {/if}
   {/if}

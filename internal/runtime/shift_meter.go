@@ -140,10 +140,12 @@ func (r *Runtime) readMeters(now time.Time, halts map[*SessionInfo]*Halt) (on ma
 	var all []agent
 	r.mu.Lock()
 	for _, d := range r.desired {
-		if d.state != stateRuns || !register.IsClaude(d.spec.AgentSlug) || d.spec.ClaudeAccount == "" {
+		if d.state != stateRuns || d.spec.ClaudeAccount == "" {
 			continue
 		}
-		all = append(all, agent{d.id, d.spec.ClaudeAccount, d.home, d.start})
+		if register.IsClaude(d.spec.AgentSlug) { // of the others the maker says it, see plans.go
+			all = append(all, agent{d.id, d.spec.ClaudeAccount, d.home, d.start})
+		}
 		if r.worksLocked(d, now) {
 			on[d.spec.ClaudeAccount] = append(on[d.spec.ClaudeAccount], d.id)
 		}
@@ -231,6 +233,7 @@ func (r *Runtime) quietLocked(d *desired, now time.Time) time.Duration {
 // Subscription is an account as the page shows it.
 type Subscription struct {
 	ClaudeAccount
+	Maker  string   `json:"maker,omitempty"`      // the source, of a plan of another maker than Anthropic
 	Use    string   `json:"use"`                  // see ForLeads
 	Five   *FullOf  `json:"five_hours,omitempty"` // not there while nobody said how full it is
 	Week   *FullOf  `json:"week,omitempty"`
@@ -245,18 +248,25 @@ type FullOf struct {
 	Reset *time.Time `json:"reset,omitempty"` // then it is fresh again
 }
 
-// Subscriptions are the accounts in the order of ClaudeAccounts, and whether agents hand over
-// by themselves.
+// Subscriptions are the accounts of Claude in the order of ClaudeAccounts, then the plans of
+// other makers, and whether agents hand over by themselves.
 func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 	now := time.Now()
 	all = []Subscription{}
-	accounts, rooms := r.ClaudeAccounts(), r.rooms(now)
+	rooms := r.rooms(now)
+	for _, a := range r.ClaudeAccounts() {
+		all = append(all, Subscription{ClaudeAccount: a})
+	}
+	for _, a := range r.planAccounts() {
+		all = append(all, Subscription{ClaudeAccount: a.ClaudeAccount, Maker: a.of.ID})
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	fullest, lead, most := "", false, -1.0
-	for _, a := range accounts {
-		m := r.shifts.meterOf(a.ID)
-		s := Subscription{ClaudeAccount: a, Use: r.shifts.Use[a.ID]}
+	for i := range all {
+		s := &all[i]
+		m := r.shifts.meterOf(s.ID)
+		s.Use = r.shifts.Use[s.ID]
 		for q, to := range map[*quota]**FullOf{&m.Five: &s.Five, &m.Week: &s.Week} {
 			if used, known := q.used(now); known {
 				*to = &FullOf{Used: used}
@@ -267,7 +277,7 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 		}
 		leads := false
 		for _, d := range r.desired {
-			if d.spec.ClaudeAccount == a.ID && register.IsClaude(d.spec.AgentSlug) && !d.stopped && d.state != stateOff && d.led == "" {
+			if d.spec.ClaudeAccount == s.ID && !d.stopped && d.state != stateOff && d.led == "" {
 				s.Agents = append(s.Agents, d.spec.Name)
 				s.Moves = s.Moves || d.shift != nil
 				leads = leads || r.leadsNowLocked(d)
@@ -275,9 +285,8 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 		}
 		slices.Sort(s.Agents)
 		if used, _, _ := m.used(now); len(s.Agents) > 0 && used > most && s.Use != ForItself {
-			fullest, lead, most = a.ID, leads, used
+			fullest, lead, most = s.ID, leads, used
 		}
-		all = append(all, s)
 	}
 	if fullest != "" {
 		next := r.next(rooms, fullest, lead)

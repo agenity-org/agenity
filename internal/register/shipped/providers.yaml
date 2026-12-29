@@ -64,6 +64,37 @@ models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0
     measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95}
     limits: {together: 500}
 ---
+# Plans: a subscription with a key of its own. Read on the makers' pages on 29 December 2026,
+# and not measured here yet. The strongest model stands first.
+version: agenity.org/v1
+kind: provider
+id: glm-plan
+name: GLM Coding Plan
+about: The subscription of Z.AI. Its key works only for the plan, and your agents use it with OpenCode, which Z.AI names as a tool for it.
+account: glm-plan
+offers: {openai-chat: "https://api.z.ai/api/coding/paas/v4"}
+env: ZAI_API_KEY
+get_key: https://z.ai/manage-apikey/apikey-list
+plan: {ask: "https://api.z.ai/api/monitor/usage/quota/limit", form: glm}
+models:
+  - {id: glm-5.4, name: GLM-5.4, leads: true}
+  - {id: glm-5.3, name: GLM-5.3}
+  - {id: glm-5.3-flash, name: GLM-5.3 Flash}
+---
+version: agenity.org/v1
+kind: provider
+id: kimi-plan
+name: Kimi Code
+about: The coding subscription of Kimi, outside of China. Your agents use it with OpenCode, for which Kimi has a guide.
+account: kimi-plan
+offers: {anthropic-messages: "https://api.kimi.ai/coding"}
+env: KIMI_API_KEY
+get_key: https://www.kimi.com/code
+plan: {ask: "https://api.kimi.ai/coding/v1/usages", form: kimi}
+models: # which ones and how much context depends on the size of the plan
+  - {id: k3.1-pro, name: Kimi K3.1 Pro, context: 262144, leads: true}
+  - {id: k3.2-flash, name: Kimi K3.2 Flash, context: 1048576}
+---
 version: agenity.org/v1
 kind: provider
 id: google

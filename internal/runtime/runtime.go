@@ -179,7 +179,8 @@ type SessionInfo struct {
 	// ClaudeTokenID is the account that was picked, as in SpawnSpec. Empty when it
 	// gave way to another.
 	ClaudeTokenID string `json:"claude_token_id,omitempty"`
-	// ClaudeAccount is the Claude account that the agent runs on, see ClaudeAccounts.
+	// ClaudeAccount is the subscription that the agent runs on: an account of Claude, see
+	// ClaudeAccounts, or a plan of another maker (plans.go).
 	ClaudeAccount string `json:"claude_account,omitempty"`
 	claudeHome    string // see Runtime.claudeHome
 
@@ -1026,6 +1027,7 @@ type SpawnSpec struct {
 	ClaudeAccount string
 
 	account    string  // the Claude account for this start, once it is chosen. See chooseAccount.
+	plan       string  // the same for a plan of another maker, see choosePlan
 	claudeHome string  // see Runtime.claudeHome
 	place      string  // see placeLocked
 	key        apiKey  // set once the variables of the agent are settled. See keepSignIn.
@@ -1150,6 +1152,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 			r.waitsForSignIn(d, agentHomeDir, spec)
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
+	}
+	if err := r.choosePlan(&spec); err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
 	r.followTalks()
 	var claudeEnv []string
@@ -1395,7 +1400,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		ContainerRuntime: r.containerRuntime.Name(),
 		AgentHomeDir:     agentHomeDir,
 		ClaudeTokenID:    pickToKeep(spec.AgentSlug, spec.ClaudeTokenID, spec.account),
-		ClaudeAccount:    spec.account,
+		ClaudeAccount:    cmp.Or(spec.account, spec.plan),
 		claudeHome:       spec.claudeHome,
 		ClaudeUUID:       talk.id,
 		CameBack:         spec.cameBack,

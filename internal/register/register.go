@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/quota"
 	"gopkg.in/yaml.v3"
 )
 
@@ -117,6 +118,15 @@ type Provider struct {
 	KeyFile string `yaml:"key_file" json:"-"`
 	// Speech says what it does for a conversation aloud.
 	Speech *Speech `yaml:"speech" json:"speech,omitempty"`
+	// Plan stands with a subscription that comes with a key. Its limits fill up and are fresh
+	// again, and its agents hand over as those on Claude do (docs/adr/0017).
+	Plan *Plan `yaml:"plan" json:"plan,omitempty"`
+}
+
+// Plan is where the maker of a subscription says how full its limits are.
+type Plan struct {
+	Ask  string `yaml:"ask" json:"-"`     // the address, asked with the key of the plan
+	Form string `yaml:"form" json:"form"` // of the answer, see internal/quota
 }
 
 // Speech is a source that writes down what a person says, reads out what an agent writes, or
@@ -661,6 +671,9 @@ func (p Provider) check() error {
 		if i := slices.IndexFunc(s.Languages, func(l string) bool { return !isLanguage.MatchString(l) }); i >= 0 {
 			return fmt.Errorf("%s: speech.languages: %q, want two or three small letters, such as en", p.ID, s.Languages[i])
 		}
+	}
+	if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || p.Offers[Own] != "" || p.Env == "") {
+		return fmt.Errorf("%s: plan needs ask, an address, and form, one of %s, and a source that takes a key", p.ID, strings.Join(slices.Sorted(maps.Keys(quota.Forms)), ", "))
 	}
 	for _, m := range p.Models {
 		if m.ID == "" || strings.ContainsAny(m.ID, " \t\n") {

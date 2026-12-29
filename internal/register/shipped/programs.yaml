@@ -16,7 +16,7 @@ version: agenity.org/v1
 kind: program
 id: opencode
 name: OpenCode
-about: An open coding agent for models of many makers. It needs an API key.
+about: An open coding agent for models of many makers, also with a plan such as those for GLM and Kimi.
 adapter: opencode
 # Without it, all OpenCode agents of one home share the background server of the first one, and
 # with it the credential, the keys and the settings of that agent. It is there since 2.0.
