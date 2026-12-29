@@ -244,3 +244,18 @@ func TestTheChatSaysWhatItsAgentDoes(t *testing.T) {
 		t.Errorf("the chats: %+v", by)
 	}
 }
+
+func TestTheListShowsAMessageWithoutTheSignsOfMarkdown(t *testing.T) {
+	for text, want := range map[string]string{
+		"## Done\n\nThe **page** has a `title`:\n\n1. blue\n2. large\n- and a line": "Done The page has a title: 1. blue 2. large and a line",
+		"```go\nx := 2 * y\n```": "x := 2 * y",
+		"a-b * c > d # e":          "a-b * c > d # e",
+	} {
+		if got := beginning(text); got != want {
+			t.Errorf("%q: %q, not %q", text, got, want)
+		}
+	}
+	if got := []rune(beginning(strings.Repeat("é", 200))); len(got) != 141 || got[140] != '…' {
+		t.Errorf("%d letters", len(got))
+	}
+}

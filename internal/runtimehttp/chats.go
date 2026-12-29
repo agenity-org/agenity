@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -270,9 +271,12 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 	return out
 }
 
+// signs are those of Markdown: a list that shows one line of a message has no use for them.
+var signs = regexp.MustCompile("(?m)```[a-z]*|^\\s*(?:#+|[-*+]|>)\\s+|\\*\\*|`")
+
 // beginning is what the list of the chats shows of a message.
 func beginning(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
+	text = strings.Join(strings.Fields(signs.ReplaceAllString(text, "")), " ")
 	if short := []rune(text); len(short) > 140 {
 		return string(short[:140]) + "…"
 	}

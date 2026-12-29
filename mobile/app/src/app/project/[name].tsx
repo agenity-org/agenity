@@ -7,6 +7,7 @@ import { Bar, Card, Foot, LineNote, Round, Row, Title } from '../../parts/basics
 import { Face } from '../../parts/Face';
 import { Head } from '../../parts/Head';
 import { Way } from '../../parts/Way';
+import { runsOn } from '../../names';
 import { loadProgress, loadRaci, titleOf, useApp, type Raci, type Ticket } from '../../store';
 import { styles } from '../../theme';
 import { COLUMNS, isIn, size, worked } from '../../work';
@@ -100,7 +101,7 @@ export default function Project() {
   );
 }
 
-const modelOf = (r: Raci | undefined, name: string) => { const w = r?.who.find((x) => x.name === name); return (w?.model || w?.program || '').split('/').pop() ?? ''; };
+const modelOf = (r: Raci | undefined, name: string) => { const w = r?.who.find((x) => x.name === name); return runsOn(w?.model, w?.program); };
 /** A row of the matrix in words: a phone is too narrow for the letters. */
 function partsOf(parts: Record<string, string>, raci: Raci) {
   const called = (n: string) => (n === 'person' ? 'you' : n === raci.lead ? 'the Tech Lead' : n);
