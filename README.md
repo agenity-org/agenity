@@ -212,7 +212,7 @@ Good for demos and internal use. Known limits:
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
 - Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. They find each other over the hub `signal.openova.io`, which sees that two of them talk, not what they say; `--hub-url` names another one, such as your own (`cmd/chepherd-hub`).
 - Messages between agents carry text only.
-- The iOS and Android apps are pre-release.
+- The phone app is new and in no app store yet: you build it yourself ([mobile/app](mobile/app/README.md)). It cannot tell you anything while it is closed. The hub `signal.openova.io` has to run this version too before phones find their Agenity over it; until then name one of your own with `--hub-url`.
 
 [OpenOva](https://github.com/openova-io/openova/tree/main/products/agenity) packages Agenity for its platform and puts its own sign-in in front.
 
@@ -223,7 +223,8 @@ Good for demos and internal use. Known limits:
 | `cmd/`, `internal/` | The runtime (Go): sessions, agent tools, A2A, storage |
 | `cmd/chepherd-hub/` | The hub over which Agenities find each other |
 | `web/` | The dashboard (Astro, Svelte) |
-| `relay/`, `mobile/` | The relay and the phone apps |
+| `mobile/` | The phone app, and the Go code of its line |
+| `relay/` | A relay for `agenity rc` |
 | `deploy/chart/` | A Helm chart |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 

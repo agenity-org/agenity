@@ -1,0 +1,42 @@
+# The phone app
+
+One app for iPhone and Android: the chats with your agents, how far your projects are, and the live
+conversation. The screens are written once with [Expo](https://docs.expo.dev) (React Native); the
+line to Agenity is the Go code in [`mobile/core`](../core), the same on both kinds of phones. Why it
+is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
+
+| Folder | What it is |
+|---|---|
+| `src/app/` | The screens; a file is an address |
+| `src/store.ts` | What the phone knows, and every question to Agenity |
+| `src/voice/` | The conversation aloud, with the ear and the voice of the phone |
+| `src/line/`, `modules/agenity-core/` | The door to `mobile/core` |
+| `tests/` | The screens in a browser, against a stand-in for Agenity |
+
+What the page and the phone work out alike (the progress of a project, the text that a voice reads)
+stands in `web/src/lib`.
+
+## Check it
+
+```sh
+npm ci
+npm run check   # the types
+npm run web && npm test   # the screens in a browser: needs Playwright's Chromium
+```
+
+## Build it
+
+**Android** needs Go, Java 17 and the Android kit with its NDK:
+
+```sh
+bash scripts/core.sh android
+npx expo prebuild --platform android
+cd android && ./gradlew assembleRelease   # signed with the key of a trial
+```
+
+**iPhone** needs a Mac with Xcode 26. The script brings what else is missing:
+
+```sh
+bash scripts/ios-build.sh               # out/Agenity.ipa, not signed
+bash scripts/ios-build.sh --simulator   # out/Agenity.app
+```

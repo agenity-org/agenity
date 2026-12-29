@@ -44,7 +44,7 @@ function Project({ name }: { name: string }) {
       </View>
       {p?.all ? <Bar part={p.done / p.all} /> : null}
       <Text style={s.says}>
-        {p?.all ? <><Text style={s.strong}>{p.done} of {p.all}</Text> {p.unit} done{works ? ` · ${works} in work` : ''}</> : progress ? (progress.error ? 'Its tickets cannot be read now.' : 'No tickets yet') : ' '}
+        {p?.all ? <><Text style={s.strong}>{p.done} of {p.all}</Text> {p.unit} done{works ? ` · ${works} in progress` : ''}</> : progress ? (progress.error ? 'Its tickets cannot be read now.' : 'No tickets yet') : ' '}
         {fresh ? <Text style={s.asks}> · {fresh} new for you</Text> : null}
       </Text>
     </Pressable>
