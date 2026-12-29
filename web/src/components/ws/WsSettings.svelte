@@ -12,6 +12,7 @@
   import WsCosts from './WsCosts.svelte';
   import WsSkills from './WsSkills.svelte';
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
+  import WsPhones from './WsPhones.svelte';
   import WsRoles from './WsRoles.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
@@ -77,6 +78,7 @@
     ] },
     { title: 'What you have', items: [
       { id: 'accounts', label: 'Accounts', icon: 'person' },
+      { id: 'phones', label: 'Phones', icon: 'phone' },
       { id: 'costs', label: 'Costs and limits', icon: 'costs' },
     ] },
     { title: 'Your agents', items: [
@@ -190,6 +192,9 @@
             <Part onchange={setupChanged} />
           </section>
         {/each}
+      {:else if section === 'phones'}
+        <WsPhones />
+
       {:else if section === 'costs'}
         <WsCosts />
       {:else if section === 'roles'}

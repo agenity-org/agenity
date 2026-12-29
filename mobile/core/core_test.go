@@ -1,0 +1,268 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pion/webrtc/v4"
+
+	"github.com/agenity-org/agenity/internal/phones"
+	"github.com/agenity-org/agenity/internal/rooms"
+)
+
+func TestMain(m *testing.M) {
+	servers = []webrtc.ICEServer{{}} // nobody is asked for the way
+	pauses = []time.Duration{0, 50 * time.Millisecond, 200 * time.Millisecond}
+	os.Exit(m.Run())
+}
+
+// home is an Agenity that phones reach over a hub, both on this machine.
+type home struct {
+	*phones.Phones
+	o      phones.Options
+	hub    atomic.Pointer[rooms.Hub]
+	url    string
+	breaks func()
+	news   chan string // is sent on the stream of the events
+}
+
+func newHome(t *testing.T) *home {
+	t.Helper()
+	h := &home{news: make(chan string, 8)}
+	h.hub.Store(rooms.NewHub())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.hub.Load().ServeHTTP(w, r) }))
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+	h.url, h.breaks = srv.URL, srv.CloseClientConnections
+	h.o = phones.Options{Dir: t.TempDir(), Hub: srv.URL, ICE: servers}
+	h.starts(t)
+	t.Cleanup(func() { h.Close() })
+	return h
+}
+
+func (h *home) starts(t *testing.T) {
+	t.Helper()
+	p, err := phones.New(h.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Phones = p
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Name string }
+		is, known := p.Asking(r.Context())
+		if json.NewDecoder(r.Body).Decode(&a) != nil || !known || p.Name(is.ID, a.Name) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	mux.HandleFunc("GET /who", func(w http.ResponseWriter, r *http.Request) {
+		is, _ := p.Asking(r.Context())
+		_, _ = io.WriteString(w, is.Name)
+	})
+	mux.HandleFunc("POST /echo", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.Copy(w, r.Body)
+	})
+	mux.HandleFunc("GET /api/v1/events/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case one := <-h.news:
+				fmt.Fprint(w, one)
+				w.(http.Flusher).Flush()
+			}
+		}
+	})
+	go p.Serve(mux)
+}
+
+func (h *home) code(t *testing.T) string {
+	t.Helper()
+	link, _, _, err := h.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsCode(link) || !strings.HasPrefix(link, h.url+"/phone#") {
+		t.Fatalf("this is no code: %s", link)
+	}
+	return link
+}
+
+// heard keeps what the app hears.
+type heard struct {
+	states chan string
+	events chan string
+}
+
+func (h heard) State(state, why string) { h.states <- state + "|" + why }
+func (h heard) Event(kind, data string) { h.events <- kind + "|" + data }
+
+func opens(t *testing.T, connection string) (*Phone, heard) {
+	t.Helper()
+	h := heard{make(chan string, 100), make(chan string, 100)}
+	p, err := Open(connection, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p, h
+}
+
+func waits(t *testing.T, from chan string, want string) string {
+	t.Helper()
+	late := time.After(40 * time.Second)
+	for {
+		select {
+		case one := <-from:
+			if strings.HasPrefix(one, want) {
+				return one
+			}
+		case <-late:
+			t.Fatalf("%q did not come", want)
+		}
+	}
+}
+
+func asks(t *testing.T, p *Phone, method, path, body, want string) {
+	t.Helper()
+	a, err := p.Ask(method, path, body)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	if a.Text() != want {
+		t.Fatalf("%s %s: %d %q, not %q", method, path, a.Status, a.Text(), want)
+	}
+}
+
+func TestAPhoneComesInOnceWithTheCodeAndThenWithItsKey(t *testing.T) {
+	h := newHome(t)
+	link := h.code(t)
+	connection, err := Connect(link, "  My\nphone ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(connection, "token\":\"") && !strings.Contains(connection, `"token":""`) {
+		t.Error("the code is kept, and is not needed any more")
+	}
+	if all := h.List(); len(all) != 1 || all[0].Name != "My phone" {
+		t.Fatalf("the phones are %+v", all)
+	}
+	if _, err := Connect(link, "another one"); err == nil || !strings.Contains(err.Error(), "used already") && !strings.Contains(err.Error(), "does not answer") {
+		t.Errorf("the code works a second time: %v", err)
+	}
+
+	p, says := opens(t, connection)
+	waits(t, says.states, Up)
+	asks(t, p, "GET", "/who", "", "My phone")
+	asks(t, p, "POST", "/echo", strings.Repeat("ş", 300_000), strings.Repeat("ş", 300_000))
+	h.news <- "event: chats\ndata: {}\n\n"
+	waits(t, says.events, "chats|{}")
+	h.news <- "data: {\"a\":\ndata: 1}\n\n"
+	waits(t, says.events, "message|{\"a\":\n1}")
+
+	// Agenity starts again, and nobody does anything on the phone.
+	h.Close()
+	waits(t, says.states, Calling)
+	h.starts(t)
+	waits(t, says.states, Up)
+	asks(t, p, "GET", "/who", "", "My phone")
+
+	// The app leaves the screen and comes back.
+	p.Sleep()
+	for end := time.Now().Add(10 * time.Second); h.List()[0].Here; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the phone sleeps, and its line is still there")
+		}
+	}
+	p.Wake()
+	asks(t, p, "GET", "/who", "", "My phone")
+
+	// The person takes it out.
+	if was, err := h.Remove(h.List()[0].ID); !was || err != nil {
+		t.Fatal(was, err)
+	}
+	if one := waits(t, says.states, Out); !strings.Contains(one, "Connect it again") {
+		t.Errorf("the phone does not say what to do: %s", one)
+	}
+	if _, err := p.Ask("GET", "/who", ""); err == nil {
+		t.Error("a phone that is out can still ask")
+	}
+	// Also after Agenity has started again.
+	h.Close()
+	h.starts(t)
+	if len(h.List()) != 0 {
+		t.Error("the phone is back")
+	}
+}
+
+func TestWhatIsKeptOfThePhonesIsForNobodyElse(t *testing.T) {
+	h := newHome(t)
+	h.code(t)
+	if _, err := os.Stat(filepath.Join(h.o.Dir, "phones.json")); err == nil {
+		t.Error("a code that waits is written down")
+	}
+	if _, err := Connect(h.code(t), "a"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Stat(filepath.Join(h.o.Dir, "phones.json"))
+	if err != nil || f.Mode().Perm() != 0o600 {
+		t.Errorf("the file is %v, %v", f, err)
+	}
+}
+
+func TestANewCodeEndsTheOneBefore(t *testing.T) {
+	h := newHome(t)
+	old := h.code(t)
+	now := h.code(t)
+	if _, err := Connect(old, "old"); err == nil {
+		t.Error("the old code still works")
+	}
+	if _, err := Connect(now, "now"); err != nil {
+		t.Errorf("the new one does not: %v", err)
+	}
+}
+
+func TestAWrongCodeIsSaidInWords(t *testing.T) {
+	for _, link := range []string{"", "https://example.org", "https://hub.example/phone#abc", "https://hub.example/phone#e30"} {
+		if IsCode(link) {
+			t.Errorf("%q is a code", link)
+		}
+		if _, err := Connect(link, "a"); err == nil || !strings.Contains(err.Error(), "Settings, then Phones") {
+			t.Errorf("%q: %v", link, err)
+		}
+	}
+	if _, err := Open("{}", heard{}); err == nil {
+		t.Error("nothing is enough for a connection")
+	}
+}
+
+// Without the hub there is no way, and the phone says so and goes on trying.
+func TestThePhoneWaitsForTheHub(t *testing.T) {
+	h := newHome(t)
+	connection, err := Connect(h.code(t), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := h.hub.Load()
+	h.Close() // nobody keeps the room
+	h.hub.Store(rooms.NewHub())
+	p, says := opens(t, connection)
+	if one := waits(t, says.states, Away); !strings.Contains(one, "Is it running") {
+		t.Errorf("the phone says %s", one)
+	}
+	h.hub.Store(real)
+	h.starts(t)
+	waits(t, says.states, Up)
+	asks(t, p, "GET", "/who", "", "a")
+}
