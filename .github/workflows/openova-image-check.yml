@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         ref:
-          - openova-0.28.0-b7d4b545@sha256:1b28814c6d6fbe8b34c9d7629653c36ab50c920140f7fb3a93add5cd4921f39f
           - openova-0.29.0-0f17f3a0@sha256:73c2c20207cac723922d4666e3a7458f258a233e965545a2ddf768cbf9db4737
+          - openova-0.31.0-8ce3cade@sha256:08ffb94fcf37fbf5bb247e4e2907d0c9f85142eba325b6b4fe25016b5c7eb6bf
     permissions: {contents: read, packages: read}
     env:
       REF: "ghcr.io/agenity-org/agenity:${{ matrix.ref }}"
