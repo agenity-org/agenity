@@ -25,6 +25,9 @@ there are. There are no templates; a person who wants one more agent says what i
 **3. What an agent may do is another question.** It follows from its rights (`internal/runtime/standing.go`): who only looks at the work of
 others has the rights of a reviewer, and whoever has other roles too those of a worker.
 
+Whoever wrote a change does not check it, and who checks it runs on a model of another maker when there is one: the same model overlooks its
+own mistakes. The lead sees to that.
+
 **4. The skills follow from the roles and the model.** Each role names the skills that help with it. The register says how many a model gets: the
 newest Claude models none, because they do this well without, others up to three
 ([0004](0004-skills-by-the-model-and-the-piece-of-work.md)).

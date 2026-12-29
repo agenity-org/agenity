@@ -92,7 +92,9 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await expect(sheet(page).getByRole('heading')).toHaveText('Add an agent to default');
   const r = await fetch(`http://localhost:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'bob', agent: 'sovereign-shell', team: 'solo', roles: ['qa-engineer'], beside: 'ann' }) });
   expect(r.status, await r.clone().text()).toBe(201);
-  expect(await r.json()).toMatchObject({ team: 'solo', role: 'tester', roles: ['qa-engineer'], cwd: a.work });
+  expect(await r.json()).toMatchObject({ team: 'solo', role: 'qa-engineer', cwd: a.work });
+  const { agents } = await (await fetch(`http://localhost:${a.port}/api/v1/economy`)).json();
+  expect(agents.find((one: any) => one.name === 'bob')).toMatchObject({ roles: ['qa-engineer'] });
 });
 
 test('a fifth agent is shown by a click on its name', async ({ page }) => {
