@@ -28,7 +28,7 @@ no-credit-card) options, how each authenticates, and how to add them.
   one account → one agent. (Multi-accounting one workload across several accounts to
   pool quota violates provider ToS — don't.)
 - **API-key → vault → env** (Groq, Cerebras; optional for Gemini/Qwen): paste the key
-  in the spawn wizard's **"+ Add key"** (or `POST /api/v1/vault {provider, env_var,
+  in the setup or in the settings under **"Accounts & Providers"** (or `POST /api/v1/vault {provider, env_var,
   label, value}`); it's injected as the env var at spawn.
 
 Vault provider ids: `google-api`→`GEMINI_API_KEY`, `groq-api`→`GROQ_API_KEY`,
@@ -39,7 +39,7 @@ OAuth creds-file providers `gemini-oauth`/`qwen-oauth`/`copilot-oauth`.
 
 **Done + verified:**
 - All 5 flavors builtin (agentcatalog), CLIs installed in the agent image (node 22),
-  guided no-credit-card signup in the spawn wizard.
+  guided no-credit-card signup on the page.
 - Flavor-aware **briefing + embedded skills + team canon + MCP config** written to each
   CLI's native file (`CLAUDE.md`/`GEMINI.md`/`QWEN.md`/`AGENTS.md`/`copilot-instructions.md`;
   `.mcp.json`/`settings.json`/`opencode.json`/`mcp-config.json`) — verified with real bytes.

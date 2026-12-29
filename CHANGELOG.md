@@ -4,6 +4,36 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+**What to do:** nothing. Agents that you have keep their work and their rights. If agents of two projects have to write to each other, open a
+channel between their teams with the tool `agenity.grant_channel`: without one they no longer see each other.
+
+### Added
+
+- **Roles are not agents.** One agent can carry all roles, or many share them: the lead has every role that no helper has, gives one away with the
+  start of a helper, and has it back when that one is gone. There are eleven. "Generalist" and "Full-Stack Developer" are gone: an agent has both
+  roles instead.
+- **A new role, the Finance Manager.** It sees to it that the work costs as little as possible for the quality it needs: how full each subscription is, for how long
+  it lasts, and which model is worth it for which piece. You see the same in "Settings", "Costs and limits".
+- **Every agent hears where it works,** on every model: the place, the repository, the tools that the installation adds, and what you write in
+  "Settings", "Runtime / Global". Whoever installs Agenity for others can say it in `/etc/agenity/environment.md`.
+- **"Add an agent"** in the menu of a team: what it answers for, a name, done. It works on the same project as the others.
+
+### Changed
+
+- **The agents of one project see and reach only each other.** What one project has to know of another goes over you.
+- **Skills follow from the roles and from the model.** The newest Claude models get none for things that they do well without; DeepSeek and Qwen
+  get up to three. The library is smaller: nine skills, and yours.
+- With several subscriptions, new agents go first onto the one whose week ends first.
+
+### Removed
+
+- **The templates of teams and the wizard for them.** The lead decides who is needed, and changes it while the work goes on. The routes
+  `/api/v1/team-templates` are gone with them.
+
+### Fixed
+
+- An account whose Claude sign-in has ended is said at once when you choose who leads, and not only when the start fails.
+
 ## [0.25.0] — 2026-12-29
 
 **What to do:** nothing.
