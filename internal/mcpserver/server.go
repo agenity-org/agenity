@@ -66,6 +66,7 @@ type taskFetchMarker interface {
 // StartHTTP() and torn down via Stop().
 type Server struct {
 	rt           *runtime.Runtime
+	small        smallTalk
 	deliverer    a2a.Deliverer // v0.9.2: backs the agenity.send_to_session shim onto A2A SendMessage. Removed in v1.0.
 	httpListener net.Listener
 	httpServer   *http.Server
@@ -461,7 +462,7 @@ func (s *Server) toolList() []map[string]any {
 				"name": map[string]any{"type": "string"},
 			},
 		}},
-		{"name": "agenity.send_to_session", "description": "Write a message directly into a session's PTY stdin. Used by the Scrum Master to advise Adam (prefer @target relay for normal conversation). Args: name, body.", "inputSchema": map[string]any{
+		{"name": "agenity.send_to_session", "description": "Send a message to another agent, or to the person with the name operator. The other one reads it as its next turn, and that costs: write what they need to know or to do, and send nothing that only thanks, greets or confirms. Args: name, body.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "body"},
 			"properties": map[string]any{
@@ -1020,6 +1021,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			time.Sleep(personTypes - time.Since(last))
 		}
 		body := strings.TrimRight(a.Body, "\r\n")
+		if !s.oneLeads(caller, a.Name) && s.small.stops(caller, a.Name, body, time.Now()) {
+			resp.Result = map[string]any{"ok": true, "delivered": false, "note": "Not sent: you two have only exchanged short words by now, and each of them costs a whole turn. Nothing is missing, go on with your work or end your turn. What the other one must know or do, write as a full sentence with what it is about."}
+			return resp
+		}
 		task, err := s.deliverer.Deliver(context.Background(), a2a.Message{
 			Role:      "user",
 			Kind:      "message",
