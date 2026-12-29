@@ -121,7 +121,17 @@ def walk(page):
     else: git = part('Git accounts'); has(git, 'The built-in Git server'); git.get_by_role('button', name='Add a Git account').click(); git.get_by_role('button', name='Gitea').click(); git.get_by_label('Address of your server').fill(GIT); git.get_by_label('Token', exact=True).fill(TOKEN); shot('git')
     if not BUILTIN: git.get_by_role('button', name='Save + Connect').click(); has(step('Git accounts'), 'ada'); out(True, 'the Git account is there', step('Git accounts').inner_text()); go()
     page.wait_for_timeout(1500); shot('places'); places = part('Where agents run'); out(places.get_by_role('checkbox', name='This installation').is_checked(), 'the place is chosen already', places.inner_text()); go()
-    page.wait_for_timeout(1500); shot('voice'); voice = part('Voice'); has(voice, 'Choose a voice'); out(voice.get_by_role('radio').and_(page.locator(':checked')).count() == 1 and voice.get_by_role('textbox').count() == 0, 'the voice is one question, and is answered already', voice.inner_text()); go('Go to your lead')
+    page.wait_for_timeout(1500); shot('voice'); voice = part('Voice'); has(voice, 'Choose a voice'); out(voice.get_by_role('radio').and_(page.locator(':checked')).count() == 1 and voice.get_by_role('textbox').count() == 0, 'the voice is one question, and is answered already', voice.inner_text()); go('Begin')
+
+    # Agenity itself, above the projects: the setup ends with it
+    page.get_by_role('heading', name='What shall we do?').wait_for(timeout=soon); page.wait_for_timeout(1000); shot('agenity')
+    talk = page.get_by_test_id('message'); row = lambda name: page.get_by_test_id('chat-row').filter(has_text=name).first.click()
+    def says(text): page.get_by_test_id('chat-box').fill(text); page.get_by_test_id('chat-send').click()
+    def hears(words, what, ms=180_000): t = time.time(); talk.filter(has_text=re.compile(words)).last.wait_for(timeout=ms); out(True, what, f'{time.time() - t:.1f} s: ' + talk.last.inner_text())
+    says('How far are my projects?'); hears('I looked: there is no project', 'Agenity itself looks at the projects and answers')
+    says('And what can you do?'); hears('I pass it on', 'it answers the next one in the same conversation')
+    out(agents() == {}, 'it is in no list of agents', sorted(agents()))
+    page.get_by_role('button', name='New work').first.click()
 
     lead = page.get_by_test_id('ws-start'); lead.wait_for(timeout=soon); shot('lead'); lead.get_by_role('textbox').first.fill(GOAL); send = lead.get_by_role('button', name='Send')
     until(60, send.is_enabled) or out(False, 'the goal can be sent', lead.inner_text()); send.click()
@@ -130,7 +140,7 @@ def walk(page):
     shot('started'); page.get_by_test_id('plan-line').wait_for(timeout=240_000); page.get_by_role('button', name='Read the plan').click()
     plan = page.get_by_role('dialog', name=re.compile('^The plan of')); plan.wait_for(); shot('plan'); out('writes the file' in plan.inner_text(), 'the plan says who helps', plan.inner_text())
     out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents())); out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); page.keyboard.press('Escape'); plan.wait_for(state='detached', timeout=soon)
-    page.get_by_role('tab', name='Chat').click(); talk = page.get_by_test_id('message'); shot('chat')
+    page.get_by_role('tab', name='Chat').click(); row('Tech Lead'); shot('chat')
     page.get_by_test_id('chat-box').fill('Yes, go. I agree to the plan.'); page.get_by_test_id('chat-send').click()
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes after the yes', sorted(agents())); page.get_by_role('tab', name='Board').click(); page.wait_for_timeout(6000); shot('board')
     out(page.get_by_test_id('kanban-card').filter(has_text='Write the word done').count(), 'the Board has the ticket'); page.get_by_role('tab', name='Chat').click()
@@ -146,14 +156,16 @@ def walk(page):
         r = sh("docker exec work sh -c 'ps -eo rss,args | grep [g]itea'").stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
         r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
     # a new Pod: another container on the same volume
-    page.get_by_role('tab', name='Chat').click(); talk.first.wait_for(timeout=soon); said = talk.all_inner_texts()
+    page.get_by_role('tab', name='Chat').click(); row('Tech Lead'); talk.filter(has_text='Finished.').first.wait_for(timeout=soon); said = talk.all_inner_texts()
     out(len(said) >= 4 and sum('Finished. The word done' in x for x in said) == 1, 'the conversation has each message once', said)
     t = time.time(); must('docker restart -t 30 work'); around(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
     page.wait_for_timeout(4000); shot('after-restart'); out(page.get_by_test_id('setup').count() == 0, 'the four steps are not asked again')
-    page.get_by_role('tab', name='Chat').click(); talk.filter(has_text='Finished.').first.wait_for(timeout=soon); out(talk.all_inner_texts()[:len(said)] == said, 'the conversation is still there', [len(said), talk.count()])
+    page.get_by_role('tab', name='Chat').click(); row('Tech Lead'); talk.filter(has_text='Finished.').first.wait_for(timeout=soon); out(talk.all_inner_texts()[:len(said)] == said, 'the conversation is still there', [len(said), talk.count()])
     page.get_by_test_id('chat-box').fill('Once more: ' + GOAL); page.get_by_test_id('chat-send').click()
     out(until(240, lambda: len(hub(at_ + '/issues?state=all')) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in hub(at_ + '/issues?state=all')]); shot('works-on')
+    row('Agenity'); hears('I pass it on', 'the conversation with Agenity is still there too'); says('Please thank the lead for the good work'); hears('I have told the lead', 'it passes a message on to the lead', 240_000)
+    row('Tech Lead'); hears('Please thank the lead for the good work', 'the lead has the words of the person', 240_000); row('Agenity'); shot('passed-on')
     page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(1500); shot('phone'); w = page.evaluate('document.documentElement.scrollWidth'); out(w <= 390, 'it fits on a phone', w)
 
 

@@ -46,8 +46,21 @@ def texts(c): return [c] if isinstance(c, str) else [t for p in c or [] for t in
 def said(c): return [t for t in texts(c) if not t.lstrip().startswith('<')]  # not what Claude Code itself puts in between, which names the older messages again
 
 
+def itself(told, tools):
+    """Agenity itself: what stands behind the name of who speaks, and what the tool said"""
+    at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and re.search(r'\[(the person|[^\]\n]+ of the project [^\]\n]+)\] ', '\n'.join(texts(m.get('content'))))), default=-1)
+    if at < 0: return PLAIN
+    asked = '\n'.join(texts(told[at]['content'])).rsplit('] ', 1)[-1]
+    got = ['\n'.join(texts(p.get('content'))) for m in told[at + 1:] if isinstance(m.get('content'), list) for p in m['content'] if p.get('type') == 'tool_result']
+    name = lambda n: next(t for t in tools if t.endswith(n))
+    if 'How far' in asked: return (name('projects'), {}) if not got else 'I looked: there is no project.' if '"lead"' not in got[0] else 'I looked: there is a project.'
+    if 'thank the lead' in asked: return (name('pass_on'), {'to': 'lead', 'text': 'The person says thank you.'}) if not got else 'I have told the lead. ' + got[0][:200]
+    return 'I pass it on, and I look at your projects.'
+
+
 def leads(b):
     told, tools = b.get('messages') or [], [t.get('name', '') for t in b.get('tools') or []]
+    if any(t.endswith('pass_on') for t in tools): return itself(told, tools)
     at = max((i for i, m in enumerate(told) if m.get('role') == 'user' and '-knock taskID=' in '\n'.join(said(m.get('content')))), default=-1)
     if not tools or at < 0: return PLAIN
     knock = re.findall(r'-knock taskID=([0-9a-fA-F-]+) from=([A-Za-z0-9_-]+)\]', '\n'.join(said(told[at]['content'])))
