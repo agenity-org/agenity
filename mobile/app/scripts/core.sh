@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 to=mobile/app/modules/agenity-core
-tools=$(mktemp -d); trap 'rm -rf "$tools"' EXIT
+tools=$(mktemp -d); trap 'chmod -R u+w "$tools"; rm -rf "$tools" || true' EXIT
 go build -o "$tools/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 export PATH="$tools:$PATH"
 # checklinkname=0: a library asks Android for the networks in a way that Go allows only so.
