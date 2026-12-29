@@ -68,7 +68,7 @@ func (h *e2eHarness) base() string { return "http://" + h.httpAddr + "/api/v1" }
 // the test container's payload binary is just /bin/sh — no claude
 // dependency. Returns the SessionInfo so the test can read .agent_id
 // for downstream assertions.
-func (h *e2eHarness) SpawnAgent(name, team, role string) (map[string]any, error) {
+func (h *e2eHarness) SpawnAgent(name, team, role string, roles ...string) (map[string]any, error) {
 	h.t.Helper()
 	// AgentArgs: keep the shell alive so the agent isn't marked
 	// Exited (which would filter it out of fanOutTeamEvent's peer
@@ -79,6 +79,7 @@ func (h *e2eHarness) SpawnAgent(name, team, role string) (map[string]any, error)
 		"Agent":      "sovereign-shell",
 		"Team":       team,
 		"Role":       role,
+		"roles":      roles, // what it answers for
 		"agent_args": []string{"-c", "while :; do sleep 1; done"},
 	})
 	req, _ := http.NewRequest(http.MethodPost, h.base()+"/sessions", bytes.NewReader(body))
@@ -445,12 +446,14 @@ func TestT1_TwoAgentsKnowEachOtherOnSpawn(t *testing.T) {
 // ─── T2 — Skills surface in the per-agent home dir ─────────────────
 
 // TestT2_SkillsMaterializeAsSubdirsAtSpawn pins:
-//   T2.B1 — ~/.claude/skills/ contains the 4 expected subdirectories
+//   T2.B1 — ~/.claude/skills/ contains a subdirectory for each skill of
+//           its roles, and none of those that Agenity gave to everybody
+//           before (docs/adr/0014)
 //   T2.B2 — each contains SKILL.md with valid YAML frontmatter
 //   T2.B3 — DEFERRED (programmatic /skills via A2A; requires real
 //           claude-code container — gated for PR2 or later)
 //   T2.B4 — GET /api/v1/sessions/<name>/agent-card returns skills
-//           list matching the 4 subdirectories
+//           list matching the subdirectories
 //
 // Together B1+B2+B4 prove the chepherd-side guarantee that the
 // agent's container will see /skills surface correctly. B3 is the
@@ -459,7 +462,7 @@ func TestT1_TwoAgentsKnowEachOtherOnSpawn(t *testing.T) {
 func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 	h := bootE2EHarness(t)
 	const agent = "t2-agent"
-	if _, err := h.SpawnAgent(agent, "t2-team", "worker"); err != nil {
+	if _, err := h.SpawnAgent(agent, "t2-team", "worker", "finance-manager"); err != nil {
 		t.Fatalf("T2: spawn: %v", err)
 	}
 
@@ -475,8 +478,12 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 
 	// T2.B1 — exact set of skill subdirectories. claude-code v2.1+
 	// expects subdir-per-skill with SKILL.md inside (#396 reopened).
-	// The last one is a folder, so the name of the role is not in it.
-	for _, sk := range []string{"team-orientation", "peer-message", "operator-escalation", "role"} {
+	// The Finance Manager has one about Agenity, which each model gets.
+	want := []string{"token-economy"}
+	if have, err := os.ReadDir(skillsRoot); err != nil || len(have) != len(want) {
+		t.Errorf("T2.B1 FAIL: %v in %s, want %v (%v)", have, skillsRoot, want, err)
+	}
+	for _, sk := range want {
 		dir := filepath.Join(skillsRoot, sk)
 		info, err := os.Stat(dir)
 		if err != nil {
@@ -505,8 +512,7 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 		}
 	}
 
-	// T2.B4 — agent-card endpoint reflects the same skills set, and names
-	// the role.
+	// T2.B4 — agent-card endpoint reflects the same skills set.
 	// This is the surface the dashboard 🎮 Skills tab consumes
 	// (#404 P0.1) and the agenity.get_peer_card MCP tool returns.
 	req, _ := http.NewRequest(http.MethodGet, h.base()+"/sessions/"+agent+"/agent-card", nil)
@@ -531,7 +537,7 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 	for _, s := range card.Skills {
 		cardSet[s] = true
 	}
-	for _, sk := range []string{"team-orientation", "peer-message", "operator-escalation", "role-worker"} {
+	for _, sk := range want {
 		if !cardSet[sk] {
 			t.Errorf("T2.B4 FAIL: agent-card.skills missing %q (matched on-disk subdir but card doesn't surface it; dashboard 🎮 Skills tab will diverge from filesystem)", sk)
 		}

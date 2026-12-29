@@ -4,6 +4,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-29
+
 **What to do:** nothing. Agents that you have keep their work and their rights. If agents of two projects have to write to each other, open a
 channel between their teams with the tool `agenity.grant_channel`: without one they no longer see each other.
 

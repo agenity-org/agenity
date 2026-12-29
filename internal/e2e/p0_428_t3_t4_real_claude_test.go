@@ -563,7 +563,7 @@ func TestT4_GetPeerCardSurfacesRolesAndSkills(t *testing.T) {
 		{"t4-scrum", "scrum-master"},
 	}
 	for _, p := range peers {
-		if _, err := h.SpawnAgent(p.name, team, p.role); err != nil {
+		if _, err := h.SpawnAgent(p.name, team, p.role, "finance-manager"); err != nil {
 			t.Fatalf("T4 spawn %q: %v", p.name, err)
 		}
 	}
@@ -637,11 +637,10 @@ func TestT4_GetPeerCardSurfacesRolesAndSkills(t *testing.T) {
 		if card.Role != p.role {
 			t.Errorf("T4.D2 FAIL: %q card.role = %q, want %q (the JoinTeam-assigned role)", p.name, card.Role, p.role)
 		}
-		// T4.D3 — skills set non-empty + includes the 3 baseline
-		// skills from agent_briefing.go materializeAgentBriefing.
+		// T4.D3 — the skill of the role that each one answers for.
 		// Same list T2.B1 pins on disk; cross-checking here proves
 		// the card endpoint reflects the filesystem (no drift).
-		want := []string{"team-orientation", "peer-message", "operator-escalation"}
+		want := []string{"token-economy"}
 		got := map[string]bool{}
 		for _, sk := range card.Skills {
 			got[sk] = true
