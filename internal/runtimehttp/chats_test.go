@@ -217,3 +217,30 @@ func TestTheLastWordsOfATurnAreTheAnswer(t *testing.T) {
 	}
 	h.chats(map[string][]string{"ann": {"I: is it done?", "ann: Yes, it is done.", "ann: with the tool"}})
 }
+
+// A phone has no list of the agents: at the chat stands what its agent does.
+func TestTheChatSaysWhatItsAgentDoes(t *testing.T) {
+	for _, c := range []struct {
+		is   *runtime.SessionInfo
+		want bool
+	}{
+		{nil, false},
+		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 2}, true},
+		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 7}, false},
+		{&runtime.SessionInfo{IdleSeconds: 2}, false}, // it has only started
+		{&runtime.SessionInfo{Bytes5m: 9, IdleSeconds: 2, Exited: true}, false},
+	} {
+		if got := atWork(c.is); got != c.want {
+			t.Errorf("%+v is at work: %v", c.is, got)
+		}
+	}
+	h := lasting(t)
+	h.adds("ann", "one")
+	h.adds("bob", "one")
+	if err := h.rt.StopAndKeep("operator", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, by := h.list(); by["bob"].State != "stopped" || by["ann"].State == "stopped" {
+		t.Errorf("the chats: %+v", by)
+	}
+}

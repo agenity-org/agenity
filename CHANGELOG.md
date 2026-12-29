@@ -4,6 +4,29 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-30
+
+**What to do:** nothing on the computer. To have Agenity on your phone, build the app (`mobile/app/README.md`; it is in no store yet), open Settings, then Phones, and scan the code.
+
+### Added
+
+- **Agenity on your phone:** one app for iPhone and Android, light and dark, with three parts.
+  - **Chats:** Agenity itself first, then every agent. A question is answered with one tap on Yes or No. What you write without a connection goes out when it is back.
+  - **Projects:** how far each one is and when it will be done at this pace, its tickets, who does what, what it cost, and the team room.
+  - **The live conversation** over the whole screen: speak, interrupt, go over to a lead and back. The phone's own ear and voice do it, in every language that the phone knows.
+- **A phone comes in with a code** that works once and for ten minutes. The line goes from the phone to your Agenity, encrypted from end to end; in the same network directly. It cannot reach your subscriptions, Git accounts, terminals or settings. Settings → Phones shows every phone, and "Remove" cuts it off at once ([ADR 0020](docs/adr/0020-a-phone-comes-in-through-a-room.md)).
+- The app can ask for your face, your finger or the phone's code.
+- A chat says whether its agent is at work or stopped, also for programs that use the API.
+
+### Not yet
+
+- The app says nothing while it is closed: messages to a sleeping phone need a server with keys from Apple and Google.
+- Phones find their Agenity over a hub with this version. The common one, `signal.openova.io`, does not run it yet; `--hub-url` names one of your own.
+
+### Removed
+
+- The two older phone apps, which needed a relay that nobody ran.
+
 ## [0.32.0] — 2026-12-30
 
 **What to do:** nothing. Your views stand in the new bar in their new order; what you arranged yourself stays as it was. "Work" is called "Agents" now.
