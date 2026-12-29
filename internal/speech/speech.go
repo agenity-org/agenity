@@ -39,6 +39,8 @@ type Error struct {
 	Status int    // of its answer, 0 without one
 	After  string // its header Retry-After
 	why    string
+
+	noModel bool // the service is there, and says that it has no such model
 }
 
 func (e *Error) Error() string { return e.why }
@@ -75,10 +77,20 @@ func (s Service) call(ctx context.Context, path, kind string, body io.Reader) (*
 		return nil, &Error{why: err.Error()}
 	}
 	if a.StatusCode != http.StatusOK {
-		_ = a.Body.Close()
-		return nil, &Error{a.StatusCode, a.Header.Get("Retry-After"), "it answers " + a.Status}
+		defer a.Body.Close()
+		return nil, &Error{a.StatusCode, a.Header.Get("Retry-After"), "it answers " + a.Status, lacksModel(a)}
 	}
 	return a, nil
+}
+
+// lacksModel tells a service without this model from an address where nobody is: both say 404.
+func lacksModel(a *http.Response) bool {
+	var said struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	return a.StatusCode == http.StatusNotFound && json.NewDecoder(io.LimitReader(a.Body, 64<<10)).Decode(&said) == nil && said.Error.Code == "model_not_found"
 }
 
 // WriteDown returns the words in a sound (WAV). language is one such as en, or empty.
@@ -135,14 +147,23 @@ func (s Service) ReadOut(ctx context.Context, text string) (io.ReadCloser, strin
 // Answers asks whether somebody is at the address for one of the two paths, without a word to
 // say and without a sound: whoever refuses that is there. The error is one for a person.
 func (s Service) Answers(ctx context.Context, path string) error {
-	a, err := s.call(ctx, path, "application/json", strings.NewReader("{}"))
+	ask := map[string]string{}
+	if path == Speaks && s.Speak != "" {
+		ask["model"] = s.Speak // without it some look for a model without a name, and say 404
+	}
+	body, _ := json.Marshal(ask)
+	a, err := s.call(ctx, path, "application/json", bytes.NewReader(body))
 	if err == nil {
 		_ = a.Body.Close()
 		return nil
 	}
 	var no *Error
 	switch {
-	case !errors.As(err, &no) || no.Status < 400 || no.Status == http.StatusNotFound || no.Status > 500: // 502 and the like come from who stands before it
+	case errors.As(err, &no) && no.noModel && len(ask) > 0:
+		return fmt.Errorf("%s does not have this voice", s.Name)
+	case no != nil && no.noModel:
+		return nil
+	case no == nil || no.Status < 400 || no.Status == http.StatusNotFound || no.Status > 500: // 502 and the like come from who stands before it
 		return fmt.Errorf("%s does not answer", s.Name)
 	case (no.Status == http.StatusUnauthorized || no.Status == http.StatusForbidden) && s.Key != "":
 		return fmt.Errorf("%s %w", s.Name, ErrKey)

@@ -377,7 +377,11 @@ const (
 
 // voiceAnswers says whether somebody listens or speaks at an address.
 func (r *Runtime) voiceAnswers(s speech.Service, half string) voiceAnswer {
-	return r.askedOnce(s.Address+half+"\n"+s.Key, func(ctx context.Context) (a voiceAnswer) {
+	model := ""
+	if half == speech.Speaks {
+		model = s.Speak
+	}
+	return r.askedOnce(s.Address+half+"\n"+model+"\n"+s.Key, func(ctx context.Context) (a voiceAnswer) {
 		if err := s.Answers(ctx, half); err != nil {
 			a.why, a.key = err.Error()+".", errors.Is(err, speech.ErrKey)
 		}
@@ -491,6 +495,9 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 		}
 	case at.Address != "":
 		s := speech.Service{Name: serviceName(v, at), Address: at.Address, Key: r.voiceKey(at)}
+		if v.Speaks != nil {
+			s.Speak = v.Speaks.Model
+		}
 		for _, half := range []string{speech.Listens, speech.Speaks} {
 			if voiceHalf(v, half) != nil && o.Missing == "" {
 				a := r.voiceAnswers(s, half)

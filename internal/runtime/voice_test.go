@@ -143,6 +143,23 @@ func listensAndSpeaks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// asksOnly says whether a call has nothing to say or to write down, as when Agenity asks who is there. ioGrid
+// answers such a call as answersTheQuestion does.
+func asksOnly(body []byte) bool {
+	var q struct{ Input string }
+	return json.Unmarshal(body, &q) == nil && q.Input == ""
+}
+
+func answersTheQuestion(w http.ResponseWriter, r *http.Request, body []byte) {
+	var q struct{ Model string }
+	if _ = json.Unmarshal(body, &q); q.Model == "" && strings.HasSuffix(r.URL.Path, speech.Speaks) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"message":"There is no such model.","code":"model_not_found"}}`)
+		return
+	}
+	http.Error(w, "something is missing", http.StatusBadRequest)
+}
+
 var (
 	small      = VoicePick{"small", register.Here}
 	inBrowser  = VoicePick{"browser", register.InBrowser}
@@ -276,12 +293,12 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 			http.NotFound(w, r)
 		case r.Header.Get("Authorization") != "Bearer grid-key":
 			http.Error(w, "who are you?", http.StatusUnauthorized)
-		case string(body) != "{}" && computer.Load():
+		case asksOnly(body):
+			answersTheQuestion(w, r, body)
+		case computer.Load():
 			listensAndSpeaks(w, r)
-		case string(body) != "{}":
-			http.Error(w, "no computer has it", http.StatusServiceUnavailable)
 		default:
-			http.Error(w, "the model is missing", http.StatusBadRequest)
+			http.Error(w, "no computer has it", http.StatusServiceUnavailable)
 		}
 	}))
 	defer grid.Close()

@@ -470,7 +470,7 @@ at: [{place: iogrid, address: "http://127.0.0.1:1", account: iogrid-api}]
     await expect(state(page)).toHaveText("It is ready.", soon);
     await press(page, "Try it").click();
     await expect(page.getByTestId("voice-try")).toHaveText("You said: “The coffee is hot.”", soon);
-    const spoken = asked.filter((x) => x.path === "/v1/audio/speech" && x.body !== "{}").map((x) => JSON.parse(x.body));
+    const spoken = asked.filter((x) => x.path === "/v1/audio/speech").map((x) => JSON.parse(x.body)).filter((x) => x.input); // the others ask who is there
     expect(spoken.map((x) => [x.model, x.voice, x.input])).toEqual([["mouth", "anna", "Hello."], ["mouth", "anna", "This is how I sound."]]);
     expect(new Set(asked.map((x) => x.key))).toEqual(new Set(["Bearer " + KEY]));
     await page.reload();

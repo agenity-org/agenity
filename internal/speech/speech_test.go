@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -99,5 +100,30 @@ func TestWhoIsThere(t *testing.T) {
 	service.Close()
 	if err := (Service{Name: "Our voice", Address: service.URL}).Answers(t.Context(), Speaks); err == nil {
 		t.Error("nobody is there")
+	}
+}
+
+// ioGrid says 404 to a call that names no model, or one that it does not have, and it is there.
+func TestWhoHasTheModel(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Model, Input string }
+		switch _ = json.NewDecoder(r.Body).Decode(&q); {
+		case q.Model != "mouth":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"message":"There is no such model.","type":"invalid_request_error","param":null,"code":"model_not_found"}}`)
+		case q.Input == "":
+			w.WriteHeader(http.StatusBadRequest)
+		default:
+			t.Error("a question whether it is there says a word, and costs one")
+		}
+	}))
+	defer service.Close()
+	for model, want := range map[string]string{"mouth": "<nil>", "": "<nil>", "another": "Our voice does not have this voice"} {
+		if err := (Service{Name: "Our voice", Address: service.URL, Key: "k", Speak: model}).Answers(t.Context(), Speaks); fmt.Sprint(err) != want {
+			t.Errorf("%q: %v, want %s", model, err, want)
+		}
+	}
+	if err := (Service{Name: "Our voice", Address: service.URL, Key: "k", Speak: "mouth"}).Answers(t.Context(), Listens); err != nil {
+		t.Errorf("who listens is not asked for a model: %v", err)
 	}
 }
