@@ -53,7 +53,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
 | Code graph for agents | `internal/graphify/` | Built, used when the program `graphify` is installed |
-| Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts from a template or with `--no-shepherd=false` |
+| Supervising agent, role `shepherd` | `internal/runtime/bootstrap.go` | Built. The daemon wakes it again and again to look after its team. It starts with `--no-shepherd=false` |
 | Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
@@ -65,9 +65,9 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 
 ## 3. How an agent starts
 
-A start comes from the dashboard, from the tool `agenity.spawn`, from a template or a saved team, or from the daemon after a restart.
+A start comes from the dashboard, from the tool `agenity.spawn`, or from the daemon after a restart.
 `Spawn` in `internal/runtime/runtime.go` checks the names and the folder, picks the Claude account, writes the tool settings (`.mcp.json`),
-the secret files and the briefing (role, peers, skills, canon), makes a credential, starts the program in a new terminal and saves the
+the secret files and the briefing (roles, place, peers, skills, canon), makes a credential, starts the program in a new terminal and saves the
 agent.
 
 **What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
@@ -127,6 +127,20 @@ is in `programs/rented-as`. While the daemon stays away, it goes on.
 it; `agenity.plan_answered` notes their yes, which counts only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)).
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
+
+**Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
+and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
+role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
+name, as many as help its model. What it may do is another matter, see section 6. A person adds an agent with `POST /api/v1/sessions` and
+`roles`, and with `beside`, the name of an agent in whose folder and repository it works.
+
+**What no model can know** stands in the briefing of each agent (`internal/runtime/agent_briefing.go`, `environment.go`): how Agenity works, where
+the agent runs, its repository, the tool servers of the installation (`CHEPHERD_EXTRA_MCP_JSON`), what the installation says about itself in
+`/etc/agenity/environment.md` (`AGENITY_ENVIRONMENT_FILE` names another file), and what the person wrote in the settings.
+
+**The economy of the work** (`internal/runtime/economy.go`, tool `agenity.economy`, `GET /api/v1/economy`): how full each subscription is, for how
+long it lasts at this speed, and what each agent has cost, or would have cost where its work is paid by use. An agent hears it only of its
+own project.
 
 The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
 `chepherd-agent:latest`, else Docker when it runs, else no containers. `CHEPHERD_FORCE_BAREEXEC=1` forces the last one. With Docker but
@@ -266,9 +280,10 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
-| Skills, roles, templates, general rules | `skills-registry/`, `roles-registry/`, `templates-registry/`, `catalog/`, `canon/` | Yes |
+| Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
+| Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
-| Clones, one folder per repository; canon of each team, and the saved form of a team from a template; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
@@ -292,7 +307,7 @@ message before somebody writes to it. Only a schedule inside Claude Code, as wit
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
-notes, connected peers, and grants made with the tool `agenity.grant_channel`. **The end** ends the agents and the program of a voice too
+notes, and connected peers. **The end** ends the agents and the program of a voice too
 and waits for them, up to 15 seconds; an open dashboard does not hold it up. **One copy only:** SQLite is one file with one connection, and
 the live state, such as the terminals, is in the memory of one process. A second daemon on the same folder ends at once and says so
 (`daemon.lock`), where the file system has locks.
@@ -324,8 +339,13 @@ the live state, such as the terminals, is in the memory of one process. A second
   | A shepherd | what an orchestrator may, but for arranging teams; also write scores and verdicts |
   | A person | everything. Nobody else makes, changes or stops a shepherd or an orchestrator |
 
-  A Tech Lead and a Scrum Master are orchestrators; a role with a name that the daemon does not know is a worker. A refusal says who can help
-  and stands in the events. This is a rule of the tools, not a wall: see the next line, and `none` below.
+  These are rights, not the roles of section 3. An agent that only reviews, tests or designs has the rights in the second line, one with any
+  other role those of a worker. To lead others comes from a person: with a goal, or with the role of the Tech Lead or of the Scrum Master. A
+  refusal says who can help and stands in the events.
+- **The agents of a project see and reach only each other** (`internal/runtime/project_wall.go`, `internal/mcpserver/wall.go`). A project is a lead,
+  everybody below it and the teams that they are in. The lists show nobody else, and a tool that names somebody else is refused. A person,
+  and a shepherd, see all. `agenity.grant_channel` lets one team see another (`read`) or write to it too (`write`, `both`); only a person may.
+- Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
@@ -394,7 +414,7 @@ no sign-in for Claude.
   how to go on. Back up both files.
 - The API never returns a value. Of the stored keys an agent gets
   - every one that has a variable name, when a person starts it alone;
-  - those of its own type, when it comes from a template, a saved team or another agent.
+  - those of its own type, when another agent starts it.
 - An agent that reaches its model through the daemon gets no key of a model, also when a person starts it.
 - The stored Anthropic API key goes to no Claude Code agent: that would replace the subscription by paid calls.
 - With containers, these keys stand neither on podman's or Docker's command line nor in the log. `agents/<place>/secrets` is in clear.

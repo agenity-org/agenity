@@ -3,15 +3,16 @@
 [![release](https://img.shields.io/github/v/release/agenity-org/agenity)](https://github.com/agenity-org/agenity/releases)
 [![license](https://img.shields.io/github/license/agenity-org/agenity)](LICENSE)
 
-**A runtime and dashboard for teams of AI coding agents.** Start agents with roles, let them message each other, and steer the whole team from one screen. Open source, self-hosted, and not tied to one model.
+**A runtime and dashboard for teams of AI coding agents.** Tell a lead what you want, let its agents share the work, and steer the whole team from one screen. Open source, self-hosted, and not tied to one model.
 
 > **The name.** Agenity was called *chepherd* until June 2026. The command and the settings answer to both names (`agenity` and `chepherd`, `AGENITY_*` and `CHEPHERD_*`). The data folders and the container names still carry the old one.
 
 ## What it does
 
 - **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
-- **Gives them a team.** Agents have a team and a role, and get a briefing with their peers, their skills and the team's charter. The role says which of Agenity's tools an agent may use: an orchestrator puts others into teams, a worker does not, and with these tools no agent makes an orchestrator.
-- **Or lets one of them decide.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and proposes how to go about it, with how many helpers and for how much money. You say yes once and set the limits; Agenity holds them. Then helpers come and go as the work needs them.
+- **Lets one of them lead.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and begins. A role is a responsibility, from Product Owner to Finance Manager: a small piece of work the lead does alone, with all of them, and for a big one it starts helpers and gives roles away. For more than three helpers it asks you in the conversation. Helpers come and go as the work needs them, and Agenity holds the limits that you set.
+- **Keeps projects apart.** Several projects run side by side. The agents of one see and reach only each other.
+- **Tells them where they are.** Each agent gets a briefing on its program and model: its roles, the skills that help this model, the place, the repository, the tools, and what you wrote about it all.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
 - **Talks with you.** You write to your lead or speak with it. Your browser writes down what you say and reads the answers out, or a voice that you choose: small models on your own machine, better ones at ioGrid, as a service or on a graphics card that you rent, or a service of your own.
 - **Keeps the work in your tickets.** The lead makes an issue for each piece in your repository, gives it to a helper, and both keep it up to date, on GitHub, GitLab or Gitea (also Forgejo). The agents need no token for it: Agenity uses the account that you connected. Issues of Bitbucket are not supported.
