@@ -155,3 +155,33 @@ func TestOnlyAClonesNewsAreFetched(t *testing.T) {
 		t.Error(said)
 	}
 }
+
+// Agenity's own Git server starts together with the agents: who comes back asks again until it is up.
+func TestAServerThatIsNotUpYetIsAskedAgain(t *testing.T) {
+	was := serverWaits
+	t.Cleanup(func() { serverWaits = was })
+	serverWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	r, state := bareRuntime(t)
+	clone := filepath.Join(state, "workspaces", "one")
+	gitAs(t, "/", "init", "--quiet", clone)
+	gitAs(t, clone, "remote", "add", "origin", "ext::sh -c x")
+	asked := filepath.Join(t.TempDir(), "asked")
+	bin := t.TempDir()
+	for words, times := range map[string]int{
+		"fatal: unable to access 'http://127.0.0.1:1/a.git/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Connection refused": 3,
+		"fatal: Authentication failed": 1,
+	} {
+		_ = os.Remove(asked)
+		git := "#!/bin/sh\necho once >> " + asked + "\necho \"" + words + "\" >&2\nexit 128\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		r.fetched.Clear()
+		r.fetchClone(&SessionInfo{}, "a", clone, os.Environ())
+		b, _ := os.ReadFile(asked)
+		if got := strings.Count(string(b), "once"); got != times {
+			t.Errorf("%s: asked %d times, not %d", words, got, times)
+		}
+	}
+}

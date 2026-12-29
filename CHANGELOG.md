@@ -18,6 +18,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - The app can ask for your face, your finger or the phone's code.
 - A chat says whether its agent is at work or stopped, also for programs that use the API.
 
+### Repaired
+
+- After a start of Agenity, the agents that came back asked the Git server that comes with it before it was up, and worked on without the news. They ask again now.
+- The list of the chats shows a message without the signs of Markdown.
+
 ### Not yet
 
 - The app says nothing while it is closed: messages to a sleeping phone need a server with keys from Apple and Google.
