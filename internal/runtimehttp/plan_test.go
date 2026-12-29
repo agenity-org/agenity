@@ -10,8 +10,8 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
-// An agent with a goal leads. It hears the goal and each answer to its plan as a message of
-// the person.
+// An agent with a goal leads. It hears the goal as a message of the person, and what they
+// answer to its plan in the conversation is enough.
 func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 	h := newHousehold(t)
 	store, err := sqlite.NewStore(context.Background(), filepath.Join(h.home, "test.db"))
@@ -34,16 +34,15 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 		h.container()
 		return h.agents()[name]
 	}
-	answer := func(want int, body map[string]any) string {
+	says := func(body string) {
 		t.Helper()
-		if plan, _ := h.agents()["ada"]["plan"].(map[string]any); body["at"] == nil && plan != nil {
-			body["at"] = plan["at"] // as the page does
+		if rec := h.ask(h.person.teamMessagesHandler, http.MethodPost, "/api/v1/teams/crew/messages", map[string]any{"body": body}); rec.Code != http.StatusCreated {
+			t.Fatalf("%q: %d %s", body, rec.Code, rec.Body)
 		}
-		rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/plan", body)
-		if rec.Code != want {
-			t.Errorf("the answer %v: %d %s, want %d", body, rec.Code, rec.Body, want)
-		}
-		return rec.Body.String()
+	}
+	answered := func(yes bool, said string) (string, bool) {
+		t.Helper()
+		return h.call("ada", "plan_answered", map[string]any{"yes": yes, "said": said})
 	}
 
 	if ada := start("ada", " Make it faster "); ada["role"] != "orchestrator" || ada["plan"].(map[string]any)["goal"] != "Make it faster" {
@@ -58,10 +57,9 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 	if got, no := h.call("bob", "propose_plan", map[string]any{"how": "x"}); !no {
 		t.Errorf("a worker proposed a plan: %s", got)
 	}
-	if got, no := h.call("ada", "spawn", map[string]any{"name": "carl", "agent": "sovereign-shell"}); !no || !strings.Contains(got, "propose_plan") {
-		t.Errorf("the lead started somebody without a plan: %s", got)
+	if got, no := answered(true, "yes"); !no {
+		t.Errorf("a yes to no plan: %s", got)
 	}
-	answer(http.StatusConflict, map[string]any{"yes": true})
 	for _, yes := range []bool{false, true} {
 		if got, no := h.call("ada", "propose_plan", map[string]any{"how": "I do it alone."}); no {
 			t.Fatal(got)
@@ -69,20 +67,17 @@ func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 		if plan := h.agents()["ada"]["plan"].(map[string]any); plan["state"] != "waits" || plan["how"] != "I do it alone." {
 			t.Errorf("the page sees %v", plan)
 		}
-		if !yes {
-			answer(http.StatusBadRequest, map[string]any{"yes": false})
-			answer(http.StatusConflict, map[string]any{"yes": true, "at": "2026-01-01T00:00:00Z"})
-			answer(http.StatusOK, map[string]any{"yes": false, "says": "Take a helper"})
-			if got := last(); !strings.Contains(got, `propose it again.\n\nTake a helper`) {
-				t.Errorf("the lead does not hear what should be different: %s", got)
-			}
+		if got, no := answered(true, "yes"); !no || !strings.Contains(got, "written nothing") {
+			t.Errorf("the person has said nothing yet: %s", got)
+		}
+		says("@ada " + map[bool]string{true: "yes, go", false: "take a helper"}[yes])
+		if got, no := answered(yes, "their words"); no {
+			t.Errorf("the answer %v is refused: %s", yes, got)
+		}
+		if plan := h.agents()["ada"]["plan"].(map[string]any); (plan["state"] == "approved") != yes {
+			t.Errorf("after the answer %v: %v", yes, plan)
 		}
 	}
-	answer(http.StatusOK, map[string]any{"yes": true})
-	if got := last(); !strings.Contains(got, "@ada I agree to the plan. Begin.") {
-		t.Errorf("the lead does not hear the yes: %s", got)
-	}
-	answer(http.StatusConflict, map[string]any{"yes": true})
 	if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/money", map[string]any{"usd": 7}); rec.Code != http.StatusOK || !strings.Contains(last(), "up to $7.00 in all now") {
 		t.Errorf("more money: %d %s", rec.Code, rec.Body)
 	}

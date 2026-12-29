@@ -272,6 +272,8 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 		resp := s.toolCall(req, w)
 		if resp.Error != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → ERROR %d: %s\n", caller, summary, resp.Error.Code, resp.Error.Message)
+		} else if resp.refused != "" { // an answer of the protocol, in which the tool says no
+			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → REFUSED: %s\n", caller, summary, inShort(resp.refused, 400))
 		} else {
 			fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/call %s → OK\n", caller, summary)
 		}
@@ -351,7 +353,7 @@ func (s *Server) toolList() []map[string]any {
 		{"name": "agenity.choices", "description": "What an agent can be made of here: the programs, the models with their price in US dollars for a million tokens, their limits and how well they did at each kind of work (measured, 0 to 1), how many skills help a model at most, the skills that are there, and the places to run. Read it before you start an agent, and take the cheapest that is good enough.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal: put before the person how you want to reach it. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message. Before it nobody can be started.", "inputSchema": map[string]any{
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you want to reach it. Tell the person the same in the conversation. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message; then call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
@@ -366,6 +368,16 @@ func (s *Server) toolList() []map[string]any {
 						"skills":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
 				}},
+				"together": map[string]any{"type": "integer"},
+				"usd":      map[string]any{"type": "number"},
+			},
+		}},
+		{"name": "agenity.plan_answered", "description": "For a lead whose plan waits: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan; more money needs another plan). After a yes you begin at once. It is refused while the person has written nothing since you proposed the plan.", "inputSchema": map[string]any{
+			"type":     "object",
+			"required": []string{"yes", "said"},
+			"properties": map[string]any{
+				"yes":      map[string]any{"type": "boolean"},
+				"said":     map[string]any{"type": "string"},
 				"together": map[string]any{"type": "integer"},
 				"usd":      map[string]any{"type": "number"},
 			},
@@ -630,7 +642,7 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 	// Wrap the raw result in the MCP content envelope.
 	if inner.Error != nil {
 		txt, _ := json.Marshal(map[string]any{"error": inner.Error.Message})
-		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
+		return rpcResp{JSONRPC: "2.0", ID: req.ID, refused: inner.Error.Message, Result: map[string]any{
 			"content": []map[string]any{{"type": "text", "text": string(txt)}},
 			"isError": true,
 		}}
@@ -677,6 +689,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			Skills:    a.Skills,
 		})
 		if err != nil {
+			s.changed(w, "agent_not_started", "could not start %q: %s", a.Name, inShort(err.Error(), 400))
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
@@ -1128,7 +1141,29 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		s.changed(w, "plan_proposed", "proposed a plan: %s", p.How)
-		resp.Result = map[string]any{"state": runtime.PlanWaits, "next": "The person sees it now. End your turn: the answer comes to you as a message."}
+		resp.Result = map[string]any{"state": runtime.PlanWaits, "next": "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."}
+	case "plan_answered":
+		var a struct {
+			Yes      bool
+			Said     string
+			Together int
+			USD      float64
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
+			return resp
+		}
+		p, err := s.rt.AnswerPlan(w.Caller, a.Yes, a.Said, a.Together, a.USD)
+		if err != nil {
+			resp.Error = &rpcErr{Code: -32000, Message: "plan_answered: " + err.Error()}
+			return resp
+		}
+		if a.Yes {
+			s.changed(w, "plan_answered", "has the yes to its plan, at most %d helpers at the same time: %q", p.Together, inShort(a.Said, 400))
+		} else {
+			s.changed(w, "plan_answered", "has no yes to its plan: %q", inShort(a.Said, 400))
+		}
+		resp.Result = map[string]any{"plan": p}
 	case "choices":
 		resp.Result = s.rt.Choices().ForAgents()
 	case "read_canon":
@@ -1170,6 +1205,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		_, _, err := s.rt.SpawnFor(w.Caller, spec)
 		if err != nil {
+			s.changed(w, "agent_not_started", "could not start %q: %s", a.Name, inShort(err.Error(), 400))
 			resp.Error = &rpcErr{Code: -32000, Message: "spawn_worker: " + err.Error()}
 			return resp
 		}
@@ -1301,6 +1337,17 @@ type rpcResp struct {
 	ID      any     `json:"id,omitempty"`
 	Result  any     `json:"result,omitempty"`
 	Error   *rpcErr `json:"error,omitempty"`
+
+	refused string // why the tool said no, for the log
+}
+
+// inShort is a text in one line and not longer than most letters.
+func inShort(text string, most int) string {
+	all := []rune(strings.Join(strings.Fields(text), " "))
+	if len(all) > most {
+		return string(all[:most]) + "…"
+	}
+	return string(all)
 }
 
 type rpcErr struct {

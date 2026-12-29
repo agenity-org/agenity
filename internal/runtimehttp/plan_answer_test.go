@@ -45,6 +45,9 @@ func TestAnAgentCannotSayYes(t *testing.T) {
 	if info := h.agents()["ada"]; info["stat_sheet"] != nil && strings.Contains(fmt.Sprint(info["stat_sheet"]), "999") {
 		t.Errorf("it has money now: %v", info["stat_sheet"])
 	}
+	if got, no := h.call("ada", "plan_answered", map[string]any{"yes": true, "said": "yes", "usd": 999}); !no {
+		t.Errorf("the person has said nothing, and the agent has a yes: %s", got)
+	}
 	for _, tool := range []string{"answer_plan", "give_money", "approve_plan", "update_stat_sheet"} {
 		if got, no := h.call("ada", tool, map[string]any{"name": "ada", "yes": true, "usd": 999}); !no {
 			t.Errorf("the tool %s answers %s", tool, got)
@@ -63,7 +66,7 @@ func TestAnswersWhileTheLeadIsRenamed(t *testing.T) {
 	wg.Go(func() {
 		for range 30 {
 			h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/money", map[string]any{"usd": 5})
-			h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ada/plan", map[string]any{"yes": true})
+			h.rt.PersonSaid("ada")
 		}
 	})
 	wg.Go(func() {

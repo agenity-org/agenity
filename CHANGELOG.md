@@ -4,6 +4,21 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-29
+
+**What to do:** nothing.
+
+### Changed
+
+- **A lead begins small work at once.** With up to three helpers it asks nobody. For bigger work it tells you its plan in the conversation, and your yes there, written or spoken, is enough. The button "Approve" is gone.
+- **You set how many helpers one lead may have at the same time,** in "Settings", "Runtime / Global". Until you do it is 5. No agent goes over it.
+- **A microphone in the message box** in place of "Talk aloud". It is pressed while it listens, and a second click ends it.
+
+### Fixed
+
+- **A yes in the conversation counted for nothing:** only the button did, and until then every start of a helper was refused.
+- The log said "OK" when a tool had said no. It says why now, and the list of events names a helper that could not start.
+
 ## [0.24.0] — 2026-12-29
 
 **What to do:** nothing. The microphone, the speaker and the language that you chose stay.

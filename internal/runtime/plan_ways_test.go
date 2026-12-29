@@ -41,14 +41,14 @@ func TestHelpersWithoutTheirLead(t *testing.T) {
 	if err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 1, 3); err != nil {
+	if _, err := answers(r, true, 1, 3); err != nil {
 		t.Fatal(err)
 	}
 	ada, err := startsOne(t, r, lead, "ada", "house/small")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := startsOne(t, r, ada, "early", "house/big"); err == nil {
+	if _, err := startsOne(t, r, ada, "early", "house/big"); err == nil { // the plan is for one at a time
 		t.Fatal("the plan did not hold while the lead was there")
 	}
 	call, err := r.ModelFor(ada, "house")
@@ -74,26 +74,24 @@ func TestHelpersWithoutTheirLead(t *testing.T) {
 	}
 }
 
-func TestAPlanThatChangesWhileItIsRead(t *testing.T) {
+// A yes to one plan is none to the next, which the lead proposed before it read the answer.
+func TestAYesIsNoneToThePlanAfterIt(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
 	if err := r.ProposePlan(lead, Plan{How: "One small helper.", Together: 1, USD: 1, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "reads"}}}); err != nil {
 		t.Fatal(err)
 	}
-	read := planTime(r, "lead") // the page shows this one. Before the yes arrives:
-	time.Sleep(time.Millisecond)
-	if err := r.ProposePlan(lead, Plan{How: "Other work.", Together: 1, USD: 1, Agents: []PlannedAgent{{Program: "coder", Model: "house/big", Does: "x"}}}); err != nil {
+	r.PersonSaid("lead")
+	if err := r.ProposePlan(lead, Plan{How: "Other work.", Together: 5, USD: 100, Agents: []PlannedAgent{{Program: "coder", Model: "house/big", Does: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, yes := range []bool{true, false} {
-		if _, err := r.AnswerPlan("lead", read, yes, 1, 1); !errors.Is(err, ErrOtherPlan) {
-			t.Errorf("an answer (%v) to a plan that is not there any more: %v", yes, err)
-		}
+	if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) {
+		t.Errorf("a yes to a plan that the person does not know: %v", err)
 	}
-	if _, err := startsOne(t, r, lead, "dear", "house/big"); err == nil {
-		t.Error("nobody said yes to the second plan, and its helper was started")
+	if _, info := r.Get("lead"); info.StatSheet.TokenBudgetUSD != firstUSD {
+		t.Errorf("the lead has $%v", info.StatSheet.TokenBudgetUSD)
 	}
-	if _, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 1, 1); err != nil {
+	if _, err := answers(r, true, 0, 0); err != nil {
 		t.Errorf("the answer to the second plan: %v", err)
 	}
 }
@@ -180,7 +178,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 	if err := r.ProposePlan(lead, plan); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 1000); err != nil {
+	if _, err := answers(r, true, 2, 1000); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -214,7 +212,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 	wg.Go(func() {
 		for range 10 {
 			_ = r.ProposePlan(lead, plan)
-			_, _ = r.AnswerPlan("lead", planTime(r, "lead"), true, 2, 1000)
+			_, _ = answers(r, true, 2, 1000)
 		}
 	})
 	wg.Wait()

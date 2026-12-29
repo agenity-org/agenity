@@ -41,7 +41,7 @@ export async function standIn() {
     referers: [] as string[], // the page that a call named as its own
     healthTakes: 0, // milliseconds until /healthz answers
     instead: null as ((res: ServerResponse<IncomingMessage>) => unknown) | null, // answers all but the files in the daemon's place, unless it returns false
-    answers: [] as any[], // to the plans of leads
+    answers: [] as any[], // to agents that have used their money
     launched: [] as any[], // bodies of the calls that start an agent
     sessions: [] as any[],
     vault: [] as any[],
@@ -130,7 +130,7 @@ export async function standIn() {
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, missing,
+      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
@@ -144,6 +144,7 @@ export async function standIn() {
     if (path === '/api/v1/setup') {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
+        if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
         Object.assign(s.chosen, body);
       }
       return json(setup());
@@ -176,13 +177,6 @@ export async function standIn() {
       s.answers.push(body);
       if (body.usd <= 2) return json({ error: '$2.10 are used already. Say more than that' }, 400);
       s.sessions = s.sessions.map((x) => (x.name === spender ? { ...x, stat_sheet: { token_budget_usd: body.usd } } : x));
-      return json({ delivered: true });
-    }
-    const [, planner] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/plan$/) ?? [];
-    if (planner) {
-      s.answers.push(body);
-      if (body.usd > 50) return json({ error: 'that is too much' }, 409);
-      s.sessions = s.sessions.map((x) => (x.name === planner ? { ...x, plan: { ...x.plan, state: body.yes ? 'approved' : '' } } : x));
       return json({ delivered: true });
     }
     if (path === '/api/v1/sessions' && method === 'POST') {

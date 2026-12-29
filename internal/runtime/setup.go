@@ -22,6 +22,7 @@ type Setup struct {
 	Places     []string `json:"places,omitempty"`      // where agents may run; none: nobody chose yet
 	GitAccount string   `json:"git_account,omitempty"` // the account that is offered first
 	Finished   bool     `json:"finished,omitempty"`
+	Together   int      `json:"together,omitempty"` // helpers of one lead at the same time; 0: nobody set it
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
@@ -46,7 +47,7 @@ func readSetup(stateDir string) (s Setup, err error) {
 
 // ChangeSetup stores what a person chose. What is not in a change stays: nil for the
 // places and for the others.
-func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool) error {
+func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int) error {
 	setupMu.Lock()
 	defer setupMu.Unlock()
 	s, err := readSetup(r.stateDir)
@@ -76,6 +77,12 @@ func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bo
 			return SetupRefusal("This Git account is not connected any more.")
 		}
 		s.GitAccount = *gitAccount
+	}
+	if together != nil {
+		if *together < 1 || *together > mostTogether {
+			return SetupRefusal(fmt.Sprintf("Between 1 and %d helpers can work at the same time.", mostTogether))
+		}
+		s.Together = *together
 	}
 	if finished != nil {
 		s.Finished = *finished

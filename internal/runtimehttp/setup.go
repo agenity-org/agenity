@@ -73,6 +73,7 @@ type setupPlace struct {
 type setupView struct {
 	Done          bool     `json:"done"`     // a lead can begin
 	Finished      bool     `json:"finished"` // the person went through the steps
+	Together      int      `json:"together"` // helpers of one lead at the same time
 	Missing       []string `json:"missing"`  // the steps without which no lead can begin
 	Subscriptions struct {
 		Done     bool          `json:"done"`
@@ -97,7 +98,7 @@ type setupView struct {
 func (s *Server) setupNow() (v setupView, err error) {
 	chosen, choices := s.rt.Setup(), s.rt.Choices()
 	can := choices.ForAgents()
-	v.Finished, v.Missing = chosen.Finished, []string{}
+	v.Finished, v.Missing, v.Together = chosen.Finished, []string{}, chosen.MostTogether()
 
 	v.Subscriptions.Accounts = []setupModels{}
 	ended := map[string]bool{}
@@ -174,12 +175,13 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		Places     *[]string `json:"places"`
 		GitAccount *string   `json:"git_account"`
 		Finished   *bool     `json:"finished"`
+		Together   *int      `json:"together"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished)
+	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together)
 	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})
 		return
