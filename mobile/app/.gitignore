@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.expo/
+expo-env.d.ts
+/android/
+/ios/
+/build/
+/test-results/
+/modules/agenity-core/android/libs/
+/modules/agenity-core/android/build/
+/modules/agenity-core/ios/Core.xcframework/
+!/assets/*.png

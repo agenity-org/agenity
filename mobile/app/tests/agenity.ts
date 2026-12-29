@@ -1,0 +1,130 @@
+// An Agenity for the tests of the screens: it serves the app as a page, and answers what a phone
+// may ask for (internal/runtimehttp/phones.go), with the state that a test gives it.
+import { test as base, expect, type Page } from '@playwright/test';
+import { readFileSync, existsSync } from 'node:fs';
+import { createServer, type ServerResponse } from 'node:http';
+import { extname, join } from 'node:path';
+
+const DIST = join(__dirname, '../dist');
+const KINDS: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+export type State = ReturnType<typeof usual>;
+export function usual() {
+  return {
+    up: true, refuses: '', asked: [] as string[], named: '', read: {} as Record<string, string>,
+    chats: [
+      { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
+      { name: 'ada', team: 'bookshop', lead: true, unread: 1, last: { text: 'Shall the shipping cost be shown before the sign-in?', at: ago(2) } },
+      { name: 'kim', team: 'bookshop', unread: 0, state: 'works', last: { by_person: true, text: 'Please look at the search again', at: ago(50) } },
+      { name: 'noor', team: 'garden-sensors', lead: true, unread: 0, state: 'stopped', last: { text: 'The first sensor sends its values.', at: ago(60 * 27) } },
+    ] as any[],
+    said: {
+      Agenity: [
+        { id: 'a1', by_person: true, body: 'How far is the bookshop?', at: ago(5) },
+        { id: 'a2', body: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) },
+      ],
+      ada: [
+        { id: 'm1', by_person: true, body: 'Build a small shop for used books. People should find a book in under ten seconds.', at: ago(60 * 26) },
+        { id: 'm2', body: 'I have read the repository. The plan:\n\n1. **Catalog** with a search, 8 points\n2. **Basket** and order, 13 points\n3. Pay by link, 5 points\n\nKim takes the search, and I do the rest. See #12.', at: ago(60 * 25), repo: 'https://git.example/ada/bookshop' },
+        { id: 'm3', body: 'Work goes on from the plan “Claude 2”.', at: ago(60 * 3), kind: 'shift' },
+        { id: 'm4', by_person: true, body: 'Good. Keep the pages light, please.', at: ago(30) },
+        { id: 'm5', body: 'Done: the start page is 40 kB now.\n\n```\nindex.html   12 kB\napp.js       28 kB\n```', at: ago(20) },
+        { id: 'm6', body: 'Shall the shipping cost be shown before the sign-in?', at: ago(2), kind: 'question' },
+      ],
+      kim: [{ id: 'k1', by_person: true, body: 'Please look at the search again', at: ago(50) }],
+      noor: [{ id: 'n1', body: 'The first sensor sends its values.', at: ago(60 * 27) }],
+    } as Record<string, any[]>,
+    raci: {
+      bookshop: {
+        team: 'bookshop', lead: 'ada', goal: 'A small shop for used books, in which everybody finds a book in under ten seconds.',
+        who: [{ name: 'person' }, { name: 'ada', model: 'claude-opus-5-6', leads: true }, { name: 'kim', model: 'moonshotai/kimi-k2.5' }],
+        rows: [
+          { role: 'tech-lead', name: 'Tech Lead', parts: { person: 'I', ada: 'RA' } },
+          { role: 'developer', name: 'Developer', parts: { ada: 'A', kim: 'R' } },
+          { role: 'product-owner', name: 'Product Owner', parts: { person: 'A', ada: 'R', kim: 'C' } },
+        ],
+      },
+    } as Record<string, any>,
+    progress: {
+      bookshop: {
+        repo: 'https://git.example/ada/bookshop',
+        tickets: Array.from({ length: 14 }, (_, i) => ({
+          number: i + 1, title: ['Search finds a book by its title', 'Basket keeps its books', 'Pay by link', 'Start page under 50 kB', 'Pictures load late', 'Order by letter', 'Books by weight'][i % 7], points: [3, 5, 2, 3, 1, 3, 3][i % 7], url: `https://git.example/ada/bookshop/issues/${i + 1}`,
+          column: i < 8 ? 'completed' : i < 10 ? 'in-progress' : i < 11 ? 'uat' : 'backlog', created: ago(60 * 24 * 6 - i), ...(i < 8 ? { closed_at: ago(60 * 24 * (5 - i * 0.6)) } : {}),
+        })),
+        agents: [{ name: 'ada', worth_usd: 11.4, tokens: 9e6 }, { name: 'kim', usd_used: 0.82, tokens: 2e6 }],
+      },
+      'garden-sensors': { tickets: [], agents: [] },
+    } as Record<string, any>,
+    rooms: {
+      bookshop: [
+        { id: 'r3', author: 'kim', recipients: ['ada'], body: 'The search answers in 40 ms. Ready for your eyes: #9', created_at: ago(12), kind: 'message' },
+        { id: 'r2', author: 'ada', recipients: ['kim'], body: 'Please take the search. `books.go` has the start of it.', created_at: ago(90), kind: 'message' },
+        { id: 'r1', author: 'operator', recipients: ['ada'], body: 'Build a small shop for used books.', created_at: ago(60 * 26), kind: 'message' },
+      ],
+    } as Record<string, any[]>,
+  };
+}
+
+type Agenity = { at: string; state: State; news(kind?: string, data?: object): void; answers(to: string, body: string, more?: object): void; away(is: boolean): void };
+let count = 0;
+
+export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Promise<Page> }>({
+  agenity: async ({}, use) => {
+    const state = usual(), ears = new Set<ServerResponse>();
+    const json = (r: ServerResponse, status: number, body: object) => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); };
+    const server = createServer((q, r) => {
+      const url = new URL(q.url!, 'http://x'), path = decodeURIComponent(url.pathname);
+      if (!path.startsWith('/api/')) {
+        const file = join(DIST, path), is = existsSync(file) && extname(file) ? file : join(DIST, 'index.html');
+        r.writeHead(200, { 'content-type': KINDS[extname(is)] ?? 'application/octet-stream' });
+        return r.end(readFileSync(is));
+      }
+      if (!state.up) return q.socket.destroy();
+      state.asked.push(`${q.method} ${path}`);
+      let body = '';
+      q.on('data', (d) => (body += d)).on('end', () => {
+        const [, , , what, name, part] = path.split('/'), given = body ? JSON.parse(body) : {};
+        if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
+        if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); state.named = given.name; } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
+        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats });
+        if (what === 'chats' && part === 'read') { state.read[name] = given.at; const c = state.chats.find((x) => x.name === name); if (c) c.unread = 0; return json(r, 200, { ok: true }); }
+        if (what === 'chats' && q.method === 'POST') {
+          if (state.refuses) return json(r, 409, { error: state.refuses });
+          const m = { id: `p${++count}`, by_person: true, body: given.body, at: new Date().toISOString() };
+          (state.said[name] ??= []).push(m); news();
+          return json(r, 201, m);
+        }
+        if (what === 'chats') return json(r, 200, { messages: state.said[name] ?? [] });
+        if (what === 'teams' && !name) return json(r, 200, { teams: Object.keys(state.progress) });
+        if (what === 'teams' && part === 'messages') return json(r, 200, { messages: state.rooms[name] ?? [] });
+        if (what === 'teams' && part === 'progress') return json(r, 200, state.progress[name] ?? { tickets: [], agents: [] });
+        if (what === 'teams' && part === 'raci') return json(r, 200, state.raci[name] ?? { team: name, who: [], rows: [] });
+        json(r, 404, { error: 'A phone cannot ask for this.' });
+      });
+    });
+    const news = (kind = 'chats', data: object = {}) => { for (const ear of ears) ear.write(`event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`); };
+    await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
+    const at = `http://127.0.0.1:${(server.address() as any).port}`;
+    await use({
+      at, state, news,
+      answers(to, body, more = {}) { (state.said[to] ??= []).push({ id: `b${++count}`, body, at: new Date().toISOString(), ...more }); const c = state.chats.find((x) => x.name === to); if (c) { c.last = { text: body, at: new Date().toISOString() }; c.unread++; } news(); },
+      away(is) { state.up = !is; if (is) { for (const ear of ears) ear.destroy(); server.closeAllConnections(); } },
+    });
+    server.closeAllConnections();
+    await new Promise((go) => server.close(go));
+  },
+  /** The app on a phone that is connected already. */
+  app: async ({ page, agenity }, use) => {
+    const wrong: string[] = [];
+    page.on('pageerror', (e) => wrong.push(e.message));
+    await use(async (path = '/') => {
+      await page.addInitScript(() => { if (!localStorage.getItem('left')) localStorage.setItem('connection', '{"connected":"test"}'); });
+      await page.goto(agenity.at + path);
+      return page;
+    });
+    expect(wrong, 'errors in the app').toEqual([]);
+  },
+});
+export { expect };

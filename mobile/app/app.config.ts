@@ -1,0 +1,53 @@
+import type { ExpoConfig } from 'expo/config';
+import { withNothingOfThisMachine } from './machine';
+import { version } from './package.json';
+
+const LOOK = { light: '#eef1f6', dark: '#0c0e12' };
+
+// Each of these is what the phone shows a person when it asks them the first time.
+const CAMERA = 'The camera reads the code that Agenity shows on your computer.';
+const MICROPHONE = 'Speak with Agenity and with your agents.';
+const SPEECH = 'What you say is turned into text, so that your agents can read it.';
+const FACE = 'Only you can open your conversations.';
+const NETWORK = 'When your Agenity is in the same network, the phone talks to it directly.';
+
+const config: ExpoConfig = {
+  name: 'Agenity',
+  slug: 'agenity',
+  version,
+  scheme: 'agenity',
+  orientation: 'default',
+  userInterfaceStyle: 'automatic',
+  icon: './assets/icon.png',
+  backgroundColor: LOOK.light,
+  ios: {
+    bundleIdentifier: 'org.agenity.app',
+    buildNumber: process.env.BUILD_NUMBER ?? '1',
+    supportsTablet: true,
+    infoPlist: {
+      NSLocalNetworkUsageDescription: NETWORK,
+      CADisableMinimumFrameDurationOnPhone: true,
+    },
+  },
+  android: {
+    package: 'org.agenity.app',
+    versionCode: Number(process.env.BUILD_NUMBER ?? '1'),
+    adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-front.png', backgroundColor: '#2a63e0' },
+    allowBackup: false, // the key of a phone is for this phone alone
+    softwareKeyboardLayoutMode: 'resize',
+    permissions: ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'],
+  },
+  web: { bundler: 'metro', output: 'single' }, // for the tests of the screens only
+  plugins: [
+    'expo-router',
+    ['expo-splash-screen', { image: './assets/icon-front.png', imageWidth: 132, backgroundColor: '#2a63e0', dark: { backgroundColor: LOOK.dark } }],
+    ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: false }],
+    ['expo-speech-recognition', { microphonePermission: MICROPHONE, speechRecognitionPermission: SPEECH }],
+    ['expo-local-authentication', { faceIDPermission: FACE }],
+    ['expo-secure-store', { configureAndroidBackup: false, faceIDPermission: FACE }],
+    ['expo-build-properties', { android: { minSdkVersion: 26 }, ios: { deploymentTarget: '17.0' } }],
+  ],
+  experiments: { typedRoutes: false },
+};
+
+export default withNothingOfThisMachine(config);
