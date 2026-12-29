@@ -98,7 +98,7 @@ test("a click is enough: no voice, and the one of the browser again", async ({ p
   await expect.poll(() => api.voices.at(-1)).toEqual({ listen: BROWSER, speak: BROWSER });
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Talk" }).click();
-  await expect(page.getByTestId("talk-aloud")).toHaveText("Talk aloud");
+  await expect(page.getByTestId("talk-aloud")).toHaveAccessibleName("Speak with your lead");
 });
 
 test("the natural voice asks for one click and a yes at ioGrid, and nobody types a key", async ({ page, context }) => {
@@ -406,7 +406,7 @@ test("while the chosen voice starts the browser does it, and the page says so on
   await expect(line, "it was said already").toHaveText(LISTENS);
 
   api.voice.listen = api.voice.speak = { ...starting, state: "ready", reason: undefined };
-  await page.getByRole("button", { name: "Stop talking aloud" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByTestId("talk-aloud").click();
   await expect(page.getByTestId("talk-aloud-state")).toContainText("Private voice turns your speech into text.");
   comes("Now I sound better.");

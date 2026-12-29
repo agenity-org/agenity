@@ -9,6 +9,7 @@
   import { notAnswered, timesHere } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
   import { aloud } from '../lib/aloud.svelte.js';
+  import MicButton from './ws/MicButton.svelte';
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
@@ -418,6 +419,12 @@
     leadTargets = { ...leadTargets, [teamName]: lead };
   }
 
+  /** Begins to speak with the lead of this team, or ends it. In the click: some browsers listen only then. */
+  function talk() {
+    if (aloud.team === selectedScope) aloud.stop();
+    else aloud.start(selectedScope, transcript.scope === selectedScope ? transcript.messages : null);
+  }
+
   const defaultTarget = $derived(leadTargets[selectedScope] || '');
   // Its terminal moves: it works on an answer. Talk alone would look as if nobody had heard.
   const atWork = $derived(sessions.filter((s) => s.team === selectedScope && s.live && s.idle_seconds < 6 && s.bytes_5m > 0).map((s) => s.name));
@@ -643,10 +650,10 @@
       {:else}
         <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
       {/if}
-      {#if (aloud.listens || aloud.reads) && aloud.team !== selectedScope}
-        <button type="button" class="aloud" onclick={() => aloud.start(selectedScope, transcript.scope === selectedScope ? transcript.messages : null)} data-testid="talk-aloud">
-          {aloud.listens ? 'Talk aloud' : 'Read answers aloud'}
-        </button>
+      {#if aloud.listens}
+        <MicButton label={aloud.team === selectedScope ? 'Stop speaking with your lead' : 'Speak with your lead'} pressed={aloud.team === selectedScope} onclick={talk} data-testid="talk-aloud" />
+      {:else if aloud.reads}
+        <button type="button" class="aloud" aria-pressed={aloud.team === selectedScope} onclick={talk} data-testid="talk-aloud">Read answers aloud</button>
       {/if}
       <button
         class="primary"

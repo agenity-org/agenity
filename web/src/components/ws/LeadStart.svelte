@@ -26,6 +26,7 @@
   import { aloud, askWays, waysNow } from '../../lib/aloud.svelte.js';
   import { spokenLanguage } from '../../lib/talk.js';
   import { listenerSays } from '../../lib/voice.js';
+  import MicButton from './MicButton.svelte';
 
   let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
 
@@ -191,7 +192,7 @@
 
     {#if canSpeak}
       <p class="speak">
-        <button class="link" type="button" aria-pressed={!!ear} onclick={speak} disabled={busy}>{ear ? 'Stop listening' : 'Speak instead of typing'}</button>
+        <MicButton label={ear ? 'Stop listening' : 'Speak instead of typing'} pressed={!!ear} onclick={speak} disabled={busy} />
         <span role="status">{deafWhy} {#if ear}{hearing === 'hears' ? 'You are speaking.' : hearing === 'writes' ? 'Writing down what you said.' : 'Listening.'} {listenerSays(listener)}{/if}</span>
       </p>
     {/if}
@@ -257,7 +258,7 @@
   .part :global(:is(.stage4, .stage4at)) { padding: 0; }
   .part :global(:is(.stage4, .stage4at) > :is(h2, .lead, .head)) { display: none; }
   .part :global(::placeholder) { color: var(--fg-muted, #888); opacity: 1; }
-  .speak { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
+  .speak { display: flex; align-items: center; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
   .runs, .project { margin-bottom: 1rem; font-size: 0.9rem; overflow-wrap: anywhere; }
   .project { margin: 0.7rem 0 0; }
   .bad { color: var(--danger); }
