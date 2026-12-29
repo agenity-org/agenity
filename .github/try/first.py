@@ -130,10 +130,11 @@ def walk(page):
     shot('started'); page.get_by_test_id('plan-line').wait_for(timeout=240_000); page.get_by_role('button', name='Read the plan').click()
     plan = page.get_by_role('dialog', name=re.compile('^The plan of')); plan.wait_for(); shot('plan'); out('writes the file' in plan.inner_text(), 'the plan says who helps', plan.inner_text())
     out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents())); out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); page.keyboard.press('Escape'); plan.wait_for(state='detached', timeout=soon)
-    page.get_by_role('tab', name='Talk').click(); page.get_by_test_id('transcript-compose').fill('Yes, go. I agree to the plan.'); page.get_by_test_id('transcript-send').click()
+    page.get_by_role('tab', name='Chat').click(); talk = page.get_by_test_id('message'); shot('chat')
+    page.get_by_test_id('chat-box').fill('Yes, go. I agree to the plan.'); page.get_by_test_id('chat-send').click()
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes after the yes', sorted(agents())); page.get_by_role('tab', name='Board').click(); page.wait_for_timeout(6000); shot('board')
-    out(page.get_by_test_id('kanban-card').filter(has_text='Write the word done').count(), 'the Board has the ticket'); page.get_by_role('tab', name='Talk').click()
-    page.get_by_test_id('transcript-row').filter(has_text='Finished. The word done stands in made.txt.').first.wait_for(timeout=300_000); shot('finished'); out(True, 'the lead says that it is finished')
+    out(page.get_by_test_id('kanban-card').filter(has_text='Write the word done').count(), 'the Board has the ticket'); page.get_by_role('tab', name='Chat').click()
+    talk.filter(has_text='Finished. The word done stands in made.txt.').first.wait_for(timeout=300_000); shot('finished'); out(True, 'the lead says that it is finished')
     repos = hub('/user/repos'); out(len(repos) == 1, 'the project is a repository on the Git server', [r['full_name'] for r in repos]); at_ = '/repos/' + repos[0]['full_name']
     i, c = hub(at_ + '/issues/1'), hub(at_ + '/issues/1/comments'); out(i['state'] == 'closed' and len(c) == 1 and 'helper-1' in c[0]['body'], 'the ticket is closed, with the word of the helper', [i['title'], i['state']] + [x['body'] for x in c])
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=3')]; out(any('The word done, #1' in x for x in log), 'what the helper made is on the Git server', log)
@@ -145,11 +146,13 @@ def walk(page):
         r = sh("docker exec work sh -c 'ps -eo rss,args | grep [g]itea'").stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
         r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
     # a new Pod: another container on the same volume
+    page.get_by_role('tab', name='Chat').click(); talk.first.wait_for(timeout=soon); said = talk.all_inner_texts()
+    out(len(said) >= 4 and sum('Finished. The word done' in x for x in said) == 1, 'the conversation has each message once', said)
     t = time.time(); must('docker restart -t 30 work'); around(); page.goto(B + '/app/')
     ok = until(150, lambda: agents()['lead'].get('live') and not agents()['lead'].get('coming_back')); out(ok, f'after a restart the lead is back ({time.time() - t:.0f} s)', {k: v for k, v in (agents().get('lead') or {}).items() if k in ('live', 'coming_back', 'halt', 'plan')})
     page.wait_for_timeout(4000); shot('after-restart'); out(page.get_by_test_id('setup').count() == 0, 'the four steps are not asked again')
-    page.get_by_role('tab', name='Talk').click(); row = page.get_by_test_id('transcript-row'); row.filter(has_text='Finished.').first.wait_for(timeout=soon); out(row.count() == 6, 'the conversation is still there', row.count())
-    box = page.get_by_test_id('transcript-compose'); box.fill('Once more: ' + GOAL); page.get_by_test_id('transcript-send').click()
+    page.get_by_role('tab', name='Chat').click(); talk.filter(has_text='Finished.').first.wait_for(timeout=soon); out(talk.all_inner_texts()[:len(said)] == said, 'the conversation is still there', [len(said), talk.count()])
+    page.get_by_test_id('chat-box').fill('Once more: ' + GOAL); page.get_by_test_id('chat-send').click()
     out(until(240, lambda: len(hub(at_ + '/issues?state=all')) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in hub(at_ + '/issues?state=all')]); shot('works-on')
     page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(1500); shot('phone'); w = page.evaluate('document.documentElement.scrollWidth'); out(w <= 390, 'it fits on a phone', w)
 
