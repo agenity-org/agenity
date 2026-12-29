@@ -184,3 +184,65 @@ func (c Choices) ForAgents() Choices {
 	}
 	return out
 }
+
+// Choice is a program with a model, and there is an account for it.
+type Choice struct{ Program, Model string }
+
+// WhoLeads is on what a lead begins when nobody chose: the page has the same rule (leadOn in
+// web/src/lib/register.js).
+func (c Choices) WhoLeads() (Choice, bool) {
+	return c.best(func(_ ProgramChoice, m register.Model) (bool, []float64) {
+		return true, []float64{asNumber(m.Leads), m.Measured["lead"]}
+	})
+}
+
+// WhoSpeaks is on what Agenity itself runs. Only Claude Code gives it the end of each turn.
+func (c Choices) WhoSpeaks() (Choice, bool) {
+	return c.best(func(p ProgramChoice, m register.Model) (bool, []float64) {
+		return register.IsClaude(p.ID), []float64{asNumber(m.Speaks)}
+	})
+}
+
+// best is the model with the highest rank. Of those alike a sign-in of the program's own maker
+// comes first, then the cheaper one, then the first one in the register.
+func (c Choices) best(rank func(ProgramChoice, register.Model) (bool, []float64)) (first Choice, ok bool) {
+	var most []float64
+	for _, p := range c.Programs {
+		if !p.Installed || p.Hidden {
+			continue
+		}
+		for _, s := range c.Providers {
+			via := p.Providers[s.ID]
+			if via == "" || len(s.Accounts) == 0 {
+				continue
+			}
+			for _, m := range s.Models {
+				can, points := rank(p, m)
+				if !can {
+					continue
+				}
+				out := 0.0
+				if m.Price != nil {
+					out = m.Price.Out
+				}
+				points = append(points, asNumber(via == register.Own), -out)
+				if ok && slices.Compare(points, most) <= 0 {
+					continue
+				}
+				model := m.ID
+				if via != register.Own {
+					model = s.ID + "/" + m.ID
+				}
+				first, most, ok = Choice{p.ID, model}, points, true
+			}
+		}
+	}
+	return first, ok
+}
+
+func asNumber(is bool) float64 {
+	if is {
+		return 1
+	}
+	return 0
+}

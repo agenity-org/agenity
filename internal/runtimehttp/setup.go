@@ -231,35 +231,42 @@ func (s *Server) newRepository(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "The name of a project has letters, digits and hyphens, and no spaces.")
 		return
 	}
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	repo, status, err := s.makeRepository(r.Context(), req.Account, req.Name, req.Private)
 	if err != nil {
-		refuse(http.StatusInternalServerError, plain(err))
+		refuse(status, err.Error())
 		return
 	}
-	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == req.Account && p.Token != "" })
+	writeJSON(w, http.StatusCreated, map[string]any{"account": req.Account, "repo": repo})
+}
+
+// makeRepository makes a repository on one of the accounts. An error is a sentence for the person.
+func (s *Server) makeRepository(ctx context.Context, account, name string, private bool) (*discovery.Repo, int, error) {
+	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	if err != nil {
+		return nil, http.StatusInternalServerError, errors.New(plain(err))
+	}
+	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == account && p.Token != "" })
 	if i < 0 {
-		refuse(http.StatusUnprocessableEntity, "This Git account is not connected any more. Connect it again.")
-		return
+		return nil, http.StatusUnprocessableEntity, errors.New("This Git account is not connected any more. Connect it again.")
 	}
 	p := accounts[i]
 	if err := p.Fresh(s.rt.StateDir()); err != nil {
-		refuse(http.StatusUnprocessableEntity, err.Error())
-		return
+		return nil, http.StatusUnprocessableEntity, err
 	}
-	repo, err := discovery.Create(r.Context(), discovery.Kind(p.Kind), p.RepoURL, p.APIToken(), req.Name, req.Private)
+	repo, err := discovery.Create(ctx, discovery.Kind(p.Kind), p.RepoURL, p.APIToken(), name, private)
 	var refused *discovery.HTTPError
 	switch {
 	case err == nil:
 		s.discovery.Forget(p.ID)
-		writeJSON(w, http.StatusCreated, map[string]any{"account": p.ID, "repo": repo})
+		return &repo, http.StatusCreated, nil
 	case errors.Is(err, discovery.ErrNameTaken):
-		refuse(http.StatusConflict, p.Name()+" has a project "+req.Name+" already. Choose it in the list, or take another name.")
+		return nil, http.StatusConflict, errors.New(p.Name() + " has a project " + name + " already. Choose it in the list, or take another name.")
 	case errors.As(err, &refused) && (refused.Status == http.StatusForbidden || refused.Status == http.StatusNotFound):
 		fmt.Fprintf(os.Stderr, "runtimehttp: a new repository for %s: %v\n", p.ID, err)
-		refuse(http.StatusUnprocessableEntity, gitHostName(p.Kind)+" does not let the token of this account make a repository. Connect the account again with one that may, or make the repository there and choose it here.")
-	default:
-		refuse(gitHostWords(p.Kind, p.RepoURL, err))
+		return nil, http.StatusUnprocessableEntity, errors.New(gitHostName(p.Kind) + " does not let the token of this account make a repository. Connect the account again with one that may, or make the repository there and choose it here.")
 	}
+	status, words := gitHostWords(p.Kind, p.RepoURL, err)
+	return nil, status, errors.New(words)
 }
 
 // mostModels is how many models of an address of one's own a lead can choose from. A longer

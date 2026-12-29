@@ -75,6 +75,7 @@ export async function standIn() {
     moved: [] as any[], // bodies of the calls that move an issue
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
     skillFit: { skills: [], models: [], checks: true } as any,
+    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string } | null, // Agenity itself, when it is there
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -111,6 +112,8 @@ export async function standIn() {
     },
     /** Says to every open page that there is something new. */
     news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
+    /** Agenity itself opens the chat with this agent. */
+    opensChat: (agent: string) => ticks.forEach((r) => r.write(`event: connect\ndata: ${JSON.stringify({ kind: 'connect', meta: { agent } })}\n\n`)),
     /** Ends every connection, the streams too. */
     cut: () => server.closeAllConnections(),
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
@@ -296,15 +299,15 @@ export async function standIn() {
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
     if (path === '/api/v1/chats') {
-      return json({ chats: s.sessions.map((x) => {
+      return json({ chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
-        return { name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
+        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : {}), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')) });
     }
     const [, talker, asked] = path.match(/^\/api\/v1\/chats\/([^/]+)\/(messages|read)$/) ?? [];
     if (talker) {
       const name = decodeURIComponent(talker);
-      if (!s.sessions.some((x) => x.name === name)) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
+      if (!s.sessions.some((x) => x.name === name) && !(s.itself && name === 'Agenity')) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
       if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
       if (method === 'GET') return json({ messages: s.chat(name) });
       s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });

@@ -102,10 +102,10 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     // What is picked counts, also without "Switch it on".
     await part(page, 'Voice').getByText('More voices').click();
     await part(page, 'Voice').getByRole('radio', { name: /^Your own service/ }).check();
-    await press(page, 'Go to your lead');
+    await press(page, 'Begin');
     await expect(part(page, 'Voice').getByRole('alert')).toContainText('Fill in what is missing, or choose another voice.');
     await part(page, 'Voice').getByRole('radio', { name: /^Private voice/ }).check();
-    await press(page, 'Go to your lead');
+    await press(page, 'Begin');
 
     await expect(lead(page)).toBeVisible();
     await expect(page).not.toHaveURL(/setup=/);
@@ -138,7 +138,7 @@ test('a reload stays in the step, and the buttons of the browser go through them
   await isOpen(page, 'Where agents run');
   await page.goForward();
   await isOpen(page, 'Voice');
-  await press(page, 'Go to your lead'); // it says what is missing, and where
+  await press(page, 'Begin'); // it says what is missing, and where
   await isOpen(page, 'Subscriptions');
   await expect(setup(page).getByRole('alert')).toContainText('Connect a subscription first.');
 });
@@ -164,7 +164,7 @@ test('the setup goes on after a reload when all that a lead needs is there', asy
   await open(page, 'dark', '/app/?setup=places');
   await isOpen(page, 'Where agents run');
   await press(page, 'Next');
-  await press(page, 'Go to your lead');
+  await press(page, 'Begin');
   await expect(lead(page)).toBeVisible();
   await page.reload();
   await expect(lead(page)).toBeVisible();
@@ -427,7 +427,7 @@ test('two accounts of one server stand side by side, and a project is chosen fro
   api.earlier = [{ account: 'github-3', address: 'https://github.com/bob/old.git', folder: 'x' }];
   await press(page, 'Next');
   await press(page, 'Next');
-  await press(page, 'Go to your lead');
+  await press(page, 'Begin');
 
   // The last one is chosen already.
   await expect(lead(page).locator('.project')).toContainText('Project bob/old on bob at github.com.');
@@ -541,7 +541,7 @@ test('the keyboard alone is enough', async ({ page }) => {
   await page.keyboard.press('Enter');
   await to(button('Next'));
   await page.keyboard.press('Enter');
-  await to(button('Go to your lead'));
+  await to(button('Begin'));
   await page.keyboard.press('Enter');
   await to(lead(page).getByRole('textbox'));
   await page.keyboard.type('Repair the login');

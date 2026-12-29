@@ -214,7 +214,9 @@ func TestTheAgentsAreThereAgainAfterTheDaemonIsKilled(t *testing.T) {
 		t.Helper()
 		until(fmt.Sprint(names, " have asked their one word"), func() bool { return len(asked.all()) >= before+len(names) })
 		time.Sleep(4 * time.Second)
-		now := asked.all()[before:]
+		now := slices.DeleteFunc(slices.Clone(asked.all()[before:]), func(q question) bool { // the one word of Agenity itself, which starts too
+			return q.Agent == "Agenity" && q.MaxTokens == 1 && slices.Equal(q.Messages, []string{"quota"})
+		})
 		var by []string
 		for _, q := range now {
 			if q.MaxTokens == 1 && slices.Equal(q.Messages, []string{"quota"}) {

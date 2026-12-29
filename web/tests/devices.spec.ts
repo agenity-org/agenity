@@ -41,7 +41,6 @@ async function talks(page: Page, can = {}) {
   await withVoice(page, can);
   await page.goto(api.url + "/app/");
   await page.getByRole("tab", { name: "Chat" }).first().click();
-  if (page.viewportSize()!.width < 640) await page.getByTestId("chat-row").first().click(); // a phone shows the list first
   await page.getByTestId("talk-aloud").click();
 }
 async function settings(page: Page) {

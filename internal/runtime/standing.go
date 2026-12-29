@@ -64,6 +64,9 @@ type Standing struct {
 	id, startedBy string
 }
 
+// Itself says that it is Agenity itself, see itself.go.
+func (s Standing) Itself() bool { return s.id == itselfID }
+
 // Standing is false when there is no agent with the name.
 func (r *Runtime) Standing(name string) (Standing, bool) {
 	r.mu.Lock()
@@ -185,6 +188,7 @@ func (r *Runtime) agentsLocked() (all []TeamAgent) {
 	for _, info := range r.info {
 		slugs[info.Name] = info.AgentSlug
 	}
+	delete(slugs, Itself) // it is in no list of agents
 	for _, name := range slices.Sorted(maps.Keys(slugs)) {
 		s, _ := r.standingLocked(name)
 		info := r.info[r.byName[name]]

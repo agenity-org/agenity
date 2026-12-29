@@ -198,3 +198,57 @@ test('a phone shows the list or one conversation', async ({ page }, info) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath('chat-phone.png') });
 });
+
+// Agenity itself, the agent above the projects (docs/adr/0019).
+test('the page opens on Agenity itself, which stands above the projects', async ({ page }, info) => {
+  api.itself = { state: 'works' };
+  await open(page);
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
+  await expect(page.getByRole('navigation', { name: 'Your conversations' }).getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']);
+  await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'See its work' })).toHaveCount(0); // it has no terminal to look at
+  await expect(page.getByText('Agenity writes')).toBeAttached();
+  await page.screenshot({ path: info.outputPath('agenity-itself.png') });
+  await page.getByRole('button', { name: 'Start a new project:' }).click();
+  await expect(box(page)).toHaveValue('Start a new project: ');
+  await box(page).pressSequentially('a shop for socks');
+  await box(page).press('Enter');
+  expect(api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
+  api.itself = {};
+  api.messages.push(from('Agenity', 'I have begun the project socks. Its lead starts now.'));
+  api.news();
+  await expect(messages(page).last()).toContainText('I have begun the project socks.');
+  await expect(page.getByTestId('at-work')).toHaveCount(0);
+  expect(await paleTexts(page, '[data-testid="chat"]'), 'texts that are hard to read').toEqual([]);
+});
+
+test('Agenity opens the chat with the one that the person asked for', async ({ page }) => {
+  api.itself = {};
+  await open(page);
+  await expect(page.getByRole('heading', { name: 'Agenity' })).toBeVisible();
+  api.opensChat('blog-lead');
+  await expect(messages(page).last()).toContainText('The first three posts are written.');
+  api.opensChat('tester'); // it was somebody else who asked: this page shows another chat now
+  await row(page, 'Agenity').click();
+  await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
+});
+
+test('Agenity is there without any project, and says why it cannot answer', async ({ page }) => {
+  api.sessions = [];
+  api.messages = [];
+  api.itself = { state: 'starts' };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(page.getByText('Agenity is starting. You can write already.')).toBeVisible();
+  await expect(box(page)).toBeVisible();
+  // Where it cannot run, the page begins with a lead, as before.
+  api.itself = { state: 'off', why: 'The Claude Code of this computer is older than 2.1.118. Update it.' };
+  api.news();
+  await expect(page.getByTestId('ws-start')).toBeVisible({ timeout: 20_000 });
+  api.sessions = [agent('shop-lead', { team: 'shop', plan: { goal: 'x' } })];
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
+  await row(page, 'Agenity').click();
+  await expect(page.getByRole('status')).toHaveText('Agenity cannot answer now: The Claude Code of this computer is older than 2.1.118. Update it.');
+});

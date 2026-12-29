@@ -153,6 +153,10 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"economy":        "leaves out what the caller may not see",
 		"graph_explain":  "of the caller's own repository",
 		"graph_path":     "of the caller's own repository",
+		"projects":       "only for Agenity itself, which stands above the projects",
+		"pass_on":        "only for Agenity itself, which stands above the projects",
+		"new_project":    "only for Agenity itself, which stands above the projects",
+		"connect":        "only for Agenity itself, which stands above the projects",
 	}
 	for tool := range rights {
 		if _, is := wall[tool]; is == (free[tool] != "") {

@@ -1,0 +1,472 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/a2a"
+)
+
+// Agenity itself is an agent too: the one that the person speaks with above all projects
+// (docs/adr/0019). It belongs to none, the daemon starts it by itself, and it does no work: it has
+// no file, no shell and no repository, only the few tools of internal/mcpserver/itself.go. It tells
+// the person what the leads have reported, and gives them what the person says.
+//
+// It is in no list of agents. Nothing of it is stored but its chat: each start begins a new
+// conversation, and what counts of the earlier ones is in its briefing.
+
+// Itself is the name of that agent, and of the team that its chat belongs to.
+const Itself = "Agenity"
+
+// itselfID is the same at every start, so that it stays one agent for what is kept about it.
+var itselfID = uuid.NewSHA1(uuid.NameSpaceDNS, []byte("itself.agenity")).String()
+
+// isItself says whether nobody else can have this name. It may differ in its letters' size only
+// from what a person would take for Agenity.
+func isItself(name string) bool { return strings.EqualFold(name, Itself) }
+
+// Heard is something that somebody wrote to Agenity.
+type Heard struct {
+	From string // the name of an agent, "" for the person
+	Lead bool   // of the project
+	Team string // the project of that agent
+	Told bool   // the agent told this to the person, who had asked it through Agenity
+	Text string
+}
+
+// sameTurn says whether Agenity hears both at once.
+func (h Heard) sameTurn(o Heard) bool { return h.From == o.From && h.Told == o.Told }
+
+// ItselfHooks is what Agenity itself needs of the rest of the program.
+type ItselfHooks struct {
+	// Runs says on what: a program and a model. ok is false while there is no account for one.
+	Runs func() (program, model string, ok bool)
+	// Briefing is what it has to know at a start.
+	Briefing func() string
+	// Answer gives an agent of a project the answer to what it wrote to Agenity.
+	Answer func(agent, text string)
+}
+
+// itself is what the daemon knows about that agent. One message after the other is typed: so it is
+// certain whom each answer is for, and on whose word it passes something on.
+type itself struct {
+	mu     sync.Mutex
+	hooks  ItselfHooks
+	waits  []Heard // not typed yet
+	now    []Heard // what it answers at the moment
+	since  time.Time
+	ends   bool     // this conversation is over, and nothing more is typed into it
+	passed bool     // it has passed something on in this turn
+	words  []string // of the person since something was passed on
+	used   bool     // words were passed on: the next ones are about something new
+	typed  int      // how many letters its conversation has
+	why    string   // it does not run, and why
+}
+
+const (
+	// mostTurn is after how long a turn that has not ended is given up.
+	mostTurn = 3 * time.Minute
+	// mostTalk is from how many letters on Agenity begins a new conversation when it has nothing to
+	// do. Each of its answers pays for all of them again.
+	mostTalk = 120_000
+	// mostHeard is how much of one message it gets.
+	mostHeard = 24_000
+	// mostWords is how many of the last messages of the person go along when it passes something on.
+	mostPersonWords = 6
+)
+
+// KeepItself lets Agenity itself run from now on, until ctx ends.
+func (r *Runtime) KeepItself(ctx context.Context, hooks ItselfHooks) {
+	r.itself.mu.Lock()
+	r.itself.hooks = hooks
+	r.itself.mu.Unlock()
+	for every := time.NewTicker(3 * time.Second); ; {
+		r.keepItself()
+		select {
+		case <-ctx.Done():
+			every.Stop()
+			return
+		case <-every.C:
+		case <-r.itselfWakes:
+		}
+	}
+}
+
+// keepItself starts Agenity itself when it does not run and could, and begins its conversation anew
+// when that has become long or its subscription is full.
+func (r *Runtime) keepItself() {
+	if !r.inUse() {
+		return
+	}
+	r.mu.Lock()
+	d, stopping := r.desired[itselfID], r.stopping
+	var state comingBack
+	if d != nil {
+		state = d.state
+	}
+	r.mu.Unlock()
+	if stopping {
+		return
+	}
+	if d == nil {
+		r.startItself()
+		return
+	}
+	if state != stateRuns {
+		return // BringBack starts it
+	}
+	t := &r.itself
+	t.mu.Lock()
+	idle := len(t.now) == 0 && len(t.waits) == 0
+	var lost []Heard
+	if len(t.now) > 0 && time.Since(t.since) > mostTurn {
+		// It may still work on that. The next message in the same conversation could then lend it
+		// the word of somebody else, so this one ends.
+		fmt.Fprintf(os.Stderr, "[agenity-itself] no answer came within %s, so it begins anew\n", mostTurn)
+		lost, t.now = t.now, nil
+	}
+	anew := lost != nil || idle && t.typed > mostTalk
+	t.ends = anew
+	t.mu.Unlock()
+	if anew || r.itselfHasNoRoom(d) {
+		r.beginItselfAnew(d)
+		if len(lost) > 0 && lost[0].From == "" {
+			r.HumanInbox(Itself, "I got no answer from my model for this. Please say it once more.")
+		}
+		return
+	}
+	r.typeToItself()
+}
+
+func (r *Runtime) startItself() {
+	t := &r.itself
+	program, model, ok := t.hooks.Runs()
+	if !ok {
+		return
+	}
+	if !r.claudeCallsTools() {
+		t.says("The Claude Code of this computer is older than 2.1.118. Update it.")
+		return
+	}
+	folder := filepath.Join(r.stateDir, "workspaces", "agenity-itself")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.says(err.Error())
+		return
+	}
+	_, _, err := r.Spawn(SpawnSpec{
+		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
+		StatSheet: AgentStatSheet{ModelTier: model},
+	})
+	if err != nil {
+		t.says(err.Error())
+		return
+	}
+	t.says("")
+}
+
+// says notes why it does not run, and writes it into the log once.
+func (t *itself) says(why string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if why != t.why && why != "" {
+		fmt.Fprintf(os.Stderr, "[agenity-itself] it does not start: %s\n", why)
+	}
+	t.why = why
+}
+
+// itselfHasNoRoom says whether its subscription is full and another one is not.
+func (r *Runtime) itselfHasNoRoom(d *desired) bool {
+	all := r.rooms(time.Now())
+	r.mu.Lock()
+	on := d.spec.ClaudeAccount
+	r.mu.Unlock()
+	full := slices.ContainsFunc(all, func(s room) bool { return s.id == on && s.closed })
+	return full && slices.ContainsFunc(all, func(s room) bool { return s.id != on && s.works && !s.closed && s.use == ForAll })
+}
+
+// beginItselfAnew ends it. The next look starts it, on the subscription with the most room.
+func (r *Runtime) beginItselfAnew(d *desired) {
+	r.itself.mu.Lock()
+	r.itself.ends = true
+	r.itself.mu.Unlock()
+	if err := r.Stop(d.spec.Name); err != nil {
+		r.itself.mu.Lock()
+		r.itself.ends = false
+		r.itself.mu.Unlock()
+		fmt.Fprintf(os.Stderr, "[agenity-itself] it goes on with its long conversation: %v\n", err)
+		return
+	}
+	r.wakeItself()
+}
+
+func (r *Runtime) wakeItself() {
+	select {
+	case r.itselfWakes <- struct{}{}:
+	default:
+	}
+}
+
+// ItselfState says whether Agenity itself runs, and why not. on is false where nobody lets it run.
+func (r *Runtime) ItselfState() (on, runs bool, why string) {
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d != nil {
+		runs, why = d.state == stateRuns, d.lastError
+	}
+	r.mu.Unlock()
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	if d == nil {
+		why = r.itself.why
+	}
+	return r.itself.hooks.Runs != nil, runs, why
+}
+
+// ─── what it hears ───────────────────────────────────────────────
+
+// HearsItself gives Agenity a message. What the person says comes before what agents say.
+func (r *Runtime) HearsItself(h Heard) {
+	if long := []rune(h.Text); len(long) > mostHeard {
+		h.Text = string(long[:mostHeard]) + " … (cut here, the whole stands in the chat of the project)"
+	}
+	t := &r.itself
+	t.mu.Lock()
+	if h.From == "" {
+		if t.used {
+			t.words, t.used = nil, false
+		}
+		if t.words = append(t.words, h.Text); len(t.words) > mostPersonWords {
+			t.words = t.words[len(t.words)-mostPersonWords:]
+		}
+		at := slices.IndexFunc(t.waits, func(o Heard) bool { return o.From != "" })
+		if at < 0 {
+			at = len(t.waits)
+		}
+		t.waits = slices.Insert(t.waits, at, h)
+	} else {
+		t.waits = append(t.waits, h)
+	}
+	t.mu.Unlock()
+	r.typeToItself()
+}
+
+// HasItself says whether Agenity itself is here: it runs, or it can as soon as it is started. Where
+// no account is connected on which it could, there is none, and the person speaks with the leads.
+func (r *Runtime) HasItself() bool {
+	r.itself.mu.Lock()
+	can := r.itself.hooks.Runs
+	r.itself.mu.Unlock()
+	if can == nil || !r.inUse() {
+		return false
+	}
+	r.mu.Lock()
+	started := r.desired[itselfID] != nil
+	r.mu.Unlock()
+	if started {
+		return true
+	}
+	_, _, ok := can()
+	return ok
+}
+
+// ItselfWorks says whether it is about to answer.
+func (r *Runtime) ItselfWorks() bool {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	return len(r.itself.now) > 0
+}
+
+// inUse is an installation that a person has set up, or that has agents from before there was a
+// setup. Until then the page asks for what is missing, and Agenity has nobody to speak with.
+func (r *Runtime) inUse() bool {
+	r.mu.Lock()
+	others := len(r.desired)
+	if r.desired[itselfID] != nil {
+		others--
+	}
+	r.mu.Unlock()
+	return others > 0 || r.Setup().Finished
+}
+
+// toItself is the end of the way of a message to Agenity itself. It is stored as one that has
+// arrived: when Agenity does not run now, it hears it as soon as it does.
+func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task, error) {
+	text, err := a2a.ExtractText(msg)
+	if err != nil {
+		return d.failedTask(msg, err.Error()), err
+	}
+	task := d.workingTask(msg)
+	task.Status.State = a2a.TaskStateCompleted
+	d.persistTask(ctx, msg, task, "message/send")
+	h := Heard{Text: text}
+	if !IsPerson(msg.From) {
+		is, _ := d.rt.Standing(msg.From)
+		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
+	}
+	d.rt.HearsItself(h)
+	return task, nil
+}
+
+// AnswersThroughItself notes that the person has written to this agent through Agenity itself:
+// until they write to it directly, Agenity hears what it tells them and tells them in short.
+func (r *Runtime) AnswersThroughItself(agent string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.wantedLocked(agent); d != nil && !d.through {
+		d.through = true
+		_ = r.saveLocked(d)
+	}
+}
+
+// typeToItself types the next message when the turn before is over.
+func (r *Runtime) typeToItself() {
+	r.mu.Lock()
+	id := ""
+	if d := r.desired[itselfID]; d != nil {
+		id = r.byName[d.spec.Name]
+	}
+	info := r.info[id]
+	r.mu.Unlock()
+	if info == nil || info.Exited {
+		return // it hears them when it runs
+	}
+	t := &r.itself
+	t.mu.Lock()
+	if len(t.now) > 0 || len(t.waits) == 0 || t.ends {
+		t.mu.Unlock()
+		return
+	}
+	n := 1
+	for n < len(t.waits) && t.waits[n].sameTurn(t.waits[0]) {
+		n++
+	}
+	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
+	t.since, t.passed = time.Now(), false
+	text := turnText(t.now)
+	t.typed += len(text)
+	t.mu.Unlock()
+	r.typeTo(id, text)
+}
+
+// turnText is what is typed. It always begins with who says it: so it is never a command of the
+// program that reads it, and Agenity can tell the person from an agent.
+func turnText(all []Heard) string {
+	h := all[0]
+	who := "the person"
+	if h.From != "" {
+		who = "the agent " + h.From
+		if h.Lead {
+			who = h.From + ", the lead"
+		}
+		who += " of the project " + h.Team
+		if h.Told {
+			who += ", tells the person"
+		} else {
+			who += ", writes to you, and the person does not see it"
+		}
+	}
+	var text []string
+	for _, one := range all {
+		text = append(text, one.Text)
+	}
+	said := namesNoFile.ReplaceAllString(strings.Join(text, "\n\n"), "$1@ $2")
+	return "[" + who + "] " + strings.Map(onlyText, strings.ReplaceAll(said, "\r\n", "\n"))
+}
+
+// onlyText leaves out what a terminal takes for a key: an Enter in the middle would send the half.
+func onlyText(c rune) rune {
+	switch {
+	case c == '\r':
+		return '\n'
+	case c == '\t':
+		return ' '
+	case c != '\n' && unicode.IsControl(c):
+		return -1
+	}
+	return c
+}
+
+// namesNoFile finds what Claude Code would take for a file to read: "@" before a path. What an
+// agent of a project writes shall not bring one in.
+var namesNoFile = regexp.MustCompile(`(^|\s)@([/~.\\"'])`)
+
+// beginsItself is called when it has started: what it had not answered yet, it hears once more.
+func (r *Runtime) beginsItself() {
+	t := &r.itself
+	t.mu.Lock()
+	t.waits, t.now, t.typed, t.why, t.ends = append(t.now, t.waits...), nil, 0, "", false
+	t.mu.Unlock()
+	r.typeToItself()
+}
+
+// ─── what it says ────────────────────────────────────────────────
+
+// nothingToSay is what it answers when a message needs no answer.
+const nothingToSay = "-"
+
+// itselfSaid takes the last words of a turn of Agenity itself.
+func (r *Runtime) itselfSaid(words string) (toPerson bool) {
+	t := &r.itself
+	t.mu.Lock()
+	now, passed, answer := t.now, t.passed, t.hooks.Answer
+	t.now = nil
+	t.typed += len(words)
+	t.mu.Unlock()
+	defer r.wakeItself()
+	if len(now) == 0 || words == "" || strings.Trim(words, "-–. ") == "" {
+		return false
+	}
+	if now[0].From == "" || now[0].Told {
+		r.HumanInbox(Itself, words)
+		return true
+	}
+	if !passed && answer != nil { // else that agent hears from whom it was passed on to
+		answer(now[0].From, words)
+	}
+	return false
+}
+
+// PassesOn is on whose word Agenity passes something on at this moment: that of the person, then
+// words are theirs, or of an agent. What a lead answers the person is the word of that lead: such
+// an answer could ask for something too.
+func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
+	t := &r.itself
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.now) == 0 {
+		return Heard{}, nil, false
+	}
+	by = t.now[0]
+	if by.From != "" {
+		for _, one := range t.now {
+			words = append(words, one.Text)
+		}
+		return by, words, true
+	}
+	return by, slices.Clone(t.words), true
+}
+
+// PassedOn notes that this has worked.
+func (r *Runtime) PassedOn() {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	r.itself.passed, r.itself.used = true, true
+}
+
+// ─── how it runs ─────────────────────────────────────────────────
+
+// itselfArgs are what it gets beside the arguments of every agent: no tool but those of Agenity,
+// and nothing of what a person or a repository has set for other agents.
+func (r *Runtime) itselfArgs() []string {
+	return []string{"--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing()}
+}

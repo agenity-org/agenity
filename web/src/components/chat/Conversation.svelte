@@ -105,9 +105,10 @@
     const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
     return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
+  const HELLO = ['How far are my projects?', 'Start a new project: ', 'I want to speak with a lead myself'];
   const KINDS = { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' };
 
-  const works = $derived(!!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
+  const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
   const off = $derived(!!session && isStopped(session));
   let starts = $state('');
   async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); }
@@ -118,20 +119,29 @@
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
 </script>
 
-<section class="conversation" aria-label={`Your conversation with ${chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
+<section class="conversation" aria-label={`Your conversation with ${chat.itself ? 'Agenity' : chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
   <header>
     {#if back}<button class="back" type="button" aria-label="All conversations" onclick={onback}>‹</button>{/if}
     <Face {chat} />
     <div class="who">
       <h2>{title}</h2>
-      <p>{[chat.team, model].filter(Boolean).join(' · ')}</p>
+      <p>{chat.itself ? 'Above all your projects' : [chat.team, model].filter(Boolean).join(' · ')}</p>
     </div>
-    <button class="look" type="button" onclick={() => onwork(name)}>See its work</button>
+    {#if !chat.itself}<button class="look" type="button" onclick={() => onwork(name)}>See its work</button>{/if}
   </header>
 
   <div class="paper" bind:this={paper} {onscroll} role="log" aria-label="Messages">
     <div class="column">
-      {#if rows && !all.length}
+      {#if rows && !all.length && chat.itself}
+        <div class="hello">
+          <Face {chat} />
+          <h3>What shall we do?</h3>
+          <p>I know how far your projects are. What is for a lead, I pass on, and I tell you the answer.</p>
+          <ul>
+            {#each HELLO as words}<li><button type="button" onclick={() => { text = words; box?.focus(); }}>{words}</button></li>{/each}
+          </ul>
+        </div>
+      {:else if rows && !all.length}
         <p class="empty">Say what you need. {chat.lead ? 'Your Tech Lead' : title} answers here.</p>
       {/if}
       {#each shown as m (m.id)}
@@ -150,7 +160,9 @@
           </article>
         {/if}
       {/each}
-      {#if works}
+      {#if works && chat.itself}
+        <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="unseen">Agenity writes</span></p>
+      {:else if works}
         <button class="works" type="button" title="See what it does" onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> Working on it</button>
       {/if}
     </div>
@@ -158,7 +170,9 @@
   {#if fresh}<button class="newer" type="button" onclick={toEnd}>New message ↓</button>{/if}
 
   <footer>
-    {#if off}
+    {#if chat.state === 'starts'}<p class="note" role="status">Agenity is starting. You can write already.</p>
+    {:else if chat.state === 'off'}<p class="note" role="status">Agenity cannot answer now: {chat.why}</p>
+    {:else if off}
       <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
@@ -191,6 +205,12 @@
   .paper { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .column { box-sizing: border-box; max-width: 47rem; margin: 0 auto; padding: 1.2rem 1.25rem 1.6rem; font-size: 0.97rem; line-height: 1.6; }
   .empty { margin: 22vh 0 0; text-align: center; color: var(--calm-fg-muted); }
+  .hello { margin: 12vh auto 0; max-width: 26rem; text-align: center; }
+  .hello h3 { margin: 1rem 0 0.4rem; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; }
+  .hello p { margin: 0; color: var(--calm-fg-muted); }
+  .hello ul { list-style: none; margin: 1.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+  .hello li button { width: 100%; min-height: 44px; padding: 0.5rem 1rem; font-size: 0.92rem; border: 1px solid var(--calm-border-strong); border-radius: 22px; background: transparent; }
+  .hello li button:hover { background: var(--calm-chip); }
   .day { margin: 1.4rem 0 1rem; text-align: center; font-size: 0.78rem; font-weight: 600; color: var(--calm-fg-muted); }
   .day:first-child { margin-top: 0; }
   .shift { margin: 1rem auto; max-width: 34rem; text-align: center; font-size: 0.82rem; color: var(--calm-fg-muted); }

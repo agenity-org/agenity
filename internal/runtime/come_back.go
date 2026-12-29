@@ -168,7 +168,7 @@ func (r *Runtime) Waiting() []*SessionInfo {
 
 func (r *Runtime) waitingLocked() (all []*SessionInfo) {
 	for _, d := range r.desired {
-		if d.state != stateRuns {
+		if d.state != stateRuns && !d.spec.itself {
 			all = append(all, r.shownLocked(d.infoLocked()))
 		}
 	}

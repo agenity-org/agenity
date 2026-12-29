@@ -104,7 +104,7 @@
                 {#if error}<p class="bad" role="alert">{error}</p>{/if}
                 <div class="foot">
                   {#if i}<button class="link" type="button" onclick={() => show(STEPS[i - 1].id, 'pushState')}>Back</button>{/if}
-                  <button class="go" type="button" onclick={next} disabled={busy}>{last ? 'Go to your lead' : 'Next'}</button>
+                  <button class="go" type="button" onclick={next} disabled={busy}>{last ? 'Begin' : 'Next'}</button>
                 </div>
               {/if}
             {/if}

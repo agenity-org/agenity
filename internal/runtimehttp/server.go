@@ -1290,105 +1290,127 @@ func infoToMap(info *runtime.SessionInfo, live bool) map[string]any {
 	return out
 }
 
+// beginAgent is what the page and Agenity itself ask for when a new agent shall start.
+type beginAgent struct {
+	Name, Agent, Team, Role, Cwd, SystemPrompt string
+	ProviderID                                 string `json:"provider_id"`
+	// CloneURL is the specific repo URL selected in Stage 2 (#651).
+	CloneURL         string                 `json:"clone_url"`
+	AgentArgs        []string               `json:"agent_args"`
+	ResumeUUID       string                 `json:"resume_uuid"`
+	UseDefaultPrompt bool                   `json:"use_default_prompt"`
+	StatSheet        runtime.AgentStatSheet `json:"stat_sheet"`
+	ClaudeTokenID    string                 `json:"claude_token_id"`
+	DisableGraphify  bool                   `json:"disable_graphify"`
+	Roles            []string               `json:"roles"` // what it answers for, see runtime.SpawnSpec.Carries
+	Goal             string                 `json:"goal"`  // it leads, see runtime.Plan
+	Skills           []string               `json:"owned_skills"`
+	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
+	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
+	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
+}
+
+// badAgent is what is wrong with such a wish.
+type badAgent struct{ error }
+
+// beginAgent starts the agent that a person wants.
+func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.SessionInfo, error) {
+	err := runtime.CheckNewName(req.Name)
+	if err == nil && req.Team != "" {
+		err = runtime.CheckName(req.Team)
+	}
+	if err == nil {
+		err = cmp.Or(runtime.CheckRole(req.Role), s.rt.CheckRoles(req.Roles))
+	}
+	if err != nil {
+		return nil, badAgent{err}
+	}
+	var cwd string
+	if req.Beside != "" {
+		if cwd, req.CloneURL, req.ProviderID, err = s.rt.Beside(req.Beside); err != nil {
+			return nil, badAgent{err}
+		}
+	}
+	if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+		cwd = ""
+		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
+	} else if cwd != "" {
+		// it works in the folder of the other one
+	} else {
+		cwd, err = s.resolveProviderCwd(ctx, req.ProviderID, req.Cwd, req.CloneURL)
+	}
+	if err != nil {
+		return nil, badAgent{err}
+	}
+	role := runtime.Role(req.Role)
+	if role == "" || role == runtime.RoleWorker {
+		role = runtime.RightsByPerson(req.Roles)
+	}
+	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
+		role = runtime.Role(runtime.RoleMemberOrchestrator)
+	}
+	args := req.AgentArgs
+	if req.ResumeUUID != "" {
+		args = append(args, "--resume", req.ResumeUUID)
+	}
+	systemPrompt := req.SystemPrompt
+	if req.UseDefaultPrompt && systemPrompt == "" {
+		if role == runtime.RoleShepherd {
+			systemPrompt = prompts.ScrumMaster
+		} else {
+			systemPrompt = prompts.Worker
+		}
+	}
+	info, _, err := s.rt.Spawn(runtime.SpawnSpec{
+		Name:            req.Name,
+		AgentSlug:       req.Agent,
+		Team:            req.Team,
+		Role:            role,
+		Member:          req.Team != "",
+		Cwd:             cwd,
+		ByPerson:        true,
+		SystemPrompt:    systemPrompt,
+		StatSheet:       req.StatSheet,
+		AgentArgs:       args,
+		ClaudeTokenID:   req.ClaudeTokenID,
+		GitAccess:       true,
+		GitProvider:     req.ProviderID,
+		DisableGraphify: req.DisableGraphify,
+		// #651 — carry the Stage 2 clone_url so SessionInfo stores the
+		// lossless repo URL (dashboard repo link is exact, not decoded
+		// from the cwd-encoded path).
+		RepoURL: req.CloneURL,
+		Where:   req.Place,
+		Goal:    req.Goal,
+		Skills:  req.Skills,
+		Carries: req.Roles,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if req.Goal != "" { // it stands in its briefing too, which says how to lead; this is what makes it begin
+		if _, err := s.tell(ctx, info.Team, info.Name, cmp.Or(req.Says, req.Goal)); err != nil {
+			fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
+		}
+	}
+	return info, nil
+}
+
 func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{"sessions": s.listSessionsMerged(r.Context())})
 	case http.MethodPost:
-		var req struct {
-			Name, Agent, Team, Role, Cwd, SystemPrompt string
-			ProviderID                                 string `json:"provider_id"`
-			// CloneURL is the specific repo URL selected in Stage 2 (#651).
-			CloneURL         string                 `json:"clone_url"`
-			AgentArgs        []string               `json:"agent_args"`
-			ResumeUUID       string                 `json:"resume_uuid"`
-			UseDefaultPrompt bool                   `json:"use_default_prompt"`
-			StatSheet        runtime.AgentStatSheet `json:"stat_sheet"`
-			ClaudeTokenID    string                 `json:"claude_token_id"`
-			DisableGraphify  bool                   `json:"disable_graphify"`
-			Roles            []string               `json:"roles"` // what it answers for, see runtime.SpawnSpec.Carries
-			Goal             string                 `json:"goal"`  // it leads, see runtime.Plan
-			Skills           []string               `json:"owned_skills"`
-			Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
-			Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
-		}
+		var req beginAgent
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		err := runtime.CheckNewName(req.Name)
-		if err == nil && req.Team != "" {
-			err = runtime.CheckName(req.Team)
-		}
-		if err == nil {
-			err = cmp.Or(runtime.CheckRole(req.Role), s.rt.CheckRoles(req.Roles))
-		}
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		info, err := s.beginAgent(r.Context(), req)
+		if bad := (badAgent{}); errors.As(err, &bad) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": bad.Error()})
 			return
 		}
-		var cwd string
-		if req.Beside != "" {
-			if cwd, req.CloneURL, req.ProviderID, err = s.rt.Beside(req.Beside); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-				return
-			}
-		}
-		if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
-			cwd = ""
-			req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
-		} else if cwd != "" {
-			// it works in the folder of the other one
-		} else {
-			cwd, err = s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
-		}
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
-		}
-		role := runtime.Role(req.Role)
-		if role == "" || role == runtime.RoleWorker {
-			role = runtime.RightsByPerson(req.Roles)
-		}
-		if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
-			role = runtime.Role(runtime.RoleMemberOrchestrator)
-		}
-		args := req.AgentArgs
-		if req.ResumeUUID != "" {
-			args = append(args, "--resume", req.ResumeUUID)
-		}
-		systemPrompt := req.SystemPrompt
-		if req.UseDefaultPrompt && systemPrompt == "" {
-			if role == runtime.RoleShepherd {
-				systemPrompt = prompts.ScrumMaster
-			} else {
-				systemPrompt = prompts.Worker
-			}
-		}
-		info, _, err := s.rt.Spawn(runtime.SpawnSpec{
-			Name:            req.Name,
-			AgentSlug:       req.Agent,
-			Team:            req.Team,
-			Role:            role,
-			Member:          req.Team != "",
-			Cwd:             cwd,
-			ByPerson:        true,
-			SystemPrompt:    systemPrompt,
-			StatSheet:       req.StatSheet,
-			AgentArgs:       args,
-			ClaudeTokenID:   req.ClaudeTokenID,
-			GitAccess:       true,
-			GitProvider:     req.ProviderID,
-			DisableGraphify: req.DisableGraphify,
-			// #651 — carry the Stage 2 clone_url so SessionInfo stores the
-			// lossless repo URL (dashboard repo link is exact, not decoded
-			// from the cwd-encoded path).
-			RepoURL: req.CloneURL,
-			Where:   req.Place,
-			Goal:    req.Goal,
-			Skills:  req.Skills,
-			Carries: req.Roles,
-		})
 		if errors.Is(err, runtime.ErrFolder) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1405,11 +1427,6 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
-		}
-		if req.Goal != "" { // it stands in its briefing too, which says how to lead; this is what makes it begin
-			if _, err := s.tell(r.Context(), info.Team, info.Name, req.Goal); err != nil {
-				fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
-			}
 		}
 		writeJSON(w, http.StatusCreated, info)
 	default:
@@ -2827,6 +2844,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 			}
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", string(b))
+			if e.Kind == "connect" { // by its own name: what is told again above opens no chat
+				fmt.Fprintf(w, "event: connect\ndata: %s\n\n", string(b))
+			}
 			flusher.Flush()
 		}
 	}

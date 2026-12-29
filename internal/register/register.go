@@ -155,6 +155,8 @@ type Model struct {
 	// Leads: a person who has an account for it begins with it as the lead. It is a choice of
 	// whoever wrote the file, for models that nobody has measured.
 	Leads bool `yaml:"leads" json:"leads,omitempty"`
+	// Speaks marks the model for Agenity itself: one that answers at once and keeps to what it knows.
+	Speaks bool `yaml:"speaks" json:"speaks,omitempty"`
 	// Skills was how many skills help it. A file of an installation may have it still; what a
 	// model gets is measured now (internal/fit).
 	Skills int `yaml:"skills" json:"-"`

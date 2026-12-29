@@ -50,7 +50,7 @@ func TestToolsAnswerToBothNames(t *testing.T) {
 // list_sessions, spawn_session and list_reviews for months; none of them did.
 func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 	real := map[string]bool{}
-	for _, tool := range New(nil).toolList() {
+	for _, tool := range append(New(nil).toolList(), itsTools()...) {
 		real[strings.TrimPrefix(tool["name"].(string), "agenity.")] = true
 	}
 	real["said"] = true // Claude Code calls it, and no agent hears of it

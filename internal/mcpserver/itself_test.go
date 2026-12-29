@@ -1,0 +1,118 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// notes writes down what Agenity itself asks for.
+type notes struct{ asked chan string }
+
+func (n notes) note(words ...string) (any, error) {
+	n.asked <- strings.Join(words, "|")
+	return map[string]any{"ok": true}, nil
+}
+func (n notes) Projects(context.Context) (any, error) { return n.note("projects") }
+func (n notes) PassOn(_ context.Context, to, text string) (any, error) {
+	return n.note("pass_on", to, text)
+}
+func (n notes) NewProject(_ context.Context, name, goal, repository string) (any, error) {
+	return n.note("new_project", name, goal, repository)
+}
+func (n notes) Connect(_ context.Context, agent string) (any, error) { return n.note("connect", agent) }
+
+// Agenity itself has its four tools and nothing else, and nobody else has them: by the credential
+// that each agent was started with.
+func TestWhatAgenityItselfMayDo(t *testing.T) {
+	rt := newRuntime(t)
+	asAnn, asBob := start(t, rt, "ann", runtime.RoleWorker), start(t, rt, "bob", runtime.RoleWorker)
+	bin := t.TempDir() // a Claude Code whose hooks call tools
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '2.1.357 (Claude Code)'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	finished := true
+	if err := rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	go rt.KeepItself(t.Context(), runtime.ItselfHooks{
+		Runs:     func() (string, string, bool) { return "telling", "", true },
+		Briefing: func() string { return "x" }, Answer: func(string, string) {},
+	})
+	asItself := credentialIn(t, filepath.Join(rt.StateDir(), "workspaces", "agenity-itself"))
+	tasks := &fakeTaskStore{tasks: map[string]*persistence.Task{}}
+	d := runtime.NewA2ADeliverer(rt)
+	d.SetTaskStore(tasks, "test")
+	s, n := NewWithDeliverer(rt, d), notes{make(chan string, 9)}
+	s.SetTaskStore(tasks)
+	s.SetItself(n)
+	base := serve(t, s) + "/mcp"
+
+	itself, ann := overPOST(base, asItself, "ann"), overPOST(base, asAnn, runtime.Itself) // the name that a call gives counts for nothing
+	words := map[string]any{"name": "bob", "to": "@bob", "agent": "bob", "text": "hello", "goal": "g", "body": "hello"}
+	for tool := range rights {
+		if tool == "said" {
+			continue // Claude Code calls it for every agent
+		}
+		if onlyItself(tool) {
+			if a, err := itself(tool, words); err != nil || a.IsError {
+				t.Errorf("Agenity itself cannot use %s: %+v %v", tool, a, err)
+			} else if asked := <-n.asked; !strings.HasPrefix(asked, tool) || tool == "pass_on" && asked != "pass_on|bob|hello" {
+				t.Errorf("%s has asked for %s", tool, asked)
+			}
+			if a, err := ann(tool, words); err != nil || !a.IsError || !strings.Contains(a.Text, "unknown tool") {
+				t.Errorf("another agent uses %s: %+v %v", tool, a, err)
+			}
+		} else if a, err := itself(tool, words); err != nil || !a.IsError || !strings.Contains(a.Text, "has only the tools") {
+			t.Errorf("Agenity itself uses %s: %+v %v", tool, a, err)
+		}
+	}
+	if len(n.asked) > 0 {
+		t.Errorf("somebody else has asked for %s", <-n.asked)
+	}
+
+	lists := func(credential string) (names []string) {
+		req, _ := http.NewRequest(http.MethodPost, base, bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
+		req.Header.Set("Authorization", "Bearer "+credential)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		for _, m := range regexp.MustCompile(`"name":"agenity\.(\w+)"`).FindAllSubmatch(b, -1) {
+			names = append(names, string(m[1]))
+		}
+		return names
+	}
+	if got := lists(asItself); !slices.Equal(got, []string{"projects", "pass_on", "new_project", "connect"}) {
+		t.Errorf("Agenity itself sees the tools %v", got)
+	}
+	if got := lists(asBob); len(got) < 20 || slices.ContainsFunc(got, onlyItself) {
+		t.Errorf("another agent sees the tools %v", got)
+	}
+
+	// Another project is reached through Agenity, and the refusal says so.
+	asCat := t.TempDir()
+	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "cat", AgentSlug: "telling", Team: "cats", Role: runtime.RoleWorker, Cwd: asCat}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Stop("cat") })
+	if a, err := overPOST(base, credentialIn(t, asCat), "")("send_to_session", words); err != nil || !a.IsError || !strings.Contains(a.Text, `to \"Agenity\"`) && !strings.Contains(a.Text, `to "Agenity"`) {
+		t.Errorf("an agent is not told how to reach another project: %+v %v", a, err)
+	}
+	if a, err := ann("send_to_session", map[string]any{"name": runtime.Itself, "body": "what does bob do?"}); err != nil || a.IsError {
+		t.Errorf("an agent cannot write to Agenity: %+v %v", a, err)
+	}
+}

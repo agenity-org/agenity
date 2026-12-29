@@ -13,6 +13,9 @@ func TestOnlyOneLeads(t *testing.T) {
 	next, before := runtime.Standing{Takes: "lead"}, runtime.Standing{Led: "lead"}
 	to := func(name string) json.RawMessage { b, _ := json.Marshal(map[string]string{"name": name}); return b }
 	for tool := range rights {
+		if onlyItself(tool) {
+			continue // no lead has them, see TestWhatAgenityItselfMayDo
+		}
 		reads := false
 		switch tool {
 		case "spawn", "spawn_worker", "propose_plan", "plan_answered", "write_ticket", "alert_human", "stop_session", "pause", "hand_over", "note", "record_event",

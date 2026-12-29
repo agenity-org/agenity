@@ -1,0 +1,100 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// The tools of Agenity itself (internal/runtime/itself.go). It has these and no others, and nobody
+// else has them: it speaks with the person and with the leads, and does no work.
+
+// Above is what they do. The daemon has it, see SetItself.
+type Above interface {
+	// Projects are all projects, with who works on them and what each lead told the person last.
+	Projects(ctx context.Context) (any, error)
+	// PassOn gives an agent a message: that of the person, or of the agent that wrote to Agenity.
+	PassOn(ctx context.Context, to, text string) (any, error)
+	// NewProject starts a lead on a new repository, or on the one that is named.
+	NewProject(ctx context.Context, name, goal, repository string) (any, error)
+	// Connect opens the chat with this agent on the page of the person.
+	Connect(ctx context.Context, agent string) (any, error)
+}
+
+// SetItself says who does what Agenity itself asks for.
+func (s *Server) SetItself(a Above) { s.above = a }
+
+func words(of map[string]string, must ...string) map[string]any {
+	all := map[string]any{}
+	for name, what := range of {
+		all[name] = map[string]any{"type": "string", "description": what}
+	}
+	return map[string]any{"type": "object", "required": must, "properties": all}
+}
+
+func itsTools() []map[string]any {
+	return []map[string]any{
+		{"name": "agenity.projects", "description": "All projects at this moment: the goal, who works on it and for which roles, how far it is, and what the lead told the person last. Look here before you say anything about a project.", "inputSchema": words(nil)},
+		{"name": "agenity.pass_on", "description": "Give an agent a message. The original words of whoever you do it for go along by themselves.", "inputSchema": words(map[string]string{
+			"to":   "the name of the agent as agenity.projects gives it; the lead, unless the person named somebody else",
+			"text": "what is wanted, in short and complete sentences, without anything that nobody said",
+		}, "to", "text")},
+		{"name": "agenity.new_project", "description": "Begin a new project: it gets a repository on the person's Git account and a lead, who starts with the goal at once. Only when the person asked for it.", "inputSchema": words(map[string]string{
+			"name":       "short, in lower case, with hyphens and without spaces",
+			"goal":       "what the person wants, as they said it",
+			"repository": "only when the person named one that exists: owner/name",
+		}, "name", "goal")},
+		{"name": "agenity.connect", "description": "Open the person's own chat with an agent on their page. Only when they want to speak with it themselves.", "inputSchema": words(map[string]string{"agent": "the name of the agent"}, "agent")},
+	}
+}
+
+// onlyItself says whether the tool is one of those.
+func onlyItself(tool string) bool {
+	switch tool {
+	case "projects", "pass_on", "new_project", "connect":
+		return true
+	}
+	return false
+}
+
+// notItsTool is why somebody may not use a tool because of what Agenity itself is, "" when they may.
+func notItsTool(tool string, w who, me runtime.Standing) string {
+	itself := w.agent && me.Itself()
+	switch {
+	case onlyItself(tool) && !itself:
+		return "unknown tool: " + tool
+	case itself && !onlyItself(tool) && tool != "said":
+		return "Agenity itself has only the tools projects, pass_on, new_project and connect"
+	}
+	return ""
+}
+
+// itselfDoes runs one of them.
+func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
+	if s.above == nil {
+		return nil, &rpcErr{Code: -32000, Message: "this is not possible here"}
+	}
+	var a struct{ To, Text, Name, Goal, Repository, Agent string }
+	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 {
+		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
+	}
+	var out any
+	var err error
+	ctx, clean := context.Background(), strings.TrimSpace
+	switch tool {
+	case "projects":
+		out, err = s.above.Projects(ctx)
+	case "pass_on":
+		out, err = s.above.PassOn(ctx, strings.TrimPrefix(clean(a.To), "@"), clean(a.Text))
+	case "new_project":
+		out, err = s.above.NewProject(ctx, clean(a.Name), clean(a.Goal), clean(a.Repository))
+	case "connect":
+		out, err = s.above.Connect(ctx, strings.TrimPrefix(clean(a.Agent), "@"))
+	}
+	if err != nil {
+		return nil, &rpcErr{Code: -32000, Message: err.Error()}
+	}
+	return out, nil
+}
