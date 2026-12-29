@@ -7,6 +7,9 @@
   import { ask } from '../../lib/setup.js';
   import { roleName } from '../../lib/register.js';
 
+  // `only` are the names of the agents that are shown; without it all of them.
+  let { only = null } = $props();
+
   let e = $state(null);
   let error = $state('');
   async function read() {
@@ -21,9 +24,10 @@
   const day = new Intl.DateTimeFormat('en', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
   const usd = (n) => `$${(n ?? 0).toFixed(2)}`;
   const lasts = (m) => (m >= 90 ? `${Math.round(m / 60)} hours` : `${m} minutes`);
+  const agents = $derived(e ? e.agents.filter((a) => !only || only.includes(a.name)) : []);
   const LIMITS = [['five_hours', '5 hours'], ['week', 'Week']];
-  const paid = $derived(!!e?.agents.some((a) => a.usd_used || a.usd_most));
-  const worth = $derived(!!e?.agents.some((a) => a.worth_usd));
+  const paid = $derived(agents.some((a) => a.usd_used || a.usd_most));
+  const worth = $derived(agents.some((a) => a.worth_usd));
 </script>
 
 <h2>Costs and limits</h2>
@@ -49,13 +53,13 @@
   {/each}
   {#if e.subscriptions.length > 1}<p class="hint">{e.hands_over_by_itself ? 'Agents on one that is nearly full hand over to the next one by themselves.' : 'Agents stay on their subscription. You can change that under “Accounts & Providers”.'}</p>{/if}
 
-  <h3>Your agents</h3>
-  {#if e.agents.length}
+  <h3>{only ? 'The agents of this project' : 'Your agents'}</h3>
+  {#if agents.length}
     <div class="wide">
       <table>
         <thead><tr><th>Agent</th><th>Answers for</th><th>Runs on</th>{#if paid}<th class="n">Paid</th>{/if}{#if worth}<th class="n">Worth</th>{/if}</tr></thead>
         <tbody>
-          {#each e.agents as a (a.name)}
+          {#each agents as a (a.name)}
             <tr>
               <td><b>{a.name}</b></td>
               <td>{a.roles?.map(roleName).join(', ') || '–'}</td>

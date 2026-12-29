@@ -199,7 +199,7 @@ func (g github) free(ctx context.Context, number int, is bool) error {
 
 func (g gitea) free(ctx context.Context, number int, is bool) error {
 	at := fmt.Sprintf("/issues/%d/labels", number)
-	id, err := g.label(ctx, free)
+	id, err := g.labelOf(ctx, free)
 	if err != nil {
 		return err
 	}

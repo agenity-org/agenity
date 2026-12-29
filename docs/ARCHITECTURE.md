@@ -128,6 +128,10 @@ it; `agenity.plan_answered` notes their yes, which counts only when they have wr
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
+**Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
+of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
+draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles

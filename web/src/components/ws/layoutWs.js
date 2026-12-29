@@ -37,6 +37,7 @@ export const PANE_TYPES = [
   { id: 'sessions',   label: 'Sessions',   glyph: '☰' },
   { id: 'terminal',   label: 'Terminal',   glyph: '▦' },
   { id: 'inspector',  label: 'Details', glyph: '◉' },
+  { id: 'project',    label: 'Project',    glyph: '◈' },
   { id: 'kanban',     label: 'Kanban',     glyph: '☷' },
   { id: 'events',     label: 'Events',     glyph: '〜' },
   { id: 'transcript', label: 'Transcript', glyph: '✉' },
@@ -471,6 +472,7 @@ export function retrofitAutoRegion(layout) {
 //   Terminal — a full-width pure auto-region terminal grid (same count-driven
 //     centre, no rails) for an at-a-glance wall of live agents.
 //   Talk — Sessions(260px) | Transcript. Same Sessions rail width as Work.
+//   Project — one project on one page: who does what, board, charts, team room, costs.
 //   Changes — what the chosen agent changed (WsChanges). It names the agent itself.
 //   Board — Kanban | (Events / MCP Log).
 export function seedWorkspaces() {
@@ -496,6 +498,7 @@ export function seedWorkspaces() {
         'a', SESSIONS_W,
       ),
     },
+    projectTab(),
     changesTab(),
     {
       id: nextId('ws'),
@@ -510,21 +513,25 @@ export function seedWorkspaces() {
   ];
 }
 
+function projectTab() { return { id: nextId('ws'), name: 'Project', layout: leaf('project', {}) }; }
 function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
 
-// withChanges adds the Changes tab to tabs that were made before there was one. It does so
-// once in a browser: who closes the tab does not get it again. `anyway` is for tabs that
-// take the place of the first ones.
-const CHANGES_KEY = 'ws-changes-tab';
-export function withChanges(list, anyway = false) {
-  try {
-    if (!anyway && localStorage.getItem(CHANGES_KEY)) return list;
-    localStorage.setItem(CHANGES_KEY, 'added');
-  } catch { return list; }
-  if (list.some((w) => leaves(w.layout).some((l) => l.widget === 'changes'))) return list;
-  const talk = list.findIndex((w) => w.name === 'Talk');
-  const here = talk < 0 ? list.length : talk + 1;
-  return [...list.slice(0, here), changesTab(), ...list.slice(here)];
+// withNewTabs adds the tabs that came later to tabs that were made before there were any. It
+// does so once in a browser: who closes such a tab does not get it again. `anyway` is for tabs
+// that take the place of the first ones.
+const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab]];
+export function withNewTabs(list, anyway = false) {
+  for (const [widget, key, make] of NEW_TABS) {
+    try {
+      if (!anyway && localStorage.getItem(key)) continue;
+      localStorage.setItem(key, 'added');
+    } catch { continue; }
+    if (list.some((w) => leaves(w.layout).some((l) => l.widget === widget))) continue;
+    const talk = list.findIndex((w) => w.name === 'Talk');
+    const here = talk < 0 ? list.length : talk + 1;
+    list = [...list.slice(0, here), make(), ...list.slice(here)];
+  }
+  return list;
 }
 
 // ---------------- persistence (per-user → localStorage) ----------------

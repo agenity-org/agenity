@@ -185,12 +185,12 @@ test('who has tabs of an earlier release gets this one once', async ({ page }) =
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
   await page.goto(api.url + '/app/');
   const names = page.getByRole('tab').locator('.chip-name');
-  await expect(names).toHaveText(['Work', 'Talk', 'Changes', 'Mine']);
+  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Changes', 'Mine']);
   await page.getByRole('tab', { name: 'Changes' }).hover();
   await page.getByRole('tab', { name: 'Changes' }).getByTitle('Close this workspace').click();
-  await expect(names).toHaveText(['Work', 'Talk', 'Mine']);
+  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Work', 'Talk', 'Mine']);
+  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {

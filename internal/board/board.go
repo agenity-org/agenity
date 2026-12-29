@@ -50,6 +50,10 @@ type Issue struct {
 	Comments  int       `json:"comments"` // how many
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
+
+	Points  int        `json:"points,omitempty"`    // 0 when nobody has estimated it
+	Ended   *time.Time `json:"closed_at,omitempty"` // when it was closed
+	Dropped bool       `json:"dropped,omitempty"`   // closed, but not because it was done
 }
 
 // Comment is one at an issue.
@@ -81,6 +85,9 @@ type issues interface {
 	// move gives an issue the new label first and takes the old one away then. So a
 	// refusal leaves the issue where it was.
 	move(ctx context.Context, number int, to Column) error
+	// label gives an issue a label, and unlabel takes one away.
+	label(ctx context.Context, number int, l Label) error
+	unlabel(ctx context.Context, number int, l Label) error
 }
 
 // Board is the board of one repository. Each error of it is a Refusal.

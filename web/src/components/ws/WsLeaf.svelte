@@ -1,7 +1,7 @@
 <!--
   WsLeaf — a single framed GENERIC pane in a workspace's split-tree. A pane
   can be ANY content type — there are no special fixed regions:
-    sessions | terminal | inspector | kanban | events | transcript | changes |
+    sessions | terminal | inspector | project | kanban | events | transcript | changes |
     mesh | tasks | mcplog.
 
   Header (low-chrome):
@@ -28,6 +28,7 @@
   import TeamTranscript from '../TeamTranscript.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
+  import ProjectPage from '../project/ProjectPage.svelte';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { agentIdentity } from '../../lib/agentIdentity.js';
   import { isStopped } from '../../lib/lifecycle.js';
@@ -342,6 +343,8 @@
       {#key node.id + '|' + (boundName || '')}
         <WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />
       {/key}
+    {:else if node.widget === 'project'}
+      <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>
     {:else if node.widget === 'kanban'}
       {#if hasRepo(kanbanAgent)}
         <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>

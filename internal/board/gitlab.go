@@ -28,6 +28,7 @@ type labIssue struct {
 	Notes       int        `json:"user_notes_count"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	ClosedAt    *time.Time `json:"closed_at"`
 }
 
 type labUser struct {
@@ -55,7 +56,11 @@ func (i labIssue) issue() Issue {
 		labels = append(labels, Label{Name: l.Name, Color: color(l.Color)})
 	}
 	to := Issue{Number: i.IID, Title: i.Title, Text: i.Description, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
-		Author: i.Author.Username, Assignees: []string{}, URL: link(i.WebURL), Comments: i.Notes, Created: i.CreatedAt, Updated: i.UpdatedAt}
+		Author: i.Author.Username, Assignees: []string{}, URL: link(i.WebURL), Comments: i.Notes, Created: i.CreatedAt, Updated: i.UpdatedAt,
+		Points: pointsOf(labels)}
+	if to.Closed {
+		to.Ended = i.ClosedAt
+	}
 	for _, user := range i.Assignees {
 		to.Assignees = append(to.Assignees, user.Username)
 	}
