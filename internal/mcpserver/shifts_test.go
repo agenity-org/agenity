@@ -23,7 +23,7 @@ func TestOnlyOneLeads(t *testing.T) {
 		if may := notTheLead(tool, to("lead"), next) == ""; may != reads {
 			t.Errorf("the next lead may use %s: %v", tool, may)
 		}
-		if may := notTheLead(tool, to("lead"), before) == ""; may != (tool == "get_task" || tool == "send_to_session") {
+		if may := notTheLead(tool, to("lead"), before) == ""; may != (tool == "get_task" || tool == "send_to_session" || tool == "said") {
 			t.Errorf("the lead of before may use %s: %v", tool, may)
 		}
 		if why := notTheLead(tool, to("lead"), runtime.Standing{}); why != "" {

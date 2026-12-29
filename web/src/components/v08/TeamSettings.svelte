@@ -172,7 +172,7 @@
               Delete the team "{team.name}"?
               {#if ends?.length}This ends its {ends.length === 1 ? 'agent' : `${ends.length} agents`}: {ends.join(', ')}. {ends.length === 1 ? 'It does' : 'They do'} not come back. The files stay.
               {:else if ends}No agent is in it.{/if}
-              Its conversation is no longer shown in Talk.
+              Its Team room is no longer shown.
             </span>
             <button class="danger" disabled={!ends || deleting} on:click={deleteTeam}>{deleting ? 'Deleting…' : 'Delete team'}</button>
             <button class="ghost" disabled={deleting} on:click={() => (confirmDelete = false)}>Cancel</button>

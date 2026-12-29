@@ -41,12 +41,12 @@ async function screen(browser: Browser, address: string, name: string, how: Brow
   page.on('websocket', (ws) => ws.on('framesent', (f) => { if (String(f.payload).startsWith('{"type":"resize"')) asked.push(String(f.payload)); }));
   await page.addInitScript((w) => {
     localStorage.setItem('chepherd-token', 'x');
-    if (w) localStorage.setItem('ws-workspaces-v6', w);
+    if (w) { localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-chat-tab', 'added'); }
     const hidden = { get: () => (window as any).away === true };
     Object.defineProperty(document, 'hidden', hidden);
     Object.defineProperty(document, 'visibilityState', { get: () => (hidden.get() ? 'hidden' : 'visible') });
   }, layout);
-  await page.goto(address + '/app/');
+  await page.goto(address + '/app/#work');
   const tab = page.getByTestId('phone-tabs').getByRole('tab', { name: 'mine' });
   await expect(tab.or(page.locator('.xterm-rows').first())).toBeVisible(soon);
   if (await tab.isVisible()) await tab.click();

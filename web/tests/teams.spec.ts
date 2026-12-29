@@ -15,7 +15,7 @@ async function call(a: Agenity, method: string, path: string, body?: object) {
 }
 const joins = (a: Agenity, name: string, team: string) => call(a, 'POST', 'sessions', { name, team, agent: 'sovereign-shell', cwd: a.work });
 async function opens(page: Page, a: Agenity) {
-  await page.goto(at(a) + '/app/');
+  await page.goto(at(a) + '/app/#work');
   await expect(page.locator('.xterm-rows').first()).toBeVisible(soon);
 }
 const desktop = (page: Page, name: string) => page.getByRole('tab', { name }).first().click();
@@ -28,21 +28,21 @@ test('Talk stays on the team that the person chose last', async ({ page }) => {
   await call(a, 'POST', 'teams', { name: 'empty', topology: 'hub' });
   await joins(a, 'ann', 'solo');
   await opens(page, a);
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('default');
   await chosen(page).selectOption('solo');
   await desktop(page, 'Work');
   await expect(chosen(page)).toHaveCount(0);
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('solo');
   await page.reload();
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('solo');
   // It is gone: the first team that has agents, and not the empty one.
   await call(a, 'DELETE', 'sessions/ann');
   await call(a, 'DELETE', 'teams/solo');
   await page.reload();
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await expect(chosen(page)).toHaveValue('default');
 });
 
@@ -72,7 +72,7 @@ test('a team is deleted with its agents, after one question that says so', async
   await expect(page.locator('.modal')).toHaveCount(0, soon);
   await expect(row('solo')).toHaveCount(0);
   expect(await a.names()).toEqual(['mine']);
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await expect.poll(() => teamsInTalk(page)).toEqual(['default']);
 });
 
@@ -124,7 +124,7 @@ test('Talk says who gets the message before it is sent', async ({ page }) => {
   await joins(a, 'ann', 'solo');
   await joins(a, 'bob', 'solo');
   await opens(page, a);
-  await desktop(page, 'Talk');
+  await desktop(page, 'Team room');
   await chosen(page).selectOption('solo');
   const compose = page.getByTestId('transcript-compose'), to = page.getByTestId('goes-to');
   await compose.fill('@everyone hello');

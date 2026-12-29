@@ -854,6 +854,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		if m, ok := s.deliverer.(taskFetchMarker); ok {
 			m.MarkTaskFetched(a.TaskID)
 		}
+		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
+			s.rt.HeardPerson(w.Caller)
+		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
 		var taskEnv map[string]any
@@ -1060,6 +1063,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
 		}
 		resp.Result = map[string]any{"ok": true}
+	case "said": // no agent calls it: Claude Code does, at the end of each turn
+		var a struct{ Text string }
+		_ = json.Unmarshal(args, &a)
+		s.rt.EndsTurn(w.Caller, a.Text)
+		resp.Result = map[string]any{}
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }
 		_ = json.Unmarshal(args, &a)

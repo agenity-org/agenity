@@ -230,6 +230,7 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
+	read        readMarks // see chats.go
 }
 
 // New constructs a Server bound to the runtime.
@@ -249,6 +250,7 @@ func New(rt *runtime.Runtime) *Server {
 	}
 	if rt != nil {
 		rt.GitAccess(s.gitAccess)
+		rt.OnTold(func(team string) { s.transcripts.notify(cmp.Or(team, allTeams)) })
 		// #194 — Skill Library.
 		if sk, err := skills.NewStore(rt.StateDir()); err == nil {
 			s.skills = sk
@@ -299,6 +301,7 @@ func (s *Server) Handler() http.Handler {
 	// fetches with one round-trip for the frontend's "all" scope. Each
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
+	s.chatRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)
 	mux.HandleFunc("/api/v1/workspaces", s.workspacesHandler)
@@ -2791,6 +2794,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	}
 	over := s.endOf(w)
 	defer over.Stop()
+	chats, quiet := s.transcripts.subscribe(allTeams)
+	defer quiet()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -2813,6 +2818,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-over.C:
 			return
+		case <-chats: // something is new in one of them, the page reads it
+			fmt.Fprint(w, "event: chats\ndata: {}\n\n")
+			flusher.Flush()
 		case e, ok := <-ch:
 			if !ok {
 				return

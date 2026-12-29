@@ -24,6 +24,7 @@ import (
 // says who is signed in, and signs in, in the folder that the real one takes for that. Whatever
 // a person types is a good code.
 const asClaude = `
+case "$0 $1" in *"/claude --version") echo '2.1.357 (Claude Code)'; exit 0 ;; esac
 login=${CLAUDE_SECURESTORAGE_CONFIG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}
 for a; do case "$login $a" in
 /home/agent/*:/home/agent:rw*) login=${a%:/home/agent:*}/${login#/home/agent/} ;;

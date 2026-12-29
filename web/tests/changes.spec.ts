@@ -38,7 +38,7 @@ const files = {
 
 async function open(page: Page, theme = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await page.getByRole('tab', { name: 'Changes' }).click();
 }
 const pane = (page: Page) => page.locator('.changes');
@@ -183,14 +183,14 @@ test('who has tabs of an earlier release gets this one once', async ({ page }) =
   const tab = (name: string, widget: string) => ({ id: name, name, layout: { kind: 'leaf', id: widget, widget, config: {} } });
   await page.goto(api.url + '/favicon.svg');
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   const names = page.getByRole('tab').locator('.chip-name');
-  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Changes', 'Mine']);
+  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Changes', 'Mine']);
   await page.getByRole('tab', { name: 'Changes' }).hover();
   await page.getByRole('tab', { name: 'Changes' }).getByTitle('Close this workspace').click();
-  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Mine']);
+  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Work', 'Talk', 'Project', 'Mine']);
+  await expect(names).toHaveText(['Chat', 'Work', 'Team room', 'Project', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {

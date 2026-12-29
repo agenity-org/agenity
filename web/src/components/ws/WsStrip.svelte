@@ -13,6 +13,7 @@
 <script>
   let {
     workspaces = [],
+    news = {},                 // how many new messages a workspace has, by its ID
     activeId = '',
     renamingId = '',
     renameVal = $bindable(''),
@@ -75,6 +76,7 @@
         />
       {:else}
         <span class="chip-name">{w.name}</span>
+        {#if news[w.id]}<b class="chip-news" aria-label={`${news[w.id]} new`}>{news[w.id] > 99 ? '99+' : news[w.id]}</b>{/if}
         {#if workspaces.length > 1}
           <button
             class="chip-close"
@@ -128,6 +130,7 @@
 
   .chip-num { font-size: 0.6rem; font-weight: 700; color: var(--calm-fg-faint); background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 5px; padding: 0.02rem 0.3rem; flex: 0 0 auto; }
   .chip.active .chip-num { color: var(--calm-accent); border-color: color-mix(in srgb, var(--calm-accent) 40%, var(--calm-border)); }
+  .chip-news { flex: 0 0 auto; min-width: 18px; box-sizing: border-box; padding: 0 0.35rem; line-height: 18px; border-radius: 9px; text-align: center; font-size: 0.7rem; font-weight: 700; color: #06121f; background: var(--calm-accent); }
   .chip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .chip-rename { flex: 1; min-width: 0; width: 100%; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-accent); border-radius: 5px; font: inherit; font-size: 0.76rem; padding: 0.05rem 0.3rem; }
 

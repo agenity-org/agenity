@@ -60,6 +60,8 @@ func notTheLead(tool string, args json.RawMessage, me runtime.Standing) string {
 	var a asked
 	_ = json.Unmarshal(args, &a) // the tool itself says what is wrong with them
 	switch {
+	case tool == "said": // Claude Code calls it at each end of a turn, and EndsTurn knows who leads
+		return ""
 	case me.Led != "":
 		if tool == "get_task" || tool == "send_to_session" && a.Name == me.Led {
 			return ""

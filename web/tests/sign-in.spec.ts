@@ -56,7 +56,7 @@ async function remember(page: Page, what: Record<string, string>) {
 async function connections(page: Page) {
   const those = () => api.asked.filter((a) => /\/(attach|stream)\b/.test(a));
   await expect.poll(those).toHaveLength(2); // the terminal and the events
-  await page.getByRole('tablist').getByText('Talk').click();
+  await page.getByRole('tablist').getByText('Team room').click();
   await expect.poll(() => new Set(those()).size).toBe(3); // the transcript of the team
   return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }
@@ -73,7 +73,7 @@ test.describe('a daemon that takes no token', () => {
   ]) {
     test(`gets none from ${from}`, async ({ page }) => {
       if (stored) await remember(page, { 'chepherd-token': stored });
-      await page.goto(api.url + address);
+      await page.goto(api.url + address + '#work');
       await expect(dashboard(page)).toBeVisible();
       await expect(question(page)).toHaveCount(0);
       expect(page.url()).toBe(api.url + '/app/');
@@ -95,7 +95,7 @@ test.describe('a daemon that takes no token', () => {
       'ws-workspaces-v6': JSON.stringify([{ id: 'mine', name: 'Mine', layout: { kind: 'h', id: 'split', ratio: 0.5, a: pane('mesh'), b: pane('tasks') } }]),
     });
     api.instead = (res) => res.destroy();
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(page.getByText('does not answer')).toBeVisible();
     expect(new Set(api.calls)).toEqual(new Set(['GET /healthz']));
     api.instead = null;
@@ -106,14 +106,14 @@ test.describe('a daemon that takes no token', () => {
   test('gives the view that a person starts with', async ({ page }) => {
     api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'sessions', config: {} } }] };
     await remember(page, { 'ws-default-view-v4': 'mine' });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(page.getByRole('tablist').getByText('My own')).toBeVisible();
   });
 
   for (const [screen, width, menu] of [['wide', 1400, 'Account menu'], ['narrow', 600, 'More controls']] as const) {
     test(`signs nobody out on a ${screen} screen`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(api.url + '/app/');
+      await page.goto(api.url + '/app/#work');
       await page.getByLabel(menu).click();
       await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
       await expect(page.getByText(/sign out|signed in/i)).toHaveCount(0);
@@ -124,7 +124,7 @@ test.describe('a daemon that takes no token', () => {
     for (const begun of [true, false]) test(`offers to load the page again when the gate refuses, ${size.width} wide, ${begun ? 'in the middle' : 'before it has begun'}`, async ({ page }, info) => {
       await page.setViewportSize(size);
       if (!begun) api.instead = refuse;
-      await page.goto(api.url + '/app/');
+      await page.goto(api.url + '/app/#work');
       if (begun) {
         await expect(agents(page)).toHaveCount(1);
         await expect(page.getByRole('button', { name: 'Load again' })).toHaveCount(0);
@@ -143,7 +143,7 @@ test.describe('a daemon that takes no token', () => {
   for (const [how, answer] of [['refuses', refuse], ['sends on to another host', sendOn]] as const) {
     test(`is not mistaken for the gate in front that ${how}`, async ({ page }) => {
       test.slow();
-      await page.goto(api.url + '/app/');
+      await page.goto(api.url + '/app/#work');
       await expect.poll(() => asked('/attach')).toHaveLength(1);
       await expect.poll(() => asked('/events/stream')).toHaveLength(1);
       api.instead = answer;
@@ -188,7 +188,7 @@ test.describe('a daemon that takes a token', () => {
   const WITH_TOKEN = ADDRESSES.map((a) => a + '?token=x');
 
   test('asks a fresh browser for it', async ({ page }) => {
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(question(page)).toBeVisible();
     await expect(dashboard(page)).toHaveCount(0);
     expect(asked('stream')).toEqual([]);
@@ -200,12 +200,12 @@ test.describe('a daemon that takes a token', () => {
 
   test('asks also when it names a way that this page does not know', async ({ page }) => {
     api.auth = 'another';
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(question(page)).toBeVisible();
   });
 
   test('gets the one of the first address', async ({ page }) => {
-    await page.goto(api.url + '/app/?token=x');
+    await page.goto(api.url + '/app/?token=x#work');
     await expect(agents(page)).toHaveCount(1);
     await expect(question(page)).toHaveCount(0);
     expect(page.url()).toBe(api.url + '/app/');
@@ -216,13 +216,13 @@ test.describe('a daemon that takes a token', () => {
 
   for (const wrong of ['wrong', '%E2%82%AC']) { // the second cannot be sent in a header
     test(`drops a wrong one of the address (${wrong})`, async ({ page }) => {
-      await page.goto(api.url + '/app/?token=' + wrong);
+      await page.goto(api.url + '/app/?token=' + wrong + '#work');
       await expect(question(page)).toContainText('token rejected');
       expect(page.url()).toBe(api.url + '/app/');
       expect(await token(page)).toBeNull();
 
       await remember(page, { 'chepherd-token': 'x' });
-      await page.goto(api.url + '/app/?token=' + wrong);
+      await page.goto(api.url + '/app/?token=' + wrong + '#work');
       await expect(agents(page)).toHaveCount(1);
       await expect(question(page)).toHaveCount(0);
       expect(page.url()).toBe(api.url + '/app/');
@@ -232,7 +232,7 @@ test.describe('a daemon that takes a token', () => {
 
   test('asks again after "Sign out"', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'x' });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await page.getByLabel('Account menu').click();
     await expect(page.getByText('Signed in')).toBeVisible();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
@@ -244,7 +244,7 @@ test.describe('a daemon that takes a token', () => {
 
   test('asks again when it refuses the token in the middle, and once', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'x' });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(agents(page)).toHaveCount(1);
     api.token = 'new'; // it was replaced
     await expect(question(page)).toBeVisible({ timeout: 6000 });
@@ -260,7 +260,7 @@ test.describe('a daemon that takes a token', () => {
 
   test('does not ask again because of what an old token was answered', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'x' });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(agents(page)).toHaveCount(1);
     await page.route('**/api/v1/**', async (r) => { // a slow line
       if (r.request().headers().authorization === 'Bearer x') await new Promise((go) => setTimeout(go, 4000));
@@ -278,7 +278,7 @@ test.describe('a daemon that takes a token', () => {
   for (const stored of ['', 'old']) {
     test(`leaves no wrong token in a browser that had ${stored ? 'an old one' : 'none'}`, async ({ page }) => {
       if (stored) await remember(page, { 'chepherd-token': stored });
-      await page.goto(api.url + '/app/');
+      await page.goto(api.url + '/app/#work');
       await expect(question(page)).toBeVisible();
       await enter(page, 'wrong');
       await expect(page.getByText('token rejected')).toBeVisible();
@@ -290,7 +290,7 @@ test.describe('a daemon that takes a token', () => {
   }
 
   test('gets none that it has not seen', async ({ page }) => {
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(question(page)).toBeVisible();
     api.instead = (res) => (res.req.url === '/healthz' ? false : badGateway(res));
     await enter(page, 'x');
@@ -306,16 +306,16 @@ test.describe('a daemon that takes a token', () => {
 
   test('cannot be used from a browser that keeps nothing, and the page says so', async ({ page }) => {
     await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await enter(page, 'x');
     await expect(question(page)).toContainText('This browser keeps no data for this page, so you cannot sign in.');
-    await page.goto(api.url + '/app/?token=x');
+    await page.goto(api.url + '/app/?token=x#work');
     await expect(question(page)).toContainText('This browser keeps no data for this page, so you cannot sign in.');
   });
 
   test('is started again without one while the question is open', async ({ page }) => {
     await remember(page, { 'chepherd-token': 'old' });
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(question(page)).toBeVisible();
     await page.waitForTimeout(300); // the rest of the round that the old one was refused in
     api.auth = 'none';
@@ -341,7 +341,7 @@ for (const auth of ['none', 'local']) {
     test(`a daemon that ${what} is waited for (${auth})`, async ({ page }) => {
       api.auth = auth;
       api.instead = instead;
-      await page.goto(api.url + '/app/?token=x');
+      await page.goto(api.url + '/app/?token=x#work');
       const waits = page.getByText(words, { exact: true });
       await expect(waits).toBeVisible({ timeout: 8000 });
       await expect(question(page)).toHaveCount(0);
@@ -359,7 +359,7 @@ for (const auth of ['none', 'local']) {
 for (const auth of ['none', 'local']) {
   test(`a daemon that is gone in the middle has refused nobody (${auth})`, async ({ page }) => {
     api.auth = auth;
-    await page.goto(api.url + '/app/?token=x');
+    await page.goto(api.url + '/app/?token=x#work');
     await expect(agents(page)).toHaveCount(1);
     api.instead = (res) => res.destroy();
     const calls = api.calls.length;
@@ -373,7 +373,7 @@ for (const auth of ['none', 'local']) {
 
 test('a daemon that says how it checks and then nothing is waited for', async ({ page }) => {
   api.instead = (res) => (res.req.url === '/healthz' ? false : undefined);
-  await page.goto(api.url + '/app/?token=x');
+  await page.goto(api.url + '/app/?token=x#work');
   await expect(page.getByText(NO_ANSWER)).toBeVisible({ timeout: 8000 });
   await expect(question(page)).toHaveCount(0);
   api.instead = null;
@@ -385,7 +385,7 @@ for (const [what, instead] of [['an error', badGateway], ['a good answer that do
   test(`${what} of a proxy in its place does not bring the question`, async ({ page }) => {
     api.auth = 'none';
     api.instead = instead;
-    await page.goto(api.url + '/app/'); // no token in the address, none in the browser
+    await page.goto(api.url + '/app/#work'); // no token in the address, none in the browser
     await expect(page.getByText(NO_ANSWER)).toBeVisible();
     await expect(question(page)).toHaveCount(0);
     api.instead = null;
@@ -396,7 +396,7 @@ for (const [what, instead] of [['an error', badGateway], ['a good answer that do
 test('a daemon that takes six seconds for its first answer is waited for', async ({ page }) => {
   test.slow();
   api.healthTakes = 6000;
-  await page.goto(api.url + '/app/?token=x');
+  await page.goto(api.url + '/app/?token=x#work');
   await expect(page.getByText(NO_ANSWER)).toBeVisible({ timeout: 8000 });
   await expect(agents(page)).toHaveCount(1, { timeout: 20_000 });
 });
@@ -411,7 +411,7 @@ for (const [what, instead] of [['answers', null], ['is gone', (res: Answer) => r
       }
     });
     api.instead = instead;
-    await page.goto(api.url + '/app/?token=x');
+    await page.goto(api.url + '/app/?token=x#work');
     if (instead) await expect(page.getByText(NO_ANSWER)).toBeVisible();
     api.instead = null;
     await expect(agents(page)).toHaveCount(1, { timeout: 6000 });

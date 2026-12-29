@@ -29,7 +29,7 @@ test.describe('two people with two Agenities', () => {
     const page = await (await browser.newContext()).newPage();
     page.on('pageerror', (e) => pageErrors.push(e.message));
     await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token);
-    await page.goto(`http://127.0.0.1:${a.port}/app/`);
+    await page.goto(`http://127.0.0.1:${a.port}/app/#work`);
     await expect(page.locator('.topbar')).toBeVisible(soon);
     return page;
   }
@@ -145,7 +145,7 @@ test.describe('what the page shows', () => {
   });
   async function open(page: Page) {
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(page.locator('.topbar')).toBeVisible();
   }
 

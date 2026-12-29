@@ -42,7 +42,8 @@ export async function standIn() {
     logins: [] as any[], // the windows in which a person signs in to one
     handOver: true, // agents hand over to the next subscription by themselves
     accountInUse: '', // why the daemon does not remove a Claude account
-    messages: [] as any[], // of the team, in Talk
+    messages: [] as any[], // of the team, in the Team room, and with one agent in the Chat
+    seen: {} as Record<string, string>, // until when the person has read, by agent
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
     voiceWaits: '', // why the chosen one cannot begin yet
@@ -102,14 +103,21 @@ export async function standIn() {
     },
     /** Keeps files whose name contains `text` back until the returned function is called. */
     holdFile(text: string) { let release = () => {}; held = { text, until: new Promise<void>((r) => { release = r; }) }; return release; },
-    /** Says to every open Talk that there is something new. */
-    news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\n')),
+    /** What the person and one agent wrote each other, as the daemon says it. */
+    chat(name: string) {
+      const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
+      return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, missed: !!m.undelivered?.includes(name), repo: m.team_github_url }));
+    },
+    /** Says to every open page that there is something new. */
+    news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
     /** Ends every connection, the streams too. */
     cut: () => server.closeAllConnections(),
     close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
   };
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const ticks: ServerResponse<IncomingMessage>[] = [];
+  const leadOf = (team?: string) => { const all = s.sessions.filter((x) => x.team === team); return (all.find((x) => x.plan) ?? all.find((x) => x.role === 'orchestrator') ?? all[0])?.name; };
   let runs = 1; // the number of the last run of an agent
   let accounts = 1;
   let held: { text: string; until: Promise<void> } | null = null;
@@ -287,8 +295,23 @@ export async function standIn() {
     }
     const view = path.startsWith('/api/v1/workspaces/') && path.split('/').pop()!;
     if (view) return s.views[view] ? json(s.views[view]) : json({ error: 'not found' }, 404);
+    if (path === '/api/v1/chats') {
+      return json({ chats: s.sessions.map((x) => {
+        const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
+        return { name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
+      }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')) });
+    }
+    const [, talker, asked] = path.match(/^\/api\/v1\/chats\/([^/]+)\/(messages|read)$/) ?? [];
+    if (talker) {
+      const name = decodeURIComponent(talker);
+      if (!s.sessions.some((x) => x.name === name)) return json({ error: `There is no agent with the name "${name}" any more.` }, 404);
+      if (asked === 'read') { s.seen[name] = body.at; return json({ ok: true }); }
+      if (method === 'GET') return json({ messages: s.chat(name) });
+      s.messages.push({ id: `sent-${s.messages.length}`, author: 'operator', body: body.body, created_at: new Date().toISOString(), delivered: [name] });
+      return json({ id: s.messages.at(-1).id, at: s.messages.at(-1).created_at }, 201);
+    }
     if (/^\/api\/v1\/teams\/[^/]+\/stream$/.test(path)) { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }
-    if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); return; }
+    if (path === '/api/v1/events/stream') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hello\n\n'); ticks.push(res); return; }
     if (path.startsWith('/api/v1/skill-fit')) {
       if (method === 'PUT' && body.checks !== undefined) s.skillFit.checks = body.checks;
       else if (method === 'PUT') s.skillFit.models.find((m: any) => m.model === body.model).fits[body.skill] = body.level ? { level: body.level, by: 'person', on: '2026-03-10', models: [body.model] } : { level: 'full', by: '' };

@@ -1,7 +1,7 @@
 <!--
   WsLeaf — a single framed GENERIC pane in a workspace's split-tree. A pane
   can be ANY content type — there are no special fixed regions:
-    sessions | terminal | inspector | project | kanban | events | transcript | changes |
+    chat | sessions | terminal | inspector | project | kanban | events | transcript | changes |
     mesh | tasks | mcplog.
 
   Header (low-chrome):
@@ -26,6 +26,7 @@
   import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
+  import Chat from '../chat/Chat.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
   import ProjectPage from '../project/ProjectPage.svelte';
@@ -242,6 +243,7 @@
 </script>
 
 <div class="leaf {focused ? 'is-focused' : ''}" data-leaf-id={node.id} onmousedown={onfocus} oncontextmenu={(e) => { e.preventDefault(); onctxmenu(e.clientX, e.clientY); }} role="presentation">
+  {#if node.widget !== 'chat' || canClose}<!-- the Chat alone needs no head -->
   <header class="leaf-head">
     <div class="head-left">
       <span class="wbtn-wrap">
@@ -280,6 +282,7 @@
       {/if}
     </div>
   </header>
+  {/if}
 
   <div class="leaf-body">
     {#if node.widget === 'sessions'}
@@ -371,6 +374,8 @@
           {/if}
         </div>
       </div>
+    {:else if node.widget === 'chat'}
+      <div class="full-host"><Chat {sessions} onwork={onpickagent} /></div>
     {:else if node.widget === 'transcript'}
       <!-- No team prop: TeamTranscript defaults to the first real team
            (the "all" aggregate was removed from the picker, 991e700). -->

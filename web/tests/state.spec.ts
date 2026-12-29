@@ -30,7 +30,7 @@ const signIn = { claude_account: 'account-1', halt: { kind: 'sign_in', answered:
 
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await expect(page.locator('.topbar')).toBeVisible();
 }
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
@@ -81,7 +81,7 @@ test.describe('the Claude sign-in of an agent has ended', () => {
     await details(page, 'one');
     await expect(inspector(page)).toContainText('Sign in again, then it starts by itself.');
     await expect(inspector(page)).toContainText('Sign-in ended');
-    await page.getByRole('tab', { name: 'Talk' }).click();
+    await page.getByRole('tab', { name: 'Team room' }).click();
     await expect(page.getByText('No answer yet from one: the Claude sign-in has ended.')).toBeVisible();
     await line(page).getByRole('button', { name: 'Sign in again' }).click();
     await signsIn(page);
@@ -154,7 +154,7 @@ test('a number in Talk leads to the repository of the team, and only an address 
     ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_github_url: repo });
   api.messages = [says('good', web), says('none'), says('quote', web + '" onmouseover="window.hit=1" x="'), says('tag', web + '"><img src=x onerror="window.hit=1">'), says('script', 'javascript:window.hit=1//')];
   await open(page);
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tab', { name: 'Team room' }).click();
   const row = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `${id} sees #12` });
   await expect(row('good').locator('a.ticket')).toHaveAttribute('href', web + '/issues/12');
   for (const id of ['none', 'quote', 'tag', 'script']) {
@@ -172,7 +172,7 @@ test('Talk says at a message that it is not answered, and why', async ({ page })
   api.sessions = [agent('one', signIn), agent('two', signIn), agent('three'), agent('seven77', { halt: { kind: 'limit', until: '2026-06-01T11:08:00Z' } }), agent('four', { halt: { kind: 'model' } })];
   api.messages = [said('early', '2026-06-01T07:00:00Z', ['one']), said('late', '2026-06-01T07:45:00Z', ['one', 'two', 'three', 'seven77', 'four'])];
   await open(page);
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tab', { name: 'Team room' }).click();
   const became = (id: string) => page.getByTestId('transcript-row').filter({ hasText: `message ${id}` }).getByTestId('became');
   await expect(became('early')).toHaveText(['delivered to one']);
   await expect(became('late')).toHaveText([
@@ -297,7 +297,7 @@ test.describe('while the workspace does not answer', () => {
   test('a gate that ends the session of the person is not that', async ({ page }) => {
     api.auth = 'none';
     api.sessions = [agent('one', signIn)];
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#work');
     await expect(line(page)).toContainText(ENDED);
     api.instead = (res) => { res.writeHead(401); res.end(); };
     await expect(page.getByText(/sign in again/i).first()).toBeVisible({ timeout: 15_000 });

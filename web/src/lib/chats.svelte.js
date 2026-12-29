@@ -1,0 +1,63 @@
+// The conversations of the person with their agents (GET /api/v1/chats), kept up to date for the
+// whole page: the Chat shows them, its tab says how much is new, and the conversation aloud
+// reads from them.
+const API = "/api/v1/chats";
+export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
+
+let all = $state.raw(null);
+/** One for each agent, the newest first. null before the first answer. */
+export const chats = () => all;
+export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
+export const chatOf = (name) => (all || []).find((c) => c.name === name);
+
+/** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
+export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
+/** The same where no project stands beside it. */
+export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
+
+const heard = new Set();
+/** Calls it whenever something may be new. Returns what ends that. */
+export function onNews(call) { heard.add(call); return () => heard.delete(call); }
+
+let asks = false, again = false, last = 0;
+const REST = 600; // an agent at work is news many times a second
+
+/** Reads the list. What comes in while it reads leads to one more reading. */
+export async function loadChats() {
+  if (asks) { again = true; return; }
+  asks = true;
+  try {
+    do {
+      again = false;
+      const wait = last + REST - Date.now();
+      if (wait > 0) await new Promise((go) => setTimeout(go, wait));
+      last = Date.now();
+      const r = await fetch(API).catch(() => null);
+      const got = r?.ok ? await r.json().catch(() => null) : null;
+      if (got?.chats) all = got.chats;
+      for (const call of heard) call();
+    } while (again);
+  } finally { asks = false; }
+}
+
+/** Keeps the list up to date until the returned function is called, also when the stream of the
+ *  events broke, which says otherwise that something is new. */
+export function watchChats() {
+  loadChats();
+  const poll = setInterval(loadChats, 15000);
+  return () => clearInterval(poll);
+}
+
+// The one that is open in this browser.
+const OPEN = "ws-chat";
+let open = $state((() => { try { return localStorage.getItem(OPEN) || ""; } catch { return ""; } })());
+export const openChat = () => open;
+// A phone shows either the list or one of them, and stays there when it loads the page again.
+let shows = $state((() => { try { return sessionStorage.getItem(OPEN) === "1"; } catch { return false; } })());
+export const showsOne = () => shows;
+/** Opens the one with this agent. Without a name a phone goes back to the list. */
+export function choose(name = "") {
+  if (name) open = name;
+  shows = !!name;
+  try { localStorage.setItem(OPEN, open); sessionStorage.setItem(OPEN, shows ? "1" : ""); } catch {}
+}

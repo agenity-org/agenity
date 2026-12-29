@@ -24,7 +24,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#work');
   await expect(page.locator('.topbar')).toBeVisible();
 }
 const start = (page: Page) => sheet(page).getByRole('button', { name: 'Start it' });

@@ -1,0 +1,319 @@
+package runtimehttp
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/persistence"
+)
+
+// A chat is the conversation of the person with one agent (docs/adr/0018). It is no store of its
+// own: what the two wrote each other stands in the transcript of the team, among what the agents
+// write each other there, and a chat shows only its own part of that.
+
+// allTeams is what the stream of the events listens to, so that a page hears of the chats of every
+// team without a connection more. No team can have this name.
+const allTeams = "/"
+
+type chat struct {
+	Name   string    `json:"name"`
+	Team   string    `json:"team"`
+	Lead   bool      `json:"lead,omitempty"`
+	Last   *lastSaid `json:"last,omitempty"`
+	Unread int       `json:"unread"`
+}
+
+type lastSaid struct {
+	ByPerson bool      `json:"by_person,omitempty"`
+	Text     string    `json:"text"`
+	At       time.Time `json:"at"`
+}
+
+// chatRow is a message of a chat, the oldest one first.
+type chatRow struct {
+	ID       string    `json:"id"`
+	ByPerson bool      `json:"by_person,omitempty"`
+	Body     string    `json:"body"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" is a line of Agenity
+	Missed   bool      `json:"missed,omitempty"`
+	Repo     string    `json:"repo,omitempty"` // where #12 leads to
+}
+
+func (s *Server) chatRoutes(mux *http.ServeMux) {
+	if s.rt != nil {
+		s.read.begin(s.rt.StateDir())
+	}
+	mux.HandleFunc("GET /api/v1/chats", s.chats)
+	mux.HandleFunc("GET /api/v1/chats/{name}/messages", s.chatMessages)
+	mux.HandleFunc("POST /api/v1/chats/{name}/messages", s.chatWrite)
+	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
+}
+
+// chats are those with every agent that there is, the one with the newest message first.
+func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsChats(w) {
+		return
+	}
+	ctx, tasks := r.Context(), s.readSent(r.Context())
+	teams := map[string][]transcriptRow{}
+	all := []chat{}
+	for _, name := range s.allAgents() {
+		is, known := s.rt.Standing(name)
+		if !known {
+			continue
+		}
+		rows, read := teams[is.Team]
+		if !read {
+			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
+			teams[is.Team] = rows
+		}
+		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name}
+		seen := s.read.until(s.rt.StateDir(), name)
+		for _, m := range chatWith(rows, name, c.Lead) {
+			if m.Kind == "shift" {
+				continue
+			}
+			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At}
+			if !m.ByPerson && m.At.After(seen) {
+				c.Unread++
+			}
+		}
+		all = append(all, c)
+	}
+	slices.SortStableFunc(all, func(a, b chat) int {
+		at := func(c chat) time.Time {
+			if c.Last == nil {
+				return time.Time{}
+			}
+			return c.Last.At
+		}
+		return cmp.Or(at(b).Compare(at(a)), cmp.Compare(a.Name, b.Name))
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"chats": all})
+}
+
+func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
+	name, team, ok := s.chatOf(w, r)
+	if !ok {
+		return
+	}
+	rows := s.collectTranscriptRows(r.Context(), s.channelOf(r.Context(), team), team, s.readSent(r.Context()))
+	writeJSON(w, http.StatusOK, map[string]any{"messages": chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)})
+}
+
+// chatWrite sends a message of the person to this one agent. A name in its text is only a word.
+func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
+	name, team, ok := s.chatOf(w, r)
+	if !ok {
+		return
+	}
+	var a struct{ Body string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
+		return
+	}
+	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
+	var said map[string]any
+	if err == nil {
+		said, err = s.postTo(r.Context(), ch, team, "operator", strings.TrimSpace(a.Body), name)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[chat] a message to %s: %v\n", name, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The message could not be kept. The log says why."})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name)})
+}
+
+// chatRead notes up to when the person has seen the messages, for every device of theirs.
+func (s *Server) chatRead(w http.ResponseWriter, r *http.Request) {
+	name, _, ok := s.chatOf(w, r)
+	if !ok {
+		return
+	}
+	var a struct{ At time.Time }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&a); err != nil || a.At.IsZero() {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Until when? Send the time of the newest message that was seen."})
+		return
+	}
+	moved, err := s.read.mark(s.rt.StateDir(), name, a.At)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Agenity cannot write it down. The log says why."})
+		return
+	}
+	if moved && s.transcripts != nil {
+		s.transcripts.notify(allTeams)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) keepsChats(w http.ResponseWriter) bool {
+	if s.ChannelStore != nil && s.rt != nil {
+		return true
+	}
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Messages are not kept here."})
+	return false
+}
+
+// chatOf is the agent that a call names, and its team.
+func (s *Server) chatOf(w http.ResponseWriter, r *http.Request) (name, team string, ok bool) {
+	if !s.keepsChats(w) {
+		return "", "", false
+	}
+	name = r.PathValue("name")
+	is, known := s.rt.Standing(name)
+	if !known {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is no agent with the name %q any more.", name)})
+		return "", "", false
+	}
+	return name, is.Team, true
+}
+
+// channelOf is where the messages of a team stand, or those of the agents without one. It makes none.
+func (s *Server) channelOf(ctx context.Context, team string) *persistence.Channel {
+	if team != "" {
+		return s.teamChannel(ctx, team)
+	}
+	if ch, err := s.ChannelStore.GetByName(ctx, ofNoTeam); err == nil && ch != nil {
+		return ch
+	}
+	return &persistence.Channel{Name: ofNoTeam}
+}
+
+// chatWith are the rows of a transcript, the newest first, that the person and one agent wrote
+// each other. The lead has those too that the person wrote to nobody by name.
+func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
+	out, seen := []chatRow{}, map[string]bool{}
+	for _, row := range slices.Backward(rows) {
+		if seen[row.ID] { // what stands in every Talk
+			continue
+		}
+		seen[row.ID] = true
+		m := chatRow{ID: row.ID, Body: row.Body, At: row.CreatedAt, Repo: row.TeamGitHubURL}
+		switch {
+		case row.Author == "operator" || row.Author == "":
+			m.ByPerson = true
+			nobody := lead && row.ReachedNobody && len(row.Mentions) == 0
+			if !nobody && !slices.Contains(row.Recipients, name) {
+				continue
+			}
+			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
+			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
+		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
+			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
+				m.Kind = kind
+			}
+		default:
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// beginning is what the list of the chats shows of a message.
+func beginning(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if short := []rune(text); len(short) > 140 {
+		return string(short[:140]) + "…"
+	}
+	return text
+}
+
+// readMarks is until when the person has read what each agent wrote. It lies in one small file.
+type readMarks struct {
+	mu    sync.Mutex
+	known bool
+	kept  struct {
+		Since time.Time            `json:"since"` // nothing from before is new
+		Until map[string]time.Time `json:"until"`
+	}
+}
+
+const readFile = "chats-read.json"
+
+func (m *readMarks) until(dir, name string) time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loadLocked(dir)
+	if at := m.kept.Until[name]; at.After(m.kept.Since) {
+		return at
+	}
+	return m.kept.Since
+}
+
+// begin sets the first mark: what was there before there were chats is not new.
+func (m *readMarks) begin(dir string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.loadLocked(dir); m.kept.Since.IsZero() {
+		m.kept.Since = time.Now().UTC()
+		if err := m.saveLocked(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "[chat] what was read cannot be noted: %v\n", err)
+		}
+	}
+}
+
+// mark moves the mark on, never back, and says whether it did.
+func (m *readMarks) mark(dir, name string, at time.Time) (bool, error) {
+	if now := time.Now(); at.After(now) {
+		at = now // the clock of a phone
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loadLocked(dir)
+	before, had := m.kept.Until[name]
+	if !at.After(before) {
+		return false, nil
+	}
+	m.kept.Until[name] = at.UTC()
+	if err := m.saveLocked(dir); err != nil {
+		if m.kept.Until[name] = before; !had {
+			delete(m.kept.Until, name)
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (m *readMarks) saveLocked(dir string) error {
+	b, err := json.Marshal(m.kept)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, readFile)
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+func (m *readMarks) loadLocked(dir string) {
+	if m.known {
+		return
+	}
+	m.known = true
+	b, err := os.ReadFile(filepath.Join(dir, readFile))
+	if err == nil {
+		err = json.Unmarshal(b, &m.kept)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(os.Stderr, "[chat] what was read is not known any more: %v\n", err)
+	}
+	if m.kept.Until == nil {
+		m.kept.Until = map[string]time.Time{}
+	}
+}

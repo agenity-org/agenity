@@ -21,6 +21,7 @@ import (
 const asClaude = `#!/bin/sh
 login=${CLAUDE_SECURESTORAGE_CONFIG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}/.credentials.json
 settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+[ "$1" = --version ] && { echo '2.1.357 (Claude Code)'; exit 0; }
 case "$1 $2" in
 "auth status")
 	[ -s "$login" ] || { echo '{"loggedIn": false}'; exit 1; }

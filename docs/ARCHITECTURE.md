@@ -237,7 +237,12 @@ sequenceDiagram
 More about messages:
 - An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
-- The person writes in the team transcript: `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
+- The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
+  `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
+  message there goes to this agent alone. The stream of the events says when something is new.
+- When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
+  one (`internal/runtime/last_words.go`).
+- In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
   leads the team (`internal/runtimehttp/team_transcript.go`): a Scrum Master, a Tech Lead, an orchestrator, an architect or a shepherd, in
   this order; when there is none, to the agent that the person started first, and to a guest from another team only after the team's own
   agents. Only agents that run count, as long as there is one. What an agent sends to `operator` or `human` lands in the person's inbox.
@@ -283,6 +288,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
+| Until when the person has read each chat | `chats-read.json` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |

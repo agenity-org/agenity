@@ -71,10 +71,14 @@ func (b *transcriptBroadcaster) subscribe(team string) (<-chan struct{}, func())
 // their own ctx (the SSE handler's <-ctx.Done()), not via close.
 func (b *transcriptBroadcaster) notify(team string) {
 	b.mu.Lock()
-	set := b.subs[team]
-	chans := make([]chan struct{}, 0, len(set))
-	for ch := range set {
-		chans = append(chans, ch)
+	var chans []chan struct{}
+	for name, set := range b.subs {
+		if name != team && name != allTeams && team != allTeams {
+			continue
+		}
+		for ch := range set {
+			chans = append(chans, ch)
+		}
 	}
 	b.mu.Unlock()
 	for _, ch := range chans {

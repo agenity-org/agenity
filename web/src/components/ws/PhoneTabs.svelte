@@ -22,7 +22,7 @@
       const name = l.widget === 'terminal' ? l.config?.agent || '' : '';
       const meta = T.paneMeta(l.widget);
       return { key: l.id, leaf: l.id, terminal: l.widget === 'terminal', name,
-        label: name || (l.widget === 'sessions' ? 'Agents' : l.widget === 'transcript' ? 'Talk' : meta.label), glyph: meta.glyph };
+        label: name || (l.widget === 'sessions' ? 'Agents' : meta.label), glyph: meta.glyph };
     });
     const last = all.findLastIndex((t) => t.terminal);
     if (last < 0) return all;

@@ -10,6 +10,14 @@ func (r *Runtime) OnAnswer(keep func(HumanInboxEntry) bool) {
 	r.keepAnswer = keep
 }
 
+// OnTold says whom to wake when the person was told something: whoever shows it. team is the one
+// of the agent, "" for all.
+func (r *Runtime) OnTold(wake func(team string)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.told = wake
+}
+
 // NameNow is the name that the agent with this ID has at this moment, "" when it is gone.
 func (r *Runtime) NameNow(id string) string {
 	r.mu.Lock()

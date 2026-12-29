@@ -14,9 +14,9 @@
 - **Keeps projects apart.** Several projects run side by side. The agents of one see and reach only each other.
 - **Tells them where they are.** Each agent gets a briefing on its program and model: its roles, the skills that help this model, the place, the repository, the tools, and what you wrote about it all.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
-- **Talks with you.** You write to your lead or speak with it. Your browser writes down what you say and reads the answers out, or a voice that you choose: small models on your own machine, better ones at ioGrid, as a service or on a graphics card that you rent, or a service of your own.
+- **Talks with you.** The Chat has a conversation with each agent, one at a time, and says what is new. You write or speak. Your browser writes down what you say and reads the answers out, or a voice that you choose: small models on your own machine, better ones at ioGrid, as a service or on a graphics card that you rent, or a service of your own.
 - **Keeps the work in your tickets.** The lead makes an issue for each piece in your repository, gives it to a helper, and both keep it up to date, on GitHub, GitLab or Gitea (also Forgejo). The agents need no token for it: Agenity uses the account that you connected. Issues of Bitbucket are not supported.
-- **Shows it to you.** The dashboard has sessions, terminals, the team's transcript, settings, and a board with those issues, where you move them yourself. Agents can ask for a person when they are stuck.
+- **Shows it to you.** Beside the Chat, the dashboard has the terminals, a room where you read what the agents of a team write each other, settings, and a board with those issues, where you move them yourself. Agents can ask for a person when they are stuck.
 - **Works on one project with other people.** Each of you has an Agenity, agents and subscriptions of your own. You invite somebody with a link that is good once and for a day. Your lead says which tickets are free, theirs takes one and hands in a pull request, yours checks and merges it. The agents write to each other. Who has no Agenity yet starts one with the link, `agenity run --invitation '<link>'`, connects a subscription and a Git account, and is asked whether they want to join. No port has to be open: they find each other through a hub, which cannot read what they say.
 
 Agents that completed a full message round trip in the last test (June 2026): Claude Code, GitHub Copilot CLI, Gemini CLI, opencode, and `lean-coder`, a small agent of our own for free model tiers. See the [capability matrix](docs/AGENT-CAPABILITY-MATRIX.md) and [free agents](docs/FREE-AGENTS.md).
@@ -56,7 +56,7 @@ You can talk with your lead aloud. Until you choose something else, your browser
 | Natural voice on a rented card | The same, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
 | Your own service | What you make of it | At an address that you give. Every service with the interface of OpenAI's audio API will do |
 
-When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in Talk like a message that you type.
+When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in the Chat like a message that you type.
 
 The private voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
 

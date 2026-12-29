@@ -591,10 +591,18 @@ func (s *Server) teamTranscriptPost(w http.ResponseWriter, r *http.Request, ch *
 
 // post keeps a message in the transcript of the team, delivers it, and says whom it reached.
 func (s *Server) post(ctx context.Context, ch *persistence.Channel, team, author, body string) (map[string]any, error) {
+	return s.postTo(ctx, ch, team, author, body, "")
+}
+
+// postTo does so for one agent alone, whoever is named in the text. "" reads that in the text.
+func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, author, body, only string) (map[string]any, error) {
 	// Parse @-mentions and resolve to concrete recipients.
 	mentions := mentionsIn(body, s.allAgents())
 	teamMembers := s.teamMembersOf(team)
 	recipients := resolveRecipients(mentions, teamMembers, s.teamMembersOf)
+	if only != "" {
+		mentions, recipients = []string{only}, []string{only}
+	}
 
 	// #662 — when the operator posts without an explicit @-mention, route to
 	// the team lead so the message actually reaches an agent. The mentions

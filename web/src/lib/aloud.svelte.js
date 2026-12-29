@@ -8,13 +8,14 @@ export const waysNow = () => ways;
 export async function askWays(anew = false) { return (ways = waysOf(await askService(), anew)); }
 
 // The conversation aloud of this page. WsAloud holds it, so it goes on while the person looks at
-// another tab. Talk and the first screen begin it.
+// another tab. The Chat and the first screen begin it.
 export const aloud = $state({
-  team: "", // with whom, "" when there is none
+  agent: "", // with whom, "" when there is none
+  title: "", // what the person calls that agent
   listens: false, // what is possible here
   reads: false,
   /** Begins it, in a click. The messages are those the person knows already, null: all that are there. */
-  start: (_team, _messages) => {},
+  start: (_agent, _messages, _title) => {},
   stop: () => {},
   /** Something was chosen in the settings: it goes on with that. */
   anew: () => {},
