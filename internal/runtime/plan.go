@@ -83,6 +83,7 @@ const firstUSD = 2
 // ProposePlan puts what a lead wants to do before a person. Whoever has no goal of a person
 // has nothing to propose.
 func (r *Runtime) ProposePlan(by Caller, p Plan) error {
+	p.Agents = slices.Clone(p.Agents) // checkPlan writes the names of the models as their programs call them
 	if err := r.checkPlan(p); err != nil {
 		return err
 	}

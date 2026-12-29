@@ -36,6 +36,7 @@ channel between their teams with the tool `agenity.grant_channel`: without one t
 
 ### Fixed
 
+- Two agents no longer thank each other for ever. In a test with models of five makers two of them exchanged nine messages of thanks, and each one costs a whole turn. After one short word and its answer Agenity holds the next one back and says why.
 - An account whose Claude sign-in has ended is said at once when you choose who leads, and not only when the start fails.
 - **A helper on another model of Claude could start and never answer:** its lead named the model with its source, and Claude Code does not know it by that
   name. Both names work now, a model that is not there is refused at once, and a lead hears it when a helper cannot work.
