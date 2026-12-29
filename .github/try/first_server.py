@@ -30,7 +30,7 @@ WAYS = [
     (r"(?i)word done into a new file", lambda _: [("choices", {}), ("write_ticket", dict(title="Write the word done", text="It has to stand in made.txt.")),
         ("propose_plan", dict(how="One helper writes the file. I look at it.", agents=[dict(program="claude-code", model=MODEL, does="writes the file")], together=1, usd=1.5)),
         ("send_to_session", dict(name="operator", body="I made a plan. One helper writes the file, and I look at it. Do you agree?"))]),
-    (r"I agree to the plan", lambda _: [("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
+    (r"I agree to the plan", lambda _: [("plan_answered", dict(yes=True, said="Yes, go. I agree to the plan.")), ("spawn", dict(name="helper-1", agent="claude-code", model=MODEL)), ("write_ticket", dict(number=1, agent="helper-1", column="in-progress")),
         ("send_to_session", dict(name="helper-1", body="Write the word done into made.txt. It is ticket #1."))]),
     (r"It is ticket #1", lambda who: [("ticket", dict(number=1)), ("Bash", dict(command="sleep 10; " + FILE, description="writes the file")), ("write_ticket", dict(number=1, comment="made.txt is written.", column="uat")),
         ("send_to_session", dict(name=who, body="made.txt is written, look at ticket #1"))]),

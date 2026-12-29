@@ -129,7 +129,8 @@ def walk(page):
     except Exception: shot('no-lead'); out(False, 'the lead starts', lead.inner_text()); raise
     shot('started'); page.get_by_test_id('plan-line').wait_for(timeout=240_000); page.get_by_role('button', name='Read the plan').click()
     plan = page.get_by_role('dialog', name=re.compile('^The plan of')); plan.wait_for(); shot('plan'); out('writes the file' in plan.inner_text(), 'the plan says who helps', plan.inner_text())
-    out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents())); plan.get_by_role('button', name='Approve').click()
+    out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents())); out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); page.keyboard.press('Escape'); plan.wait_for(state='detached', timeout=soon)
+    page.get_by_role('tab', name='Talk').click(); page.get_by_test_id('transcript-compose').fill('Yes, go. I agree to the plan.'); page.get_by_test_id('transcript-send').click()
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes after the yes', sorted(agents())); page.get_by_role('tab', name='Board').click(); page.wait_for_timeout(6000); shot('board')
     out(page.get_by_test_id('kanban-card').filter(has_text='Write the word done').count(), 'the Board has the ticket'); page.get_by_role('tab', name='Talk').click()
     page.get_by_test_id('transcript-row').filter(has_text='Finished. The word done stands in made.txt.').first.wait_for(timeout=300_000); shot('finished'); out(True, 'the lead says that it is finished')
@@ -138,6 +139,8 @@ def walk(page):
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=3')]; out(any('The word done, #1' in x for x in log), 'what the helper made is on the Git server', log)
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents())); page.get_by_role('tab', name='Changes').click(); page.wait_for_timeout(4000); shot('changes')
 
+    if sh('docker exec work test -s /etc/agenity/environment.md').returncode == 0:
+        r = sh("docker exec work sh -c 'grep -rl \"OpenOva Sovereign\" /home/chepherd/.local/state/chepherd/sessions'").stdout.split(); out(r, 'the agents hear about the platform', r)
     if BUILTIN:
         r = sh("docker exec work sh -c 'ps -eo rss,args | grep [g]itea'").stdout; out(' web' in r, 'the Git server is a program in the workspace, with KB of memory', r)
         r = sh('docker exec work sh -c "cat /proc/net/tcp | cut -c7-20 | grep :5BB8; cat /proc/net/tcp6 | grep -c :5BB8"').stdout.split(); out(r[:1] == ['0100007F:5BB8'], 'only the workspace itself reaches it', r)  # 5BB8 is 23480
