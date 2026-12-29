@@ -117,7 +117,7 @@
 
 <style>
   .wizard { flex: 1 1 auto; min-height: 0; max-height: 100%; overflow: auto; display: flex; padding: 1.5rem 1rem; box-sizing: border-box; }
-  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; color: var(--calm-fg); line-height: 1.55; }
+  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 18px; color: var(--calm-fg); line-height: 1.55; }
   h1 { margin: 0 1.5rem 0.4rem 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; }
   p { margin: 0 0 1rem; color: var(--calm-fg-muted); }
   ol { list-style: none; margin: 0; padding: 0; }
@@ -136,7 +136,8 @@
   .go { min-height: 44px; padding: 0 1.6rem; border: 0; border-radius: 10px; background: var(--calm-primary); color: var(--calm-on-primary); font: inherit; font-weight: 700; cursor: pointer; }
   .go:disabled { background: var(--calm-border); color: var(--calm-fg-muted); }
   .link { min-height: 44px; padding: 0 0.4rem; border: 0; background: none; color: var(--calm-accent-2-text); font: inherit; text-decoration: underline; cursor: pointer; }
-  .x { position: absolute; top: 0.8rem; right: 0.9rem; width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--calm-fg-muted); font-size: 1.3rem; cursor: pointer; }
+  .x { position: absolute; top: 0.8rem; right: 0.9rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--calm-fg-muted); cursor: pointer; }
+  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
   button:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   @media (max-width: 480px) {
     .wizard { padding: 0.6rem; }

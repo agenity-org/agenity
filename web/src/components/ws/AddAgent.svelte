@@ -108,14 +108,15 @@
 
 <style>
   .add { flex: 1 1 auto; min-height: 0; max-height: 100%; overflow: auto; display: flex; padding: 1.5rem 1rem; box-sizing: border-box; }
-  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; }
+  .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 18px; }
   h1 { margin: 0 2.5rem 0.6rem 0; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   fieldset { margin: 0 0 0.9rem; padding: 0; border: 0; }
   legend { padding: 0; margin: 0 0 0.4rem; font-weight: 600; }
   .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.1rem 1rem; }
   .roles .tick { padding: 0.35rem 0; }
   .why { color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .x { position: absolute; top: 0.8rem; right: 0.9rem; width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--calm-fg-muted); font-size: 1.3rem; cursor: pointer; }
+  .x { position: absolute; top: 0.8rem; right: 0.9rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--calm-fg-muted); cursor: pointer; }
+  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
   @media (max-width: 480px) {
     .add { padding: 0.6rem; }
     .card { padding: 1.1rem 1rem; }

@@ -93,6 +93,7 @@
   let fontSize = $state(14);
   let showSettings = $state(''); // the section with which they open, '' when they are closed
   let showProjects = $state(false);
+  let setsUp = $state(false); // nobody has set Agenity up yet
   let showStart = $state(false); // the conversation with a new lead, over the panes
   let addTo = $state('');              // the team that gets one more agent, '' = none
   // Whether the daemon takes a token. It says so itself on /healthz, null until then.
@@ -1329,13 +1330,13 @@
 <div class="ws-root" data-calm-theme={theme} class:narrow class:tight class:writing={low && !inBar} style={phoneFit} onfocusin={seesField}>
   {#if takesToken === null}
     <div class="boot">
-      <span class="boot-mark">Agenity</span>
+      <span class="first-mark"><i><Icon name="wave" size={18} /></i>Agenity</span>
       {#if waits}<p role="status">{waits}</p><button class="again" onclick={() => location.reload()}>Load again</button>{/if}
     </div>
   {:else if needLogin}
     <div class="login">
       <div class="login-card">
-        <div class="login-mark">Agenity</div>
+        <div class="first-mark"><i><Icon name="wave" size={18} /></i>Agenity</div>
         <h1>Welcome back</h1>
         <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
@@ -1389,7 +1390,7 @@
         news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
-        {menuOpen} {menu}
+        bare={nobody && setsUp} {menuOpen} {menu}
         onselect={selectWorkspace}
         onadd={addWorkspace}
         onnew={() => (showStart = true)}
@@ -1415,7 +1416,7 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
-          {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} />{/if}
+          {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} bind:asks={setsUp} />{/if}
         {:else if phoneLeaf}
           {#if phoneLeaf.widget !== 'chat' || T.leaves(activeWs.layout).length > 1}<PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />{/if}
         {:else if showAgentSelector}
@@ -1519,10 +1520,10 @@
     --calm-chip: #1d222b; --calm-chip-hover: #242a34; --calm-input: #0f1217;
     --calm-border: #242a33; --calm-border-strong: #333b47;
     --calm-fg: #eef1f5; --calm-fg-muted: #a7b0bd; --calm-fg-faint: #6b7480;
-    --calm-primary: #6ea8fe; --calm-on-primary: #06121f; --calm-accent-text: #6ea8fe; --calm-accent: #6ea8fe; --calm-accent-2: #5ce0c6; --calm-ok: #5cd6a0;
+    --calm-primary: #6ea8fe; --calm-on-primary: #06121f; --calm-accent-text: #6ea8fe; --calm-accent: #6ea8fe; --calm-accent-2: #6ea8fe; --calm-ok: #5cd6a0;
     --calm-warn: #f0c060; --calm-danger: #ff7a7a;
     /* the same four as text: at least 4.5 to 1 on the grounds of the theme */
-    --calm-accent-2-text: #5ce0c6; --calm-ok-text: #5cd6a0;
+    --calm-accent-2-text: #6ea8fe; --calm-ok-text: #5cd6a0;
     --calm-warn-text: #f0c060; --calm-danger-text: #ff7a7a;
     /* the names of the agents (lib/agentIdentity.js), as text too */
     --id-orange: #e69f00; --id-sky: #56b4e9; --id-green: #2fbf8f; --id-yellow: #f0e442;
@@ -1537,9 +1538,9 @@
     --calm-chip: #eef1f6; --calm-chip-hover: #e3e8f0; --calm-input: #ffffff;
     --calm-border: #e2e7ef; --calm-border-strong: #cdd5e1;
     --calm-fg: #1b2330; --calm-fg-muted: #51607a; --calm-fg-faint: #8a97aa;
-    --calm-primary: #2a63e0; --calm-on-primary: #ffffff; --calm-accent-text: #2459cc; --calm-accent: #3b7bff; --calm-accent-2: #14a08a; --calm-ok: #1f9d6b;
+    --calm-primary: #2a63e0; --calm-on-primary: #ffffff; --calm-accent-text: #2459cc; --calm-accent: #3b7bff; --calm-accent-2: #3b7bff; --calm-ok: #1f9d6b;
     --calm-warn: #b67d18; --calm-danger: #d23d3d;
-    --calm-accent-2-text: #0c6e5f; --calm-ok-text: #146c49;
+    --calm-accent-2-text: #2459cc; --calm-ok-text: #146c49;
     --calm-warn-text: #7d5408; --calm-danger-text: #b42828;
     --id-orange: #8a5600; --id-sky: #0a6896; --id-green: #0a6b4c; --id-yellow: #6a5f00;
     --id-blue: #1d5ba6; --id-vermillion: #a8380f; --id-purple: #8f3a6b; --id-grey: #565656;
@@ -1624,10 +1625,10 @@
   .again:hover { border-color: var(--calm-accent); }
   .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.7rem; background: var(--calm-bg); }
   .boot p { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0; padding: 0 1rem; text-align: center; }
-  .boot-mark { font-weight: 800; font-size: 1.3rem; color: var(--calm-accent); letter-spacing: -0.01em; opacity: 0.85; }
+  .first-mark { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.25rem; letter-spacing: -0.015em; color: var(--calm-fg); }
+  .first-mark i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--calm-on-primary); background: var(--calm-primary); }
   .login { position: fixed; inset: 0; display: grid; place-items: center; background: var(--calm-bg); padding: 1rem; }
   .login-card { width: 100%; max-width: 30rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 10px; padding: 2rem; display: flex; flex-direction: column; gap: 0.7rem; box-shadow: var(--calm-shadow-lg); }
-  .login-mark { font-weight: 800; font-size: 1.1rem; color: var(--calm-accent); }
   .login-card h1 { font-size: 1.5rem; margin: 0; }
   .login-card p { color: var(--calm-fg-muted); font-size: 0.88rem; margin: 0; }
   .login-card textarea { width: 100%; box-sizing: border-box; padding: 0.6rem 0.7rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 0.82rem; resize: vertical; }
@@ -1636,6 +1637,8 @@
   .login-btn { padding: 0.6rem; border: 0; border-radius: 8px; cursor: pointer; background: var(--calm-primary); color: var(--calm-on-primary); font-weight: 700; font-size: 0.92rem; }
   .login-btn:hover { filter: brightness(1.06); }
   .wizard-overlay { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, #0b1220 42%, transparent); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; container: wizard / size; }
+
+  @media (max-width: 719px) { .wizard-overlay { padding: 0; } }
 
   /* ===================== SCROLLBARS ===================== */
   .ws-root :global(*) { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }

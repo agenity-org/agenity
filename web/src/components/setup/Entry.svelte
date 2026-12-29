@@ -62,7 +62,7 @@
 </li>
 
 <style>
-  .entry { padding: 0.55rem 0.8rem; background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
+  .entry { padding: 0.55rem 0.8rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
   .entry.wrong { border-color: var(--danger); }
   .what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.7rem; overflow-wrap: anywhere; }
   .what span { color: var(--calm-fg-muted); font-size: 0.85rem; }

@@ -305,7 +305,7 @@
   .voice { max-width: 42rem; color: var(--calm-fg); line-height: 1.5; }
   fieldset { display: flex; flex-direction: column; gap: 0.5rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
   legend { padding: 0; margin: 0 0 0.5rem; font-weight: 600; }
-  .card { margin: 0; padding: 0; box-shadow: none; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-bg); }
+  .card { margin: 0; padding: 0; box-shadow: none; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); }
   .card.on { border-color: var(--calm-accent); }
   .card.shut { border-style: dashed; }
   .card:has(input[type="radio"]:focus-visible) { outline: 3px solid var(--calm-accent); outline-offset: 1px; }

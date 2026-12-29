@@ -11,6 +11,7 @@
     onstarted(name, team)   a lead was started for a project that the person joined
 -->
 <script>
+  import Icon from '../Icon.svelte';
   import { free, leadFor, startLead, there, trustFolder } from '../../lib/lead.js';
   import { ask as askSetup, onSetupChanged } from '../../lib/setup.js';
   import WsProject from './WsProject.svelte';
@@ -188,8 +189,8 @@
   <dialog bind:this={dialog} aria-labelledby="projects-title" oncancel={(e) => { e.preventDefault(); close(); }} onkeydown={(e) => e.stopPropagation()}>
     <div class="body">
       <div class="top">
-        <h2 id="projects-title">{step === 'start' ? 'Start a project' : step ? 'Join a project' : 'Projects'}</h2>
-        <button type="button" onclick={() => (step ? go('') : close())}>{step ? 'Back' : 'Close'}</button>
+        <h2 id="projects-title">{step === 'start' ? 'Start a project' : step ? 'Join a project' : 'Projects with others'}</h2>
+        {#if step}<button type="button" onclick={() => go('')}>Back</button>{:else}<button class="x" type="button" onclick={() => close()} aria-label="Close"><Icon name="close" size={20} /></button>{/if}
       </div>
 
       {#if step === 'start'}
@@ -259,14 +260,17 @@
     background: color-mix(in srgb, var(--calm-accent) 14%, var(--calm-surface)); border-bottom: 1px solid var(--calm-border);
   }
   button {
-    font: inherit; font-size: 0.82rem; cursor: pointer; padding: 0.4rem 0.9rem; border-radius: 6px;
+    font: inherit; font-size: 0.82rem; cursor: pointer; min-height: 36px; padding: 0 1rem; border-radius: 10px;
     color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong);
   }
   button:disabled { color: var(--calm-fg-muted); cursor: not-allowed; }
-  .yes { border-color: var(--calm-accent); font-weight: 600; }
+  .yes { border-color: transparent; background: var(--calm-primary); color: var(--calm-on-primary); font-weight: 600; }
+  .yes:disabled { background: var(--calm-chip); }
+  .x { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--calm-fg-muted); }
+  .x:hover { background: var(--calm-chip-hover); color: var(--calm-fg); }
   dialog {
     margin: auto; padding: 0; width: min(44rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); overflow-y: auto;
-    background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 10px; box-shadow: var(--calm-shadow-lg);
+    background: var(--calm-surface); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 18px; box-shadow: var(--calm-shadow-lg);
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .body { padding: 1.1rem 1.2rem 1rem; font-size: 0.86rem; line-height: 1.5; }

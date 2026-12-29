@@ -691,8 +691,8 @@
   .chip.from { font-size: 0.92rem; font-weight: 700; color: var(--calm-fg); }
   .chip.from.ghost { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ts { grid-column: 3; grid-row: 1; font-size: 0.74rem; color: var(--calm-fg-muted); }
-  .grouped .ts { grid-column: 1; grid-row: 2; opacity: 0; font-size: 0.68rem; }
-  .grouped:hover .ts { opacity: 1; }
+  .grouped .ts { grid-column: 1; grid-row: 2; visibility: hidden; font-size: 0.68rem; }
+  .grouped:hover .ts { visibility: visible; }
   .content-col { grid-column: 2 / -1; grid-row: 2; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.5; }
   .body { white-space: pre-wrap; }
   .body :global(.mention), .routed-sub .mention { color: var(--calm-accent-text); font-weight: 600; }

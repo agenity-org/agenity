@@ -83,7 +83,7 @@
   h3 { margin: 1.2rem 0 0.5rem; font-size: 0.95rem; color: var(--calm-fg); }
   .bad { color: var(--calm-danger-text); }
   .hint { margin: 0.3rem 0; color: var(--calm-fg-muted); font-size: 0.85rem; }
-  .sub { margin: 0 0 0.6rem; padding: 0.7rem 0.9rem; background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
+  .sub { margin: 0 0 0.6rem; padding: 0.7rem 0.9rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
   .name { margin: 0 0 0.3rem; color: var(--calm-fg); overflow-wrap: anywhere; }
   .name span { color: var(--calm-fg-muted); font-size: 0.85rem; }
   .limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.8rem; font-size: 0.85rem; color: var(--calm-fg-muted); }

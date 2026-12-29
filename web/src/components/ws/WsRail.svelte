@@ -36,7 +36,8 @@
     oncommitrename = () => {},
     oncancelrename = () => {},
     onreorder = () => {},      // (fromIndex, toIndex)
-    onctxmenu = () => {},      // (view, clientX, clientY)
+    onctxmenu = () => {},      // (view, clientX, clientY),
+    bare = false, // while it is set up: no views yet
   } = $props();
 
   const daily = $derived(workspaces.filter((w) => !T.behind(w)));
@@ -92,7 +93,7 @@
 
 {#if phone}
   <nav class="bar" aria-label="Agenity">
-    <div class="tabs" role="tablist" tabindex="-1" aria-label="Views" onkeydown={arrows}>{#each inBar as w (w.id)}{@render tab(w)}{/each}</div>
+    <div class="tabs" role="tablist" tabindex="-1" aria-label="Views" hidden={bare} onkeydown={arrows}>{#each inBar as w (w.id)}{@render tab(w)}{/each}</div>
     <button class="item" class:on={!inBar.some((w) => w.id === activeId)} type="button" aria-haspopup="menu" aria-expanded={menuOpen} onclick={onmenu}><Icon name="more" size={22} /><span class="word">Menu</span></button>
     {#if menuOpen}{@render menu?.(workspaces.filter((w) => !inBar.includes(w)))}{/if}
   </nav>
@@ -103,13 +104,13 @@
       {#if canGrow}<button class="sign" type="button" aria-label={small ? 'Show the names' : 'Only the signs'} title={small ? 'Show the names' : 'Only the signs'} onclick={onsmall}><Icon name="side" /></button>
       {:else}<span class="mark"><Icon name="wave" size={15} /></span>{/if}
     </div>
-    <button class="new" type="button" title="Tell a lead what you want to get done" onclick={onnew}><Icon name="plus" /><span class="word">New work</span></button>
-    <div class="tabs" role="tablist" tabindex="-1" aria-label="Views" aria-orientation="vertical" onkeydown={arrows}>
+    <button class="new" type="button" hidden={bare} title="Tell a lead what you want to get done" onclick={onnew}><Icon name="plus" /><span class="word">New work</span></button>
+    <div class="tabs" role="tablist" tabindex="-1" aria-label="Views" aria-orientation="vertical" hidden={bare} onkeydown={arrows}>
       {#each daily as w (w.id)}{@render tab(w)}{/each}
       {#if daily.length && behind.length}<hr />{/if}
       {#each behind as w (w.id)}{@render tab(w)}{/each}
     </div>
-    <button class="item add" type="button" title="Add a view of your own" onclick={onadd}><Icon name="plus" size={15} /><span class="word">Add a view</span></button>
+    <button class="item add" type="button" hidden={bare} title="Add a view of your own" onclick={onadd}><Icon name="plus" size={15} /><span class="word">Add a view</span></button>
     <div class="foot">
       <button class="item" type="button" title="Settings" onclick={onsettings}><Icon name="settings" /><span class="word">Settings</span></button>
       <button class="sign" type="button" aria-label="Menu" title="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onclick={onmenu}><Icon name="more" /></button>
@@ -142,6 +143,8 @@
   .sign { flex: 0 0 auto; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--calm-fg-muted); cursor: pointer; }
   .sign:hover, .sign[aria-expanded='true'] { background: var(--calm-chip-hover); color: var(--calm-fg); }
   .item:focus-visible, .sign:focus-visible, .new:focus-visible { outline: 2px solid var(--calm-accent); outline-offset: 1px; }
+
+  .rail > [hidden], .bar > [hidden] { display: none; }
 
   .small { width: 60px; }
   .small .head, .small .foot { justify-content: center; padding-left: 0; padding-right: 0; flex-direction: column; }
