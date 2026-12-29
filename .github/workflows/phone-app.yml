@@ -1,0 +1,40 @@
+name: phone-app
+
+# The phone app (mobile/app): its types, and its screens in a browser against a stand-in. The line to
+# Agenity, mobile/core, is tested with the rest of the Go code in ci.yml. The apps themselves are built
+# by mobile/app/scripts/ios-build.sh on a Mac, and with Gradle for Android (mobile/app/README.md).
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/app/**", "web/src/lib/**", ".github/workflows/phone-app.yml"]
+  pull_request:
+    paths: ["mobile/app/**", "web/src/lib/**", ".github/workflows/phone-app.yml"]
+
+concurrency:
+  group: phone-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: mobile/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run web
+        env:
+          CI: '1'
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

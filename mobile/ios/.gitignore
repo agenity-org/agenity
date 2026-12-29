@@ -1,8 +1,0 @@
-.build/
-.swiftpm/
-.DS_Store
-*.xcodeproj/
-*.xcworkspace/
-*.swp
-DerivedData/
-xcuserdata/

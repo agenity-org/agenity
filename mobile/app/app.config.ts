@@ -1,5 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
-import { withNothingOfThisMachine } from './machine';
+import { withNothingOfThisMachine } from './machine.ts';
 import { version } from './package.json';
 
 const LOOK = { light: '#eef1f6', dark: '#0c0e12' };

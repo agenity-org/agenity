@@ -57,7 +57,8 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Supervisor loop, not the same | `internal/scrummaster/` | Runs every minute, but only writes timestamps. The part that asks a model for a verdict is not called |
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
-| Phone apps | `mobile/ios/`, `mobile/android/` | Pre-release. They need that relay |
+| Phones: who may come in, what they may ask for | `internal/phones/`, `internal/runtimehttp/phones.go` | Built ([ADR 0020](adr/0020-a-phone-comes-in-through-a-room.md)). They come in over a room on the hub |
+| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
@@ -544,4 +545,4 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | Tools `chepherd.<tool>` | The tools are `agenity.<tool>`; the old name is still accepted (`internal/mcpserver/tool_name.go`) |
 | State folder, containers `chepherd-agent-...`, image `chepherd-agent:latest`, header `X-Chepherd-Token` | Not renamed: these are the only names that work |
 
-The protocol of the phone apps is in [PROTOCOL.md](PROTOCOL.md). Decisions from December 2026 on are in `docs/adr/`.
+The protocol of `agenity rc` is in [PROTOCOL.md](PROTOCOL.md). Decisions from December 2026 on are in `docs/adr/`.
