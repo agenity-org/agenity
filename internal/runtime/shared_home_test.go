@@ -23,6 +23,7 @@ func sharedHomeRuntime(t *testing.T) (*Runtime, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(r.Close) // it still writes about the teams there, and the folder goes
 	return r, home
 }
 

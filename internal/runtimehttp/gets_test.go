@@ -134,6 +134,14 @@ func TestAGETChangesNothing(t *testing.T) {
 	}
 	paths = append(paths, "/api/v1/transcript?teams=unknown,crew", "/api/v1/folders/git-info?cwd="+state, "/api/v1/discovery/repos?token-id=unknown")
 
+	// The daemon writes the text of a team by itself, soon after an agent has come. That is no GET.
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, text, err := rt.TeamText("crew"); err == nil && text != "" {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("the daemon has not written the text of the team: %v", err)
+		}
+	}
 	// As if nobody had saved anything yet.
 	for _, folder := range []string{"teams", "workspaces"} {
 		if err := os.RemoveAll(filepath.Join(state, folder)); err != nil {
