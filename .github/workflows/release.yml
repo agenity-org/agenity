@@ -70,3 +70,41 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  phone:
+    uses: ./.github/workflows/phone-app.yml
+
+  android:
+    # The only job that has the key of the app for Android. It runs no code but these lines and the
+    # signer of Google's kit, and GitHub gives the key to a tag v* alone (environment android-release).
+    needs: [phone, goreleaser]
+    runs-on: ubuntu-latest
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/app/release-key.sha256
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-trial
+          path: ${{ runner.temp }}/trial
+      - name: Sign it, and look whose key it carries
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          (umask 077; base64 -d <<<"$KEY" > "$RUNNER_TEMP/key.p12")
+          "$signer" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-key-alias agenity --ks-pass env:PASSWORD --out Agenity-android.apk "$RUNNER_TEMP/trial/Agenity.apk"
+          rm "$RUNNER_TEMP/key.p12"
+          "$signer" verify --print-certs Agenity-android.apk | tee signers.txt
+          test "$(grep -c 'certificate SHA-256 digest: ' signers.txt)" = 1
+          grep -qF "certificate SHA-256 digest: $(cut -c1-64 mobile/app/release-key.sha256)" signers.txt
+          sha256sum Agenity-android.apk > Agenity-android.apk.sha256
+      - run: gh release upload "$GITHUB_REF_NAME" Agenity-android.apk Agenity-android.apk.sha256 --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

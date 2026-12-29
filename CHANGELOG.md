@@ -6,7 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.33.0] — 2026-12-30
 
-**What to do:** nothing on the computer. To have Agenity on your phone, build the app (`mobile/app/README.md`; it is in no store yet), open Settings, then Phones, and scan the code.
+**What to do:** nothing on the computer. To have Agenity on your phone, put the app on it (Android: `Agenity-android.apk` below; iPhone: build it, `mobile/app/README.md`; it is in no store yet), open Settings, then Phones, and scan the code.
 
 ### Added
 

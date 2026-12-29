@@ -29,10 +29,13 @@ npm run web && npm test   # the screens in a browser: needs Playwright's Chromiu
 **Android** needs Go, Java 17 and the Android kit with its NDK:
 
 ```sh
-bash scripts/core.sh android
-npx expo prebuild --platform android
-cd android && ./gradlew assembleRelease   # signed with the key of a trial
+bash scripts/android-build.sh                        # out/Agenity.apk, signed with the key of a trial
+ANDROID_ABI=x86_64 bash scripts/android-build.sh     # for an emulator on a PC
 ```
+
+A release builds it the same way, and then a job of its own signs it with the key of Agenity. That job has
+the key and the finished package, and runs no other code. `release-key.sha256` is the mark of that key:
+the job stops when the package carries another one.
 
 **iPhone** needs a Mac with Xcode 26. The script brings what else is missing:
 

@@ -5,7 +5,7 @@
 #   mobile/app/scripts/ios-build.sh               mobile/app/out/Agenity.ipa, not signed: whoever installs it signs it
 #   mobile/app/scripts/ios-build.sh --simulator   mobile/app/out/Agenity.app, for the simulator of this Mac
 #
-# BUILD_NUMBER is the number of the build (1). It works with the bash 3.2 of macOS.
+# It works with the bash 3.2 of macOS.
 set -euo pipefail
 
 GO=1.27.5 GO_arm64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0 GO_amd64=830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597
