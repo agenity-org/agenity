@@ -3,6 +3,6 @@
   "apple": { "modules": ["AgenityCoreModule"] },
   "android": {
     "modules": ["org.agenity.bridge.AgenityCoreModule"],
-    "gradleAarProjects": [{ "name": "agenity-core-go", "aarFilePath": "android/libs/core.aar" }]
+    "gradleAarProjects": [{ "name": "go", "aarFilePath": "android/libs/core.aar" }]
   }
 }
