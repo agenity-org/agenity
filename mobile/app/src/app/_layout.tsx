@@ -4,7 +4,7 @@ import * as splash from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { Locked } from '../parts/Locked';
+import { Cover, Locked } from '../parts/Locked';
 import { liked } from '../liked';
 import { begin, state, toBack, toFront, useApp } from '../store';
 import { useLook } from '../theme';
@@ -20,10 +20,13 @@ export default function Root() {
   const phase = useApp((a) => a.phase);
   const [locked, lock] = useState(() => liked.get().lock && state().phase === 'ready');
 
+  const [covered, cover] = useState(false); // the system takes a picture of the app for its list
+
   useEffect(() => { splash.hideAsync().catch(() => {}); }, []);
   useEffect(() => {
     let away = 0;
     const end = AppState.addEventListener('change', (is) => {
+      cover(is !== 'active' && liked.get().lock);
       if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); }
       if (is === 'background') { away = Date.now(); stopTalk(); toBack(); }
     });
@@ -44,7 +47,7 @@ export default function Root() {
           <Stack.Screen name="live" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
           <Stack.Screen name="phone" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: phase === 'ready' }} />
         </Stack>
-        {locked ? <Locked onopen={() => lock(false)} /> : null}
+        {locked ? <Locked onopen={() => lock(false)} /> : covered ? <Cover /> : null}
       </View>
     </KeyboardProvider>
   );
