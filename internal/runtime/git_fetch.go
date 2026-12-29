@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -48,6 +49,26 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 	if !r.newsAreDue(clone, time.Now()) {
 		return
 	}
+	for _, wait := range append(serverWaits, 0) {
+		said, err := r.fetchOnce(info, name, clone, env)
+		if err == nil {
+			return
+		}
+		if words := said.plain(); wait == 0 || !notUp.MatchString(words) {
+			fmt.Fprintf(os.Stderr, "runtime: %s works in a clone whose news could not be fetched: %v %s\n", name, err, withoutLogins(words, env))
+			return
+		}
+		time.Sleep(wait)
+	}
+}
+
+// serverWaits is how long a server that nobody reaches has until it is asked again: the Git server
+// that comes with Agenity starts together with the agents, and needs some seconds more.
+var serverWaits = []time.Duration{5 * time.Second, 20 * time.Second, time.Minute}
+
+var notUp = regexp.MustCompile(`(?i)failed to connect|could not connect|connection refused|could not resolve`)
+
+func (r *Runtime) fetchOnce(info *SessionInfo, name, clone string, env []string) (*lastWords, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), fetchLimit+10*time.Second)
 	defer cancel()
 	command := fetchNews
@@ -73,9 +94,7 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 	}
 	said := &lastWords{}
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = said, said, 5*time.Second
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "runtime: %s works in a clone whose news could not be fetched: %v %s\n", name, err, withoutLogins(said.plain(), env))
-	}
+	return said, cmd.Run()
 }
 
 // withoutLogins is a text without the passwords for git that an environment has.
