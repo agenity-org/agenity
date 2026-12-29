@@ -40,26 +40,27 @@ import (
 
 // desired is one agent that is wanted. mu guards all of it.
 type desired struct {
-	id           string // of the Agent; it stays when the session changes
-	spec         SpawnSpec
-	conversation string // claude-code's ID of it, "" when none is known
-	start        string // names the last start of claude-code; see followTalks
-	tookFrom     string // the ID of the agent that handed it over
-	rounds       bool   // it looks after its team by itself; see BootstrapShepherd
-	icon         string
-	runsOn       string  // the choice of its model at its last start, see ModelFor
-	spent, below Spent   // what it has used, and what those that it started have used
-	plan         *Plan   // of a lead, see plan.go
-	far          *farRun // on another computer, see elsewhere.go
-	leadGone     string  // the name of the lead that was above it, see withoutLeadLocked
-	paused       bool
-	home         string // the name whose home it has: a rename does not move the home
-	place        string // see placeLocked
-	claudeHome   string // in the state folder, "" for its home; see Runtime.claudeHome
-	created      time.Time
-	argsLost     bool // see savedSpec
-	stopped      bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
-	out          bool // it was taken out of the team of its start; see LeaveTeam
+	id                   string // of the Agent; it stays when the session changes
+	spec                 SpawnSpec
+	conversation         string // claude-code's ID of it, "" when none is known
+	start                string // names the last start of claude-code; see followTalks
+	tookFrom             string // the ID of the agent that handed it over
+	rounds               bool   // it looks after its team by itself; see BootstrapShepherd
+	icon                 string
+	runsOn               string  // the choice of its model at its last start, see ModelFor
+	spent, below         Spent   // what it has used, and what those that it started have used
+	worthSaid, worthOpen float64 // the last note of Claude Code about it, and what is not stored yet; see worthLocked
+	plan                 *Plan   // of a lead, see plan.go
+	far                  *farRun // on another computer, see elsewhere.go
+	leadGone             string  // the name of the lead that was above it, see withoutLeadLocked
+	paused               bool
+	home                 string // the name whose home it has: a rename does not move the home
+	place                string // see placeLocked
+	claudeHome           string // in the state folder, "" for its home; see Runtime.claudeHome
+	created              time.Time
+	argsLost             bool // see savedSpec
+	stopped              bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
+	out                  bool // it was taken out of the team of its start; see LeaveTeam
 
 	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
 	tickets []Ticket // that it was given
@@ -108,6 +109,7 @@ type savedSpec struct {
 	FolderReal    string          `json:"folder_real,omitempty"`
 	SystemPrompt  string          `json:"system_prompt,omitempty"`
 	Skills        []string        `json:"skills,omitempty"`
+	Carries       []string        `json:"carries,omitempty"`
 	StatSheet     AgentStatSheet  `json:"stat_sheet"`
 	RepoURL       string          `json:"repo_url,omitempty"`
 	GitAccess     bool            `json:"git_access,omitempty"`
@@ -130,6 +132,7 @@ type savedSpec struct {
 	LeadGone      string          `json:"lead_gone,omitempty"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
+	WorthSaid     float64         `json:"worth_said,omitempty"`
 	Shift         *shift          `json:"shift,omitempty"`
 	Took          *took           `json:"took,omitempty"`
 	Before        []earlier       `json:"before,omitempty"`
@@ -194,14 +197,14 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	s := savedSpec{
 		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role, Out: new(d.out),
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
-		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, StatSheet: d.spec.StatSheet,
+		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
 		Where: d.spec.Where, Far: d.far,
-		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume,
+		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
 	}
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
@@ -270,7 +273,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		s.Below = &Spent{}
 	}
 	return &desired{
-		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below,
+		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
@@ -278,7 +281,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
-			SystemPrompt: s.SystemPrompt, Skills: s.Skills, StatSheet: s.StatSheet,
+			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,

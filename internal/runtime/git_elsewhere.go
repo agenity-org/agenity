@@ -143,6 +143,23 @@ func (r *Runtime) farLogin(run *farRun) (gitLogin, bool) {
 	return login, true
 }
 
+// Beside is what a person's new agent works on when it is added to the work of the agent called
+// name: its folder where both run here, else its repository with the same account.
+func (r *Runtime) Beside(name string) (cwd, repo, account string, err error) {
+	r.mu.Lock()
+	info, err := r.agentLocked(name)
+	if err != nil {
+		r.mu.Unlock()
+		return "", "", "", err
+	}
+	if d := r.desired[info.AgentID]; d == nil || d.far == nil {
+		cwd = info.Cwd
+	}
+	r.mu.Unlock()
+	repo, account, _ = r.farRepositoryFor(name)
+	return cwd, repo, account, nil
+}
+
 // farRepositoryFor is what an agent that the agent called name starts elsewhere works on: the
 // repository of name, with the same account. noAccount says that name itself has none for its
 // server. An agent can write any address into its clone, and must not get at another repository

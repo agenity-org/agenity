@@ -64,7 +64,7 @@ wizard checkbox (graphifyEnabled)
   → spawn-hook gate (skips the build when set)
 ```
 
-Backend: PR #727. Toggle UI: `web/src/components/v09/Stage5Launch.svelte`.
+Backend: PR #727. Whoever starts an agent over the API leaves it out with `disable_graphify: true`.
 
 ## Implementation map
 
@@ -74,7 +74,7 @@ Backend: PR #727. Toggle UI: `web/src/components/v09/Stage5Launch.svelte`.
 | Build-on-spawn hook | `cmd/run.go` (spawn hook, `#725` block) |
 | MCP tools + per-caller scoping | `internal/mcpserver/server.go` (`graph_explain`, `graph_path`, `graphPathForCaller`) |
 | Opt-out flag plumbing | `internal/runtime/runtime.go`, `internal/runtimehttp/server.go` |
-| Opt-out toggle UI | `web/src/components/v09/Stage5Launch.svelte` |
+| Opt-out | `disable_graphify` in `POST /api/v1/sessions` |
 | Image dependency | `Containerfile` (`python3` + `graphifyy==0.8.35`) |
 
 ## Notes

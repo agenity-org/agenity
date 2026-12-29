@@ -3,14 +3,15 @@ package runtimehttp
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/roles"
 )
 
-// The wizard sends the role "worker" for every agent and names the real one beside it.
-// The real one is what the agent is, as a session and in its team.
-func TestAnAgentOfTheWizardHasItsRealRole(t *testing.T) {
+// A person gives an agent its roles. What it may do follows from them: only a person makes one
+// that leads others.
+func TestWhatAnAgentMayDoFollowsFromItsRoles(t *testing.T) {
 	h := newHousehold(t)
 	made := func(name string) string {
 		t.Helper()
@@ -20,33 +21,65 @@ func TestAnAgentOfTheWizardHasItsRealRole(t *testing.T) {
 		}
 		return role.ID
 	}
-	path := made("UI/UX") // that is no name for a role in a team
-	for name, c := range map[string]struct{ role, id, want string }{
-		"lead":     {"worker", "tech-lead", "tech-lead"},
-		"dev":      {"worker", "full-stack-developer", "full-stack-developer"},
-		"no-role":  {"", "code-reviewer", "code-reviewer"},
-		"mine":     {"worker", made("Librarian"), "Librarian"},
-		"with-dir": {"worker", path, path},
-		"plain":    {"worker", "", "worker"},
-		"a-skill":  {"worker", "tdd", "worker"},
-		"a-path":   {"worker", "../../auth", "worker"},
-		"chosen":   {"tester", "generalist", "tester"},
+	path := made("UI/UX") // that is no name for a file or a role in a team
+	starts := func(name, role string, ids []string) int {
+		return h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{
+			"name": name, "agent": "sovereign-shell", "team": "crew", "role": role, "roles": ids, "cwd": filepath.Join(h.repos, "a")}).Code
+	}
+	for name, c := range map[string]struct {
+		role string
+		ids  []string
+		want string
+	}{
+		"lead":     {"worker", []string{"backend-developer", "tech-lead"}, "tech-lead"},
+		"dev":      {"worker", []string{"backend-developer", "qa-engineer"}, "worker"},
+		"no-role":  {"", []string{"code-reviewer"}, "code-reviewer"},
+		"mine":     {"worker", []string{made("Librarian")}, "worker"},
+		"with-dir": {"worker", []string{path}, "worker"},
+		"plain":    {"worker", nil, "worker"},
+		"chosen":   {"tester", []string{"backend-developer"}, "tester"},
 	} {
-		rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{
-			"name": name, "agent": "sovereign-shell", "team": "crew", "role": c.role, "role_id": c.id, "cwd": filepath.Join(h.repos, "a")})
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		if code := starts(name, c.role, c.ids); code != http.StatusCreated {
+			t.Fatalf("%s: %d", name, code)
 		}
 		h.container()
-		if _, info := h.rt.Get(name); info == nil || string(info.Role) != c.want {
+		if _, info := h.rt.Get(name); info == nil || string(info.Role) != c.want || !slices.Equal(info.Roles, c.ids) {
 			t.Errorf("%s runs as %+v, want %s", name, info, c.want)
 		}
 		if in := h.rt.ListMemberships(name, "crew"); len(in) != 1 || string(in[0].Role) != c.want {
 			t.Errorf("%s is in the team as %+v, want %s", name, in, c.want)
 		}
 	}
+	for name, ids := range map[string][]string{"a-skill": {"tdd"}, "a-path": {"../../auth"}, "twice": {"architect", "architect"}} {
+		if code := starts(name, "worker", ids); code != http.StatusBadRequest {
+			t.Errorf("%s starts with the roles %q: %d", name, ids, code)
+		}
+	}
 	// Among them the one that leads gets the messages to the team.
 	if got := h.person.resolveTeamLead("crew"); got != "lead" {
 		t.Errorf("%s leads the team", got)
+	}
+}
+
+// One more agent in a team works in the folder of the one that is there.
+func TestAnAgentBesideAnotherOne(t *testing.T) {
+	h := newHousehold(t)
+	starts := func(body map[string]any) int {
+		return h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", body).Code
+	}
+	if code := starts(map[string]any{"name": "lead", "agent": "sovereign-shell", "team": "crew", "cwd": filepath.Join(h.repos, "a")}); code != http.StatusCreated {
+		t.Fatal(code)
+	}
+	h.container()
+	if code := starts(map[string]any{"name": "tester", "agent": "sovereign-shell", "team": "crew", "roles": []string{"qa-engineer"}, "beside": "lead"}); code != http.StatusCreated {
+		t.Fatal(code)
+	}
+	h.container()
+	_, lead := h.rt.Get("lead")
+	if _, info := h.rt.Get("tester"); info == nil || info.Cwd != lead.Cwd || info.RepoURL != lead.RepoURL {
+		t.Errorf("it works in %+v, the other one in %+v", info, lead)
+	}
+	if code := starts(map[string]any{"name": "nobody", "agent": "sovereign-shell", "team": "crew", "beside": "gone"}); code != http.StatusBadRequest {
+		t.Errorf("beside nobody: %d", code)
 	}
 }

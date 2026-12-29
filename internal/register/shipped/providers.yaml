@@ -116,7 +116,7 @@ account: dashscope-api
 offers: {openai-chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"}
 env: DASHSCOPE_API_KEY
 get_key: https://dashscope.console.aliyun.com
-models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
+models: [{id: qwen3-coder-plus, skills: 3}, {id: qwen3-coder, skills: 3}]
 ---
 version: agenity.org/v1
 kind: provider
@@ -126,7 +126,7 @@ account: qwen-oauth
 login: qwen
 offers: {own: ""}
 get_key: https://chat.qwen.ai
-models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
+models: [{id: qwen3-coder-plus, skills: 3}, {id: qwen3-coder, skills: 3}]
 ---
 version: agenity.org/v1
 kind: provider

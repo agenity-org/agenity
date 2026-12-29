@@ -16,6 +16,7 @@ type Choices struct {
 	Programs  []ProgramChoice  `json:"programs"`
 	Providers []ProviderChoice `json:"providers"`
 	Places    []PlaceChoice    `json:"places"`
+	Roles     []RoleChoice     `json:"roles"`
 	Skills    []SkillChoice    `json:"skills"`
 	Problems  []string         `json:"problems,omitempty"`
 
@@ -61,7 +62,7 @@ type SkillChoice struct {
 // Choices reads the registers and the library.
 func (r *Runtime) Choices() Choices {
 	set := register.Current()
-	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Skills: r.skillChoices(), Problems: set.Problems, setup: r.Setup()}
+	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: r.Setup()}
 	for _, p := range set.Programs {
 		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}}
 		for _, s := range set.Providers {
@@ -147,7 +148,7 @@ func (r *Runtime) installed(p register.Program) bool {
 // or where the person lets no agent run.
 // A model has the name there with which an agent is started: source/model.
 func (c Choices) ForAgents() Choices {
-	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Skills: c.Skills}
+	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: c.Roles, Skills: c.Skills}
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
 		if len(s.Accounts) > 0 && (s.Speech == nil || len(s.Models) > 0) { // what only listens and speaks is for the page

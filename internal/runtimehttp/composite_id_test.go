@@ -35,7 +35,6 @@ import (
 //   - /api/v1/agents/{uuid}
 //   - /api/v1/roles/{slug}
 //   - /api/v1/skills/{slug}
-//   - /api/v1/team-templates/{slug}
 //   - /api/v1/vault/{uuid}
 //   - /api/v1/sessions/{name}     (names enforced alphanumeric+`-`)
 //

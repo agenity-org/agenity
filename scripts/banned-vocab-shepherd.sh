@@ -41,7 +41,6 @@ hits=$(git grep -nE '[Ss]hepherd' -- \
     'web/src/components/Dashboard.svelte' \
     'web/src/components/v06/Pane.svelte' \
     'web/src/components/v06/SpawnModal.svelte' \
-    'web/src/components/v06/SpawnWizard.svelte' \
     'web/src/components/v06/TemplatePicker.svelte' \
     'web/src/components/v06/Workspace.svelte' \
     'web/src/components/v06/TeamSettings.svelte' \

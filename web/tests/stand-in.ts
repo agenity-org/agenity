@@ -13,15 +13,8 @@ const TYPES: Record<string, string> = {
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
 const VOICES = JSON.parse(readFileSync(new URL('./voices.json', import.meta.url), 'utf8')); // before anybody has chosen
-const slot = (label: string, role_id: string) => ({ label, role_id, agent_type_default: 'claude-code' });
-const TEMPLATES = [
-  { id: 'solo', name: 'Solo', icon: 'User', size_label: '1', description: 'One agent.', when_to_use: 'small work', slots: [slot('generalist', 'generalist')] },
-  { id: 'trio', name: 'Trio', icon: 'Network', size_label: '3', description: 'Three agents.', when_to_use: 'a feature', slots: [slot('backend', 'backend-developer'), slot('frontend', 'frontend-developer'), slot('qa', 'qa-engineer')] },
-  { id: 'duo', name: 'Duo', icon: 'Users', size_label: '2', description: 'Two of the three.', when_to_use: 'a fix', slots: [slot('backend', 'backend-developer'), slot('qa', 'qa-engineer')] },
-  { id: 'custom', name: 'Custom', icon: 'PlusCircle', size_label: '0', description: '', when_to_use: '', slots: [] },
-];
 const SKILLS = ['Planning', 'Coding', 'Review'].map((name, i) => ({ id: name.toLowerCase(), name, description: name, read_only: true, sort_order: i, stat_sheet: {} }));
-const ROLES = [['generalist', 'Generalist'], ['backend-developer', 'Backend developer'], ['frontend-developer', 'Frontend developer'], ['qa-engineer', 'QA engineer']]
+const ROLES = [['backend-developer', 'Backend developer'], ['frontend-developer', 'Frontend developer'], ['qa-engineer', 'QA engineer']]
   .map(([id, name]) => ({ id, name, default_skills: ['coding'] }));
 
 export function agent(name: string, extra: object = {}) {
@@ -79,6 +72,8 @@ export async function standIn() {
     boardError: '', // why the Board has no issues, or why one stays where it is
     board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
     moved: [] as any[], // bodies of the calls that move an issue
+    economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
+    place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
     invitation: '', // with which it was started
@@ -130,7 +125,7 @@ export async function standIn() {
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, missing,
+      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
@@ -186,7 +181,7 @@ export async function standIn() {
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
       if (body.goal) s.earlier.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
-      s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : {}));
+      s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : { team: body.team || 'default', roles: body.roles }));
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
@@ -295,7 +290,7 @@ export async function standIn() {
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
-      '/api/v1/team-templates': { templates: TEMPLATES },
+      '/api/v1/economy': s.economy,
       '/api/v1/skills': { skills: SKILLS },
       '/api/v1/roles': { roles: ROLES },
       '/api/v1/vault': s.vault,

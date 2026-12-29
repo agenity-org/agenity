@@ -505,38 +505,95 @@
    "code": "not_possible"
   }
  ],
+ "roles": [
+  {
+   "id": "product-owner",
+   "name": "Product Owner",
+   "what": "What is built, why, and in which order."
+  },
+  {
+   "id": "architect",
+   "name": "Architect",
+   "what": "The shape: the parts, and the interfaces between them."
+  },
+  {
+   "id": "tech-lead",
+   "name": "Tech Lead",
+   "what": "The whole result: who does what, and whether it is done."
+  },
+  {
+   "id": "scrum-master",
+   "name": "Scrum Master",
+   "what": "The flow: nothing waits, nobody is in the way of another."
+  },
+  {
+   "id": "finance-manager",
+   "name": "Finance Manager",
+   "what": "What the work costs, in money and in the quotas of the subscriptions."
+  },
+  {
+   "id": "frontend-developer",
+   "name": "Frontend Developer",
+   "what": "What people see and use."
+  },
+  {
+   "id": "backend-developer",
+   "name": "Backend Developer",
+   "what": "The services, their data and their interfaces."
+  },
+  {
+   "id": "devops-sre",
+   "name": "DevOps and Reliability",
+   "what": "How it is delivered, run and watched."
+  },
+  {
+   "id": "qa-engineer",
+   "name": "QA Engineer",
+   "what": "Whether it does what it should, seen as a user."
+  },
+  {
+   "id": "security-engineer",
+   "name": "Security Engineer",
+   "what": "What somebody could do who should not."
+  },
+  {
+   "id": "code-reviewer",
+   "name": "Code Reviewer",
+   "what": "A second look at each change, by somebody who did not make it."
+  }
+ ],
  "skills": [
   {
    "id": "tdd",
-   "what": "Red-green-refactor: write the failing test first, then the code that makes it pass."
+   "what": "The failing test first, then the code that makes it pass."
   },
   {
    "id": "code-review",
-   "what": "5-axis review on every diff: correctness, style, tests, security, performance."
+   "what": "Look at a change along five questions, and say whether it can go in."
   },
   {
    "id": "debugging",
-   "what": "Identify root cause across all layers — never patch the symptom."
+   "what": "Find the cause of a fault before you change anything."
   },
   {
    "id": "security-review",
-   "what": "Application-security review: OWASP-10, supply chain, auth flows."
+   "what": "Look for what somebody could do who should not."
   },
   {
    "id": "planning",
-   "what": "Decompose a goal into ordered, verifiable steps before any code change."
+   "what": "Cut a goal into steps that can be checked."
   },
   {
    "id": "spec-driven",
-   "what": "Translate operator intent into a written spec with acceptance criteria before implementing."
+   "what": "Turn a wish into something that can be checked."
   },
   {
    "id": "api-design",
-   "what": "Design REST/gRPC/event contracts before any implementation; honour the contract once shipped."
+   "what": "Settle an interface before it is built, and keep it afterwards."
   },
   {
    "id": "e2e-testing",
-   "what": "Walk the full operator-visible surface with Playwright; capture screenshots; reproduce yourself."
+   "what": "Use the whole thing as a user does, in a real browser and against the real program."
   }
  ]
 }

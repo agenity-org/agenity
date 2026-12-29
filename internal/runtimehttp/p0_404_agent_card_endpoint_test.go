@@ -108,6 +108,7 @@ func TestP0_404_PeerAgentCard_DecodeShape(t *testing.T) {
 	body, err := json.Marshal(runtime.BuildPeerAgentCard(&runtime.SessionInfo{
 		Name:      "round-trip",
 		Role:      "worker",
+		Skills:    []string{"tdd"},
 		AgentSlug: "claude-code",
 	}))
 	if err != nil {

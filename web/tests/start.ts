@@ -1,9 +1,14 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Opens the wizard, in which a person puts a team together without a lead. */
-export async function teamByHand(page: Page) {
-  const own = page.getByRole('button', { name: 'Put a team together yourself' }), more = page.getByRole('button', { name: '✦ New work' });
-  await expect(own.or(more).first()).toBeVisible();
-  if (!(await own.isVisible())) await more.click();
-  await own.click();
+/** The sheet for one more agent in a team. */
+export const sheet = (page: Page) => page.getByTestId('add-agent');
+
+/** Opens it from the menu of the team. */
+export async function addAgent(page: Page, team = 'default') {
+  const more = page.getByLabel(`More for team ${team}`), agents = page.getByTestId('phone-tabs').getByRole('tab', { name: 'Agents' });
+  await expect(more.or(agents).first()).toBeVisible();
+  if (!(await more.isVisible())) await agents.click();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Add an agent' }).click();
+  await expect(sheet(page)).toBeVisible();
 }

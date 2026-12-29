@@ -2,7 +2,6 @@
 // the plan's limit is reached), and when the workspace itself does not answer.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { teamByHand } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, signInWindow, signsIn } from './claude';
 
@@ -130,9 +129,6 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await page.screenshot({ path: info.outputPath('start.png') });
     expect(await paleTexts(page, '[data-testid="ws-start"]')).toEqual([]);
     await expect(start.getByRole('textbox')).toBeInViewport({ ratio: 1 });
-    await start.getByRole('button', { name: 'Put a team together yourself' }).click();
-    await expect(page.getByText('What kind of workspace?')).toBeVisible();
-    await page.getByRole('button', { name: 'close', exact: true }).click();
     api.sessions = [agent('one')];
     await expect(start).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator('.srow, .term-pane').first()).toBeVisible();
@@ -274,70 +270,6 @@ test.describe('Settings, Accounts & Providers', () => {
     api.accountInUse = '';
     await remove();
     await expect(entry(page, ADDRESS)).toHaveCount(0);
-  });
-});
-
-test.describe('the wizard', () => {
-  const next = (page: Page) => page.getByRole('button', { name: 'Next →' }).click();
-  async function toAccounts(page: Page, type = 'claude-code') {
-    await teamByHand(page);
-    await page.locator('.card', { hasText: 'Solo' }).click();
-    await next(page);
-    await page.locator('.card', { hasText: 'Built-in' }).click();
-    await page.locator('#new-sb').fill('my-sandbox');
-    await next(page);
-    await expect(page.locator('.skills-grid')).toBeVisible();
-    await next(page);
-    await page.getByLabel('Agent type for generalist').selectOption(type);
-    await next(page);
-  }
-  const checks = async (page: Page) => {
-    await next(page);
-    return page.locator('.preflight-details');
-  };
-
-  test('says that the sign-in has ended, before the team starts', async ({ page }) => {
-    api.claude = [work({ ended: true })];
-    await open(page);
-    await toAccounts(page);
-    await expect(page.getByRole('button', { name: 'The Claude sign-in has ended. Sign in again' })).toBeVisible();
-    await expect(page.locator('.state.miss')).toContainText('Sign in again before you start the team');
-    await expect(page.getByText('have an account selected')).toHaveCount(0);
-    const said = await checks(page);
-    await expect(said.getByText('The Claude sign-in has ended'), 'seen without a click').toBeVisible();
-    await expect(said).not.toContainText('Claude account connected');
-    await expect(page.locator('.next.launch')).toBeDisabled();
-  });
-
-  test('takes the account that works, and signs in to one again right there', async ({ page }) => {
-    api.claude = [work({ ended: true }), { id: 'account-2', label: 'home' }];
-    await open(page);
-    await toAccounts(page);
-    const select = page.locator('.row', { hasText: 'claude-code' }).locator('select');
-    await expect(select).toHaveValue('account-2');
-    await select.selectOption('account-1');
-    await page.getByRole('button', { name: 'The Claude sign-in has ended. Sign in again' }).click();
-    await signsIn(page);
-    expect(api.logins).toMatchObject([{ account: 'account-1' }]);
-    await expect(page.locator('.state.ok')).toBeVisible();
-    await expect(select).toHaveValue('account-1');
-  });
-
-  test('says that an account is connected only when it is', async ({ page }) => {
-    api.claude = [work()];
-    await open(page);
-    await toAccounts(page);
-    await expect(await checks(page)).toContainText('Claude account connected');
-    await expect(page.locator('.next.launch')).toBeEnabled();
-  });
-
-  test('says nothing about a key, which nobody has tried', async ({ page }) => {
-    api.vault = [{ id: 'k', label: 'a key', provider: 'dashscope-api' }];
-    await open(page);
-    await toAccounts(page, 'qwen-code');
-    const said = await checks(page);
-    await expect(said).toContainText('agent slots ready');
-    await expect(said).not.toContainText(/account/i);
   });
 });
 

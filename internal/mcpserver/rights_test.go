@@ -35,7 +35,7 @@ var whoMay = map[string]string{
 	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "list": everybody, "get_peer_card": everybody,
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
-	"choices": everybody, "graph_explain": everybody, "graph_path": everybody,
+	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
 	"tickets": everybody, "ticket": everybody,
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
@@ -58,7 +58,7 @@ var whoMay = map[string]string{
 
 // refused says whether the answer is that the caller may not do this.
 func refused(got toolAnswer) bool {
-	return got.IsError && strings.Contains(got.Text, "may not use agenity.")
+	return got.IsError && (strings.Contains(got.Text, "may not use agenity.") || strings.Contains(got.Text, " works on another project"))
 }
 
 // roleOf is what an agent is in its own team.
@@ -411,6 +411,11 @@ func TestAChangeNamesWhoMadeIt(t *testing.T) {
 	boss := overPOST(base+"/mcp", start(t, rt, "boss", "tech-lead"), "")
 	hand := overPOST(base+"/mcp", start(t, rt, "hand", "devops-sre"), "")
 	person := overPOST(base+"/mcp", "the-token-of-the-person", "my-script")
+	for _, team := range []string{"boss-team", "hand-team"} { // they go on reaching bob there
+		if err := rt.GrantChannel(team, "crew", "both"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	event := func(kind, actor string, words ...string) {
 		t.Helper()
 		for _, e := range slices.Backward(rt.Events(0)) {

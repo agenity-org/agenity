@@ -15,8 +15,10 @@ func TestAStoppedAgentIsNotUnknown(t *testing.T) {
 	s, rt := newServerWithRuntime(t)
 	s.deliverer = runtime.NewA2ADeliverer(rt)
 	t.Cleanup(rt.Close)
-	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "a", AgentSlug: "sovereign-shell", Cwd: t.TempDir()}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"a", "b"} {
+		if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: name, AgentSlug: "sovereign-shell", Team: "crew", Cwd: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := rt.StopAndKeep("tester", "a"); err != nil {
 		t.Fatal(err)

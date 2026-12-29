@@ -32,6 +32,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/google/uuid"
@@ -62,9 +63,12 @@ type SessionInfo struct {
 	PVCHandle string `json:"pvc_handle,omitempty"`
 	Team      string `json:"team"` // team membership — workers in same team @-reach freely
 	Role      Role   `json:"role"` // worker | shepherd
-	Cwd       string `json:"cwd"`  // working directory the agent was spawned in
-	folder    folder // what it has of the machine; Cwd is that or lies in it
-	stopped   bool   // somebody stopped it; not set for one that ended by itself
+	// Roles are what it answers for now, as IDs. See carries.go.
+	Roles   []string `json:"roles,omitempty"`
+	Skills  []string `json:"skills,omitempty"` // that were chosen for it, as IDs of the library
+	Cwd     string   `json:"cwd"`              // working directory the agent was spawned in
+	folder  folder   // what it has of the machine; Cwd is that or lies in it
+	stopped bool     // somebody stopped it; not set for one that ended by itself
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -291,8 +295,7 @@ func (a *sessionActivity) snapshot() (total int64, bytes5m int64, chunks5m int, 
 	return
 }
 
-// Grant is a cross-team permission edge: agents in fromTeam may
-// @<member> agents in toTeam.
+// Grant is a channel that a person opened from one team to another, see project_wall.go.
 type Grant struct {
 	FromTeam string `json:"from_team"`
 	ToTeam   string `json:"to_team"`
@@ -859,6 +862,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		activity:         make(map[string]*sessionActivity),
 		repoURLCache:     make(map[string]string),
 		teams:            make(map[string]*Team),
+		grants:           readChannels(stateDir),
 		memberships:      make(map[string]*Membership),
 		axisReviews:      make(map[string]map[string]*AxisReview),
 		events:           newEventBuffer(1000),
@@ -979,6 +983,12 @@ type SpawnSpec struct {
 	Skills []string
 	skills []skills.Skill
 
+	// Carries are the roles that it answers for, as IDs of the library. See carries.go.
+	Carries []string
+	roles   []roles.Role
+
+	environment string // what its briefing says about where it works, see environment.go
+
 	// RepoURL is the lossless clone_url the operator selected in Stage 2
 	// (#651). Carried straight onto SessionInfo.RepoURL so the dashboard
 	// repo link is exact rather than decoded from the cwd-encoded path.
@@ -1064,6 +1074,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	if spec.AgentSlug == "" {
 		return nil, nil, errors.New("runtime.Spawn: AgentSlug required")
+	}
+	if spec.ByPerson && spec.desired == nil {
+		spec.Skills = r.skillsForPerson(spec)
 	}
 	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
 		spec.StatSheet.TokenBudgetUSD = firstUSD
@@ -1852,20 +1865,6 @@ func (r *Runtime) setRoleLocked(name, team string, role Role) {
 	}
 }
 
-// GrantChannel adds a cross-team edge. Same edge added twice is idempotent.
-func (r *Runtime) GrantChannel(fromTeam, toTeam, scope string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i := range r.grants {
-		if r.grants[i].FromTeam == fromTeam && r.grants[i].ToTeam == toTeam {
-			r.grants[i].Scope = scope
-			return
-		}
-	}
-	r.grants = append(r.grants, Grant{FromTeam: fromTeam, ToTeam: toTeam, Scope: scope})
-	r.cond.Broadcast()
-}
-
 // HumanInbox appends a human-inbox entry.
 func (r *Runtime) HumanInbox(from, body string) {
 	r.mu.Lock()
@@ -1923,6 +1922,10 @@ func (r *Runtime) MarkAllInboxRead() int {
 // the agent is expected to use agenity.list for live data
 // (called out in the CLAUDE.md text). #395.
 func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
+	names := map[string]string{}
+	for _, one := range r.roleLibrary() {
+		names[one.ID] = one.Name
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Filter to same team when team set; otherwise include all peers.
@@ -1933,7 +1936,7 @@ func (r *Runtime) snapshotPeersForBriefing(team, selfName string) []PeerBrief {
 	out := make([]PeerBrief, 0, len(peers))
 	for _, a := range peers {
 		if a.Name != selfName && !a.Off && !a.Stopped { // the others that do not run come back in a moment
-			out = append(out, PeerBrief{Name: a.Name, Role: string(a.Role), AgentSlug: a.AgentSlug, Team: cmp.Or(team, a.Team)})
+			out = append(out, PeerBrief{Name: a.Name, Role: string(a.Role), AgentSlug: a.AgentSlug, Team: cmp.Or(team, a.Team), Roles: r.namesOfRoles(names, a)})
 		}
 	}
 	return out
@@ -3444,6 +3447,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			"mcpServers": map[string]any{"agenity": entry},
 			"security":   security,
 		}
+		withExtraServers(cfg, "mcpServers", flavor)
 		// #79 — pin gemini-3.1-flash-lite via settings.model.name (mirrors the
 		// catalog --model flag). The earlier gemini-2.5-flash pin (#743/c9ff5d0)
 		// does NOT stick: gemini-cli v0.46 under gemini-api-key auth force-
@@ -3468,6 +3472,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			entry = map[string]any{"type": "http", "url": httpURL, "headers": headers, "tools": []string{"*"}}
 		}
 		cfg = map[string]any{"mcpServers": map[string]any{"agenity": entry}}
+		withExtraServers(cfg, "mcpServers", flavor)
 	case "opencode":
 		// opencode's MCP block: top-level "mcp" key. remote (http) or local
 		// (stdio bridge: command is an ARRAY, env key is "environment").
@@ -3487,6 +3492,9 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			gate = r.gateURL()
 		}
 		cfg = openCodeSettings(spec.Name, model, source, gate, chepEntry)
+		if !source.lowLimit() {
+			withExtraServers(cfg, "mcp", flavor)
+		}
 		if own := r.ownFile(program, spec.place, program.Briefing); own != "" {
 			cfg["instructions"] = []string{own}
 		}

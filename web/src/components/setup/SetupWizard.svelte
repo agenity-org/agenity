@@ -7,7 +7,6 @@
     setup       what GET /api/v1/setup said
     onfinish()  all that a lead needs is there, and the person has gone through
     onclose()   given where it is opened over something else: there are agents already
-    onteam()    the person puts a team together without a lead. Only who has agents is offered that
 -->
 <script>
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -18,7 +17,7 @@
   import { STEPS, ask, holds, stepOfAddress, toAddress } from '../../lib/setup.js';
   import './setup.css';
 
-  let { setup: first, onfinish = () => {}, onclose = null, onteam = () => {} } = $props();
+  let { setup: first, onfinish = () => {}, onclose = null } = $props();
 
   const PARTS = { subscriptions: SetupModels, git: SetupGit, places: SetupPlaces, voice: SetupVoice };
   let setup = $state.raw(untrack(() => first));
@@ -113,7 +112,6 @@
         </li>
       {/each}
     </ol>
-    {#if onclose}<button class="link" type="button" onclick={() => onteam()}>Put a team together yourself</button>{/if}
   </div>
 </section>
 

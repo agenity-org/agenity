@@ -2,8 +2,9 @@
 // every spawned session has a PeerAgentCard exposing role,
 // capabilities, skills, current state, scorecard. Peers consume
 // it via:
-//   GET /api/v1/sessions/<name>/agent-card  (HTTP)
-//   agenity.get_peer_card(name)            (MCP tool)
+//
+//	GET /api/v1/sessions/<name>/agent-card  (HTTP)
+//	agenity.get_peer_card(name)            (MCP tool)
 //
 // Without the card, peers know names+roles (agenity.list)
 // but not capabilities. Operator quote 2026-05-31: "they must see
@@ -32,22 +33,22 @@ func TestP0_404_BuildPeerAgentCard_ShapeMatchesContract(t *testing.T) {
 		"worker": {
 			role:             "worker",
 			wantCapabilities: []string{"code-changes", "test-execution", "pr-shipping"},
-			wantSkills:       []string{"team-orientation", "peer-message", "operator-escalation", "role-worker"},
+			wantSkills:       []string{"tdd"},
 		},
 		"architect": {
 			role:             "architect",
 			wantCapabilities: []string{"spec-design", "work-dispatch", "output-verification"},
-			wantSkills:       []string{"team-orientation", "peer-message", "operator-escalation", "role-architect"},
+			wantSkills:       []string{"tdd"},
 		},
 		"qa": {
 			role:             "qa",
 			wantCapabilities: []string{"surface-walk", "defect-filing", "verdict-retraction"},
-			wantSkills:       []string{"team-orientation", "peer-message", "operator-escalation", "role-qa"},
+			wantSkills:       []string{"tdd"},
 		},
 		"shepherd": {
 			role:             "shepherd",
 			wantCapabilities: []string{"team-routing", "peer-pane-observation", "operator-escalation"},
-			wantSkills:       []string{"team-orientation", "peer-message", "operator-escalation", "role-shepherd"},
+			wantSkills:       []string{"tdd"},
 		},
 	}
 	for name, c := range cases {
@@ -57,6 +58,7 @@ func TestP0_404_BuildPeerAgentCard_ShapeMatchesContract(t *testing.T) {
 			info := &SessionInfo{
 				Name:      "agent-" + c.role,
 				Role:      Role(c.role),
+				Skills:    []string{"tdd"},
 				Team:      "test-team",
 				AgentSlug: "claude-code",
 				CreatedAt: time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC),
@@ -176,7 +178,8 @@ func TestP0_404_PeerAgentCard_UnknownRoleHasGeneralCapability(t *testing.T) {
 	if len(card.Capabilities) != 1 || card.Capabilities[0] != "general-purpose" {
 		t.Errorf("unknown role: Capabilities = %v, want [general-purpose]", card.Capabilities)
 	}
-	if card.Skills[len(card.Skills)-1] != "role-compliance-auditor" {
-		t.Errorf("unknown role: skill list last entry = %q, want role-compliance-auditor", card.Skills[len(card.Skills)-1])
+	info.Roles = []string{"finance-manager", "scrum-master"}
+	if card := BuildPeerAgentCard(info); len(card.Capabilities) != 2 || card.Capabilities[0] != "finance-manager" || len(card.Skills) != 0 {
+		t.Errorf("an agent with roles and no skill: %v, %v", card.Capabilities, card.Skills)
 	}
 }

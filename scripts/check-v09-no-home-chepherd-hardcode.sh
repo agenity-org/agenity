@@ -27,7 +27,6 @@ fi
 # Files allowed to retain /home/chepherd hardcodes pending sister fix.
 # Each row: <relative-path>:<tracking-issue>
 ALLOWLIST=(
-  "Stage5Launch.svelte:#594/#602"  # Stage5Launch.svelte cwd is fixed by #602 (chepherd-lead's PR)
 )
 
 HITS=$(grep -rn "/home/chepherd" "$TARGET" 2>/dev/null || true)

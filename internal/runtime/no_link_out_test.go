@@ -90,7 +90,7 @@ func TestNothingIsWrittenThroughALinkInAnAgentsHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		spec := SpawnSpec{Name: name, AgentSlug: slug, Team: "crew", Role: RoleWorker}
-		r.writeBriefing(spec, home, nil)
+		r.writeBriefing(withSkills(r, spec), home, nil)
 		r.writeFlavorMCPConfig(spec, home)
 		return home
 	}
@@ -166,11 +166,11 @@ func TestALinkInsideAnAgentsHomeGoesOnWorking(t *testing.T) {
 			write(t, filepath.Join(home, "kept/skills/own/SKILL.md"), "its own")
 			link(t, filepath.Join(to, "skills"), filepath.Join(home, ".claude/skills"))
 			link(t, filepath.Join(to, "CLAUDE.md"), filepath.Join(home, ".claude/CLAUDE.md"))
-			r.writeBriefing(SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}, home, nil)
+			r.writeBriefing(withSkills(r, SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}), home, nil)
 			if got := mustRead(t, filepath.Join(home, "kept/CLAUDE.md")); !strings.Contains(got, "worker briefing") {
 				t.Errorf("the briefing is not where the link leads: %.60q", got)
 			}
-			if !isThere(filepath.Join(home, "kept/skills/peer-message/SKILL.md")) || !isThere(filepath.Join(home, "kept/skills/own/SKILL.md")) {
+			if !isThere(filepath.Join(home, "kept/skills/tdd/SKILL.md")) || !isThere(filepath.Join(home, "kept/skills/own/SKILL.md")) {
 				t.Error("the skills are not where the link leads")
 			}
 			if is, err := os.Lstat(filepath.Join(home, ".claude/CLAUDE.md")); err != nil || is.Mode()&fs.ModeSymlink == 0 {
@@ -205,7 +205,7 @@ func TestAPersonsLinksGoOnWorkingWithoutContainers(t *testing.T) {
 	t.Cleanup(func() { _ = r.Stop("a") })
 	for _, slug := range agentcatalog.AllSlugs() {
 		spec := SpawnSpec{Name: "b", AgentSlug: slug, Team: "crew", Role: RoleWorker}
-		r.writeBriefing(spec, home, nil)
+		r.writeBriefing(withSkills(r, spec), home, nil)
 		r.writeFlavorMCPConfig(spec, home)
 	}
 	for slug, dir := range folders {
@@ -419,7 +419,7 @@ func TestAPipeInAnAgentsHomeHoldsNothingUp(t *testing.T) {
 	r.mu.Unlock()
 	done := make(chan bool)
 	go func() {
-		r.writeBriefing(SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}, home, nil)
+		r.writeBriefing(withSkills(r, SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}), home, nil)
 		r.ClaudeAccounts()
 		close(done)
 	}()
@@ -428,7 +428,7 @@ func TestAPipeInAnAgentsHomeHoldsNothingUp(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the daemon waits for the agent")
 	}
-	if !isThere(filepath.Join(home, ".claude/skills/peer-message/SKILL.md")) {
+	if !isThere(filepath.Join(home, ".claude/skills/tdd/SKILL.md")) {
 		t.Error("the agent does not get its other files")
 	}
 }
@@ -467,5 +467,28 @@ func TestALinkPutThereMeanwhileIsNotFollowed(t *testing.T) {
 	}
 	if got, _ := os.ReadDir(outside); len(got) != 0 {
 		t.Errorf("%s was written outside the home", got[0].Name())
+	}
+}
+
+// withSkills gives an agent one of the library, so that a file of it is in its home.
+func withSkills(r *Runtime, spec SpawnSpec) SpawnSpec {
+	spec.Skills = []string{"tdd"}
+	spec.skills = r.skillsOf(spec)
+	return spec
+}
+
+// What Agenity gave an agent before, and does not give it now, is gone from its home; what is
+// its own stays.
+func TestAnOldSkillLeavesTheHome(t *testing.T) {
+	r := withContainers(t)
+	home := filepath.Join(r.stateDir, "agents/a/home")
+	for _, id := range []string{"peer-message", "debugging", "own"} {
+		write(t, filepath.Join(home, ".claude/skills", id, "SKILL.md"), "from before")
+	}
+	r.writeBriefing(withSkills(r, SpawnSpec{Name: "a", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker}), home, nil)
+	for id, want := range map[string]bool{"peer-message": false, "debugging": false, "own": true, "tdd": true} {
+		if got := isThere(filepath.Join(home, ".claude/skills", id, "SKILL.md")); got != want {
+			t.Errorf("the skill %s is there: %v", id, got)
+		}
 	}
 }

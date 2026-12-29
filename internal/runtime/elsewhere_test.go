@@ -945,7 +945,7 @@ func TestTheChoiceOfAPlace(t *testing.T) {
 	if ids := can(); ids != "here kubernetes " {
 		t.Errorf("an agent can choose %s", ids)
 	}
-	if err := r.ChangeSetup(&[]string{"here", "iogrid"}, nil, nil, nil); err != nil {
+	if err := r.ChangeSetup(&[]string{"here", "iogrid"}, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ids := can(); ids != "here iogrid " {

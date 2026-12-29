@@ -2,7 +2,7 @@
 // the team one has chosen, a team is deleted with its agents, an agent is added to the team
 // one asked it for, and every agent can be seen.
 import { test, expect, type Page } from '@playwright/test';
-import { teamByHand } from './start';
+import { addAgent, sheet } from './start';
 import { agenity, endAll, notBuilt, soon, type Agenity } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -83,20 +83,16 @@ test('an agent is added to the team one asked it for', async ({ page }) => {
   await page.getByLabel('More for team solo').click();
   await picks(page, 'Team settings');
   await page.getByRole('button', { name: '+ Add agent to this team' }).click();
-  await expect(page.locator('.wiz h1')).toHaveText('+ Add an agent to solo');
-  const next = page.getByRole('button', { name: 'Next →' });
-  await page.locator('.card', { hasText: 'Solo' }).click();
-  await next.click();
-  await page.route('**/api/v1/repo-address', (r) => r.fulfill({ json: { address: 'https://git.example.com/ann/shop.git' } }));
-  await page.locator('.card', { hasText: 'By address' }).click();
-  await page.getByLabel('Address of the repository').fill('https://git.example.com/ann/shop');
-  await page.getByRole('button', { name: 'Use this address' }).click();
-  await next.click();
-  await expect(page.getByLabel('Team name')).toHaveValue('solo');
-  // The next time the wizard opens for no team in particular.
-  await page.locator('.wiz').getByLabel('close').click();
-  await teamByHand(page);
-  await expect(page.locator('.wiz h1')).toHaveText('+ Spawn workspace');
+  await expect(sheet(page).getByRole('heading')).toHaveText('Add an agent to solo');
+  await expect(sheet(page).getByRole('checkbox', { name: 'Finance Manager' })).toBeVisible(); // what the daemon says
+  await sheet(page).getByLabel('close').click();
+  await expect(sheet(page)).toHaveCount(0);
+  // The next time it opens for the team that was asked.
+  await addAgent(page);
+  await expect(sheet(page).getByRole('heading')).toHaveText('Add an agent to default');
+  const r = await fetch(`http://localhost:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'bob', agent: 'sovereign-shell', team: 'solo', roles: ['qa-engineer'], beside: 'ann' }) });
+  expect(r.status, await r.clone().text()).toBe(201);
+  expect(await r.json()).toMatchObject({ team: 'solo', role: 'tester', roles: ['qa-engineer'], cwd: a.work });
 });
 
 test('a fifth agent is shown by a click on its name', async ({ page }) => {

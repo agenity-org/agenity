@@ -16,7 +16,7 @@ import (
 // One that was moved to another team in the dashboard gets nothing of what a person writes
 // to its old team and to nobody by name, also when no other one runs there.
 func TestAMovedAgentLeavesTheMessagesOfItsOldTeam(t *testing.T) {
-	for _, first := range []string{"full-stack-developer", "tech-lead"} {
+	for _, first := range []string{"backend-developer", "tech-lead"} {
 		t.Run(first, func(t *testing.T) {
 			h := newHousehold(t)
 			h.asked("first", "crew", first)
@@ -46,7 +46,7 @@ func TestAMovedAgentLeavesTheMessagesOfItsOldTeam(t *testing.T) {
 // One that ended with an error stays in the list, so that the person sees why. What the
 // person writes to the team goes to one that runs, and when none does, the answer says so.
 func TestAFailedAgentGetsNoMessageToItsTeam(t *testing.T) {
-	for _, first := range []string{"full-stack-developer", "tech-lead"} {
+	for _, first := range []string{"backend-developer", "tech-lead"} {
 		t.Run(first, func(t *testing.T) {
 			h := newHousehold(t)
 			store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))

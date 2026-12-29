@@ -12,8 +12,8 @@ func TestBuiltinSetCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, _ := s.List()
-	if len(all) != 12 {
-		t.Fatalf("expected 12 builtin Roles, got %d", len(all))
+	if len(all) != 11 {
+		t.Fatalf("expected 11 builtin Roles, got %d", len(all))
 	}
 }
 
@@ -21,15 +21,8 @@ func TestBuiltinSetIDs(t *testing.T) {
 	s, _ := NewStore(t.TempDir())
 	all, _ := s.List()
 	want := []string{
-		// Leadership
-		"product-owner", "architect", "tech-lead",
-		// Methodology
-		"scrum-master",
-		// Engineering
-		"generalist", "full-stack-developer", "frontend-developer", "backend-developer",
-		// Operations
-		"devops-sre",
-		// Quality
+		"product-owner", "architect", "tech-lead", "scrum-master", "finance-manager",
+		"frontend-developer", "backend-developer", "devops-sre",
 		"qa-engineer", "security-engineer", "code-reviewer",
 	}
 	for i, w := range want {
@@ -68,35 +61,23 @@ func TestNoBannedVocab(t *testing.T) {
 	}
 }
 
-// TestCodeReviewerPairConditional locks the architect's 2026-05-28
-// amendment: in a 2-person Pair, the Code Reviewer also owns
-// team-orchestration + process-coaching. In Trio+, defer to dedicated
-// scrum-master / tech-lead. The clause must be present in the
-// PrimaryPrompt AND those two skills must be in DefaultSkills.
-func TestCodeReviewerPairConditional(t *testing.T) {
+// An agent reads the texts of all roles that it carries, so each is short, and says what it
+// answers for before anything else.
+func TestTheTextsFitBesideEachOther(t *testing.T) {
 	s, _ := NewStore(t.TempDir())
-	r, _ := s.Get("code-reviewer")
-	if r == nil {
-		t.Fatal("code-reviewer role missing")
-	}
-	if !strings.Contains(strings.ToLower(r.PrimaryPrompt), "pair") {
-		t.Errorf("code-reviewer PrimaryPrompt must mention Pair-conditional scope")
-	}
-	if !strings.Contains(r.PrimaryPrompt, "team-orchestration") ||
-		!strings.Contains(r.PrimaryPrompt, "process-coaching") {
-		t.Errorf("code-reviewer PrimaryPrompt must name team-orchestration + process-coaching")
-	}
-	want := map[string]bool{
-		"code-review": false, "security-review": false,
-		"team-orchestration": false, "process-coaching": false,
-	}
-	for _, sk := range r.DefaultSkills {
-		want[sk] = true
-	}
-	for sk, ok := range want {
-		if !ok {
-			t.Errorf("code-reviewer DefaultSkills missing %q", sk)
+	all, _ := s.List()
+	sum := 0
+	for _, r := range all {
+		sum += len(r.PrimaryPrompt)
+		if !strings.HasPrefix(r.PrimaryPrompt, "You answer for ") || len(r.PrimaryPrompt) > 700 {
+			t.Errorf("%s (%d characters): %s", r.ID, len(r.PrimaryPrompt), r.PrimaryPrompt)
 		}
+		if len(r.Description) > 80 {
+			t.Errorf("%s: %q", r.ID, r.Description)
+		}
+	}
+	if sum > 6000 {
+		t.Errorf("all of them have %d characters", sum)
 	}
 }
 
@@ -147,20 +128,20 @@ func TestCreateRequiresPrompt(t *testing.T) {
 
 func TestDefaultSkillsResolveToKnownIDs(t *testing.T) {
 	// Lock the contract: every role's DefaultSkills entry must be a
-	// valid skill ID in the 10 LEAN set. This is the cross-package
+	// valid skill ID. This is the cross-package
 	// invariant — if either side drifts, this test catches it.
 	leanSkillIDs := map[string]bool{
 		"tdd": true, "code-review": true, "debugging": true,
 		"security-review": true, "planning": true, "spec-driven": true,
 		"api-design": true, "e2e-testing": true,
-		"team-orchestration": true, "process-coaching": true,
+		"token-economy": true,
 	}
 	s, _ := NewStore(t.TempDir())
 	all, _ := s.List()
 	for _, r := range all {
 		for _, sk := range r.DefaultSkills {
 			if !leanSkillIDs[sk] {
-				t.Errorf("role %s references unknown skill %q (not in 10 LEAN set)",
+				t.Errorf("role %s references unknown skill %q ",
 					r.ID, sk)
 			}
 		}

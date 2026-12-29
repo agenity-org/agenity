@@ -11,7 +11,7 @@
   import SetupWizard from './SetupWizard.svelte';
   import { ask, onSetupChanged, stepOfAddress } from '../../lib/setup.js';
 
-  let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
+  let { sessions = [], onstarted = () => {}, onclose = null } = $props();
 
   let setup = $state(null);
   let silent = $state(false); // the daemon did not say it: then the lead's page says what is wrong
@@ -30,7 +30,7 @@
 </script>
 
 {#if setup && asks}
-  <SetupWizard {setup} {onclose} {onteam} onfinish={() => { asks = false; setup = null; look(); }} />
+  <SetupWizard {setup} {onclose} onfinish={() => { asks = false; setup = null; look(); }} />
 {:else if setup || silent}
-  <LeadStart {sessions} {onstarted} {onteam} {onclose} />
+  <LeadStart {sessions} {onstarted} {onclose} />
 {/if}

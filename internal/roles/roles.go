@@ -33,12 +33,12 @@ type Role struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
 	Icon          string    `json:"icon"`
-	Category      string    `json:"category"`        // leadership | methodology | engineering | operations | quality
+	Category      string    `json:"category"` // leadership | methodology | engineering | operations | quality
 	Description   string    `json:"description"`
-	PrimaryPrompt string    `json:"primary_prompt"`  // role identity prompt; declares scope
-	DefaultSkills []string  `json:"default_skills"`  // skill IDs auto-attached at spawn
+	PrimaryPrompt string    `json:"primary_prompt"` // role identity prompt; declares scope
+	DefaultSkills []string  `json:"default_skills"` // skill IDs auto-attached at spawn
 	ReadOnly      bool      `json:"read_only"`
-	Source        string    `json:"source"`          // "chepherd" | "user-{uuid}"
+	Source        string    `json:"source"` // "chepherd" | "user-{uuid}"
 	SortOrder     int       `json:"sort_order"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -51,7 +51,7 @@ type Store struct {
 	builtins []Role
 }
 
-// NewStore opens the registry dir + seeds the 12 builtins.
+// NewStore opens the registry dir + seeds the builtins.
 func NewStore(stateDir string) (*Store, error) {
 	dir := filepath.Join(stateDir, "roles-registry")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

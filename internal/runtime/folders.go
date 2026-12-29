@@ -133,7 +133,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	} else if spec.folder, spec.Cwd, err = r.folderForAgent(own, spec.Cwd); err != nil {
 		return nil, nil, err
 	}
-	if err := r.checkSkills(spec.Skills); err != nil {
+	if err := cmp.Or(r.CheckRoles(spec.Carries), r.checkSkills(spec.Skills, spec.AgentSlug, spec.StatSheet.ModelTier)); err != nil {
 		return nil, nil, err
 	}
 	spec.ByPerson = false

@@ -208,6 +208,15 @@ func startIn(t *testing.T, rt *runtime.Runtime, name string, role runtime.Role) 
 		t.Fatalf("spawn %s: %v", name, err)
 	}
 	t.Cleanup(func() { _ = rt.Stop(name) })
+	for _, other := range rt.List() { // they reach each other; wall_test.go is about those who do not
+		if other.Team != name+"-team" && other.Team != "" {
+			for _, c := range [][2]string{{name + "-team", other.Team}, {other.Team, name + "-team"}} {
+				if err := rt.GrantChannel(c[0], c[1], "both"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 	return credentialIn(t, dir), dir
 }
 

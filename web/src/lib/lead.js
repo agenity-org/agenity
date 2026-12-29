@@ -1,4 +1,5 @@
-// Starting the agent that leads: on new work (LeadStart) and in a project of somebody else (WsProjects).
+// Starting an agent: the one that leads, on new work (LeadStart) and in a project of somebody else
+// (WsProjects), and one more in a team (AddAgent).
 import { EMBEDDED, hostOf, pathOf } from './git.js';
 import { leadOn, loadRegister } from './register.js';
 import { NO_ANSWER } from './answer.js';
@@ -20,15 +21,33 @@ export async function there() {
 }
 
 /** Starts it. An error can name a folder in `trust`, whose settings the person has to allow first. */
-export async function startLead({ name, team, goal, project, program, model, account }) {
+export const startLead = ({ goal, project, ...agent }) => start(agent, {
+  goal,
+  cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
+  provider_id: project.account,
+  clone_url: project.account === EMBEDDED ? '' : project.clone_url,
+});
+
+/** The same for one more agent, which works on the repository of the agent `beside`. */
+export const startAgent = ({ roles, beside, ...agent }) => start(agent, { roles, beside });
+
+/** The agent of a team whose repository a new one gets: its lead, else one that runs. */
+export const besideIn = (sessions, team) => sessions.filter((s) => s.team === team).toSorted((a, b) => (!!b.plan - !!a.plan) || ((b.live !== false) - (a.live !== false)))[0];
+
+/** What is wrong with a new name, "" when nothing is. */
+export function nameFault(name, taken) {
+  if (!name) return 'Give it a name.';
+  if (/\s/.test(name)) return `A name cannot have a space in it. Try "${name.replace(/\s+/g, '-')}".`;
+  if (/[/\\]/.test(name)) return 'A name cannot have / or \\ in it.';
+  return taken.includes(name) ? `The name "${name}" is taken. Choose another one.` : '';
+}
+
+async function start({ name, team, program, model, account }, more) {
   const r = await fetch('/api/v1/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      name, team, goal, agent: program, role: 'worker',
-      cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
-      provider_id: project.account,
-      clone_url: project.account === EMBEDDED ? '' : project.clone_url,
+      name, team, agent: program, role: 'worker', ...more,
       account_id: account || '', claude_token_id: account || '',
       stat_sheet: model ? { model_tier: model } : undefined,
     }),

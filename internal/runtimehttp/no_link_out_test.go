@@ -39,7 +39,7 @@ func TestAnAgentWithALinkInItsHomeStarts(t *testing.T) {
 	if got := h.read(token); got != secret {
 		t.Errorf("the token was overwritten: %.60q", got)
 	}
-	if _, err := os.Stat(filepath.Join(h.home, "peer-message")); err == nil {
+	if _, err := os.Stat(filepath.Join(h.home, "token-economy")); err == nil {
 		t.Error("the skills were written into the person's home")
 	}
 	for _, name := range []string{"a", "b"} {
@@ -47,7 +47,7 @@ func TestAnAgentWithALinkInItsHomeStarts(t *testing.T) {
 			t.Errorf("%s does not run", name)
 		}
 	}
-	for _, want := range []string{`"a"`, ".claude/CLAUDE.md", `"b"`, ".claude/skills/peer-message/SKILL.md"} {
+	for _, want := range []string{`"a"`, ".claude/CLAUDE.md", `"b"`, ".claude/skills/token-economy/SKILL.md"} {
 		if got := h.out(); !strings.Contains(got, want) {
 			t.Errorf("no event names %s: %s", want, got)
 		}

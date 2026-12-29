@@ -142,8 +142,8 @@ func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 			if lookIn(t, cfg, "tools") != nil || lookIn(t, cfg, "agent") != nil {
 				t.Errorf("its tools are cut: %v", cfg)
 			}
-			if b := mustRead(t, filepath.Join(filepath.Dir(variable(got.Env, "OPENCODE_CONFIG")), "AGENTS.md")); len(b) < 5000 {
-				t.Errorf("its briefing has %d bytes", len(b))
+			if b := mustRead(t, filepath.Join(filepath.Dir(variable(got.Env, "OPENCODE_CONFIG")), "AGENTS.md")); !strings.Contains(string(b), "## How you work together") {
+				t.Errorf("its briefing is not the whole one: %.200s", b)
 			}
 		})
 	}

@@ -31,7 +31,6 @@ SCAN_PATHS=(
   internal/canon
   internal/roles
   internal/skills
-  internal/templateregistry
   internal/agent
   web/src/components/v09
   web/src/pages
@@ -60,8 +59,6 @@ ALLOWLIST=(
   internal/roles/roles.go
   internal/roles/builtins.go
   internal/skills/builtins.go
-  internal/templateregistry/builtins.go
-  internal/templateregistry/registry.go
   # Test files legitimately list banned strings as fixtures for the
   # TestNoBannedVocab guards. The guards assert the strings are absent
   # from catalog DATA, not from the test fixture lists themselves.

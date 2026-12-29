@@ -1,7 +1,6 @@
 <!--
   LeadStart: work begins with a conversation. The person writes what they want to one agent,
-  the lead. It asks, proposes who does what with which model, and starts the others after
-  their yes (docs/adr/0003). Without agents it stands in place of the empty panes; later the
+  the lead. It asks, and starts others when the work needs them (docs/adr/0013, 0014). Without agents it stands in place of the empty panes; later the
   button in the top bar opens it.
 
   What the lead runs on, its account and the project have defaults. A person sees them in two
@@ -11,13 +10,11 @@
   Props:
     sessions              as the workspace told them last
     onstarted(name, team) the lead runs and has the message
-    onteam()              the person puts a team together without a lead
     onclose()             given where it is opened over something else
 -->
 <script>
-  import Stage4AgentTypes from '../v09/Stage4AgentTypes.svelte';
-  import Stage4Accounts from '../v09/Stage4Accounts.svelte';
-  import { EMPTY, leadOn, loadRegister, loginOf, modelName } from '../../lib/register.js';
+  import RunsOn from './RunsOn.svelte';
+  import { EMPTY, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
   import { free, startLead, there, trustFolder } from '../../lib/lead.js';
@@ -28,10 +25,9 @@
   import { listenerSays } from '../../lib/voice.js';
   import MicButton from './MicButton.svelte';
 
-  let { sessions = [], onstarted = () => {}, onteam = () => {}, onclose = null } = $props();
+  let { sessions = [], onstarted = () => {}, onclose = null } = $props();
 
   const ME = 'lead';
-  const agents = [{ label: ME, role_id: 'tech-lead' }];
 
   let says = $state('');
   let register = $state(EMPTY);
@@ -41,22 +37,10 @@
   }
   $effect(() => { readRegister(); });
 
-  let types = $state({});
-  let models = $state({});
-  let accounts = $state({});
-  let settling = $state(true); // which accounts there are is not known yet
-  let chose = $state(false);   // the person changed the program or the model
-  let options = $state(false);
-  const best = $derived(leadOn(register));
-  $effect(() => {
-    if (!best || chose) return;
-    types = { [ME]: best.program };
-    models = { [ME]: best.model };
-  });
-
-  const program = $derived(register.programs.find((p) => p.id === types[ME]));
-  const known = $derived(!!program && !settling);
-  const connected = $derived(!!accounts[ME] || !!loginOf(register, types[ME]));
+  let program = $state('');
+  let model = $state('');
+  let account = $state('');
+  let runs = $state(false); // it can start with them
 
   let git = $state(null);     // the accounts, as the setup says them
   let recent = $state([]);    // the projects of earlier work, the last one first
@@ -83,7 +67,7 @@
   const NAME = /^[a-z0-9][a-z0-9-]{2,39}$/;
   const newName = $derived(asName(project?.name || '') || nameFor(says));
   const named = $derived(!!project && (!project.create || NAME.test(newName)));
-  const ready = $derived(known && connected && !!says.trim() && named);
+  const ready = $derived(runs && !!says.trim() && named);
 
   const mine = $derived(sessions.filter((s) => s.plan));
 
@@ -114,7 +98,7 @@
       if (project.create) project = await make(used); // a second try goes on in it
       const team = free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
-      await startLead({ name, team, goal: says.trim(), project, program: types[ME], model: models[ME], account: accounts[ME] });
+      await startLead({ name, team, goal: says.trim(), project, program, model, account });
       if (spoke) aloud.start(team, []); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
@@ -181,7 +165,7 @@
   <div class="card">
     {#if onclose}<button class="x" type="button" onclick={() => onclose()} aria-label="close">×</button>{/if}
     <h1 id="ws-start-title">What do you want to get done?</h1>
-    <p>Tell your lead. It asks what it needs to know, then proposes who does what, with which model and for how much. It starts others only after your yes.</p>
+    <p>Tell your lead. It asks what it needs to know and begins. When the work needs more agents, it starts them and tells you who does what; for a bigger team it asks you first.</p>
 
     {#each mine as s (s.name)}
       <button class="on" type="button" onclick={() => onstarted(s.name, s.team)}>Go on with <b>{s.name}</b> in {s.team}</button>
@@ -214,20 +198,8 @@
 
     {#if registerError}
       <p class="bad" role="alert">Agenity did not say what is there: {registerError} <button class="link" type="button" onclick={readRegister}>Try again</button></p>
-    {:else if program}
-      <div class="part" hidden={!known || (connected && !options)}>
-        {#if !connected}<h2>First connect your account. You need to do that only once.</h2>{/if}
-        <div onchange={() => (chose = true)} hidden={!options}>
-          <Stage4AgentTypes {register} {agents} bind:agentTypeOverrides={types} bind:agentModelOverrides={models} />
-        </div>
-        {#key types[ME]}
-          <Stage4Accounts bare {register} changed={readRegister} {agents} agentTypeOverrides={types} agentModelOverrides={models} bind:accounts bind:loading={settling} />
-        {/key}
-      </div>
-      <p class="runs">
-        Your lead is {program.name}{models[ME] ? ` with ${modelName(register, types[ME], models[ME])}` : ''}.
-        <button class="link" type="button" aria-expanded={options} aria-label={options ? 'Done with the lead' : 'Change the lead'} onclick={() => (options = !options)}>{options ? 'Done' : 'Change'}</button>
-      </p>
+    {:else}
+      <RunsOn who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} />
     {/if}
 
     {#if error}
@@ -235,7 +207,6 @@
     {/if}
     <div class="foot">
       <button class="go" type="button" onclick={start} disabled={!ready || busy || writes}>{busy ? 'Your lead is starting…' : 'Send'}</button>
-      <button class="link" type="button" onclick={() => onteam()}>Put a team together yourself</button>
     </div>
   </div>
 </section>
@@ -247,20 +218,12 @@
   }
   .card { position: relative; box-sizing: border-box; margin: auto; width: 100%; max-width: 42rem; padding: 1.75rem 2rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 14px; color: var(--calm-fg); line-height: 1.55; }
   h1 { margin: 0 1.5rem 0.6rem 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; }
-  h2 { margin: 0 0 0.4rem; font-size: 0.95rem; }
   p { margin: 0 0 1rem; color: var(--calm-fg-muted); }
   textarea { display: block; box-sizing: border-box; width: 100%; padding: 0.7rem 0.8rem; resize: vertical; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; }
   textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   textarea:focus-visible, .go:focus-visible, .link:focus-visible, .on:focus-visible, .x:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  .part { margin: 0 0 1rem; padding: 0.8rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; }
-  .part[hidden] { display: none; }
-  /* The steps of the wizard stand here without their headings. */
-  .part :global(:is(.stage4, .stage4at)) { padding: 0; }
-  .part :global(:is(.stage4, .stage4at) > :is(h2, .lead, .head)) { display: none; }
-  .part :global(::placeholder) { color: var(--fg-muted, #888); opacity: 1; }
   .speak { display: flex; align-items: center; gap: 0 0.8rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
-  .runs, .project { margin-bottom: 1rem; font-size: 0.9rem; overflow-wrap: anywhere; }
-  .project { margin: 0.7rem 0 0; }
+  .project { margin: 0.7rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
   .bad { color: var(--danger); }
   .link { padding: 0.35rem 0.2rem; border: 0; background: none; color: var(--accent-2); font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
   .on { display: block; width: 100%; margin: 0 0 0.6rem; padding: 0.6rem 0.8rem; text-align: left; font: inherit; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border); border-radius: 10px; cursor: pointer; }

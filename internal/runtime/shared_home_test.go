@@ -105,7 +105,7 @@ func TestSharedHomeClaudeGetsItsBriefingAsAnArgument(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	write(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"x","expiresAt":4102444800000}}`)
-	if _, _, err := r.Spawn(SpawnSpec{Name: "a1", AgentSlug: "claude-code", Team: "team-x", Role: "worker", Cwd: t.TempDir(), SystemPrompt: "OWN PROMPT"}); err != nil {
+	if _, _, err := r.Spawn(SpawnSpec{Name: "a1", AgentSlug: "claude-code", Team: "team-x", Role: "worker", Cwd: t.TempDir(), SystemPrompt: "OWN PROMPT", Carries: []string{"finance-manager"}}); err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
 	defer func() { _ = r.Stop("a1") }()
@@ -117,7 +117,7 @@ func TestSharedHomeClaudeGetsItsBriefingAsAnArgument(t *testing.T) {
 			break
 		}
 	}
-	for _, want := range []string{"**Team**: `team-x`", "OWN PROMPT", "does not change", "### skill: peer-message"} {
+	for _, want := range []string{"**Team**: `team-x`", "OWN PROMPT", "does not change", "### skill: token-economy", "**Finance Manager**"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("claude was started without %q", want)
 		}
@@ -144,7 +144,7 @@ func TestSharedHomeSetsAsideAnOldBriefing(t *testing.T) {
 		"generated":    {old, false},
 		"quoted":       {ownText + old, true},
 		"extended":     {old + "\n" + ownText, true},
-		"rules inside": {strings.Replace(old, "## How to talk to peers", "## 🛑 HARD RULE\n\nMine.\n\n## How to talk to peers", 1), true},
+		"rules inside": {strings.Replace(old, "## The others", "## 🛑 HARD RULE\n\nMine.\n\n## The others", 1), true},
 		"own":          {ownText, true},
 	} {
 		t.Run(name, func(t *testing.T) {

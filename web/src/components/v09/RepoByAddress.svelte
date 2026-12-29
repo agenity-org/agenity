@@ -7,7 +7,7 @@
   sentence and, where it knows it, the address that the person means.
 
   Props:
-    selectedRepo: $bindable, as in Stage2Repo, with kind 'address'
+    selectedRepo: $bindable, { kind: 'address', token_id, full_name, clone_url }
     onselect(sel): callback when the repository can be had
     needsAccount: it counts only with a connected account
 -->

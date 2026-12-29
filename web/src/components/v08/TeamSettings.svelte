@@ -6,7 +6,7 @@
 -->
 <script>
   // askDelete opens the window on the question whether to delete the team;
-  // onAddAgent(name) opens the wizard for this team.
+  // onAddAgent(name) opens the sheet for one more agent in it.
   let { team, members, askDelete = false, onAddAgent = null, onClose, onChanged } = $props();
   const API = '/api-v08/v1';
   let tab = $state(askDelete ? 'settings' : 'members');

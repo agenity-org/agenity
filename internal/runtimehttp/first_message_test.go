@@ -13,8 +13,8 @@ import (
 )
 
 // The dashboard asks for the talk of a new team long before somebody writes, and that
-// stores nothing. The first message then reaches the one who leads, in every team that
-// the wizard makes, and stands in the talk.
+// stores nothing. The first message then reaches the one who leads, in every team,
+// and stands in the talk.
 func TestTheFirstMessageToANewTeamReachesItsLead(t *testing.T) {
 	h := newHousehold(t)
 	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))
@@ -29,14 +29,14 @@ func TestTheFirstMessageToANewTeamReachesItsLead(t *testing.T) {
 	server := httptest.NewServer(h.person.Handler())
 	t.Cleanup(server.Close)
 
-	teams := wizardTeams(t)
-	for shape, roles := range teams {
-		for _, role := range roles {
-			h.asked(shape+"-"+role, shape, role)
+	for _, team := range teamsByHand {
+		for _, role := range team.roles {
+			h.asked(team.name+"-"+role, team.name, role)
 		}
 	}
-	for shape, roles := range teams {
-		lead := shape + "-" + wizardLeads[shape]
+	for _, team := range teamsByHand {
+		shape, roles := team.name, team.roles
+		lead := shape + "-" + team.lead
 		_, members, bodies := talk(t, server.URL, shape)
 		if len(members) != len(roles)+1 || len(bodies) != 0 {
 			t.Errorf("%s, before the first message: members %q, messages %q", shape, members, bodies)

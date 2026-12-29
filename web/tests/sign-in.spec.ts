@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { teamByHand } from './start';
+import { addAgent } from './start';
 
 type Answer = ServerResponse<IncomingMessage>;
 let api: StandIn;
@@ -161,7 +161,7 @@ test.describe('a daemon that takes no token', () => {
       expect(await parts.count()).toBeGreaterThan(5);
       for (const part of await parts.all()) await part.click();
       await page.keyboard.press('Escape');
-      await teamByHand(page);
+      await addAgent(page);
       await expect(page.locator('.wizard-overlay')).toBeVisible();
       expect(await onTop(again)).toBe(true);
 
@@ -174,7 +174,7 @@ test.describe('a daemon that takes no token', () => {
       expect(asked('/events/stream')).toHaveLength(1);
       expect(sentOn).toEqual([]);
 
-      // It lets in again, after a sign-in in another tab: the person goes on, also in the wizard.
+      // It lets in again, after a sign-in in another tab: the person goes on, also in an open sheet.
       api.instead = null;
       await expect(again).toHaveCount(0, { timeout: 6000 });
       await expect.poll(() => asked('/attach')).toHaveLength(2);

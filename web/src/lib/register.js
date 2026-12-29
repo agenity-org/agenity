@@ -66,6 +66,9 @@ export const keySource = (reg, program, model) => {
   return named && takesKey(named) ? named : sources(reg, program).find(takesKey);
 };
 
+/** A role as a person reads it, out of its ID. */
+export const roleName = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
+
 /** The command that signs a program in on the machine itself. With it an account is no must. */
 export const loginOf = (reg, program) => sources(reg, program).find((s) => s.login)?.login ?? '';
 
