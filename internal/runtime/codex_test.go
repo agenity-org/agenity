@@ -155,6 +155,7 @@ func TestAnAgentOnChatGPT(t *testing.T) {
 	if info, err = r.Restart("ann"); err != nil || info.Resumed || !strings.Contains(info.Note, "nothing of an earlier conversation was found") {
 		t.Errorf("without its file it goes on: %+v, %v", info, err)
 	}
+	until(t, "the second start", func() bool { return len(starts()) == 2 }) // else the next one ends it before it has written that
 	r.NotesTalk(agent, talk)
 	write(t, filepath.Join(home, "sessions/2026/12/30/rollout-2026-12-30T04-27-00-"+talk+".jsonl"), "{}\n")
 	if info, err = r.Restart("ann"); err != nil || !info.Resumed || info.ClaudeAccount != id {
