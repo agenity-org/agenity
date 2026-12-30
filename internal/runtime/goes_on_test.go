@@ -323,6 +323,12 @@ func TestWorkGoesOnAfterARestart(t *testing.T) {
 			h.tickets = append(h.tickets, TicketNow{Number: 9, Title: "A closed one", Updated: time.Now().Add(time.Hour)})
 			h.mu.Unlock()
 
+			until(t, "it has said that it runs", func() bool { _, err := os.Stat(h.r.lastAlive()); return err == nil })
+			ended := time.Now().Add(-time.Hour) // the file is an hour old, and it counts only when nobody wrote down more
+			ok(t, os.Chtimes(h.r.lastAlive(), ended, ended))
+			if end != "killed" {
+				ended = time.Now()
+			}
 			h.again(end)
 			h.settled("eve", "fay")
 			if got := h.names(); len(got) != 3 || got[2] != "lead" || !slices.Contains(got, "ann") || !slices.Contains(got, "bob") {
@@ -355,6 +361,8 @@ func TestWorkGoesOnAfterARestart(t *testing.T) {
 			}
 			if len(lines) != 1 || !regexp.MustCompile(`^crew: \[shift\] Agenity was interrupted at \S+Z and came back at \S+Z\. The work goes on where it was\.$`).MatchString(lines[0]) {
 				t.Errorf("the person reads %q", lines)
+			} else if said, err := time.Parse(time.RFC3339, strings.Fields(lines[0])[6]); err != nil || said.Sub(ended).Abs() > 2*time.Minute {
+				t.Errorf("the person reads %q, and it ended at %s: %v", lines[0], ended.UTC(), err)
 			}
 
 			// Whoever goes on needs no second word, also not when its turn ends or its pause.
@@ -390,7 +398,7 @@ func TestNobodyIsToldAgainAndAgain(t *testing.T) {
 		}
 	}
 	h.again("told to stop")
-	until(t, "she is back", func() bool { return slices.Contains(running(h.r), "ann") })
+	h.listens("ann")
 	time.Sleep(300 * time.Millisecond)
 	if got := len(h.hears("ann")); got != 2 {
 		t.Fatalf("she was told %d times within a minute", got)
@@ -459,7 +467,7 @@ func TestTheyGoOnOneAfterTheOther(t *testing.T) {
 		h.helper(name, SpawnSpec{})
 		h.says("lead", name, "Do your part.", true)
 	}
-	const apart = 250 * time.Millisecond
+	const apart = 1500 * time.Millisecond // longer than one takes to come back
 	h.pace = func(p *pace) { p.apart = apart }
 	h.again("told to stop")
 	h.settled()
