@@ -98,6 +98,7 @@ func TestOnlyWhatIsInVainCounts(t *testing.T) {
 		for i := range d.work.Told {
 			d.work.Told[i] = d.work.Told[i].Add(-time.Hour)
 		}
+		d.work.Told = slices.Repeat(d.work.Told, 2) // so many that no commit would help, see mostInAnHour
 		d.work.Word = d.work.Word.Add(-time.Hour)
 	}
 	h.change("ann", before)
@@ -241,6 +242,11 @@ func TestTheLastEndIsKnown(t *testing.T) {
 	h.again("killed")
 	if got := h.r.lastEnd; !strings.HasPrefix(got, "The last time its memory") {
 		t.Errorf("the next one says %q", got)
+	}
+	h.pace = func(p *pace) { p.apart = time.Hour } // it is killed before it looks for the first time
+	h.again("killed")
+	if got := why(); !strings.HasPrefix(got, "The last time it ended without a word: ") {
+		t.Errorf("killed before it looked at its memory: %q", got)
 	}
 	h.r.Shutdown(10 * time.Second)
 	h.r.isAlive(time.Now().Add(time.Hour)) // it still looks for a moment
