@@ -28,8 +28,8 @@
   let { team, question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
   const t = w.library, FEW = 6, MANY = 20;
 
-  // What there is. Again every minute, and every few seconds while something is still to come: the Git server starts, the
-  // repository is read for the first time, or the last try has failed.
+  // What there is. Again every minute, and every few seconds while something is still to come: the Git server starts, a
+  // source is read for the first time, or it could not be read.
   let has = $state(null), trouble = $state(''), now = $state(Date.now());
   async function read() {
     const of = team;
@@ -37,7 +37,7 @@
     catch (e) { if (of === team) trouble = e.message; }
   }
   const something = $derived(!!has?.sources.some((s) => s.read || s.said)); // there is something to show
-  const early = $derived(!!has?.repo && (!!has.starts || !has.sources.some((s) => s.source === 'repository' && (s.read || s.said))));
+  const early = $derived(!!has?.repo && (!!has.starts || !['repository', 'tickets'].every((of) => has.sources.some((s) => s.source === of && (s.read || s.said)))));
   const fails = $derived(!!has && !early && has.sources.some((s) => s.said));
   $effect(() => {
     team;
@@ -89,7 +89,7 @@
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
-  const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said && t.failedToRead(s.said)].filter(Boolean).join('. ') || t.notRead;
+  const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said].filter(Boolean).join('. ') || t.notRead;
 </script>
 
 {#snippet again()}<Button busy={trying} onclick={async () => { trying = true; try { await tries(); } finally { trying = false; } }}>{trying ? w.parts.trying : w.parts.tryAgain}</Button>{#if trouble}<p class="silent" role="alert">{trouble}</p>{/if}{/snippet}

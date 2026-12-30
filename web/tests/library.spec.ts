@@ -239,9 +239,9 @@ test('from where it comes, and what could not be read', async ({ page }) => {
   api.library.shop.library.sources.find((s: any) => s.source === 'tickets').said = 'The Git server does not answer.';
   api.library.shop.search[ASK.times].not_asked = [{ source: 'tickets', why: 'The Git server does not answer.' }];
   await page.reload();
-  await expect(library(page).locator('section').last()).toContainText('The last try failed. The Git server does not answer.');
+  await expect(library(page).locator('section').last()).toContainText('The Git server does not answer.');
   await find(page, ASK.times);
-  await expect(answer(page)).toContainText('Not looked in: the tickets. The Git server does not answer.');
+  await expect(answer(page)).toContainText('Not everything was looked through: the tickets. The Git server does not answer.');
 });
 
 test('no repository, a first reading, a server that fails and one that is slow each say so', async ({ page }) => {
@@ -280,10 +280,10 @@ test('while the Git server starts, or the first reading runs, nobody reads that 
   await expect(library(page).getByRole('heading', { name: 'Agenity is starting' })).toBeVisible();
   await find(page, ASK.times);
   await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
-  await expect(library(page)).not.toContainText(/nothing|nowhere|Not looked in|Try again/);
+  await expect(library(page)).not.toContainText(/nothing|nowhere|Not everything|Try again/);
   api.library.shop = before({ sources: [{ source: 'tickets', count: { ticket: 3 }, read: NOW }] }, [{ source: 'repository', why: 'It has not been read yet.' }]);
-  await expect(answer(page)).toContainText('Agenity still reads the repository.', { timeout: 6000 });
-  await expect(library(page)).not.toContainText(/nothing about|nowhere|Not looked in|Try again/);
+  await expect(answer(page)).toContainText('Agenity still reads the project.', { timeout: 6000 });
+  await expect(library(page)).not.toContainText(/nothing about|nowhere|Not everything|Try again/);
   api.library.shop = structuredClone(BAKERY);
   await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible({ timeout: 6000 });
   await expect(answer(page).locator('.name b').first()).toContainText('0002');
@@ -299,14 +299,14 @@ test('what could not be read is said, and one press asks again', async ({ page }
   const why = 'GitHub does not answer.';
   api.library.shop = before({ sources: [{ source: 'repository', count: {}, said: why }, { source: 'tickets', count: { ticket: 11 }, read: NOW }] }, [{ source: 'repository', why }]);
   await open(page);
-  await expect(library(page)).toContainText('The last try failed. GitHub does not answer.');
+  await expect(library(page)).toContainText('GitHub does not answer.');
   const asks = library(page).getByRole('button', { name: 'Try again' }), posts = () => api.calls.filter((c) => c.includes('POST') && c.includes('/memory/read')).length;
   await asks.press('Enter');
   await expect.poll(posts).toBe(1);
   await expect(asks, 'it is still so').toBeFocused();
   await find(page, ASK.times);
   await expect(answer(page).getByRole('heading', { name: 'I find nothing about this in what I could read' })).toBeVisible();
-  await expect(answer(page)).toContainText('Not looked in: the repository. GitHub does not answer.');
+  await expect(answer(page)).toContainText('Not everything was looked through: the repository. GitHub does not answer.');
   await expect(answer(page)).not.toContainText('stand nowhere');
   api.library.shop.reads = () => { api.library.shop = structuredClone(BAKERY); };
   await asks.press('Enter');
@@ -402,6 +402,23 @@ test.describe('with the real program', () => {
     await expect(sheet(page)).toContainText('The oven needs the night');
     await expect(sheet(page).getByRole('link')).toHaveCount(0); // no person gets to this server
     await expect(sheet(page)).not.toContainText('127.0.0.1');
+    await page.keyboard.press('Escape');
+
+    // The next start: what was read before is there at once, and what is new comes as soon as the server stands.
+    writeFileSync(join(shop, 'docs', 'adr', '0002-till.md'), '# 0002: The till is green\n\nWhy is the till green? Nobody overlooks it beside the ovens.\n');
+    git('-C', shop, 'add', 'docs');
+    git('-C', shop, 'commit', '-q', '-m', 'The colour of the till');
+    git('-C', shop, 'push', '-q', bare, 'main');
+    git('-C', bare, 'update-server-info');
+    rmSync(join(own, 'stands'));
+    await a.restart('SIGTERM');
+    await page.reload();
+    await expect(library(page)).toContainText('Here stands what was read before.', soon);
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('Orders close at 18:00');
+    await find(page, 'Why is the till green beside the ovens?');
+    await expect(answer(page).getByRole('heading', { name: 'The answer comes in a moment' })).toBeVisible();
+    writeFileSync(join(own, 'stands'), '');
+    await expect(answer(page).getByRole('list', { name: 'Answer' })).toContainText('The till is green', soon);
   });
 });
 

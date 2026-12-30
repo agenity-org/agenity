@@ -23,8 +23,8 @@ export default {
   nothingInRestWhy: 'Not all of the project could be read, so it may still stand somewhere.',
   soon: 'The answer comes in a moment',
   soonStarts: 'Agenity is still starting. Your question is asked again by itself.',
-  soonReads: 'Agenity still reads the repository. Your question is asked again by itself.',
-  notAsked: (source, why) => `Not looked in: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
+  soonReads: 'Agenity still reads the project. Your question is asked again by itself.',
+  notAsked: (source, why) => `Not everything was looked through: ${source === 'tickets' ? 'the tickets' : 'the repository'}. ${why}`,
 
   replaced: 'Does not hold any more.',
   replacedBy: 'Replaced by',
@@ -53,7 +53,6 @@ export default {
   from: { repository: 'Repository', tickets: 'Tickets' },
   read: (when) => `Read ${when}`,
   notRead: 'Not read yet',
-  failedToRead: (why) => `The last try failed. ${why}`,
   empty: 'nothing in it yet',
   noRepository: 'This project has no library yet',
   noRepositoryWhy: 'The library reads the repository and the tickets of a project. This one has no repository at a Git server.',

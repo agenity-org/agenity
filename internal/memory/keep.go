@@ -60,10 +60,39 @@ type known struct {
 	project Project // its files
 	commit  string  // of them
 	dir     string
-	rung    bool // somebody looked for what was never read, and Soon was called for it
+	rung    bool            // somebody looked for what was never read, and Soon was called for it
+	waits   map[string]bool // what could not be read because the server starts: Repository, Tickets
 }
 
-func (k *Keeper) starts(project string) bool { return k.o.Starts != nil && k.o.Starts(project) }
+// Waits notes that a source of a project could not be read, because its Git server starts. Until it is
+// read the next time, whoever asks hears that it starts.
+func (k *Keeper) Waits(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.waits == nil {
+		n.waits = map[string]bool{}
+	}
+	n.waits[source] = true
+}
+
+func (k *Keeper) waited(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.waits, source)
+}
+
+// starts says whether the Git server of a project starts, or stands and is not read yet since.
+func (k *Keeper) starts(project string) bool {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		return true
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.waits) > 0
+}
 
 // wanted has a project read at once that was never read, because somebody looks at it now.
 func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
@@ -171,9 +200,11 @@ func (k *Keeper) origin(ctx context.Context, project, of string) (persistence.Me
 
 // Read brings the index of a repository up to date. It reads only what is new.
 func (k *Keeper) Read(ctx context.Context, project string) error {
-	if k.starts(project) {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		k.Waits(project, Repository)
 		return nil
 	}
+	defer k.waited(project, Repository)
 	n := k.of(project)
 	n.reading.Lock()
 	defer n.reading.Unlock()
@@ -421,6 +452,7 @@ type Said struct {
 
 // Hear takes tickets and pull requests as their Git server has them. said is why it could not be asked.
 func (k *Keeper) Hear(ctx context.Context, project string, talks []Talk, said string) error {
+	defer k.waited(project, Tickets)
 	p, _, _ := k.of(project).now()
 	for some := range slices.Chunk(talks, atOnce) {
 		var sources []persistence.MemorySource

@@ -65,7 +65,7 @@ has changed and reads only what has. The tickets come from the reader of the log
 (`internal/board/librarian.go`). The log never waits for the memory. GitLab counts tickets and merge requests apart, the others together; the address of each follows its server.
 
 While the built-in Git server starts, nobody asks it: whoever starts it says so (`BuiltInGitStarts` in `internal/runtime/embedded_gitea.go`), and tells
-when it stands (`OnBuiltInGit`). Then the tickets and the repositories are read at once, and not at the next turn of the clock. Until then the page says that Agenity is
+when it stands (`OnBuiltInGit`). Then the tickets and the repositories are read at once, and not at the next turn of the clock. Until that is done the page says that Agenity is
 starting, a question asked meanwhile is asked again by the page itself, and an agent reads the same in `not_asked`. The address of this server stands in no sentence and in
 no link for a person, because nobody but Agenity and its agents gets there. A project that was never read is read when somebody looks at it for the first time. A server that
 fails is named with its reason, and "Try again" asks it now (`POST .../memory/read`, for the page only: a phone reads, and has nothing asked).

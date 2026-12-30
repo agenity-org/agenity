@@ -501,8 +501,19 @@ func TestAServerThatStarts(t *testing.T) {
 		t.Error("another server waits for this one")
 	}
 
+	// It stands, and what is new there is not read yet: neither the repository nor the tickets.
 	starts, answers = false, true
+	k.Waits(shop, Tickets)
+	if !library().Starts {
+		t.Error("what was not read since its start counts as looked through")
+	}
 	k.mustRead(t, shop)
+	if !library().Starts {
+		t.Error("the tickets are not read yet")
+	}
+	if err := k.Hear(t.Context(), shop, nil, ""); err != nil {
+		t.Fatal(err)
+	}
 	if is := library(); is.Starts || is.Sources[0].Said != "" || is.Sources[0].Read.IsZero() {
 		t.Errorf("it stands and was read, and the page gets %+v", is)
 	}
