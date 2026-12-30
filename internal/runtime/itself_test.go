@@ -49,7 +49,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "coder", "small", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "coder", "small", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	turn := func(what string, is func(Heard, bool) bool) {
 		t.Helper()
@@ -84,7 +84,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 }
 
 func spokenBy(program string) ItselfHooks {
-	return ItselfHooks{Runs: func() (string, string, bool) { return program, "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	return ItselfHooks{Runs: func() (string, string, bool) { return program, "", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
 }
 
 // itselfAt is a daemon at p that Agenity itself runs on, once it is there.

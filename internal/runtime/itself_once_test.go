@@ -249,11 +249,11 @@ func TestThePersonAlwaysReadsThatTheModelIsPaidByUse(t *testing.T) {
 func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 	p, r, asked, _ := refusesSoon(t)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(_ context.Context, heard string) (string, error) {
+	r.itself.hooks.Instead = func(_ context.Context, _, heard string) (string, error) {
 		asked <- heard
 		return strings.Replace(heard, "What time is it?", "It is noon.", 1), nil
 	}
-	r.itself.hooks.Projects = func() string { return `{"projects":[]}` }
+	r.itself.hooks.Projects = func(string) string { return `{"projects":[]}` }
 	r.itself.mu.Unlock()
 	write(t, filepath.Join(p.bin, Itself+".ends"), "no memory\n")
 	first, _ := r.Get(Itself)
@@ -262,7 +262,7 @@ func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 	d := NewA2ADeliverer(r)
 	const layout = "Monday 2 January 2006, 15:04 UTC-07:00"
 	for minutes, zone := range map[int]string{0: " UTC+00:00", -210: " UTC-03:30"} {
-		r.PersonIsAt(minutes)
+		r.PersonIsAt("", minutes)
 		msg := a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: Itself, Parts: []a2a.Part{{Kind: "text", Text: "What time is it?"}}}
 		if _, err := d.Deliver(t.Context(), msg); err != nil {
 			t.Fatal(err)
@@ -287,7 +287,7 @@ func TestTheProjectsAreToldOnceInAConversation(t *testing.T) {
 	r.itself.mu.Lock()
 	other := r.itself.hooks.Instead
 	r.itself.hooks.Instead = nil
-	r.itself.hooks.Projects = func() string {
+	r.itself.hooks.Projects = func(string) string {
 		r.AgentNames() // it asks the runtime, as the real one does
 		return is.Load().(string)
 	}
@@ -357,7 +357,7 @@ func TestTheLogHoldsNoWordsOfThePerson(t *testing.T) {
 	t.Cleanup(func() { os.Stderr = stderr; _ = log.Close() })
 	p, r, _, _ := refusesSoon(t)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(context.Context, string) (string, error) {
+	r.itself.hooks.Instead = func(context.Context, string, string) (string, error) {
 		return "", &Refusal{Status: 422, Said: "not allowed: How is my mother?"}
 	}
 	r.itself.mu.Unlock()

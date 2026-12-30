@@ -23,6 +23,11 @@ type Event struct {
 	// Structured metadata (varies by Kind). Indexable in the dashboard's
 	// events widget for filtering.
 	Meta map[string]any `json:"meta,omitempty"`
+
+	// Person is the ID of the person who did it, as far as that is known, and By their name for whoever reads
+	// this. An event "connect" is for this person alone, and for them "" is the first one.
+	Person string `json:"-"`
+	By     string `json:"by,omitempty"`
 }
 
 // eventBuffer is an in-memory ring of recent events.

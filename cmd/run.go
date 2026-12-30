@@ -264,6 +264,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("the people who use this Agenity: %w", err)
 	}
+	rt.KnowPeople(known)
 	if known.NamesFirst() {
 		fmt.Fprintln(os.Stderr, "warning: AGENITY_FIRST_PERSON names somebody else than the one to whom this Agenity belongs already. It counts only until the first person has signed in.")
 	}

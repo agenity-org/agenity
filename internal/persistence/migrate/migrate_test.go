@@ -146,7 +146,8 @@ func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(`ALTER TABLE channel_messages DROP COLUMN author_id`)
-	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '009%'`)
+	run(`ALTER TABLE channel_messages DROP COLUMN person`)
+	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '009%' OR filename LIKE '010%'`)
 	run(`INSERT INTO channels (id, name, created_at) VALUES ('c', '#one', '2026-12-01')`)
 	before := `INSERT INTO channel_messages (id, channel_id, author, body, mentions, task_id, created_at) VALUES `
 	run(before + `('m', 'c', 'operator', 'hello', '[]', '', '2026-12-01')`)
@@ -155,7 +156,7 @@ func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
 	}
 	run(before + `('n', 'c', 'operator', 'the version before runs again', '[]', '', '2026-12-02')`)
 	var kept int
-	if err := db.QueryRow(`SELECT count(*) FROM channel_messages WHERE author_id = ''`).Scan(&kept); err != nil || kept != 2 {
+	if err := db.QueryRow(`SELECT count(*) FROM channel_messages WHERE author_id = '' AND person = ''`).Scan(&kept); err != nil || kept != 2 {
 		t.Errorf("%d messages are there, %v", kept, err)
 	}
 }

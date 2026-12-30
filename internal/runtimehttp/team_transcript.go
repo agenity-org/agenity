@@ -338,6 +338,9 @@ func (s *Server) teamChannel(ctx context.Context, team string) *persistence.Chan
 
 // isTeam says whether there is a team of this name now.
 func (s *Server) isTeam(team string) bool {
+	if _, private := runtime.ItselfTalkOf(team); private {
+		return true // also before anything is said there
+	}
 	return s.rt == nil || len(s.teamMembersOf(team)) > 0 ||
 		slices.ContainsFunc(s.rt.ListTeams(), func(t *runtime.Team) bool { return t.Name == team })
 }
@@ -389,6 +392,7 @@ type postMessageRequest struct {
 type transcriptRow struct {
 	ID              string    `json:"id"`
 	Author          string    `json:"author"`
+	By              string    `json:"by,omitempty"` // the name of the person, when somebody else than the reader wrote it
 	Body            string    `json:"body"`
 	Mentions        []string  `json:"mentions"`
 	Recipients      []string  `json:"recipients"`
@@ -463,6 +467,10 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	if ch == nil { // no such team
 		return []transcriptRow{}
 	}
+	// What a person and Agenity itself say to each other nobody else reads, on whatever way they ask.
+	if person, private := runtime.ItselfTalkOf(team); private && person != s.who(ctx) {
+		return []transcriptRow{}
+	}
 	teamURL := s.teamGitHubURL(team)
 	lead := s.resolveTeamLead(team)
 	rows := make([]transcriptRow, 0, 64)
@@ -482,6 +490,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 		row := transcriptRow{
 			ID:            m.ID,
 			Author:        m.Author,
+			By:            s.notMe(ctx, m.Person),
 			Body:          m.Body,
 			Mentions:      m.Mentions,
 			Recipients:    m.Mentions, // for v1, recipients == resolved mentions; #661 will refine
@@ -621,10 +630,12 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 	}
 
 	// Persist the message in the channel transcript first (single source of truth).
+	person := s.who(ctx)
 	msg := &persistence.ChannelMessage{
 		ID:        uuid.NewString(),
 		ChannelID: ch.ID,
 		Author:    author,
+		Person:    person,
 		Body:      body,
 		Mentions:  mentions,
 		CreatedAt: time.Now().UTC(),
@@ -652,6 +663,8 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 		Parts: []a2a.Part{{Kind: "text", Text: body}},
 		From:  author,
 		Talk:  msg.ID,
+
+		Person: person,
 	}
 	delivered := []string{}
 	undelivered := []string{}
@@ -663,7 +676,7 @@ func (s *Server) postTo(ctx context.Context, ch *persistence.Channel, team, auth
 			continue
 		}
 		if author == "operator" {
-			s.rt.PersonSaid(rcpt) // before it hears it: it may answer at once
+			s.rt.PersonSaid(rcpt, person) // before it hears it: it may answer at once
 		}
 		out := out
 		out.ContextID = rcpt

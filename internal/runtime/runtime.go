@@ -1074,7 +1074,8 @@ type SpawnSpec struct {
 	further   []string // the IDs of those above that one, the nearest first
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
-	itself bool // it is Agenity itself, see itself.go
+	itself bool   // it is Agenity itself, see itself.go
+	with   string // then: whose conversation it is, see people.go
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -1228,7 +1229,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug)...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug, spec.with)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1965,8 +1966,16 @@ func (r *Runtime) setRoleLocked(name, team string, role Role) {
 	}
 }
 
-// HumanInbox appends a human-inbox entry.
-func (r *Runtime) HumanInbox(from, body string) {
+// HumanInbox appends a human-inbox entry. What Agenity itself says there goes to the first person.
+func (r *Runtime) HumanInbox(from, body string) { r.tellsPerson(from, "", body) }
+
+// itselfTells is something that Agenity itself says to one person. Nobody else gets it.
+func (r *Runtime) itselfTells(person, body string) { r.tellsPerson(Itself, person, body) }
+
+// ItselfTells is the same for the rest of the program.
+func (r *Runtime) ItselfTells(person, body string) { r.itselfTells(person, body) }
+
+func (r *Runtime) tellsPerson(from, person, body string) {
 	r.mu.Lock()
 	now := time.Now()
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
@@ -1982,8 +1991,8 @@ func (r *Runtime) HumanInbox(from, body string) {
 		}
 	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
-	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run
-		e.By, e.Team = itselfID, Itself
+	if from == Itself { // also when a model that is paid by use answers, and no program of it has ever run
+		e.By, e.Team = itselfID, ItselfTeam(person)
 	}
 	if keep := r.keepAnswer; keep != nil && e.By != "" {
 		r.mu.Unlock() // it asks the runtime, and writes to the database
@@ -1996,16 +2005,18 @@ func (r *Runtime) HumanInbox(from, body string) {
 	}
 	r.cond.Broadcast()
 	told := r.told
-	var through *Heard
-	if d := r.desired[is.id]; d != nil && d.through {
-		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock()}
+	var through []Heard
+	if d := r.desired[is.id]; d != nil {
+		for _, one := range d.through {
+			through = append(through, Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock(one), Person: one})
+		}
 	}
 	r.mu.Unlock()
 	if told != nil {
 		told(e.Team)
 	}
-	if through != nil {
-		r.HearsItself(*through)
+	for _, h := range through {
+		r.HearsItself(h)
 	}
 }
 
@@ -3631,7 +3642,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
 			}
-			openCodeItself(cfg, r.itself.hooks.Briefing(), says)
+			openCodeItself(cfg, r.itself.hooks.Briefing(spec.with), says)
 			break
 		}
 		if !source.lowLimit() {
@@ -3652,7 +3663,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if spec.itself {
 			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
 				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
-				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing() + codexNotes,
+				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing(spec.with) + codexNotes,
 			})
 			return
 		}

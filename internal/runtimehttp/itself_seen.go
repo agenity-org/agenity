@@ -80,7 +80,12 @@ func (s *Server) itselfByName(w http.ResponseWriter, r *http.Request, sub string
 	case sub == "" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, is)
 	case sub == "attach" && r.Method == http.MethodGet:
-		if sess, _ := s.rt.Get(runtime.Itself); sess != nil {
+		run, ok := s.rt.ItselfScreen(s.who(r.Context()))
+		if !ok {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Agenity speaks with somebody else at this moment, and its screen shows their words.", "name": is.Name, "live": false})
+			return
+		}
+		if sess, _ := s.rt.Get(runtime.Itself); sess != nil && sess.ID == run {
 			s.handleAttach(w, r, sess, true)
 			return
 		}
@@ -97,8 +102,8 @@ func (s *Server) itselfByName(w http.ResponseWriter, r *http.Request, sub string
 }
 
 // itselfChoices are the models that it can answer on here, and what it has done without a program.
-func (s *Server) itselfChoices(w http.ResponseWriter, _ *http.Request) {
-	options, steps := s.rt.ItselfOptions(), s.rt.ItselfSteps()
+func (s *Server) itselfChoices(w http.ResponseWriter, r *http.Request) {
+	options, steps := s.rt.ItselfOptions(), s.rt.ItselfSteps(s.who(r.Context()))
 	if options == nil {
 		options = []runtime.ItselfOption{}
 	}

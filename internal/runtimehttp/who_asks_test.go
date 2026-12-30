@@ -32,6 +32,7 @@ func onAPC(t *testing.T, s *Server) (comesIn func(name string) (token, id string
 		t.Fatal(err)
 	}
 	s.People, s.AuthToken = known, firstToken
+	s.rt.KnowPeople(known)
 	return func(name string) (token, id string) {
 		t.Helper()
 		var link struct{ Code string }
@@ -316,6 +317,7 @@ func atACompany(t *testing.T, s *Server, names string) (issuer *issuertest.Issue
 		t.Fatal(err)
 	}
 	s.People, s.Company = known, company
+	s.rt.KnowPeople(known)
 	return issuer, func(subject string) string { return key.Sign(t, nil, issuer.Says(subject, nil)) }
 }
 

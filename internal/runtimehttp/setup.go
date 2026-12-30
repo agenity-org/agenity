@@ -14,9 +14,11 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // The first steps of a person: an account for the models, a Git account, the places where
@@ -323,20 +325,28 @@ func (s *Server) addModels(w http.ResponseWriter, r *http.Request) {
 	for _, m := range models {
 		p.Models = append(p.Models, register.Model{ID: m, Leads: m == chosen})
 	}
-	if err := s.rt.AddModels(p); err != nil {
-		refuse(http.StatusInternalServerError, plain(err))
-		return
-	}
 	old := ""
 	if have := s.Vault.ListByProvider(p.Account); len(have) > 0 {
 		old = have[0].ID
 	}
-	if _, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")); err != nil { // a server without a key takes any
+	if old != "" && !s.mayChange(r.Context(), old) {
+		notTheirs(w)
+		return
+	}
+	if err := s.rt.AddModels(p); err != nil {
+		refuse(http.StatusInternalServerError, plain(err))
+		return
+	}
+	id, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")) // a server without a key takes any
+	if err == nil && old == "" {
+		err = s.owns(r.Context(), id)
+	}
+	if err != nil {
 		_, _ = s.rt.RemoveModels(p.ID)
 		refuse(http.StatusInternalServerError, plain(err))
 		return
 	}
-	s.rt.RecordEvent(runtime.Event{Kind: "models_added", Actor: "operator", Body: fmt.Sprintf("connected the models of %s", name)})
+	s.record(r.Context(), runtime.Event{Kind: "models_added", Body: fmt.Sprintf("connected the models of %s", name)})
 	writeJSON(w, http.StatusCreated, map[string]any{"id": p.ID, "model": chosen})
 }
 
@@ -391,10 +401,20 @@ func modelWords(host string, err error) string {
 // removeModels takes a source out that addModels put there, with its key.
 func (s *Server) removeModels(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	var keys []vault.CredMeta
+	if s.Vault != nil {
+		keys = s.Vault.ListByProvider(id)
+	}
+	if slices.ContainsFunc(keys, func(c vault.CredMeta) bool { return !s.mayChange(r.Context(), c.ID) }) {
+		notTheirs(w)
+		return
+	}
 	there, err := s.rt.RemoveModels(id)
-	if err == nil && s.Vault != nil && there {
-		for _, c := range s.Vault.ListByProvider(id) {
-			err = cmp.Or(err, s.Vault.Delete(c.ID))
+	if err == nil && there {
+		for _, c := range keys {
+			if err = cmp.Or(err, s.Vault.Delete(c.ID)); err == nil && s.People != nil {
+				s.People.Disown(people.Subscription, c.ID)
+			}
 		}
 	}
 	switch {

@@ -385,12 +385,13 @@ func (s *Server) toolList() []map[string]any {
 				"usd":      map[string]any{"type": "number"},
 			},
 		}},
-		{"name": "agenity.plan_answered", "description": "For a lead whose plan waits: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan; more money needs another plan). After a yes you begin at once. It is refused while the person has written nothing since you proposed the plan.", "inputSchema": map[string]any{
+		{"name": "agenity.plan_answered", "description": "For a lead whose plan waits: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan; more money needs another plan), who (string: whose answer it is, as get_task named them; only when several people have written to you since). After a yes you begin at once. It is refused while the person has written nothing since you proposed the plan.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"yes", "said"},
 			"properties": map[string]any{
 				"yes":      map[string]any{"type": "boolean"},
 				"said":     map[string]any{"type": "string"},
+				"who":      map[string]any{"type": "string"},
 				"together": map[string]any{"type": "integer"},
 				"usd":      map[string]any{"type": "number"},
 			},
@@ -417,7 +418,7 @@ func (s *Server) toolList() []map[string]any {
 		// or the call returns isError=true (-32004 forbidden). This
 		// prevents cross-task task-data leakage between agents
 		// hosted by the same daemon / sharing the runner's MCP.
-		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[agenity-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. Args: taskID (string, required).", "inputSchema": map[string]any{
+		{"name": "agenity.get_task", "description": "Fetch an A2A task envelope by taskID. Recipient-scoped: caller's @-handle MUST match the task's contextID (the recipient runner). Call this when you see a knock marker `[agenity-knock taskID=<uuid> from=<name>]` in your PTY — the marker tells you a task arrived; this tool returns the body. When several people use this Agenity, person is the name of the one who wrote it. Args: taskID (string, required).", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"taskID"},
 			"properties": map[string]any{
@@ -847,8 +848,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		// Decode InputBlob to recover the original Message (which
 		// carries ContextID = recipient runner's sid). RecipientCheck:
 		// caller must equal that ContextID.
-		var inputMsg a2a.Message
-		_ = json.Unmarshal(rec.InputBlob, &inputMsg)
+		var saved a2a.SavedMessage
+		_ = json.Unmarshal(rec.InputBlob, &saved)
+		inputMsg := saved.Message
 		if inputMsg.ContextID != "" && caller != inputMsg.ContextID {
 			resp.Error = &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.get_task: forbidden (caller %q is not task recipient %q)", caller, inputMsg.ContextID)}
 			break
@@ -877,6 +879,11 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{
 			"task":  taskEnv,
 			"input": inputMsg,
+		}
+		if s.rt != nil && runtime.IsPerson(inputMsg.From) {
+			if name := s.rt.NameOfPerson(saved.Person); name != "" { // there are several
+				resp.Result.(map[string]any)["person"] = name
+			}
 		}
 	case "set_scorecard":
 		var a struct {
@@ -939,7 +946,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		status := s.rt.BuildPeerStatus(a.Name)
-		if status == nil {
+		if status == nil || s.withSomebodyElse(a.Name) {
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
@@ -954,7 +961,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			a.Lines = 50
 		}
 		sess, info := s.rt.Get(a.Name)
-		if sess == nil {
+		if sess == nil || s.withSomebodyElse(a.Name) {
 			resp.Error = s.noSession(a.Name)
 			return resp
 		}
@@ -1216,6 +1223,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		var a struct {
 			Yes      bool
 			Said     string
+			Who      string
 			Together int
 			USD      float64
 		}
@@ -1223,15 +1231,19 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		p, err := s.rt.AnswerPlan(w.Caller, a.Yes, a.Said, a.Together, a.USD)
+		p, err := s.rt.AnswerPlan(w.Caller, a.Yes, a.Said, a.Who, a.Together, a.USD)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "plan_answered: " + err.Error()}
 			return resp
 		}
+		of := ""
+		if name := s.rt.NameOfPerson(p.By); name != "" {
+			of = " of " + name
+		}
 		if a.Yes {
-			s.changed(w, "plan_answered", "has the yes to its plan, at most %d helpers at the same time: %q", p.Together, inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has the yes%s to its plan, at most %d helpers at the same time: %q", of, p.Together, inShort(a.Said, 400))
 		} else {
-			s.changed(w, "plan_answered", "has no yes to its plan: %q", inShort(a.Said, 400))
+			s.changed(w, "plan_answered", "has no yes%s to its plan: %q", of, inShort(a.Said, 400))
 		}
 		resp.Result = map[string]any{"plan": p}
 	case "choices":

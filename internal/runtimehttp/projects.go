@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/agenity-org/agenity/internal/project"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // The projects on which other Agenities work too (internal/project), for the page. Who calls
@@ -84,7 +85,12 @@ func (s *Server) projectRoutes(mux router) {
 	})
 	handle("POST "+at+"/{id}/wishes/{number}", func(r *http.Request, a projectAsk) (any, error) {
 		number, _ := strconv.Atoi(r.PathValue("number"))
-		return nil, s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
+		err := s.Projects.Decide(r.Context(), r.PathValue("id"), number, a.Yes)
+		if err == nil && s.rt != nil {
+			says := map[bool]string{true: "yes", false: "no"}[a.Yes]
+			s.record(r.Context(), runtime.Event{Kind: "wish_answered", Body: fmt.Sprintf("said %s to wish %d", says, number), Meta: map[string]any{"project": r.PathValue("id"), "wish": number, "yes": a.Yes}})
+		}
+		return nil, err
 	})
 	handle("POST "+at+"/look", func(r *http.Request, a projectAsk) (any, error) {
 		one, err := s.Projects.Look(r.Context(), a.Link)

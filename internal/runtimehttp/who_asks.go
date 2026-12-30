@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Who asks is known before any route does something, and whoMay says of each route who may call it
@@ -445,6 +446,48 @@ func (s *Server) me(ctx context.Context) string {
 		return ""
 	}
 	return askedBy(ctx).Person
+}
+
+// who is the same as it is written down in the runtime and the database: "" is the first person.
+func (s *Server) who(ctx context.Context) string {
+	if is := askedBy(ctx); s.People != nil && !is.first {
+		return is.Person
+	}
+	return ""
+}
+
+// inNameOf is for what happens on the word of a person after they have asked. person is as who gives it.
+func (s *Server) inNameOf(ctx context.Context, person string) context.Context {
+	first := person == ""
+	if first && s.People != nil {
+		person = s.People.First()
+	}
+	return context.WithValue(ctx, askedByKey{}, visitor{people.Visit{Person: person}, first})
+}
+
+// whose is ownerOf, as who gives it.
+func (s *Server) whose(what, which string) string {
+	if id := s.ownerOf(what, which); s.People != nil && id != s.People.First() {
+		return id
+	}
+	return ""
+}
+
+// record notes something that a person did.
+func (s *Server) record(ctx context.Context, e runtime.Event) {
+	e.Actor, e.Person = "operator", s.me(ctx)
+	s.rt.RecordEvent(e)
+}
+
+// eventFor is an event as this person sees it. ok is false when it is for somebody else.
+func (s *Server) eventFor(ctx context.Context, e runtime.Event) (_ runtime.Event, ok bool) {
+	if e.Kind == "connect" {
+		return e, e.Person == s.who(ctx)
+	}
+	if e.Person != "" {
+		e.By = s.notMe(ctx, e.Person)
+	}
+	return e, true
 }
 
 // mine says whether something belongs to who asks.

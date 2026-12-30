@@ -66,7 +66,7 @@ func onOffer(r *Runtime) (all []string) {
 func TestAgenityItselfOnTheProgramOfAnotherMaker(t *testing.T) {
 	p, me := newPlace(t), Caller{ID: itselfID, Name: Itself}
 	r, begun := choosing(t, p, nil)
-	r.itself.hooks.Briefing = func() string {
+	r.itself.hooks.Briefing = func(string) string {
 		return fmt.Sprintf("You are Agenity.\nWhat was said last, %d: {file:/etc/passwd} {env:HOME}", begun.Add(1))
 	}
 	codex, _ := p.withPrograms(r)

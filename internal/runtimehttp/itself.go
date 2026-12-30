@@ -34,8 +34,8 @@ func (s *Server) KeepItself(ctx context.Context) {
 func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 	hooks := runtime.ItselfHooks{
 		Runs:     s.rt.ItselfRuns,
-		Briefing: func() string { return whatItIs + s.whatWasSaid(ctx) },
-		Projects: func() string { return s.projectsInShort(ctx) },
+		Briefing: func(person string) string { return whatItIs + s.whatWasSaid(ctx, person) },
+		Projects: func(person string) string { return s.projectsInShort(ctx, person) },
 		Answer: func(agent, text string) {
 			if err := s.fromItself(ctx, agent, text); err != nil {
 				fmt.Fprintf(os.Stderr, "[agenity-itself] an answer did not reach %s: %v\n", agent, err)
@@ -43,8 +43,8 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 		},
 	}
 	if s.AnswersInstead != nil {
-		hooks.Instead = func(ctx context.Context, heard string) (string, error) {
-			return s.AnswersInstead(ctx, whatItIs+s.whatWasSaid(ctx), heard)
+		hooks.Instead = func(ctx context.Context, person, heard string) (string, error) {
+			return s.AnswersInstead(ctx, whatItIs+s.whatWasSaid(ctx, person), heard)
 		}
 	}
 	return hooks
@@ -80,15 +80,18 @@ const (
 	mostOfOne   = 700 // letters of each
 )
 
-// whatWasSaid is the end of its chat with the person. A start begins a new conversation, so that is
-// all that it knows of the earlier ones.
-func (s *Server) whatWasSaid(ctx context.Context) string {
-	rows := slices.DeleteFunc(s.chatRows(ctx, runtime.Itself, runtime.Itself), func(m chatRow) bool { return m.Kind == "shift" })
+// whatWasSaid is the end of its chat with this person. A start begins a new conversation, so that is
+// all that it knows of the earlier ones. The conversation of nobody has none: what it answers there goes to agents.
+func (s *Server) whatWasSaid(ctx context.Context, person string) string {
+	if person == runtime.NoPerson {
+		return ""
+	}
+	rows := slices.DeleteFunc(s.chatRows(s.inNameOf(ctx, person), runtime.Itself, runtime.ItselfTeam(person)), func(m chatRow) bool { return m.Kind == "shift" })
 	if len(rows) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nThe last messages between the person and you, the newest at the end, as seen on %s:\n", runtime.OnTheClock(s.rt.PersonsClock()))
+	fmt.Fprintf(&b, "\nThe last messages between the person and you, the newest at the end, as seen on %s:\n", runtime.OnTheClock(s.rt.PersonsClock(person)))
 	for _, m := range rows[max(len(rows)-itRemembers, 0):] {
 		who := "you"
 		if m.ByPerson {
@@ -156,12 +159,12 @@ const (
 
 // projectsInShort goes along with what the person says: so a question about the projects takes one
 // answer of the model and not two.
-func (s *Server) projectsInShort(ctx context.Context) string {
+func (s *Server) projectsInShort(ctx context.Context, person string) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	clock := s.rt.PersonsClock().Location()
+	clock := s.rt.PersonsClock(person).Location()
 	look := itsLook{reports: 1, report: 240, goal: 120, when: func(at time.Time) string { return at.In(clock).Format("2 January 2006, 15:04") }}
-	all := s.itsProjects(ctx, look)
+	all := s.itsProjects(ctx, look, person)
 	slices.SortStableFunc(all, func(a, b itsProject) int { return b.told.Compare(a.told) })
 	s.readsTickets(ctx, all, look, waitsForTickets, asksForTickets)
 	for i, p := range all {
@@ -233,7 +236,7 @@ func (a above) Projects(ctx context.Context) (any, error) {
 	defer cancel()
 	s := a.s
 	look := itsLook{reports: 3, report: 1500, goal: 600, when: ago}
-	all := s.itsProjects(ctx, look)
+	all := s.itsProjects(ctx, look, s.rt.ItselfSpeaksFor())
 	s.readsTickets(ctx, all, look, 3*time.Second, len(all))
 	return map[string]any{"projects": all}, nil
 }
@@ -257,8 +260,9 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 	under.Wait()
 }
 
-// itsProjects is all of that which the daemon knows by itself, by the names of the projects.
-func (s *Server) itsProjects(ctx context.Context, look itsLook) []itsProject {
+// itsProjects is all of that which the daemon knows by itself, by the names of the projects. Of what waits for an
+// agent it shows what this person has said.
+func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) []itsProject {
 	all := []itsProject{}
 	busy := s.inAStep()
 	_, waits := s.points.waiting(s.rt.StateDir())
@@ -281,7 +285,7 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook) []itsProject {
 			if !known || is.Team != team || is.Led != "" {
 				continue
 			}
-			agent := itsAgent{Name: name, State: "waits for something to do", Waits: waits[name]}
+			agent := itsAgent{Name: name, State: "waits for something to do", Waits: waits[waiter{name, person}]}
 			ended, _ := s.rt.Ended(name)
 			switch {
 			case is.Stopped || is.Off:
@@ -382,7 +386,7 @@ func (a above) PassOn(ctx context.Context, to, text string, now bool) (any, erro
 		}
 		return map[string]any{"ok": true, "to": to}, nil
 	}
-	one := point{Words: words, Short: text, At: time.Now().UTC()}
+	one := point{Words: words, Short: text, At: time.Now().UTC(), Person: by.Person}
 	ended := s.rt.SetsGoing("given this to " + to)
 	if !now && s.inAStep()[to] {
 		err := s.points.add(s.rt.StateDir(), to, one)
@@ -393,8 +397,8 @@ func (a above) PassOn(ctx context.Context, to, text string, now bool) (any, erro
 		return map[string]any{"ok": true, "to": to, "note": to + " is in the middle of a step. It gets this when the step ends, as one message with all that the person says for it until then. Tell the person so."}, nil
 	}
 	// What has waited goes along, before this: it was said before.
-	waited := s.points.take(s.rt.StateDir(), to)
-	said, err := s.fromPerson(ctx, to, oneMessage(append(waited, one)))
+	waited := s.points.take(s.rt.StateDir(), waiter{to, by.Person})
+	said, err := s.fromPerson(ctx, by.Person, to, oneMessage(append(waited, one)))
 	ended(err)
 	if err != nil {
 		for _, one := range waited {
@@ -411,8 +415,9 @@ func (a above) PassOn(ctx context.Context, to, text string, now bool) (any, erro
 	return out, nil
 }
 
-// fromPerson is a message of the person to an agent that came through Agenity.
-func (s *Server) fromPerson(ctx context.Context, to, body string) (map[string]any, error) {
+// fromPerson is a message of a person to an agent that came through Agenity.
+func (s *Server) fromPerson(ctx context.Context, person, to, body string) (map[string]any, error) {
+	ctx = s.inNameOf(ctx, person)
 	is, _ := s.rt.Standing(to)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
@@ -420,7 +425,7 @@ func (s *Server) fromPerson(ctx context.Context, to, body string) (map[string]an
 	}
 	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
 	if err == nil {
-		s.rt.AnswersThroughItself(to)
+		s.rt.AnswersThroughItself(to, person)
 	}
 	return said, err
 }
@@ -434,12 +439,12 @@ func (s *Server) fromItself(ctx context.Context, to, body string) error {
 	return err
 }
 
-// Connect opens the chat with an agent on the page of the person, when it shows that with Agenity.
+// Connect opens the chat with an agent on the page of the person who asks, when it shows that with Agenity.
 func (a above) Connect(_ context.Context, agent string) (any, error) {
 	if is, known := a.s.rt.Standing(agent); !known || is.Itself() {
 		return nil, fmt.Errorf("there is no agent with the name %q. agenity.projects names all of them", agent)
 	}
-	a.s.rt.RecordEvent(runtime.Event{Kind: "connect", Actor: runtime.Itself, Body: "opens the chat with " + agent, Meta: map[string]any{"agent": agent}})
+	a.s.rt.RecordEvent(runtime.Event{Kind: "connect", Actor: runtime.Itself, Body: "opens the chat with " + agent, Person: a.s.rt.ItselfSpeaksFor(), Meta: map[string]any{"agent": agent}})
 	return map[string]any{"ok": true, "note": "Their page shows the chat with " + agent + " now. What they write there goes to it directly."}, nil
 }
 
@@ -476,7 +481,8 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, 
 	if account == "" {
 		return nil, errors.New("no Git account is connected. The person connects one in the settings under Accounts")
 	}
-	_, words, _ := s.rt.PassesOn()
+	by, words, _ := s.rt.PassesOn()
+	ctx = s.inNameOf(ctx, by.Person)
 	ended := s.rt.SetsGoing("begun the project " + cmp.Or(asName(strings.TrimSuffix(path.Base(repository), ".git")), asName(name)))
 	var stays []string
 	defer func() { ended(err, stays...) }()
@@ -516,7 +522,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, 
 	if err != nil {
 		return nil, fmt.Errorf("the lead of %s does not start: %s", made, plain(err))
 	}
-	s.rt.AnswersThroughItself(info.Name)
+	s.rt.AnswersThroughItself(info.Name, by.Person)
 	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": best.Model, "note": "The lead has the goal and starts now. What it tells the person comes to you."}, nil
 }
 

@@ -44,6 +44,10 @@ type Plan struct {
 	// Heard is when the person wrote to the lead first since it proposed this plan. Before that
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
+	// Voices are the people who have written to the lead since then, by their ID, and By is whose yes it was. ""
+	// is the first person, also where a version before has written the plan down.
+	Voices []string `json:"voices,omitempty"`
+	By     string   `json:"by,omitempty"`
 	// Term is the number of its lead. It only grows: each one that takes over gets the next.
 	Term int `json:"term,omitempty"`
 
@@ -99,6 +103,7 @@ func (r *Runtime) ProposePlan(by Caller, p Plan) error {
 	}
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
 	p.State, p.At, p.Before, p.Term = PlanWaits, time.Now().UTC(), d.plan.holds(), d.plan.Term
+	p.Heard, p.Voices, p.By = time.Time{}, nil, "" // whatever the lead says about that
 	return r.planLocked(d, &p)
 }
 
@@ -196,24 +201,27 @@ func (r *Runtime) modelFor(program, model string) (string, error) {
 	return model, c.Programs[i].takes(c.Providers, model)
 }
 
-// PersonSaid notes that the person has written to an agent, in the conversation or in its
+// PersonSaid notes that a person has written to an agent, in the conversation or in its
 // terminal. It is named by its name or by the ID of its run.
-func (r *Runtime) PersonSaid(agent string) {
+func (r *Runtime) PersonSaid(agent, person string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(agent)
 	if info := r.info[agent]; info != nil {
 		d = r.desired[info.AgentID]
 	}
-	if d != nil && d.through {
-		d.through = false // they speak with it directly again
+	if d != nil && slices.Contains(d.through, person) {
+		d.through = without(d.through, person) // they speak with it directly again
 		_ = r.saveLocked(d)
 	}
-	if d == nil || d.plan == nil || d.plan.State != PlanWaits || !d.plan.Heard.IsZero() {
+	if d == nil || d.plan == nil || d.plan.State != PlanWaits || slices.Contains(d.plan.Voices, person) {
 		return
 	}
 	p := *d.plan
-	p.Heard = time.Now().UTC()
+	if p.Heard.IsZero() {
+		p.Heard = time.Now().UTC()
+	}
+	p.Voices = append(slices.Clone(p.Voices), person)
 	if err := r.planLocked(d, &p); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: the answer to the plan of %q cannot be noted: %v\n", d.spec.Name, err)
 	}
@@ -222,8 +230,8 @@ func (r *Runtime) PersonSaid(agent string) {
 // AnswerPlan is what the person said to the plan of a lead, as the lead understood it: yes,
 // also with other numbers (0 leaves the one of the plan, and more money is another plan), or no. Whether it was a yes is the
 // judgement of the lead. That the person said something at all since they could know the plan is
-// not: Agenity has seen it.
-func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd float64) (Plan, error) {
+// not: Agenity has seen it. who is the name of the person, see whoAnswers.
+func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int, usd float64) (Plan, error) {
 	most := r.Setup().MostTogether()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -239,11 +247,18 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 		return Plan{}, errors.New("said: what did the person say, in their own words?")
 	}
 	p := *d.plan
+	var err error
+	if p.By, err = r.whoAnswers(&p, who); err != nil {
+		return Plan{}, err
+	}
 	if p.At = time.Now().UTC(); !yes {
 		if p.State = PlanNone; p.Before != nil {
-			term := p.Term
+			term, no := p.Term, p.By
 			p = *p.Before
 			p.Term = term
+			err = r.planLocked(d, new(p))
+			p.By = no
+			return p, err
 		}
 		return p, r.planLocked(d, &p)
 	}

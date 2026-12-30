@@ -186,12 +186,33 @@ func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// afterwards ends what a person who was taken out has here, beside their sessions: their phones, and what Agenity
+// was about to do on their word. What they wrote stays, and so do their subscriptions: agents work on them, until
+// the first person removes one.
+func (s *Server) afterwards(id string) {
+	for _, phone := range s.People.Of(people.Phone, id) {
+		if s.Phones != nil {
+			if _, err := s.Phones.Remove(phone); err != nil {
+				fmt.Fprintf(os.Stderr, "[phones] one is out, but it cannot be noted: %v\n", err)
+				continue // whose it was stays written down, and that lets it in nowhere
+			}
+		}
+		s.People.Disown(people.Phone, phone)
+	}
+	if s.rt != nil {
+		s.rt.PersonLeft(id)
+		s.points.forget(s.rt.StateDir(), id)
+	}
+}
+
 func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	switch err := s.People.TakeOut(id); {
-	case errors.Is(err, people.ErrNobody), errors.Is(err, people.ErrFirst):
+	err := s.People.TakeOut(id)
+	if errors.Is(err, people.ErrNobody) || errors.Is(err, people.ErrFirst) {
 		return err
-	case err != nil:
+	}
+	s.afterwards(id)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, but it cannot be written down: %v\n", err)
 		return refused{http.StatusInternalServerError, "They are out, but only until Agenity starts again: it cannot be written down. The log says why."}
 	}

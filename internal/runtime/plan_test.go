@@ -35,11 +35,11 @@ func houseWith(t *testing.T, coder string) *Runtime {
 
 // answers is the lead's note of what the person has just said to its plan.
 func answers(r *Runtime, yes bool, together int, usd float64) (Plan, error) {
-	r.PersonSaid("lead")
+	r.PersonSaid("lead", "")
 	r.mu.Lock()
 	id := r.wantedLocked("lead").id
 	r.mu.Unlock()
-	return r.AnswerPlan(Caller{ID: id, Name: "lead"}, yes, "their words", together, usd)
+	return r.AnswerPlan(Caller{ID: id, Name: "lead"}, yes, "their words", "", together, usd)
 }
 
 // Up to three helpers are small work: the lead asks nobody. The setting of the person is above all.
@@ -82,8 +82,8 @@ func TestAYesIsAWordOfThePerson(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
 	plan := Plan{How: "x", Together: 4, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}
-	r.PersonSaid("lead") // before there is a plan
-	if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) {
+	r.PersonSaid("lead", "") // before there is a plan
+	if _, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); !errors.Is(err, ErrPlan) {
 		t.Errorf("a yes to no plan: %v", err)
 	}
 	_, run := r.Get("lead")
@@ -91,18 +91,18 @@ func TestAYesIsAWordOfThePerson(t *testing.T) {
 		if err := r.ProposePlan(lead, plan); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "written nothing") {
+		if _, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), "written nothing") {
 			t.Errorf("the person has said nothing, and the lead has a yes: %v", err)
 		}
-		r.PersonSaid("nobody")
-		r.PersonSaid(by)
-		if _, err := r.AnswerPlan(lead, true, " ", 0, 0); err == nil {
+		r.PersonSaid("nobody", "")
+		r.PersonSaid(by, "")
+		if _, err := r.AnswerPlan(lead, true, " ", "", 0, 0); err == nil {
 			t.Error("a yes without a word")
 		}
-		if _, err := r.AnswerPlan(lead, true, "yes, but with 60", 60, 0); err == nil {
+		if _, err := r.AnswerPlan(lead, true, "yes, but with 60", "", 60, 0); err == nil {
 			t.Error("more than the settings allow")
 		}
-		if p, err := r.AnswerPlan(lead, true, "yes", 0, 0); err != nil || p.State != PlanApproved || p.Together != 4 || p.USD != 3 {
+		if p, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); err != nil || p.State != PlanApproved || p.Together != 4 || p.USD != 3 {
 			t.Errorf("yes, named by %s: %+v, %v", by, p, err)
 		}
 	}

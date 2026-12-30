@@ -1,11 +1,13 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -34,10 +36,20 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	changes := id != "" && sub == "" && (r.Method == http.MethodPatch || r.Method == http.MethodDelete)
 	switch {
 	case id == "" && r.Method == http.MethodGet:
 		all, byItself := s.rt.Subscriptions()
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself})
+		owners := map[string]string{} // the names of the others
+		for _, one := range all {
+			if name := s.notMe(r.Context(), s.ownerOf(people.Subscription, one.ID)); name != "" {
+				owners[one.ID] = name
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself, "owners": owners})
+		return
+	case changes && !s.mayChange(r.Context(), id):
+		notTheirs(w)
 		return
 	case id == "" && body.HandOver != nil:
 		err = s.rt.HandsOver(*body.HandOver)
@@ -52,7 +64,9 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.rt.NameClaudeAccount(id, name)
 	case id != "" && sub == "" && r.Method == http.MethodDelete:
-		err = s.rt.RemoveClaudeAccount(id)
+		if err = s.rt.RemoveClaudeAccount(id); err == nil && s.People != nil {
+			s.People.Disown(people.Subscription, id)
+		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -62,6 +76,24 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+// mayChange says whether who asks may do something with a subscription: it is theirs, or this is their Agenity. The agents
+// work on all of them, whoever connected them.
+func (s *Server) mayChange(ctx context.Context, id string) bool {
+	return s.People == nil || askedBy(ctx).first || s.mine(ctx, people.Subscription, id)
+}
+
+func notTheirs(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "Somebody else has connected this one. They can change it, or the person whose Agenity this is."})
+}
+
+// owns notes that who asks has connected a subscription.
+func (s *Server) owns(ctx context.Context, id string) error {
+	if s.People == nil {
+		return nil
+	}
+	return s.People.Own(people.Subscription, id, s.me(ctx))
 }
 
 func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +109,16 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
+		if body.Account != "" && !s.mayChange(r.Context(), body.Account) {
+			notTheirs(w)
+			return
+		}
 		l, err := s.rt.StartLogin(body.Kind, body.Account)
+		if err == nil && body.Account == "" {
+			if err = s.owns(r.Context(), l.Account); err != nil {
+				l.End()
+			}
+		}
 		if err != nil {
 			refuseAccount(w, err)
 			return
@@ -86,7 +127,7 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := s.rt.ClaudeLogin(id)
-	if l == nil {
+	if l == nil || !s.mayChange(r.Context(), l.Account) { // in the window stands a sign-in
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This window has ended. Start again."})
 		return
 	}

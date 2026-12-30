@@ -172,7 +172,7 @@ func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
 	t.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[agenity-itself] %s/%s answers for now\n", s.provider.ID, s.model.ID)
 	if !told {
-		r.HumanInbox(Itself, paidByUse(what, s, helps))
+		r.itselfTells(t.speaksWith(), paidByUse(what, s, helps))
 	}
 	r.typeToItself()
 	return true
@@ -233,19 +233,19 @@ func (r *Runtime) answersInstead() {
 		return
 	}
 	heard, ask := t.nextTurnLocked(projects), t.hooks.Instead
-	told := t.instead.told || chosen
+	told, whose, answers := t.instead.told || chosen, t.nowLocked(), t.speaksWithLocked()
 	t.instead.answers, t.instead.missed, t.instead.on = true, true, s
 	t.instead.told = t.instead.told || !chosen
 	t.notesLocked("on", s.shownModel())
 	t.notesLocked("hears", turnText(t.now, "")) // the projects are for the model alone
 	t.mu.Unlock()
 	if !told { // nobody has refused: there is no subscription, or the program does not run
-		r.HumanInbox(Itself, paidByUse(strings.TrimSuffix(what, ".")+".", s, ""))
+		r.itselfTells(answers, paidByUse(strings.TrimSuffix(what, ".")+".", s, ""))
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), mostTurn)
 		defer cancel()
-		words, err := ask(ctx, heard)
+		words, err := ask(ctx, whose, heard)
 		if err == nil {
 			t.mu.Lock()
 			t.notesLocked("says", words)
@@ -277,7 +277,7 @@ func (r *Runtime) answersInstead() {
 			if left != "" {
 				says = strings.TrimSuffix(says, ".") + ". " + left
 			}
-			r.HumanInbox(Itself, says)
+			r.itselfTells(now[0].Person, says)
 		}
 	}()
 }
@@ -309,7 +309,7 @@ func (r *Runtime) leavesChosen(s modelSource, err error) bool {
 		if !runs {
 			on = next.shownModel() + ", which is paid by use"
 		}
-		r.HumanInbox(Itself, fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s. For now I answer on %s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
+		r.itselfTells(t.speaksWith(), fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s. For now I answer on %s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
 	}
 	r.wakeItself()
 	return true

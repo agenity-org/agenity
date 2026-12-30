@@ -37,6 +37,9 @@ var itselfID = uuid.NewSHA1(uuid.NameSpaceDNS, []byte("itself.agenity")).String(
 // itselfFolder is the name of the empty folder that it runs in.
 const itselfFolder = "agenity-itself"
 
+// OfItself says whether Claude Code keeps the conversations of Agenity itself in a folder of this name.
+func OfItself(folder string) bool { return strings.HasSuffix(folder, "-"+itselfFolder) }
+
 // isItself says whether nobody else can have this name. It may differ in its letters' size only
 // from what a person would take for Agenity.
 func isItself(name string) bool { return strings.EqualFold(name, Itself) }
@@ -49,28 +52,33 @@ type Heard struct {
 	Told bool   // the agent told this to the person, who had asked it through Agenity
 	Text string
 	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
+	// Person is the ID of who says it, or of whom it was told to. "" is the first one, see people.go.
+	Person string
 }
 
 // forPerson says whether the person waits for what Agenity says about it.
 func (h Heard) forPerson() bool { return h.From == "" || h.Told }
 
 // sameTurn says whether Agenity hears both at once.
-func (h Heard) sameTurn(o Heard) bool { return h.From == o.From && h.Told == o.Told }
+func (h Heard) sameTurn(o Heard) bool {
+	return h.From == o.From && h.Told == o.Told && h.Person == o.Person
+}
 
-// ItselfHooks is what Agenity itself needs of the rest of the program.
+// ItselfHooks is what Agenity itself needs of the rest of the program. person is the one whose conversation it
+// is, NoPerson when it is that with the agents.
 type ItselfHooks struct {
 	// Runs says on what: a program and a model. ok is false while there is no account for one.
 	Runs func() (program, model string, ok bool)
 	// Briefing is what it has to know at a start.
-	Briefing func() string
+	Briefing func(person string) string
 	// Projects is what the tool projects shows at this moment, in short and in one line of JSON. It
 	// goes along with what the person says. nil where nobody knows it.
-	Projects func() string
+	Projects func(person string) string
 	// Answer gives an agent of a project the answer to what it wrote to Agenity.
 	Answer func(agent, text string)
 	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
 	// nil where nobody lets it.
-	Instead func(ctx context.Context, heard string) (words string, err error)
+	Instead func(ctx context.Context, person, heard string) (words string, err error)
 }
 
 // itself is what the daemon knows about that agent. One message after the other is typed: so it is
@@ -80,30 +88,43 @@ type itself struct {
 	takes  sync.Mutex // whoever takes the next message, from the look at the projects on. It comes before both mu
 	mu     sync.Mutex
 	hooks  ItselfHooks
+	people People  // nil while there is one
+	with   string  // whose conversation it is, see startsWith
 	waits  []Heard // not typed yet
 	now    []Heard // what it answers at the moment
 	since  time.Time
-	ends   bool     // this conversation is over, and nothing more is typed into it
-	did    *did     // what it has set going in this turn
-	broken []string // for the person: what is left of the turns that broke off after that
-	words  []string // of the person since something was passed on
-	used   bool     // words were passed on: the next ones are about something new
-	typed  int      // how many letters its conversation has
-	why    string   // it does not run, and why
+	ends   bool             // this conversation is over, and nothing more is typed into it
+	did    *did             // what it has set going in this turn
+	broken []leftOver       // what is left of the turns that broke off after that
+	said   map[string]*said // by each person
+	typed  int              // how many letters its conversation has
+	why    string           // it does not run, and why
 
-	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
-	instead instead         // it answers on another model for a while
-	anew    bool            // the person wants a new conversation, on what they have chosen
-	left    string          // for the person: why it leaves the subscription of its maker for that of another one
-	guest   bool            // it runs at another maker than the person has chosen, and they know it
-	steps   []ItselfStep    // what it did without a program
-	clock   *time.Location  // of the person, nil while nobody has said it
-	shown   string          // the projects, as this conversation has got them last
+	refused map[string]bool           // the subscriptions on which its model gave no answer since the last one
+	instead instead                   // it answers on another model for a while
+	anew    bool                      // the person wants a new conversation, on what they have chosen
+	left    string                    // for the person: why it leaves the subscription of its maker for that of another one
+	guest   bool                      // it runs at another maker than the person has chosen, and they know it
+	steps   []ItselfStep              // what it did without a program
+	clocks  map[string]*time.Location // of each person, none while nobody has said it
+	shown   string                    // the projects, as this conversation has got them last
 }
+
+// said are the words of a person since something was passed on.
+type said struct {
+	words []string
+	used  bool // some were passed on: the next ones are about something new
+}
+
+// leftOver is what a person hears of a turn that broke off.
+type leftOver struct{ person, text string }
 
 // did is what one turn has set going, each in words that go on after "I have". Every turn has its
 // own: a tool can take longer than its turn, and then it notes nothing for the next one.
-type did struct{ what []string }
+type did struct {
+	what   []string
+	person string
+}
 
 func (d *did) some() bool { return d != nil && len(d.what) > 0 }
 
@@ -190,14 +211,15 @@ func (r *Runtime) keepItself() {
 		}
 		lost, t.now = t.now, nil
 	}
-	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
+	other := len(t.now) == 0 && len(t.waits) > 0 && t.whoseLocked(t.waits[0]) != t.with
+	anew = hangs || idle && (leaves || moves || t.typed > mostTalk) || (t.instead.missed || other) && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
 		_ = r.beginItselfAnew(d)
 		what := fmt.Sprintf("My model has not answered for %d seconds, and nobody told me why.", int(mostTurn.Seconds()))
 		if hangs && !r.goesInstead(lost, what, "") && left != "" {
-			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. "+left)
+			r.itselfTells(lost[0].Person, "[failure] "+what+" I have begun anew. "+left)
 		}
 		return
 	}
@@ -224,7 +246,7 @@ func (r *Runtime) startItself() {
 	}
 	_, _, err := r.Spawn(SpawnSpec{
 		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
-		StatSheet: AgentStatSheet{ModelTier: model},
+		StatSheet: AgentStatSheet{ModelTier: model}, with: t.startsWith(),
 	})
 	if errors.Is(err, ErrBusy) {
 		return // the one before it is still being stopped, and the next look starts it
@@ -249,7 +271,7 @@ func (r *Runtime) startItself() {
 		why = r.whyItLeaves(lacks, "rate_limit")
 	}
 	program, model = r.shown(Choice{program, model})
-	r.HumanInbox(Itself, fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
+	r.itselfTells(t.speaksWith(), fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
 }
 
 func (r *Runtime) whyItLeaves(on, reason string) string {
@@ -349,22 +371,25 @@ func (r *Runtime) ItselfState() (on, runs bool, why string) {
 
 // ─── what it hears ───────────────────────────────────────────────
 
-// PersonIsAt notes how many minutes the clock of the person is ahead of UTC. The daemon can run
+// PersonIsAt notes how many minutes the clock of a person is ahead of UTC. The daemon can run
 // anywhere, so their page and their phone say it with each message.
-func (r *Runtime) PersonIsAt(minutes int) {
+func (r *Runtime) PersonIsAt(person string, minutes int) {
 	if minutes < -12*60 || minutes > 14*60 {
 		return // no clock is that far away
 	}
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
-	r.itself.clock = time.FixedZone("", minutes*60)
+	if r.itself.clocks == nil {
+		r.itself.clocks = map[string]*time.Location{}
+	}
+	r.itself.clocks[person] = time.FixedZone("", minutes*60)
 }
 
 // PersonsClock is what time it is now where the person is, in UTC while nobody knows where.
-func (r *Runtime) PersonsClock() time.Time {
+func (r *Runtime) PersonsClock(person string) time.Time {
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
-	return time.Now().In(cmp.Or(r.itself.clock, time.UTC))
+	return time.Now().In(cmp.Or(r.itself.clocks[person], time.UTC))
 }
 
 // OnTheClock is such a time as Agenity itself gets it. "UTC" alone says that nobody knows the zone.
@@ -388,12 +413,17 @@ func (r *Runtime) HearsItself(h Heard) {
 	t := &r.itself
 	t.mu.Lock()
 	if h.From == "" {
-		if t.used {
-			t.words, t.used = nil, false
+		is := t.said[h.Person]
+		if is == nil || is.used {
+			is = &said{}
 		}
-		if t.words = append(t.words, h.Text); len(t.words) > mostPersonWords {
-			t.words = t.words[len(t.words)-mostPersonWords:]
+		if is.words = append(is.words, h.Text); len(is.words) > mostPersonWords {
+			is.words = is.words[len(is.words)-mostPersonWords:]
 		}
+		if t.said == nil {
+			t.said = map[string]*said{}
+		}
+		t.said[h.Person] = is
 		at := slices.IndexFunc(t.waits, func(o Heard) bool { return o.From != "" })
 		if at < 0 {
 			at = len(t.waits)
@@ -460,33 +490,13 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 	task := d.workingTask(msg)
 	task.Status.State = a2a.TaskStateCompleted
 	d.persistTask(ctx, msg, task, "message/send")
-	h := Heard{Text: text, At: d.rt.PersonsClock()}
+	h := Heard{Text: text, At: d.rt.PersonsClock(msg.Person), Person: msg.Person}
 	if !IsPerson(msg.From) {
 		is, _ := d.rt.Standing(msg.From)
 		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
 	}
 	d.rt.HearsItself(h)
 	return task, nil
-}
-
-// AnswersThroughItself notes that the person has written to this agent through Agenity itself:
-// until they write to it directly, Agenity hears what it tells them and tells them in short.
-func (r *Runtime) AnswersThroughItself(agent string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if d := r.wantedLocked(agent); d != nil && !d.through {
-		d.through = true
-		_ = r.saveLocked(d)
-	}
-}
-
-// ToldThroughItself says whether Agenity itself tells the person what this agent writes to them.
-func (r *Runtime) ToldThroughItself(agent string) bool {
-	_, runs, _ := r.ItselfState()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	d := r.wantedLocked(agent)
-	return runs && d != nil && d.through
 }
 
 // typeToItself types the next message when the turn before is over.
@@ -518,6 +528,10 @@ func (r *Runtime) takesTurn() (id, text string) {
 	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.anew || t.instead.missed {
 		return "", "" // it hears them when it runs and has answered
 	}
+	if t.whoseLocked(t.waits[0]) != r.desired[itselfID].spec.with {
+		r.wakeItself() // for somebody else it begins a conversation of their own
+		return "", ""
+	}
 	if projects == t.shown {
 		projects = "" // this conversation has it already
 	} else if t.waits[0].From == "" {
@@ -533,10 +547,13 @@ func (r *Runtime) takesTurn() (id, text string) {
 func (t *itself) looksAtProjects() (projects string, ok bool) {
 	t.mu.Lock()
 	ok = len(t.now) == 0 && len(t.waits) > 0
-	look := t.hooks.Projects
+	look, whose := t.hooks.Projects, NoPerson
+	if ok {
+		whose = t.whoseLocked(t.waits[0])
+	}
 	t.mu.Unlock()
 	if ok && look != nil {
-		projects = look()
+		projects = look(whose)
 	}
 	return projects, ok
 }
@@ -560,7 +577,7 @@ func (t *itself) hearsAgainLocked() {
 	}
 	if len(t.now) > 0 && t.did.some() {
 		if t.now[0].forPerson() {
-			t.broken = append(t.broken, t.leftLocked(""))
+			t.broken = append(t.broken, leftOver{t.now[0].Person, t.leftLocked("")})
 		}
 		t.now = nil
 	}
@@ -581,7 +598,7 @@ func (r *Runtime) tellsWhatBrokeOff() {
 	t.mu.Unlock()
 	r.mu.Unlock()
 	for _, left := range broke {
-		r.HumanInbox(Itself, "[note] "+left)
+		r.itselfTells(left.person, "[note] "+left.text)
 	}
 }
 
@@ -609,7 +626,7 @@ func (t *itself) nextTurnLocked(projects string) string {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
-	t.since, t.did = time.Now(), &did{}
+	t.since, t.did = time.Now(), &did{person: t.now[0].Person}
 	if t.now[0].From != "" {
 		projects = ""
 	}
@@ -710,7 +727,7 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 		return false
 	}
 	if now[0].forPerson() {
-		r.HumanInbox(Itself, words)
+		r.itselfTells(now[0].Person, words)
 		return true
 	}
 	if !passed && answer != nil { // else that agent hears from whom it was passed on to
@@ -803,7 +820,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	t.now = nil
 	t.mu.Unlock()
 	if now[0].forPerson() {
-		r.HumanInbox(Itself, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
+		r.itselfTells(now[0].Person, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
 	}
 }
 
@@ -902,7 +919,10 @@ func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 		}
 		return by, words, true
 	}
-	return by, slices.Clone(t.words), true
+	if is := t.said[by.Person]; is != nil {
+		words = slices.Clone(is.words)
+	}
+	return by, words, true
 }
 
 // SetsGoing notes what a tool of Agenity is about to do about what it hears, in words that go on
@@ -921,14 +941,16 @@ func (r *Runtime) SetsGoing(what string) (ended func(err error, stays ...string)
 	return func(err error, stays ...string) {
 		t.mu.Lock()
 		if err == nil {
-			t.used = true
+			if is := t.said[turn.person]; is != nil {
+				is.used = true
+			}
 		} else if at := slices.Index(turn.what, what); at >= 0 {
 			turn.what = slices.Replace(turn.what, at, at+1, stays...)
 		}
 		over := t.did != turn || len(t.now) == 0
 		t.mu.Unlock()
 		if err != nil && over && waits { // else the model hears it, and says it
-			r.HumanInbox(Itself, fmt.Sprintf("[failure] I have not %s after all: %v", what, err))
+			r.itselfTells(turn.person, fmt.Sprintf("[failure] I have not %s after all: %v", what, err))
 		}
 	}
 }
@@ -941,6 +963,6 @@ const mayAll = "--dangerously-skip-permissions"
 // itselfArgs are what it gets instead of the freedom of every other agent (mayAll): no tool but
 // those of Agenity, all else is refused without a question, and nothing counts of what a person or
 // a repository has set for other agents.
-func (r *Runtime) itselfArgs() []string {
-	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing()}
+func (r *Runtime) itselfArgs(person string) []string {
+	return []string{"--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__agenity__*", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--system-prompt", r.itself.hooks.Briefing(person)}
 }

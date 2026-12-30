@@ -47,7 +47,7 @@ func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
 	}
 	calls, answers := make(chan asked, 9), make(chan string, 9)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(ctx context.Context, heard string) (string, error) {
+	r.itself.hooks.Instead = func(ctx context.Context, _, heard string) (string, error) {
 		by, words, _ := r.PassesOn()
 		calls <- asked{heard, by.From, words}
 		select {
@@ -146,7 +146,7 @@ func refusesSoon(t *testing.T) (p *place, r *Runtime, asked chan string, two fun
 	r = itselfAt(t, p)
 	asked = make(chan string, 9)
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(_ context.Context, heard string) (string, error) {
+	r.itself.hooks.Instead = func(_ context.Context, _, heard string) (string, error) {
 		asked <- heard
 		return "It is well.", nil
 	}
@@ -222,8 +222,8 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
-				Instead: func(context.Context, string) (string, error) { return "Hello.", nil }}
+			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+				Instead: func(context.Context, string, string) (string, error) { return "Hello.", nil }}
 			r.keepItself()
 			if !r.HasItself() {
 				t.Fatal("Agenity itself is not here")
@@ -253,8 +253,8 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse, asked := map[string]bool{"big": true}, make(chan string, 9)
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
-		Instead: func(_ context.Context, heard string) (string, error) {
+	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+		Instead: func(_ context.Context, _, heard string) (string, error) {
 			on, err := r.InsteadCall()
 			if err != nil {
 				return "", err
@@ -291,7 +291,7 @@ func TestAnUnmarkedModelIsNotAskedBesideASubscription(t *testing.T) {
 	openModels(t, "")
 	r := itselfAt(t, newPlace(t))
 	r.itself.mu.Lock()
-	r.itself.hooks.Instead = func(context.Context, string) (string, error) { return "Hello.", nil }
+	r.itself.hooks.Instead = func(context.Context, string, string) (string, error) { return "Hello.", nil }
 	r.itself.mu.Unlock()
 	if r.canInstead() {
 		t.Error("a model that nobody has chosen could answer")

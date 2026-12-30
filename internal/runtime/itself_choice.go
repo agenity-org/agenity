@@ -300,6 +300,8 @@ type ItselfStep struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"` // "on" the model that answers, "hears", "uses" a tool, "gets" what that says, "says" its last words, "fails"
 	Text string    `json:"text"`
+
+	person string // in whose conversation
 }
 
 const (
@@ -318,15 +320,15 @@ func (t *itself) notesLocked(kind, text string) {
 	if long := []rune(text); len(long) > mostStepText {
 		text = string(long[:mostStepText]) + " … (cut here)"
 	}
-	t.steps = append(t.steps, ItselfStep{time.Now(), kind, text})
+	t.steps = append(t.steps, ItselfStep{time.Now(), kind, text, t.nowLocked()})
 	if over := len(t.steps) - mostSteps; over > 0 {
 		t.steps = slices.Clone(t.steps[over:])
 	}
 }
 
-// ItselfSteps are the last ones, the oldest first.
-func (r *Runtime) ItselfSteps() []ItselfStep {
+// ItselfSteps are the last ones that a person may see, the oldest first: those for them, and those for agents.
+func (r *Runtime) ItselfSteps(person string) []ItselfStep {
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
-	return slices.Clone(r.itself.steps)
+	return slices.DeleteFunc(slices.Clone(r.itself.steps), func(s ItselfStep) bool { return s.person != person && s.person != NoPerson })
 }

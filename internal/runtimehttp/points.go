@@ -12,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Who speaks says one thing after the other, and an agent in the middle of a step loses its thread
@@ -25,7 +23,12 @@ type point struct {
 	Words []string  `json:"words"`
 	Short string    `json:"short"`
 	At    time.Time `json:"at"`
+	// Person is who has said it, "" for the first one.
+	Person string `json:"person,omitempty"`
 }
+
+// waiter is an agent for which something waits that one person has said. Each person's arrives as a message of theirs.
+type waiter struct{ to, person string }
 
 // points lie in one small file, so that nothing that was said is lost with a restart.
 type points struct {
@@ -48,7 +51,7 @@ func (p *points) add(dir, to string, one point) error {
 	p.loadLocked(dir)
 	before := p.kept[to]
 	after := slices.Clone(before)
-	if last := len(after) - 1; last >= 0 && slices.Equal(after[last].Words, one.Words) {
+	if last := len(after) - 1; last >= 0 && after[last].Person == one.Person && slices.Equal(after[last].Words, one.Words) {
 		after[last].Short += " " + one.Short
 	} else {
 		after = append(after, one)
@@ -61,37 +64,57 @@ func (p *points) add(dir, to string, one point) error {
 	return err
 }
 
-// take gives all points of an agent, and they are gone here.
-func (p *points) take(dir, to string) []point {
+// take gives all points of one person for an agent, and they are gone here.
+func (p *points) take(dir string, of waiter) (all []point) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
-	all := p.kept[to]
+	var others []point
+	for _, one := range p.kept[of.to] {
+		if one.Person == of.person {
+			all = append(all, one)
+		} else {
+			others = append(others, one)
+		}
+	}
 	if len(all) == 0 {
 		return nil
 	}
-	delete(p.kept, to)
+	if p.kept[of.to] = others; len(others) == 0 {
+		delete(p.kept, of.to)
+	}
 	if err := p.saveLocked(dir); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-itself] what is handed over cannot be taken off the list: %v\n", err)
 	}
 	return all
 }
 
-// waiting is since when the first point of each agent waits, and what they say in short.
-func (p *points) waiting(dir string) (since map[string]time.Time, short map[string][]string) {
+// waiting is since when the first of the points waits, and what they say in short.
+func (p *points) waiting(dir string) (since map[waiter]time.Time, short map[waiter][]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadLocked(dir)
-	since, short = map[string]time.Time{}, map[string][]string{}
+	since, short = map[waiter]time.Time{}, map[waiter][]string{}
 	for name, all := range p.kept {
-		for i, one := range all {
-			if i == 0 {
-				since[name] = one.At
+		for _, one := range all {
+			of := waiter{name, one.Person}
+			if _, had := since[of]; !had {
+				since[of] = one.At
 			}
-			short[name] = append(short[name], one.Short)
+			short[of] = append(short[of], one.Short)
 		}
 	}
 	return since, short
+}
+
+// forget is for a person who was taken out: nothing more goes out in their name.
+func (p *points) forget(dir, person string) {
+	since, _ := p.waiting(dir)
+	for of := range since {
+		if of.person == person {
+			p.take(dir, of)
+		}
+	}
 }
 
 func (p *points) saveLocked(dir string) error {
@@ -169,31 +192,31 @@ func (s *Server) handOverNow(ctx context.Context, now time.Time) {
 		return
 	}
 	busy := s.inAStep()
-	for to, first := range since {
-		if busy[to] && now.Sub(first) < longestStep {
+	for of, first := range since {
+		if busy[of.to] && now.Sub(first) < longestStep {
 			continue
 		}
-		if _, known := s.rt.Standing(to); !known {
-			s.points.take(s.rt.StateDir(), to)
-			s.rt.HumanInbox(runtime.Itself, fmt.Sprintf("%s is not there any more, so it did not get this: %s", to, strings.Join(short[to], " ")))
+		if _, known := s.rt.Standing(of.to); !known {
+			s.points.take(s.rt.StateDir(), of)
+			s.rt.ItselfTells(of.person, fmt.Sprintf("%s is not there any more, so it did not get this: %s", of.to, strings.Join(short[of], " ")))
 			continue
 		}
-		if err := s.handOver(ctx, to); err != nil {
-			fmt.Fprintf(os.Stderr, "[agenity-itself] what the person said did not reach %s: %v\n", to, err)
+		if err := s.handOver(ctx, of); err != nil {
+			fmt.Fprintf(os.Stderr, "[agenity-itself] what the person said did not reach %s: %v\n", of.to, err)
 		}
 	}
 }
 
-// handOver gives an agent all that waits for it. What does not arrive waits on.
-func (s *Server) handOver(ctx context.Context, to string) error {
-	all := s.points.take(s.rt.StateDir(), to)
+// handOver gives an agent all that waits for it from one person. What does not arrive waits on.
+func (s *Server) handOver(ctx context.Context, of waiter) error {
+	all := s.points.take(s.rt.StateDir(), of)
 	if len(all) == 0 {
 		return nil
 	}
-	_, err := s.fromPerson(ctx, to, oneMessage(all))
+	_, err := s.fromPerson(ctx, of.person, of.to, oneMessage(all))
 	if err != nil {
 		for _, one := range all {
-			err = errors.Join(err, s.points.add(s.rt.StateDir(), to, one))
+			err = errors.Join(err, s.points.add(s.rt.StateDir(), of.to, one))
 		}
 	}
 	return err

@@ -243,8 +243,10 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
-	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
-	read        readMarks              // see chats.go
+	talks       talksAloud             // see speechBegins
+	read        readMarks              // of the first person, see chats.go
+	readMu      sync.Mutex             // for readOf
+	readOf      map[string]*readMarks  // of the others
 	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 }
@@ -633,8 +635,8 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 		cmd.Dir = req.Cwd
 		_, _ = cmd.CombinedOutput() // ignore "remote already exists"
 	}
-	s.rt.RecordEvent(runtime.Event{
-		Kind: "git_setup", Actor: "operator",
+	s.record(r.Context(), runtime.Event{
+		Kind: "git_setup",
 		Body: fmt.Sprintf("git setup in %q (mode=%s, remote=%q)", req.Cwd, req.Mode, req.Remote),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -728,8 +730,8 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.discovery.Forget(p.ID) // what an earlier token saw
-		s.rt.RecordEvent(runtime.Event{
-			Kind: "git_provider_registered", Actor: "operator",
+		s.record(r.Context(), runtime.Event{
+			Kind: "git_provider_registered",
 			Body: fmt.Sprintf("registered git provider %q (%s)", p.Name(), req.Kind),
 		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": p.ID, "login": p.Login, "name": p.Name()})
@@ -1408,7 +1410,7 @@ func (s *Server) giveMoney(w http.ResponseWriter, r *http.Request, info *runtime
 		return
 	}
 	says := fmt.Sprintf("You and those that you started may use up to $%.2f in all now. Go on where you stopped.", req.USD)
-	s.rt.RecordEvent(runtime.Event{Kind: "money_given", Actor: "operator", Body: says, Meta: map[string]any{"name": info.Name}})
+	s.record(r.Context(), runtime.Event{Kind: "money_given", Body: says, Meta: map[string]any{"name": info.Name}})
 	delivered, err := s.tell(r.Context(), info.Team, info.Name, says)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
@@ -1435,6 +1437,7 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	s.record(r.Context(), runtime.Event{Kind: "folder_trusted", Body: fmt.Sprintf("trusts the settings in %s", req.Folder)})
 	writeJSON(w, http.StatusOK, map[string]any{"trusted": req.Folder})
 }
 
@@ -1745,8 +1748,16 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) inbox(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"inbox": s.rt.Inbox()})
+func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"inbox": s.inboxOf(r.Context())})
+}
+
+// inboxOf is without what Agenity itself has told somebody else.
+func (s *Server) inboxOf(ctx context.Context) []runtime.HumanInboxEntry {
+	return slices.DeleteFunc(s.rt.Inbox(), func(e runtime.HumanInboxEntry) bool {
+		person, private := runtime.ItselfTalkOf(e.Team)
+		return private && person != s.who(ctx)
+	})
 }
 
 // inboxByID handles POST /api/v1/inbox/{id}/read — flip a single entry to read.
@@ -1761,8 +1772,8 @@ func (s *Server) inboxByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	ok := s.rt.MarkInboxRead(parts[0])
-	if !ok {
+	theirs := slices.ContainsFunc(s.inboxOf(r.Context()), func(e runtime.HumanInboxEntry) bool { return e.ID == parts[0] })
+	if !theirs || !s.rt.MarkInboxRead(parts[0]) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such message: " + parts[0]})
 		return
 	}
@@ -1775,7 +1786,12 @@ func (s *Server) inboxReadAll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	n := s.rt.MarkAllInboxRead()
+	n := 0
+	for _, e := range s.inboxOf(r.Context()) {
+		if !e.Read && s.rt.MarkInboxRead(e.ID) {
+			n++
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "marked": n})
 }
 
@@ -1826,6 +1842,8 @@ func (s *Server) latestClaudeSessionUUID(name, cwd string) string {
 // Query: ?cwd=<absolute-path> filters to one project; omit to list all.
 // Response: {sessions: [{uuid, cwd, modified, size_bytes, first_message}]}
 //
+// Those of Agenity itself are left out: no agent goes on with one, and each holds what one person has said to it.
+//
 // We read the cwd from each JSONL's first record carrying a top-level
 // `cwd` field (typically the first `type:user` record). The legacy
 // approach of decoding the directory name with "-"→"/" was broken for
@@ -1849,7 +1867,7 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []cs{}
 	for _, projDir := range entries {
-		if !projDir.IsDir() {
+		if !projDir.IsDir() || runtime.OfItself(projDir.Name()) {
 			continue
 		}
 		// The directory name is the project's canonical cwd (Claude
@@ -1906,7 +1924,7 @@ func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 	}
 	byPath := map[string]*fe{}
 	for _, d := range entries {
-		if !d.IsDir() {
+		if !d.IsDir() || runtime.OfItself(d.Name()) {
 			continue
 		}
 		// Directory name → cwd (authoritative; see claudeSessions comment).
@@ -2053,7 +2071,7 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 2 {
 		sub = parts[1]
 	}
-	if name == "" {
+	if person, private := runtime.ItselfTalkOf(name); name == "" || private && person != s.who(r.Context()) {
 		http.NotFound(w, r)
 		return
 	}
@@ -2126,8 +2144,8 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
-			s.rt.RecordEvent(runtime.Event{
-				Kind: "canon_updated", Actor: "operator",
+			s.record(r.Context(), runtime.Event{
+				Kind: "canon_updated",
 				Body: fmt.Sprintf("canon for team %q updated (%d bytes)", name, len(req.Body)),
 				Meta: map[string]any{"team": name, "bytes": len(req.Body)},
 			})
@@ -2341,8 +2359,8 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		s.rt.RecordEvent(runtime.Event{
-			Kind: "template_published", Actor: "operator",
+		s.record(r.Context(), runtime.Event{
+			Kind: "template_published",
 			Body: fmt.Sprintf("operator published template %q (%d bytes)", name, len(body)),
 			Meta: map[string]any{"template": name, "bytes": len(body)},
 		})
@@ -2400,8 +2418,8 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		s.rt.RecordEvent(runtime.Event{
-			Kind: "template_forked", Actor: "operator",
+		s.record(r.Context(), runtime.Event{
+			Kind: "template_forked",
 			Body: fmt.Sprintf("template %q forked → %q", srcName, newName),
 			Meta: map[string]any{"src": srcName, "new": newName},
 		})
@@ -2750,8 +2768,8 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		}
 		results = append(results, r)
 	}
-	s.rt.RecordEvent(runtime.Event{
-		Kind: "team_resurrected", Actor: "operator",
+	s.record(r.Context(), runtime.Event{
+		Kind: "team_resurrected",
 		Body: fmt.Sprintf("team %q resurrected from saved state (%d members)", team, len(results)),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"team": team, "members": results})
@@ -2763,7 +2781,13 @@ func (s *Server) eventsHandler(w http.ResponseWriter, r *http.Request) {
 	if l := r.URL.Query().Get("limit"); l != "" {
 		fmt.Sscanf(l, "%d", &limit)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": s.rt.Events(limit)})
+	all := []runtime.Event{}
+	for _, e := range s.rt.Events(limit) {
+		if e, ok := s.eventFor(r.Context(), e); ok {
+			all = append(all, e)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": all})
 }
 
 // eventsStream — server-sent events of every runtime event. Stays open
@@ -2788,8 +2812,10 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 
 	// Replay recent events first so the client has context.
 	for _, e := range s.rt.Events(50) {
-		b, _ := json.Marshal(e)
-		fmt.Fprintf(w, "data: %s\n\n", string(b))
+		if e, ok := s.eventFor(r.Context(), e); ok {
+			b, _ := json.Marshal(e)
+			fmt.Fprintf(w, "data: %s\n\n", string(b))
+		}
 	}
 	flusher.Flush()
 
@@ -2808,6 +2834,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 		case e, ok := <-ch:
 			if !ok {
 				return
+			}
+			if e, ok = s.eventFor(ctx, e); !ok {
+				continue
 			}
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", string(b))
@@ -2920,7 +2949,17 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		// A sign-in for Claude from a version before 0.18 is shown as an account.
-		writeJSON(w, http.StatusOK, slices.DeleteFunc(s.Vault.List(), func(c vault.CredMeta) bool { return c.Provider == "claude-oauth" }))
+		type owned struct {
+			vault.CredMeta
+			Owner string `json:"owner,omitempty"` // the name, when somebody else has connected it
+		}
+		all := []owned{}
+		for _, c := range s.Vault.List() {
+			if c.Provider != "claude-oauth" {
+				all = append(all, owned{c, s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))})
+			}
+		}
+		writeJSON(w, http.StatusOK, all)
 	case http.MethodPost:
 		var body struct {
 			ID       string `json:"id"`
@@ -2945,7 +2984,16 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if body.ID != "" && !s.mayChange(r.Context(), body.ID) {
+			notTheirs(w)
+			return
+		}
 		id, err := s.Vault.Set(body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
+		if err == nil && body.ID == "" {
+			if err = s.owns(r.Context(), id); err != nil {
+				_ = s.Vault.Delete(id)
+			}
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -2970,9 +3018,16 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id required", http.StatusBadRequest)
 		return
 	}
+	if !s.mayChange(r.Context(), id) {
+		notTheirs(w)
+		return
+	}
 	if err := s.Vault.Delete(id); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
+	}
+	if s.People != nil {
+		s.People.Disown(people.Subscription, id)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
 }
@@ -3207,6 +3262,12 @@ func (s *Server) taskByID(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.TaskStore.Get(r.Context(), id)
 	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
+		return
+	}
+	// What a person has said to Agenity itself nobody else reads.
+	var saved a2a.SavedMessage
+	if json.Unmarshal(t.InputBlob, &saved) == nil && saved.ContextID == runtime.Itself && runtime.IsPerson(saved.From) && saved.Person != s.who(r.Context()) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}

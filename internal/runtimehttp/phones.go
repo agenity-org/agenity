@@ -67,13 +67,14 @@ func (s *Server) phoneRoutes(mux router) {
 	})
 }
 
-// RingPhones rings the phones with a closed app when an agent has written to the person, until ctx
+// RingPhones rings the phones with a closed app when an agent has written to the person whose they are, until ctx
 // ends. What the person reads on the page at once does not ring.
 func (s *Server) RingPhones(ctx context.Context) {
 	news, quiet := s.transcripts.subscribe(allTeams)
 	defer quiet()
-	s.Phones.Ring() // when Agenity ended, the bell for the last message may not have rung yet
-	for last := time.Now(); ; {
+	s.Phones.Ring()                                   // when Agenity ended, the bell for the last message may not have rung yet
+	began, last := time.Now(), map[string]time.Time{} // by the person
+	for {
 		select {
 		case <-ctx.Done():
 			return
@@ -84,17 +85,31 @@ func (s *Server) RingPhones(ctx context.Context) {
 			return
 		case <-time.After(reads):
 		}
-		newest := last
-		for _, c := range s.chatList(ctx) {
-			if c.Unread > 0 && !c.Last.ByPerson && !c.Through && c.Last.At.After(newest) {
-				newest = c.Last.At
+		for person := range s.withPhones() {
+			before := last[person]
+			if before.IsZero() {
+				before = began
+			}
+			newest := before
+			for _, c := range s.chatList(s.inNameOf(ctx, person)) {
+				if c.Unread > 0 && !c.Last.ByPerson && !c.Through && c.Last.At.After(newest) {
+					newest = c.Last.At
+				}
+			}
+			if last[person] = newest; newest.After(before) {
+				s.Phones.RingThose(func(id string) bool { return s.whose(people.Phone, id) == person })
 			}
 		}
-		if newest.After(last) {
-			last = newest
-			s.Phones.Ring()
-		}
 	}
+}
+
+// withPhones are the people who have one, as who gives them, and the first person in any case.
+func (s *Server) withPhones() map[string]bool {
+	all := map[string]bool{"": true}
+	for _, one := range s.Phones.List() {
+		all[s.whose(people.Phone, one.ID)] = true
+	}
+	return all
 }
 
 // reads is how long somebody has who looks at the page.
@@ -105,7 +120,7 @@ var reads = 2 * time.Second
 // is written there counts as the word of the person whose phone it is.
 func (s *Server) ForPhones() http.Handler {
 	if s.rt != nil {
-		s.read.begin(s.rt.StateDir())
+		s.read.begin(s.rt.StateDir(), time.Now())
 	}
 	return noWayUp(s.asPhone(s.whatAPhoneAsks()))
 }

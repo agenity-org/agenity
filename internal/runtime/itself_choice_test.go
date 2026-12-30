@@ -26,10 +26,17 @@ func choosing(t *testing.T, p *place, instead func(ctx context.Context, heard st
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.itself.hooks = ItselfHooks{Answer: func(string, string) {}, Briefing: func() string { begun.Add(1); return "x" }, Instead: instead,
+	r.itself.hooks = ItselfHooks{Answer: func(string, string) {}, Briefing: func(string) string { begun.Add(1); return "x" }, Instead: withoutPerson(instead),
 		Runs: r.ItselfRuns}
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	return r, begun
+}
+
+func withoutPerson(instead func(context.Context, string) (string, error)) func(context.Context, string, string) (string, error) {
+	if instead == nil {
+		return nil
+	}
+	return func(ctx context.Context, _, heard string) (string, error) { return instead(ctx, heard) }
 }
 
 func chooses(t *testing.T, r *Runtime, program, model string) {
@@ -122,7 +129,7 @@ func TestTheLastChoiceCounts(t *testing.T) {
 	p := newPlace(t)
 	r, _ := choosing(t, p, nil)
 	chosen := false
-	r.itself.hooks.Briefing = func() string {
+	r.itself.hooks.Briefing = func(string) string {
 		if !chosen {
 			chosen = true
 			chooses(t, r, "claude-code", otherModel)
@@ -246,7 +253,7 @@ func TestThePersonChoosesAModelPaidByUse(t *testing.T) {
 		t.Errorf("it answers on %q", p.lastStart())
 	}
 	var kinds []string
-	for _, s := range r.ItselfSteps() {
+	for _, s := range r.ItselfSteps("") {
 		kinds = append(kinds, s.Kind+" "+s.Text)
 	}
 	if want := []string{"on big", "hears [the person] two", "says Paid answer", "on Quick", "hears [the person] three", "fails it answered 402: no money left."}; !slices.Equal(kinds[:min(len(kinds), 6)], want) {
@@ -265,8 +272,8 @@ func TestAChosenModelFailsAndNothingElseIsThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	fails := errors.New("it answered 500")
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
-		Instead: func(context.Context, string) (string, error) { return "Hello.", fails }}
+	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+		Instead: func(context.Context, string, string) (string, error) { return "Hello.", fails }}
 	chooses(t, r, "", "house/quick")
 	if !r.HasItself() {
 		t.Error("a model is chosen, and it is not here")

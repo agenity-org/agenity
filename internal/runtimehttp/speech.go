@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
@@ -39,15 +40,32 @@ func (s *Server) speechWay(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"listen": listen, "speak": speak})
 }
 
-// speechBegins notes that the person begins a conversation aloud on some device, and tells the pages: two of
-// them in one room would both read each answer, and each would take the voice of the other for the person.
-func (s *Server) speechBegins(w http.ResponseWriter, _ *http.Request) {
-	var since int64
-	for done := false; !done; {
-		before := s.talksSince.Load()
-		since = max(time.Now().UnixMilli(), before+1)
-		done = s.talksSince.CompareAndSwap(before, since)
+// talksAloud is when each person began the last conversation aloud.
+type talksAloud struct {
+	mu    sync.Mutex
+	since map[string]int64
+}
+
+func (t *talksAloud) of(person string) int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.since[person]
+}
+
+func (t *talksAloud) begin(person string) int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.since == nil {
+		t.since = map[string]int64{}
 	}
+	t.since[person] = max(time.Now().UnixMilli(), t.since[person]+1)
+	return t.since[person]
+}
+
+// speechBegins notes that a person begins a conversation aloud on some device, and tells the pages: two of
+// theirs in one room would both read each answer, and each would take the voice of the other for the person.
+func (s *Server) speechBegins(w http.ResponseWriter, r *http.Request) {
+	since := s.talks.begin(s.who(r.Context()))
 	s.transcripts.notify(allTeams)
 	writeJSON(w, http.StatusOK, map[string]any{"since": since})
 }
