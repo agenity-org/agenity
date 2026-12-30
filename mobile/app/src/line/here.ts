@@ -30,6 +30,10 @@ export const line: Line = {
     if (!r) throw new Error('The line broke. Please try it again.');
     return { status: r.status, text: await r.text() };
   },
+  async sound(path, kind, body, most, before) {
+    const r = await fetch(path, { method: 'POST', body: body as BodyInit, headers: { 'content-type': kind, ...(before ? { 'x-said-before': before } : {}) }, signal: AbortSignal.timeout(most) });
+    return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
+  },
   sleep() { events?.close(); up = false; },
   wake: listen,
   close() { events?.close(); heard = null; up = false; },

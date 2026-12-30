@@ -30,17 +30,18 @@ type Now = {
   progress: Record<string, Progress>;
   raci: Record<string, Raci>;
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
+  talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
   trouble: string;
 };
 
-const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, trouble: '' };
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, talks: 0, trouble: '' };
 let now: Now = NOTHING;
 const ears = new Set<() => void>();
 function change(part: Partial<Now>) {
   now = { ...now, ...part };
   for (const ear of ears) ear();
 }
-const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
+export const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
 export const state = () => now;
 /** What `pick` finds in it. It has to return the same thing while nothing has changed. */
 export function useApp<T>(pick: (now: Now) => T): T {
@@ -153,7 +154,7 @@ function paced(what: () => Promise<void>) {
   };
 }
 export const loadChats = paced(async () => {
-  try { change({ chats: (await ask<{ chats: Chat[] }>('GET', '/chats')).chats ?? [], trouble: '' }); keep(); }
+  try { const got = await ask<{ chats: Chat[]; talks?: number }>('GET', '/chats'); change({ chats: got.chats ?? [], talks: got.talks ?? 0, trouble: '' }); keep(); }
   catch (e) { change({ trouble: words(e) }); }
 });
 

@@ -111,6 +111,7 @@ in a live conversation it sends what there is after 0.8 seconds of silence, all 
 `POST /api/v1/speech/begin` notes that a conversation aloud begins on some device, and the pages where another one goes on end that.
 `POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
 (`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
+The app asks the same over its line (`Sound` in `mobile/core`), and its phone speaks where nothing comes (`mobile/app/src/voice/service.ts`).
 The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.

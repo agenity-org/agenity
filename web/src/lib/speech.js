@@ -3,6 +3,7 @@
 // because the key of the service stays there.
 import { arriving, headOf, louder, restOf, secondsOf, sized } from "./arriving.js";
 import { microphone, nameOf, throughSpeaker } from "./devices.js";
+import { breaths } from "./spoken.js";
 
 const API = "/api/v1/speech";
 const RATE = 16000;
@@ -599,27 +600,6 @@ const SILENT = 5000;
 const LETTER = 120;
 const ALONE = 30000; // instead of both, where nobody else can read
 const BUSY = 2; // seconds that a service may ask for when it is busy, where somebody else can read
-const EARLY = 80, MOST = 120; // letters of the first piece and of any other
-const PAUSES = /[,;:\u2013\u2014\u060c\u061b](?=\s)|[\uff0c\u3001\uff1b]/g; // also the Arabic and the Chinese ones
-
-/**
- * Cuts long sentences where one breathes: many services send a piece only when all of it is there. The first one is
- * short if it can be, because the person waits for it. While it is heard the next one is made.
- */
-export function breaths(pieces) {
-  const all = [];
-  const pause = (text, most) => [...text.slice(0, most + 1).matchAll(PAUSES)].map((m) => m.index + 1).filter((at) => at > 20 && at <= most).at(-1);
-  for (let text of pieces) {
-    for (;;) {
-      const at = (!all.length && text.length > EARLY && pause(text, EARLY)) || (text.length > MOST && (pause(text, MOST) || text.lastIndexOf(" ", MOST) + 1 || MOST));
-      if (!at) break;
-      all.push(text.slice(0, at).trim());
-      text = text.slice(at).trim();
-    }
-    if (text) all.push(text);
-  }
-  return all;
-}
 
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.

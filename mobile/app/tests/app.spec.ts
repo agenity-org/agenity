@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, type State } from './agenity';
+import { expect, NATURAL, test, type State } from './agenity';
 
 const CODE = 'https://hub.example/phone#' + 'A'.repeat(60);
 const box = 'chat-box';
@@ -359,6 +359,101 @@ test.describe('aloud', () => {
     await expect.poll(() => agenity.state.said.ada.at(-1).body).toBe('Go on');
   });
 
+  const made = (agenity: any) => agenity.state.made.map((m: any) => m.text);
+  const played = (page: any) => page.evaluate(() => ((globalThis as any).phoneTest.played ?? []).map((p: any) => p.text) as string[]);
+
+  test('the natural voice of Agenity reads by itself, and the next sentence is made while one is heard', async ({ app, agenity }) => {
+    agenity.state.speech.speak = NATURAL;
+    const page = await app();
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    agenity.answers('Agenity', 'It is at 23 of 40 points. **Two** tickets are in work. Kim takes the search.');
+    await expect.poll(() => played(page)).toEqual(['It is at 23 of 40 points.']);
+    await expect(page.getByTestId('live-does')).toHaveText('Tap to interrupt');
+    await expect.poll(() => made(agenity)).toEqual(['It is at 23 of 40 points.', 'Two tickets are in work.']);
+    expect(await page.evaluate(() => (globalThis as any).phoneTest.played[0]), 'the head is right, and one hears it well').toMatchObject({ whole: true, loud: true });
+    // What comes in meanwhile is read after it.
+    agenity.answers('Agenity', 'The basket is done.');
+    await ends(page);
+    await expect.poll(() => played(page)).toEqual(['It is at 23 of 40 points.', 'Two tickets are in work.']);
+    await ends(page);
+    await expect.poll(() => played(page)).toHaveLength(3);
+    await ends(page);
+    await expect.poll(async () => (await played(page)).at(-1)).toBe('The basket is done.');
+    await says(page, 'Stop, that is enough');
+    await expect(page.getByTestId('live-does')).not.toHaveText('Tap to interrupt');
+    expect(await page.evaluate(() => (globalThis as any).phoneTest.speaks), 'whoever speaks into it ends it').toBe(false);
+    expect(await said(page), 'the voice of the phone is not heard').toEqual([]);
+  });
+
+  for (const fails of ['busy', 'silent'] as const) test(`a sentence that the natural voice does not make is read by the phone: ${fails}`, async ({ app, agenity }) => {
+    agenity.state.speech.speak = NATURAL;
+    const page = await app();
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    agenity.answers('Agenity', 'It is at 23 of 40 points.');
+    await expect.poll(() => played(page)).toEqual(['It is at 23 of 40 points.']);
+    agenity.state.fails = fails;
+    agenity.answers('Agenity', 'Two tickets are in work.');
+    await ends(page);
+    await expect.poll(() => said(page), { timeout: 12_000 }).toEqual(['Two tickets are in work.']);
+    await expect(page.getByText('Agenity’s natural voice does not answer, so this phone speaks for now.')).toHaveCount(1);
+    await expect(page.getByRole('alert'), 'nothing is wrong').toHaveCount(0);
+    await ends(page);
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+  });
+
+  test('in a language that the natural voice does not speak the phone does', async ({ app, agenity, page }) => {
+    agenity.state.speech.speak = NATURAL;
+    await page.addInitScript(() => localStorage.setItem('liked', '{"tells":false,"language":"tr-TR"}'));
+    await app();
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    agenity.answers('Agenity', 'İki bilet kaldı.');
+    await expect.poll(() => said(page)).toEqual(['İki bilet kaldı.']);
+    expect(agenity.state.asked).toContain('GET /api/v1/speech');
+    expect(made(agenity)).toEqual([]);
+    await expect(page.getByText('so this phone speaks')).toHaveCount(0);
+  });
+
+  test('a conversation that begins on another device ends this one, and a tap brings it back', async ({ app, agenity }) => {
+    const page = await app(), quiet = page.getByText('You speak on another device now, so this one is quiet.');
+    const listens = () => page.evaluate(() => !!(globalThis as any).phoneTest.heard);
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect.poll(() => agenity.state.talks).toBe(1);
+    // Agenity connects them with somebody: that is the same conversation.
+    agenity.news('connect', { meta: { agent: 'ada' } });
+    agenity.answers('Agenity', 'I connect you.');
+    await expect.poll(() => said(page)).toEqual(['I connect you.']);
+    await ends(page);
+    await expect(page.getByRole('heading', { name: 'Tech Lead · bookshop' })).toBeVisible();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    expect(agenity.state.talks).toBe(1);
+
+    agenity.state.talks = 2;
+    agenity.news();
+    await expect(quiet).toBeVisible();
+    await expect.poll(listens, { message: 'nobody listens here any more' }).toBe(false);
+    agenity.answers('ada', 'The other device reads this.');
+    await page.waitForTimeout(700);
+    expect(await said(page)).toEqual(['I connect you.']);
+
+    await page.getByRole('button', { name: 'Listen again' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    await expect(quiet).toBeHidden();
+    await expect.poll(() => agenity.state.talks, { message: 'now the other device gives way' }).toBe(3);
+    await expect.poll(listens).toBe(true);
+    await page.getByRole('button', { name: 'End the conversation' }).click();
+
+    // An older Agenity does not know this, and nothing ends.
+    agenity.state.old = true;
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect.poll(() => agenity.state.asked.filter((a) => a === 'POST /api/v1/speech/begin').length).toBe(3);
+    agenity.news();
+    await page.waitForTimeout(700);
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+  });
+
   // Android shows its question over the app, and the app is in the background as long as it stands there.
   test('the question of the phone for the microphone does not end it, going away does', async ({ app }) => {
     const page = await app();
@@ -402,6 +497,23 @@ test('the settings: language, speed, and out again', async ({ app }) => {
   await page.getByRole('button', { name: 'Disconnect this phone' }).click();
   await expect(page.getByRole('heading', { name: 'Your agents, wherever you are' })).toBeVisible();
   expect(await page.evaluate(() => [localStorage.getItem('connection'), localStorage.getItem('last')])).toEqual([null, null]);
+});
+
+test('the settings say who speaks, and offer the voices of who does', async ({ app, agenity }) => {
+  const page = await app('/settings');
+  await expect(page.getByText('The voice of this phone')).toBeVisible();
+  await page.getByRole('button', { name: /^Voice/ }).click();
+  await expect(page.getByRole('radio', { name: /Anna/ })).toBeVisible();
+
+  agenity.state.speech.speak = NATURAL;
+  await app('/settings');
+  await expect(page.getByText('Agenity’s natural voice')).toBeVisible();
+  await page.getByRole('button', { name: /^Voice\s*Savannah/ }).click();
+  await expect(page.getByRole('radio', { name: 'Savannah' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /Anna/ }), 'the phone does not speak').toHaveCount(0);
+  await page.getByRole('radio', { name: 'Wyatt' }).click();
+  await expect(page.getByRole('button', { name: /^Voice\s*Wyatt/ })).toBeVisible();
+  await expect.poll(() => agenity.state.made, 'one hears how it sounds').toEqual([{ text: 'Hello, this is how I sound.', voice: 'wyatt' }]);
 });
 
 for (const width of [320, 390]) {

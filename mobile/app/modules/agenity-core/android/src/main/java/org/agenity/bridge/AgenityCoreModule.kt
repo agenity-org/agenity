@@ -51,6 +51,10 @@ class AgenityCoreModule : Module() {
       val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
       apart(promise) { now.ask(method, path, body).let { mapOf("status" to it.status.toInt(), "text" to it.text()) } }
     }
+    AsyncFunction("sound") { path: String, kind: String, before: String, body: ByteArray, most: Int, promise: Promise ->
+      val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
+      apart(promise) { now.sound(path, kind, before, body, most.toLong()).let { mapOf("status" to it.status.toInt(), "body" to (it.body ?: ByteArray(0))) } }
+    }
     Function("sleep") { newest: String -> phone?.sleep(); Closed.toBack(context, newest) }
     Function("wake") { Closed.toFront(context); phone?.wake() }
     // Messages while the app is closed, see Closed.kt.
