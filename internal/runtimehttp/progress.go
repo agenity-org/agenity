@@ -27,8 +27,10 @@ type progressTicket struct {
 func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team string) {
 	who := s.rt.Raci(team)
 	in, repo := map[string]bool{}, ""
+	var names []string
 	for _, a := range who.Who[1:] {
 		in[a.Name] = true
+		names = append(names, a.Name)
 		if is, runs := s.rt.Standing(a.Name); runs && repo == "" { // the lead is the first
 			repo = s.rt.TicketRepo(is)
 		}
@@ -40,7 +42,8 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 		More    bool                `json:"more,omitempty"` // there are older ones than these
 		Error   string              `json:"error,omitempty"`
 		Agents  []runtime.AgentCost `json:"agents"`
-	}{Repo: repo, Tickets: []progressTicket{}, Agents: []runtime.AgentCost{}}
+		Undone  []string            `json:"undone,omitempty"` // see runtime.Undone
+	}{Repo: repo, Tickets: []progressTicket{}, Agents: []runtime.AgentCost{}, Undone: s.rt.Undone(r.Context(), names)}
 	for _, a := range s.rt.Economy(runtime.Everybody()).Agents {
 		if in[a.Name] {
 			answer.Agents = append(answer.Agents, a)
