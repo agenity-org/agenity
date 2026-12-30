@@ -11,6 +11,11 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **The phone app for Android tells you when an agent writes, also while it is closed.** It asks once whether it should. You can answer right in the note, and a question with Yes or No. No push service of Google or anybody else hears of it: the phone waits at the hub for a bell that says nothing, and then asks your Agenity itself ([ADR 0022](docs/adr/0022-a-closed-phone-waits-for-a-bell.md)). When the app is locked, a note says who has written and not what.
 - When you have asked a lead through Agenity, the phone rings once, for the short word of Agenity, and not for the answer of the lead too.
 
+### Changed
+
+- **Every skill is measured now.** There were exercises for reviews, safety and finding a cause; now there are also some for tests, plans, writing down what is wanted, interfaces and trying a page as a user. Agenity measures by itself only what the agents on a new model work with, one skill after the other, for at most ten cents each.
+- The lead sees for DeepSeek how well it did at analysis, architecture and planning.
+
 ### Not yet
 
 - An iPhone tells you nothing while the app is closed. Apple wakes an app only through its own service, and that needs the app in Apple's store.

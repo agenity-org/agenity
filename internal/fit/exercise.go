@@ -2,6 +2,7 @@ package fit
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -13,10 +14,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Exercise is work whose result a program can check: small pieces of code, some with a planted
-// fault. An agent does it once with each version of a skill.
+// Exercise is work whose result a program can check: small pieces of code, or of a plan, a test, a
+// description, some with a planted fault. An agent does it once with each version of a skill.
 type Exercise struct {
 	Skill  string  `yaml:"skill"`
+	Asks   string  `yaml:"asks"` // what is a fault here; empty: as for code
 	Pieces []Piece `yaml:"pieces"`
 }
 
@@ -48,14 +50,14 @@ const (
 )
 
 // Task is what an agent is told.
-const Task = "In your folder is the file " + PiecesFile + " with small pieces of code. Read it, and check each piece in your head: run nothing, search nothing else, start nobody and write to nobody. " +
+const Task = "In your folder is the file " + PiecesFile + " with small pieces of work. Read it, and check each piece in your head: run nothing, search nothing else, start nobody and write to nobody. " +
 	"Then write the file " + AnswerFile + " in the same folder: one JSON object that has for each piece its number and a list of the lines with a fault, for example {\"1\": [4], \"2\": []}. " +
 	"An empty list says that the piece is right; some of them are. When the file is there you are finished."
 
 // Text is the file with the pieces.
 func (e Exercise) Text() string {
 	var b strings.Builder
-	b.WriteString("Which lines have a fault that gives a wrong result, or lets somebody do what they should not?\n")
+	b.WriteString(cmp.Or(e.Asks, "Which lines have a fault that gives a wrong result, or lets somebody do what they should not?") + "\n")
 	for i, p := range e.Pieces {
 		fmt.Fprintf(&b, "\n## Piece %d\n\nIt %s.\n", i+1, p.What)
 		if p.Said != "" {

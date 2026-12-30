@@ -2,7 +2,7 @@
 # stand here gets the full text until it is measured. An entry without a skill is for all that
 # have none of their own, and without a program for every one.
 #
-# counts: small pieces of code, nine of twelve with one planted fault. found: of the planted ones;
+# counts: small pieces of code, of tests, plans and descriptions, nine of twelve with one planted fault. found: of the planted ones;
 # wrong: pieces where it named something that is right. The level follows from them (Decide).
 
 - models: [claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2, claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5]
@@ -62,3 +62,53 @@
   level: light
   on: 2026-12-29
   counts: {none: {found: 16, of: 18, wrong: 2, tried: 24}, light: {found: 18, of: 18, wrong: 1, tried: 24}, full: {found: 18, of: 18, wrong: 1, tried: 24}}
+
+# The other five, asked directly: two or three rounds.
+
+- skill: tdd
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 26, of: 27, wrong: 1, tried: 36}}
+
+- skill: planning
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 25, of: 27, wrong: 0, tried: 36}, light: {found: 25, of: 27, wrong: 2, tried: 36}, full: {found: 25, of: 27, wrong: 1, tried: 36}}
+
+- skill: spec-driven
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 27, of: 27, wrong: 0, tried: 36}}
+
+- skill: api-design
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 27, of: 27, wrong: 0, tried: 36}}
+
+- skill: e2e-testing
+  models: [deepseek-flash]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 24, of: 27, wrong: 1, tried: 36}}
+
+- skill: planning
+  models: [deepseek-v4-pro]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+
+- skill: spec-driven
+  models: [deepseek-v4-pro]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 1, tried: 24}}
+
+- skill: api-design
+  models: [deepseek-v4-pro]
+  level: none
+  on: 2026-12-30
+  counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
