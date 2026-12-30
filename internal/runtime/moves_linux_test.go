@@ -465,6 +465,51 @@ func TestAgenityEndsInTheMiddleOfAMove(t *testing.T) {
 	}
 }
 
+// The conversation of OpenCode lies in a database for all agents of a home, so it cannot go along. The agent
+// is asked for a note, and in its container it reads that, its ticket and its orders.
+func TestAnAgentOnOpenCodeMovesWithItsNote(t *testing.T) {
+	m := newMovers(t)
+	m.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k1": {meta: VaultCredMeta{ID: "k1", Provider: "deepseek-api", Label: "mine"}, value: "the-key-of-the-maker"}}})
+	m.program("opencode", strings.NewReplacer("BIN", m.bin, "echo '┃ Build · '", "printf '┃ Build · DeepSeek V4 Pro\\n'").Replace(theProgram))
+	own := m.clones("ada")
+	info, s, err := m.r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "opencode", Cwd: own, RepoURL: m.git, ClaudeTokenID: "k1", ByPerson: true, StatSheet: AgentStatSheet{ModelTier: "deepseek/deepseek-v4-pro"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.shows(s, "I am ada")
+	order := SentMessage{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: time.Now()}
+	m.r.KeepWork(WorkHooks{Talked: func() []SentMessage { return []SentMessage{order} }, Told: func(string, string) []SentMessage {
+		return []SentMessage{{From: "ada", To: "operator", Text: "It is blue on the first page.", At: time.Now()}}
+	}})
+	m.r.mu.Lock()
+	m.r.wantedLocked("ada").tickets = []Ticket{{Repo: "https://git.example.org/ann/page", Number: 7}}
+	m.r.mu.Unlock()
+	write(t, filepath.Join(own, "chart.go"), "package blue\n")
+
+	m.looks("it is asked for its note", func() bool {
+		return strings.Contains(string(s.RingSnapshot()), "You move into a container of your own.")
+	})
+	for range 3 {
+		m.look()
+	}
+	if d := m.one("ada"); d.spec.Where != "" || d.shift == nil {
+		t.Errorf("it is in %q before it has written anything", d.spec.Where)
+	}
+	if err := m.r.HandOver(Caller{ID: info.AgentID, Name: "ada"}, "The second page is still red."); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	got := m.container("ada", `cat chart.go; cat $(grep -rl "You have moved" "$HOME")`)
+	for _, part := range []string{"package blue\n", "Your conversation could not come along", "Read your ticket " + ticketsText(m.one("ada").tickets), "The second page is still red.", "Make the chart blue.", "It is blue on the first page."} {
+		if !strings.Contains(got, part) {
+			t.Errorf("in its container nothing says %q: %s", part, got)
+		}
+	}
+	if m.chat("containers of their own") != 1 || m.chat("[shift]") != 1 {
+		t.Errorf("the chat has %q", m.heard())
+	}
+}
+
 // Many agents in the cluster come back one after the other when Agenity begins again. The container of the
 // last one is let in at once: one that is refused some times ends, and its agent begins anew.
 func TestAContainerIsLetInBeforeItsAgentComesBack(t *testing.T) {
