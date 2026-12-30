@@ -9,9 +9,9 @@ import (
 // NewProject is what Agenity itself asks for when the person wants a new project.
 type NewProject struct {
 	Name, Goal string
-	Quote      string // see Quoted
-	Repository string // one that exists
-	Git        string // the server on which the person wants a new one, "" when they named none
+	Quote      *string // see Quoted
+	Repository string  // one that exists
+	Git        string  // the server on which the person wants a new one, "" when they named none
 }
 
 // Quoted is what the person said that belongs to a matter, out of all since something was passed on:
@@ -19,12 +19,23 @@ type NewProject struct {
 // which can change a word or invent one. So each sentence is looked up, and what nobody said is left
 // out. A message of several lines was typed or pasted, and goes along as a whole: no model has to
 // repeat a long log.
-func (r *Runtime) Quoted(quote string) []string {
+//
+// An empty quote is on purpose: nothing belongs to the matter. Without one, nil, the model has
+// forgotten it, and that must not take the person's own words away from the lead: their newest message
+// of this turn goes along as it is, because it made the model act.
+func (r *Runtime) Quoted(quote *string) []string {
 	t := &r.itself
 	t.mu.Lock()
-	said := slices.Clone(t.words)
-	t.mu.Unlock()
-	return belonging(said, quote)
+	defer t.mu.Unlock()
+	if quote != nil {
+		return belonging(t.words, *quote)
+	}
+	for _, h := range slices.Backward(t.now) {
+		if h.From == "" {
+			return []string{h.Text}
+		}
+	}
+	return nil
 }
 
 func belonging(said []string, quote string) (all []string) {
