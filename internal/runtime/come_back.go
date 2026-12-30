@@ -136,6 +136,9 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		}
 		if d.state == stateQueued || d.state == stateFailed {
 			r.cutOffLocked(d, ended)
+			if setup := r.Setup(); !setup.AskFirst { // it is saved when the lead is told
+				d.holdsNow(setup.MostTogether())
+			}
 		}
 		if r.desired[d.id] = d; d.led != "" || leftOfItself(d) { // the next lead has all that it wrote down
 			over.gone = append(over.gone, d)
