@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/line"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
@@ -699,6 +700,99 @@ func TestTheLastAgentIsStillThere(t *testing.T) {
 		t.Errorf("after %d calls in vain it is in another container, the %d. one: %q", a.knocks.Load()-from, len(a.there.orders), info.Note)
 	}
 	a.there.mu.Unlock()
+}
+
+// unreadable is a list of the agents that the database does not give.
+type unreadable struct {
+	persistence.DesiredAgentRepository
+}
+
+func (unreadable) List(context.Context) ([]*persistence.DesiredAgent, error) {
+	return nil, errors.New("database disk image is malformed")
+}
+
+// An Agenity that cannot read its agents, or one of them, does not know whose a container is. It turns
+// none away and stops none, and the next one that can read them goes on with each.
+func TestAnAgenityThatCannotReadItsAgents(t *testing.T) {
+	for _, what := range []string{"all of them", "one of them"} {
+		t.Run(what, func(t *testing.T) {
+			a := newAfar(t)
+			r := a.daemon()
+			run, _ := a.begin(r, SpawnSpec{RepoURL: a.git})
+			r.Shutdown(5 * time.Second)
+			rows, err := a.store.DesiredAgents().List(t.Context())
+			ok(t, err)
+			if len(rows) != 1 {
+				t.Fatalf("%d agents are saved", len(rows))
+			}
+			save := func(spec []byte) {
+				row := *rows[0]
+				row.Spec = spec
+				ok(t, a.store.DesiredAgents().Change(t.Context(), persistence.DesiredChange{SaveAgents: []*persistence.DesiredAgent{&row}}))
+			}
+
+			r = a.daemon()
+			later := a.host.Load().Later
+			if !later(run.ID) {
+				t.Error("it is turned away before anybody has looked whose it is")
+			}
+			if what == "one of them" {
+				save([]byte(`{"far":`))
+				ok(t, r.LoadAgents(t.Context(), true))
+			} else {
+				r.desiredRepo = unreadable{r.desiredRepo}
+				if err := r.LoadAgents(t.Context(), true); err == nil {
+					t.Fatal("they were read")
+				}
+			}
+			if !later(run.ID) {
+				t.Error("it is turned away")
+			}
+			r.sweep("kubernetes")
+			if left := a.there.runs(); len(left) != 1 {
+				t.Fatalf("there run %v", left)
+			}
+			if what == "one of them" {
+				if _, err := r.Start("ada"); err == nil {
+					t.Error("one starts that nobody can read")
+				}
+				now, err := a.store.DesiredAgents().List(t.Context())
+				ok(t, err)
+				if len(now) != 1 || string(now[0].Spec) != `{"far":` {
+					t.Errorf("what nobody could read is written over: %s", now[0].Spec)
+				}
+				if !later(run.ID) {
+					t.Error("it is turned away after somebody has tried to start its agent")
+				}
+			}
+			r.far.ended["old"] = true
+			if later("old") {
+				t.Error("one that this Agenity itself has given up waits for its turn")
+			}
+			r.Shutdown(5 * time.Second)
+
+			save(rows[0].Spec)
+			r = a.daemon()
+			comeBack(t, r, 1)
+			s, info := r.Get("ada")
+			a.shows(s, "I am ada")
+			if a.there.mu.Lock(); len(a.there.orders) != 1 || !info.Resumed {
+				t.Errorf("ada is in another container, the %d. one: %q", len(a.there.orders), info.Note)
+			}
+			a.there.mu.Unlock()
+
+			// Whoever deletes the agent that nobody can read has decided about its container too.
+			if what == "one of them" {
+				save([]byte(`{"far":`))
+				r = a.daemon()
+				ok(t, r.LoadAgents(t.Context(), true))
+				ok(t, r.Stop("ada"))
+				if a.host.Load().Later(run.ID) {
+					t.Error("its container waits for an agent that somebody has deleted")
+				}
+			}
+		})
+	}
 }
 
 // The lead hears that the computer is gone. The next agent of that name goes on from the branch.

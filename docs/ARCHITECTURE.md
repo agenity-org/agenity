@@ -246,7 +246,8 @@ all that a place tells of a container, and only of one that has ended. One that 
 three times in a row that it does not expect it, which takes some seconds: its agent was stopped, or has a new container because the cluster
 had given its computer up. What still runs in the old one reaches neither Git nor the tools nor a model, because all three go over the line.
 After a restart Agenity comes to one agent after the other. The container of one whose turn has not come hears nothing and asks again
-(`Later` in `internal/line/host.go`). When a container runs for two
+(`Later` in `internal/line/host.go`). So does each one while the agents, or one of them, cannot be read (`knowsAllLocked`): then nobody knows
+whose it is, and none is stopped either. When a container runs for two
 minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
 (`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
 
