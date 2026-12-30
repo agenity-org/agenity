@@ -69,6 +69,12 @@ export async function askText(method: string, path: string, body?: object): Prom
   if (a.status < 200 || a.status > 299) throw new Refusal(parsed(a.text)?.error || 'Agenity did not answer as expected.', a.status);
   return a.text;
 }
+/** A picture that Agenity has, for an Image. */
+export async function picture(path: string): Promise<string> {
+  const a = await line.picture('/api/v1' + path);
+  if (a.status !== 200) throw new Refusal('', a.status);
+  return `data:image/png;base64,${a.body}`; // whoever draws it looks for itself which kind it is
+}
 function parsed(text: string): any { try { return JSON.parse(text); } catch { return null; /* it is not Agenity that answers */ } }
 /** Agenity has heard the question and says no: 404 also when it is older than what the app asks for. Every other error is one of the line. */
 export class Refusal extends Error { constructor(why: string, public status = 0) { super(why); } }

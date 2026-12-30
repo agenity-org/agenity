@@ -70,12 +70,14 @@ export function homes() {
 }
 /** One ticket, as GET .../tickets/{number} answers. */
 export const sheetOf = () => ({
-  repo: REPO, server: 'Gitea', text: 'The basket shows what the **shipping** costs.', proven_when: 'somebody sees the cost before they sign in', rule: '', way: [], hands: [], pulls: [],
-  proofs: [{ id: 'p2', at: ago(60 * 2), by: { person: true }, passed: true, words: 'I saw it in the basket.', shown: 'picture' }, { id: 'p1', at: ago(60 * 24 * 7), by: { agent: 'noor', model: 'Kimi K2.5' }, passed: false, words: 'The cost is missing.' }],
+  repo: REPO, server: 'Gitea', card: { number: 2, type: 'bug', url: `${REPO}/issues/2` }, text: 'The basket shows what the **shipping** costs.', proven_when: 'somebody sees the cost before they sign in',
+  rule: 'The case that failed works now where people use it, and a check holds it.', way: [], hands: [], models: { 'kimi-k2.5': 'Kimi K2.5' },
+  pulls: [{ number: 9, title: 'The cost stands in the basket', url: `${REPO}/pulls/9`, into: 'main', open: false, merged: true, files: '3', added: 41, removed: 7 }],
+  proofs: [{ id: 'p2', at: ago(60 * 2), by: { person: true }, passed: true, words: 'I saw it in the basket.', shown: 'picture' }, { id: 'p1', at: ago(60 * 24 * 7), by: { agent: 'noor', model: 'kimi-k2.5' }, passed: false, words: 'The cost is missing.' }],
   talk: [{ id: 1, at: ago(60 * 2), agent: 'ada', text: 'It counts for all countries.' }],
 });
-/** The library of a project, as GET .../memory answers. */
-export const memoryOf = () => ({
-  library: { repo: REPO, sources: [{ source: 'repository', count: { decision: 3, commit: 41 }, read: ago(4) }, { source: 'tickets', count: { ticket: 12 }, read: ago(1) }], newest: [{ id: 'file:docs/adr/0003.md', title: 'Prices always with tax', kind: 'decision', url: `${REPO}/src/docs/adr/0003.md`, when: ago(60 * 30), there: true }] },
-  found: { tax: { results: [{ id: 'file:docs/adr/0003.md@a1#L4', title: 'Prices always with tax', kind: 'decision', url: `${REPO}/src/docs/adr/0003.md`, head: 'The decision', text: 'Every price stands there with its tax.', parts: [{ text: 'Every price stands there with its ' }, { text: 'tax', hit: true }, { text: '.' }], when: ago(60 * 30), state: 'current' }] } } as Record<string, object>,
-});
+/** The library of a project, as GET .../memory and what lies below it answers. internal/memory has written it itself, for the page's tests too. */
+export type Memory = { library: any; search: Record<string, any>; open: Record<string, any>; related: Record<string, any>; places: Record<string, string> };
+export const memoryOf = () => JSON.parse(readFileSync(join(__dirname, '../../../web/tests/library.json'), 'utf8')) as Memory;
+/** Twenty minutes after Agenity has read that project. */
+export const THEN = new Date('2027-01-06T09:20:00Z');

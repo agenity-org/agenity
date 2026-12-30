@@ -214,18 +214,18 @@ class ClosedService : Service(), Notes {
     val quiet = Closed.quiet(this) // the app is locked, so a note does not show what is behind the lock
     val several = note.chat == "" // then its title says how many, and its text what
     val choices = note.choices.split('\n').filter { it != "" }
-    val is = paper(note.title, if (quiet) (if (several) "Open the app to read them" else if (choices.isEmpty()) "A new message" else "A question for you") else note.text, note.opens)
+    val one = paper(note.title, if (quiet) (if (several) "Open the app to read them" else if (choices.isEmpty()) "A new message" else "A question for you") else note.text, note.opens)
       .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setNumber(waits)
-    if (!note.rings) is.silent()
+    if (!note.rings) one.silent()
     if (!quiet && !several) {
       val icon = Icon.createWithResource(this, R.drawable.agenity_note)
       // It counts as the word of the person, so nobody gives it who only finds the phone.
       fun does(name: String, word: String) = Notification.Action.Builder(icon, name, answers(note, word)).apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
-      for (word in choices.take(BUTTONS)) is.addAction(does(word, word).build())
+      for (word in choices.take(BUTTONS)) one.addAction(does(word, word).build())
       // With own words, and with all the choices above the keyboard.
-      is.addAction(does("Answer", "").addRemoteInput(RemoteInput.Builder("words").setLabel("Your answer").setChoices(choices.toTypedArray()).build()).build())
+      one.addAction(does("Answer", "").addRemoteInput(RemoteInput.Builder("words").setLabel("Your answer").setChoices(choices.toTypedArray()).build()).build())
     }
-    notes.notify(note.place, MESSAGE, is.build())
+    notes.notify(note.place, MESSAGE, one.build())
   }
 
   private fun answer(from: Intent) {

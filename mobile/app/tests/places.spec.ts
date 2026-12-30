@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
-import { countedAt, courseOf, homes, long, memoryOf, sheetOf } from './projects';
+import { countedAt, courseOf, homes, long, memoryOf, sheetOf, THEN } from './projects';
 
 const place = (page: Page, name: string) => page.getByRole('tab', { name });
 const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} points proven` : `All ${l.scope} points proven`);
@@ -130,8 +130,8 @@ test('the board opens at what is in work, and has the columns and the words of t
   await expect(page.getByRole('dialog')).toContainText(`In work, ${words.handedIn}`);
 });
 
-test('a ticket has its words, who has looked and what was said, as they were at the moment that is shown', async ({ app, agenity, page }) => {
-  agenity.state.sheets = { 2: sheetOf() };
+test('a ticket has its words, what was seen, its changes and what was said, as they were at the moment that is shown', async ({ app, agenity, page }) => {
+  agenity.state.sheets = { 2: { ...sheetOf(), asked: { to: 'person', by: { agent: 'ada' }, at: new Date().toISOString(), words: 'Look at the basket on a small phone.' } } };
   await app('/state');
   await expect(page.getByTestId('burn')).toBeVisible();
   const opens = async () => {
@@ -140,40 +140,130 @@ test('a ticket has its words, who has looked and what was said, as they were at 
     return page.getByRole('dialog', { name: 'Piece 2' });
   };
   const sheet = await opens();
+  await expect(sheet).toContainText('Ticket 2, Bug');
   await expect(sheet).toContainText('Proven when: somebody sees the cost before they sign in');
-  await expect(sheet.getByRole('listitem').filter({ hasText: 'It works' })).toContainText('You · ');
+  await expect(sheet).toContainText('What proves a bug: The case that failed works now where people use it');
+  await expect(sheet).toContainText('ada asks you to look whether it works.');
+  await expect(sheet).toContainText('Look at the basket on a small phone.');
+  await expect(sheet.getByRole('listitem').filter({ hasText: 'It worked' })).toContainText('you · ');
+  await expect(sheet.getByRole('listitem').filter({ hasText: 'It did not work' }), 'the model has its name').toContainText('noor, Kimi K2.5');
   await expect(sheet).toContainText('The cost is missing.');
+  await expect(sheet.getByRole('link', { name: /The cost stands in the basket/ })).toContainText('Merged into main, 3 files · 41 lines new, 7 gone');
   await expect(sheet).toContainText('It counts for all countries.');
+  await expect(sheet.getByRole('button', { name: 'Open it at Gitea' })).toBeVisible();
+
+  // The picture comes over the line, and a tap shows it so large that one can read it.
+  const picture = sheet.getByRole('button', { name: 'What you saw, as a picture' }), small = (await picture.boundingBox())!;
+  expect(agenity.state.asked).toContain('GET /api/v1/teams/bookshop/tickets/2/pictures/p2');
+  expect(await picture.locator('img').evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(100);
+  expect(small.height).toBeLessThan(300);
+  await picture.click();
+  await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(2 * small.width);
+
   await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
   await page.getByRole('tab', { name: 'State' }).click();
-  const slider = (await page.getByTestId('burn').boundingBox())!;
-  await page.mouse.click(slider.x + 130, slider.y + 90);
+  await page.getByTestId('burn').click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
   await expect(page.getByTestId('past-bar').first()).toBeVisible();
   const then = await opens();
   await expect(then).toContainText('The cost is missing.');
-  await expect(then).not.toContainText('I saw it in the basket.');
-  await expect(then).not.toContainText('It counts for all countries.');
+  for (const later of ['I saw it in the basket.', 'It counts for all countries.', 'asks you to look', 'The cost stands in the basket']) await expect(then).not.toContainText(later);
 });
 
-test('the library answers with the words of the project and their source, and says when nothing speaks of it', async ({ app, agenity, page }) => {
+test('a picture that is gone, and words that the Git server does not say, are named', async ({ app, agenity, page }) => {
+  agenity.state.pictures = false;
+  agenity.state.sheets = { 2: { ...sheetOf(), text: '', proven_when: '', talk: [], error: 'Gitea does not answer.' } };
+  await app('/ticket?team=bookshop&number=2');
+  await expect(page.getByText('The picture is not here any more.')).toBeVisible();
+  await expect(page.getByText('Its text and what was said about it are missing: Gitea does not answer.')).toBeVisible();
+  await expect(page.getByText('Nobody has said yet when it is proven.'), 'it is not known, and that is no lack of the ticket').toHaveCount(0);
+});
+
+test('the library answers with the places that say it, and says when nothing speaks of it', async ({ app, agenity, page }) => {
+  const known = agenity.state.memory = memoryOf(), { paid, near, nothing } = known.places;
+  await page.clock.setFixedTime(THEN);
+  await app('/library');
+  await expect(page.getByText('4 decisions, 3 documents, 5 commits')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Repository' })).toContainText('Read 20 minutes ago');
+  const asks = async (q: string) => { await page.getByRole('textbox', { name: 'Ask the library' }).fill(q); await page.getByRole('button', { name: 'Send' }).click(); };
+  await asks(paid);
+  const hits = page.getByRole('list', { name: 'Answer' }).getByRole('listitem');
+  await expect(hits, 'the places of one source stand together').toHaveCount(4);
+  await expect(hits.first()).toContainText('0004: An order can be paid at the counter');
+  await expect(hits.first()).toContainText('It is here because of this sentence: “Replaces 0001.”');
+  await expect(hits.nth(1), 'what does not hold any more says so').toContainText('Replaced by 0004: An order can be paid at the counter');
+  await expect(hits.first(), 'no sign of Markdown').not.toContainText('#');
+  await asks(near);
+  await expect(page.getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
+  await expect(page.getByText('“cheque”, “instalments” stand nowhere in this project.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show what comes near' }).click();
+  await expect(page.getByRole('heading', { name: 'This does not answer it, but it comes near' })).toBeVisible();
+  await expect(page.getByTestId('hit').first()).toBeVisible();
+  await asks(nothing);
+  await expect(page.getByText('“airline”, “flies”, “Lisbon” stand nowhere in this project.')).toBeVisible();
+  await expect(page.getByTestId('hit')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show what comes near' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'State' }).click();
+  await expect(page.getByTestId('burn')).toBeVisible();
+});
+
+test('the library does not go back in time, and says so', async ({ app, agenity, page }) => {
   agenity.state.memory = memoryOf();
   await app('/library');
-  await expect(page.getByText('3 decisions, 41 commits')).toBeVisible();
-  const ask = page.getByRole('textbox', { name: 'Ask what the project knows' });
-  await ask.fill('tax');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByTestId('hit')).toHaveCount(1);
-  await expect(page.getByText('Every price stands there with its tax.')).toBeVisible();
-  await ask.fill('refund');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByRole('heading', { name: 'Nothing speaks of this' })).toBeVisible();
-  await expect(page.getByText('No text of this project has “refund”.')).toBeVisible();
-  await expect(page.getByTestId('hit')).toHaveCount(0);
+  await expect(page.getByText('4 decisions')).toBeVisible();
   await page.getByRole('tab', { name: 'State' }).click();
-  const burn = (await page.getByTestId('burn').boundingBox())!;
-  await page.mouse.click(burn.x + 130, burn.y + 90);
+  await page.getByTestId('burn').click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
   await page.getByRole('tab', { name: 'Library' }).click();
-  await expect(page.getByText('The library shows what is known now.'), 'it does not go back in time, and says so').toBeVisible();
+  await expect(page.getByText('The library shows what is known now.')).toBeVisible();
+});
+
+test('a source opens at its place, says whether it still holds, and leads on to what belongs to it', async ({ app, agenity, page }) => {
+  const known = agenity.state.memory = memoryOf();
+  await page.clock.setFixedTime(THEN);
+  await app('/library');
+  await page.getByRole('textbox', { name: 'Ask the library' }).fill(known.places.paid);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: /An order counts only when it is paid/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: '0001: Every order is paid online' }).first()).toBeVisible();
+  await expect(sheet.getByTestId('place')).toContainText('An order counts only when it is paid.');
+  await expect(sheet.getByText('Replaced by', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '0004: An order can be paid at the counter', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Open at GitHub' })).toBeVisible();
+  const belongs = sheet.getByTestId('belongs').filter({ hasText: '0004' });
+  await expect(belongs).toContainText('is replaced by: “Replaces 0001.”');
+  await belongs.click();
+  await expect(page.getByRole('dialog', { name: '0004: An order can be paid at the counter' })).toBeVisible();
+  await expect(sheet.getByTestId('belongs').filter({ hasText: '0001' })).toContainText('replaces: “Replaces 0001.”');
+  await sheet.getByRole('button', { name: 'Back to 0001: Every order is paid online' }).click();
+  await expect(sheet.getByTestId('place')).toContainText('An order counts only when it is paid.');
+
+  // A comment of a ticket, and a source that is gone.
+  await app('/source?team=bookshop&id=' + encodeURIComponent('ticket:12#comment-20270105T141502'));
+  await expect(sheet.getByTestId('place')).toContainText('Comment, ');
+  await app('/source?team=bookshop&id=' + encodeURIComponent('file:docs/gone.md'));
+  await expect(sheet.getByRole('alert')).toContainText('There is nothing at this place that you can read.');
+});
+
+test('in a long text the place that was asked for is in sight', async ({ app, agenity, page }) => {
+  agenity.state.memory = memoryOf();
+  for (const [name, line] of [['docs/long.md', (n: number) => `Paragraph ${n} says something.\n`], ['shop/long.js', (n: number) => `const line${n} = ${n};`]] as const) {
+    const id = `file:${name}#L601-L602`, text = Array.from({ length: 800 }, (_, i) => line(i + 1)).join('\n');
+    agenity.state.memory.open[id] = { id: `file:${name}`, title: name, kind: 'text', when: THEN.toISOString(), there: true, text, place: 'L601-L602', from: 1, state: 'current' };
+    await app('/source?team=bookshop&id=' + encodeURIComponent(id));
+    await expect(page.getByTestId('place'), name).toBeInViewport();
+    await expect(page.getByText('These are the lines around the place.')).toBeAttached();
+  }
+});
+
+test('while Agenity reads a project for the first time it says so, and shows what it has found', async ({ app, agenity, page }) => {
+  const known = agenity.state.memory = memoryOf(), { sources, newest } = known.library;
+  Object.assign(known.library, { newest: [], sources: [{ source: 'repository', count: {} }, { source: 'tickets', count: {} }] });
+  await app('/library');
+  await expect(page.getByRole('heading', { name: 'Agenity reads the repository' })).toBeVisible();
+  Object.assign(known.library, { sources, newest });
+  await expect(page.getByRole('heading', { name: 'Decided last' })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole('heading', { name: 'Agenity reads the repository' })).toHaveCount(0);
 });
 
 test('the team of a project has no number that the app has counted', async ({ app, page }) => {

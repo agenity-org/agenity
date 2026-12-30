@@ -160,7 +160,7 @@ test('after a cold start Home and State stand within a second with their time, a
   expect(stood).toBeLessThan(1000);
   await expect(page.getByTestId('as-of')).toHaveText('This is how it was 3 minutes ago. What is new comes in a moment.');
   await page.getByRole('tab', { name: 'State' }).click();
-  await expect(page.getByTestId('as-of').last()).toContainText('This is how it was');
+  await expect(page.getByTestId('as-of').filter({ hasNotText: '3 minutes ago' }), 'State says it itself, with the time of its own').toHaveCount(1);
   await page.getByRole('tab', { name: 'Home' }).click();
   await expect(page.getByTestId('question'), 'then it is the present').toHaveCount(0, { timeout: 12_000 });
   await expect(page.getByTestId('as-of')).toHaveCount(0);

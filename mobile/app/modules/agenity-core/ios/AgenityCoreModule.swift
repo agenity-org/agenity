@@ -63,6 +63,17 @@ public final class AgenityCoreModule: Module {
         }
       }
     }
+    AsyncFunction("picture") { (path: String, promise: Promise) in
+      guard let phone = self.phone else { return promise.reject(Exception(name: "ERR_LINE", description: "This phone is not connected.")) }
+      questions.async {
+        do {
+          let answer = try phone.ask("GET", path: path, body: "")
+          promise.resolve(["status": answer.status, "body": (answer.body ?? Data()).base64EncodedString()])
+        } catch {
+          promise.reject(Said(error))
+        }
+      }
+    }
     AsyncFunction("sound") { (path: String, kind: String, before: String, body: Data, most: Int, promise: Promise) in
       guard let phone = self.phone else { return promise.reject(Exception(name: "ERR_LINE", description: "This phone is not connected.")) }
       questions.async {

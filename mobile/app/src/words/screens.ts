@@ -14,22 +14,10 @@ export const places = {
   comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
-  opens: 'Open it at the Git server', way: 'Its way', noTicket: 'This ticket is not on the board any more.',
-  provenWhen: 'Proven when:', about: 'What it is about', looked: 'Who has looked', works: 'It works', worksNot: 'It does not work yet', you: 'You', said: 'What was said', words: 'its words',
-  picture: 'there is a picture of it, which Agenity shows on a computer', noWords: (why: string) => `Its words are not here now. ${why}`,
+  opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
   libraryNow: 'The library shows what is known now.',
 };
-export const library = {
-  what: 'what your project knows', answer: 'what speaks of it', ask: 'Ask what the project knows',
-  notYet: 'Not here yet', trouble: 'The library cannot be shown now',
-  noRepo: 'Nothing to look in yet', noRepoWhy: 'This project has no repository at a Git server. What it knows is read from there.',
-  nothing: 'Nothing speaks of this', nothingWhy: 'No text, no ticket and no commit of this project has these words.', near: 'Close to it',
-  unknown: (all: string[]) => `No text of this project has ${all.map((x) => `“${x}”`).join(', ')}.`,
-  newest: 'Decisions that hold', sources: 'Where it comes from',
-  source: (is: string) => ({ repository: 'The repository', tickets: 'The tickets' } as Record<string, string>)[is] ?? is,
-  count: (all: Record<string, number>) => Object.entries(all).filter(([, n]) => n).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', '),
-  read: (when: string) => `Read ${when}`, unread: 'Not read yet', old: 'An old version', replaced: (by: string) => `Replaced by “${by}”`,
-};
+export const library = { notYet: 'Not here yet' }; // the rest is the page's (web/src/words/library.js)
 export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', team: 'Team', teamWhy: 'Who does what, on which model, and what it has cost', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
 
 export const head = { back: 'Back', lead: 'Tech Lead', talk: 'Talk with Agenity live' };

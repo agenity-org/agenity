@@ -61,7 +61,8 @@ nothing waits for the person there.
 **9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
 Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or
 goes above the finger, and Home is asked once and not for each picture. The lines of the burn-down are drawn once for a width; while the point moves, a window
-over them gets wider or smaller. The Library shows what is known now, and says that while the rest of the app is in the past.
+over them gets wider or smaller. The Library shows what is known now, and says that while the rest of the app is in the past. A source of it opens in the app,
+at its place, because the Git server of a project is often not to be reached from a phone. What a proof has shown comes over the line as well, as a picture.
 
 **10. An older Agenity stays usable.** Each route that is not there answers 404. Then the app shows the projects, how far they are and the board from
 `/progress`, as it did before, and says once that the rest comes with an update. Only in that case the app still counts by itself (`web/src/lib/progress.js`).

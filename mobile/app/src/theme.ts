@@ -7,11 +7,17 @@ import { BADGE, LETTERS, LOOKS, MOTION, NAMES, ON_SUN, SIZE, SPACE, on } from '.
 export { MOTION, SIZE, SPACE };
 
 /** The colours by their job. names are those of up to eight agents, to tell them apart. */
-export type Look = typeof LOOKS.light & { dark: boolean; onSun: string; badge: string; onBadge: string; names: string[] };
+export type Look = typeof LOOKS.light & { dark: boolean; sunWash: string; onSun: string; badge: string; onBadge: string; names: string[] };
 /** What something lies on: the page itself, a question to the person, the head of a page, the bar over a moment that is over, or the conversation aloud, which is dark in both looks. */
 export type Surface = 'ground' | 'ink' | 'sun' | 'red' | 'night';
 
+/** A pale ground of a colour, as color-mix() makes it on the page (web/src/styles/base.css). */
+function wash(of: string, ground: string, part: number) {
+  const one = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), under = one(ground);
+  return '#' + one(of).map((v, i) => Math.round(v * part + under[i] * (1 - part)).toString(16).padStart(2, '0')).join('');
+}
 const make = (look: 'light' | 'dark', surface: Surface): Look => ({
+  sunWash: wash(LOOKS[look].sun, LOOKS[look].ground, 0.24),
   ...(surface === 'night' ? LOOKS.dark : surface === 'red' ? { ...LOOKS[look], ground: LOOKS[look].red, ink: LOOKS[look].ground, soft: LOOKS[look].ground } : on(surface, look)) as typeof LOOKS.light, dark: surface === 'night' || (surface !== 'sun' && (look === 'dark') !== (surface === 'ink')),
   onSun: ON_SUN, badge: BADGE.ground, onBadge: BADGE.ink, names: Object.values(NAMES[look]),
 });

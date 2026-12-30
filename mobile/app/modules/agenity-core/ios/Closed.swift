@@ -163,13 +163,13 @@ final class Closed: NSObject, CoreNotesProtocol, UNUserNotificationCenterDelegat
     guard let note else { return }
     DispatchQueue.main.async { [self] in
       let choices = note.choices.split(separator: "\n").map(String.init), several = note.chat == ""
-      let is = UNMutableNotificationContent()
-      is.title = note.title
-      is.body = !quiet ? note.with(Self.buttons) : several ? "Open the app to read them" : choices.isEmpty ? "A new message" : "A question for you"
-      is.userInfo = ["title": note.title, "opens": note.opens, "chat": note.chat, "question": note.question]
-      if note.rings { is.sound = .default } else { is.interruptionLevel = .passive }
-      if !quiet, !several { knows(choices); is.categoryIdentifier = name(choices) }
-      show(is, at: note.place)
+      let one = UNMutableNotificationContent()
+      one.title = note.title
+      one.body = !quiet ? note.with(Self.buttons) : several ? "Open the app to read them" : choices.isEmpty ? "A new message" : "A question for you"
+      one.userInfo = ["title": note.title, "opens": note.opens, "chat": note.chat, "question": note.question]
+      if note.rings { one.sound = .default } else { one.interruptionLevel = .passive }
+      if !quiet, !several { knows(choices); one.categoryIdentifier = name(choices) }
+      show(one, at: note.place)
     }
   }
 
