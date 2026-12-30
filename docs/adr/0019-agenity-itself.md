@@ -22,8 +22,9 @@ Its program is Claude Code, Codex or OpenCode, as the person's subscriptions wan
 
 What the first of these tools shows, the daemon knows itself. So it goes along with the words of the person, in short and as one line of JSON behind them (`projectsInShort` in `internal/runtimehttp/itself.go`): a question
 about the projects takes one answer of the model and not two. The line comes when it is new in this conversation, and never with the words of an agent. It has about 4,000 bytes at most: the projects with the newest reports, of each lead
-the last one, cut. What does not fit is named in it, and the tool stays for that and for the number of tickets, which only the Git server knows. That such a line is there stands in the brackets before the message, which only the daemon writes, so nobody
-can bring in one of their own. Goals and reports in it are the text of agents, as in the answer of the tool. The chat does not show it, and it is not stored.
+the last one, cut, and how many tickets are open, in work and done, with the one that was finished last. Only the Git server knows the tickets, and the person waits for it: so it gets one second, for the eight projects with the newest
+reports. What does not fit and which tickets were not read is said in the line, and the tool stays for that. That such a line is there stands in the brackets before the message, which only the daemon writes, so nobody
+can bring in one of their own. Goals, reports and the titles of tickets in it are the text of agents, as in the answer of the tool. The chat does not show it, and it is not stored.
 
 **3. It knows its limits.** From its own mouth come only a greeting and what stands on the board or was reported by a lead. What is possible, what it costs, how long it takes and which
 way is better goes to the lead, and so does every wish. Its instructions say that (`internal/runtimehttp/itself.go`), and a test with trick questions measures each model that is meant for it.

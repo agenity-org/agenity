@@ -528,7 +528,10 @@ func TestTheModelOfAnAgentOnAnotherComputer(t *testing.T) {
 	a.shows(s, "I am ada")
 	run := r.farOf(info.ID)
 	orders, _ := json.Marshal(a.there.orders)
-	all := a.in(run, `cat "$HOME/env-of-the-agent" "$HOME"/.config/opencode/*`) + string(orders)
+	all := a.in(run, `cat "$HOME/env-of-the-agent" "$HOME"/.config/opencode/*.* "$HOME"/.config/opencode/agenity/index.js`) + string(orders)
+	if !strings.Contains(all, `"package": "./agenity"`) || !strings.Contains(all, openCodePlugin) {
+		t.Errorf("it cannot say when its turn is over: %s", all)
+	}
 	if !strings.Contains(all, farAddress+"/model") || !strings.Contains(all, "deepseek-v4-pro") || strings.Contains(all, key) {
 		t.Errorf("it has %s", all)
 	}

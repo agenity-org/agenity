@@ -1961,7 +1961,9 @@ func (r *Runtime) HumanInbox(from, body string) {
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
 	if d := r.desired[is.id]; d != nil {
-		d.owes = false
+		w := d.wish
+		w.Owes, w.Told = false, now
+		r.wishLocked(d, w)
 		if isQuestion(body) {
 			d.asked = now
 		}
@@ -3535,7 +3537,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	headers := map[string]any{"X-Chepherd-Agent": spec.Name, "Authorization": "Bearer " + own}
 	stdioEnv := map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}
 
-	rel := program.Settings
+	rel, plugin := program.Settings, "" // of OpenCode, beside its settings
 	var cfg map[string]any
 	switch flavor {
 	case "gemini-cli", "qwen-code":
@@ -3624,6 +3626,10 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		if own := r.ownFile(program, spec.place, program.Briefing); own != "" {
 			cfg["instructions"] = []string{own}
 		}
+		if !r.sharedHome() || r.ownFile(program, spec.place, rel) != "" {
+			withLastWords(cfg, r.atTools("/mcp"), spec.Name)
+			plugin = openCodePlugin
+		}
 	case codexSigns.program:
 		one := map[string]any{"command": chepBin, "args": stdioArgs, "env": map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}}
 		if httpURL != "" {
@@ -3648,6 +3654,11 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 
 	if own := r.ownFile(program, spec.place, rel); own != "" {
 		b, err := json.MarshalIndent(cfg, "", "  ")
+		if at := filepath.Join(filepath.Dir(own), openCodePluginAt); err == nil && plugin != "" {
+			if err = os.MkdirAll(filepath.Dir(at), 0o700); err == nil {
+				err = os.WriteFile(at, []byte(plugin), 0o600)
+			}
+		}
 		if err == nil {
 			err = os.WriteFile(own, b, 0o600)
 		}
@@ -3668,7 +3679,11 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: marshal %s config: %v\n", spec.Name, flavor, err)
 		return
 	}
-	r.giveFiles("chepherd-mcp-flavor", spec.Name, agentHomeDir, map[string]string{rel: string(b)})
+	files := map[string]string{rel: string(b)}
+	if plugin != "" {
+		files[filepath.Join(filepath.Dir(rel), openCodePluginAt)] = plugin
+	}
+	r.giveFiles("chepherd-mcp-flavor", spec.Name, agentHomeDir, files)
 }
 
 // opencodeMeshTools is the allow-list of chepherd MCP tools an opencode

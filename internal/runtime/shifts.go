@@ -1223,7 +1223,7 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 	n.spec.StatSheet.ModelTier = model
 	n.spent, n.below = n.spent.plus(old.spent), old.below
 	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created
-	n.method, n.asked = old.method, old.asked
+	n.method, n.asked, n.wish = old.method, old.asked, old.wish
 	took := *n.took
 	took.From, took.Worked = "", true
 	n.took = &took
