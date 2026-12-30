@@ -37,7 +37,7 @@
     oncancelrename = () => {},
     onreorder = () => {},      // (fromIndex, toIndex)
     onctxmenu = () => {},      // (view, clientX, clientY),
-    bare = false, // while it is set up: no views yet
+    bare = false, // while it is set up for the first time: no views yet
   } = $props();
 
   const daily = $derived(workspaces.filter((w) => !T.behind(w)));
