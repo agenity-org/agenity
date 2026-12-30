@@ -102,6 +102,7 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(question(page)).toContainText('The files it worked on stay.');
     await expect(question(page)).not.toContainText('Download all');
     await page.keyboard.press('Escape');
+    await row(page, 'three').click();
     await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveCount(0); // this one has a repository
     await row(page, 'one').click();
     await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveText('Folder' + cwd);

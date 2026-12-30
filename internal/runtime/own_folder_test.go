@@ -192,7 +192,9 @@ func (p *place) earlier(home string, agents ...SpawnSpec) {
 	loop(p.t, r)
 	for _, spec := range agents {
 		spec.Cwd = home
-		p.talked(p.starting(r, spec))
+		info := p.starting(r, spec)
+		p.talked(info)
+		write(p.t, filepath.Join(talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0], "memory/MEMORY.md"), "it noted that\n")
 	}
 	r.Shutdown(10 * time.Second)
 }
@@ -228,6 +230,11 @@ func TestAnAgentLeavesTheHomeOfAContainer(t *testing.T) {
 		}
 		if !info.Resumed || !strings.Contains(info.Note, "Its folder is "+info.Cwd+" now, and what it had made came along.") {
 			t.Errorf("%s: resumed %v, and the person reads %q", name, info.Resumed, info.Note)
+		}
+		// Claude Code looks only there, under the name of the folder.
+		talk := talkDirs(info.AgentHomeDir, info.Cwd, info.folder)[0]
+		if got(t, filepath.Join(talk, info.ClaudeUUID+".jsonl")) != "{}\n" || got(t, filepath.Join(talk, "memory/MEMORY.md")) != "it noted that\n" {
+			t.Errorf("the conversation of %s, or what it noted, is not in %s", name, talk)
 		}
 		for file, text := range work {
 			if is := got(t, filepath.Join(info.Cwd, file)); is != text {

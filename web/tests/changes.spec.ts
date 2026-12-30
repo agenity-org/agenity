@@ -138,7 +138,7 @@ for (const wide of [true, false]) {
     await expect(page.getByRole('button', { name: 'Download all' })).toHaveCount(0);
 
     const report = { id: Buffer.from('report.md').toString('base64url'), path: 'report.md' }, page1 = { id: Buffer.from('site/index.html').toString('base64url'), path: 'site/index.html' };
-    api.changes.one = { list: { ...own, lying: [report, page1], files: [file('tool/', 'new', { folder: true })], agents: ['one', 'two'] }, whole: { [report.id]: { parts: [{ from: 1, lines: ['+# My report'] }] } } };
+    api.changes.one = { list: { ...own, lying: [report, page1], files: [file('tool/', 'new', { folder: true })], agents: ['one', 'two'] }, whole: { [report.id]: { parts: [{ from: 1, lines: ['+# My report'] }] } }, saved: { [report.id]: '# My report' } };
     await refresh(page);
     await shows(page, '2 files lie in this folder.', '“Download all” saves the files on your computer.', 'one and two work in this folder. The list shows what they all made.', 'another project in a folder of its own');
     for (const not of ['saved version.', 'is sent', 'Ask the agent', 'keeps no versions']) await expect(pane(page)).not.toContainText(not);
@@ -147,7 +147,9 @@ for (const wide of [true, false]) {
     await page.screenshot({ path: info.outputPath(wide ? 'own-folder.png' : 'own-folder-phone.png') });
     expect(await paleTexts(page, '.changes')).toEqual([]);
     await page.getByRole('button', { name: 'report.md' }).click();
-    await expect(page.getByRole('region', { name: 'What stands in the file' })).toContainText('My report');
+    const read = page.getByRole('region', { name: 'What stands in the file' });
+    await read.getByRole('button', { name: 'Code' }).click();
+    await expect(read).toContainText('# My report');
   });
 }
 
