@@ -1,0 +1,162 @@
+<!--
+  Team: who works, on what and whether it goes on; what the subscriptions still give, and where agents run. A click on an agent leads to its
+  terminal. What can be done with an agent or a team stands in its menu, the same as everywhere.
+
+    nobody, asks, onstarted   as at Home: without agents this page says how to begin
+-->
+<script>
+  import { onMount } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import Face from '../components/chat/Face.svelte';
+  import Bar from '../parts/Bar.svelte';
+  import Button from '../parts/Button.svelte';
+  import Row from '../parts/Row.svelte';
+  import Rows from '../parts/Rows.svelte';
+  import { doesNow, faceOf, isWhat, placeOf } from '../lib/agent.js';
+  import { clock } from '../lib/agentHalt.js';
+  import { askOnto, canContinue } from '../lib/continue.svelte.js';
+  import { stays, to } from '../lib/here.svelte.js';
+  import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
+  import { live } from '../lib/live.svelte.js';
+  import { ask } from '../lib/setup.js';
+  import { size } from '../lib/size.svelte.js';
+  import { w } from '../words/index.js';
+  import { agentMenu, addAgent, menuAt, teamMenu } from './does.svelte.js';
+  import Head from './Head.svelte';
+  import Later from './Later.svelte';
+
+  let { nobody = false, asks = $bindable(false), onstarted = () => {} } = $props();
+  const f = w.frame, SOME = 8; // with more agents than these there is a field to find one
+
+  let find = $state('');
+  const itself = $derived(seenItself());
+  const asked = $derived(find.trim().toLowerCase());
+  const fits = (s) => !asked || [s.name, s.role, s.team].some((t) => (t || '').toLowerCase().includes(asked));
+  const groups = $derived.by(() => {
+    const by = new Map(live.teams.map((t) => [t.name || t, []]));
+    for (const s of live.sessions) { const team = s.team || ''; if (!by.has(team)) by.set(team, []); if (fits(s)) by.get(team).push(s); }
+    const last = (s) => (s.exited ? 1 : 0);
+    return [...by].filter(([team, of]) => of.length || (!asked && team !== 'default'))
+      .map(([team, of]) => ({ team, of: of.sort((a, b) => last(a) - last(b) || (a.name || '').localeCompare(b.name || '')) }))
+      .sort((a, b) => a.team.localeCompare(b.team));
+  });
+
+  // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.
+  let accounts = $state.raw(null), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
+  onMount(() => {
+    const look = async () => {
+      if (document.hidden) return;
+      const [a, s, p] = await Promise.allSettled([ask('/claude-accounts'), ask('/setup'), ask('/peers')]);
+      if (a.value) { accounts = a.value.accounts || []; handOver = a.value.hand_over !== false; } else accounts ??= [];
+      if (s.value) places = (s.value.places?.all || []).filter((x) => x.chosen);
+      if (p.value) peers = p.value.peers || [];
+    };
+    look();
+    const every = setInterval(look, 30_000);
+    return () => clearInterval(every);
+  });
+  const fuller = (a) => ((a.week?.used ?? -1) > (a.five_hours?.used ?? -1) ? { ...a.week, of: f.week } : a.five_hours ? { ...a.five_hours, of: f.full } : null);
+  const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.join(', ')) : ''].filter(Boolean).join(' · ');
+</script>
+
+{#snippet card(name, face, what, does, needs, menu, more)}
+  <li class="agent" data-testid={name === ITSELF ? 'agent-itself' : 'agent'} data-agent={name}>
+    <div class="who">
+      <a href={to('agent', name)} oncontextmenu={(e) => menuAt(e, menu, name)}><Face chat={face} size={44} /><span class="words"><b>{name}</b><span>{what}</span></span></a>
+      <button type="button" class="menu" aria-label={f.moreFor(name)} title={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
+    </div>
+    <p class:needs>{does}</p>
+    <div class="acts">
+      <Button href={to('agent', name)}>{f.watch}</Button>
+      {@render more?.()}
+    </div>
+  </li>
+{/snippet}
+
+<div class="team" {@attach stays('team')}>
+  <Head title={f.team}>
+    {#snippet actions()}
+      {#if live.sessions.length}{#if size.rail}<Button href={to('room')}>{f.room}</Button>{/if}<Button href={to('watch')}>{f.sideBySide}</Button>{/if}
+    {/snippet}
+  </Head>
+  <div class="cols">
+    <div class="agents">
+      {#if itself}
+        <ul>{@render card(ITSELF, itself, onWhat(itself), nowOf(itself), itself.state === 'off', agentMenu)}</ul>
+      {/if}
+      {#if nobody}
+        <Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
+      {:else}
+        {#if live.sessions.length > SOME || find}<input type="search" placeholder={f.filter} aria-label={f.filter} bind:value={find} />{/if}
+        {#each groups as g (g.team)}
+          <section aria-label={g.team || f.noProject}>
+            <div class="name">
+              <h2>{g.team || f.noProject}</h2>
+              <Button sign="plus" label={f.addAgentTo(g.team)} onclick={() => addAgent(g.team)} />
+              <button type="button" class="menu" aria-label={f.moreForTeam(g.team)} title={f.moreForTeam(g.team)} aria-haspopup="menu" onclick={(e) => menuAt(e, teamMenu, g.team)}><Icon name="more" size={20} /></button>
+            </div>
+            <ul>
+              {#each g.of as s (s.name)}
+                {@const now = doesNow(s, f)}
+                {#snippet onto()}{#if canContinue(s)}<Button onclick={() => askOnto(s.name)}>{f.continueWith}</Button>{/if}{/snippet}
+                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, onto)}
+              {:else}<li class="none">{f.nobody}</li>{/each}
+            </ul>
+          </section>
+        {:else}{#if asked}<p class="none">{f.noMatch}</p>{/if}{/each}
+      {/if}
+    </div>
+    <div class="means">
+      <section aria-labelledby="team-subs">
+        <h2 id="team-subs">{f.subscriptions}</h2>
+        {#if accounts?.length}
+          <p>{handOver && accounts.length > 1 ? f.subscriptionsWhy : f.subscriptionsAlone}</p>
+          {#each accounts as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
+        {:else if accounts}<p>{f.noSubscription}</p>{/if}
+        <Button href={to('settings', 'accounts')}>{f.accounts}</Button>
+      </section>
+      {#if places.length}
+        <section aria-labelledby="team-places">
+          <h2 id="team-places">{f.whereItRuns}</h2>
+          <Rows>{#each places as p (p.id)}<Row title={p.name} />{/each}</Rows>
+        </section>
+      {/if}
+      {#if peers.length}
+        <section aria-labelledby="team-peers">
+          <h2 id="team-peers">{f.peers}</h2>
+          <Rows>{#each peers as p (p.sid)}<Row title={p.name || p.sid} more={p.card?.url || p.url || ''} />{/each}</Rows>
+        </section>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .team { flex: 1; min-height: 0; overflow-y: auto; container: team / inline-size; }
+  .cols { display: grid; gap: var(--s6) 36px; padding: var(--s2) var(--side) var(--s6); }
+  @container team (min-width: 680px) { .cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; } }
+  h2 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
+  .means { display: grid; gap: var(--s6); }
+  .means section { display: grid; gap: var(--s2); justify-items: stretch; }
+  .means :global(.button) { justify-self: start; margin-top: var(--s2); }
+  .means p, .none { margin: 0; color: var(--soft); font-size: var(--small); }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .agents section { margin-top: var(--s5); }
+  .agents section:first-child { margin-top: 0; }
+  .name { display: flex; align-items: center; gap: var(--s1); }
+  .name h2 { flex: 1; min-width: 0; font-size: var(--name); }
+  .agent { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .agents ul:first-child .agent { border-top: 0; }
+  .who { display: flex; align-items: center; }
+  .who a { flex: 1; min-width: 0; min-height: var(--size-tap); display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
+  @media (hover: hover) { .who a:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+  .words { min-width: 0; display: grid; overflow-wrap: anywhere; }
+  .words b { font-weight: var(--w-strong); }
+  .words span { color: var(--soft); font-size: var(--small); }
+  .menu { flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
+  @media (hover: hover) { .menu:hover { background: var(--tint); } }
+  .agent p { margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); overflow-wrap: anywhere; }
+  .agent .needs { color: var(--red); font-weight: var(--w-strong); }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+  input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); margin-top: var(--s3); padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
+</style>

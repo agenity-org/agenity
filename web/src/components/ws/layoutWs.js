@@ -13,7 +13,7 @@
 //   split : { kind:'h'|'v', id, a, b, ratio }   // ratio = size of `a`
 //
 // PANE TYPES (leaf.widget): sessions | terminal | kanban | events |
-//   transcript | changes | inspector | mesh | tasks | mcplog | home | chat | project. Terminal leaves carry
+//   transcript | changes | inspector | mcplog. Terminal leaves carry
 //   config.agent. There are NO special fixed regions — the former roster is
 //   now the `sessions` pane type and the former inspector is `inspector`, so
 //   the whole desktop is one uniform, resizable, content-changeable tree.
@@ -39,16 +39,16 @@ export const PANE_TYPES = [
   { id: 'sessions',   label: 'Agents' },
   { id: 'terminal',   label: 'Terminal' },
   { id: 'inspector',  label: 'Details' },
-  { id: 'project',    label: 'Project' },
+  { id: 'project',    label: 'State' },
   { id: 'kanban',     label: 'Board' },
   { id: 'events',     label: 'Events' },
   { id: 'transcript', label: 'Team room' },
   { id: 'changes',    label: 'Changes' },
-  { id: 'mesh',       label: 'Mesh' },
-  { id: 'tasks',      label: 'Tasks' },
   { id: 'mcplog',     label: 'Tool calls' },
 ];
 const KNOWN = new Set(PANE_TYPES.map((p) => p.id));
+const BEFORE = { mesh: 'sessions', tasks: 'transcript' }; // two panes until 0.37, and what shows the nearest to them
+const paneOf = (widget) => (KNOWN.has(widget) ? widget : BEFORE[widget] ?? 'terminal');
 
 export function paneMeta(widget) {
   return PANE_TYPES.find((p) => p.id === widget) || PANE_TYPES[0];
@@ -176,12 +176,9 @@ export function countLeaves(node) { return leaves(node).length; }
 // kindOf is what a view is for, by the panes that it holds: its sign in the bar, and its place there.
 export function kindOf(w) {
   const has = (widget) => hasPane(w, widget);
-  return has('home') ? 'home' : has('chat') ? 'chat' : has('project') ? 'project' : has('transcript') ? 'room' : has('kanban') ? 'board'
+  return has('chat') ? 'chat' : has('project') ? 'project' : has('transcript') ? 'room' : has('kanban') ? 'board'
     : has('sessions') ? 'agents' : has('changes') ? 'changes' : has('terminal') ? 'terminal' : 'view';
 }
-// behind: it shows how the agents work in detail, not what a person looks at every day.
-export const behind = (w) => !['home', 'chat', 'project', 'room', 'board'].includes(kindOf(w));
-
 export function splitLeaf(tree, leafId, dir, newWidget = 'terminal', newConfig = {}) {
   const fresh = leaf(newWidget, newConfig);
   function rec(node) {
@@ -337,7 +334,7 @@ export function collapsedSide(split) {
 export function sanitizeNode(node) {
   if (!node || typeof node !== 'object') return null;
   if (node.kind === 'leaf') {
-    const widget = KNOWN.has(node.widget) ? node.widget : 'terminal';
+    const widget = paneOf(node.widget);
     return { kind: 'leaf', id: typeof node.id === 'string' ? node.id : nextId('leaf'), widget, config: (node.config && typeof node.config === 'object') ? node.config : {} };
   }
   if (node.kind === 'h' || node.kind === 'v') {
@@ -375,7 +372,7 @@ export function sanitizeNode(node) {
 export function cloneTreeFreshIds(node) {
   if (!node || typeof node !== 'object') return null;
   if (node.kind === 'leaf') {
-    const widget = KNOWN.has(node.widget) ? node.widget : 'terminal';
+    const widget = paneOf(node.widget);
     return { kind: 'leaf', id: nextId('leaf'), widget, config: { ...(node.config || {}) } };
   }
   if (node.kind === 'h' || node.kind === 'v') {
@@ -467,30 +464,19 @@ export function retrofitAutoRegion(layout) {
 // ---------------- seed compositions ----------------
 // The editable/deletable starting desktops — the global first-run default for
 // EVERY operator (installed fresh on the v6 re-seed; see loadWorkspaces). Just
-// compositions; the operator can rebuild them freely. Work + Talk lead with a
-// Sessions pane (the agent list — there is no longer a fixed roster) so agents
-// are reachable out of the box; Terminal is a pure agent wall and Board is the
-// planning surface.
-//   Work — Sessions(260px) | terminals | Details(260px).
+// compositions; the operator can rebuild them freely. Agents leads with a
+// Sessions pane, so that agents are reachable out of the box; Terminal is a pure agent wall.
+//   Agents — Sessions(260px) | terminals | Details(260px).
 //     Agent list on the far left, the dashboard-managed live-terminal region
 //     in the centre (1 pane empty, growing to a balanced up-to-4 grid as the
 //     team grows), the focused agent's Details on the right. Both rails are
 //     fixed + EQUAL width (SESSIONS_W === DETAILS_W).
 //   Terminal — a full-width pure auto-region terminal grid (same count-driven
 //     centre, no rails) for an at-a-glance wall of live agents.
-//   Home (first, active on load): what waits for the person, and how the projects stand.
-//   Chat — one conversation with one agent at a time.
-//   Team room — Sessions(260px) | Transcript: what a team writes each other.
-//   Project — one project on one page: who does what, board, charts, team room, costs.
 //   Changes — what the chosen agent changed (WsChanges). It names the agent itself.
-//   Board — Kanban | (Events / MCP Log).
+// What a person looks at every day, the conversation, the state, the Team room and the board, is a place of the page (docs/adr/0034).
 export function seedWorkspaces() {
   return [
-    homeTab(),
-    chatTab(),
-    projectTab(),
-    { id: nextId('ws'), name: ROOM, layout: leaf('transcript', {}) },
-    { id: nextId('ws'), name: 'Board', layout: leaf('kanban', {}) },
     {
       id: nextId('ws'),
       name: AGENTS,
@@ -505,47 +491,43 @@ export function seedWorkspaces() {
   ];
 }
 
-const ROOM = 'Team room', AGENTS = 'Agents';
-function homeTab() { return { id: nextId('ws'), name: 'Home', layout: leaf('home', {}) }; }
-function chatTab() { return { id: nextId('ws'), name: 'Chat', layout: leaf('chat', {}) }; }
-function projectTab() { return { id: nextId('ws'), name: 'Project', layout: leaf('project', {}) }; }
+const AGENTS = 'Agents';
 function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
 
-// withNewTabs adds the tabs that came later to tabs that were made before there were any. It
-// does so once in a browser: who closes such a tab does not get it again. `anyway` is for tabs
+// withNewTabs adds an arrangement that came later to those that were made before there was one. It
+// does so once in a browser: who closes such a one does not get it again. `anyway` is for those
 // that take the place of the first ones.
-// Home stands first, then the Chat. The tab of the team was called Talk until 0.30.
-const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab], ['chat', 'ws-chat-tab', chatTab], ['home', 'ws-home-tab', homeTab]];
+const NEW_TABS = [['changes', 'ws-changes-tab', changesTab]];
 export const hasPane = (w, widget) => leaves(w.layout).some((l) => l.widget === widget);
 export function withNewTabs(list, anyway = false) {
-  list = list.map((w) => (w.name === 'Talk' && hasPane(w, 'transcript') ? { ...w, name: ROOM } : w.name === 'Work' && hasPane(w, 'sessions') ? { ...w, name: AGENTS } : w));
+  list = list.filter((w) => !isPlace(w)).map((w) => (w.name === 'Work' && hasPane(w, 'sessions') ? { ...w, name: AGENTS } : w));
+  if (!list.length) return seedWorkspaces();
   for (const [widget, key, make] of NEW_TABS) {
     try {
       if (!anyway && localStorage.getItem(key)) continue;
       localStorage.setItem(key, 'added');
     } catch { continue; }
     if (list.some((w) => leaves(w.layout).some((l) => l.widget === widget))) continue;
-    const room = list.findIndex((w) => w.name === ROOM);
-    const here = widget === 'home' ? 0 : widget === 'chat' ? list.findIndex((w) => hasPane(w, 'home')) + 1 : room < 0 ? list.length : room + 1;
-    list = [...list.slice(0, here), make(), ...list.slice(here)];
+    list = [...list, make()];
   }
   return anyway ? list : inNewOrder(list);
 }
 
-// inNewOrder brings the tabs of before 0.32 into the order of the bar, once in a browser. Of two
-// it takes the old side panes away, where nobody has changed them: the list of agents beside the
-// Team room, and what the program notes beside the Board.
-const SEEDS = ['Home', 'Chat', 'Project', ROOM, 'Board', AGENTS, 'Terminal', 'Changes'];
+// The usual views of before 0.38 that are places of the page now. One that a person has changed stays an arrangement.
+const shape = (n) => (!n || n.kind === 'leaf' ? n?.widget : `${n.kind}(${shape(n.a)},${shape(n.b)})`);
+const PLACES = { Home: ['home'], Chat: ['chat'], Project: ['project'], 'Team room': ['transcript', 'h(sessions,transcript)'], Talk: ['transcript', 'h(sessions,transcript)'], Board: ['kanban', 'h(kanban,v(events,mcplog))'] };
+const isPlace = (w) => Object.hasOwn(PLACES, w.name) && PLACES[w.name].includes(shape(w.layout));
+
+// inNewOrder puts those of before 0.32 into the order of the list, once in a browser, and takes the pane with what the
+// program notes away from below the terminals, where nobody has changed it.
+const SEEDS = [AGENTS, 'Terminal', 'Changes'];
 function inNewOrder(list) {
   try {
     if (localStorage.getItem('ws-bar')) return list;
     localStorage.setItem('ws-bar', 'sorted');
   } catch { return list; }
-  const shape = (n) => (!n || n.kind === 'leaf' ? n?.widget : `${n.kind}(${shape(n.a)},${shape(n.b)})`);
-  const lean = { 'h(sessions,transcript)': 'transcript', 'h(kanban,v(events,mcplog))': 'kanban' };
   const at = (w) => (SEEDS.includes(w.name) ? SEEDS.indexOf(w.name) : SEEDS.length); // a person's own come last
-  return list.map((w) => (lean[shape(w.layout)] ? { ...w, layout: leaf(lean[shape(w.layout)], {}) }
-    : w.name === 'Terminal' && w.layout.autoRegion && w.layout.b?.widget === 'events' ? { ...w, layout: { ...w.layout, b: null, ratio: 1 } } : w))
+  return list.map((w) => (w.name === 'Terminal' && w.layout.autoRegion && w.layout.b?.widget === 'events' ? { ...w, layout: { ...w.layout, b: null, ratio: 1 } } : w))
     .sort((a, b) => at(a) - at(b));
 }
 
@@ -622,7 +604,8 @@ export function sanitizeWorkspaceList(list) {
     else if (list.layout || list.name) list = [list];
   }
   if (!Array.isArray(list) || list.length === 0) return null;
-  return parseStored(JSON.stringify(list));
+  const all = parseStored(JSON.stringify(list));
+  return all && (all.filter((w) => !isPlace(w)).length ? all.filter((w) => !isPlace(w)) : seedWorkspaces());
 }
 
 export function loadWorkspaces() {

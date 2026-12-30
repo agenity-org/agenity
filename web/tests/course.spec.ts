@@ -3,7 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { countedOf, courseOf, datedOf, long, nowOf, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
-import { bar } from './page';
+import { bar, place, show } from './page';
 import { ticksOfTime } from '../src/lib/time.js';
 import { daysAt, drawing, last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 
@@ -36,7 +36,7 @@ async function open(page: Page, { theme = 'light', now = NOW, to = '' } = {}) {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(`${api.url}/app/${to}#agents`);
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
 }
 /** As somebody who got the address of a moment. */
 async function openAt(page: Page, t: number) { const url = new URL(page.url()); url.searchParams.set('at', new Date(t).toISOString()); await page.goto(url.href); }
@@ -44,7 +44,6 @@ const hero = (page: Page) => page.getByTestId('hero');
 const slider = (page: Page) => page.getByRole('slider', { name: 'Go to a moment of the project' });
 const title = (page: Page) => hero(page).getByRole('heading');
 const pastBar = (page: Page) => page.getByTestId('past');
-const part = (page: Page, name: string) => page.getByTestId('project-page').getByRole('tab', { name });
 const go = (page: Page, t: number) => slider(page).fill(String(t));
 
 /** What a page says of a moment, against what Fold counted. */
@@ -74,7 +73,6 @@ for (const name of ['shop', 'year'] as const) {
 test('a day that is not over ends at the moment that is shown', async ({ page }) => {
   project(courseOf('shop'));
   await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
-  await part(page, 'Charts').click();
   await page.getByText('The numbers as a table').click();
   const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
   await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
@@ -89,7 +87,6 @@ for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year
     await page.setViewportSize({ width: wide, height: 860 });
     project(courseOf(name));
     await open(page);
-    await part(page, 'Charts').click();
     const chart = page.getByRole('group', { name: /The arrow keys/ });
     await expect(chart.locator('[data-date]').last()).toBeVisible();
     const is = await chart.evaluate((el) => {
@@ -183,7 +180,7 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await expect(title(page)).toHaveText(`${m.lines.proven === m.lines.scope ? 'All' : `${m.lines.proven} of`} ${m.lines.scope} points proven`);
     await expect(hero(page).getByRole('img')).toContainText(`${m.lines.left} left`);
   }
-  await part(page, 'Board').click(); // the board goes there with it
+  await show(page, 'Board'); // the board goes there with it
   const column = (name: string) => page.getByTestId('past-board').getByRole('region', { name, exact: true });
   const course = countedOf('shop');
   for (const m of course.slice(25, 40)) {
@@ -290,14 +287,14 @@ test('what happened there has a name and leads to its ticket on the board of tha
   await expect(card).toBeInViewport();
   await expect(card).toHaveClass(/meant/);
   await expect(card).toContainText('came back once');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0); // nothing moves there
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0); // nothing moves there
   await expect(page.getByRole('button', { name: 'Load the tickets again' })).toHaveCount(0);
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click(); // the view of that name goes there too
+  await show(page, 'Board'); // the view of that name goes there too
   await expect(page.getByTestId('past-board').getByRole('article')).not.toHaveCount(0);
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   api.sessions[0].team = 'default'; // agents without a project have no course
   await expect(page.getByTestId('past-board')).toContainText('These agents belong to no project');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to now' }).click();
   await expect(page.getByTestId('board')).toBeVisible();
 });
@@ -341,6 +338,27 @@ test('what happens between the first answer and the open stream of events is not
   go();
   await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
   await expect(title(page)).toHaveText(before!);
+});
+
+test('from one place to the next the course is not read again, and news of that time is not lost', async ({ page }) => {
+  project(courseOf('shop', at(15, 12)));
+  let asked = 0;
+  await page.route('**/api/v1/teams/shop/course*', async (route) => { asked++; await route.continue(); });
+  await open(page, { now: at(15, 12) });
+  await expect(title(page)).toContainText('points proven');
+  const before = asked;
+  for (const name of ['Board', 'Home', 'Board', 'State']) await place(page, name).click();
+  await expect(title(page)).toContainText('points proven');
+  expect(asked, 'what is known is enough').toBe(before);
+  // Where nobody shows it, news is remembered.
+  await place(page, 'Library').click();
+  await expect(hero(page)).toHaveCount(0);
+  api.course.shop = { ...courseOf('shop', at(15, 12)), error: 'dial tcp: refused', as_of: new Date(at(15, 11)).toISOString() };
+  api.courseNews();
+  await page.waitForTimeout(600);
+  expect(asked, 'nobody looks at it').toBe(before);
+  await place(page, 'State').click();
+  await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
 });
 
 test('news that comes while an answer is on its way is not lost', async ({ page }) => {
@@ -547,11 +565,12 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       for (const b of await hero(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await go(page, at(13, 15));
       await expect(pastBar(page)).toBeVisible();
-      await shoot('home-then', '.page');
-      await part(page, 'Board').click();
-      await shoot('board-then', '.page');
-      await part(page, 'Charts').click();
-      await shoot('charts-then', '.page');
+      await shoot('home-then', '.frame');
+      await show(page, 'Board');
+      await shoot('board-then', '.frame');
+      await show(page, 'State');
+      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
+      await shoot('charts-then', '.frame');
     });
   }
 }
@@ -592,14 +611,14 @@ test('50,000 events on a phone four times slower: what a change of the view cost
   const drag = { a_second: Math.round((1000 * gaps.length) / gaps.reduce((a, b) => a + b, 0)), slowest_of_20: Math.round(gaps[Math.floor(gaps.length * 0.95)]), moves, work: +(dragging.all / PICTURES).toFixed(1) };
 
   // From a tap until the other view stands: the first time, and the middle one of five after it.
-  const goes: Record<string, any[]> = { Board: [], Overview: [] };
+  const goes: Record<string, any[]> = { Board: [], Home: [] };
   for (let n = 0; n < 12; n++) {
-    const name = n % 2 ? 'Overview' : 'Board';
+    const name = n % 2 ? 'Home' : 'Board';
     let clock = 0;
     const is = await work(async () => {
       clock = await page.evaluate(async (name) => {
         const from = performance.now();
-        [...document.querySelectorAll<HTMLElement>('[data-testid=project-page] [role=tab]')].find((t) => t.textContent === name)!.click();
+        [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim() === name)!.click();
         await new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
         return Math.round(performance.now() - from);
       }, name);

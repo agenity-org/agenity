@@ -7,7 +7,10 @@
     chat      of GET /api/v1/chats
     session   the agent as GET /api/v1/sessions has it, or undefined
     helpers   the chats of those who work in its project while it is the lead
-    back      shows the way back to the list (a phone)
+    back      shows the way to the list
+    elsewhere there is something new in another one
+    corner    a snippet in the corner of the head, where there is no list to go back to
+    begins    the person came here to write: the box has the keyboard at once
     onback, onwork   the person goes there
 -->
 <script module>
@@ -19,7 +22,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, modelOf, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, fullTitle, loadChats, modelOf, onNews, page, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
@@ -34,7 +37,7 @@
   import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
-  let { chat, session, helpers = [], back = false, onback = () => {}, onwork = () => {} } = $props();
+  let { chat, session, helpers = [], back = false, elsewhere = false, corner = null, begins = true, onback = () => {}, onwork = () => {} } = $props();
   const name = untrack(() => chat.name); // another agent is another Conversation
   const title = $derived(titleOf(chat));
   const at = (what) => chatAddress(name, what);
@@ -68,7 +71,7 @@
     const quiet = onNews(load);
     const here = { name, ids: () => new Set(rows?.map((r) => r.id)), load };
     aloud.boxes = [...aloud.boxes, here];
-    if (matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
+    if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
@@ -167,14 +170,15 @@
 </script>
 
 <section class="conversation" aria-label={`Your conversation with ${chat.itself ? 'Agenity' : chat.lead ? `the Tech Lead of ${chat.team}` : name}`} data-testid="conversation">
-  <header>
-    {#if back}<button class="back" type="button" aria-label="All conversations" onclick={onback}>‹</button>{/if}
+  <header class:cornered={!!corner}>
+    {#if back}<button class="back" type="button" aria-label={elsewhere ? w.frame.allTalksNew : w.frame.allTalks} onclick={onback}><Icon name="back" size={22} />{#if elsewhere}<i></i>{/if}</button>{/if}
     <Face {chat} />
     <div class="who">
       <h2>{title}</h2>
       <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || 'Above all your projects' : [chat.team, model].filter(Boolean).join(' · ')}</p>
     </div>
     {#if !chat.itself || seenItself()}<button class="look" type="button" onclick={() => onwork(name)}>See its work</button>{/if}
+    {@render corner?.()}
   </header>
 
   <div class="paper" bind:this={paper} {onscroll} role="log" aria-label="Messages">
@@ -261,7 +265,7 @@
       <p class="note" role="status" data-testid="talk-line">{l.text} {#if l.close}<button type="button" onclick={l.close}>Close</button>{/if}</p>
     {/each}
     {#each new Set(aloud.said.filter((s) => s.unsent && s.to !== name).map((s) => s.to)) as to (to)}
-      <p class="note" role="status" data-testid="talk-line">What you said to {fullTitle(chatOf(to) ?? { name: to })} was not sent. <button type="button" onclick={() => choose(to)}>Look at it</button></p>
+      <p class="note" role="status" data-testid="talk-line">What you said to {fullTitle(chatOf(to) ?? { name: to })} was not sent. <button type="button" onclick={() => page.turnsTo(to)}>Look at it</button></p>
     {/each}
     {#if answers}
       <p class="answers one" data-testid="chat-answers"><span>{w.chat.answers(inOneLine(answers.text, 80))}</span> <button type="button" aria-label={w.chat.answersNot} title={w.chat.answersNot} onclick={() => { meant = ''; box?.focus(); }}><Icon name="close" size={16} /></button></p>
@@ -282,6 +286,7 @@
 <style>
   .conversation { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--calm-surface); color: var(--calm-fg); }
   header { flex: 0 0 auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1.1rem; border-bottom: 1px solid var(--calm-border); }
+  .cornered { padding-inline-end: calc(var(--side) + 42px); }
   .who { flex: 1; min-width: 0; }
   h2 { margin: 0; font-size: 1rem; font-weight: 650; }
   .who p { margin: 0.1rem 0 0; font-size: 0.82rem; color: var(--calm-fg-muted); }
@@ -290,7 +295,8 @@
   button:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   .look { flex: 0 0 auto; min-height: 36px; padding: 0 0.9rem; font-size: 0.86rem; border: 1px solid var(--calm-border-strong); border-radius: 18px; background: transparent; }
   .look:hover { background: var(--calm-chip); }
-  .back { flex: 0 0 auto; width: 44px; height: 44px; margin-left: -0.7rem; border: 0; background: transparent; font-size: 1.9rem; line-height: 1; }
+  .back { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; margin-inline-start: -0.7rem; border: 0; background: transparent; }
+  .back i { position: absolute; inset-block-start: 6px; inset-inline-end: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
 
   .paper { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .column { box-sizing: border-box; max-width: 47rem; margin: 0 auto; padding: 1.2rem 1.25rem 1.6rem; font-size: 0.97rem; line-height: 1.6; }
@@ -346,7 +352,7 @@
   .box { display: flex; align-items: flex-end; gap: 0.3rem; padding: 0.4rem 0.45rem 0.4rem 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 26px; background: var(--calm-input); }
   .box:focus-within { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); }
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
-  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
+  textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-on-primary); background: var(--calm-primary); }
   .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
   .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }

@@ -20,7 +20,7 @@
   import { onMount, untrack } from "svelte";
   import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews, talksSince } from "../../lib/chats.svelte.js";
+  import { asMessage, chatAddress, chatOf, fullTitle, itself, onNews, page, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
   import { readBetween, withoutOwn } from "../../lib/own-words.js";
@@ -169,7 +169,7 @@
   function goOn() {
     if (!next || voice || line.length) return; // it comes back when that is read
     if (talks) { clearTimeout(goes); goes = setTimeout(goOn, 300); return; } // who speaks is not cut off
-    if (!aloud.boxes.length) choose(next); // who comes back to the Chat finds the one with whom they speak
+    if (!aloud.boxes.length) page.turnsTo(next); // who comes back to the Chat finds the one with whom they speak
     start(next, null, fullTitle(chatOf(next) ?? { name: next }), { live: true, goesOn: true, after: nextSince });
   }
   function back() {

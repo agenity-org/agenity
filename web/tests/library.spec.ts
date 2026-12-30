@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { around, boxes, called, lines, pieces, rows, said, server, when } from '../src/lib/library.js';
 import { paleTexts } from './contrast';
-import { bar } from './page';
+import { bar, place } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 const BAKERY = JSON.parse(readFileSync(new URL('./library.json', import.meta.url), 'utf8'));
@@ -37,10 +37,10 @@ const sheet = (page: Page) => page.getByTestId('library-source');
 async function open(page: Page, size: readonly [number, number] = WIDTHS[2], look = 'light') {
   await page.setViewportSize({ width: size[0], height: size[1] });
   await page.clock.setFixedTime(NOW);
-  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('project-page', '{"part":"library","team":"shop"}'); }, look);
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, look);
   await page.goto(api.url + '/app/#agents');
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await place(page, 'Library').click();
   await expect(library(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -155,7 +155,6 @@ test('from where it comes, and what could not be read', async ({ page }) => {
   api.library.shop.library.sources.find((s: any) => s.source === 'tickets').said = 'The Git server does not answer.';
   api.library.shop.search[ASK.times].not_asked = [{ source: 'tickets', why: 'The Git server does not answer.' }];
   await page.reload();
-  await page.getByRole('tab', { name: 'Project' }).click();
   await expect(library(page).locator('section').last()).toContainText('The last try failed. The Git server does not answer.');
   await find(page, ASK.times);
   await expect(answer(page)).toContainText('Not looked in: the tickets. The Git server does not answer.');
@@ -167,7 +166,7 @@ test('no repository, a first reading, a server that fails and one that is slow e
   await expect(library(page).getByRole('heading', { name: 'This project has no library yet' })).toBeVisible();
   await expect(box(page)).toHaveCount(0);
 
-  const again = async () => { await page.reload(); await page.getByRole('tab', { name: 'Project' }).click(); };
+  const again = () => page.reload();
   api.library.shop = { ...structuredClone(BAKERY), library: { repo: BAKERY.library.repo, sources: [], newest: [] } };
   await again();
   await expect(library(page).getByRole('heading', { name: 'Agenity reads the repository' })).toBeVisible();
@@ -204,6 +203,41 @@ test('a slow answer says that it is on its way, and one that comes too late is n
   await page.waitForTimeout(1800);
   await expect(answer(page).getByRole('heading').first()).toContainText(ASK.times);
   await expect(answer(page).locator('.name b').first()).toContainText('0002');
+});
+
+test('a question, its source and the middle of the map have an address, and one goes back through them', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.times);
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+  const asked = page.url(), searches = () => api.calls.filter((c) => /library.*search/.test(c)).length, before = searches();
+  expect(decodeURIComponent(new URL(asked).hash)).toBe(`#/library/${ASK.times}`);
+  await answer(page).locator('.name').first().click();
+  await expect(sheet(page)).toBeVisible();
+  await expect(page).toHaveURL(/project=shop#\/document\/./);
+  const document = page.url();
+  // The way back closes it, the way forward opens it again, and the answer below it is not asked for anew.
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(asked);
+  await page.goForward();
+  await expect(sheet(page)).toBeVisible();
+  expect(searches()).toBe(before);
+  // To what belongs to it: the sheet goes, the map has it in the middle, and that is one step.
+  await sheet(page).getByRole('button', { name: 'How it belongs together' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`^${asked.replace(/[?.*+^$()|[\]\\]/g, '\\$&')}/.`));
+  await page.reload();
+  await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+  await expect(map(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(asked);
+  // Whoever gets the address of a source finds it, and the library behind it.
+  await page.goto(document);
+  await page.reload();
+  await expect(sheet(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(library(page)).toBeVisible();
 });
 
 test('the keyboard alone, and who listens', async ({ page }) => {

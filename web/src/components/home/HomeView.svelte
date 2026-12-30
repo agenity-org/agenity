@@ -6,16 +6,17 @@
     project            its name, or null for all of them. Without it the one that was chosen here last
     onproject(name)    the person wants another one
     onwork(name)       they want to see what an agent does
-    hero, state        see Home
+    hero, state, corner, sheetOf  see Home. The hero stands there only when the project has tickets, else the sentence
 -->
 <script>
   import { itself, page } from '../../lib/chats.svelte.js';
+  import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { untrack } from 'svelte';
   import { watchHome } from '../../lib/home.svelte.js';
   import { seen } from '../../lib/moment.svelte.js';
   import Home from './Home.svelte';
 
-  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, state: charts = null } = $props();
+  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, state: charts = null, corner = null, sheetOf = undefined } = $props();
 
   const KEY = 'ws-home';
   let last = $state((() => { try { return localStorage.getItem(KEY); } catch { return null; } })()); // null: all of them
@@ -38,6 +39,9 @@
     return () => watch.end();
   });
   $effect(() => watch?.goTo(seen()));
+
+  const one = $derived(hero && home && !home.all ? home.name : ''), known = $derived(courseOf(one));
+  $effect(() => follow(one));
 </script>
 
-<Home {home} {trouble} {hero} state={charts} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
+<Home {home} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
