@@ -12,8 +12,16 @@ time. So agents stayed in the one container of Agenity.
 
 ## The decision
 
-**1. The sign-ins lie on a volume of their own,** one folder for each account ([0005](0005-only-claude-code-signs-in-to-claude.md), point 3). Agenity has it where the
-folders of the accounts were. `elsewhere.kubernetes.signIns.enabled` of the chart turns it on.
+**1. One folder for each account** ([0005](0005-only-claude-code-signs-in-to-claude.md), point 3), on storage that has the sign-ins and nothing else. Every Claude Code on
+that account works in this one folder, so nothing is ever copied and a person signs in once for each account. How the folder reaches several Pods depends on the storage of the cluster:
+
+| The storage | How it reaches them | Where the Pods run | |
+|---|---|---|---|
+| Several nodes can use it at the same time (`ReadWriteMany`) | One claim with the folders of all accounts. Agenity has it where they were, and a Pod sees the folder of its account | Anywhere | Built |
+| One node can use it (`ReadWriteOnce`), and one node is enough | The same claim | All with a sign-in on the node of Agenity | Built |
+| One node can use it, and one node is too small | One claim for each account. Every Pod of the account has it | Those of one account on one node: each has the label `agenity.org/account` and asks for the node where another with that label is. Two accounts can be on two nodes | **Open,** see below |
+
+`elsewhere.kubernetes.signIns.enabled` of the chart turns the first two on.
 
 **2. A Pod gets the folder of one account,** at `/run/claude-login`, writable. Its Claude Code reads the sign-in there and renews it there, as each
 Claude Code beside Agenity does. The order for the Pod has the name of the account and nothing else of it: no part of a sign-in is in an order, a variable, an
@@ -52,6 +60,16 @@ Claude Code 2.1.357 and a made-up sign-in that had run out:
 Whether the holder still lives a Claude Code can only see among its own processes, and a Pod sees no processes of another. Its program has a case for that and then leaves the lock alone
 ("foreign_pid_space"). **Not tried:** two Pods, and a file system over the network. There a file that was just renewed must not look old to the next one that gets the
 lock. Before several Pods share an account in earnest, that is to be tried on the storage of the installation.
+
+## Open: one claim for each account
+
+It needs three things that are not decided, so nothing of it is built:
+
+- **Who makes the claims.** The program that creates Pods has no right for that today, and the rule of the cluster takes one claim by its name. Either it gets the right to create
+  claims, and the rule takes those with the name of this installation and of an account, or whoever runs the cluster makes them.
+- **Where a person signs in.** Agenity's own Pod does not have these claims. So the first Pod of an account shows the sign-in in its terminal, and all later ones find it. An agent of that
+  account beside Agenity would need a sign-in of its own.
+- **What happens when the node is full.** The next Pod of the account waits, although other nodes have room. It says so, and nothing is lost.
 
 ## What follows
 

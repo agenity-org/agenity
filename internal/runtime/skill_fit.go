@@ -204,7 +204,7 @@ func (r *Runtime) MeasureSkills(program, model string, all bool) error {
 }
 
 func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
-	if place := r.PlaceFor(m.program); place != "" && place != "here" {
+	if r.OnlyElsewhere(m.program) {
 		return ErrTrial("This program runs only on other machines here, and Agenity measures on its own.")
 	}
 	left := r.memoryNow()

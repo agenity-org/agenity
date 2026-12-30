@@ -125,8 +125,17 @@ func (r *Runtime) noMemoryLocked(m memoryLeft, program string, n int64, but *des
 	return no
 }
 
-// goOnWithout is what an agent reads that wanted another one and gets none.
-func (r *Runtime) goOnWithout(no *NoMemory, by string) error {
+// withAdvice adds to an error what to do now.
+type withAdvice struct {
+	error
+	do string
+}
+
+func (i withAdvice) Error() string { return strings.TrimSuffix(i.error.Error(), ".") + ". " + i.do }
+func (i withAdvice) Unwrap() error { return i.error }
+
+// goOnWithout is what an agent reads that wanted another one, and there is no room for it.
+func (r *Runtime) goOnWithout(no error, by string) error {
 	var has []string
 	r.mu.Lock()
 	for _, d := range r.desired {
@@ -136,10 +145,10 @@ func (r *Runtime) goOnWithout(no *NoMemory, by string) error {
 	}
 	r.mu.Unlock()
 	if len(has) == 0 {
-		return fmt.Errorf("%w. Do this piece yourself, or after one that is finished", no)
+		return withAdvice{no, "Do this piece yourself, or after one that is finished"}
 	}
 	slices.Sort(has)
-	return fmt.Errorf("%w. Give the work to one of yours that run (%s), or end one that has finished with agenity.stop_session and then start this one", no, strings.Join(has, ", "))
+	return withAdvice{no, fmt.Sprintf("Give the work to one of yours that run (%s), or end one that has finished with agenity.stop_session and then start this one", strings.Join(has, ", "))}
 }
 
 // ─── while they run ──────────────────────────────────────────────

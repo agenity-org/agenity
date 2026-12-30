@@ -24,15 +24,19 @@ import (
 
 // Settings are those of whoever runs the installation. No order changes them.
 type Settings struct {
-	Namespace   string   // of this program, and of its Pods
-	Owner       string   // the name of the installation: it knows its Pods by it
-	AgentImage  string   // of an order without an image
-	Images      []string // that an order may name
-	CPUs        int      // the most for one Pod, 0: no limit
-	MemoryMiB   int
-	Disk        string // the most for the files of one Pod
-	Pods        int    // the most at the same time, 0: no limit
-	PullSecrets []string
+	Namespace  string   // of this program, and of its Pods
+	Owner      string   // the name of the installation: it knows its Pods by it
+	AgentImage string   // of an order without an image
+	Images     []string // that an order may name
+	CPUs       int      // the most for one Pod, 0: no limit
+	MemoryMiB  int
+	// AskMilliCPU and AskMemoryMiB are what the cluster keeps for an agent, see Settings.size.
+	// With 0 that is a quarter of its processors and all of its memory.
+	AskMilliCPU  int
+	AskMemoryMiB int
+	Disk         string // the most for the files of one Pod
+	Pods         int    // the most at the same time, 0: no limit
+	PullSecrets  []string
 	// SignIns is the claim of the volume with the sign-ins, one folder for each account, "" when
 	// there is none. Beside are the labels of the Pod of Agenity when that volume can be on one
 	// node only: then the Pods with a sign-in go to the same node.
@@ -280,7 +284,9 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 		}
 	}
 	var e *apiError
-	if errors.As(err, &e) && e.Code >= 400 && e.Code < 500 {
+	if errors.As(err, &e) && full(e.Message) != nil {
+		return places.Status{}, full(e.Message)
+	} else if e != nil && e.Code >= 400 && e.Code < 500 {
 		// A quota or a policy of the cluster. Its words name no secret: the values of an order are not in them.
 		return places.Status{}, &places.Refusal{Code: places.NotPossible, Message: "The cluster does not take the Pod: " + e.Message}
 	} else if err != nil {
@@ -292,7 +298,9 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 		p.takeLocked(&made)
 		p.changedLocked()
 	}
-	return p.known[o.ID].status, nil
+	now := p.known[o.ID].status
+	now.Keeps = p.keeps(o)
+	return now, nil
 }
 
 // reserve gives an order its place among the most Pods. It has it from here on, and not only
@@ -316,7 +324,7 @@ func (p *Pods) reserve(id string) error {
 	}
 	delete(others, id)
 	if p.Pods > 0 && len(others) >= p.Pods {
-		return &places.Refusal{Code: places.TooMany, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time.", p.Pods)}
+		return &places.Refusal{Code: places.TooMany, Later: true, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time. There is room again when an agent ends. Whoever runs the installation can raise that number (most.pods).", p.Pods)}
 	}
 	p.starting[id]++
 	return nil

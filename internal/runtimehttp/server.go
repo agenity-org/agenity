@@ -1328,6 +1328,20 @@ type beginAgent struct {
 // badAgent is what is wrong with such a wish.
 type badAgent struct{ error }
 
+// placeOf is where an agent of a person starts. When nobody named a place, what a container has
+// goes with it: without a repository nothing would be left of the work. And what the person began
+// here goes on here.
+func (s *Server) placeOf(req beginAgent) string {
+	if req.Place != "" {
+		return req.Place
+	}
+	bound := req.CloneURL == "" || req.Beside != "" || req.ResumeUUID != "" || len(req.AgentArgs) > 0
+	if bound && !s.rt.OnlyElsewhere(req.Agent) {
+		return ""
+	}
+	return s.rt.PlaceFor(req.Agent)
+}
+
 // beginAgent starts the agent that a person wants.
 func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.SessionInfo, error) {
 	err := runtime.CheckNewName(req.Name)
@@ -1346,7 +1360,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 			return nil, badAgent{err}
 		}
 	}
-	if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+	if req.Place = s.placeOf(req); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {

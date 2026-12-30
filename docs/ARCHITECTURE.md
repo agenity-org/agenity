@@ -222,6 +222,14 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
   With `elsewhere.kubernetes.signIns.enabled=true` a Claude agent there works on the subscription that is signed in in Agenity; without it a
   person signs in in the terminal of each new Pod. See *Claude accounts* below.
+  - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
+    OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
+    names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
+  - **What a Pod keeps** (`internal/pods/room.go`): a request of 500m and 1024 MiB (`elsewhere.kubernetes.ask`), with a limit of 2 processors and
+    4096 MiB. A quota counts both. A node whose Pods all use their limit at once can run out of memory, and the cluster then ends one of them.
+    The lead reads both numbers in the answer of `agenity.spawn`.
+  - **A full quota** is said in plain words, with its name (`no_room`). A new agent is refused, and its lead reads what to do instead. One that was there
+    waits and is tried again; that does not count as a start that failed. A Pod that no node has room for waits in the cluster as long as it takes.
 - **One Pod for all,** as in the table: `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws` and an image that also holds the agents' programs. The
   daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
 

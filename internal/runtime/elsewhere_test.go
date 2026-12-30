@@ -40,10 +40,13 @@ type computers struct {
 	ends    map[string]func()
 	changed chan struct{}
 
-	usd  float64
-	says error                // to an order
-	none bool                 // it takes orders, and no container ever comes
-	sees func(account string) // gives a container the folder of an account
+	usd   float64
+	says  error                // to an order
+	none  bool                 // it takes orders, and no container ever comes
+	full  atomic.Bool          // it takes no order now
+	waits chan struct{}        // until then no computer has room
+	keeps string               // what it answers to an order
+	sees  func(account string) // gives a container the folder of an account
 }
 
 func (c *computers) set(s places.Status) {
@@ -64,10 +67,17 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 	if c.says != nil {
 		return places.Status{}, c.says
 	}
+	if c.full.Load() {
+		return places.Status{}, &places.Refusal{Code: places.NoRoom, Later: true, Message: "The cluster is full. There is room again when an agent ends."}
+	}
 	if o.SignIn != "" {
 		c.sees(o.SignIn)
 	}
-	s := places.Status{ID: "at-" + o.ID, Name: o.Name, State: places.Ready, Runs: 1}
+	s := places.Status{ID: "at-" + o.ID, Name: o.Name, State: places.Ready, Runs: 1, Keeps: c.keeps}
+	ready := s
+	if c.waits != nil {
+		s.State, s.Reason = places.Waiting, "No computer has room."
+	}
 	var door line.Door
 	if err := json.Unmarshal([]byte(o.Settings[line.Variable]), &door); err != nil {
 		c.t.Error(err)
@@ -76,6 +86,14 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
+		if c.waits != nil {
+			select {
+			case <-c.waits:
+				c.set(ready)
+			case <-ctx.Done():
+				return
+			}
+		}
 		if !c.none {
 			g := &line.Guest{Door: door, At: strings.TrimPrefix(farAddress, "http://")}
 			if err := g.Run(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {

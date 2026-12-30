@@ -654,6 +654,7 @@ func TestTheStateOfAPod(t *testing.T) {
 	}{
 		"nothing yet":            {`{}`, places.Waiting, ""},
 		"no computer has room":   {`{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","message":"0/3 nodes are available"}]}}`, places.Waiting, "0/3 nodes are available"},
+		"no computer is free":    {`{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","message":"0/3 nodes are available: 1 Insufficient cpu, 3 Insufficient memory. preemption: 0/3 nodes are available"}]}}`, places.Waiting, "No computer of the cluster has enough memory and processors free now. It begins as soon as one has. Whoever runs the cluster can add one."},
 		"the name is wrong":      {`{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"True"}],"containerStatuses":[{"state":{"waiting":{"reason":"InvalidImageName"}}}]}}`, places.Failed, "The name of the image in the settings is wrong."},
 		"it runs, not ready":     {`{"status":{"phase":"Running","containerStatuses":[{"ready":false,"state":{"running":{}}}]}}`, places.Starting, ""},
 		"it ended":               {`{"status":{"phase":"Succeeded","containerStatuses":[{"state":{"terminated":{"exitCode":0}}}]}}`, places.Ended, ""},

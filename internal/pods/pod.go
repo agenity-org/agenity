@@ -102,13 +102,14 @@ func (s *Settings) form(o places.Order) (object, error) {
 		return no(places.BadOrder, "ready", "The path for ready begins with / and needs a port.")
 	}
 
+	milliCPU, memoryMiB := s.size(o, kind)
 	disk := func(name, most string) object {
 		return object{"name": name, "emptyDir": object{"sizeLimit": most}}
 	}
 	container := object{
 		"name": "main", "image": image, "workingDir": workspace,
 		"resources": object{
-			"requests": object{"cpu": fmt.Sprintf("%dm", o.CPUs*250), "memory": fmt.Sprintf("%dMi", o.MemoryMiB)},
+			"requests": object{"cpu": fmt.Sprintf("%dm", milliCPU), "memory": fmt.Sprintf("%dMi", memoryMiB)},
 			"limits":   object{"cpu": strconv.Itoa(o.CPUs), "memory": fmt.Sprintf("%dMi", o.MemoryMiB), "ephemeral-storage": s.disk()},
 		},
 		"securityContext": object{
@@ -228,7 +229,7 @@ func (p *pod) status() places.Status {
 		if c.Type == "PodScheduled" {
 			scheduled = c.Status == "True"
 			if !scheduled {
-				s.Reason = c.Message
+				s.Reason = noNode(c.Message)
 			}
 		}
 	}

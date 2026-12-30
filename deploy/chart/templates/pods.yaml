@@ -250,6 +250,8 @@ spec:
             - --beside=app.kubernetes.io/name={{ include "chepherd.name" $ }},app.kubernetes.io/instance={{ $.Release.Name }}
             {{- end }}
             {{- end }}
+            - --ask-cpu={{ $k.ask.cpu }}
+            - --ask-memory={{ int $k.ask.memoryMiB }}
             - --most-cpus={{ int $k.most.cpus }}
             - --most-memory={{ int $k.most.memoryMiB }}
             - --most-disk={{ $k.most.disk }}

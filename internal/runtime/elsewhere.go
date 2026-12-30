@@ -105,6 +105,7 @@ type farRun struct {
 	Paid      time.Time    `json:"paid,omitzero"` // until when its computer is counted
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
+	Keeps  string `json:"keeps,omitempty"` // see places.Status
 
 	place      FarPlace
 	order      places.Order
@@ -126,6 +127,7 @@ type FarState struct {
 	// State is waiting, fetching, starting, sign_in, runs or away.
 	State string `json:"state"`
 	Says  string `json:"says,omitempty"`
+	Keeps string `json:"keeps,omitempty"` // what its computer keeps for it, a sentence
 }
 
 // farName begins the name of an order for an agent. By it an Agenity knows its own again where
@@ -438,11 +440,15 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 			_ = r.endFar(run)
 			r.mu.Lock()
 			delete(r.far.offers, spec.Where) // it is not as it said
+			if no := (*places.Refusal)(nil); spec.desired != nil && errors.As(err, &no) && no.Later {
+				d.attempts = max(d.attempts-1, 0) // it did nothing wrong: it is tried until there is room
+				_ = r.saveLocked(d)
+			}
 			r.mu.Unlock()
 			return fail(err)
 		}
 		r.mu.Lock()
-		run.At = run.now.ID
+		run.At, run.Keeps = run.now.ID, run.now.Keeps
 		_ = r.saveLocked(d)
 		r.mu.Unlock()
 	}
@@ -463,7 +469,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		ID: id, Name: spec.Name, AgentSlug: spec.AgentSlug, Team: spec.Team, Role: spec.Role,
 		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
 		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
-		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: "It is ordered."},
+		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
 		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn,
 	}
 	info.ClaudeAccount = run.SignIn
@@ -766,11 +772,11 @@ func (r *Runtime) farAgent(run *farRun) string {
 func (r *Runtime) farSays(run *farRun, state, says string) {
 	r.mu.Lock()
 	info := r.info[run.session]
-	if info == nil || info.Far == nil || *info.Far == (FarState{info.Far.Place, state, says}) {
+	if info == nil || info.Far == nil || *info.Far == (FarState{info.Far.Place, state, says, info.Far.Keeps}) {
 		r.mu.Unlock()
 		return
 	}
-	info.Far = &FarState{info.Far.Place, state, says} // a new one: others hold copies of info
+	info.Far = &FarState{info.Far.Place, state, says, info.Far.Keeps} // a new one: others hold copies of info
 	r.mu.Unlock()
 	r.broadcast()
 }
@@ -795,7 +801,7 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 	defer tick.Stop()
 	for began := time.Now(); ; {
 		select {
-		case <-s.Done():
+		case <-s.Done(): // before it: a cluster without a free computer is no reason to give up
 			_ = r.endFar(run)
 			return
 		case <-tick.C:
@@ -813,6 +819,9 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 			r.farSays(run, string(places.Starting), "It gets its briefing and its repository.")
 		case !up && came && time.Since(since) > pace.away:
 			r.farSays(run, "away", fmt.Sprintf("There has been no line to its computer since %s UTC. It goes on by itself, and its terminal is here again when the line is.", since.UTC().Format("15:04")))
+		case !came && state == places.Waiting:
+			began = time.Now()
+			r.far.host.Prolong(run.ID, pace.patience)
 		case !came && time.Since(began) > pace.patience:
 			run.terminal.Fail("Its container did not call home in time.")
 		}

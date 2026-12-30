@@ -99,6 +99,12 @@ elsewhere:
       tag: ""          # default: image.tag, else that of the version of this chart
     # Other images that Agenity may start, for example of a program that listens and speaks.
     images: []
+    # What the cluster keeps for each agent (the request of its Pod). It can use more for a while,
+    # as a build does: up to 2 processors and 4096 MiB (its limit), as long as its node has them.
+    # A quota of the namespace counts both. Claude Code keeps about 80 MiB, OpenCode 570.
+    ask:
+      cpu: 500m
+      memoryMiB: 1024
     # The most for one Pod, and the most Pods at the same time.
     most:
       cpus: 4

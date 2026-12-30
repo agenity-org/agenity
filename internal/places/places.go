@@ -106,6 +106,9 @@ type Status struct {
 	// Runs is how often it was begun. Where a computer goes away, the program begins anew on
 	// another one, and what was on the first one is gone.
 	Runs int `json:"runs,omitempty"`
+	// Keeps says for people what the place keeps for the program and what it gets at most. Only
+	// the answer to its order has it.
+	Keeps string `json:"keeps,omitempty"`
 	// Address is where the program takes requests, when it has a port and is ready.
 	Address string `json:"address,omitempty"`
 	// Header is what a request to Address needs so that the place lets it through.
@@ -161,7 +164,8 @@ const (
 	NotAllowed  = "image_not_allowed"    // the place starts only the images of its settings
 	NotPossible = "not_possible"         // the installation has not what this place needs
 	Conflict    = "idempotency_conflict" // another order had this ID
-	TooMany     = "too_many"             //
+	TooMany     = "too_many"             // programs, by the settings of this installation
+	NoRoom      = "no_room"              // the share of the cluster is used up
 	NoRegistry  = "registry_unavailable" // the image could not be looked up
 	NoBilling   = "billing_unavailable"  // the credit could not be held
 )
@@ -174,6 +178,9 @@ func CodeOf(err error) string {
 	}
 	return ""
 }
+
+// IsFull says whether a place takes nothing more until something there ends.
+func IsFull(err error) bool { return slices.Contains([]string{NoRoom, TooMany}, CodeOf(err)) }
 
 // ErrNotThere: the place does not know the program (any more).
 var ErrNotThere = &Refusal{Code: NotThere, Message: "There is no such program."}
