@@ -37,11 +37,19 @@ func TestAHookKeepsAnAgentAtItsWork(t *testing.T) {
 	if said := ok(t, lead, "said", map[string]any{"turn": "begins"}, nil); said != "{}" {
 		t.Errorf("before it hears something: %s", said)
 	}
+	runs := func(when string, want bool) {
+		t.Helper()
+		if is, _ := rt.WorksForTest("lead"); is != want {
+			t.Errorf("%s its turn runs: %v", when, is)
+		}
+	}
+	runs("once it hears something", true)
 	var said map[string]string
 	ok(t, lead, "said", map[string]any{"text": "The page is there."}, &said)
 	if len(said) != 2 || said["decision"] != "block" || !strings.Contains(said["reason"], "No ticket") || !strings.Contains(said["reason"], "in no commit") {
 		t.Errorf("at the end of its step: %v", said)
 	}
+	runs("while it does what was missing", true)
 	ok(t, lead, "write_ticket", map[string]any{"title": "A page", "points": 1, "column": "in-progress"}, nil)
 	git("add", ".")
 	git("commit", "-q", "-m", "A page #1")
@@ -49,6 +57,7 @@ func TestAHookKeepsAnAgentAtItsWork(t *testing.T) {
 	if text := ok(t, lead, "said", map[string]any{"text": "Done."}, nil); text != "{}" {
 		t.Errorf("after it did that: %s", text)
 	}
+	runs("at the end", false)
 	var none map[string]any
 	if err := json.Unmarshal([]byte(ok(t, lead, "said", map[string]any{"text": "It is nine."}, nil)), &none); err != nil || len(none) > 0 {
 		t.Errorf("after a question: %v, %v", none, err)

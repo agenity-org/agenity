@@ -867,6 +867,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller)
 		}
+		if s.rt != nil {
+			s.rt.HasRead(w.Caller, a.TaskID)
+		}
 		// Return the canonical A2A task envelope. OutputBlob already
 		// carries it (runnerDeliverer marshals task there on Save).
 		var taskEnv map[string]any
@@ -1082,7 +1085,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		s.rt.NotesTalk(w.Caller, a.Talk)
 		answer := map[string]any{}
 		switch {
-		case a.Turn == "begins": // it has only waited for this server, see hearsHook
+		case a.Turn == "begins":
+			s.rt.TurnBegins(w.Caller)
 		case a.Refused != "":
 			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
 		default:

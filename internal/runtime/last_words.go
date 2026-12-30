@@ -30,6 +30,7 @@ func (r *Runtime) HeardPerson(by Caller) {
 
 // EndsTurn takes the last words of a turn and says whether they went to the person.
 func (r *Runtime) EndsTurn(by Caller, words string) bool {
+	r.turnEnds(by)
 	if len(words) > mostWords {
 		words = words[:mostWords] + " …"
 	}
@@ -72,7 +73,7 @@ func refusedHook() []any {
 	return saidHook(map[string]any{"text": "${last_assistant_message}", "refused": "${error}"})
 }
 
-// hearsHook runs before an agent hears a message, and Agenity does nothing with it. But Claude Code
+// hearsHook runs before an agent hears a message: its turn begins (TurnBegins). And Claude Code
 // connects its tool servers beside its start and asks its model whether they are there or not. A hook
 // that calls a tool waits, for as long as its timeout, until the server is connected and its tools are
 // known. Else the first answer of Agenity itself can be that it sees no projects, and a lead cannot

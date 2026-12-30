@@ -55,8 +55,12 @@ type shifts struct {
 	sent    func(name string, since time.Time) []SentMessage
 }
 
-// SentMessage is one that an agent got.
-type SentMessage struct{ ID, From string }
+// SentMessage is one that an agent got or sent.
+type SentMessage struct {
+	ID, From, To, Text string
+	At                 time.Time
+	Failed             bool // it did not get there
+}
 
 func (s *shifts) meterOf(account string) *meter {
 	if s.Meters == nil {
@@ -552,7 +556,9 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 	}
 	r.mu.Unlock()
 	for _, d := range goOn {
-		r.sayTo(d, goOnText)
+		if !r.isToldToGoOn(d) {
+			r.sayTo(d, goOnText)
+		}
 	}
 }
 

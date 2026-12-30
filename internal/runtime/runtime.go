@@ -386,6 +386,12 @@ type Runtime struct {
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
+
+	// How work goes on after a restart, see goes_on.go.
+	workHooks  WorkHooks
+	loaded     time.Time  // when this Agenity read its agents
+	saidAlive  time.Time  // when it said last that it runs
+	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -1948,7 +1954,9 @@ func (r *Runtime) HumanInbox(from, body string) {
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
 	if d := r.desired[is.id]; d != nil {
-		d.owes = false
+		if !strings.HasPrefix(body, "[shift] ") { // Agenity itself says that in its name
+			d.owes = false
+		}
 		if isQuestion(body) {
 			d.asked = now
 		}
@@ -3100,6 +3108,7 @@ func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
 	if !goesOn {
 		r.mu.Lock()
 		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
+		spec.desired.work.Cut, spec.desired.work.Turn = nil, time.Time{}
 		r.mu.Unlock()
 	}
 	newInfo, _, err := r.Spawn(spec)

@@ -99,6 +99,15 @@ type desired struct {
 	seen   int64     // so much had its screen printed when the end of its last step was looked at
 	looked bool      // that is being done
 
+	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
+	work     work
+	older    bool      // its row does not say what it did: an Agenity before wrote it
+	turnOver time.Time // when its program said last that its turn is over
+	tellAt   time.Time // it is not told to go on before that,
+	quiet    string    // for this reason,
+	asks     int       // and its tickets could not be read so often
+	wasOn    string    // the account that it had before its last start
+
 	// Until its first start worked.
 	instead  *desired // the one that was listed under its name, and is again when the start fails
 	madeTeam *Team    // the team that it made
@@ -162,6 +171,7 @@ type savedSpec struct {
 	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
 	Method        *method         `json:"method,omitempty"`
+	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -222,6 +232,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
+		Work: new(d.work),
 	}
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
@@ -289,7 +300,12 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if s.Below == nil {
 		s.Below = &Spent{}
 	}
+	older := s.Work == nil
+	if older {
+		s.Work = &work{}
+	}
 	return &desired{
+		work: *s.Work, older: older,
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method,
