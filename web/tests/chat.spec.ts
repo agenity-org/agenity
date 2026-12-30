@@ -295,17 +295,21 @@ test('on a phone an empty message box has one line, also when the page opens in 
 test('the page opens on Agenity itself, which stands above the projects', async ({ page }, info) => {
   api.itself = { state: 'works' };
   await open(page);
-  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
   await expect(page.getByRole('navigation', { name: 'Your conversations' }).getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']);
   await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'See its work' })).toBeVisible(); // its terminal, as with every agent (itself-seen.spec.ts)
-  await expect(page.getByText('Agenity writes')).toBeAttached();
+  // Nobody has said anything yet, so nobody writes and nothing moves.
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*Speak with me about all your projects/s);
+  await expect(page.getByText('Agenity writes')).toHaveCount(0);
+  await expect(page.getByTestId('at-work')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
   await page.getByRole('button', { name: 'Start a new project:' }).click();
   await expect(box(page)).toHaveValue('Start a new project: ');
   await box(page).pressSequentially('a shop for socks');
   await box(page).press('Enter');
   await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
+  await expect(page.getByText('Agenity writes')).toBeAttached();
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
   api.itself = {};
   api.messages.push(from('Agenity', 'I have begun the project socks. Its lead starts now.'));
   api.news();

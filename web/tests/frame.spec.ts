@@ -229,15 +229,36 @@ test('the project stands in the address, holds for each place, and the way back 
   await expect(content(page).getByLabel('Project', { exact: true })).toHaveValue('blog');
 });
 
+for (const phone of [true, false]) test(`an agent is one row, its terminal one tap away, and what can be done with it in its menu, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
+  api.sessions = [agent('ann', { team: 'shop', role: 'orchestrator', plan: { goal: 'x' }, model_name: 'Opus 5.6', idle_seconds: 400 }), ...Array.from({ length: 8 }, (_, i) => agent(`ben${i}`, { team: 'shop', model_name: 'GPT-6.3 Astra', idle_seconds: 1, bytes_5m: 900 })),
+    agent('full', { team: 'shop', model_name: 'Opus 5.6', halt: { kind: 'limit', until: new Date(Date.now() + 36e5).toISOString() } })];
+  await open(page, { phone, to: '#/team' });
+  const one = (name: string) => page.locator(`[data-testid="agent"][data-agent="${name}"]`), menu = page.getByRole('menuitem');
+  await expect(one('ann')).toContainText(/ann\s+Tech Lead · Opus 5.6\s*Quiet for 6 minutes/);
+  await expect(one('ben0')).toContainText(/ben0\s+GPT-6.3 Astra\s*Works now/);
+  for (const name of ['ann', 'ben0', 'ben7']) expect((await one(name).boundingBox())!.height, name).toBeLessThan(76);
+  // Who can go on stands there with its way on; nobody else has a button beside its menu.
+  await expect(one('full').getByRole('button', { name: 'Continue with …' })).toBeVisible();
+  await expect(one('ben0').getByRole('button')).toHaveText(['']);
+  await one('ben0').getByRole('button', { name: 'More for ben0' }).click();
+  await expect(menu.first()).toHaveText('Watch');
+  await expect(menu.nth(1)).toHaveText('Continue with …');
+  await page.keyboard.press('Escape');
+  expect(await paleTexts(page, '.team')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`team-${phone ? 'phone' : 'computer'}.png`) });
+  await one('ben0').getByRole('link').click();
+  await expect(page).toHaveURL(/#\/agent\/ben0$/);
+});
+
 test('who goes back finds a long page as far down as they left it', async ({ page }) => {
-  api.sessions = Array.from({ length: 30 }, (_, i) => agent(`a${String(i).padStart(2, '0')}`, { team: 'shop', repo_url: 'https://github.com/example/app' }));
+  api.sessions = Array.from({ length: 60 }, (_, i) => agent(`a${String(i).padStart(2, '0')}`, { team: 'shop', repo_url: 'https://github.com/example/app' }));
   await open(page, { to: '#/team' });
-  const one = page.getByTestId('agent').filter({ hasText: 'a20' }), list = page.locator('[data-place="team"] .team');
+  const one = page.getByTestId('agent').filter({ hasText: 'a40' }), list = page.locator('[data-place="team"] .team');
   await one.scrollIntoViewIfNeeded();
   const down = await list.evaluate((e) => Math.round(e.scrollTop));
   expect(down).toBeGreaterThan(500);
-  await one.getByRole('link', { name: 'Watch' }).click();
-  await expect(page.locator('.term-pane[data-agent="a20"]')).toBeVisible();
+  await one.getByRole('link', { name: 'a40' }).click();
+  await expect(page.locator('.term-pane[data-agent="a40"]')).toBeVisible();
   await page.goBack();
   await expect(one).toBeInViewport();
   expect(Math.abs(await list.evaluate((e) => Math.round(e.scrollTop)) - down)).toBeLessThan(3);

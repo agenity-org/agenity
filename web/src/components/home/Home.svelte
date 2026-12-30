@@ -76,6 +76,7 @@
     const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
     return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
   });
+  const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
 
@@ -113,6 +114,7 @@
       {/if}
 
       <div class="columns">
+        {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
         <div class="left">
           <section class="you" aria-labelledby="home-you">
             <h2 id="home-you">{past ? t.forYouThen : t.forYou} <Badge count={home.for_you} /></h2>
@@ -146,7 +148,10 @@
               </Rows>
             </section>
           {/if}
+        </div>
 
+        <div class="right">
+          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
           <section class="work" aria-labelledby="home-work">
             <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
             <Rows>
@@ -162,20 +167,18 @@
               {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
             </Rows>
           </section>
-        </div>
-
-        <div class="right">
-          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
-          <section class="news" aria-labelledby="home-news">
-            <h2 id="home-news">{past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}</h2>
+          {#if home.news.length || older.length}<section class="news" aria-label={home.news.length ? isNew : t.decided(older.length)}>
+            {#if home.news.length}
+            <h2>{isNew}</h2>
             <Rows>
               {#each home.news as n (n.id)}
                 <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
                   {...(n.by ? { onclick: () => onchat(n.by) } : linkOf(n.ticket, n.team))}>
                   {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
                 </Row>
-              {:else}<li class="soft">{t.unchanged}</li>{/each}
+              {/each}
             </Rows>
+            {/if}
             {#if home.more_news}<p class="soft">{t.more(home.more_news)}</p>{/if}
             {#if older.length}
               <details>
@@ -187,7 +190,7 @@
                 </Rows>
               </details>
             {/if}
-          </section>
+          </section>{/if}
         </div>
       </div>
     {:else if trouble}<Trouble title={t.notShown} why={trouble} onagain={onsent} />
@@ -217,7 +220,7 @@
   .columns { display: flex; flex-direction: column; gap: var(--s6); }
   .left, .right { display: contents; }
   /* On a phone the state stands above who is at work. */
-  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news { order: 5; }
+  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
   .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
@@ -226,6 +229,7 @@
   @container (min-width: 700px) {
     .in { padding-inline: var(--size-sideWide); }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
+    .same { grid-column: 1 / -1; order: 0; margin-bottom: var(--s4); }
     .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
   }
 </style>
