@@ -17,7 +17,7 @@ import { w } from '../words';
 import { AsOf } from './AsOf';
 import { Button } from './Button';
 import { Empty } from './Empty';
-import { LineNote } from './LineNote';
+import { LineNote, Under } from './LineNote';
 import { PastBar } from './PastBar';
 import { Text } from './Text';
 import { Waiting } from './Waiting';
@@ -38,7 +38,7 @@ export function Place({ title, which, still, past, children }: { title: string; 
       {which ? <Which /> : null}
       <LineNote />
       {course?.kept && !course.failed ? <AsOf at={course.at} /> : null}
-      {still ? <View style={s.in}>{inside}</View> : <ScrollView contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: edge.bottom + SPACE[6] }}>{inside}</ScrollView>}
+      <Under>{still ? <View style={s.in}>{inside}</View> : <ScrollView contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: edge.bottom + SPACE[6] }}>{inside}</ScrollView>}</Under>
     </View>
   );
 }

@@ -383,8 +383,12 @@ test('without a network each place says so, and stands again when it is back', a
   agenity.away(true);
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Your project cannot be shown now');
+  const seen = (what: string) => page.getByText(what).filter({ visible: true }), again = page.getByRole('button', { name: 'Try again' });
+  await expect(seen('Your Agenity does not answer.'), 'why, once').toHaveCount(1);
+  await expect(seen('The line broke'), 'and not in other words again').toHaveCount(0);
+  await expect(again, 'and one button for it').toHaveCount(1);
   agenity.away(false);
-  await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+  await again.click();
   await expect(page.getByTestId('question')).toHaveCount(2);
 });
 

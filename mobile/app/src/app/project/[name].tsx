@@ -10,7 +10,7 @@ import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
 import { Group } from '../../parts/Group';
 import { Head } from '../../parts/Head';
-import { LineNote } from '../../parts/LineNote';
+import { LineNote, Under } from '../../parts/LineNote';
 import { Row, Rows } from '../../parts/Row';
 import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
@@ -49,7 +49,7 @@ export default function Project() {
     <View style={s.paper}>
       <Head title={name} more={w.projects.agents(team.length)} right={lead ? <Button sign="chat" label={w.project.write} onPress={() => chat(lead.name)} /> : null} />
       <LineNote />
-      <ScrollView contentContainerStyle={s.all} refreshControl={<RefreshControl refreshing={pulls} onRefresh={async () => { pull(true); await load(); pull(false); }} />}>
+      <Under><ScrollView contentContainerStyle={s.all} refreshControl={<RefreshControl refreshing={pulls} onRefresh={async () => { pull(true); await load(); pull(false); }} />}>
         {raci?.goal ? <Text style={s.goal}>{raci.goal}</Text> : null}
         {old ? <Group>
           {p?.all ? <><Bar label={w.project.how} part={p.done / p.all} says={w.projects.done(p.done, p.all, p.unit)} more={paceOf(p)} />{p.left.length > 1 ? <Way p={p} /> : null}</>
@@ -82,7 +82,7 @@ export default function Project() {
             <Rows><Row title={w.project.paid} tail={`$${spent.paid.toFixed(2)}`} />{spent.worth ? <Row title={w.project.worth} tail={`$${spent.worth.toFixed(2)}`} /> : null}</Rows>
           </Group>
         ) : null}
-      </ScrollView>
+      </ScrollView></Under>
     </View>
   );
 }

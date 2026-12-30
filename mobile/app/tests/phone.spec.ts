@@ -173,7 +173,9 @@ test('without a network what the phone knew stands there, and does not promise a
   agenity.away(true);
   await page.reload();
   await expect(page.getByTestId('question')).toHaveCount(2);
-  await expect(page.getByText(/^This is how it was/).first()).toBeVisible();
+  await expect(page.getByTestId('as-of')).toHaveText(/^This is how it was [^.]+\.$/);
+  await expect(page.getByRole('alert'), 'what stands there is no fault').toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1);
   await expect(page.getByText('What is new comes in a moment')).toHaveCount(0);
   await expect(page.getByText('Your Agenity does not answer.').first()).toBeVisible();
 });

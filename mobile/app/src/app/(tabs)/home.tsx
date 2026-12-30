@@ -13,7 +13,7 @@ import { Button } from '../../parts/Button';
 import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
 import { Hero } from '../../parts/Hero';
-import { LineNote } from '../../parts/LineNote';
+import { LineNote, Under } from '../../parts/LineNote';
 import { Look } from '../../parts/Look';
 import { Offer } from '../../parts/Offer';
 import { PastBar } from '../../parts/PastBar';
@@ -28,7 +28,7 @@ import { useCourse } from '../../course';
 import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
 import { useMoment } from '../../moment';
 import { inOneLine, whenWas } from '../../said';
-import { itself, useApp, wake } from '../../store';
+import { itself, useApp } from '../../store';
 import { On, SIZE, SPACE, styles } from '../../theme';
 import { w } from '../../words';
 
@@ -55,9 +55,9 @@ export default function Home() {
       <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={[s.all, { paddingBottom: edge.bottom + SPACE[6] }]} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
         {home && !home.all ? <Project home={home} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
         <LineNote />
-        {home && kept && !trouble ? <AsOf at={at} /> : null}
-        {home && fits ? <>{trouble ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
-          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble || line.why} onagain={away ? wake : loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}
+        {home && (trouble ? away : kept) ? <AsOf at={at} /> : null}
+        <Under>{home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
+          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble} onagain={loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}</Under>
         {home?.all && !home.projects.length && above ? <View style={s.part}><Button full onPress={() => chat(above.name)}>{t.begin}</Button></View> : null}
       </ScrollView>
     </View>
