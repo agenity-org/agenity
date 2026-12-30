@@ -50,6 +50,9 @@ type Plan struct {
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
 	Named Named     `json:"named,omitzero"`
+	// AfterNo: the person has stopped the plan before this one, and this one waits for their yes.
+	// Until then nobody new starts.
+	AfterNo bool `json:"after_no,omitempty"`
 	// Term is the number of its lead. It only grows: each one that takes over gets the next.
 	Term int `json:"term,omitempty"`
 
@@ -141,7 +144,7 @@ func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
 	p.At, p.Term, p.Named = time.Now().UTC(), d.plan.Term, d.plan.Named
 	if asks {
-		p.State, p.Before = PlanWaits, d.plan.holds()
+		p.State, p.Before, p.AfterNo = PlanWaits, d.plan.holds(), d.plan.State == PlanStopped || d.plan.AfterNo
 		return p, r.planLocked(d, &p)
 	}
 	p = d.inside(p)
@@ -276,7 +279,7 @@ func (d *desired) holdsNow(most int) {
 		return
 	}
 	p := *d.plan
-	p.At, p.Heard, p.Before, p.Together = time.Now().UTC(), time.Time{}, nil, min(p.Together, most)
+	p.At, p.Heard, p.Before, p.AfterNo, p.Together = time.Now().UTC(), time.Time{}, nil, false, min(p.Together, most)
 	p = d.inside(p)
 	d.plan, d.spec.StatSheet.TokenBudgetUSD = &p, d.moneyOf(p)
 	c := *d.work.Cut
@@ -471,7 +474,7 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	if !holds {
 		p.At = time.Now().UTC()
 	}
-	p.State, p.Together, p.USD, p.Before = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil
+	p.State, p.Together, p.USD, p.Before, p.AfterNo = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil, false
 	if p.Together < 0 || p.Together > most {
 		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under All agents", most)
 	}
@@ -491,13 +494,16 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	return p, r.withMoneyLocked(d, &p, d.moneyOf(p))
 }
 
-// noLocked is a no of the person. A plan that only waited is gone, and what holds stays. One that
-// held is over: nobody new starts, and there is money left to put away what was begun.
+// noLocked is a no of the person. A plan that only waited is gone, and what was before it stays: the
+// plan that holds, or the no to that one. One that held is over: nobody new starts, and there is money
+// left to put away what was begun.
 func (r *Runtime) noLocked(d *desired) (Plan, error) {
 	p := *d.plan
 	if p.State == PlanWaits && !p.partly() {
 		term, named := p.Term, p.Named
-		if p.State = PlanNone; p.Before != nil {
+		if p.State = PlanNone; p.AfterNo {
+			p.State, p.AfterNo = PlanStopped, false
+		} else if p.Before != nil {
 			p = *p.Before
 		}
 		p.At, p.Term, p.Named = time.Now().UTC(), term, named
@@ -667,6 +673,8 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		switch {
 		case lead.plan.State == PlanStopped:
 			return fmt.Errorf("%w: the person said no to the plan of %q. Nobody new starts before the lead has noted another one with agenity.propose_plan", ErrPlan, lead.spec.Name)
+		case lead.plan.AfterNo:
+			return fmt.Errorf("%w: the person said no to the plan of %q before, and the new one waits for their yes. Nobody new starts before that", ErrPlan, lead.spec.Name)
 		case runs >= set:
 			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0) && asks:

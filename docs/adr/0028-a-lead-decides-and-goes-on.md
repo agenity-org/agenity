@@ -40,7 +40,8 @@ whose work is nearly done, and it lets them commit first. Numbers that the perso
 **5. A yes stays a word of the person.** What [0013](0013-a-yes-is-a-word-in-the-conversation.md) says about it holds: it counts only when they have written to the lead since the
 plan was proposed. Of what a lead sends as its plan only the plan itself is taken, never a state, a limit or a time.
 
-**6. Who wants to be asked first says so:** "Ask me before bigger work" in the settings under All agents (`ask_first`, off). Then everything is as in 0013, the briefing too.
+**6. Who wants to be asked first says so:** "Ask me before bigger work" in the settings under All agents (`ask_first`, off). Then everything is as in 0013, the briefing too. After a no
+to a plan that held, nobody new starts until they say yes to the next one, also not the three helpers that need no plan otherwise.
 
 **7. A lead that has used its first two dollars and noted no plan goes on** with what needs no yes. It could have had that with one call, and without money it can say nothing. The same
 holds for a lead on a subscription whose plan names no sum, when a person lets it continue with a model that is paid by use. After a restart such a lead is told to go on too.

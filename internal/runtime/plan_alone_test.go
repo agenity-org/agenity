@@ -337,6 +337,51 @@ func TestANoStopsAPlanThatHolds(t *testing.T) {
 	}
 }
 
+// Who wants to be asked first has said no to a plan that held. The next one waits for their yes, and
+// until then nobody new starts: not the few either that need no plan otherwise.
+func TestAfterANoNobodyStartsWithoutAYes(t *testing.T) {
+	r := planHouse(t)
+	waitsForAYes(t, r)
+	lead := someLead(t, r)
+	says := func(yes bool) Plan {
+		t.Helper()
+		p, err := answers(r, yes, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	refused := func(when, why string) {
+		t.Helper()
+		if _, err := startsOne(t, r, lead, "dan", "house/small"); !errors.Is(err, ErrPlan) || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	proposes(t, r, lead, aPlan(4, 10))
+	says(true)
+	says(false)
+	refused("after the no", "said no")
+	for range 2 {
+		if p := proposes(t, r, lead, aPlan(2, 5)); p.State != PlanWaits {
+			t.Fatalf("the next one: %+v", p)
+		}
+		refused("while the next one waits", "waits for their yes")
+	}
+	outOfARow(t, r, "lead", false)
+	refused("after a restart", "waits for their yes")
+	if p := says(false); p.State != PlanStopped {
+		t.Errorf("a no to that one too: %+v", p)
+	}
+	refused("after the second no", "said no")
+	proposes(t, r, lead, aPlan(1, 5))
+	if p := says(true); p.State != PlanApproved || p.AfterNo {
+		t.Errorf("a yes: %+v", p)
+	}
+	if _, err := startsOne(t, r, lead, "eve", "house/small"); err != nil {
+		t.Errorf("after the yes: %v", err)
+	}
+}
+
 func TestSmallerHoldsAtOnce(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
