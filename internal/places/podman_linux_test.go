@@ -259,12 +259,9 @@ func TestWhatIsLeftOfAnEarlierRun(t *testing.T) {
 	}
 }
 
-func TestOtherPlacesRefuseAJob(t *testing.T) {
-	for name, place := range map[string]Place{
-		"kubernetes": &Kubernetes{Address: "http://127.0.0.1:1"}, "ioGrid": &IoGrid{Key: func() string { return "k" }},
-	} {
-		if _, err := place.Start(t.Context(), aJobOrder("r1")); CodeOf(err) != NotPossible {
-			t.Errorf("%s: %v", name, err)
-		}
+func TestIoGridRefusesAJob(t *testing.T) {
+	place := &IoGrid{Key: func() string { return "k" }}
+	if _, err := place.Start(t.Context(), aJobOrder("r1")); CodeOf(err) != NotPossible {
+		t.Error(err)
 	}
 }

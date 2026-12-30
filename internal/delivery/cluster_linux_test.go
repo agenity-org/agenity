@@ -299,18 +299,28 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 func TestARoundWaitsForTheCluster(t *testing.T) {
 	b := newBench(t)
 	c := b.standInCluster()
+	b.run()
+	first := b.ends(b.push("feat/w", "w (#6)", nil), Green)
+	b.stop()
+	// The wait is no part of the limit. So it is longer than the limit, and that longer than a round takes on this computer.
+	b.limit = 2*first.Over.Sub(*first.Began) + time.Second
 	c.Fill(true)
-	b.limit = 3 * time.Second // the wait is no part of it
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
-	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
-	if one.State != Runs || !strings.HasPrefix(one.Waiting.Why, "No computer of the cluster has") || len(c.Left()) != 1 {
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "No computer of the cluster has") })
+	if one.State != Runs || len(c.Left()) != 1 {
 		t.Errorf("%+v %+v, and %q are there", one, one.Waiting, c.Left())
 	}
 	time.Sleep(b.limit + time.Second)
+	room := time.Now()
 	c.Fill(false)
-	if one = b.ends(commit, Green); one.Tries != 1 || one.Waiting != nil {
-		t.Errorf("%+v", one)
+	if one = b.ends(commit, Green); one.Tries != 1 || one.Waiting != nil || one.Began.Before(room) {
+		t.Errorf("there was room at %v, and %+v", room, one)
+	}
+	for _, step := range one.Took {
+		if step.Seconds > b.limit.Seconds() {
+			t.Errorf("the wait is in %+v", step)
+		}
 	}
 
 	// A quota is full: there is no Pod at all, and it is no fault of anybody.

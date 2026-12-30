@@ -619,6 +619,9 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if step != "" {
+				if one.Began.After(began) {
+					began = *one.Began // it waited for its box
+				}
 				one.Took = append(one.Took, Took{Step: step, Seconds: time.Since(began).Round(time.Second / 10).Seconds()})
 			}
 			step, began, one.Step = next, time.Now(), next
@@ -629,15 +632,20 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	}
 }
 
-// says notes what a round that has begun waits for, "" for nothing.
+// says notes what a round that has begun waits for, "" for nothing. When the wait is over it begins
+// anew: how long a round takes tells the next ones how long they wait.
 func (r *Rounds) says(id, words string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.running[id] == nil { // a stock, which nobody waits for
 		return
 	}
-	if r.why[id] = words; words == "" {
+	if words != "" {
+		r.why[id] = words
+	} else if r.why[id] != "" {
 		delete(r.why, id)
+		now := time.Now()
+		r.kept.Rounds[slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.ID == id })].Began = &now
 	}
 }
 
@@ -908,10 +916,11 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 	}
 	for _, one := range r.kept.Rounds {
 		if one.State == Runs && one.Began != nil {
-			add(one.Repo, time.Since(*one.Began))
-			if why := r.why[one.ID]; why != "" { // it has its turn, and waits for its box
+			if why := r.why[one.ID]; why != "" { // it has its turn, and waits for its box: nobody knows how long
 				all[one.ID] = &Waiting{Why: why}
+				known = false
 			}
+			add(one.Repo, time.Since(*one.Began))
 		}
 	}
 	for len(lanes) < max(where.AtOnce, 1) {
