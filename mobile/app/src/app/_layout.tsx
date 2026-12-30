@@ -9,10 +9,11 @@ import { Cover, Locked } from '../parts/Locked';
 import { SHEET } from '../parts/Sheet';
 import { listen } from '../coming';
 import { liked } from '../liked';
-import { begin, state, toBack, toFront, useApp } from '../store';
+import { begin, isShut, state, toBack, toFront, useApp } from '../store';
 import { useLetters } from '../letters';
 import { theirs, useLook } from '../theme';
-import { backToTalk, leaveTalk } from '../voice/talk';
+import { closed } from '../closed';
+import { backToTalk, leaveTalk, stopTalk } from '../voice/talk';
 
 splash.preventAutoHideAsync().catch(() => {});
 begin();
@@ -24,6 +25,7 @@ export default function Root() {
   const phase = useApp((a) => a.phase);
   const [locked, lock] = useState(() => liked.get().lock && state().phase === 'ready');
 
+  const [shut, setShut] = useState(isShut);
   const [covered, cover] = useState(false); // the system takes a picture of the app for its list
 
   const letters = useLetters();
@@ -33,15 +35,17 @@ export default function Root() {
     let away = 0;
     const end = AppState.addEventListener('change', (is) => {
       cover(is !== 'active' && liked.get().lock);
-      if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); backToTalk(); }
-      if (is === 'background') { away = Date.now(); leaveTalk(); toBack(); }
+      if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); setShut(false); backToTalk(); }
+      if (is === 'background') { away = Date.now(); if (!leaveTalk()) toBack(); }
     });
     return () => end.remove();
   }, []);
   // A link can lead to any page, and before a phone is connected only this one is of use.
   useEffect(() => { if (phase === 'new' && path !== '/phone') router.replace('/phone'); }, [phase, path]);
   useEffect(listen, []);
+  useEffect(() => closed.onEnd(() => stopTalk()), []);
 
+  if (shut) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
     <KeyboardProvider>

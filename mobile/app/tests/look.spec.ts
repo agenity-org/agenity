@@ -165,7 +165,7 @@ test('an answer that comes at once needs no word, a slow one is named, and a ver
 test('without a network and with nothing known it says so, and tries again by hand', async ({ app, agenity, page }) => {
   await app('/chats'); // the page itself has to come from somewhere
   await expect(page.getByTestId('chat-row')).toHaveCount(4);
-  await page.evaluate(() => localStorage.removeItem('last'));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('last ')).forEach((k) => localStorage.removeItem(k)));
   agenity.away(true);
   await page.reload();
   const trouble = page.getByRole('alert');

@@ -9,10 +9,12 @@ import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCourse } from '../course';
 import { useHomeWatched } from '../home';
 import { itself, useApp } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { w } from '../words';
+import { AsOf } from './AsOf';
 import { Button } from './Button';
 import { Empty } from './Empty';
 import { LineNote } from './LineNote';
@@ -27,7 +29,7 @@ const useStyles = styles((c) => ({
 export function Place({ title, which, still, past, children }: { title: string; which?: boolean; still?: boolean; past?: string; children: ReactNode }) {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets(), { team, known } = useProject(), above = useApp((a) => itself(a.chats));
   useHomeWatched(false); // it knows the projects, also one whose agents are stopped, and which ticket waits for the person
-  const none = which && !team;
+  const none = which && !team, course = useCourse(which ? team : '');
   const inside = none ? <View style={s.none}>{known ? <Empty title={w.places.noProject} action={above ? <Button full onPress={() => router.push({ pathname: '/chat/[name]', params: { name: above.name } })}>{w.places.talk}</Button> : undefined}>{w.places.noProjectWhy}</Empty> : <Waiting what={w.projects.what} rows={4} />}</View> : children;
   return (
     <View style={s.paper}>
@@ -35,6 +37,7 @@ export function Place({ title, which, still, past, children }: { title: string; 
       <View style={s.head}><Text of="title" role="heading">{title}</Text></View>
       {which ? <Which /> : null}
       <LineNote />
+      {course?.kept && !course.failed ? <AsOf at={course.at} /> : null}
       {still ? <View style={s.in}>{inside}</View> : <ScrollView contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: edge.bottom + SPACE[6] }}>{inside}</ScrollView>}
     </View>
   );

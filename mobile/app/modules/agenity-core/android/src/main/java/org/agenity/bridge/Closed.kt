@@ -30,6 +30,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.agenity.core.Core
+import org.agenity.core.Note
 import org.agenity.core.Notes
 import org.agenity.core.Waiting
 
@@ -77,7 +78,7 @@ internal object Closed {
   fun toBack(c: Context, newest: String) {
     front = false
     if (!on(c)) return
-    if (newest != "") keep(c, Core.since(shown(c), newest))
+    keep(c, Core.since(shown(c), newest))
     ClosedService.now?.settle()
   }
 
@@ -118,7 +119,7 @@ class ClosedService : Service(), Notes {
 
   override fun onCreate() {
     super.onCreate()
-    notes.createNotificationChannel(NotificationChannel(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply { description = "What your agents write to you" })
+    notes.createNotificationChannel(NotificationChannel(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply { description = "Questions for you, and answers that you wait for" })
     notes.createNotificationChannel(NotificationChannel(WAITS, "Waits for messages", NotificationManager.IMPORTANCE_MIN).apply { description = "Android shows this as long as the app hears of messages while it is closed. You can hide it."; setShowBadge(false) })
     awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "agenity:look").apply { setReferenceCounted(false) }
     now = this
@@ -130,7 +131,7 @@ class ClosedService : Service(), Notes {
 
   /** Without the line among the notes Android ends the service after a moment. */
   private fun holds(): Boolean = try {
-    val line = Notification.Builder(this, WAITS).setSmallIcon(R.drawable.agenity_note).setContentTitle("You hear of new messages").setContentIntent(opens(null)).setOngoing(true).build()
+    val line = Notification.Builder(this, WAITS).setSmallIcon(R.drawable.agenity_note).setContentTitle("You hear of questions for you").setContentIntent(opens("home")).setOngoing(true).build()
     if (Build.VERSION.SDK_INT >= 34) startForeground(LINE, line, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(LINE, line)
     true
   } catch (why: RuntimeException) { // Android does not let it begin now; ClosedReceiver tries it again
@@ -176,66 +177,73 @@ class ClosedService : Service(), Notes {
 
   override fun works(on: Boolean) { if (on) awake.acquire(60_000) else if (awake.isHeld) awake.release() }
   override fun keep(shown: String?) = Closed.keep(this, shown ?: "")
-  override fun read(chat: String?) { chat?.let { notes.cancel(it, MESSAGE) } }
-  override fun say(chat: String?, title: String?, text: String?, asks: Boolean) {
-    if (!Closed.front) show(chat ?: return, title ?: "", text ?: "", asks)
-  }
+  override fun read(place: String?) { place?.let { notes.cancel(it, MESSAGE) } }
+  override fun counts(questions: Long) { waits = questions.toInt() }
+  override fun say(note: Note?) { if (!Closed.front) show(note ?: return) }
   override fun over(why: String?) {
     Closed.stop(this)
-    notes.notify(MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setContentTitle("Agenity").setContentText(why).setStyle(Notification.BigTextStyle().bigText(why)).setContentIntent(opens(null)).setAutoCancel(true).build())
+    notes.notify(MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setContentTitle("Agenity").setContentText(why).setStyle(Notification.BigTextStyle().bigText(why)).setContentIntent(opens("home")).setAutoCancel(true).build())
   }
 
   // ---- The notes ----
 
-  private fun opens(chat: String?): PendingIntent {
-    val to = Intent(Intent.ACTION_VIEW, Uri.parse(if (chat == null) "agenity://chats" else "agenity://chat/" + Uri.encode(chat))).setPackage(packageName)
+  /** So many questions wait for the person: Android shows it at the icon, where the phone can. */
+  @Volatile private var waits = 0
+
+  /** page is what follows agenity:// */
+  private fun opens(page: String): PendingIntent {
+    val to = Intent(Intent.ACTION_VIEW, Uri.parse("agenity://$page")).setPackage(packageName)
     return PendingIntent.getActivity(this, 0, to, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   /** The address makes each one another: Android compares it, and not what lies in the extras. */
-  private fun answers(chat: String, title: String, word: String): PendingIntent {
-    val to = Intent(this, ClosedService::class.java).setAction(ANSWER).setData(Uri.parse("agenity-note:" + Uri.encode(chat) + "/" + word))
-      .putExtra("chat", chat).putExtra("title", title).putExtra("word", word)
+  private fun answers(note: Note, word: String): PendingIntent {
+    val to = Intent(this, ClosedService::class.java).setAction(ANSWER).setData(Uri.Builder().scheme("agenity-note").authority(note.place).appendPath(note.question).appendPath(word).build())
+      .putExtra("place", note.place).putExtra("title", note.title).putExtra("opens", note.opens).putExtra("chat", note.chat).putExtra("question", note.question).putExtra("word", word)
     val change = if (word == "" && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (word == "") 0 else PendingIntent.FLAG_IMMUTABLE
     return PendingIntent.getForegroundService(this, 0, to, PendingIntent.FLAG_UPDATE_CURRENT or change)
   }
 
-  private fun show(chat: String, title: String, text: String, asks: Boolean) {
+  private fun paper(title: String, text: String, page: String) = Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xffffd500.toInt())
+    .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(opens(page)).setAutoCancel(true)
+
+  /** Without a sound, also when the person has wiped away the one before: a part of a group whose head would ring, and which has none. */
+  private fun Notification.Builder.silent() = setOnlyAlertOnce(true).setGroup("silent").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+
+  private fun show(note: Note) {
     val quiet = Closed.quiet(this) // the app is locked, so a note does not show what is behind the lock
-    val said = if (quiet) "A new message" else text
-    val note = Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xffffd500.toInt())
-      .setContentTitle(title).setContentText(said).setStyle(Notification.BigTextStyle().bigText(said))
-      .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
-      .setContentIntent(opens(chat)).setAutoCancel(true)
-    if (!quiet) {
+    val several = note.chat == "" // then its title says how many, and its text what
+    val choices = note.choices.split('\n').filter { it != "" }
+    val is = paper(note.title, if (quiet) (if (several) "Open the app to read them" else if (choices.isEmpty()) "A new message" else "A question for you") else note.text, note.opens)
+      .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setNumber(waits)
+    if (!note.rings) is.silent()
+    if (!quiet && !several) {
       val icon = Icon.createWithResource(this, R.drawable.agenity_note)
       // It counts as the word of the person, so nobody gives it who only finds the phone.
-      fun does(name: String, word: String) = Notification.Action.Builder(icon, name, answers(chat, title, word)).apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
-      if (asks) for (word in listOf("Yes", "No")) note.addAction(does(word, word).build())
-      note.addAction(does("Answer", "").addRemoteInput(RemoteInput.Builder("words").setLabel("Answer").build()).build())
+      fun does(name: String, word: String) = Notification.Action.Builder(icon, name, answers(note, word)).apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
+      for (word in choices.take(BUTTONS)) is.addAction(does(word, word).build())
+      // With own words, and with all the choices above the keyboard.
+      is.addAction(does("Answer", "").addRemoteInput(RemoteInput.Builder("words").setLabel("Your answer").setChoices(choices.toTypedArray()).build()).build())
     }
-    notes.notify(chat, MESSAGE, note.build())
+    notes.notify(note.place, MESSAGE, is.build())
   }
 
   private fun answer(from: Intent) {
-    val chat = from.getStringExtra("chat") ?: return
-    val title = from.getStringExtra("title") ?: chat
-    val word = from.getStringExtra("word") ?: ""
-    val text = if (word != "") "$word." else RemoteInput.getResultsFromIntent(from)?.getCharSequence("words")?.toString()?.trim() ?: ""
+    fun of(what: String) = from.getStringExtra(what) ?: ""
+    val place = of("place"); val title = of("title"); val opens = of("opens")
+    val text = of("word").ifEmpty { RemoteInput.getResultsFromIntent(from)?.getCharSequence("words")?.toString()?.trim() ?: "" }
     if (text == "") return
-    fun line(what: String, stays: Boolean) = notes.notify(chat, MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xffffd500.toInt())
-      .setContentTitle(title).setContentText(what).setStyle(Notification.BigTextStyle().bigText(what)).setContentIntent(opens(chat)).setAutoCancel(true).setOnlyAlertOnce(true)
-      .apply { if (!stays) setTimeoutAfter(4_000) }.build())
+    fun line(what: String, stays: Boolean) = notes.notify(place, MESSAGE, paper(title, what, opens).silent().apply { if (!stays) setTimeoutAfter(4_000) }.build())
     // Android 12 and later ask for the unlocking themselves.
-    if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return line("Not sent. Unlock the phone, and tap to open the chat.", true)
+    if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return line("Not sent. Unlock the phone, and tap to answer in the app.", true)
     line("Sending: $text", true)
     Thread {
       try {
         val by = waiting ?: throw IllegalStateException("The app does not wait for messages now.")
-        by.answer(chat, text)
+        by.answer(of("chat"), of("question"), text)
         line("You: $text", false)
       } catch (why: Exception) {
-        line("Not sent: “$text”. ${why.message ?: ""} Tap to open the chat.", true)
+        line("Not sent: “$text”. ${why.message ?: ""} Tap to answer in the app.", true)
       }
     }.start()
   }
@@ -244,6 +252,7 @@ class ClosedService : Service(), Notes {
     private const val MESSAGES = "messages"
     private const val WAITS = "waits"
     private const val ANSWER = "org.agenity.ANSWER"
+    private const val BUTTONS = 2 // Android shows three, and the third one is for own words
     private const val LINE = 1
     private const val MESSAGE = 2
 

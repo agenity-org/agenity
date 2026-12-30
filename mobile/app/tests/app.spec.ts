@@ -696,6 +696,7 @@ test.describe('aloud', () => {
   // Android shows its question over the app, and the app is in the background as long as it stands there.
   test('the question of the phone for the microphone does not end it, going away does', async ({ app }) => {
     const page = await app();
+    await page.evaluate(() => { (globalThis as any).phoneTest.unseen = false; });
     await expect(page.getByTestId('chat-row').first()).toBeVisible();
     const shows = (is: string) => page.evaluate((v: string) => {
       Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
@@ -728,7 +729,7 @@ test('the settings: language, speed, and out again', async ({ app }) => {
   await page.evaluate(() => localStorage.setItem('left', '1'));
   await page.getByRole('button', { name: 'Disconnect this phone' }).click();
   await expect(page.getByRole('heading', { name: 'Your agents, wherever you are' })).toBeVisible();
-  expect(await page.evaluate(() => [localStorage.getItem('connection'), localStorage.getItem('last')])).toEqual([null, null]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k === 'connection' || k.startsWith('last')))).toEqual([]);
 });
 
 test('the settings say who speaks, and offer the voices of who does', async ({ app, agenity }) => {

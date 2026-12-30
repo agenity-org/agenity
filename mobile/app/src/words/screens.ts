@@ -11,6 +11,7 @@ export const places = {
   menu: 'More', which: 'Project', all: 'All projects',
   old: 'Your Agenity is older than this app. It shows what it has. The rest comes when it is updated.',
   oldLibrary: 'This Agenity cannot show a phone what the project knows. That comes with one of its next versions.',
+  comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
   opens: 'Open it at the Git server', way: 'Its way', noTicket: 'This ticket is not on the board any more.',
@@ -62,11 +63,10 @@ export const chat = {
   stopped: (who: string) => `${who} is stopped and gets no messages. Start it on the page.`,
   messageLead: 'Message your Tech Lead', message: (who: string) => `Message ${who}`, to: (who: string) => `Message to ${who}`,
   speakLead: 'Speak with your lead', speak: (who: string) => `Speak with ${who}`,
-  kinds: { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' } as Record<string, string>,
   yes: 'Yes', no: 'No', saysYes: 'Yes.', saysNo: 'No.',
   you: 'You', said: (who: string, text: string) => `${who}: ${text}`, copy: 'Hold to copy',
   unsent: (why: string) => `Not sent. ${why}`, again: 'Send it again',
-  missed: 'It did not get this message.',
+  missed: 'It did not get this message.', later: 'It gets this message as soon as it runs again.',
 };
 
 export const projects = {
@@ -111,8 +111,9 @@ export const settings = {
   line: 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, in the settings.',
   sure: 'Disconnect this phone?', sureWhy: 'What it knows of your chats is deleted here. At your Agenity nothing changes. You need a new code to come back.', keep: 'Keep it', disconnect: 'Disconnect',
   messages: 'Messages', tell: 'Tell me while the app is closed',
-  tellLocked: 'The app is locked, so a note says who has written and not what.',
-  tellWhy: 'You can answer right in the note. The phone gets the message from your Agenity itself, and no push service hears of it.',
+  tellLocked: 'The app is locked, so a notification says who has written and not what.',
+  tellWhy: 'A question for you, and an answer that you wait for. You can answer right in the notification. The phone gets it from your Agenity itself, and no push service hears of it.',
+  tellSeldom: 'You can answer right in the notification. It comes at once while you speak with Agenity, and for half a minute after you have left the app. Later an iPhone lets a closed app look only now and then, so a question can come minutes or hours after it was asked.',
   voice: 'Voice', listens: 'Turns your words into text', speaks: 'Reads the answers aloud', language: 'Language', asPhone: 'As this phone', usual: 'Its usual one',
   speed: 'Speed', speeds: [{ id: 0.85, label: 'Slow' }, { id: 1, label: 'Usual' }, { id: 1.2, label: 'Fast' }],
   lock: 'Lock', lockFace: 'Open with Face ID or the code', lockFinger: 'Open with the finger or the code', lockLabel: 'Lock the app', lockWhy: 'After one minute away the app asks who you are.',
@@ -124,7 +125,10 @@ export const pick = { find: 'Find', nothing: 'Nothing has this name.' };
 
 export const lock = { ask: 'Open Agenity', locked: 'Agenity is locked', open: 'Open' };
 
-export const offer = { title: 'Shall I tell you when an agent writes?', why: 'Also while the app is closed. You can answer right in the note.', yes: 'Yes, tell me', no: 'Not now' };
+export const offer = {
+  title: 'Shall I tell you when there is a question for you?', why: 'Also while the app is closed. You can answer right in the notification.',
+  seldom: 'You can answer right in the notification. While the app is closed an iPhone lets it look only now and then, so a question can come later.', yes: 'Yes, tell me', no: 'Not now',
+};
 
 export const phone = {
   title: 'Your agents, wherever you are',

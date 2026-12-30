@@ -1,7 +1,9 @@
 // What the phone knows: how its line is, the chats and what was said in them. The screens read it
 // with a hook, and everything that asks Agenity goes through here.
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import { closed } from './closed';
+import type { Item } from './home';
 import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
@@ -12,9 +14,13 @@ export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
   state?: 'starts' | 'works' | 'off' | 'stopped'; why?: string;
   last?: { by_person?: boolean; text: string; at: string };
+  calls?: { at: string }; // the last time that it called the person
 };
 export type Message = {
-  id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; repo?: string;
+  id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; later?: boolean; repo?: string;
+  answers?: string; // the message that this one belongs to
+  item?: Item & { ended?: string; said?: string }; // what Agenity knows about a question, a decision and something to look at
+  at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
   says?: boolean; // the person is still saying it
 };
@@ -70,14 +76,21 @@ const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).repla
 
 // ---- The line ----
 
+let shut = ''; // the connection, while the app has been started and nobody sees it
+/** The phone has started the app for something of its own. Its screens would only ask for what nobody sees. */
+export const isShut = () => !!shut;
 /** At the start of the app. */
 export function begin() {
   const connection = safe.get(CONNECTION);
   if (!connection) return;
-  const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]> }>();
-  change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {} });
+  const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]>; forYou?: number }>('chats');
+  change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {}, forYou: known?.forYou ?? 0 });
+  // An iPhone starts the app also for an answer in a note, or to look what is new. The hub knows this phone by one key, so
+  // the line of the screens waits until somebody sees them.
+  if (AppState.currentState === 'background') { shut = connection; front = false; return; }
   if (closed.can && liked.get().tells) closed.on(connection, liked.get().lock); // the phone may have ended it
   open(connection);
+  line.wake(); // somebody sees the app now, so its notes have done their work
   beat();
 }
 function open(connection: string) {
@@ -164,7 +177,13 @@ function paced(what: () => Promise<void>) {
   };
 }
 export const loadChats = paced(async () => {
-  try { const got = await ask<{ chats: Chat[]; for_you?: number; talks?: number }>('GET', '/chats'); change({ chats: got.chats ?? [], forYou: got.for_you ?? 0, talks: got.talks ?? 0, trouble: '' }); keep(); }
+  try {
+    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; talks?: number };
+    change({ chats: got.chats ?? [], forYou: got.for_you ?? 0, talks: got.talks ?? 0, trouble: '' });
+    closed.count(got.for_you ?? 0);
+    if (partner) closed.hears(text, partner);
+    keep();
+  }
   catch (e) { change({ trouble: words(e) }); }
 });
 
@@ -270,12 +289,31 @@ const LOOK = 5000; // nobody says when an agent begins or ends its work, so the 
 let beats: ReturnType<typeof setInterval> | undefined;
 function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') loadChats(); }, LOOK); }
 
-export function toFront() { front = true; if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); } }
-export function toBack() {
-  front = false;
-  clearInterval(beats);
-  if (now.phase === 'ready') line.sleep((now.chats ?? []).reduce((newest, c) => (c.last && Date.parse(c.last.at) > (Date.parse(newest) || 0) ? c.last.at : newest), ''));
+let partner = ''; // with whom one speaks while nobody sees the app
+/** When the newest thing was written that the person has seen in the list. */
+const newest = () => (now.chats ?? []).flatMap((c) => [c.last?.at, c.calls?.at]).reduce<string>((most, at) => (at && Date.parse(at) > (Date.parse(most) || 0) ? at : most), '');
+export function toFront() {
+  front = true; partner = '';
+  if (shut) { shut = ''; return begin(); }
+  if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); }
 }
+export function toBack() {
+  // Who has spoken until now has not seen what came meanwhile.
+  const seen = partner ? '' : newest();
+  front = false; partner = '';
+  clearInterval(beats);
+  for (const leave of leaves) leave();
+  if (now.phase === 'ready') line.sleep(seen);
+}
+/** The app goes away and one speaks on: the line stays, and what calls the person comes as a note. */
+export function stay(name: string) {
+  const c = chatOf(now.chats, name), seen = partner ? '' : newest();
+  partner = name;
+  closed.stays(c?.lead ? `${w.head.lead} · ${c.team}` : name, seen);
+}
+const leaves = new Set<() => void>();
+/** The app goes away: the moment to keep what is large. */
+export const onLeave = (keeps: () => void) => { leaves.add(keeps); return () => { leaves.delete(keeps); }; };
 export const wake = () => line.wake();
 
 const MOST = 60; // messages of a chat that are there before the line is
@@ -286,6 +324,6 @@ function keep() {
   later = setTimeout(() => {
     if (now.phase !== 'ready') return;
     const said = Object.fromEntries(Object.entries(now.said).map(([name, all]) => [name, all.slice(-MOST)]));
-    memory.write({ chats: now.chats, said });
+    memory.write('chats', { chats: now.chats, said, forYou: now.forYou });
   }, 1000);
 }

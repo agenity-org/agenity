@@ -206,7 +206,7 @@ test('an Agenity of 0.35.2 shows what it has, and the app asks it for nothing ov
 test('without a network each place says so, and stands again when it is back', async ({ app, agenity, page }) => {
   await app('/');
   await expect(page.getByTestId('question')).toHaveCount(2);
-  await page.evaluate(() => localStorage.removeItem('last'));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('last ')).forEach((k) => localStorage.removeItem(k)));
   agenity.away(true);
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Your project cannot be shown now');

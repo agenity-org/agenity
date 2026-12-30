@@ -2,7 +2,7 @@
 // has answers to tap. "You decide" is always one of them. As the page's (web/src/components/home/Question.svelte).
 //
 //   q       of GET /api/v1/home
-//   who     who asks, for the person
+//   who     who asks, for the person. "" in the chat, which shows that and the question itself
 //   when    when that was
 //   past    it waited at a moment that is over: it can only be read
 import { useState } from 'react';
@@ -18,7 +18,7 @@ import { Words } from './Words';
 
 const useStyles = styles((c) => ({ all: { gap: SPACE[1] }, answers: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2], marginTop: SPACE[2] }, own: { marginTop: SPACE[2] }, wrong: { color: c.red, marginTop: SPACE[2] } }));
 
-export function Question({ q, who, when, past }: { q: Item; who: string; when: string; past?: boolean }) {
+export function Question({ q, who = '', when = '', past }: { q: Item; who?: string; when?: string; past?: boolean }) {
   const s = useStyles('ink'), [sent, setSent] = useState(''), [wrong, setWrong] = useState(''), [writes, setWrites] = useState(false), [own, setOwn] = useState('');
   const choices = (q.choices ?? []).filter((c) => c.toLowerCase() !== t.youDecide.toLowerCase());
   async function answer(text: string) {
@@ -30,8 +30,7 @@ export function Question({ q, who, when, past }: { q: Item; who: string; when: s
   return (
     <Card ask testID="question">
       <View style={s.all}>
-        <Text of="small" soft>{t.of(who, when)}</Text>
-        <Words big text={q.text} repo={q.repo} />
+        {who ? <><Text of="small" soft>{t.of(who, when)}</Text><Words big text={q.text} repo={q.repo} /></> : null}
         {q.why ? <Text soft>{q.why}</Text> : null}
         {q.meanwhile ? <Text soft><B>{t.untilThen}</B> {q.meanwhile}</Text> : null}
         {past ? null : sent ? <Text of="strong" role="status">{t.answered(sent)}</Text> : (

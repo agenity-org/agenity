@@ -14,7 +14,8 @@ is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
 | `src/home.ts`, `course.ts`, `sheet.ts`, `library.ts`, `moment.ts` | What the five places show, and the one moment that all of them show |
 | `src/voice/` | The conversation aloud: the ear and the voice of Agenity, and those of the phone |
 | `src/line/`, `modules/agenity-core/` | The door to `mobile/core` |
-| `modules/agenity-core/android/…/Closed.kt` | Messages on Android while the app is closed ([ADR 0022](../../docs/adr/0022-a-closed-phone-waits-for-a-bell.md)) |
+| `modules/agenity-core/android/…/Closed.kt`, `ios/Closed.swift` | What calls the person while nobody looks at the app, and the answer in the notification ([ADR 0022](../../docs/adr/0022-a-closed-phone-waits-for-a-bell.md), [0038](../../docs/adr/0038-the-phone-shows-the-same-agenity.md), points 11 to 14). What a notification says is worked out in `mobile/core/waiting.go` |
+| `src/memory.ts` | What the phone keeps, so that Home stands before Agenity has answered |
 | `tests/` | The screens in a browser, against a stand-in for Agenity |
 
 What the page and the phone work out alike (the progress of a project, the text that a voice reads)
