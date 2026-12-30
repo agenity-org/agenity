@@ -8,6 +8,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - **You see how the work looks.** Under "Changes" a web page, a picture and Markdown have a preview now, with the code one click beside it. Until now you could only read the code or download the file. An agent wrote that page, so nothing in it runs here and it loads nothing from the internet: buttons and links do nothing.
 - **You see Agenity itself among your agents, and choose its model.** It stands first under "Agents", with what it runs on and how much of that subscription is used. A click shows its terminal, and what you type there reaches it as your message. "Change the model" offers the models of your Claude subscription and those that cost per use, with about what an answer costs. Your choice counts from your next message on, and the conversation goes on.
+- **No work without a ticket, and none that is left lying.** At the end of each step Agenity looks for itself whether there is a ticket for what was done and whether it is committed and sent, the same way for every program and every model. When something is missing, it tells the agent once. If it is still missing after that, Project says so in one line, such as "Work without a ticket". A question makes no ticket.
 
 ### Changed
 

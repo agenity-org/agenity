@@ -1193,11 +1193,12 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 	n.spec.StatSheet.ModelTier = model
 	n.spent, n.below = n.spent.plus(old.spent), old.below
 	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created
+	n.method, n.asked = old.method, old.asked
 	took := *n.took
 	took.From, took.Worked = "", true
 	n.took = &took
 
-	old.plan, old.shift, old.tickets, old.rounds, old.leadGone, old.rests = nil, nil, nil, false, "", nil
+	old.plan, old.shift, old.tickets, old.rounds, old.leadGone, old.rests, old.method = nil, nil, nil, false, "", nil, nil
 	old.spec.Role, old.spec.startedBy, old.spec.further, old.spec.StatSheet.TokenBudgetUSD = RoleWorker, "", nil, 0
 	old.spent, old.below, old.out, old.created = Spent{}, Spent{}, true, wasNext.created
 	old.led, old.ends = n.id, time.Now().Add(answersFor)

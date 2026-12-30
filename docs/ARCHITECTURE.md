@@ -150,6 +150,11 @@ agents do the exercises, and `skillsOf` looks the version up at each start of an
 of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
 draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
 
+**Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
+and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
+missing, the agent hears it once: Claude Code and Codex as the answer to their hook (`agenity.said`), all others in their terminal once their screen is still. What
+is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
+
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
