@@ -1,0 +1,168 @@
+<!--
+  Library: what a project knows, and where it stands (docs/adr/0036). One asks in words and gets the places in the texts,
+  tickets and commits that speak of it, never a sentence without its source. Below it, how things belong together, and
+  from where all this comes.
+
+  A frame places it; it takes the width that it gets. What it shows is in three words, for an address of the page:
+    team       the project
+    question   what was asked, to bind
+    center     the thing in the middle of the map, to bind: its address
+    opened     the source that lies open, to bind: its address, with the place in it
+-->
+<script>
+  import Belongs from './Belongs.svelte';
+  import Source from './Source.svelte';
+  import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import SayBox from '../../parts/SayBox.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { about, bySource, called, pieces, thing, when } from '../../lib/library.js';
+  import { ask } from '../../lib/setup.js';
+  import { lang, say, w } from '../../words/index.js';
+
+  let { team, question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
+  const t = w.library, FEW = 6, MANY = 20;
+
+  // What there is. Again every minute, and every few seconds while the first reading runs.
+  let has = $state(null), trouble = $state(''), now = $state(Date.now());
+  async function read() {
+    const of = team;
+    try { const answer = await ask(about(of)); if (of === team) { has = answer; trouble = ''; now = Date.now(); } }
+    catch (e) { if (of === team) trouble = e.message; }
+  }
+  const reads = $derived(!!has?.repo && !has.sources.some((s) => s.read || s.said));
+  $effect(() => {
+    team;
+    has = null; trouble = '';
+    read();
+  });
+  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, reads ? 4000 : 60_000); return () => clearInterval(again); });
+
+  // The answer to the question. A slow one that comes after the next question is not shown any more.
+  let answer = $state(null), refused = $state(''), most = $state(FEW), near = $state(false), turn = 0;
+  async function find(words, limit) {
+    const mine = ++turn;
+    refused = '';
+    try { const found = await ask(about(team, 'search', { q: words, limit })); if (mine === turn) { answer = found; now = Date.now(); } }
+    catch (e) { if (mine === turn) refused = e.message; }
+  }
+  $effect(() => {
+    team;
+    const words = question.trim();
+    turn++; answer = null; refused = ''; near = false; most = FEW;
+    if (words) find(words, FEW);
+  });
+  let text = $state('');
+  const found = $derived(bySource(answer?.results || []));
+  // The map shows where the person went; else what answers the question, and without one what most others speak of.
+  const middle = $derived(center || (question.trim() ? thing(found[0]?.[0].id || '') : has?.center) || '');
+  function asks(words) { center = ''; question = words.trim(); }
+
+  let map = $state();
+  function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
+  const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
+  const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said && t.failedToRead(s.said)].filter(Boolean).join('. ') || t.notRead;
+</script>
+
+{#snippet comesNear()}<Button onclick={() => (near = true)}>{t.near}</Button>{/snippet}
+
+{#snippet hits(groups, label)}
+  <ol aria-label={label}>
+    {#each groups as group, i (group[0].id)}
+      {@const h = group[0]}
+      <li>
+        <span class="number" aria-hidden="true">{i + 1}</span>
+        <div class="hit">
+          <button class="name" onclick={() => (opened = h.id)}><b>{called(h)}</b><small>{t.kind(h.kind)}, {when(h.when, now, lang)}</small></button>
+          {#if h.state === 'replaced'}<p class="state">{#if h.by?.there}{t.replacedBy} <button class="to" onclick={() => (opened = h.by.id)}>{called(h.by)}</button>{:else}{t.replaced}{/if}</p>
+          {:else if h.state === 'source-changed'}<p class="state">{t.moved}</p>{/if}
+          {#each group as one (one.id)}
+            <button class="text" onclick={() => (opened = one.id)}>{#if one.head}<small>{one.head}</small>{/if}<span>{#each pieces(one) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span></button>
+          {/each}
+          {#if h.why}<p class="why"><small>{t.why}</small> <q>{h.why}</q></p>{/if}
+        </div>
+      </li>
+    {/each}
+  </ol>
+{/snippet}
+
+<div class="library" data-testid="library">
+  {#if has && !has.repo}
+    <Empty title={t.noRepository}>{t.noRepositoryWhy}</Empty>
+  {:else if !has && trouble}
+    <Trouble title={t.failedAll} why={trouble} onagain={read} />
+  {:else}
+    <SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={asks} testid="library" />
+
+    {#if question.trim()}
+      <section class="answer" aria-live="polite" data-testid="library-answer">
+        <h2><q>{question.trim()}</q></h2>
+        {#if refused}<Trouble title={t.failed} why={refused} onagain={() => find(question.trim(), most)} />
+        {:else if !answer}<Waiting what={t.looking} />
+        {:else}
+          {#if found.length}
+            {@render hits(found, t.answer)}
+            {#if found.length >= most && most < MANY}<Button onclick={() => find(question.trim(), (most = MANY))}>{t.more}</Button>{/if}
+          {:else}
+            <Empty title={t.nothing} action={answer.near?.length && !near ? comesNear : undefined}>{answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty>
+            {#if near}<h3>{t.nearIs}</h3>{@render hits(bySource(answer.near), t.nearIs)}{/if}
+          {/if}
+          {#each answer.not_asked || [] as s (s.source)}<p class="silent">{t.notAsked(s.source, s.why)}</p>{/each}
+        {/if}
+      </section>
+    {/if}
+
+    {#if !has}<Waiting what={t.looking} />
+    {:else if reads}<section><Empty title={t.first}>{t.firstWhy}</Empty></section>
+    {:else}
+      {#if !question.trim() && has.newest.length}
+        <section>
+          <h2>{t.newest}</h2>
+          <Rows>{#each has.newest as d (d.id)}<Row title={d.title} more={when(d.when, now, lang)} onclick={() => (opened = d.id)} />{/each}</Rows>
+        </section>
+      {/if}
+      {#if middle}
+        <section bind:this={map} class="map">
+          <h2>{t.together}</h2>
+          <p class="how">{t.togetherHow}</p>
+          <Belongs {team} id={middle} ongo={(id) => (center = id)} onopen={(id) => (opened = id)} />
+        </section>
+      {/if}
+      <section>
+        <h2>{t.sources}</h2>
+        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')} />{/each}</Rows>
+      </section>
+    {/if}
+  {/if}
+</div>
+
+{#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} />{/if}
+
+<style>
+  .library { width: 100%; max-width: 45rem; margin-inline: auto; padding: var(--s4) var(--size-side) var(--s6); color: var(--ink); }
+  section { margin-top: var(--s5); }
+  .answer h2 { overflow-wrap: anywhere; }
+  .answer h3 { margin-top: var(--s4); }
+  .answer > :global(* + *) { margin-top: var(--s3); }
+  ol { list-style: none; }
+  li { display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: var(--s1) 0 var(--s2); border-top: 1px solid var(--line); }
+  .number { padding-top: 11px; font-weight: var(--w-strong); }
+  .hit { min-width: 0; overflow-wrap: anywhere; }
+  .hit button { display: block; width: 100%; border: 0; background: none; text-align: start; cursor: pointer; }
+  .name { min-height: var(--size-tap); padding: 10px 0 var(--s1); }
+  .name small, .text small { display: block; font-size: var(--small); color: var(--soft); }
+  .text { padding: var(--s1) 0; color: var(--ink); }
+  .text span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; white-space: pre-line; }
+  @media (hover: hover) { .name:hover b, .to:hover { text-decoration: underline; text-underline-offset: 3px; } .text:hover { background: var(--tint); box-shadow: 0 0 0 var(--s1) var(--tint); } }
+  mark { background: var(--sun-wash); color: inherit; font-weight: var(--w-strong); }
+  .state { margin: var(--s1) 0; font-weight: var(--w-strong); }
+  .state .to { display: inline; width: auto; min-height: 0; padding: var(--s1) 0; font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
+  .why { margin-top: var(--s1); font-size: var(--small); color: var(--soft); }
+  .why small { font-size: inherit; }
+  .how, .silent { color: var(--soft); font-size: var(--small); }
+  .how { margin: var(--s1) 0 var(--s3); }
+  .map { scroll-margin-top: var(--s3); }
+</style>

@@ -29,6 +29,9 @@ import (
 // started below the folder of the one that asks, or below an allowed one, gets
 // the whole folder and begins further down.
 //
+// One for which nobody named a folder gets one of its own (own_folder.go). Only that
+// agent can start others there.
+//
 // Without containers all agents are one user and reach the same files. The rules
 // then keep an agent from a mistake, not from what it wants to do.
 
@@ -211,6 +214,9 @@ func (r *Runtime) folderForAgent(own folder, asked string) (f folder, cwd string
 			return refuse(notAllowed) // it is being made
 		}
 		clone := filepath.Join(clones, first)
+		if isOwnName(first) && !inside(own.real, clone) {
+			return refuse(notAllowed) // it belongs to another agent
+		}
 		return folder{at: clone, real: clone}, real, nil
 	}
 	if mine && (own.still() != nil || !inside(real, own.real)) {
@@ -289,13 +295,25 @@ func (r *Runtime) settleFolder(spec *SpawnSpec) error {
 		return err
 	}
 	if real := spec.folder.real; real != "" {
-		if err := errors.Join(spec.folder.still(), r.linkToState(real)); err != nil {
+		again, err := r.ownFolderAgain(spec.folder, spec.Cwd)
+		if err := errors.Join(err, spec.folder.still(), r.linkToState(real)); err != nil {
 			return err
+		}
+		if again {
+			spec.folderAgain = true
 		}
 		return r.worksIn(real)
 	}
+	if spec.desired == nil && (spec.Cwd == "" || r.isHomeThatEnds(spec.Cwd)) {
+		dir, err := r.makeOwnFolder(spec.Name)
+		if err != nil {
+			return err
+		}
+		spec.Cwd, spec.folder, spec.madeFolder = dir, folder{at: dir, real: dir}, dir
+		return r.worksIn(dir)
+	}
 	if spec.Cwd == "" {
-		return nil
+		return nil // it was started before, and works where the daemon does
 	}
 	real, err := r.follow(spec.Cwd)
 	if errors.Is(err, errLeadsOut) {
@@ -371,7 +389,7 @@ func (r *Runtime) mounts(agent string, f folder) ([]Mount, error) {
 		return nil, err
 	}
 	for _, clone := range clones {
-		if clone.IsDir() && !strings.HasPrefix(clone.Name(), ".") { // else it is being made
+		if clone.IsDir() && !strings.HasPrefix(clone.Name(), ".") && !isOwnName(clone.Name()) { // else it is being made, or belongs to another agent
 			place := filepath.Join("workspaces", clone.Name())
 			places = append(places, place)
 			all = append(all, Mount{filepath.Join(state, place), filepath.Join(f.at, rel, place), "rw"})

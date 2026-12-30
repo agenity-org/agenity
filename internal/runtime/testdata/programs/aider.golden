@@ -7,7 +7,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (2471 bytes, 807c714508ab8199c8eeb5ccf91)
+text state/agents/a1/home/.claude/CLAUDE.md (2763 bytes, 3cde7a33370df7e7a1e5ae2e07e)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -40,7 +40,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENAI_API_KEY=value-of-openai-api
-text state/agents/a1/home/.claude/CLAUDE.md (2471 bytes, 807c714508ab8199c8eeb5ccf91)
+text state/agents/a1/home/.claude/CLAUDE.md (2763 bytes, 3cde7a33370df7e7a1e5ae2e07e)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json

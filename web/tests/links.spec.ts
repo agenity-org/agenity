@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { bar, menu, view } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
+import { ticket } from './tickets';
 
 const GIT = 'http://127.0.0.1:23480', SHOP = `${GIT}/agenity/shop`;
 let api: StandIn;
@@ -26,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   ];
   lies('lead', { 'index.html': '<h1>Good morning</h1>', 'docs/guide.md': '# The guide' }, ['beside', 'lead']);
   lies('helper', { 'index.html': '<h1>Good evening</h1>', 'pages/prices.html': '<h1>Prices</h1>' });
-  api.board.issues = [{ number: 3, title: 'Something else', column: 'backlog', labels: [] }, { number: 4, title: 'The page says good morning', column: 'uat', labels: [] }];
+  api.board.cards = [ticket(3, 'Something else', 'ready'), ticket(4, 'The page says good morning', 'built')];
   pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.addInitScript(() => { if (window !== top) return; localStorage.setItem('chepherd-token', 'x'); if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'lead'); });
@@ -66,18 +67,20 @@ for (const [how, address] of [
   });
 }
 
-test('a link to a ticket shows its card on the Board, and so does its number', async ({ page }, info) => {
+test('a link to a ticket opens its sheet over the chat, and so does its number', async ({ page }, info) => {
   says(`I made [a ticket](${SHOP}/issues/4) for it, and #3 waits. All of them: ${SHOP}/issues/3`);
-  await page.addInitScript(() => localStorage.setItem('ws-last', '')); // nobody has looked at the Board yet
   await open(page);
   await link(page, 'a ticket').click();
-  await expect(view(page, 'Board')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.card.highlighted')).toContainText('The page says good morning');
-  await page.screenshot({ path: info.outputPath('board.png') });
-  await expect(page.locator('.card.highlighted')).toHaveCount(0); // it only says where it is
-  await tab(page, 'Chat');
+  await expect(page.getByRole('dialog', { name: 'The page says good morning' })).toBeVisible();
+  await expect(view(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await page.screenshot({ path: info.outputPath('ticket.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await link(page, '#3').first().click();
-  await expect(page.locator('.card.highlighted')).toContainText('Something else');
+  await expect(page.getByRole('dialog', { name: 'Something else' })).toBeVisible();
+  await page.goBack(); // to where one was
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(link(page, 'a ticket')).toBeVisible();
 });
 
 test('where there is nothing to open it is no link, and links to elsewhere are as before', async ({ page }) => {
@@ -139,7 +142,9 @@ test('on a phone, and where the person has deleted the view', async ({ page }) =
   await page.goto(api.url + '/app/#chat');
   await page.reload();
   await link(page, '#4').click();
-  await expect(page.locator('.card.highlighted')).toContainText('good morning');
+  await expect(page.getByRole('dialog', { name: 'The page says good morning' })).toBeVisible(); // it needs no view
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await tab(page, 'Chat');
   await link(page, 'index.html').click();
   await expect(shown(page)).toHaveText('Good morning');
