@@ -60,7 +60,9 @@ func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": message}}, "usage": map[string]any{"prompt_tokens": 1000, "completion_tokens": 100}})
 		return string(b)
 	}
-	answer := func(ctx context.Context) (string, error) { return s.AnswersInstead(ctx, "Who you are", "[the person] Tell the shop") }
+	answer := func(ctx context.Context) (string, error) {
+		return s.AnswersInstead(ctx, "Who you are", "[the person] Tell the shop")
+	}
 
 	next = []string{says("", "projects {}", `pass_on {"to":"@ann","text":"Sell socks."}`, `delete_agent {"name":"ann"}`), says("<think>so</think>\nI have told ann.")}
 	if words, err := answer(t.Context()); words != "I have told ann." || err != nil {
