@@ -216,6 +216,10 @@ without the image no agent starts, and the answer says how to build it.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
   (`internal/runtime/folders.go`).
+- An agent for which nobody named a repository or a folder gets a folder of its own, `workspaces/<name>.files` in the state folder. A team gets one for all
+  of its agents. No other agent is started in it, and it is no clone: no tickets, no login for git, no code graph. An agent that worked in the home before 0.37 stays
+  there, but where the home ends with the container it moves out at its next start (`internal/runtime/own_folder.go`, `leave_home.go`,
+  [0040](adr/0040-an-agent-without-a-repository-has-a-folder-of-its-own.md)).
 - The settings of a repository do not decide where Claude Code sends a sign-in: Agenity names the server itself, with `--settings`, which
   goes above them for the whole session. Agenity knows the settings that are harmless, such as a model, a text or a colour. With any
   other one, or with settings behind a link that leads out of the repository, a person has to trust the repository once
@@ -396,6 +400,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
 | The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |

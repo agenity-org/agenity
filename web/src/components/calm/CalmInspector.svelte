@@ -187,6 +187,7 @@
       {#if s.agent}<div class="fact"><span>Program</span><b>{s.agent}</b></div>{/if}
       <div class="fact"><span>Runs on</span><b>{s.where ? s.far?.place ?? s.where : 'This installation'}</b></div>
       <div class="fact"><span>Last active</span><b>{s.idle_seconds == null || s.idle_seconds < 0 ? 'not yet' : s.idle_seconds < 6 ? 'now' : `${fmtIdle(s.idle_seconds)} ago`}</b></div>
+      {#if !repoUrl && !s.where && s.cwd}<div class="fact"><span>Folder</span><b>{s.cwd}</b></div>{/if}
       {#if s.branch}<div class="fact"><span>Branch</span><b>{s.branch}</b></div>{/if}
       {#if repoUrl}
         <div class="fact">

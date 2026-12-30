@@ -90,6 +90,25 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls().slice(1)).toEqual(['POST /api/v1/sessions/one/start']);
   });
 
+  test('before an agent without a repository is deleted, the question says where its files are', async ({ page }, info) => {
+    const cwd = '/data/workspaces/one.files';
+    api.sessions = [agent('one', { cwd, own_folder: true }), agent('three', { repo_url: 'https://git.example.org/ann/page' })];
+    await open(page);
+    await pick(page, 'one', 'Delete');
+    await expect(question(page)).toContainText(`The files it made stay in ${cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.`);
+    await page.screenshot({ path: info.outputPath('delete.png') });
+    await page.keyboard.press('Escape');
+    await pick(page, 'three', 'Delete');
+    await expect(question(page)).toContainText('The files it worked on stay.');
+    await expect(question(page)).not.toContainText('Download all');
+    await page.keyboard.press('Escape');
+    await row(page, 'three').click();
+    await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveCount(0); // this one has a repository
+    await row(page, 'one').click();
+    await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveText('Folder' + cwd);
+    await page.screenshot({ path: info.outputPath('facts.png') });
+  });
+
   test('a click on a stopped agent takes the pane of no other one', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);

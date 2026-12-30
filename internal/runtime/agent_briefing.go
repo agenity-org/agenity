@@ -114,6 +114,9 @@ func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agenity mesh worker — %s (team %s, role %s)\n\n", spec.Name, spec.Team, spec.Role)
 	b.WriteString(strings.ReplaceAll(rolesText(spec)+leadsText(spec.Goal, spec.asksFirst)+spec.tookOver, "`agenity.", "`agenity_agenity_"))
+	if spec.folderSays != "" {
+		b.WriteString(spec.folderSays + "\n\n")
+	}
 	b.WriteString("## Peers (snapshot — call agenity_agenity_list for the live set)\n\n")
 	if len(peers) == 0 {
 		b.WriteString("_No other agents in your team yet._\n")

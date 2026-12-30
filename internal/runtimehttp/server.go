@@ -1037,7 +1037,8 @@ func (s *Server) gitAccess(providerID string) []string {
 	return stripEnvKey(s.collectVCSTokenEnv(providerID), "ANTHROPIC_API_KEY")
 }
 
-// resolveProviderCwd maps a provider_id to a working directory.
+// resolveProviderCwd maps a provider_id to a working directory, "" when neither a repository
+// nor a folder is named.
 // cloneURL, when non-empty, is the specific repo URL the operator selected
 // in the Stage 2 discovery tree (#651). It overrides the provider's generic
 // base RepoURL (e.g. "https://github.com") so git clone targets the right repo.
@@ -1048,7 +1049,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 	}
 	if providerID == "" {
 		if fallbackCwd == "" {
-			fallbackCwd, _ = os.UserHomeDir()
+			return "", nil // it gets a folder of its own, see runtime.settleFolder
 		}
 		// #594 — translate v0.9-wizard's hardcoded
 		// '/home/chepherd/...' (container-only path) to the daemon's
@@ -1067,7 +1068,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 				}
 			}
 		}
-		// #649 — when running containerised and cwd defaulted to the
+		// #649 — when running containerised and cwd is the
 		// bare container home (/home/chepherd), toHostPath cannot
 		// translate it (the prefix table only covers sub-paths). The
 		// resulting mount -v /home/chepherd:/home/chepherd:rw hits a
@@ -1146,9 +1147,6 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			}
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)
-	}
-	if fallbackCwd == "" {
-		fallbackCwd, _ = os.UserHomeDir()
 	}
 	return fallbackCwd, errors.New("the account for this repository is not connected any more. Connect it again under “Where's the code?”")
 }
@@ -2584,6 +2582,12 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	cwd, unused, err := s.rt.FolderForTeam(cwd, team) // its agents work in one
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	defer unused()
 	// Spawn each member; auto-join to team
 	effectiveTopology := p.Topology
 	if req.Topology != "" {
@@ -2755,6 +2759,18 @@ func (s *Server) savedTeam(team string) (name string, apply []byte, err error) {
 				m["name"], changed = now[name], true
 			}
 		}
+	}
+	if was, _ := rec["cwd"].(string); was != "" {
+		dir, _, err := s.rt.FolderForTeam(was, team)
+		if err != nil {
+			return team, nil, err
+		}
+		for _, m := range members {
+			if m, ok := m.(map[string]any); ok && m["cwd"] == was {
+				m["cwd"] = dir
+			}
+		}
+		rec["cwd"], changed = dir, changed || dir != was
 	}
 	var teams []string
 	entries, _ := os.ReadDir(root)

@@ -73,6 +73,10 @@ type Changes struct {
 	NotCounted bool `json:"not_counted,omitempty"` // git could not say what is unsent
 	// Agents are all that work in this repository, by name.
 	Agents []string `json:"agents"`
+
+	// Own: there is no repository, and the folder is one that Agenity made for the agent. Lying is
+	// what the agent made there, and Files are the repositories that lie in it.
+	Own bool `json:"own,omitempty"`
 }
 
 // ChangedFile is one file that differs. ID is its exact name, Path how a person reads it.
@@ -127,7 +131,7 @@ func (r *Runtime) Changes(ctx context.Context, name string) (*Changes, error) {
 		return nil, err
 	}
 	c.Agents = []string{info.Name}
-	if c.Repository {
+	if c.Repository || c.Own {
 		c.Agents = r.workingIn(info, up)
 	}
 	return c, nil
@@ -222,7 +226,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 		return ErrSlowLook
 	}
 
-	run := []string{"/bin/sh", "-c", changesScript, "sh", what}
+	run := []string{"/bin/sh", "-c", changesScript, "sh", what, r.ownPlace(info)}
 	if far != nil {
 		return r.inFarPlace(ctx, far, run, file, length, out)
 	}
@@ -274,6 +278,19 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 		return fmt.Errorf("%s: %w (%s)", failed, err, visible(strings.TrimSpace(string(words.kept))))
 	}
 	return nil
+}
+
+// ownPlace is the folder that Agenity made for the agent, as the script sees it there, "" when it
+// works in another one.
+func (r *Runtime) ownPlace(info *SessionInfo) string {
+	dir, own := r.ownFolder(info.folder.real)
+	switch {
+	case !own || info.Where != "":
+		return ""
+	case r.sharedHome():
+		return dir
+	}
+	return info.folder.at
 }
 
 // placeTakes is how long after the start of an agent its container may still be made.
@@ -355,6 +372,8 @@ func readChanges(answer map[string]frame) (c *Changes, up int, err error) {
 		switch number = max(number, 0); word {
 		case "none":
 			return c, 0, nil
+		case "own":
+			c.Own = true
 		case "up":
 			up, isThere = number, true
 		case "branch":
@@ -378,7 +397,7 @@ func readChanges(answer map[string]frame) (c *Changes, up int, err error) {
 	if !isThere || !ok1 || !ok2 {
 		return nil, 0, errOddAnswer
 	}
-	c.Repository = true
+	c.Repository = !c.Own
 	c.NotNoted = c.Remote && !noted && !c.NoCommit
 	c.NotCounted = c.Remote && !counted && !c.NoCommit
 
@@ -594,4 +613,33 @@ func (r *Runtime) workplace(info *SessionInfo) string {
 		return ""
 	}
 	return at
+}
+
+// withoutVersions says to an agent what lies in its folder, which is no repository.
+func (c *Changes) withoutVersions() string {
+	text := "It has no repository."
+	if c == nil || !c.Own {
+		return text
+	}
+	var files, repositories []string
+	for _, f := range c.Lying[:min(len(c.Lying), mostNamed)] {
+		files = append(files, "`"+f.Path+"`")
+	}
+	for _, f := range c.Files[:min(len(c.Files), mostNamed)] {
+		repositories = append(repositories, "`"+f.Path+"`")
+	}
+	n := len(c.Lying) + c.MoreLying
+	if n == 0 && len(repositories) == 0 {
+		return text + " Nothing lies in it yet."
+	}
+	if more := n - len(files); more > 0 {
+		files = append(files, fmt.Sprintf("%d more", more))
+	}
+	if n > 0 {
+		text += " " + manyOf(n, "file lies", "files lie") + " in it: " + strings.Join(files, ", ") + "."
+	}
+	if len(repositories) > 0 {
+		text += " " + strings.Join(repositories, ", ") + ": a repository of its own. Look there at `git status` and `git log`."
+	}
+	return text
 }
