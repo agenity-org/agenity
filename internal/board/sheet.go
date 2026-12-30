@@ -21,6 +21,7 @@ type Sheet struct {
 	Proven string        `json:"proven_when,omitempty"`
 	Rule   string        `json:"rule"` // what a ticket of this type needs
 	Way    []ledger.Mark `json:"way"`
+	Steps  []string      `json:"steps"` // that a ticket of this project can go through, in their order
 	Hands  []ledger.Hand `json:"hands"`
 	Proofs []Proof       `json:"proofs"` // the newest first
 	Asked  *Ask          `json:"asked,omitempty"`
@@ -122,7 +123,7 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 	}
 	sheet.Card = issue.card(is, s.holders(project)[number])
 	sheet.Text, sheet.Proven, sheet.Rule = WithProvenWhen(issue.Text, ""), issue.Proven, ledger.RuleOf(is.Type).Says
-	sheet.Way = append(sheet.Way, ledger.Marks(log, number)...)
+	sheet.Way, sheet.Steps = append(sheet.Way, ledger.Marks(log, number)...), ledger.Steps(log)
 	sheet.Hands = append(sheet.Hands, ledger.Hands(log, number)...)
 	for i, err := range refused {
 		if err != nil {
@@ -162,8 +163,8 @@ func (sheet *Sheet) words(is ledger.Ticket, log []ledger.Event, comments []Comme
 		case e.Ticket != sheet.Card.Number:
 		case e.Kind == ledger.ProofFailed, e.Kind == ledger.ProofPassed && e.Data.How != ledger.Closed:
 			sheet.Proofs = append(sheet.Proofs, Proof{ID: e.ID, At: e.At, By: e.By, Passed: e.Kind == ledger.ProofPassed, How: e.Data.How, Shown: e.Data.Shown, Words: take(e.Data.Note, itWorks, itDoesNot)})
-		case e.Kind == ledger.ProofAsked && is.Asked != "":
-			sheet.Asked = &Ask{To: is.Asked, By: e.By, At: e.At, Words: take(e.Data.Note, theyLook)}
+		case e.Kind == ledger.ProofAsked && is.Looks() != "":
+			sheet.Asked = &Ask{To: is.Looks(), By: e.By, At: e.At, Words: take(e.Data.Note, theyLook)}
 		}
 	}
 	slices.SortStableFunc(sheet.Proofs, func(a, b Proof) int { return b.At.Compare(a.At) })

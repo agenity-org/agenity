@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -69,8 +70,12 @@ func about(what, text, more string) string {
 // answers ends the questions that the person has just answered, and returns them. ids are the ones that
 // they meant. When whoever sends the message does not say it (nil), it is the only open question of that
 // agent, unless the person asks something themselves.
-func (s *Server) answers(agent string, ids *[]string, words string) (ended []foryou.Item) {
+//
+// Whether a ticket works they say in so many words, see board.Verdict: that is its proof, and nothing is
+// taken for it that only could be meant.
+func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
+	verdict, passed, seen := board.Verdict(words)
 	open := s.asksNow(agent)
 	if ids == nil {
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
@@ -80,9 +85,21 @@ func (s *Server) answers(agent string, ids *[]string, words string) (ended []for
 		open = slices.DeleteFunc(open, func(q foryou.Item) bool { return !slices.Contains(*ids, q.ID) })
 	}
 	for _, q := range open {
-		if q, first := s.rt.ForYou().End(q.ID, how, words, time.Now()); first {
-			ended = append(ended, q)
+		if q.Proof && ids == nil && !verdict {
+			continue
 		}
+		q, first := s.rt.ForYou().End(q.ID, how, words, time.Now())
+		if !first {
+			continue
+		}
+		if q.Proof && verdict {
+			if err := s.judges(ctx, q, passed, seen); err != nil {
+				fmt.Fprintf(os.Stderr, "[for-you] the proof of ticket #%d: %v\n", q.Ticket, err)
+				s.rt.ForYou().Again(q.ID)
+				continue
+			}
+		}
+		ended = append(ended, q)
 	}
 	return ended
 }
@@ -153,6 +170,13 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 		writeJSON(w, http.StatusConflict, map[string]any{"error": over(is), "item": s.asItIsNow(is)})
 		return
 	}
+	if verdict, passed, seen := board.Verdict(a.Text); is.Proof && verdict {
+		if err := s.judges(r.Context(), is, passed, seen); err != nil {
+			list.Again(is.ID)
+			boardSays(w, err)
+			return
+		}
+	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
@@ -197,13 +221,19 @@ func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any
 const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
-// ticket is closed, also by somebody at the Git server, or the agent is gone.
+// ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
+// nobody asks any more the moment that it goes back.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	round := time.NewTicker(looksEach)
+	defer round.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(looksEach):
+		case <-s.moved:
+			// What is known here can be a moment behind, so it only says for which ones the Git server is asked.
+			s.endsAbout(ctx, func(q foryou.Item) bool { return q.Proof && s.Scribe.Looks(q.Repo, q.Ticket) != ledger.Person })
+		case <-round.C:
 			s.endsWhatIsOver(ctx)
 		}
 	}
@@ -212,10 +242,15 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
 	s.rt.ForYou().Sweep(time.Now())
+	s.endsAbout(ctx, func(foryou.Item) bool { return true })
+}
+
+// endsAbout asks the Git server about the tickets of these questions, and ends those that are over.
+func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		ticket := fmt.Sprint(q.Repo, "#", q.Ticket)
-		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 {
+		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 || !these(q) {
 			continue
 		}
 		looked[ticket] = true
@@ -224,8 +259,13 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 			continue // nobody can look there now
 		}
 		asks, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if issue, err := b.Read(asks, q.Ticket); err == nil && issue.Closed {
+		issue, err := b.Read(asks, q.Ticket)
+		if err == nil && issue.Closed {
 			s.rt.TicketClosed(q.Repo, q.Ticket)
+		} else if err == nil && s.Scribe != nil {
+			if is, _, err := s.Scribe.Standing(asks, q.Repo, issue); err == nil && is.Looks() != ledger.Person { // it is in work again
+				s.rt.NoProof(q.Repo, q.Ticket, noProof(q.Ticket))
+			}
 		}
 		cancel()
 	}

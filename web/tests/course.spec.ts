@@ -187,7 +187,7 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await openAt(page, m.at);
     await expect(pastBar(page)).toBeVisible();
     const many = (p: string) => m.where[p]?.[0] ?? 0;
-    await expect(column('Ready').locator('.many')).toHaveText(String(m.where.ready?.[1] ?? 0)); // its points, as on the board of today
+    await expect(column('Ready').locator('.many')).toHaveText(m.where.ready?.[1] === 1 ? '1 point' : `${m.where.ready?.[1] ?? 0} points`); // as on the board of today
     await expect(column('Wishes').getByRole('article')).toHaveCount(many('wishes'));
     await expect(column('In work').getByRole('article')).toHaveCount(many('work') + many('review'));
     await expect(column('Waits for proof').getByRole('article')).toHaveCount(many('built'));
@@ -387,17 +387,18 @@ test('news that comes while an answer is on its way is not lost', async ({ page 
 
 const iso = (t: number) => new Date(t).toISOString();
 for (const [name, when, says] of [
-  ['tomorrow', { likely: iso(at(16, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done tomorrow, 05:00, safely by Monday, 22:00. Of the last 20 such dates 17 held.'],
-  ['today, and none of the earlier dates was wrong', { likely: iso(at(15, 20)), safe: iso(at(16, 1)), held: 9, of: 9 }, 'Likely done today, 20:00, safely by tomorrow, 01:00. Of the last 9 such dates all held.'],
-  ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb.'],
-  ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. Of the last 20 such dates 17 held.'],
-  ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. The last such date did not hold.'],
+  ['tomorrow', { likely: iso(at(16, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done tomorrow, 05:00, safely by Monday, 22:00. The safe date held 17 of the last 20 times.'],
+  ['today, and none of the earlier dates was wrong', { likely: iso(at(15, 20)), safe: iso(at(16, 1)), held: 9, of: 9 }, 'Likely done today, 20:00, safely by tomorrow, 01:00. The safe date held each of the last 9 times.'],
+  ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb. How often such a safe date holds here is not known yet.'],
+  ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. The safe date held 17 of the last 20 times.'],
+  ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. How often such a safe date holds here is not known yet.'],
   ['too early', { no: 'early', hours: 9, day: 24, done: 1, need: 5 }, 'When it is done can be said after a day of work and 5 proven tickets. So far: 9 hours, 1 proven ticket.'],
   ['too few tickets', { no: 'early', hours: 143, done: 2, need: 5 }, 'When it is done can be said after 5 proven tickets. So far: 2 proven tickets.'],
   ['not a day yet', { no: 'early', hours: 1, day: 24, done: 8 }, 'When it is done can be said after a day of work. So far: 1 hour.'],
   ['quiet', { no: 'quiet', since: iso(at(14, 9)) }, 'Nothing was proven since Thu 14 Jan, 09:00, so nobody can say when it is done.'],
   ['no date came due', { no: 'untested', of: 3, need: 8 }, 'There is a date once 8 earlier ones could be compared with what really happened. So far: 3.'],
-  ['the earlier dates were wrong', { no: 'uneven', held: 6, of: 20 }, 'Nobody can say when it is done: of the last 20 dates only 6 held.'],
+  ['the earlier dates were wrong', { no: 'uneven', held: 10, of: 15 }, 'This project is hard to foresee, so there is no date: of its last 15 safe dates only 10 held.'],
+  ['the end is too far away', { no: 'uneven' }, 'This project is hard to foresee, so there is no date: at the pace of its last days it is not done within 90 days.'],
 ] as const)
   test(`when it is done: ${name}`, async ({ page }) => {
     project({ ...courseOf('shop', at(15, 12)), when });

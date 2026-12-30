@@ -163,6 +163,32 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       expect(api.sent).toMatchObject([{ text: 'That of my wife.' }]);
     });
 
+    // The answer is the proof, so it is asked with what they saw when it does not work.
+    test('question: whether a ticket works', async ({ page }, info) => {
+      const proof = (number: number) => api.tells('ann', 'question', `Ticket ${number}, Order bread and choose a time: does it work?`, { proof: true, ticket: number, repo: 'https://git.example.org/ada/shop', why: 'Order a bread on your own phone, and look whether the bakery has it.', choices: ['It works', 'It does not work'], at: ago(20) });
+      proof(7);
+      await open(page);
+      await expect(cards(page).getByRole('button')).toHaveText(['It works', 'It does not work', 'You decide']);
+      await expect(cards(page).getByRole('link', { name: 'Open the ticket' })).toHaveAttribute('href', '/app/?project=shop#/ticket/7');
+      await cards(page).getByRole('button', { name: 'It does not work' }).click();
+      const field = cards(page).getByLabel('What did you see?');
+      await expect(field).toBeFocused();
+      await looks(page, info.outputPath(`home-proof-${screen}.png`), '[data-testid="question"]');
+      api.forYouNo = 'The Git server does not answer now.';
+      await field.fill('The hour is wrong.');
+      await field.press('Enter');
+      await expect(cards(page).getByRole('alert')).toHaveText(api.forYouNo);
+      await expect(field).toHaveValue('The hour is wrong.');
+      api.forYouNo = '';
+      await field.press('Enter');
+      await expect(cards(page)).toHaveCount(0);
+      proof(8);
+      api.news();
+      await cards(page).getByRole('button', { name: 'It works', exact: true }).click();
+      await expect(cards(page)).toHaveCount(0);
+      expect(api.sent.map((s: any) => s.text)).toEqual(['It does not work: The hour is wrong.', 'It works']);
+    });
+
     test('question: somebody else was faster', async ({ page }) => {
       const q = asks();
       await open(page);

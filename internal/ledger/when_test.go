@@ -89,6 +89,10 @@ func TestWhyThereIsNoDate(t *testing.T) {
 	if w := Fold(rest, hours(130.2)).Course.When(hours(130.2)); w.No == Quiet || w.No == Early {
 		t.Errorf("minutes after the next one is proven: %+v", w)
 	}
+	// All of its dates held, but at this pace it takes longer than 90 days: that is the reason, and no poor record.
+	if w := Fold(evenly(2700, time.Hour, 400), hours(400)).Course.When(hours(400)); !reflect.DeepEqual(w, When{No: Uneven}) {
+		t.Errorf("a long way at an even pace: %+v", w)
+	}
 	// It slows down more and more, so none of its dates held: it says so, and gives no other one.
 	slow, at := evenly(400, time.Hour, 0), noon
 	for n := 1; n <= 60; n++ {
@@ -121,6 +125,9 @@ func TestADateIsTheSameForAll(t *testing.T) {
 		}
 		if w.No == "" && w.Of > 0 {
 			dates++
+			if w.Of >= fewDates && w.Held*5 < w.Of*4 {
+				t.Errorf("%s: a safe date, and of the last %d only %d held", at, w.Of, w.Held)
+			}
 			if w.Safe.Before(w.Likely) || !w.Likely.After(at) || len(w.Ends) != courses || !slices.IsSorted(w.Ends) || w.Late < 1 {
 				t.Errorf("%s: %+v", at, w)
 			}
@@ -165,10 +172,10 @@ func TestHowOftenASafeDateHeld(t *testing.T) {
 	c := Fold(events, end).Course
 	given, kept := held(c, end, func(at time.Time) time.Time { return c.When(at).Safe })
 	t.Logf("%d dates, %d held: %d of 100", given, kept, 100*kept/max(1, given))
-	if given < 30 || 100*kept < 65*given {
+	if given < 30 || 100*kept < 75*given { // a program that does not move them comes to 70
 		t.Errorf("of %d safe dates %d held", given, kept)
 	}
-	// The earlier dates move the safe one, and without that it would hold less often.
+	// The earlier dates move the safe one, and that does not make it worse.
 	n, k := held(c, end, func(at time.Time) time.Time {
 		w := c.When(at)
 		if w.Likely.IsZero() {
@@ -177,7 +184,7 @@ func TestHowOftenASafeDateHeld(t *testing.T) {
 		return w.At.Add(time.Duration(safe(w.Ends)) * time.Hour)
 	})
 	t.Logf("not moved: %d dates, %d held: %d of 100", n, k, 100*k/max(1, n))
-	if k*given >= kept*n {
+	if k*given > kept*n {
 		t.Errorf("not moved by the earlier ones it holds in %d of %d, so moving it is good for nothing", k, n)
 	}
 	average := func(at time.Time) time.Time { // so much for each hour until now, and so it goes on

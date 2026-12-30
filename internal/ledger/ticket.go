@@ -79,7 +79,7 @@ func (t *Ticket) in() bool {
 }
 
 // again puts it back to where nobody has built it.
-func (t *Ticket) again() { t.said, t.merged, t.offer, t.Handed = "", false, 0, false }
+func (t *Ticket) again() { t.said, t.merged, t.offer, t.Handed, t.Asked = "", false, 0, false, "" }
 
 // Where a ticket stands, beside Parked and Proven. It is in no place before it comes and after it is gone.
 const (
@@ -109,6 +109,14 @@ func (t *Ticket) Place() string {
 		return Ready
 	}
 	return Wishes
+}
+
+// Looks is who was asked to look whether it works, "" when it is not in: there is nothing to look at then.
+func (t *Ticket) Looks() string {
+	if t.Place() != Unproven {
+		return ""
+	}
+	return t.Asked
 }
 
 // Tokens is what was used.
@@ -232,7 +240,7 @@ func (t *Ticket) hears(e *Event) {
 		t.again()
 	case WorkStarted: // what lay aside is taken up, and what was in is repaired
 		t.Started, t.Parked, t.Lies, t.taken = true, false, InWork, true
-		t.said, t.merged, t.Handed = "", false, false
+		t.said, t.merged, t.Handed, t.Asked = "", false, false, ""
 		t.has(e.By.Agent, e.By.Model)
 	case WorkHandedOver:
 		t.has(d.To, d.ToModel)

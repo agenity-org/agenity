@@ -116,6 +116,11 @@ func (r *Runtime) TicketClosed(repo string, number int) {
 	r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
 }
 
+// NoProof ends the questions whether a ticket works, when it does not wait for that any more.
+func (r *Runtime) NoProof(repo string, number int, why string) {
+	r.endsAll(foryou.Closed, why, func(i foryou.Item) bool { return i.Proof && i.Ticket == number && i.Repo == repo })
+}
+
 // NobodyAsks ends the questions of agents that are gone for good.
 func (r *Runtime) NobodyAsks() {
 	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return i.By != "" && r.NameNow(i.By) == "" })

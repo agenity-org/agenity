@@ -576,6 +576,13 @@ func (r *Runtime) helpersLocked(lead string) (names []string) {
 	return names
 }
 
+// HelpersOf are the agents below another one, by their names.
+func (r *Runtime) HelpersOf(name string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.helpersLocked(name)
+}
+
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
 // counts at once, and for a lead it is the money of its plan from now on.
 func (r *Runtime) GiveMoney(name string, usd float64) error {
