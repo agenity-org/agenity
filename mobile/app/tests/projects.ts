@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Counted = { at: number; lines: Record<string, number>; where: Record<string, [number, number, number]> };
-const COURSES = JSON.parse(readFileSync(join(__dirname, '../../../web/tests/courses.json'), 'utf8')) as Record<string, { now: number; answer: any; moments: Counted[] }>;
+const COURSES = JSON.parse(readFileSync(join(__dirname, '../../../web/tests/courses.json'), 'utf8')) as Record<string, { now: number; answer: any; moments: Counted[]; dated: { at: string; likely: string; safe: string }[] }>;
 const REPO = 'https://git.example/ada/bookshop', HOUR = 3_600_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -16,6 +16,28 @@ export function courseOf(name: 'shop' | 'year') {
   return {
     answer: { ...answer, repo: REPO, server: 'Gitea', cards: c.ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })), days: [], course: { ...c, from: c.from + by } },
     moments: moments.map((m) => ({ ...m, at: m.at + by * 1000 })).sort((a, b) => a.at - b.at),
+  };
+}
+
+/** An hour of a day from today, where the browser of the tests is (playwright.config.ts). */
+export const time = (days: number, hour: number) => new Date((Math.floor((Date.now() + 4 * HOUR) / (24 * HOUR)) + days) * 24 * HOUR + (hour - 4) * HOUR);
+/** When it is done, as the daemon says it (internal/ledger/when.go). */
+export const endOf = (likely = time(1, 5), safe = time(3, 22)) => ({ at: time(0, 0).toISOString(), likely: likely.toISOString(), safe: safe.toISOString(), held: 17, of: 20 });
+/** The project at the moment at which the daemon said for the first time when it is done. That moment is now. */
+export function openOf(name: 'shop' | 'year') {
+  const { answer, dated: [first] } = COURSES[name], c = answer.course, until = +new Date(first.at), by = Date.now() - until;
+  let at = c.from, n = 0;
+  while (n < c.at.length && (at += c.at[n]) * 1000 <= until) n++;
+  const cut = (list: number[]) => list.slice(0, n), later = (t: string) => new Date(+new Date(t) + by).toISOString();
+  const ways = c.ways.map(([number, type, ...rest]: number[]) => { // each step has six numbers, the first says after how many moments
+    const steps: number[] = [];
+    for (let i = 0, from = 0; i < rest.length && (from += rest[i]) < n; i += 6) steps.push(...rest.slice(i, i + 6));
+    return [number, type, ...steps];
+  }).filter((w: number[]) => w.length > 2);
+  return {
+    ...answer, repo: REPO, server: 'Gitea', days: [], cards: ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })),
+    when: { ...first, at: later(first.at), likely: later(first.likely), safe: later(first.safe) },
+    course: { ...c, from: c.from + Math.floor(by / 1000), at: cut(c.at), ticket: cut(c.ticket), kind: cut(c.kind), by: cut(c.by), late: (c.late ?? []).filter((_: number, i: number, all: number[]) => all[i - (i % 2)] < n), lines: Object.fromEntries(Object.entries<number[]>(c.lines).map(([k, l]) => [k, cut(l)])), ways },
   };
 }
 

@@ -61,7 +61,7 @@ nothing waits for the person there.
 **9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
 Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or
 goes above the finger, and Home is asked once and not for each picture. The lines of the burn-down are drawn once for a width; while the point moves, a window
-over them gets wider or smaller. The Library shows what is known now, and says that while the rest of the app is in the past. A source of it opens in the app,
+over them gets wider or smaller. When a project is done is said as on the page (0037), and only of now. The Library shows what is known now, and says that while the rest of the app is in the past. A source of it opens in the app,
 at its place, because the Git server of a project is often not to be reached from a phone. What a proof has shown comes over the line as well, as a picture.
 
 **10. An older Agenity stays usable.** Each route that is not there answers 404. Then the app shows the projects, how far they are and the board from
@@ -99,7 +99,8 @@ phone lets listen from behind.
 
 **15. Home stands before Agenity has answered.** The phone keeps the last Home, the list of the chats and the courses of the projects that one has looked at.
 At a start it shows them at once, with the time from which they are, and nothing in them can be pressed that would act on something old: a question can be
-answered, since its ID decides, and a decision taken back, but no number is worked on by the app. When the answer comes, the line with the time goes. What is kept
+answered, since its ID decides, and a decision taken back, but no number is worked on by the app. A date for the end of a project that is over by now is not
+shown, because it would name as coming what has passed. When the answer comes, the line with the time goes. What is kept
 lies in the folder of the app, closed by the phone until it was unlocked once, and goes with "Disconnect this phone". When iOS starts the app only for an
 answer or to look, no screen is drawn and nothing is asked for that nobody sees.
 

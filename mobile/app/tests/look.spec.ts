@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Agenity } from './agenity';
-import { memoryOf, sheetOf } from './projects';
+import { memoryOf, openOf, sheetOf } from './projects';
 
 const SRC = join(__dirname, '../src'), WEB = join(__dirname, '../../../web/src');
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(SRC, f), 'utf8')] as const);
 const SCREENS = ['/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/parts', '/chats', '/chat/ada', '/chat/Agenity', '/project/bookshop', '/project/garden-sensors', '/room/bookshop', '/settings', '/settings/language', '/phone'];
 /** Everything that a screen can show is there. */
-const full = ({ state }: Agenity) => { state.memory = memoryOf(); state.sheets = { 2: sheetOf() }; };
+const full = ({ state }: Agenity) => { state.memory = memoryOf(); state.sheets = { 2: sheetOf() }; state.courses.bookshop = openOf('shop'); };
 /** The screen stands there, in its letters: an empty page has no fault. */
 async function rests(page: Page) {
   await expect(page.getByRole('heading').first()).toBeVisible();

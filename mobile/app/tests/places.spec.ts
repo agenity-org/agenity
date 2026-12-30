@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
-import { countedAt, courseOf, homes, long, memoryOf, sheetOf, THEN } from './projects';
+import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN } from './projects';
 
 const place = (page: Page, name: string) => page.getByRole('tab', { name });
 const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} points proven` : `All ${l.scope} points proven`);
@@ -86,6 +86,53 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
   await page.getByRole('button', { name: 'Back to now' }).last().click();
   await expect(page.getByTestId('past-bar')).toHaveCount(0);
   await expect(open('Proven').getByRole('heading', { name: 'Proven' }).locator('xpath=following-sibling::*')).toHaveText(String(now.where.proven[0]));
+});
+
+test('when it is done stands there with how good such dates were, and only for now', async ({ app, agenity, page }) => {
+  agenity.state.courses.bookshop = { ...openOf('shop'), when: endOf() };
+  await app('/state');
+  const when = page.getByTestId('when'), burn = page.getByTestId('burn'), day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'Asia/Dubai' }).format(time(3, 22));
+  await expect(when).toHaveText(`Likely done tomorrow, 05:00, safely by ${day}, 22:00. Of the last 20 such dates 17 held.`);
+  await expect(burn).toHaveAttribute('aria-label', /Likely done on .*, safely by /);
+  await expect(page.getByTestId('end')).toBeVisible();
+  const before = (await burn.boundingBox())!, inside = async (name: string) => { const b = (await burn.getByText(name, { exact: true }).boundingBox())!; return b.x >= before.x && b.x + b.width <= before.x + before.width + 1; };
+  expect([await inside('likely'), await inside('safe')], 'both words stand in the picture').toEqual([true, true]);
+  await burn.click({ position: { x: 130, y: 90 } });
+  await expect(when).toHaveText('When it is done is counted from now, and not from an earlier moment.');
+  await expect(page.getByTestId('end')).toHaveCount(0);
+  await expect(burn).not.toHaveAttribute('aria-label', /Likely/);
+  expect(((await burn.boundingBox())!).height).toBe(before.height);
+});
+
+for (const [name, likely, safe] of [['about as long as it lasted', 0.7, 0.88], ['many times as long', 5, 8], ['for years', 150, 240]] as const) test(`what comes has room on the picture, and what was keeps half of it: ${name}`, async ({ app, agenity, page }) => {
+  const open = openOf('shop'), now = Date.now(), lasted = now - open.course.from * 1000, after = (n: number) => new Date(now + n * lasted);
+  agenity.state.courses.bookshop = { ...open, when: endOf(after(likely), after(safe)) };
+  await app('/state');
+  const all = (await page.getByTestId('burn').boundingBox())!, past = (await page.getByTestId('burn-slider').boundingBox())!;
+  expect(Math.round(past.width)).toBe(Math.floor(all.width / 2));
+  const bad = await page.getByTestId('burn').evaluate((e) => { // no word stands on another one, and none outside
+    const all = e.getBoundingClientRect();
+    const words = [...e.querySelectorAll('*')].filter((x) => x.childElementCount === 0 && x.textContent && !x.closest('svg')).map((x) => ({ says: x.textContent, at: x.getBoundingClientRect() }));
+    return words.filter((a) => a.at.left < all.left - 1 || a.at.right > all.right + 1).map((a) => `outside: ${a.says}`).concat(words.flatMap((a, i) => words.slice(i + 1).filter((b) => a.at.left < b.at.right - 1 && b.at.left < a.at.right - 1 && a.at.top < b.at.bottom - 4 && b.at.top < a.at.bottom - 4).map((b) => `${a.says} | ${b.says}`)));
+  });
+  expect(bad).toEqual([]);
+});
+
+test('why nobody can say when it is done, and no old date after a cold start', async ({ app, agenity, page }) => {
+  agenity.state.courses.bookshop = { ...openOf('shop'), when: { no: 'early', hours: 5, day: 24, done: 2, need: 5 } };
+  await app('/state');
+  await expect(page.getByTestId('when')).toHaveText('When it is done can be said after a day of work and 5 proven tickets. So far: 5 hours, 2 proven tickets.');
+  await expect(page.getByTestId('end')).toHaveCount(0);
+  await page.waitForTimeout(1300);
+  await page.addInitScript(([likely, safe]) => { // the app writes down what it knows when it goes away, so this comes after it
+    const last = JSON.parse(localStorage.getItem('last courses')!), is = JSON.parse(last.bookshop.text);
+    is.when = { likely, safe, held: 17, of: 20 }; last.bookshop.text = JSON.stringify(is); localStorage.setItem('last courses', JSON.stringify(last));
+  }, [time(-1, 5).toISOString(), time(2, 5).toISOString()]);
+  agenity.away(true);
+  await page.reload();
+  await expect(page.getByTestId('burn'), 'what the phone knew stands there').toBeVisible();
+  await expect(page.getByTestId('when'), 'but no time that is over as one that comes').toHaveCount(0);
+  await expect(page.getByTestId('end')).toHaveCount(0);
 });
 
 test('the slider goes from one moment to the next for whoever cannot drag, and the film can be stopped', async ({ app, page }) => {
