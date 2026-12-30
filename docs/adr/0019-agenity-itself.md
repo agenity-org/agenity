@@ -24,7 +24,7 @@ way is better goes to the lead, and so does every wish. Its instructions say tha
 
 **4. The program knows on whose word something is passed on.** One message after the other goes to it, each with who says it. What it passes on in that turn carries that name:
 the person's own words go along word for word, and an agent's request says that it is *not* the word of the person. Also what a lead *answers* the person is the word of that lead. Only a message of the person can begin a project. An agent that
-writes "the person wants this" gets nothing by it. A turn that has not ended after three minutes ends with its conversation, so that it cannot go on under the name of the next message.
+writes "the person wants this" gets nothing by it. A turn that has not ended after 90 seconds ends with its conversation, so that it cannot go on under the name of the next message.
 
 **5. It is the way between two projects.** Agents of different projects do not reach each other (`internal/mcpserver/wall.go`). They write to Agenity, and it passes the request on to the other lead.
 
@@ -32,7 +32,8 @@ writes "the person wants this" gets nothing by it. A turn that has not ended aft
 Once the person writes to the lead directly, the two are among themselves.
 
 **7. Its conversation is short.** It is never continued after a restart. It begins anew with the last thirty messages, also when it has become long, or when its subscription is full and another
-one has room. What matters stands in the projects, not in its memory.
+one has room. What matters stands in the projects, not in its memory. When its program ends by itself the daemon starts it again. What had no answer in the conversation before, it hears once more in the new one,
+and that is put back in the same step in which the new session becomes known: whoever types looks for the session, so a message is never typed twice.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It needs a Claude Code that hands over the end of a turn
 ([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.

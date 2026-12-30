@@ -16,6 +16,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Who speaks before the answer is heard loses nothing.** What you say goes out as a message, and the answer is read when you have finished.
 - **A microphone that you turn off while something is read is off.** It stayed open until the end, in case you interrupted.
 - When only the voice that reads out does not answer, the one that listens goes on.
+- **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.
+- **Agenity itself comes back when its program ends by itself**, and answers what you had said last. Until now it stayed away until the next start of Agenity, and the chat showed three dots.
 - **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.
 - On a phone the empty message box could stand there as high as half the screen.
 - With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.

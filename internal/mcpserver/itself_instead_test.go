@@ -18,7 +18,7 @@ import (
 // words, and ends when the money of the day is used up. The key is in no error.
 func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 	var asked []map[string]any
-	next := []string{}
+	next, refuses := []string{}, "no room for "+realKey
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+realKey {
 			t.Errorf("it asks %s with %q", r.URL.Path, r.Header.Get("Authorization"))
@@ -28,7 +28,7 @@ func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 		_ = json.Unmarshal(b, &q)
 		asked = append(asked, q)
 		if len(next) == 0 {
-			http.Error(w, "no room for "+realKey, http.StatusTooManyRequests)
+			http.Error(w, refuses, http.StatusTooManyRequests)
 			return
 		}
 		fmt.Fprint(w, next[0])
@@ -98,6 +98,11 @@ func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 		if words, err := answer(t.Context()); words != "" || err == nil || err.Error() != want {
 			t.Errorf("it says %q, %v, want %s", words, err, want)
 		}
+	}
+	long := strings.Repeat("x", 290) // the key begins before the end of what is shown, and goes on after it
+	refuses = long + realKey
+	if _, err := answer(t.Context()); err == nil || err.Error() != "it answered 429: "+long+"(key)" {
+		t.Errorf("a part of the key is shown: %v", err)
 	}
 	gone, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
