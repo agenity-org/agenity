@@ -63,6 +63,9 @@ type ItselfHooks struct {
 	Runs func() (program, model string, ok bool)
 	// Briefing is what it has to know at a start.
 	Briefing func() string
+	// Projects is what the tool projects shows at this moment, in short and in one line of JSON. It
+	// goes along with what the person says. nil where nobody knows it.
+	Projects func() string
 	// Answer gives an agent of a project the answer to what it wrote to Agenity.
 	Answer func(agent, text string)
 	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
@@ -74,6 +77,7 @@ type ItselfHooks struct {
 // certain whom each answer is for, and on whose word it passes something on. Whoever needs the mu of
 // the Runtime too takes that one first.
 type itself struct {
+	takes  sync.Mutex // whoever takes the next message, from the look at the projects on. It comes before both mu
 	mu     sync.Mutex
 	hooks  ItselfHooks
 	waits  []Heard // not typed yet
@@ -90,6 +94,7 @@ type itself struct {
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
 	clock   *time.Location  // of the person, nil while nobody has said it
+	shown   string          // the projects, as this conversation has got them last
 }
 
 // did is what one turn has set going, each in words that go on after "I have". Every turn has its
@@ -327,9 +332,9 @@ func OnTheClock(at time.Time) string {
 	return at.Format("Monday 2 January 2006, 15:04" + zone)
 }
 
-// whoAndWhen is what stands before each message, see turnText. A model can repeat it, or put the like
-// before its own words, and that is not for the person.
-var whoAndWhen = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *`)
+// aroundText is what stands before and behind the words of a message, see turnText. A model can repeat
+// it, or put the like around its own words, and that is not for the person.
+var aroundText = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *|(?m:^PROJECTS \{.*$)`)
 
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
@@ -446,19 +451,49 @@ func (r *Runtime) typeToItself() {
 		r.answersInstead()
 		return
 	}
-	r.mu.Lock()
-	id, t := r.itselfRunsLocked(), &r.itself
-	t.mu.Lock()
-	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
-		t.mu.Unlock()
-		r.mu.Unlock()
-		return // it hears them when it runs and has answered
+	if id, text := r.takesTurn(); id != "" {
+		r.typeTo(id, text)
 	}
-	text := t.nextTurnLocked()
+}
+
+// takesTurn takes what is typed next, and into which session. id is "" when that is nothing.
+func (r *Runtime) takesTurn() (id, text string) {
+	t := &r.itself
+	t.takes.Lock()
+	defer t.takes.Unlock()
+	projects, ok := t.looksAtProjects()
+	if !ok {
+		return "", ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	id = r.itselfRunsLocked()
+	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
+		return "", "" // it hears them when it runs and has answered
+	}
+	if projects == t.shown {
+		projects = "" // this conversation has it already
+	} else if t.waits[0].From == "" {
+		t.shown = projects
+	}
+	text = t.nextTurnLocked(projects)
 	t.typed += len(text)
+	return id, text
+}
+
+// looksAtProjects is what the next message of the person brings about the projects. ok is false when
+// no message can be taken now. The look asks the Runtime, so the caller holds takes alone.
+func (t *itself) looksAtProjects() (projects string, ok bool) {
+	t.mu.Lock()
+	ok = len(t.now) == 0 && len(t.waits) > 0
+	look := t.hooks.Projects
 	t.mu.Unlock()
-	r.mu.Unlock()
-	r.typeTo(id, text)
+	if ok && look != nil {
+		projects = look()
+	}
+	return projects, ok
 }
 
 // itselfRunsLocked is the session in which it runs, "" while there is none. The caller holds mu.
@@ -521,21 +556,27 @@ func (t *itself) leftLocked(again string) string {
 	return left
 }
 
-// nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
-func (t *itself) nextTurnLocked() string {
+// nextTurnLocked takes the next message, with those that belong to it. projects goes along when it is
+// from the person. The caller holds takes and mu.
+func (t *itself) nextTurnLocked(projects string) string {
 	n := 1
 	for n < len(t.waits) && t.waits[n].sameTurn(t.waits[0]) {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
 	t.since, t.did = time.Now(), &did{}
-	return turnText(t.now)
+	if t.now[0].From != "" {
+		projects = ""
+	}
+	return turnText(t.now, projects)
 }
 
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
 // program that reads it, and Agenity can tell the person from an agent. Then comes when that was, for
-// Agenity has no clock; of several messages it is when the first and the last one were said.
-func turnText(all []Heard) string {
+// Agenity has no clock; of several messages it is when the first and the last one were said. projects
+// is one line of JSON behind the words, or "". That it is there stands before the words, where nobody
+// but the daemon writes.
+func turnText(all []Heard, projects string) string {
 	h := all[0]
 	who := "the person"
 	if h.From != "" {
@@ -559,6 +600,10 @@ func turnText(all []Heard) string {
 	var text []string
 	for _, one := range all {
 		text = append(text, one.Text)
+	}
+	if projects != "" {
+		who += ", PROJECTS in the last line"
+		text = append(text, "PROJECTS "+projects)
 	}
 	said := namesNoFile.ReplaceAllString(strings.Join(text, "\n\n"), "$1@ $2")
 	return "[" + who + "] " + strings.Map(onlyText, strings.ReplaceAll(said, "\r\n", "\n"))
@@ -588,7 +633,7 @@ func (t *itself) begins() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.hearsAgainLocked()
-	t.typed, t.why, t.ends = 0, "", false
+	t.typed, t.why, t.ends, t.shown = 0, "", false, ""
 	t.instead.missed = t.instead.answers // this conversation does not know that answer
 }
 
@@ -600,7 +645,7 @@ const nothingToSay = "-"
 // itselfSaid takes the last words of a turn of Agenity itself. instead says that they are those of
 // the model that answers in place of a subscription.
 func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
-	words = strings.TrimSpace(whoAndWhen.ReplaceAllString(words, ""))
+	words = strings.TrimSpace(aroundText.ReplaceAllString(words, ""))
 	t := &r.itself
 	t.mu.Lock()
 	if instead != t.instead.answers { // a turn that was given up. What it says is for nobody

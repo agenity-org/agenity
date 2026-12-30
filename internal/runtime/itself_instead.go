@@ -152,9 +152,12 @@ func faultForLog(err error) string {
 	return err.Error()
 }
 
-// answersInstead gives that model the next message when the turn before is over.
+// answersInstead gives that model the next message when the turn before is over. It remembers nothing,
+// so each message of the person brings the projects.
 func (r *Runtime) answersInstead() {
 	t := &r.itself
+	t.takes.Lock()
+	defer t.takes.Unlock()
 	r.mu.Lock()
 	t.mu.Lock()
 	if r.itselfRunsLocked() == "" {
@@ -165,11 +168,14 @@ func (r *Runtime) answersInstead() {
 		what = "My program does not run: " + cmp.Or(d.lastError, "it is about to start")
 	}
 	r.mu.Unlock()
-	if len(t.now) > 0 || len(t.waits) == 0 {
+	t.mu.Unlock()
+	projects, ok := t.looksAtProjects()
+	t.mu.Lock()
+	if !ok || len(t.now) > 0 || len(t.waits) == 0 {
 		t.mu.Unlock()
 		return
 	}
-	heard, ask := t.nextTurnLocked(), t.hooks.Instead
+	heard, ask := t.nextTurnLocked(projects), t.hooks.Instead
 	told := t.instead.told
 	t.instead.answers, t.instead.missed, t.instead.told = true, true, true
 	t.mu.Unlock()

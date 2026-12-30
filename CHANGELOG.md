@@ -7,6 +7,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Changed
 
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
+- **Agenity answers sooner when you ask about your projects.** It had to look them up first, and you waited for that. Now it already knows which projects there are, who works on them and what was reported last. Only for the number of tickets and for older or longer reports does it still look.
 
 ### Repaired
 

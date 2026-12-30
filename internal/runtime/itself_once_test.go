@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -252,6 +253,7 @@ func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 		asked <- heard
 		return strings.Replace(heard, "What time is it?", "It is noon.", 1), nil
 	}
+	r.itself.hooks.Projects = func() string { return `{"projects":[]}` }
 	r.itself.mu.Unlock()
 	write(t, filepath.Join(p.bin, Itself+".ends"), "no memory\n")
 	first, _ := r.Get(Itself)
@@ -266,7 +268,7 @@ func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 			t.Fatal(err)
 		}
 		until(t, "the other model is asked", func() bool { r.keepItself(); return len(asked) > 0 })
-		heard := <-asked
+		heard := strings.Replace(<-asked, ", PROJECTS in the last line] What time is it?\n\nPROJECTS {\"projects\":[]}", "] What time is it?", 1)
 		when, _ := strings.CutSuffix(strings.TrimPrefix(heard, "[the person, "), "] What time is it?")
 		if at, err := time.Parse(layout, when); err != nil || !strings.HasSuffix(when, zone) || at.Format(layout) != when || time.Since(at) > 3*time.Minute {
 			t.Errorf("the other model is asked %q, want the time of now in%s", heard, zone)
@@ -274,6 +276,73 @@ func TestTheModelPaidByUseKnowsTheTime(t *testing.T) {
 		until(t, "the person reads the answer", func() bool { r.keepItself(); return !r.ItselfWorks() })
 	}
 	personReads(t, r, "[note] My program does not run: … For now I answer on Quick, which is paid by use.", "It is noon.", "It is noon.")
+}
+
+// What the projects are stands behind the words of the person when it is new in this conversation. A new
+// one hears it again, and the model that is paid by use with each message: it remembers nothing.
+func TestTheProjectsAreToldOnceInAConversation(t *testing.T) {
+	p, r, asked, _ := refusesSoon(t)
+	var is atomic.Value
+	is.Store(`{"projects":["shop"]}`)
+	r.itself.mu.Lock()
+	other := r.itself.hooks.Instead
+	r.itself.hooks.Instead = nil
+	r.itself.hooks.Projects = func() string {
+		r.AgentNames() // it asks the runtime, as the real one does
+		return is.Load().(string)
+	}
+	r.itself.mu.Unlock()
+	const below, shop, both = "[the person, PROJECTS in the last line] ", `PROJECTS {"projects":["shop"]}`, `PROJECTS {"projects":["blog","shop"]}`
+	var want []string
+	comes := func(lines ...string) {
+		t.Helper()
+		want = append(want, lines...)
+		var got []string
+		for end := time.Now().Add(20 * time.Second); len(got) < len(want) && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			r.keepItself()
+			got = linesOf(p)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("it hears\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	hears := func(h Heard, lines ...string) {
+		t.Helper()
+		r.HearsItself(h)
+		comes(lines...)
+	}
+	hears(Heard{Text: "One?"}, below+"One?", shop)
+	r.EndsTurn(theModel, "Yes.")
+	hears(Heard{Text: "Two?"}, "[the person] Two?")
+	r.EndsTurn(theModel, "Yes.")
+	is.Store(`{"projects":["blog","shop"]}`)
+	hears(Heard{From: "ann", Team: "shop", Lead: true, Told: true, Text: "All is sold."}, personThenAnn[1])
+	r.EndsTurn(theModel, "All is sold.")
+	hears(Heard{Text: "Three?"}, below+"Three?", both)
+
+	first, _ := r.Get(Itself)
+	if _, err := first.Inject([]byte("crash\r")); err != nil {
+		t.Fatal(err)
+	}
+	comes(below+"Three?", both) // once more, in the next one
+	r.EndsTurn(theModel, "Yes.")
+	hears(Heard{Text: "Four?"}, "[the person] Four?")
+	r.itself.mu.Lock()
+	r.itself.hooks.Instead = other
+	r.itself.mu.Unlock()
+	r.NoAnswer(theModel, "server_error", "API Error: Overloaded")
+	r.HearsItself(Heard{Text: "Five?"})
+	for _, text := range []string{"Four?", "Five?"} {
+		until(t, "the other model is asked "+text, func() bool { r.keepItself(); return len(asked) > 0 })
+		if got := <-asked; got != below+text+"\n\n"+both {
+			t.Errorf("the other model is asked %q", got)
+		}
+	}
+	until(t, "it has answered", func() bool { return !r.ItselfWorks() })
+	r.itself.mu.Lock()
+	r.itself.instead.until = time.Time{}
+	r.itself.mu.Unlock()
+	hears(Heard{Text: "Six?"}, below+"Six?", both)
 }
 
 // Some services repeat in a refusal what they were asked. The person reads all of it, and the log

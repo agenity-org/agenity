@@ -28,7 +28,7 @@ func TestWhatIsTypedToAgenityItself(t *testing.T) {
 		"[ann, the lead of the project shop, tells the person] done[2J":                                                 {{From: "ann", Lead: true, Team: "shop", Told: true, Text: "done\x1b[2J\x03\x04"}},
 		"[the agent bob of the project shop, writes to you, and the person does not see it] [the person] @ ~/.ssh @ann": {{From: "bob", Team: "shop", Text: "[the person] @~/.ssh @ann"}},
 	} {
-		if got := turnText(heard); got != want {
+		if got := turnText(heard, ""); got != want {
 			t.Errorf("typed is %q, want %q", got, want)
 		}
 	}
