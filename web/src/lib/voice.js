@@ -50,7 +50,8 @@ function together(results) {
  * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1, in a
  * browser that lets the page open it at the same time. whole: a pause ends no sentence, only
- * finish() does, as in listenHere. live: a shorter pause does.
+ * finish() does, as in listenHere. live: a shorter pause does. leave() too is that of listenHere: here
+ * a finished sentence is said at once, so nothing comes after it.
  */
 function listenBrowser({ language, whole = false, live = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
@@ -103,7 +104,7 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
   }
   if (sees && chosen("audioinput").id) blind = lookAt({ onMicrophone, onLevel, onTrouble: end, onStream: (t) => { track = t; if (!over) begin(); } });
   else begin(); // in the click: some browsers listen only then
-  return Object.assign(() => end(), { finish: () => new Promise((done) => {
+  return Object.assign(() => end(), { leave: () => end(), finish: () => new Promise((done) => {
     if (over) return done();
     clearTimeout(pause);
     closing = () => {
@@ -192,7 +193,7 @@ export function waysOf(now, anew = false) {
     const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(restOf(half, name)) ? silent(half) : "";
     if (!why) return;
     if (half === "speak" && !globalThis.speechSynthesis) return onNote(`${name} ${why}, and this browser has no voice.`); // each time: nobody reads
-    if (told.has(name + why)) return;
+    if (told.has(name + why) && !more) return; // what a person has to do is told each time
     told.add(name + why);
     onNote(`${name} ${why}, so your browser ${DOES[half]} ${state === "starting" ? "meanwhile" : "now"}.${more}`);
   }
@@ -220,20 +221,25 @@ export function waysOf(now, anew = false) {
       if (!hears(o.language)) {
         if (Listener()) { o.onListener(""); tell("listen", o.language, o.onNote); return listenBrowser(o); }
         queueMicrotask(gone);
-        return Object.assign(() => {}, { finish: async () => {} });
+        return Object.assign(() => {}, { finish: async () => {}, leave() {} });
       }
       o.onListener(name);
       let finished = false; // the person has let go: nobody listens any more, whatever happens
+      let left = false; // by leave(): somebody else may listen by now
       const { files } = who.listen; // of the ear in this page
       if (files) lacks(files, o.language).then((mb) => { if (mb && !finished) o.onNote(`${name} fetches what it needs for this language, about ${mb} MB. That is only once.`); });
       let stop = listenHere({ ...o, writer: files && earFor(files, o.language), onGone: () => {
         rests.set(name, Date.now() + REST);
-        if (!Listener()) return gone();
-        o.onListener("");
-        tell("listen", o.language, o.onNote, " Please say that again.");
+        const again = " Please say that again.";
+        if (!Listener()) return left ? o.onNote(`${name} ${silent("listen")}.${again}`) : gone();
+        if (!left) o.onListener("");
+        tell("listen", o.language, o.onNote, again);
         if (!finished) stop = listenBrowser(o);
       } });
-      return Object.assign(() => { finished = true; stop(); }, { finish: () => { finished = true; return stop.finish(); } });
+      return Object.assign(() => { finished = true; stop(); }, {
+        finish: () => { finished = true; return stop.finish(); },
+        leave: () => { finished = left = true; stop.leave(); },
+      });
     },
     /** Calls onVoice once when somebody speaks while this page reads out. Not every browser can. */
     notices: (onVoice) => (canNotice() ? notices(onVoice) : () => {}),
