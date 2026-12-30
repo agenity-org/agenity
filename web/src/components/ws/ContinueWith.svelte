@@ -1,6 +1,6 @@
 <!--
-  ContinueWith: a person gives the work of an agent to another model or program. What there is, and why something
-  cannot be used now, says the daemon. What happens stands above the button, in the name of the agent.
+  ContinueWith: a person gives the work of an agent to another model or program, or lets it go on in another place.
+  What there is, and why something cannot be used now, says the daemon. What happens stands above the button, in the name of the agent.
   session          the agent
   onclose(words)   it is closed; words say what begins now, '' when nothing does
 -->
@@ -31,14 +31,19 @@
         ...o, model: o.name, id: o.model, about: some(o.paid && `${o.from}, with ${o.runs}`, o.now && (stands ? 'it ran on this' : 'it runs on this now'), o.untried && UNTRIED),
         group: o.paid ? PAID : `On your subscription ${o.from}, with ${o.runs}`,
       })),
+      ...(got?.places ?? []).map((o) => ({ ...o, place: o.id, model: o.name, about: o.now ? (stands ? 'it ran here' : 'it runs here now') : '', group: 'The same model, somewhere else' })),
     ].map((o) => ({ ...o, why: o.why && timesHere(o.why) }));
-    picked = items.findIndex((o) => o.now && !o.asRole);
+    picked = items.findIndex((o) => o.now && !o.asRole && !o.place);
     trouble = why || '';
   });
 
   const o = $derived(items?.[picked]);
   const what = $derived.by(() => {
     if (!o) return '';
+    if (o.place) {
+      if (o.now) return s.continues?.place ? `${name} stays where it is and goes on with its work.` : '';
+      return `${stands ? `${name} starts there` : `${name} finishes what it is doing and goes on there`}, with the same model, tickets and chat. ${o.stays ?? ''} If it does not start there, it goes on where it is.`;
+    }
     if (o.now) return o.asRole ? `${name} stays on ${o.model}, and your choice no longer counts.` : s.continues ? `${name} stays on ${o.model} and goes on with its work.` : '';
     const goesOn = stands ? `${name} starts on ${o.model}, and goes on from its tickets and its commits.`
       : agentHalt(s) ? `${name} cannot write a note now. So it goes on as ${o.model} from its tickets and its commits.`
@@ -49,8 +54,9 @@
 
   async function choose() {
     waits = true;
-    trouble = await continueWith(name, { ...o, model: o.id });
+    trouble = await continueWith(name, o.place ? { place: o.place } : { ...o, model: o.id });
     waits = false;
+    if (!trouble && o.place) return view.close(o.now ? `${name} stays where it is.` : `${name} moves soon.`);
     if (!trouble) view.close(o.now ? `${name} stays on ${o.model}.` : stands ? `${name} starts on ${o.model}.` : `${name} goes on as ${o.model} soon.`);
   }
 </script>
@@ -60,5 +66,5 @@
   intro="Its name, its role, its files and your chat stay."
   none="Nothing is connected that it could go on with."
   notes={items?.some((x) => x.untried) ? ['“Not tried yet” means: we have not measured this model at such work. You can use it.'] : []}
-  yes={o ? (o.now ? `Stay on ${o.model}` : `Continue with ${o.model}`) : 'Continue'}
+  yes={o?.place ? (o.now ? 'Stay there' : 'Move it there') : o ? (o.now ? `Stay on ${o.model}` : `Continue with ${o.model}`) : 'Continue'}
   ready={!!what && !waits} onyes={choose} />

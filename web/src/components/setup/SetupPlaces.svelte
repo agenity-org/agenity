@@ -17,6 +17,7 @@
 
   let places = $state(null);
   let asks = $state([]); // the accounts that need a sign-in in the cluster too
+  let moves = $state(null); // how many agents share one container, and whether they get their own by themselves
   let register = $state(EMPTY); // the accounts of the places
   let vault = $state([]);
   let error = $state('');
@@ -26,6 +27,7 @@
       const [s, r, v] = await Promise.all([ask('/setup'), loadRegister(), ask('/vault').catch(() => [])]);
       places = s.places.all;
       asks = s.places.sign_ins || [];
+      moves = s.places.moves || null;
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
     } catch (e) {
@@ -40,12 +42,25 @@
       const now = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places;
       places = now.all;
       asks = now.sign_ins || [];
+      moves = now.moves || null;
       onchange();
     } catch (e) {
       error = e?.message || String(e);
       places = places.map((p) => ({ ...p })); // the tick goes back
     }
   }
+  async function letMove(on) {
+    error = '';
+    try {
+      moves = (await ask('/setup', 'PUT', { moves: on })).places.moves || null;
+    } catch (e) {
+      error = e?.message || String(e);
+      moves = { ...moves };
+    }
+  }
+  const share = $derived(!moves?.share ? 'No agent is in the one container of this installation any more.'
+    : moves.share === 1 ? 'One agent still runs in the one container of this installation.'
+    : `${moves.share} agents still share the one container of this installation, and its memory.`);
 
   let connecting = $state('');
   let key = $state('');
@@ -95,6 +110,15 @@
             {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
             {#if !p.ready}<p class="needs">No agent runs there yet. {entry?.missing ?? ''}</p>{/if}
           </div>
+          {#if moves?.place === p.id}
+            <div class="moves" data-testid="moves">
+              <p>{share}</p>
+              <label class="tick">
+                <input type="checkbox" checked={moves.on} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = moves.on; letMove(on); }} />
+                Each gets a container of its own when it has nothing to do
+              </label>
+            </div>
+          {/if}
           <SignInsThere asks={asks.filter((a) => a.place === p.id)} onchanged={() => { load(); onchange(); }} />
           {#if entry?.account}
             {#each vault.filter((v) => v.provider === entry.account) as v (v.id)}
@@ -123,5 +147,7 @@
   .place { padding: 0.55rem 0.8rem; background: var(--calm-surface); border: 1px solid var(--calm-border); border-radius: 12px; }
   .place p { margin: 0.1rem 0 0.2rem 1.65rem; }
   .place .needs { color: var(--warn); }
+  .moves { margin-left: 1.65rem; }
+  .moves p { margin-left: 0; }
   .mark { padding: 0 0.5rem; border: 1px solid var(--calm-border-strong); border-radius: 999px; color: var(--calm-fg-muted); font-size: 0.85rem; }
 </style>

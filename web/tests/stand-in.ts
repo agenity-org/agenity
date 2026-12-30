@@ -107,6 +107,7 @@ export async function standIn() {
     noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
     memoryLow: '', // what a person reads while the memory is nearly used up
     asksThere: [] as any[], // the Claude accounts that nobody has signed in to in the cluster yet
+    moves: null as null | { place: string; on: boolean; share: number }, // who shares the one container
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -163,7 +164,7 @@ export async function standIn() {
       done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
-      places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}) },
+      places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
   }
@@ -175,6 +176,7 @@ export async function standIn() {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
         if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
+        if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
         Object.assign(s.chosen, body);
       }
       return json(setup());

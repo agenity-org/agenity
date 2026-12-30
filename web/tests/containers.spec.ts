@@ -25,9 +25,9 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-async function open(page: Page, theme: 'dark' | 'light') {
+async function open(page: Page, theme: 'dark' | 'light', view = '') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/' + view);
   await expect(bar(page)).toBeVisible();
 }
 const asks = (page: Page) => page.getByTestId('sign-in-there');
@@ -69,5 +69,97 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await page.getByRole('button', { name: /Close/ }).last().click();
     await expect(asks(page)).toHaveCount(0);
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);
+  });
+}
+
+const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
+const STAYS = 'What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository stay in this installation.';
+const changes = (name: string, to: object) => { api.sessions = api.sessions.map((s) => (s.name === name ? { ...s, ...to } : s)); api.news(); };
+
+for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
+  test(`a person moves one agent, and can take it back, ${size.width} wide`, async ({ page }, info) => {
+    const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+    const here = { id: 'here', name: 'In this installation, with the others' }, own = { id: 'cluster', name: 'In a container of its own' };
+    api.asksThere = [];
+    api.onto.ada = { now: runs, options: [runs], places: [{ ...here, now: true }, { ...own, stays: STAYS }] };
+    api.onto.boss = { now: runs, options: [runs], places: [{ ...here, now: true }, { ...own, why: 'It has no repository, so nothing would be left of its work.' }] };
+    await page.setViewportSize(size);
+    await open(page, theme, '#agents');
+    const asksOnto = async (name: string) => {
+      await page.getByRole('button', { name: `More for ${name}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Continue with …' }).click();
+      return page.getByRole('dialog', { name: `Continue ${name} with …` });
+    };
+
+    const no = await asksOnto('boss');
+    await expect(no.getByRole('radio', { name: /In a container of its own/ })).toBeDisabled();
+    await expect(no).toContainText('It has no repository, so nothing would be left of its work.');
+    await no.getByRole('button', { name: 'Cancel' }).click();
+
+    const ask = await asksOnto('ada');
+    const places = ask.getByRole('group', { name: 'The same model, somewhere else' });
+    await expect(places.getByRole('radio')).toHaveCount(2);
+    await expect(ask.getByRole('radio', { name: /sonnet/ }), 'nothing is chosen for the person').toBeChecked();
+    await places.getByRole('radio', { name: /In this installation.*it runs here now/ }).check();
+    await expect(ask.getByRole('button', { name: 'Stay there' })).toBeDisabled();
+    await places.getByRole('radio', { name: /In a container of its own/ }).check();
+    await expect(ask).toContainText(`ada finishes what it is doing and goes on there, with the same model, tickets and chat. ${STAYS} If it does not start there, it goes on where it is.`);
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath('move.png') });
+    api.continueNo = 'It cannot move now. The cluster is full.';
+    await ask.getByRole('button', { name: 'Move it there' }).click();
+    await expect(ask.getByRole('alert')).toHaveText(api.continueNo);
+    api.continueNo = '';
+    await ask.getByRole('button', { name: 'Move it there' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByText('ada moves soon.')).toBeVisible();
+    expect(api.continued.at(-1)).toEqual(['ada', { place: 'cluster' }]);
+
+    for (const [step, place, words] of [
+      ['waits', 'cluster', 'Gets a container of its own when it has nothing to do'], ['note', 'cluster', 'Writes its note, then moves into a container of its own'],
+      ['starts', 'cluster', 'Moves into a container of its own now'], ['waits', 'here', 'Comes back into this installation when it has nothing to do'],
+    ]) {
+      changes('ada', { continues: { step, place, with: 'claude-sonnet-5-6' } });
+      await expect(row(page, 'ada')).toContainText(words);
+    }
+    changes('ada', { continues: { step: 'waits', place: 'cluster', with: 'claude-sonnet-5-6' } });
+    const back = await asksOnto('ada');
+    await back.getByRole('radio', { name: /In this installation/ }).check();
+    await expect(back).toContainText('ada stays where it is and goes on with its work.');
+    await back.getByRole('button', { name: 'Stay there' }).click();
+    await expect(back).toHaveCount(0);
+    expect(api.continued.at(-1)).toEqual(['ada', { place: 'here' }]);
+  });
+
+  test(`the settings say how many share one container, and a person can leave it so, ${size.width} wide`, async ({ page }, info) => {
+    api.asksThere = [];
+    api.moves = { place: 'cluster', on: true, share: 3 };
+    await page.setViewportSize(size);
+    await open(page, theme);
+    await openSettings(page, 'Accounts');
+    const settings = page.getByRole('dialog', { name: 'Settings' }), moves = settings.getByTestId('moves');
+    await expect(moves).toHaveCount(1);
+    await expect(moves).toContainText('3 agents still share the one container of this installation, and its memory.');
+    const itself = moves.getByRole('checkbox', { name: 'Each gets a container of its own when it has nothing to do' });
+    await expect(itself).toBeChecked();
+    await moves.scrollIntoViewIfNeeded();
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    expect(await paleTexts(page, '[data-testid="moves"]')).toEqual([]);
+    await page.screenshot({ path: info.outputPath('moves.png') });
+    await itself.click();
+    await expect(itself).not.toBeChecked();
+    expect(api.moves).toEqual({ place: 'cluster', on: false, share: 3 });
+    expect(api.chosen.places, 'the places are as they were').toEqual(['here', 'cluster']);
+    await itself.click();
+    await expect(itself).toBeChecked();
+    expect(api.moves.on).toBe(true);
+    await page.getByRole('button', { name: /Close/ }).last().click();
+
+    for (const [share, words] of [[1, 'One agent still runs in the one container of this installation.'], [0, 'No agent is in the one container of this installation any more.']] as const) {
+      api.moves = { place: 'cluster', on: true, share };
+      await openSettings(page, 'Accounts');
+      await expect(moves).toContainText(words);
+      await page.getByRole('button', { name: /Close/ }).last().click();
+    }
   });
 }
