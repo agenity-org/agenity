@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,9 +98,11 @@ func TestAFrontIsForItsOwnGuestsAlone(t *testing.T) {
 		t.Errorf("strangers left %d rooms and %d bytes, before that it was %d", rooms, bytes, before)
 	}
 
-	// A guest has nothing to offer here, and the same request opens no second line.
-	if got := signed(h, guest, here, "POST", room, "/frames", frame{Talk: "x", Payload: []byte("1")}); got != http.StatusNotFound {
-		t.Errorf("a guest leaves something: %d", got)
+	// A guest of an older version offers a way as over a hub, and hears what to do. The same request
+	// opens no second line.
+	err = (Room{Hub: srv.URL, Name: room, Key: guest}).ask(t.Context(), "POST", "/frames", frame{Talk: "x", Payload: []byte("1")}, nil)
+	if refused := (*Refused)(nil); !errors.As(err, &refused) || refused.Status != http.StatusUpgradeRequired || !strings.Contains(err.Error(), "update your Agenity") {
+		t.Errorf("a guest leaves something: %v", err)
 	}
 	again, _ := (Room{Hub: srv.URL, Name: room, Key: guest}).request(t.Context(), "GET", "/line", nil)
 	for n, want := range []bool{true, false} {
@@ -129,6 +132,12 @@ func TestAFrontIsForItsOwnGuestsAlone(t *testing.T) {
 	}
 	if err := o.Let(t.Context(), List{Gone: map[string]string{guestName: Farewell(owner, guestName)}}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := (Room{Hub: srv.URL, Name: room, Key: guest}).straight(t.Context()); !errors.Is(err, ErrFarewell) {
+		t.Errorf("let in when it asked, and no more when it came: %v", err)
+	}
+	if _, err := (Room{Hub: srv.URL, Name: room, Key: stranger}).straight(t.Context()); !errors.Is(err, ErrNotThere) {
+		t.Errorf("a stranger's line: %v", err)
 	}
 	if _, err := (Room{Hub: srv.URL, Name: room, Key: guest}).Dial(t.Context()); !errors.Is(err, ErrFarewell) {
 		t.Errorf("who was let out: %v", err)

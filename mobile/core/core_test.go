@@ -78,6 +78,7 @@ func (h *home) starts(t *testing.T) {
 	h.Phones = p
 	if door := p.Door(); door != nil {
 		h.door.Store(&door)
+		h.breaks() // a phone that came back too early waits at the one that has ended, which a program does not leave behind
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {

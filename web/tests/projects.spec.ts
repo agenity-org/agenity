@@ -62,6 +62,7 @@ test.describe('two people with two Agenities', () => {
       await shop.getByRole('button', { name: 'Invite somebody' }).click();
       const invitation = await shop.getByTestId('invitation').inputValue();
       expect(invitation).toContain(address + '/join#');
+      await expect(shop.getByTestId('what')).toContainText('nothing else of yours');
       await expect(shop).toContainText('An open invitation');
 
       // The address opens a page of the hub that says what to do with it.
@@ -130,6 +131,55 @@ test.describe('two people with two Agenities', () => {
     } finally {
       hub.kill();
     }
+  });
+
+  test('the one who invites has an address: the other comes straight there, and nobody has a hub', async ({ browser }) => {
+    const { createServer } = await import('node:http');
+    const free = await listening(createServer());
+    await endAll();
+    const address = `http://127.0.0.1:${free}`;
+    const a = await agenity('local', { CHEPHERD_HUB_URL: '', AGENITY_DIRECT_LISTEN: `127.0.0.1:${free}`, AGENITY_DIRECT_ADDRESS: address });
+    const b = await agenity('local', { CHEPHERD_HUB_URL: '' });
+    const [ada, ben] = [await pageOf(browser, a), await pageOf(browser, b)];
+    const start = async (dialog: ReturnType<Page['getByRole']>, name: string, you: string) => {
+      await dialog.getByRole('button', { name: 'Start a project' }).click();
+      await dialog.getByLabel('Name of the project').fill(name);
+      await dialog.getByLabel('Address of its repository').fill(`https://git.example.org/${you}/app.git`);
+      await dialog.getByLabel('Your team that leads it').selectOption('default');
+      await dialog.getByLabel('Your name in the project').fill(you);
+      await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+      return dialog.getByRole('region', { name: 'Project ' + name });
+    };
+    const shop = await start(await projects(ada), 'shop', 'ada');
+    await shop.getByRole('button', { name: 'Invite somebody' }).click();
+    const invitation = await shop.getByTestId('invitation').inputValue();
+    expect(invitation).toContain(address + '/join#');
+
+    // The link in a browser says what to do. The rest of this Agenity is not at its address.
+    const outside = await (await browser.newContext()).newPage();
+    await outside.goto(invitation);
+    await expect(outside.getByRole('heading')).toContainText('You are invited');
+    for (const path of ['/app/', '/api/v1/projects', '/api/v1/sessions']) expect((await outside.request.get(address + path)).status(), path).toBe(404);
+    await outside.close();
+
+    const his = await projects(ben);
+    const own = await start(his, 'mine', 'ben');
+    await expect(own, 'nobody can reach the Agenity of Ben').toContainText('Others cannot reach this Agenity yet', soon);
+    await his.getByRole('button', { name: 'Join a project' }).click();
+    await his.getByLabel('The invitation that you got').fill(invitation);
+    await his.getByRole('button', { name: 'Look at it' }).click();
+    await expect(his.getByTestId('invited')).toContainText('ada invites you to the project shop', soon);
+    await his.getByLabel('Your name in the project').fill('ben');
+    await his.getByLabel('Your team that works on it').selectOption('default');
+    await his.getByRole('button', { name: 'Join', exact: true }).click();
+    const same = his.getByRole('region', { name: 'Project shop' });
+    await expect(shop.locator('li', { hasText: 'ben' }).first()).toContainText('there now', soon);
+    await same.getByLabel('Write to ada').fill('Hello Ada');
+    await same.getByRole('button', { name: 'Send' }).click();
+    await expect(shop.getByTestId('messages')).toContainText('Hello Ada', soon);
+    await shop.getByRole('button', { name: 'Take ben out' }).click();
+    await shop.getByRole('button', { name: 'Take out', exact: true }).click();
+    await expect(same).toContainText('ended the project, or taken', soon);
   });
 });
 
@@ -241,7 +291,9 @@ test.describe('what the page shows', () => {
     await expect(work.nth(2)).toContainText('handed in');
     await expect(dialog.locator('a[href^="javascript"], img')).toHaveCount(0);
     await expect(dialog.getByTestId('messages').locator('li')).toContainText([/^Agenity, 1 Jun, 11:30/, /^ben \(boss\), 1 Jun, 11:31/, /^You to ben/]);
-    await expect(dialog, 'without a hub it says how to get one').toContainText('--hub-url');
+    await expect(dialog, 'nobody can reach it, and it says what to do').toContainText('Others cannot reach this Agenity yet');
+    for (const flag of ['--direct-address', '--hub-url']) await expect(dialog).toContainText(flag);
+    await expect(dialog.getByRole('button', { name: 'Invite somebody' })).toHaveCount(0);
     await work.nth(0).getByRole('button', { name: 'Take ticket 1 back' }).click();
     await expect.poll(() => api.projectCalls).toEqual([{ method: 'POST', path: '/free', project: 'shop', number: 1 }]);
     for (const theme of ['light', 'dark']) {

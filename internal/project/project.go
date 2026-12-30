@@ -4,7 +4,8 @@
 // The truth about the work is the repository at its Git server: the tickets, the board, the
 // code, the pull requests. Who is a member, and who has which ticket, is decided in one place,
 // the Agenity of the lead. Each other one calls that one, over a line (internal/line) that the
-// two find through a room on a hub (internal/rooms), and never each other. So what somebody may
+// two find through a room (internal/rooms), and never each other. The room is on a hub, or at the
+// lead's Agenity itself where that has an address of its own (docs/adr/0024). So what somebody may
 // do ends the moment the lead's Agenity says so, also when they are away.
 //
 // What is said to each other waits where it was written until the other one has it, and is
@@ -35,6 +36,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -57,11 +59,15 @@ const Wished = "project_wish"
 // Options are what New needs.
 type Options struct {
 	Dir   string // where the projects are kept
-	Hub   string // "" when this Agenity has none: then nobody else can join its projects
+	Hub   string // "" when this Agenity has none: then nobody else can join its projects, or only under Address
 	Home  string // how a hub knows this Agenity that lets only some of them in
 	ICE   []webrtc.ICEServer
 	Here  Here
 	Board func(repo string) (*board.Board, error)
+	// Front has the rooms of the projects where others reach this Agenity itself, under Address. Whom
+	// it invites comes straight there. Who came in over the hub before goes on there.
+	Front   *rooms.Front
+	Address string
 
 	hour time.Duration // tests shorten it
 }
@@ -264,10 +270,17 @@ func New(o Options) (*Projects, error) {
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	if o.Hub = strings.TrimRight(o.Hub, "/"); o.Hub != "" {
-		if err := checkHub(o.Hub); err != nil {
+	o.Hub, o.Address = strings.TrimRight(o.Hub, "/"), strings.TrimRight(o.Address, "/")
+	for _, address := range []string{o.Hub, o.Address} {
+		if address == "" {
+			continue
+		}
+		if err := checkHub(address); err != nil {
 			return nil, err
 		}
+	}
+	if (o.Front == nil) != (o.Address == "") {
+		return nil, errors.New("the rooms of the projects and the address of them go together")
 	}
 	o.hour = cmp.Or(o.hour, time.Hour)
 	p := &Projects{o: o, led: map[string]*led{}, joined: map[string]*joined{}}
@@ -632,8 +645,8 @@ func (p *Projects) leads(id string) bool {
 	return p.led[id] != nil
 }
 
-// Hub is the address of the hub over which others can join, "" for none.
-func (p *Projects) Hub() string { return p.o.Hub }
+// Hub is the address where others find this Agenity, its own or that of a hub, "" for none.
+func (p *Projects) Hub() string { return cmp.Or(p.o.Address, p.o.Hub) }
 
 // freeNameLocked is a name for a project that no other one here has.
 func (p *Projects) freeNameLocked(name string) string {

@@ -12,7 +12,7 @@ thing that can be away, and it needs UDP and a relay. But the address stands beh
 
 ## The decision
 
-**1. A second port, for phones alone.** `--phones-listen` names it, and `--phones-address` the address under which phones reach it. The page, the API and
+**1. A second port, for guests alone.** `--direct-listen` names it, and `--direct-address` the address under which phones reach it. The page, the API and
 the tools of the agents are not there, whatever somebody writes into a path. The platform sends two paths there and leaves out its sign-in for
 them: `/v2/rooms/`, and `/phone`, a page that says how to open the app.
 
@@ -37,7 +37,7 @@ runs the same SSH as over a hub, with the same check of both keys. No UDP, no re
 
 ## What follows
 
-- A phone that came in over a hub does not know the address. Connect it again after the first start with `--phones-address`.
-- Projects with other Agenities ([0009](0009-projects-of-several-agenities.md)) still meet on the hub of `--hub-url`.
+- A phone that came in over a hub does not know the address. Connect it again after the first start with `--direct-address`.
+- Projects with other Agenities use the same port: [0024](0024-others-come-straight-to-a-project.md).
 - The proxy in front has to let a WebSocket through, and a question that is open for four minutes ([0022](0022-a-closed-phone-waits-for-a-bell.md)). Where it ends such a
   question earlier, the phone asks again after a pause and looks for itself.

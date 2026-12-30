@@ -75,6 +75,9 @@ func (f *Front) knows(r *http.Request) bool {
 	return in != nil && (slices.Contains(in.guests, key) || in.gone[key] != "")
 }
 
+// straightOnly is what a guest hears whose version looks for a way as over a hub.
+const straightOnly = "This is an Agenity with an address of its own. Whoever comes there needs version 0.35 or newer: update your Agenity, or the app on your phone."
+
 // line gives a guest the line to the owner of the room, over this very connection.
 func (f *Front) line(w http.ResponseWriter, r *http.Request, a asker) {
 	serve := f.of(a.room)

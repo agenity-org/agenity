@@ -52,6 +52,8 @@ type Options struct {
 	ICE  []webrtc.ICEServer
 	// Address is where phones reach what Door answers. With it the hub is not asked.
 	Address string
+	// Front is what answers there when others have their rooms in it too, and nil for one of its own.
+	Front *rooms.Front
 }
 
 // Phone is a phone as the page shows it.
@@ -98,7 +100,7 @@ type Phones struct {
 }
 
 // ErrNoHub: no phone can find this Agenity.
-var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one, or with --phones-address when phones reach it itself.")
+var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one, or with --direct-address when phones reach it itself.")
 
 // ErrMost: there are too many.
 var ErrMost = fmt.Errorf("There are %d phones, and there can be no more. Remove one that you do not use.", most)
@@ -107,7 +109,7 @@ var ErrMost = fmt.Errorf("There are %d phones, and there can be no more. Remove 
 func New(o Options) (*Phones, error) {
 	p := &Phones{}
 	if o.Address != "" {
-		o.Hub, p.door = o.Address, rooms.NewFront()
+		o.Hub, p.door = o.Address, cmp.Or(o.Front, rooms.NewFront())
 	}
 	o.Hub = strings.TrimRight(o.Hub, "/")
 	if o.Hub != "" {

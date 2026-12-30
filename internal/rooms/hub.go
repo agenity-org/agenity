@@ -441,8 +441,8 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 	}
 	f.From, f.at = a.key, time.Now()
 	if !a.owns() {
-		if h.front != nil { // its guests come straight, and have nothing to offer
-			no(w, http.StatusNotFound, notHere)
+		if h.front != nil { // its guests come straight. Only one that does not know how has something to offer
+			no(w, http.StatusUpgradeRequired, straightOnly)
 			return
 		}
 		f.To = a.room // guests do not see each other

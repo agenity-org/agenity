@@ -30,6 +30,20 @@ type fork map[string]string
 func (h *Host) Push(owner, branch string) (commit string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.pushed++
+	commit = fmt.Sprintf("%x", sha1.Sum(fmt.Append(nil, owner, branch, h.pushed)))
+	h.has(owner, branch, commit)
+	return commit
+}
+
+// Pushed is Push for a commit that is in a real repository.
+func (h *Host) Pushed(owner, branch, commit string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.has(owner, branch, commit)
+}
+
+func (h *Host) has(owner, branch, commit string) {
 	f := h.forks[owner]
 	if owner == "ada" {
 		if h.own == nil {
@@ -40,15 +54,12 @@ func (h *Host) Push(owner, branch string) (commit string) {
 	if f == nil {
 		panic(owner + " has no fork to push to")
 	}
-	h.pushed++
-	commit = fmt.Sprintf("%x", sha1.Sum(fmt.Append(nil, owner, branch, h.pushed)))
 	f[branch] = commit
 	for _, p := range h.pulls {
 		if p.Owner == owner && p.Branch == branch && p.Merged == "" {
 			p.Commit = commit
 		}
 	}
-	return commit
 }
 
 // SetInto points a pull request at another branch, as the one who opened it can at any time.

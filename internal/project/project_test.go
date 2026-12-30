@@ -851,7 +851,7 @@ func TestAProjectWhoseCodeNobodyElseSees(t *testing.T) {
 	if b := newHome(t, "", "", nil); b != nil {
 		one := must[string](t)(b.now.Create("alone", "https://github.com/example/alone", "crew", "bea", true))
 		_, _, err = b.now.Invite(ctx, one)
-		refuses(t, err, "has no hub")
+		refuses(t, err, "Others cannot reach this Agenity yet")
 	}
 }
 

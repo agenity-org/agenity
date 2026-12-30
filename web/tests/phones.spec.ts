@@ -43,7 +43,7 @@ test('without a hub the page says what is missing', async ({ page }) => {
   api.hub = '';
   await openSettings(page, 'Phones');
   await expect(page.getByText('--hub-url')).toBeVisible();
-  await expect(page.getByText('--phones-address')).toBeVisible();
+  await expect(page.getByText('--direct-address')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect a phone' })).toHaveCount(0);
 });
 

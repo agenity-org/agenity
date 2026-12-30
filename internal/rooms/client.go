@@ -103,7 +103,7 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 		if parent.Err() != nil {
 			return parent.Err()
 		}
-		return fmt.Errorf("the hub %s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), short(err))
+		return fmt.Errorf("%s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), short(err))
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get(speaks) == "" {
@@ -111,7 +111,7 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
 			return ErrOldHub
 		}
-		return fmt.Errorf("there is no hub at %s, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
+		return fmt.Errorf("there is no hub at %s and no Agenity, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
 	}
 	text, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -123,15 +123,20 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 		}
 		return json.Unmarshal(text, out)
 	}
+	return r.no(resp.StatusCode, text)
+}
+
+// no is what an answer means that is not a yes.
+func (r Room) no(status int, text []byte) error {
 	var said refusal
 	_ = json.Unmarshal(text, &said)
 	switch {
-	case resp.StatusCode == http.StatusNotFound:
+	case status == http.StatusNotFound:
 		return ErrNotThere
-	case resp.StatusCode == http.StatusGone && isFarewell(said.Note, r.Name, Name(r.Key.Public().(ed25519.PublicKey))):
+	case status == http.StatusGone && isFarewell(said.Note, r.Name, Name(r.Key.Public().(ed25519.PublicKey))):
 		return ErrFarewell
 	}
-	return &Refused{resp.StatusCode, cmp.Or(said.Error, http.StatusText(resp.StatusCode))}
+	return &Refused{status, cmp.Or(said.Error, http.StatusText(status))}
 }
 
 // request is one that the key of the room has signed.
@@ -195,7 +200,11 @@ func (r Room) straight(ctx context.Context) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, _, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: asks, HTTPHeader: req.Header, CompressionMode: websocket.CompressionDisabled})
+	c, resp, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: asks, HTTPHeader: req.Header, CompressionMode: websocket.CompressionDisabled})
+	if resp != nil && resp.Header.Get(speaks) != "" && resp.StatusCode/100 == 4 { // its owner has changed the list since the question before
+		text, _ := io.ReadAll(resp.Body)
+		return nil, r.no(resp.StatusCode, text)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("the way to %s broke off: %w", host(r.Hub), short(err))
 	}

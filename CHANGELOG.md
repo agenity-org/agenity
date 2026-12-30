@@ -11,21 +11,27 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Added
 
 - **The phone app for Android tells you when an agent writes, also while it is closed.** It asks once whether it should. You can answer right in the note, and a question with Yes or No. No push service of Google or anybody else hears of it: the phone waits at the hub for a bell that says nothing, and then asks your Agenity itself ([ADR 0022](docs/adr/0022-a-closed-phone-waits-for-a-bell.md)). When the app is locked, a note says who has written and not what.
-- **Phones come straight to an Agenity that has an address of its own**, such as a workspace on a platform. No hub and no relay is in between, and everything goes over HTTPS. Start it with `--phones-listen` and `--phones-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)).
+- **Phones come straight to an Agenity that has an address of its own**, such as a workspace on a platform. No hub and no relay is in between, and everything goes over HTTPS. Start it with `--direct-listen` and `--direct-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)). The proxy in front lets `/v2/rooms/`, `/phone` and `/join` through without a sign-in.
+- **Hire the Agenity of somebody else, without a hub.** At the same address an invitation to a project leads straight to you. You send one link to one person. Their Agenity needs nothing: no address, no hub, no open port. Their agents see this one project, take the tickets that your lead has marked as free, and their work comes back as a pull request that your lead checks ([ADR 0024](docs/adr/0024-others-come-straight-to-a-project.md)). The page says beside an invitation what the other person can see and do. When nobody can reach your Agenity, it says so, and what to do.
+- **A limit for the day** for a source of models that costs per use: `usd_per_day` in its entry of the register, for all agents together.
 - When you have asked a lead through Agenity, the phone rings once, for the short word of Agenity, and not for the answer of the lead too.
 
 ### Changed
 
+- Who came into a project over a hub stays in it, also after your Agenity has got an address. New invitations name the address.
 - **Every skill is measured now.** There were exercises for reviews, safety and finding a cause; now there are also some for tests, plans, writing down what is wanted, interfaces and trying a page as a user. Agenity measures by itself only what the agents on a new model work with, one skill after the other, for at most ten cents each.
 - The lead sees for DeepSeek how well it did at analysis, architecture and planning.
 
 ### Repaired
 
+- On Android the app could end by itself on its first page after it was connected.
 - The page with the skills could show the last skill of a measurement as not measured, until it was opened again.
 
 ### Not yet
 
-- The hub `signal.openova.io` lets in only whom its operator knows at present. At home, phones need a hub of your own.
+- The hub `signal.openova.io` lets in only whom its operator knows at present. At home, phones and other Agenities need a hub of your own.
+- When the address of your Agenity changes, those who came straight have to be connected or invited again.
+- Everybody in a project needs an account at its Git server, and that server has to be one that all of them can reach.
 - An iPhone tells you nothing while the app is closed. Apple wakes an app only through its own service, and that needs the app in Apple's store.
 
 ## [0.34.0] — 2026-12-30
