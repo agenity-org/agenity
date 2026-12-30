@@ -4,11 +4,13 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-30
+
 **What to do:** to use ChatGPT, build the image of the agents again with `make agent-image`, or without containers install Codex (`npm install -g @openai/codex`). Then press "ChatGPT" in the settings, under "Accounts". For everything else it can stay the one that you have.
 
 ### Added
 
-- **Your ChatGPT subscription.** Connect it like Claude: a window opens with Codex, OpenAI's own program, and Agenity never sees or copies the sign-in. Then a lead or a helper can work on it, with GPT-6.3 Astra, GPT-6.2 Sol or GPT-6.1 Terra, and a lead on Claude can take a reviewer from another maker without a key.
+- **Your ChatGPT subscription.** Connect it like Claude: a window opens with Codex, OpenAI's own program, and Agenity never sees or copies the sign-in. Then a lead or a helper can work on it, with GPT-6.3 Astra, GPT-6.2 Sol or GPT-6.1 Terra, and a lead on Claude can take a reviewer from another maker.
 - **Its limits count in the rotation**, for five hours and for the week. When it is nearly used up, its agents hand their work over to a subscription of another maker, or pause until it is fresh again. No work goes by itself from one ChatGPT subscription to another one, because OpenAI does not allow to get around a limit ([ADR 0021](docs/adr/0021-codex-signs-in-to-chatgpt-itself.md)).
 - When a sign-in has ended, the page says so within a minute after a message was not taken, with a button to sign in again. The agents then go on by themselves.
 
