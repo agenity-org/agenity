@@ -161,7 +161,8 @@ for (const theme of ['light', 'dark']) {
     await page.getByTestId('checks').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`project-boxes-${theme}.png`) });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    // The phone has another frame, so all of it is built anew.
+    await expect(() => page.getByTestId('checks').scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
     expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath(`project-boxes-phone-${theme}.png`) });
     await rows.nth(2).getByRole('button', { name: 'Let checks reach registry.example.org, and check again' }).click();
