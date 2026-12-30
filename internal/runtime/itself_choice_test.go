@@ -50,6 +50,12 @@ func (p *place) lastStart() string {
 	return model
 }
 
+// startedOn waits until its program was started with this model: it says so a moment after the daemon has it.
+func (p *place) startedOn(t *testing.T, when, model string) {
+	t.Helper()
+	until(t, when+" it runs on "+model, func() bool { return p.lastStart() == model })
+}
+
 // The person chooses another model of the subscription. What is being answered ends on the old one,
 // the next message goes to the new one in a new conversation, and the choice is still there after a
 // restart of the daemon.
@@ -57,9 +63,7 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	p, me := newPlace(t), Caller{ID: itselfID, Name: Itself}
 	r, begun := choosing(t, p, nil)
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
-	if got := p.lastStart(); got != usualModel {
-		t.Fatalf("without a choice it runs on %q, want %q", got, usualModel)
-	}
+	p.startedOn(t, "without a choice", usualModel)
 	marked := func() (all []string) {
 		for _, o := range r.ItselfOptions() {
 			if o.Chosen || o.Usual {
