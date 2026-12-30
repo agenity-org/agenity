@@ -205,10 +205,36 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 	case r.StartsIn(cluster, &spec) != cluster:
 		return cluster, "Nobody has signed in to its account there yet. Settings, \"Where agents run\", asks for it."
 	}
-	if there := r.specThere(spec, name, cluster); there.RepoURL == "" || there.noAccount || !r.hasLogin(there) {
+	there := r.specThere(spec, name, cluster)
+	login, has := r.loginFor(there)
+	if there.RepoURL == "" || there.noAccount || !has {
 		return cluster, "It works in no repository that Agenity can send its work to, and what is not on a Git server would be lost there."
+	} else if why := login.hasEnded(r.stateDir); why != "" {
+		return cluster, why
 	}
 	return cluster, full
+}
+
+// hasEnded says what a person has to do when the sign-in of the account at the Git server is known to be over.
+func (l *gitLogin) hasEnded(stateDir string) string {
+	if l.signedIn == nil || !l.signedIn.SignIn.Ended {
+		return ""
+	}
+	if err := l.fresh(stateDir); err != nil { // of one that has ended it only says so
+		return err.Error()
+	}
+	return ""
+}
+
+// gitReady sees to it that the login is good now. A sign-in that has ended comes back by nothing but a person.
+func (r *Runtime) gitReady(login *gitLogin) error {
+	err := login.fresh(r.stateDir)
+	if err != nil && login.signedIn.SignIn.Ended {
+		return staysError{err}
+	} else if err != nil {
+		return notNowError{err}
+	}
+	return nil
 }
 
 // specThere is what an agent of here is in the cluster.
@@ -221,9 +247,8 @@ func (r *Runtime) specThere(spec SpawnSpec, name, cluster string) SpawnSpec {
 	return spec
 }
 
-func (r *Runtime) hasLogin(spec SpawnSpec) bool {
-	_, has := r.farLogin(&farRun{Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount})
-	return has
+func (r *Runtime) loginFor(spec SpawnSpec) (gitLogin, bool) {
+	return r.farLogin(&farRun{Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount})
 }
 
 // MoveTo lets the agent called name go on in another place: "here", or the cluster of this
@@ -370,6 +395,9 @@ func (r *Runtime) movesByItself(now time.Time) {
 		r.mu.Unlock()
 		cluster, why := r.cannotMove(name)
 		if cluster == "" || why != "" {
+			if why != "" {
+				r.saysThatGitEnded(d, name, why)
+			}
 			continue
 		}
 		if waits || !free || runsSomething(processes, pid) {
@@ -412,6 +440,28 @@ func (r *Runtime) saysThatTheyMove(d *desired, now time.Time) {
 		fmt.Fprintf(os.Stderr, "[agenity-moves] that the agents move is not kept: %v\n", err)
 	}
 	r.tellPerson(speaker, movesLine)
+}
+
+// saysThatGitEnded is one line for all agents that stay because their sign-in at the Git server is over: only
+// a person can sign in again. All other reasons to stay stand where the places are chosen.
+func (r *Runtime) saysThatGitEnded(d *desired, name, why string) {
+	r.mu.Lock()
+	spec := d.spec
+	said := strings.TrimSuffix(why, ".") // as countsLocked notes it
+	known := slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.moves.Said == said })
+	r.mu.Unlock()
+	if known {
+		return
+	}
+	if login, has := r.loginFor(r.specThere(spec, name, "")); !has || login.hasEnded(r.stateDir) != why {
+		return
+	}
+	r.mu.Lock()
+	d.moves.Said = said
+	_ = r.saveLocked(d)
+	speaker := r.speaksForLocked(d)
+	r.mu.Unlock()
+	r.tellPerson(speaker, "Your agents get no containers of their own for now. "+why+" Then they go by themselves.")
 }
 
 // idleLocked says whether an agent has nothing in work: no turn, no message that it has not read, and
@@ -606,6 +656,11 @@ func (r *Runtime) ordersFor(ctx context.Context, d *desired, sh *shift, now time
 	}
 	if err != nil {
 		return laterOf(err)
+	}
+	if login, has := r.loginFor(spec); has { // else a computer is ordered, and a note written, for nothing
+		if err := r.gitReady(&login); err != nil {
+			return err
+		}
 	}
 	run := &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account, Moves: true}
 	run.place, run.agent, run.since = place, d, now
@@ -883,8 +938,8 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		if !has {
 			return c, errors.New("the Git account of its repository is not connected any more")
 		}
-		if err := login.fresh(r.stateDir); err != nil {
-			return c, notNowError{err}
+		if err := r.gitReady(&login); err != nil {
+			return c, err
 		}
 		user, password := login.pair()
 		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage, notes: r.notesOf(from)})

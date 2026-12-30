@@ -369,3 +369,58 @@ func TestTheMinuteBeginsWithTheProgram(t *testing.T) {
 	})
 	m.says("ada", "what do you know", "ada knows [pear]")
 }
+
+// A note costs a turn. When the sign-in at the Git server ends while an agent writes one, it is asked no more,
+// however often half an hour goes by: the person reads once what to do, and after that it moves.
+func TestASignInAtTheGitServerThatHasEnded(t *testing.T) {
+	m := newMovers(t)
+	m.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k1": {meta: VaultCredMeta{ID: "k1", Provider: "deepseek-api", Label: "mine"}, value: "the-key-of-the-maker"}}})
+	m.program("opencode", strings.NewReplacer("BIN", m.bin, "echo '┃ Build · '", "printf '┃ Build · DeepSeek V4 Pro\\n'").Replace(theProgram))
+	info, s, err := m.r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "opencode", Cwd: m.clones("ada"), RepoURL: m.git, ClaudeTokenID: "k1", ByPerson: true, StatSheet: AgentStatSheet{ModelTier: "deepseek/deepseek-v4-pro"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.shows(s, "I am ada")
+	signIn := func(is GitSignIn) {
+		t.Helper()
+		all, err := LoadGitProviders(m.state)
+		if err != nil || len(all) == 0 {
+			t.Fatal(all, err)
+		}
+		for _, p := range all {
+			p.SignIn = is
+		}
+		if err := SaveGitProviders(m.state, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func() int {
+		return strings.Count(string(s.RingSnapshot()), "heard: You move into a container of your own.")
+	}
+	m.looks("it is asked for a note", func() bool { return asked() == 1 })
+	signIn(GitSignIn{Refresh: "x", Back: "http://127.0.0.1/back", Ends: time.Now().Add(-time.Hour), Ended: true})
+	if err := m.r.HandOver(Caller{ID: info.AgentID, Name: "ada"}, "The second page is still red."); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it does not move", func() bool { return m.one("ada").shift == nil })
+	orders := m.ordered()
+	for range 5 {
+		m.r.mu.Lock()
+		m.r.wantedLocked("ada").moves.Later = time.Time{} // half an hour goes by
+		m.r.mu.Unlock()
+		for range 5 {
+			m.look()
+		}
+	}
+	if d := m.one("ada"); d.spec.Where != "" || d.shift != nil || d.moves.Failed != 0 || m.ordered() != orders || asked() != 1 {
+		t.Errorf("it is in %q, %+v, asked %d times, with %d more orders", d.spec.Where, d.moves, asked(), m.ordered()-orders)
+	}
+	if n := m.chat("has ended. Sign in there again, in the settings, under “Accounts”."); n != 1 {
+		t.Errorf("the person has read %q", m.heard())
+	}
+	if _, why := m.r.cannotMove("ada"); !strings.Contains(why, "Sign in there again") {
+		t.Errorf("the page says %q", why)
+	}
+	signIn(GitSignIn{})
+	m.looks("it is asked once more", func() bool { return asked() == 2 })
+}

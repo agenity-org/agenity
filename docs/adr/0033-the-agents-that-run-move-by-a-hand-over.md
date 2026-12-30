@@ -67,6 +67,7 @@ all that came for it, its screen is quiet, and no program runs that it has start
 | With the sign-in of the computer, or with arguments of its own | they go nowhere else |
 | Codex, a shell, the shepherd, Agenity itself | they run here only |
 | Whom a person or its lead wanted here, by name | their word counts |
+| Whose sign-in at the Git server has ended | only a person can sign in again. They read it once for all agents, with where to do that. No computer is ordered and no note asked for before, because a note costs a turn each time |
 | Whose folder has a merge, a rebase or conflicts open | its state is in no commit and in no file, and only the agent can finish it. The person reads that once, and it counts as no try |
 
 While the share of the cluster is used up nobody goes, and that counts as no try. The chat of a project gets one line for all its agents before the first one goes, with what does not come along: a program that
