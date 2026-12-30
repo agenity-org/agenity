@@ -316,6 +316,7 @@ func (s *Server) Handler() http.Handler {
 	// v0.6 unified-model endpoints
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
+	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
 	// fetches with one round-trip for the frontend's "all" scope. Each
 	// row carries its team tag so the UI can render cross-team feeds.
@@ -342,7 +343,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
-	mux.HandleFunc("/api/v1/kanban/ticket", few(s.kanbanTicket))
 	mux.HandleFunc("/api/v1/kanban/picture", s.proofPicture)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)

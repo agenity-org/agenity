@@ -14,6 +14,7 @@ import (
 // Sheet is all that there is to say about one ticket: from the log what happened, and from its Git
 // server the words. What the server does not say now is missing, and Said says why.
 type Sheet struct {
+	Repo   string        `json:"repo"`
 	Server string        `json:"server"`
 	Card   Card          `json:"card"`
 	Text   string        `json:"text,omitempty"` // without the line below
@@ -102,7 +103,7 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 	}
 	asked.Wait()
 
-	sheet := Sheet{Server: b.Server, Proofs: []Proof{}, Pulls: []Pull{}, Talk: []Remark{}, Hands: []ledger.Hand{}, Way: []ledger.Mark{}}
+	sheet := Sheet{Repo: project, Server: b.Server, Proofs: []Proof{}, Pulls: []Pull{}, Talk: []Remark{}, Hands: []ledger.Hand{}, Way: []ledger.Mark{}}
 	if issue.Number == 0 { // what it was when it was read last
 		k.book.Lock()
 		known, there := k.tickets[number]

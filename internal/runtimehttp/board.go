@@ -96,19 +96,22 @@ func columnOfLabel(label string) string {
 	return ledger.Ready
 }
 
-// kanbanTicket answers GET /api/v1/kanban/ticket?repo=<address>&number=7 with all that there is to
-// say about one ticket, see board.Sheet.
-func (s *Server) kanbanTicket(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+// teamTicket answers GET /api/v1/teams/{name}/tickets/{number} with all that there is to say about
+// one ticket, see board.Sheet. It goes by the name of a project that is here, and the address of its
+// repository comes from the agents that work in it. Nobody can name another one: this is open to
+// phones, and whoever finds one must not read all that the connected account can reach.
+func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || number < 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "A ticket has a number."})
 		return
 	}
-	number, err := strconv.Atoi(r.URL.Query().Get("number"))
-	if address := r.URL.Query().Get("repo"); err != nil || number < 1 || address == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo and number required"})
+	repo, _ := s.repoOf(r.PathValue("name"))
+	if repo == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no project with this name here, or it is at no Git server."})
 		return
 	}
-	sheet, err := s.Scribe.Sheet(r.Context(), r.URL.Query().Get("repo"), number)
+	sheet, err := s.Scribe.Sheet(r.Context(), repo, number)
 	if err != nil {
 		boardSays(w, err)
 		return
