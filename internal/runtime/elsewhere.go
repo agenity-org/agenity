@@ -158,6 +158,18 @@ func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 			run.turned = why
 		}
 	}
+	// The agents come back one after the other, and each takes some seconds. The containers of the
+	// last ones wait for that, and lose nothing.
+	host.Later = func(id string) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, d := range r.desired {
+			if d.far != nil && d.far.ID == id {
+				return d.far.Key != "" && !d.stopped
+			}
+		}
+		return false
+	}
 }
 
 // TidyPlaces stops what an earlier Agenity has left in the places and nobody knows any more: it

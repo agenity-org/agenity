@@ -41,14 +41,15 @@ type computers struct {
 	changed chan struct{}
 
 	usd   float64
-	fresh bool                 // each order gets an empty computer; without it, the one of before
-	says  error                // to an order
-	none  bool                 // it takes orders, and no container ever comes
-	lost  string               // the containers call home there, where nobody is
-	full  atomic.Bool          // it takes no order now
-	waits chan struct{}        // until then no computer has room
-	keeps string               // what it answers to an order
-	sees  func(account string) // gives a container the folder of an account
+	fresh bool                  // each order gets an empty computer; without it, the one of before
+	says  error                 // to an order
+	none  bool                  // it takes orders, and no container ever comes
+	lost  string                // the containers call home there, where nobody is
+	full  atomic.Bool           // it takes no order now
+	waits chan struct{}         // until then no computer has room
+	cut   map[string]chan error // containers that nobody can end from outside, and how each ends
+	keeps string                // what it answers to an order
+	sees  func(account string)  // gives a container the folder of an account
 }
 
 func (c *computers) set(s places.Status) {
@@ -106,7 +107,13 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 			if c.lost != "" {
 				g.Door.To, g.Arrive = c.lost, 200*time.Millisecond
 			}
-			if err := g.Run(ctx); c.lost != "" && ctx.Err() == nil {
+			err := g.Run(ctx)
+			c.mu.Lock()
+			cut := c.cut[s.ID]
+			c.mu.Unlock()
+			if cut != nil {
+				cut <- err
+			} else if c.lost != "" && ctx.Err() == nil {
 				c.set(places.Status{ID: s.ID, Name: s.Name, State: places.Ended, Reason: err.Error(), Runs: 1})
 			} else if err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {
 				c.t.Errorf("the container %s ended: %v", o.Name, err)
@@ -145,6 +152,9 @@ func (c *computers) State(ctx context.Context, id string, known places.Status) (
 func (c *computers) over(id string, state places.State, why string) {
 	c.mu.Lock()
 	end, was := c.ends[id], c.now[id]
+	if c.cut[id] != nil {
+		end = nil
+	}
 	c.mu.Unlock()
 	if end != nil {
 		end()
@@ -210,12 +220,13 @@ func (c *computers) runs() (all []string) {
 // afar is a daemon with a place somewhere else, and what outlives it.
 type afar struct {
 	*place
-	there *computers
-	door  string
-	host  atomic.Pointer[line.Host]
-	calls chan *http.Request // that came to the tool server
-	git   string             // the address of the repository
-	bare  string             // and where it lies
+	there  *computers
+	door   string
+	host   atomic.Pointer[line.Host]
+	knocks atomic.Int32       // how often a container has called home
+	calls  chan *http.Request // that came to the tool server
+	git    string             // the address of the repository
+	bare   string             // and where it lies
 }
 
 const gitPassword = "the-password-of-the-git-server"
@@ -259,7 +270,10 @@ func newAfar(t *testing.T) *afar {
 	farAddress = "http://" + freeAddress(t)
 
 	a := &afar{place: p, there: &computers{t: t, now: map[string]places.Status{}, ends: map[string]func(){}, changed: make(chan struct{})}, calls: make(chan *http.Request, 20)}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.host.Load().ServeHTTP(w, r) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.knocks.Add(1)
+		a.host.Load().ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() { a.host.Load().Close(); srv.CloseClientConnections(); srv.Close() })
 	a.door = "ws" + strings.TrimPrefix(srv.URL, "http") + "/line"
 	a.git, a.bare = aGitServer(t, "ada", gitPassword)
@@ -328,13 +342,13 @@ func (a *afar) daemon() *Runtime {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	if was := a.host.Swap(h); was != nil {
-		was.Close()
-	}
 	r.RunElsewhere(h, map[string]FarPlace{
 		"kubernetes": {Place: a.there, Door: a.door, Brought: true},
 		"iogrid":     {Place: a.there, Door: a.door, Image: "example.org/agents:1", Stranger: true},
 	})
+	if was := a.host.Swap(h); was != nil {
+		was.Close()
+	}
 	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
 	go h.ServeHome(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		a.calls <- req
@@ -658,6 +672,33 @@ func TestAgenityEndsAndTheAgentGoesOn(t *testing.T) {
 	if left := a.there.runs(); len(left) != 2 {
 		t.Errorf("there run %v", left)
 	}
+}
+
+// Agenity is started again and has many agents. It comes to each after the one before has started up,
+// so to the last one after minutes. Until then the container of that one calls in vain, and does not
+// end itself with all that was not pushed.
+func TestTheLastAgentIsStillThere(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	a.begin(r, SpawnSpec{RepoURL: a.git})
+	r.Shutdown(5 * time.Second)
+
+	r = a.daemon()
+	ok(t, r.LoadAgents(t.Context(), true)) // before anything listens: it knows them, and has not come to any
+	from := a.knocks.Load()
+	for limit := time.Now().Add(40 * time.Second); a.knocks.Load() < from+3 && time.Now().Before(limit); { // so many are enough to end one
+		time.Sleep(50 * time.Millisecond)
+	}
+	bring(t, r)
+	until(t, "ada is back", func() bool { return len(r.Waiting()) == 0 && len(running(r)) == 1 })
+	s, info := r.Get("ada")
+	a.shows(s, "I am ada")
+	types(t, r, "ada", "still there?")
+	a.shows(s, "heard: still there?")
+	if a.there.mu.Lock(); len(a.there.orders) != 1 || !info.Resumed {
+		t.Errorf("after %d calls in vain it is in another container, the %d. one: %q", a.knocks.Load()-from, len(a.there.orders), info.Note)
+	}
+	a.there.mu.Unlock()
 }
 
 // The lead hears that the computer is gone. The next agent of that name goes on from the branch.
