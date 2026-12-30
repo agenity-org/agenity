@@ -4,12 +4,13 @@
 import board from './board.js';
 import chat from './chat.js';
 import home from './home.js';
+import library from './library.js';
 import parts from './parts.js';
 import state from './state.js';
 
 export const lang = 'en';
 export const dir = 'ltr';
-export const w = { board, chat, home, parts, state };
+export const w = { board, chat, home, library, parts, state };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

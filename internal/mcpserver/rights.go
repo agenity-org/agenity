@@ -25,6 +25,8 @@ var rights = map[string]right{
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
+	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
+
 	"tickets":      {also: inATeam},
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},

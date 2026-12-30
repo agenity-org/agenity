@@ -51,6 +51,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
+| Memory: what a project knows, for its agents and for the page Library | `internal/memory/`, `internal/board/librarian.go` (the tickets for it), `internal/runtime/mirror.go` (its copy of the repository), `internal/mcpserver/memory.go`, `internal/runtimehttp/memory.go`, `web/src/components/library/` | Built, tested with repositories and stand-ins for Git servers, on SQLite and PostgreSQL ([ADR 0036](adr/0036-what-a-project-knows.md)). It finds by words and by relations, not yet by meaning |
 | The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
@@ -392,6 +393,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
+| What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
 | The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |

@@ -40,6 +40,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/register"
@@ -108,6 +109,7 @@ type Server struct {
 
 	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
 	Scribe *board.Scribe
+	Memory *memory.Keeper // what the projects know, nil when nobody reads them
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -611,7 +613,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, append(ticketTools(), shiftTools()...)...)
+	}, slices.Concat(ticketTools(), memoryTools(), shiftTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -1349,6 +1351,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+	case "search", "fetch", "related":
+		resp.Result, resp.Error = s.memoryCall(name, args, w)
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "prove":

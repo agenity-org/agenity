@@ -213,16 +213,22 @@ func gitWith(address, user, password, grows string, limit time.Duration, args ..
 
 // at runs it and has plain words for what went wrong. What git said goes to the log.
 func (g gitRun) at(address, password string) error {
+	_, err := g.answer(address, password)
+	return err
+}
+
+// answer is at with what git said when it went well.
+func (g gitRun) answer(address, password string) (string, error) {
 	said, err := g.run()
 	if err == nil {
-		return nil
+		return said, nil
 	}
 	if password != "" {
 		said = strings.ReplaceAll(said, password, "…")
 	}
 	refusal := gitRefusal(address, said, err, password != "")
 	fmt.Fprintf(os.Stderr, "runtime: git %s %s: %v\n%s\n", g.does(), WithoutUser(address), err, said)
-	return refusal
+	return "", refusal
 }
 
 // does is the command of git, without the settings before it.

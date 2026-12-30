@@ -45,6 +45,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -72,6 +73,7 @@ type Server struct {
 	cloning   sync.Map          // folder → *cloneRun
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
+	Memory    *memory.Keeper    // what the projects know, nil when nobody reads them
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
@@ -2197,6 +2199,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 			"lead": lead,
 			"role": s.resolveTeamLeadRole(name, lead),
 		})
+		return
+	}
+	if part, is := memoryPart(sub); is {
+		s.teamMemory(w, r, name, part)
 		return
 	}
 	// Who does what in the project, and how far it is.
