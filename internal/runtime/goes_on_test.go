@@ -37,6 +37,7 @@ type workHouse struct {
 	at        []time.Time
 	typed     map[string]int // how often a message went out for each
 	pace      func(*pace)
+	before    func() // brings something back or talks with it
 }
 
 func newWorkHouse(t *testing.T) *workHouse {
@@ -125,7 +126,9 @@ func (h *workHouse) next() {
 			return d.TellToGoOn(name, text)
 		},
 	})
-	h.r, h.d = r, d
+	if h.r, h.d = r, d; h.before != nil {
+		h.before()
+	}
 	loop(h.t, r)
 }
 

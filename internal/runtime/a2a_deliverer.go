@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/register"
@@ -186,6 +187,20 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// of from TakeOver, and what was stored after it comes to it here.
 	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
 		sess, info = now, is
+	}
+
+	if text, _ := a2a.ExtractText(msg); text != "" { // it gets all of it, when Agenity talks with it (docs/adr/0041)
+		from := cmp.Or(msg.From, "daemon")
+		over, err := d.rt.tells(info.ID, drive.Message{ID: task.ID, From: from, Talk: msg.Talk, Text: wholeMessage(task.ID, from, text), Says: text})
+		if err != nil {
+			msg.TaskID = task.ID
+			failed := d.failedTask(msg, err.Error())
+			d.persistTask(ctx, msg, failed, "message/send")
+			return failed, err
+		}
+		if over {
+			return task, nil
+		}
 	}
 
 	// #615 knock pattern — write the [agenity-knock] marker line then
@@ -522,6 +537,27 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			return
 		}
 	}
+}
+
+// Again brings a message to its agent that has its row already.
+func (d *A2ADeliverer) Again(message string) error {
+	if d.taskStore == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	row, err := d.taskStore.Get(ctx, message)
+	if err != nil || row == nil {
+		return fmt.Errorf("the message %s is not there: %w", message, err)
+	}
+	var saved a2a.SavedMessage
+	if err := json.Unmarshal(row.InputBlob, &saved); err != nil {
+		return err
+	}
+	msg := saved.Message
+	msg.TaskID, msg.Talk = row.ID, saved.Talk
+	_, err = d.Deliver(ctx, msg)
+	return err
 }
 
 // submitSequenceFor returns the flavor's submit byte sequence; falls

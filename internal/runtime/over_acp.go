@@ -1,0 +1,447 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/drive"
+	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// Agenity talks with a program that can do that, and neither types into its terminal nor reads what
+// stands there (docs/adr/0041). All that is different for such an agent stands in this file. What the
+// program says is in the log first, and then has the effects that a tool call, a hook or a still screen has for the others.
+
+// SpeakACPCommand is what stands in front of such a program, see drive.Carry.
+const SpeakACPCommand = "speak-acp"
+
+// aloneAfter is how many seconds a question of a program waits for Agenity. Each agent may do all in
+// its own box, so the answer is known.
+const aloneAfter = 10
+
+// inItsBox is why Agenity says yes.
+const inItsBox = "it may do that in its own box"
+
+// Spoken is what the conversations need of others.
+type Spoken struct {
+	Log persistence.ConversationRepository
+	// Person brings what a person writes in the terminal of an agent to it, as from the chat.
+	Person func(agent, text string) error
+	// Again brings a message to its agent that is stored already.
+	Again func(message string) error
+}
+
+// spokenWith are the agents that Agenity talks with.
+type spokenWith struct {
+	Spoken
+	acp *drive.ACP
+
+	mu  sync.Mutex
+	on  map[string]*spoke // by the ID of the session
+	not map[string]error  // by the ID of the agent: why it is in its terminal until Agenity starts again
+}
+
+// TalkOverACP lets Agenity talk with the programs that can do that. Without it all are in their terminals.
+func (r *Runtime) TalkOverACP(s Spoken) {
+	r.spoken.mu.Lock()
+	defer r.spoken.mu.Unlock()
+	r.spoken.Spoken, r.spoken.acp = s, drive.NewACP(s.Log)
+	r.spoken.on, r.spoken.not = map[string]*spoke{}, map[string]error{}
+}
+
+// spoke is one of them, as long as its program runs.
+type spoke struct {
+	r       *Runtime
+	by      Caller // its ID stays, and its name is that of the start
+	program string
+	conv    drive.Conversation
+	session string
+	sess    *session.Session
+	view    *view
+	ready   chan struct{} // closed when it takes messages
+	begun   sync.Once
+	halt    atomic.Pointer[Halt]
+	words   string // the last ones of a turn whose helpers still work
+}
+
+// overOf is the conversation of a session, nil when that is in its terminal.
+func (r *Runtime) overOf(id string) *spoke {
+	r.spoken.mu.Lock()
+	defer r.spoken.mu.Unlock()
+	return r.spoken.on[id]
+}
+
+// goesOver says whether the next start of an agent is one that Agenity talks with. Arguments that somebody gave are
+// for the program in its terminal.
+func (r *Runtime) goesOver(d *desired, spec SpawnSpec, program register.Program) bool {
+	r.spoken.mu.Lock()
+	defer r.spoken.mu.Unlock()
+	return r.spoken.acp != nil && program.SpeaksACP() && !spec.itself && len(spec.AgentArgs) == 0 && r.spoken.not[d.id] == nil
+}
+
+// overACP is the command of such a start, and the conversation that it goes on with. argv is the
+// one for the terminal.
+func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, argv []string) (conv drive.Conversation, goes bool, order []string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if spec.goesOn {
+		if conv, goes, err = r.spoken.acp.Last(ctx, d.id, program.ID); err != nil {
+			return "", false, nil, fmt.Errorf("its conversation: %w", err)
+		}
+	}
+	if !goes {
+		conv = drive.Conversation(uuid.NewString())
+	}
+	dir := ".agenity/spoken/" + string(conv)
+	if r.sharedHome() && spec.Where == "" { // the home is the person's own
+		dir = filepath.Join(r.stateDir, "sessions", spec.place, "spoken", string(conv))
+	}
+	return conv, goes, append([]string{r.agentsProgram(), SpeakACPCommand}, drive.Order{
+		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter,
+		Program: append([]string{cmp.Or(program.ACP.Binary, argv[0])}, program.ACP.Args...),
+	}.String()), nil
+}
+
+// talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
+func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program) (*session.Session, error) {
+	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{})}
+	o.view = newView(t, func(text string) { o.typed(text) }, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
+	ctx := context.Background()
+	from, err := r.spoken.acp.HeardTo(ctx, conv)
+	if err != nil {
+		_ = t.Signal(syscall.SIGKILL)
+		return nil, errors.Join(err, t.Close())
+	}
+	o.sess = session.Of(id, o.view, session.Spec{RingBytes: spec.RingBytes})
+	o.sess.Starting(true)
+	r.spoken.mu.Lock()
+	r.spoken.on[id] = o
+	r.spoken.mu.Unlock()
+	_, err = r.spoken.acp.Open(ctx, drive.Spec{
+		ID: conv, Agent: d.id, Program: program.ID, Dir: dir, Line: t, Who: o.who,
+		Rule:  func(q drive.AsksData) (drive.Answer, bool) { return drive.AllowOnce(q, inItsBox) },
+		Shows: o.view.shows, Unfit: func(why error) { go o.unfit(why) },
+	})
+	var effects, shown <-chan drive.Event
+	if err == nil {
+		effects, err = r.spoken.acp.Events(ctx, conv, from)
+	}
+	if err == nil {
+		shown, err = r.spoken.acp.Events(ctx, conv, max(from-lastShown, 0))
+	}
+	if err != nil {
+		o.over()
+		o.view.ends()
+		_ = t.Signal(syscall.SIGKILL)
+		return nil, errors.Join(err, o.sess.Close())
+	}
+	go func() {
+		for e := range shown {
+			o.view.tells(e)
+		}
+		o.view.ends()
+	}()
+	go func() {
+		for e := range effects {
+			if o.reacts(e) {
+				if err := r.spoken.acp.Heard(ctx, conv, e.N); err != nil {
+					log.Printf("[agenity-acp] %s: %v", o.by.Name, err) // then it comes again after a start, and does nothing
+				}
+			}
+		}
+		o.over()
+	}()
+	return o.sess, nil
+}
+
+func (o *spoke) over() {
+	o.r.spoken.mu.Lock()
+	defer o.r.spoken.mu.Unlock()
+	if o.r.spoken.on[o.session] == o {
+		delete(o.r.spoken.on, o.session)
+	}
+	o.begun.Do(func() { close(o.ready) })
+}
+
+// takes waits until it takes messages, and says whether it does.
+func (o *spoke) takes() bool {
+	select {
+	case <-o.ready:
+		return o.r.spoken.acp.Now(o.conv).Open
+	case <-o.sess.Done():
+		return false
+	}
+}
+
+// works is whether it works, or is about to. The caller may hold mu of the runtime.
+func (o *spoke) works() bool {
+	now := o.r.spoken.acp.Now(o.conv)
+	return now.Turn || now.Waits > 0 || now.Helpers > 0
+}
+
+// activity is what stands for the bytes on a screen: who works is never still, however long a test
+// of it takes, and who has ended its turn is still at once.
+func (o *spoke) activity(lately int64, idle float64) (int64, float64) {
+	if o.works() {
+		return max(lately, 1), 0
+	}
+	return lately, max(idle, stillFor.Seconds())
+}
+
+// overLocked is the conversation of an agent, nil when it is in its terminal. The caller holds mu.
+func (r *Runtime) overLocked(d *desired) *spoke {
+	if act := r.activity[r.byName[d.spec.Name]]; act != nil {
+		return act.over
+	}
+	return nil
+}
+
+// who is what each event carries of the agent.
+func (o *spoke) who() drive.Who {
+	r := o.r
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	who := drive.Who{Agent: o.by.Name, Program: o.program}
+	if d := r.desired[o.by.ID]; d != nil {
+		is, _ := r.standingLocked(d.spec.Name)
+		who.Agent, who.Role, who.Project, who.Model = d.spec.Name, string(is.Role), is.Team, d.runsOn
+	}
+	return who
+}
+
+// ─── what an agent is told ───────────────────────────────────────
+
+// tells gives an agent a message, when Agenity talks with it. It has come when this returns: the log
+// has it, and the program gets it as soon as it can.
+func (r *Runtime) tells(session string, m drive.Message) (over bool, err error) {
+	o := r.overOf(session)
+	if o == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err = r.spoken.acp.Send(ctx, o.conv, m); err == nil {
+		o.sess.Tell()
+	}
+	return true, err
+}
+
+// saysOver is the same for a word of Agenity itself that the others see typed. The step of the agent goes on with it.
+func (r *Runtime) saysOver(session, text string) bool {
+	id := uuid.NewString()
+	over, err := r.tells(session, drive.Message{ID: id, Text: fmt.Sprintf("[agenity %s]\n%s", id, text), Says: text})
+	if err != nil {
+		log.Printf("[agenity-acp] a word of Agenity did not get to its agent: %v", err)
+	}
+	return over
+}
+
+// wholeMessage is a message as a program reads it that gets all of it at once.
+func wholeMessage(id, from, text string) string {
+	answer := fmt.Sprintf("Answer with agenity.send_to_session to %q when an answer is wanted.", from)
+	switch {
+	case from == "daemon": // nobody has that name
+		from, answer = "Agenity", "Agenity itself says that. Nobody waits for an answer."
+	case IsPerson(from):
+		answer = "This is the person. Your last words in this turn go to them as your answer."
+	}
+	return fmt.Sprintf("[agenity-message %s from=%s] %s\n\n%s", id, from, answer, text)
+}
+
+// typed is what a person has written in the terminal.
+func (o *spoke) typed(text string) {
+	o.r.mu.Lock()
+	name := o.by.Name
+	if d := o.r.desired[o.by.ID]; d != nil {
+		name = d.spec.Name
+	}
+	o.r.mu.Unlock()
+	if o.r.spoken.Person == nil {
+		return
+	}
+	if err := o.r.spoken.Person(name, text); err != nil {
+		o.view.shows([]byte("\r\n" + err.Error() + "\r\n"))
+	}
+}
+
+// ─── what follows from what it says ──────────────────────────────
+
+// reacts does what follows from an event, and says whether that was something. It can come again after a
+// restart of Agenity, when that ended right behind it.
+func (o *spoke) reacts(e drive.Event) bool {
+	r, by := o.r, o.by
+	switch e.Kind {
+	case drive.Opened:
+		var d drive.OpenedData
+		e.Read(&d)
+		o.begun.Do(func() { close(o.ready) })
+		o.sess.Starting(false)
+		if !d.Resumed {
+			r.beganAnew(o.session)
+		}
+	case drive.TurnBegan, drive.SteeredNow:
+		var d drive.ToldData
+		e.Read(&d)
+		r.TurnBegins(by)
+		if IsPerson(d.From) {
+			r.HeardPerson(by)
+			r.AnswersTo(by, d.Talk)
+		} else if d.From != "" {
+			r.Heard(by, d.From)
+		}
+		if d.From != "" {
+			r.HasRead(by, e.About)
+		}
+	case drive.ToolBegan:
+		var d drive.ToolData
+		e.Read(&d)
+		o.halt.Store(nil)
+		if strings.HasSuffix(d.Name, "send_to_session") { // a message is talk, all else is work
+			return false
+		}
+		r.Worked(by, time.Since(e.At))
+	case drive.TurnEnded:
+		var d drive.EndedData
+		e.Read(&d)
+		o.ended(e, d)
+	case drive.Failed:
+		var d drive.FailedData
+		e.Read(&d)
+		o.halt.Store(haltOf(d, e.At))
+		log.Printf("[agenity-acp] %s: no answer (%s): %s", by.Name, d.Class, e.Text)
+		r.RecordEvent(Event{Kind: "agent_no_answer", Actor: by.Name, Body: fmt.Sprintf("agent %q got no answer: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "class": d.Class}})
+	case drive.NotTaken:
+		r.RecordEvent(Event{Kind: "agent_not_told", Actor: by.Name, Body: fmt.Sprintf("agent %q did not take a message: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "message": e.About}})
+	case drive.Noted:
+		log.Printf("[agenity-acp] %s: %s", by.Name, e.Text)
+		return false
+	default:
+		return false
+	}
+	return true
+}
+
+// ended is the end of a turn. For the others a hook says it, or a screen on which nothing moves.
+func (o *spoke) ended(e drive.Event, d drive.EndedData) {
+	r, by := o.r, o.by
+	words := cmp.Or(strings.TrimSpace(e.Text), o.words)
+	o.words = ""
+	switch d.Reason {
+	case drive.Cut:
+		r.cutOffOwn(by)
+		return
+	case drive.Broke, drive.Cancelled: // a person has ended it, or no answer came: nothing to say about its work
+		r.turnEnds(by)
+		return
+	}
+	o.halt.Store(nil)
+	if d.Helpers > 0 { // it goes on when they are done, and speaks then
+		o.words = words
+		return
+	}
+	r.EndsTurn(by, words)
+	if missing := r.StepEnds(context.Background(), by); missing != "" {
+		r.saysOver(o.session, missing)
+	}
+}
+
+// cutOffOwn notes that the program of an agent died in its work. It is told to go on, see goes_on.go.
+func (r *Runtime) cutOffOwn(by Caller) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.desired[by.ID]; d != nil && !r.stopping {
+		if d.work.Cut == nil {
+			d.work.cutOff(time.Now()).Own = true
+		}
+		d.turnOver = time.Now()
+		_ = r.saveLocked(d)
+	}
+}
+
+// beganAnew corrects what stands in the list, when a program could not go on with its conversation.
+func (r *Runtime) beganAnew(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info := r.info[id]; info != nil && info.Resumed {
+		info.Resumed, info.Note = false, "It began anew: its program does not know its earlier conversation any more."
+	}
+}
+
+// haltOf is why an agent gets no answer, nil when that is a fault that the next try can be without.
+func haltOf(f drive.FailedData, at time.Time) *Halt {
+	h := &Halt{at: at}
+	switch f.Class {
+	case drive.OfSignIn:
+		h.Kind = HaltSignIn
+	case drive.OfModel:
+		h.Kind = HaltModel
+	case drive.OfLimit:
+		h.Kind = HaltLimit
+		until := at.Add(cmp.Or(f.After, 5*time.Minute))
+		if h.Until = &until; f.Status == 402 {
+			h.Kind, h.Until = HaltPlan, nil
+		}
+	default:
+		return nil
+	}
+	return h
+}
+
+// ─── back into the terminal ──────────────────────────────────────
+
+// unfit starts an agent in its terminal whose program does not speak ACP, or not here.
+func (o *spoke) unfit(why error) {
+	r := o.r
+	if errors.Is(why, drive.ErrNoCarrier) && !strings.Contains(o.view.shown(), "unknown command") {
+		return // it did not start at all, and that has another reason
+	}
+	r.spoken.mu.Lock()
+	r.spoken.not[o.by.ID] = why
+	r.spoken.mu.Unlock()
+	log.Printf("[agenity-acp] %s goes on in its terminal: %v", o.by.Name, why)
+	r.RecordEvent(Event{Kind: "agent_in_its_terminal", Actor: "runtime",
+		Body: fmt.Sprintf("agent %q goes on in its terminal, because its program cannot be spoken with: %v", o.by.Name, why), Meta: map[string]any{"name": o.by.Name}})
+	r.mu.Lock()
+	d := r.desired[o.by.ID]
+	name := o.by.Name
+	if d != nil {
+		name = d.spec.Name
+	}
+	r.mu.Unlock()
+	if d == nil {
+		return
+	}
+	info, err := r.restart(name, true, true)
+	if err != nil && !errors.Is(err, ErrBusy) {
+		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	waits, err := r.spoken.acp.TakeBack(ctx, o.conv)
+	if err != nil {
+		log.Printf("[agenity-acp] what %s was told and never got cannot be read: %v", name, err)
+	}
+	for _, m := range waits {
+		if m.From == "" && info != nil {
+			r.typeTo(info.ID, cmp.Or(m.Says, m.Text))
+		} else if m.From != "" && r.spoken.Again != nil {
+			if err := r.spoken.Again(m.ID); err != nil {
+				log.Printf("[agenity-acp] %s did not get %s: %v", name, m.ID, err)
+			}
+		}
+	}
+}

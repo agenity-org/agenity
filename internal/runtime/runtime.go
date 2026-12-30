@@ -29,6 +29,7 @@ import (
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -271,6 +272,7 @@ func BandTickInterval(b TrustBand) time.Duration {
 // runtime's per-session sniffer goroutine to populate SessionInfo's
 // activity counters without locking the main runtime.
 type sessionActivity struct {
+	over    *spoke // Agenity talks with it, and knows whether it works
 	mu      sync.Mutex
 	total   int64
 	last    time.Time
@@ -287,6 +289,9 @@ type recentChunk struct {
 // window trimmed to the current wall clock. Safe to call from any
 // goroutine (locks internally).
 func (a *sessionActivity) snapshot() (total int64, bytes5m int64, chunks5m int, idleSeconds float64) {
+	if a.over != nil {
+		defer func() { bytes5m, idleSeconds = a.over.activity(bytes5m, idleSeconds) }()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cutoff := time.Now().Add(-5 * time.Minute)
@@ -335,6 +340,7 @@ type Runtime struct {
 	stopping      bool           // the daemon ends
 	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
+	spoken        spokenWith     // agents that Agenity talks with over ACP
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
@@ -1389,6 +1395,19 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
 	}
+	var over drive.Conversation
+	if r.goesOver(d, spec, program) {
+		var goes bool
+		if over, goes, argv, err = r.overACP(d, spec, program, argv); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+		}
+		if spec.goesOn {
+			talk.goes, talk.note = goes, "It began anew: nothing of an earlier conversation was found."
+		}
+		if goes {
+			talk.note = ""
+		}
+	}
 	mounts, argv = r.withTools(append(r.withName(mounts), claudeMounts...), argv, id)
 	artifact, err := r.spawner.Spawn(context.Background(), SpawnRequest{
 		Name:         spec.place,
@@ -1413,13 +1432,22 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
 	}
 	made := r.beforeOpenCode(spec.AgentSlug, spawnEnv)
-	s, err := session.New(id, session.Spec{
+	start := session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
 		Cwd:       dir,
 		RingBytes: spec.RingBytes,
 		After:     r.after(d.id),
-	})
+	}
+	var s *session.Session
+	if over == "" {
+		s, err = session.New(id, start)
+	} else {
+		var t session.Program
+		if t, err = session.Start(&start); err == nil {
+			s, err = r.talksWith(id, d, spec, program, over, spec.Cwd, t)
+		}
+	}
 	if err != nil {
 		made(nil)
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New FAILED: %v\n", spec.Name, err)
@@ -1428,7 +1456,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New OK (id=%s pid=%d)\n", spec.Name, id, s.PID())
 	// Whoever starts it: else it waits for ever where claude-code asks something.
 	// Noted here and not in the goroutine: a message can come before that runs.
-	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
+	if over == "" && (register.IsClaude(spec.AgentSlug) || program.Ready != "") {
 		source, _ := sourceOf(program, r.modelOf(program, spec))
 		words := readyWords(program, source)
 		if spec.itself { // OpenCode shows there which of its agents hears
@@ -1516,7 +1544,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 // started is the end of every start: from here on the agent is one of the list.
 func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *session.Session, ag *agententity.Agent, spawnEnv []string, registered *bool) (*SessionInfo, *session.Session, error) {
 	id := info.ID
-	act := &sessionActivity{created: time.Now()}
+	act := &sessionActivity{created: time.Now(), over: r.overOf(id)}
 
 	// #172 — link this session to the Agent record created above
 	// (before spawner.Spawn so PVC handle could thread through env).
@@ -2226,6 +2254,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 		if signerFor(c.AgentSlug) == codexSigns && !c.Exited {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
 		}
+		if p.act != nil && p.act.over != nil && !c.Exited {
+			c.Halt = r.stillHalted(&c, p.act.over.halt.Load())
+		}
 		if extras.Model != "" {
 			c.Model, c.ModelName = extras.Model, modelName(c.AgentSlug, extras.Model)
 		}
@@ -2522,7 +2553,9 @@ func (r *Runtime) PokePrompt(name string, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
+	if !r.saysOver(sess.ID, wrapped) {
+		_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
+	}
 	r.RecordEvent(Event{
 		Kind:  "prompt_poke",
 		Actor: "operator",

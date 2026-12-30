@@ -25,6 +25,7 @@ const worked = (message) =>
 export default {
   id: "agenity",
   setup: async (ctx) => {
+    if (process.env.AGENITY_OVER_ACP) return // there OpenCode itself says when a turn ends (docs/adr/0041)
     const { url, agent } = ctx.options
     const said = async (input) => {
       const answer = await fetch(url, {

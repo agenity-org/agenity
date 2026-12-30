@@ -242,6 +242,15 @@ func (c child) ExitCode() int {
 // Session. The PTY read loop runs in its own goroutine; subscribers
 // can be added immediately.
 func New(id string, spec Spec) (*Session, error) {
+	program, err := Start(&spec)
+	if err != nil {
+		return nil, err
+	}
+	return Of(id, program, spec), nil
+}
+
+// Start starts the command in a terminal of its own, for who wants to read it before a session does.
+func Start(spec *Spec) (Program, error) {
 	if len(spec.Command) == 0 {
 		return nil, errors.New("session: empty Command")
 	}
@@ -271,7 +280,7 @@ func New(id string, spec Spec) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Of(id, child{f, cmd}, spec), nil
+	return child{f, cmd}, nil
 }
 
 // Of is the session of a program that runs already. Of spec only the size and RingBytes count.

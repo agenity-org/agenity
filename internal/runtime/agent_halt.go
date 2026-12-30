@@ -218,7 +218,7 @@ func (r *Runtime) typeTo(id, text string) {
 	r.mu.Lock()
 	sess := r.sessions[id]
 	r.mu.Unlock()
-	if sess != nil {
+	if sess != nil && !r.saysOver(id, text) {
 		_, _ = r.afterStart(sess, text, func() error { sess.Tell(); typeAndEnter(sess, text); return nil }, nil)
 	}
 }

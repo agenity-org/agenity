@@ -240,6 +240,9 @@ func (r *Runtime) followTurns() {
 		if d.spec.itself || info == nil || info.Exited || sess == nil || act == nil {
 			continue
 		}
+		if act.over != nil {
+			continue // it says so itself
+		}
 		_, _, _, idle := act.snapshot()
 		if still := idle >= stillFor.Seconds(); still != d.work.Turn.IsZero() {
 			all = append(all, one{d, sess, d.turnOver, still})
@@ -311,6 +314,9 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		}
 		if _, starting := answering.Load(sess); starting {
 			continue
+		}
+		if o := r.overLocked(d); o != nil && (o.works() || !r.spoken.acp.Now(o.conv).Open) {
+			continue // what it was told before comes first
 		}
 		if first == nil || d.created.Before(first.created) {
 			first = d
