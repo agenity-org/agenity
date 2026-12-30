@@ -51,7 +51,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
-| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
+| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
@@ -85,7 +85,8 @@ account, a place. It calculates that from the vault, the Git accounts and the re
 (`PUT`: the places, the account that is offered first, that the setup was finished). So an installation that has all three, by an update or
 from its own files, is done without a question. The page (`Begin.svelte`) shows the setup while something is missing, and else the page of
 the lead. Models at an address of a person's own become an entry of the register, in the state folder. Only sources of models are read from
-there: a program names a command, and an agent without a container could write one.
+there: a program names a command, and an agent without a container could write one. Whether the models of an installation answer is what
+`agenity try-models` says (`cmd/try_models.go`): it asks each through an agent in an Agenity of its own, beside the one that runs.
 
 **A Git account is a person on a server** (`internal/runtime/git_accounts.go`). The daemon asks the server who a token belongs to before it
 keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the

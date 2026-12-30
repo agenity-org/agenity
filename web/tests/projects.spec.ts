@@ -297,7 +297,7 @@ test.describe('what the page shows', () => {
     await work.nth(0).getByRole('button', { name: 'Take ticket 1 back' }).click();
     await expect.poll(() => api.projectCalls).toEqual([{ method: 'POST', path: '/free', project: 'shop', number: 1 }]);
     for (const theme of ['light', 'dark']) {
-      await page.locator('[data-calm-theme]').evaluate((el, t) => el.setAttribute('data-calm-theme', t), theme);
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
       expect(await paleTexts(page, 'dialog'), theme).toEqual([]);
     }
   });

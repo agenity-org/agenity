@@ -442,7 +442,7 @@
   .status { font-size: 0.74rem; padding: 0.08rem 0.45rem; border-radius: 7px; font-weight: 500; flex: 0 0 auto; }
   .status.live { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: var(--calm-ok); }
   .cost { font-size: 0.7rem; color: var(--calm-fg-muted); white-space: nowrap; flex: 0 1 auto; overflow: hidden; }
-  .status.halted { color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 16%, transparent); }
+  .status.halted { color: var(--calm-warn-text); background: var(--sun-wash); }
   .status.halted { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* longer words, the name goes first */
   .status.exited, .status.offline, .status.unknown, .status.stopped { color: var(--calm-fg-muted); background: color-mix(in srgb, var(--calm-fg-faint) 16%, transparent); }
 
@@ -510,9 +510,9 @@
   .frow-meta { color: var(--calm-fg-muted); font-size: 0.72rem; white-space: nowrap; }
   .mono { font-family: ui-monospace, monospace; }
   .state-chip { font-size: 0.66rem; text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 8px; font-weight: 700; background: var(--calm-chip); color: var(--calm-fg-muted); flex: 0 0 auto; }
-  .state-chip.completed { color: var(--calm-ok); background: color-mix(in srgb, var(--calm-ok) 15%, transparent); }
+  .state-chip.completed { color: var(--calm-ok); background: var(--sea-wash); }
   .state-chip.working, .state-chip.submitted { color: var(--calm-accent-2); background: color-mix(in srgb, var(--calm-accent-2) 15%, transparent); }
-  .state-chip.failed { color: var(--calm-danger); background: color-mix(in srgb, var(--calm-danger) 15%, transparent); }
+  .state-chip.failed { color: var(--calm-danger); background: var(--red-wash); }
 
   /* ---- Events pane (the live runtime event stream) ---- */
   .events { display: flex; flex-direction: column; height: 100%; min-height: 0; }

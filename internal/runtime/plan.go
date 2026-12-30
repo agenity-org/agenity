@@ -257,8 +257,8 @@ func (d *desired) limitsOfBefore() {
 	}
 	if d.older {
 		p.Named.Known = d.used() // it let nobody use money without a word of the person
-		if *most != 0 && *most != firstUSD && *most != now.USD {
-			p.Named.USD = *most // neither what each lead begins with nor that of a plan: the person has set it
+		if *most != 0 && *most != firstUSD {
+			p.Named.USD = *most // more than each lead begins with had the yes of the person there, to the sum or to its plan
 		}
 	}
 	if *most == 0 {

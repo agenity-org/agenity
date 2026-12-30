@@ -73,8 +73,9 @@ func TestTheSumOfTheVersionBeforeHolds(t *testing.T) {
 	moneyIs(t, r, "lead", 5)
 }
 
-// What nobody has set is no word of the person: the first two dollars, and the sum of a plan.
-func TestWhatThePersonHasNotSetIsNoSum(t *testing.T) {
+// What each lead begins with is no word of the person. More than that had their yes there: to the sum
+// on the page, or to the plan. A row does not say which, so it holds in both cases.
+func TestWhatEachLeadBeginsWithIsNoSum(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
 	outOfARow(t, r, "lead", true)
@@ -85,10 +86,55 @@ func TestWhatThePersonHasNotSetIsNoSum(t *testing.T) {
 	r.mu.Lock()
 	named := r.wantedLocked("lead").plan.Named
 	r.mu.Unlock()
-	if named.USD != 0 {
-		t.Errorf("the $18 of its plan count as a sum of the person: %+v", named)
+	if named.USD != 18 {
+		t.Errorf("the person said yes to $18: %+v", named)
 	}
 	moneyIs(t, r, "lead", 18)
+	if p := proposes(t, r, lead, aPlan(5, 30)); p.State != PlanWaits {
+		t.Errorf("a plan of $30 after a yes to $18: %+v", p)
+	}
+	moneyIs(t, r, "lead", 18)
+}
+
+// Rows word for word as the version before wrote them, for a lead to which the person gave $5.
+const (
+	rowBegins = `{"agent":"coder","team":"x","role":"orchestrator","out":false,"stat_sheet":{"model_tier":"house/small","token_budget_usd":5},`
+	rowEnds   = `"ticket_repo":"","home":"lead"}`
+	rowFive   = `{"goal":"Make it","state":"approved","how":"x","agents":[{"program":"coder","model":"house/small","does":"x"}],"together":2,"usd":5,"at":"2026-12-30T20:15:07.481327653Z","heard":"2026-12-30T20:15:07.481324155Z"}`
+	rowAsks   = `{"goal":"Make it","state":"waits","how":"x","agents":[{"program":"coder","model":"house/small","does":"x"}],"together":2,"usd":18,"at":"2026-12-30T20:15:07.492795317Z"`
+)
+
+// The update itself lifts no sum of the person, whatever plan stands beside it, and a plan over it waits.
+func TestTheUpdateLiftsNoSumOfThePerson(t *testing.T) {
+	for what, row := range map[string]string{
+		"no plan":                           `"plan":{"goal":"Make it","state":""},`,
+		"after a yes to a plan":             `"plan":` + rowFive + `,`,
+		"the same, and something is used":   `"plan":` + rowFive + `,"spent":{"calls":1,"in":0,"cached":0,"out":100000,"usd":1},`,
+		"a plan of $18 waits":               `"plan":` + rowAsks + `},`,
+		"after a yes, and one of $18 waits": `"plan":` + rowAsks + `,"before":` + rowFive + `},`,
+	} {
+		t.Run(what, func(t *testing.T) {
+			r := planHouse(t)
+			lead := someLead(t, r)
+			r.mu.Lock()
+			d := r.wantedLocked("lead")
+			again, err := desiredOf(&persistence.DesiredAgent{AgentID: d.id, Name: "lead", Spec: []byte(rowBegins + row + rowEnds), CreatedAt: d.created})
+			if err != nil {
+				r.mu.Unlock()
+				t.Fatal(err)
+			}
+			r.cutOffLocked(again, time.Now()) // as LoadAgents does
+			again.holdsNow(4)
+			d.plan, d.spec.StatSheet, d.spent, d.below, d.work.Cut = again.plan, again.spec.StatSheet, again.spent, again.below, nil
+			r.info[r.byName["lead"]].StatSheet = d.spec.StatSheet
+			r.mu.Unlock()
+			moneyIs(t, r, "lead", 5)
+			if p := proposes(t, r, lead, aPlan(5, 18)); p.State != PlanWaits {
+				t.Errorf("a plan of $18 over the $5 of the person: %+v", p)
+			}
+			moneyIs(t, r, "lead", 5)
+		})
+	}
 }
 
 // After a yes to a plan in which nothing was counted, the version before stored no limit. Neither the
