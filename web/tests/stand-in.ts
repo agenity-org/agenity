@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2',
 };
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
@@ -64,6 +64,7 @@ export async function standIn() {
     isNew: false,
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
+    builtinTrouble: undefined as string | undefined, // why that one does not run
     gitServers: [] as any[], // that it knows, without an account
     signInAs: 'ada', // who signs in at one of them, '' when that does not work there
     signInNo: '', // why nobody can begin to
@@ -95,6 +96,8 @@ export async function standIn() {
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
+    roundLogs: {} as Record<string, string>, // of the checks after each push
+    course: {} as Record<string, any>, // how it stood at each moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -105,6 +108,8 @@ export async function standIn() {
     version: '1.2.3',
     failLaunchOf: '', // the name of an agent whose launch fails
     launchError: 'the folder of this agent cannot be used',
+    noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
+    memoryLow: '', // what a person reads while the memory is nearly used up
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -128,6 +133,7 @@ export async function standIn() {
         .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, by: m.by }));
     },
     /** Says to every open page that there is something new. */
+    courseNews: () => ticks.forEach((r) => r.write('event: course\ndata: {}\n\n')),
     news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
     /** Agenity itself opens the chat with this agent. */
     opensChat: (agent: string) => ticks.forEach((r) => r.write(`event: connect\ndata: ${JSON.stringify({ kind: 'connect', meta: { agent } })}\n\n`)),
@@ -151,13 +157,13 @@ export async function standIn() {
       ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
     ];
     const accounts = [
-      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
+      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true, trouble: s.builtinTrouble }] : []),
       ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, about: (s.chosen as any).about ?? '', ...s.place, missing,
+      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
@@ -212,6 +218,7 @@ export async function standIn() {
       if (res.destroyed) return; // the page went away: the daemon starts no agent then
       if (body.name === s.failLaunchOf) return json({ error: s.launchError }, 400);
       if (s.untrusted) return json({ error: s.launchError, trust: s.untrusted }, 400);
+      if (s.noMemory && !(body.anyway && s.noMemory.anyway)) return json(s.noMemory, 409);
       if (body.goal) s.earlier.unshift({ account: body.provider_id, address: body.clone_url || `http://git.here/agenity/${body.cwd.split('/').pop()}.git`, folder: body.name, used: new Date().toISOString() });
       s.sessions.push(agent(body.name, body.goal ? { team: body.team, role: 'orchestrator', plan: { goal: body.goal } } : { team: body.team || 'default', roles: body.roles }));
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
@@ -287,6 +294,7 @@ export async function standIn() {
     }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }
     if (call) {
+      if (s.noMemory && call !== 'restart' && !(query.get('anyway') === 'true' && s.noMemory.anyway)) return json(s.noMemory, 409);
       if (s.startTakes) now({ live: false, coming_back: { state: 'starting' } });
       await later(s.startTakes);
       now({ id: `${one}-${++runs}`, live: true, created_at: new Date().toISOString() });
@@ -341,7 +349,7 @@ export async function standIn() {
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
-      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: REGISTER.places.map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
@@ -373,11 +381,15 @@ export async function standIn() {
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(s.skillFit);
     }
+    const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
+    if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
+    if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

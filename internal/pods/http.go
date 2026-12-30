@@ -114,12 +114,12 @@ func (h *Handler) answer(w http.ResponseWriter, v any, err error) {
 func refuse(w http.ResponseWriter, no *places.Refusal) {
 	status := http.StatusBadRequest
 	switch {
-	case no.Later:
-		status = http.StatusServiceUnavailable
 	case no.Code == places.NotThere:
 		status = http.StatusNotFound
-	case no.Code == places.TooMany:
+	case places.IsFull(no):
 		status = http.StatusTooManyRequests
+	case no.Later:
+		status = http.StatusServiceUnavailable
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

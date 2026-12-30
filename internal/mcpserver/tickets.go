@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -51,10 +51,10 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), comment (adds one), column, points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), closed (true closes the ticket, false opens it again; close it only when its check has passed, because then it counts as done), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), comment (adds one), column, points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (true closes the ticket, false opens it again; close it only when its check has passed, because then it counts as done), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "column": column,
+				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
 				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text,
 				"free": map[string]any{"type": "boolean"}, "hours": map[string]any{"type": "integer"},
 				"points": map[string]any{"type": "integer", "minimum": 0, "maximum": board.MostPoints},
@@ -90,12 +90,12 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 // ticketCall does what one of the three tools is asked for.
 func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpcErr) {
 	var a struct {
-		State, Column, Text, Title, Comment, Agent string
-		Number                                     int
-		Hours                                      int
-		Points                                     *int
-		Closed, Free                               *bool
-		Assignee                                   *string
+		State, Column, Text, Title, Comment, Agent, Why string
+		Number                                          int
+		Hours                                           int
+		Points                                          *int
+		Closed, Free                                    *bool
+		Assignee                                        *string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -110,6 +110,8 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return nil, &rpcErr{Code: -32602, Message: "a new ticket needs a title, and to change one needs its number"}
 	case a.Points != nil && (*a.Points < 0 || *a.Points > board.MostPoints):
 		return nil, &rpcErr{Code: -32602, Message: fmt.Sprintf("points is a number from 1 to %d, or 0 for none", board.MostPoints)}
+	case a.Why != "" && a.Points == nil:
+		return nil, &rpcErr{Code: -32602, Message: "why says for what reason a ticket has other points now, so it needs points"}
 	case a.Agent != "" && a.Free != nil && *a.Free:
 		return nil, &rpcErr{Code: -32602, Message: "a ticket is either free to take or an agent of yours has it"}
 	}
@@ -173,7 +175,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if a.Hours == 0 {
 			return signed(old, w), nil
 		}
-		timed, err := project.WithHours(signature.ReplaceAllString(strings.TrimSpace(old), ""), a.Hours)
+		timed, err := project.WithHours(board.Signature.ReplaceAllString(strings.TrimSpace(old), ""), a.Hours)
 		return signed(timed, w), err
 	}
 	written, err := text(a.Text)
@@ -216,10 +218,62 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			change.Text = &written
 		}
 	}
+	done := a.Closed != nil && *a.Closed && !issue.Closed || a.Column == board.Done.ID && issue.Column != a.Column
+	if done && w.agent && s.Rounds != nil { // before anything is changed
+		if why := s.Rounds.MayClose(ctx, repo, ticket.Number); why != "" {
+			return nil, &rpcErr{Code: -32000, Message: why}
+		}
+	}
 	free := slices.ContainsFunc(issue.Labels, func(l board.Label) bool { return strings.EqualFold(l.Name, board.Free) })
 	wants := a.Agent == "" && free // whoever gets it, others cannot take it any more
 	if a.Free != nil {
 		wants = *a.Free
+	}
+	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it.
+	by := ledger.By{Person: !w.agent}
+	if w.agent {
+		by = s.rt.By(w.Name)
+	}
+	works := by
+	if holder := s.rt.TicketHolders(repo)[ticket.Number]; holder != "" {
+		works = s.rt.By(holder)
+	}
+	handedIn := func(column string) bool {
+		return column == board.Columns[2].ID || column == board.Done.ID
+	}
+	move := func() error {
+		s.Scribe.Moves(repo, ticket.Number, board.Columns[at].Label, works)
+		err := b.Move(ctx, ticket.Number, board.Columns[at].Label)
+		switch {
+		case err != nil:
+		case handedIn(a.Column):
+			s.rt.HandedIn(works.Agent, ticket.Number, false)
+		case a.Column == board.Columns[1].ID:
+			s.rt.WorksAt(works.Agent, ticket.Number, issue.Closed || handedIn(issue.Column))
+		}
+		return err
+	}
+	estimate := func() error {
+		d := ledger.Data{Points: *a.Points}
+		if a.Why != "" {
+			d.Why = ledger.Asked
+		}
+		s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketSized, By: by, Data: d})
+		err := b.Estimate(ctx, ticket.Number, *a.Points)
+		if err == nil && a.Why != "" {
+			err = b.Comment(ctx, ticket.Number, signed(fmt.Sprintf("%d points now, and not %d: %s", *a.Points, issue.Points, a.Why), w))
+		}
+		return err
+	}
+	shut := func(is bool) func() error {
+		return func() error {
+			s.Scribe.Closes(repo, ticket.Number, is, by)
+			err := b.Change(ctx, ticket.Number, board.Change{Closed: a.Closed})
+			if err == nil && is {
+				s.rt.HandedIn(works.Agent, ticket.Number, true)
+			}
+			return err
+		}
 	}
 	type step struct {
 		what string
@@ -228,11 +282,11 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	}
 	for _, step := range []step{
 		{"changed", change != board.Change{}, func() error { return b.Change(ctx, ticket.Number, change) }},
-		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, func() error { return b.Move(ctx, ticket.Number, board.Columns[at].Label) }},
-		{"estimated", a.Points != nil && *a.Points != issue.Points, func() error { return b.Estimate(ctx, ticket.Number, *a.Points) }},
+		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
+		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
 		{"a comment added", a.Comment != "", func() error { return b.Comment(ctx, ticket.Number, signed(a.Comment, w)) }},
-		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, func() error { return b.Change(ctx, ticket.Number, board.Change{Closed: a.Closed}) }},
-		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, func() error { return b.Change(ctx, ticket.Number, board.Change{Closed: a.Closed}) }},
+		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, shut(true)},
+		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, shut(false)},
 		{"given to " + a.Agent, a.Agent != "", func() error { return s.giveTicket(a.Agent, ticket) }},
 		{"free to take", wants && !free, func() error { return b.Free(ctx, ticket.Number, true) }},
 		{"not free to take any more", !wants && free, func() error { return b.Free(ctx, ticket.Number, false) }},
@@ -299,13 +353,11 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 	return answer
 }
 
-var signature = regexp.MustCompile("(?:\n|^)Written by the agent `[^`\n]*` in Agenity\\.\\s*$")
-
 // signed is a text with a line that says which agent wrote it: at the Git server all of
 // them write under the name of the person. The name stands as code, so that one with an @
 // in it calls nobody there.
 func signed(text string, w who) string {
-	text = strings.TrimSpace(signature.ReplaceAllString(strings.TrimSpace(text), ""))
+	text = strings.TrimSpace(board.Signature.ReplaceAllString(strings.TrimSpace(text), ""))
 	if !w.agent {
 		return text
 	}

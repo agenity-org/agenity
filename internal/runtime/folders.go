@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
@@ -108,10 +109,11 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 		return nil, nil, err
 	}
 	var own folder
+	ownCwd := ""
 	r.mu.Lock()
 	name := r.nowLocked(by)
 	if info, err := r.agentLocked(name); err == nil {
-		own = info.folder
+		own, ownCwd = info.folder, info.Cwd
 	}
 	me, known := r.standingLocked(name)
 	spec.startedBy = me.id
@@ -124,7 +126,14 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	}
 	spec.Goal = "" // a person gives it
 	var err error
-	spec.Where = cmp.Or(spec.Where, r.PlaceFor(spec.AgentSlug), "here")
+	if spec.Where == "" { // nobody named one
+		if spec.Where = cmp.Or(r.PlaceFor(spec.AgentSlug), "here"); spec.Where != "here" && !r.OnlyElsewhere(spec.AgentSlug) {
+			// Its code comes from the git server there. Whoever has none, or names another folder, wants it here.
+			if repo, _, none := r.farRepositoryFor(name); repo == "" || none || spec.Cwd != "" && filepath.Clean(spec.Cwd) != filepath.Clean(ownCwd) {
+				spec.Where = "here"
+			}
+		}
+	}
 	if !slices.ContainsFunc(r.Choices().ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
 		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
 	}
@@ -144,8 +153,14 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	if spec.Skills == nil { // it named none, and not that it wants none
 		spec.Skills = r.skillsThatFit(spec)
 	}
-	spec.ByPerson = false
-	return r.Spawn(spec)
+	spec.ByPerson, spec.Anyway = false, false // what that costs the others only a person decides
+	info, s, err := r.Spawn(spec)
+	if no := (*NoMemory)(nil); errors.As(err, &no) {
+		err = r.goOnWithout(no, me.id)
+	} else if places.IsFull(err) {
+		err = r.goOnWithout(err, me.id)
+	}
+	return info, s, err
 }
 
 // folderForAgent is what a new agent gets when an agent with the folder own asks

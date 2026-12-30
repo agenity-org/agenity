@@ -321,7 +321,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if older {
 		s.Work = &work{}
 	}
-	return &desired{
+	d := &desired{
 		work: *s.Work, older: older,
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
@@ -337,7 +337,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
-	}, nil
+	}
+	d.limitsOfBefore()
+	return d, nil
 }
 
 // withoutPassword is the address of a repository without what signs somebody in. The
@@ -602,6 +604,7 @@ var errStopping = errors.New("Agenity is being stopped and starts no agent")
 // agent under it (#647), and returns what is wanted: spec.desired when an agent
 // is started again, else a new one. Shutdown waits until r.starts.Done.
 func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
+	m := r.memoryNow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopping {
@@ -616,6 +619,11 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 	if d == nil {
 		if err := r.planAllowsLocked(spec); err != nil {
 			return nil, err
+		}
+		if spec.needsRoom() {
+			if no := r.noMemoryLocked(m, spec.AgentSlug, 1, nil); no != nil && !(spec.Anyway && no.Anyway) {
+				return nil, no
+			}
 		}
 		var instead *desired
 		if old := r.wantedLocked(spec.Name); old != nil {
@@ -651,9 +659,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			return nil, fmt.Errorf("the last agent called %q is still being stopped; %w", spec.Name, ErrBusy)
 		}
 		d.home = cmp.Or(d.home, d.place)
-		d.spec.ByPerson, d.spec.account = false, ""
+		d.spec.ByPerson, d.spec.Anyway, d.spec.account = false, false, ""
 		if spec.Goal != "" {
-			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal}, ""
+			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal, Named: Named{USD: spec.named}}, ""
 		}
 		if r.desired == nil {
 			r.desired = map[string]*desired{}

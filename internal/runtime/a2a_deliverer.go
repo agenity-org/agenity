@@ -180,7 +180,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// row write and returns -32001 not-found.
 	d.persistTask(ctx, msg, task, "message/send")
 	if msg.From != "" && msg.From != "daemon" {
-		d.rt.getsMessage(info.ID, task.ID)
+		d.rt.getsMessage(info.ID, msg.From, task.ID)
 	}
 	// The name can belong to the next lead by now. What was stored before that step it hears
 	// of from TakeOver, and what was stored after it comes to it here.

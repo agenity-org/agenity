@@ -38,6 +38,7 @@ import (
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
@@ -431,6 +432,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, runFlagListen, mcpListen, runFlagDirectListen)
+	if rounds != nil {
+		mcpSrv.Rounds = rounds
+	}
+	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	rt.KeepLog(scribe.Log()) // before anybody works
+	mcpSrv.Scribe = scribe
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -478,6 +486,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}()
 	go rt.FollowClaudeAccounts(shepCtx)
 	go rt.FollowShifts(shepCtx)
+	go rt.FollowUse(shepCtx)
+	go scribe.Follow(shepCtx, rt.TicketRepos)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -500,7 +510,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
-		rs.Deliverer = daemonDeliverer     // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
+		rs.Scribe = scribe
+		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
 		// goes from "stub allow-all" to "real grant-gated" the moment
@@ -521,6 +532,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
+		if rounds != nil {
+			rs.Rounds = rounds
+			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
+		}
 		rs.People = known
 		rs.Company, _ = authProvider.(*auth.OIDCProvider)
 		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
@@ -751,6 +766,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
+	if rounds != nil {
+		go rounds.Run(shepCtx)
+	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}
@@ -770,6 +788,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			projects.Close()
 		}
 		mcpSrv.Stop()
+		rt.BookUse()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
 		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
 		// would go on if this left before. scripts/stop.sh waits for 20.

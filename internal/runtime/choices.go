@@ -48,6 +48,8 @@ type PlaceChoice struct {
 	// for programs: see the codes in internal/places.
 	Missing string `json:"missing,omitempty"`
 	Code    string `json:"code,omitempty"`
+	// ByItself is a sentence about who goes there without anybody choosing it.
+	ByItself string `json:"by_itself,omitempty"`
 }
 
 // AccountChoice is a stored key or sign-in.
@@ -88,6 +90,7 @@ func (r *Runtime) Choices() Choices {
 			var brought bool
 			one.PerHour, brought = r.farPlace(p.ID)
 			one.Brought = p.Brought || brought
+			one.ByItself = r.whoGoesTo(p.ID)
 		}
 		c.Places = append(c.Places, one)
 	}
@@ -98,12 +101,47 @@ func (r *Runtime) Choices() Choices {
 	return c
 }
 
-// PlaceFor is where an agent starts when nobody names a place: here when agents may run here
-// and its program is here, else the first other place that takes it.
+// ownCluster is whether a place is the cluster of this installation, where each agent has a
+// container of its own, and whether an agent on Claude finds a sign-in there. apart: one that is
+// for the cluster only.
+func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
+	r.mu.Lock()
+	p := r.far.places[place]
+	r.mu.Unlock()
+	return p.Brought && !p.Stranger, p.SignIns && (p.Apart || r.claudeApart()), p.SignIns && p.Apart
+}
+
+// whoGoesTo says it for people, "" of a place where nobody goes by itself.
+func (r *Runtime) whoGoesTo(place string) string {
+	const rest = " What an agent there has not sent to the Git server is lost when its container goes, so without a repository it stays in this installation."
+	switch is, signIns, apart := r.ownCluster(place); {
+	case !is:
+		return ""
+	case apart:
+		return "New agents go there by themselves, so none takes the memory of another. The first one on Claude asks you to sign in in its terminal, once for each account, and the later ones find that. " +
+			"An agent on the same account in this installation needs a sign-in of its own. All agents of one account run on one computer of the cluster. Codex stays in this installation." + rest
+	case signIns:
+		return "New agents go there by themselves, so none takes the memory of another. Codex stays in this installation." + rest
+	}
+	return "New agents on OpenCode go there by themselves, so none takes the memory of another. Agents on Claude stay in this installation: " +
+		"the cluster has no storage from which several containers can read one sign-in. If you choose this place for one all the same, you sign in in its terminal. Codex stays here too." + rest
+}
+
+// PlaceFor is where an agent starts when nobody names a place: in the cluster of this installation
+// when it needs nobody to sign in there, else here when agents may run here and its program is
+// here, else in the first other place that takes it.
 func (r *Runtime) PlaceFor(slug string) string {
 	program, _ := register.Current().Program(slug)
 	all := r.Choices().ForAgents().Places
-	if !runsElsewhere(program) || r.installed(program) && slices.ContainsFunc(all, func(p PlaceChoice) bool { return p.ID == "here" }) {
+	if !runsElsewhere(program) {
+		return ""
+	}
+	for _, p := range all {
+		if is, signIns, _ := r.ownCluster(p.ID); is && (signIns || !register.IsClaude(program.ID)) {
+			return p.ID
+		}
+	}
+	if r.installed(program) && slices.ContainsFunc(all, func(p PlaceChoice) bool { return p.ID == "here" }) {
 		return ""
 	}
 	for _, p := range all {
@@ -112,6 +150,13 @@ func (r *Runtime) PlaceFor(slug string) string {
 		}
 	}
 	return ""
+}
+
+// OnlyElsewhere says whether a program cannot run in this installation: it is not here, or no agent
+// may run here.
+func (r *Runtime) OnlyElsewhere(slug string) bool {
+	program, _ := register.Current().Program(slug)
+	return runsElsewhere(program) && (!r.installed(program) || !slices.ContainsFunc(r.Choices().ForAgents().Places, func(p PlaceChoice) bool { return p.ID == "here" }))
 }
 
 func (r *Runtime) accountsOf(kind string) []AccountChoice {

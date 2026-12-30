@@ -1,0 +1,51 @@
+/* What holds on every page of the app. The values come from lib/look.js; the parts of src/parts use them, and so does
+   whoever writes a view. Sides are named after the way one reads (inline-start), so that nothing breaks from right to left. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; accent-color: var(--ink); }
+body { background: var(--ground); color: var(--ink); font: var(--w-text) var(--text) / var(--l-text) var(--letters); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { font-weight: var(--w-head); line-height: var(--l-head); text-wrap: balance; }
+h1 { font-size: var(--display); }
+h2 { font-size: var(--title); }
+h3, h4 { font-size: var(--name); }
+b, strong { font-weight: var(--w-strong); }
+button, input, select, textarea { font: inherit; color: inherit; }
+code, pre, kbd, .mono { font-family: var(--code); }
+[hidden] { display: none !important; }
+[data-on] { background: var(--ground); color: var(--ink); }
+
+/* A ground for a line that says one of these: pale enough that its own colour can be read on it. */
+:root, [data-on] {
+  --red-wash: color-mix(in srgb, var(--red) 10%, var(--ground)); --sea-wash: color-mix(in srgb, var(--sea) 10%, var(--ground));
+  --sun-wash: color-mix(in srgb, var(--sun) 24%, var(--ground));
+}
+
+/* The ring of what the keyboard is on. It has the colour of the letters: that one is seen on every ground, and red stays for what needs the person. */
+:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+
+/* For who listens to the page and does not see it. */
+.heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after, ::backdrop { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* The names from before docs/adr/0034, each led to one of the new ones, in this one place. A view that is taken in hand
+   uses the new names; when the last one does, this goes. No new use of them. */
+:root, [data-on] {
+  --calm-bg: var(--ground); --calm-surface: var(--ground); --calm-input: var(--ground);
+  --calm-surface-2: var(--tint); --calm-chip: var(--tint); --calm-chip-hover: var(--line);
+  --calm-border: var(--line); --calm-border-strong: var(--edge);
+  --calm-fg: var(--ink); --calm-fg-muted: var(--soft); --calm-fg-faint: var(--soft);
+  --calm-primary: var(--ink); --calm-on-primary: var(--ground);
+  --calm-accent: var(--ink); --calm-accent-text: var(--ink); --calm-accent-2: var(--ink); --calm-accent-2-text: var(--ink);
+  --calm-ok: var(--sea); --calm-ok-text: var(--sea); --calm-warn: var(--sun); --calm-warn-text: var(--ink);
+  --calm-danger: var(--red); --calm-danger-text: var(--red);
+  --calm-shadow-sm: none; --calm-shadow-focus: none; --calm-shadow-lg: 0 16px 48px rgb(0 0 0 / 0.28);
+  --bg: var(--ground); --bg-elev: var(--ground); --bg-elevated: var(--ground); --bg-input: var(--ground);
+  --fg: var(--ink); --fg-muted: var(--soft); --fg-faint: var(--soft); --muted: var(--soft);
+  --border: var(--line); --border-strong: var(--edge); --accent: var(--ink); --accent-2: var(--ink); --danger: var(--red); --success: var(--sea);
+  --select-bg: var(--tint); --select-border: var(--ink);
+}

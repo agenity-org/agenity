@@ -51,6 +51,7 @@ type Store interface {
 	Accounts() AccountRepository
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
+	Ledger() LedgerRepository
 
 	// Close releases the underlying connection pool.
 	Close() error
@@ -261,6 +262,29 @@ type EventListOpts struct {
 	Limit int
 	Since time.Time
 	Kinds []string
+}
+
+// ─── 8b. LedgerRepository ─────────────────────────────────────────
+
+// LedgerRepository keeps the log of what happened to the work of the projects (docs/adr/0032).
+// internal/ledger owns the shape of what stands in it. Rows are only added.
+type LedgerRepository interface {
+	// Append adds all rows in one step, or none. One whose ID is there already changes nothing.
+	Append(ctx context.Context, rows []LedgerRow) error
+	// Read returns what this Agenity has learned of a project since a time, the oldest first.
+	Read(ctx context.Context, project string, since time.Time) ([]LedgerRow, error)
+}
+
+// LedgerRow is one event of the log.
+type LedgerRow struct {
+	ID        string
+	At        time.Time // when it happened
+	Learned   time.Time // when this Agenity came to know it
+	Project   string
+	Ticket    int // 0 for none
+	Kind      string
+	Who, Data []byte // JSON
+	Origin    string // who told it
 }
 
 // ─── 9. RBACGrantRepository ───────────────────────────────────────

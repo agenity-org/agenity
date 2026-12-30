@@ -12,6 +12,8 @@ export interface Line {
   giveUp(): void;
   open(connection: string, heard: Heard): void;
   ask(method: string, path: string, body: string): Promise<Answer>;
+  /** Asks for a sound, or sends one. After so many milliseconds it is over, also at Agenity. before is in letters that a header may have. */
+  sound(path: string, kind: string, body: Uint8Array, most: number, before?: string): Promise<{ status: number; body: Uint8Array }>;
   /** newest is when the newest message was written that the person has seen in the list. */
   sleep(newest: string): void;
   wake(): void;

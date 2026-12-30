@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-version="${1:-1.21.11}"
+version="${1:-$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime/embedded_gitea.go)}"
 dir="$(mktemp -d)"
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$dir"' EXIT
@@ -18,9 +18,12 @@ from="https://dl.gitea.com/gitea/$version/$file"
 curl -fsSL --retry 3 -o "$dir/$file" "$from"
 curl -fsSL --retry 3 -o "$dir/$file.sha256" "$from.sha256"
 (cd "$dir" && sha256sum -c "$file.sha256")
-if [ "$version" = 1.21.11 ]; then # noted here on 28 December 2026
-    echo "238056fa4616633a9ec5a358aac75275bd3f271d5e5238af3dd5f22c713fe97e  $dir/$file" | sha256sum -c -
-fi
+case "$version" in # noted here in December 2026
+1.21.11) noted=238056fa4616633a9ec5a358aac75275bd3f271d5e5238af3dd5f22c713fe97e ;;
+28.5.0) noted=0f42727ad4b1ead8183b4dc73e6c5163a8c95ecb4317e766e6548cd81dc2c78b ;;
+*) noted="" ;;
+esac
+[ -z "$noted" ] || echo "$noted  $dir/$file" | sha256sum -c -
 chmod +x "$dir/$file"
 
 port=$((20000 + RANDOM % 20000))
@@ -66,6 +69,7 @@ api POST /user/repos '{"name":"no-issues","private":true}'
 api PATCH /repos/ada/no-issues '{"has_issues":false}'
 api POST /user/repos '{"name":"shared","private":true,"auto_init":true,"default_branch":"main"}'
 api PUT /repos/ada/shared/collaborators/ben '{"permission":"read"}'
+api POST /user/repos '{"name":"log","private":true,"auto_init":true,"default_branch":"main"}'
 echo "Gitea says: $(curl -fsS "http://127.0.0.1:$port/api/v1/version")"
 
 AGENITY_TEST_GITEA="http://127.0.0.1:$port" AGENITY_TEST_GITEA_TOKEN="$writes" AGENITY_TEST_GITEA_READS="$reads" AGENITY_TEST_GITEA_PASSWORD="$password" AGENITY_TEST_GITEA_GUEST="$guest" \

@@ -23,11 +23,12 @@ func (p theyAre) Several() bool           { return len(p) > 1 }
 func TestAYesHasAName(t *testing.T) {
 	r := planHouse(t)
 	r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace", "p-2": "Eve"})
+	waitsForAYes(t, r)
 	lead := someLead(t, r)
 	says := func(yes bool, who string) (Plan, error) { return r.AnswerPlan(lead, yes, "their words", who, 0, 0) }
 	proposes := func(before ...string) {
 		t.Helper()
-		if err := r.ProposePlan(lead, Plan{How: "x", Together: 4, USD: 3, Voices: before, By: "p-2", Heard: time.Now(), Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
+		if _, err := r.ProposePlan(lead, Plan{How: "x", Together: 4, USD: 3, Voices: before, By: "p-2", Heard: time.Now(), Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

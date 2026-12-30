@@ -1,7 +1,9 @@
 <!--
-  WsPlan: what waits for the person. An agent that has used its money stops, and a line lets the
-  person give it more. A lead has told them its plan in the conversation and waits for their
-  word there: one line under the top bar says so and shows the whole plan. Nothing is approved here.
+  WsPlan: the plans of the leads, and what waits for the person. A lead works by its plan from the
+  moment it has one: a line under the top bar says so and shows the whole plan, until the person has
+  read it or written to the lead. Another line says when a lead wants more than they have set, or, for
+  those who want to be asked first, that it waits for their word. That is said in the conversation, and
+  nothing is approved here. An agent that has used its money stops, and a line lets the person give it more.
 
   Props:
     sessions    as the workspace told them last
@@ -13,7 +15,12 @@
 
   let { sessions = [], onchanged } = $props();
 
+  const READ = 'ws-plans-read'; // lead → the time of its plan that was read here
+  let read = $state((() => { try { return JSON.parse(localStorage.getItem(READ)) || {}; } catch { return {}; } })());
+  const holds = (s) => s.plan?.state === 'approved' && !!s.plan.how;
+  const partly = (p) => p.state === 'waits' && !!p.before && p.before.at === p.at; // see Plan in plan.go
   let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
+  let begun = $derived(sessions.filter((s) => holds(s) && !s.plan.heard && read[s.name] !== s.plan.at));
   let lead = $state('');   // whose plan is open
   let shown = $state(null); // the plan as it was opened; the list is read again every few seconds
   let dialog = $state(null);
@@ -21,6 +28,7 @@
   const money = (n) => '$' + (n || 0).toFixed(2);
   const used = (s) => (s?.spent?.usd ?? 0) + (s?.spent_below?.usd ?? 0);
   const most = (s) => s.stat_sheet?.token_budget_usd ?? 0;
+  const limits = (p) => (p.agents?.length ? `at most ${p.together} ${p.together === 1 ? 'helper' : 'helpers'} at the same time` : 'alone') + (p.usd ? `, and at most ${money(p.usd)} in all` : '');
 
   let empty = $derived(sessions.filter((s) => most(s) > 0 && used(s) >= most(s)));
   let more = $state({});     // agent → the new sum that the person wrote
@@ -48,13 +56,19 @@
     lead = s.name;
     shown = $state.snapshot(s.plan);
   }
-  function close() { lead = ''; shown = null; }
+  function close() {
+    if (lead && shown.state === 'approved') {
+      read = { ...read, [lead]: shown.at };
+      try { localStorage.setItem(READ, JSON.stringify(read)); } catch {}
+    }
+    lead = ''; shown = null;
+  }
   $effect(() => { if (dialog && !dialog.open) dialog.showModal(); });
   // It is answered, or the lead proposed another one meanwhile: that one is shown.
   $effect(() => {
     if (!lead) return;
-    const now = waiting.find((s) => s.name === lead);
-    if (!now) close();
+    const now = sessions.find((s) => s.name === lead);
+    if (!now?.plan || now.plan.state !== 'waits' && !holds(now) || shown.state === 'waits' && holds(now)) close();
     else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
   });
 </script>
@@ -68,7 +82,18 @@
 
 {#each waiting as s (s.name)}
   <div class="plan-line" role="status" data-testid="plan-line">
-    <span><strong>{s.name}</strong> has a plan. Say yes in the conversation, or what should be different.</span>
+    {#if partly(s.plan)}
+      <span><strong>{s.name}</strong> works, and wants more than you have set: {limits(s.plan)}. Say yes in the conversation, or what should be different.</span>
+    {:else}
+      <span><strong>{s.name}</strong> has a plan. Say yes in the conversation, or what should be different.</span>
+    {/if}
+    <button type="button" onclick={() => open(s)}>Read the plan</button>
+  </div>
+{/each}
+
+{#each begun as s (s.name)}
+  <div class="plan-line" role="status" data-testid="plan-begun">
+    <span><strong>{s.name}</strong> works by a plan, {limits(s.plan)}. If something should be different, say so in the conversation.</span>
     <button type="button" onclick={() => open(s)}>Read the plan</button>
   </div>
 {/each}
@@ -100,6 +125,7 @@
       {/if}
       {#if shown.agents?.length}<p class="how">At most {shown.together} {shown.together === 1 ? 'helper' : 'helpers'} at the same time{shown.usd ? `, and ${money(shown.usd)} in all` : ''}.</p>
       {:else if shown.usd}<p class="how">At most {money(shown.usd)}.</p>{/if}
+      {#if partly(shown)}<p class="how" data-testid="until-yes">Until you say yes it works on {limits(shown.before)}.</p>{/if}
       {#if shown.usd}<p class="note">{money(used(sessions.find((s) => s.name === lead)))} are used so far. When the money is used up, all of them stop asking their models.</p>{/if}
       {#if shown.uncounted?.length}<p class="note" data-testid="uncounted">{shown.uncounted.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.</p>{/if}
       <div class="row"><button type="button" onclick={close}>Close</button></div>

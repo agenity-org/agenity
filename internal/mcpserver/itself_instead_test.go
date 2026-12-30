@@ -67,11 +67,11 @@ func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 		return s.AnswersInstead(ctx, "Who you are", "[the person] Tell the shop")
 	}
 
-	next = []string{says("", "projects {}", `pass_on {"to":"@ann","text":"Sell socks."}`, `delete_agent {"name":"ann"}`), says("<think>so</think>\nI have told ann.")}
+	next = []string{says("", "projects {}", `pass_on {"to":"@ann","text":"Sell socks.","quote":"Tell the shop"}`, `delete_agent {"name":"ann"}`), says("<think>so</think>\nI have told ann.")}
 	if words, err := answer(t.Context()); words != "I have told ann." || err != nil {
 		t.Fatalf("it says %q, %v", words, err)
 	}
-	if a, b := <-n.asked, <-n.asked; a != "projects" || b != "pass_on|ann|Sell socks." || len(n.asked) != 0 {
+	if a, b := <-n.asked, <-n.asked; a != "projects" || b != "pass_on|ann|Sell socks.|Tell the shop" || len(n.asked) != 0 {
 		t.Errorf("it has used %s and %s, and %d more", a, b, len(n.asked))
 	}
 	first, second := asked[0], asked[1]

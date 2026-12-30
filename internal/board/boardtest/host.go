@@ -17,7 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Issue is one of the stand-in, in no server's form.
@@ -29,7 +31,10 @@ type Issue struct {
 	Labels      []string
 	Assignees   []string
 	Comments    []string
-	Reason    string // why GitHub says that it was closed, "completed" when it is empty
+	Reason      string // why GitHub says that it was closed, "completed" when it is empty
+
+	Created, Updated, Ended time.Time // with a Clock
+	lost                    bool
 }
 
 // Host is a server with one private repository, ada/app.
@@ -48,7 +53,10 @@ type Host struct {
 	Guests map[string]string // the name by the token
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
+	Clock  func() time.Time  // see history.go
+	Bare   bool              // the repository has no commit yet
 
+	held   atomic.Value // see Hold
 	mu     sync.Mutex
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
@@ -60,6 +68,8 @@ type Host struct {
 	forks  map[string]fork // by the name of the owner
 	own    fork            // the branches of the repository itself
 	pushed int             // commits
+
+	happened []happening
 }
 
 // People are those who work in the repository.
@@ -84,6 +94,7 @@ func (h *Host) Repo() string { return h.URL + "/ada/app" }
 func (h *Host) Add(i Issue) *Issue {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	defer h.remember(h.snapshot())
 	i.Number = len(h.issues) + 1
 	h.issues = append(h.issues, &i)
 	for _, l := range i.Labels {
@@ -137,6 +148,9 @@ func (h *Host) Fail(status int) {
 	h.down = status
 }
 
+// Hold keeps each answer back until a channel is closed, nil for not any more.
+func (h *Host) Hold(until <-chan struct{}) { h.held.Store(until) }
+
 func (h *Host) label(name string) int {
 	at := slices.IndexFunc(h.labels, func(l string) bool { return strings.EqualFold(l, name) })
 	if at < 0 {
@@ -179,12 +193,16 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
+		<-until
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.came++
 	body, _ := io.ReadAll(r.Body)
 	a := answer{w: w, kind: h.Kind}
 	if r.Method != http.MethodGet {
+		defer h.remember(h.snapshot())
 		h.asked = append(h.asked, strings.TrimSpace(r.Method+" "+strings.TrimPrefix(r.URL.EscapedPath(), base[h.Kind])+" "+string(body)))
 	}
 	if h.down != 0 {
@@ -234,6 +252,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.no(403)
 		return
 	}
+	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
+		a.say(201, map[string]any{"id": 1})
+		return
+	}
 	if h.Off {
 		a.no(map[string]int{"github": 410, "gitlab": 403, "gitea": 404}[h.Kind])
 		return
@@ -253,9 +275,20 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		issue = h.issues[number-1]
+		if issue = h.issues[number-1]; issue.lost {
+			a.no(404)
+			return
+		}
 	}
 	last, _ := url.PathUnescape(m[3])
+	switch {
+	case h.Kind == "github" && issue == nil && last == "events":
+		a.say(200, page(r, "per_page", 100, h.eventsOfAll()))
+		return
+	case h.Kind == "gitea" && issue != nil && last == "timeline":
+		a.say(200, page(r, "limit", h.Largest, h.timeline(r, issue)))
+		return
+	}
 	switch h.Kind {
 	case "github":
 		h.github(a, r, issue, m[2], last, sent)
@@ -301,15 +334,20 @@ func (h *Host) ListStands() {
 }
 
 // list has the newest issues first, as all three do.
-func (h *Host) list(state, open string, pulls bool) (found []*Issue) {
+func (h *Host) list(r *http.Request, open string, pulls bool) (found []*Issue) {
+	state := r.URL.Query().Get("state")
 	issues := h.issues
 	if h.before != nil {
 		issues = h.before
 	}
 	for _, i := range slices.Backward(issues) {
-		if (state == "all" || i.Closed == (state != open)) && (pulls || !i.Pull) {
+		if (state == "all" || i.Closed == (state != open)) && (pulls || !i.Pull) && !i.lost &&
+			since(r, map[string]string{"gitlab": "updated_after"}[h.Kind], i.updated()) && since(r, "since", i.updated()) {
 			found = append(found, i)
 		}
+	}
+	if q := r.URL.Query(); q.Get("direction") == "asc" || h.Kind == "gitlab" && q.Get("sort") == "asc" {
+		slices.Reverse(found)
 	}
 	return found
 }
@@ -319,10 +357,10 @@ const closedAt = "2026-12-03T10:00:00Z"
 // hub is an issue as GitHub and Gitea write it.
 func (h *Host) hub(i *Issue) map[string]any {
 	to := map[string]any{"number": i.Number, "title": i.Title, "body": i.Text, "state": "open", "html_url": fmt.Sprintf("%s/issues/%d", h.Repo(), i.Number),
-		"user": person(h.Kind, "grace"), "labels": h.hubLabels(i.Labels), "comments": len(i.Comments), "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}
+		"user": person(h.Kind, "grace"), "labels": h.hubLabels(i.Labels), "comments": len(i.Comments), "created_at": i.created(), "updated_at": i.updated()}
 	to["closed_at"] = nil
 	if i.Closed {
-		to["state"], to["closed_at"] = "closed", closedAt
+		to["state"], to["closed_at"] = "closed", when(i.Ended, closedAt)
 		if h.Kind == "github" {
 			to["state_reason"] = cmp.Or(i.Reason, "completed")
 		}
@@ -393,7 +431,7 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet: // "GitHub's REST API considers every pull request an issue"
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r.URL.Query().Get("state"), "open", true)) {
+		for _, i := range page(r, "per_page", 100, h.list(r, "open", true)) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)
@@ -455,10 +493,10 @@ func (i *Issue) run(text string) string {
 func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map[string]any) {
 	write := func(i *Issue) map[string]any {
 		to := map[string]any{"id": 9000 + i.Number, "iid": i.Number, "title": i.Title, "description": i.Text, "state": "opened", "web_url": fmt.Sprintf("%s/-/issues/%d", h.Repo(), i.Number),
-			"author": person("gitlab", "grace"), "user_notes_count": len(i.Comments), "created_at": "2026-12-01T10:00:00.000Z", "updated_at": "2026-12-02T10:00:00.000Z"}
+			"author": person("gitlab", "grace"), "user_notes_count": len(i.Comments), "created_at": i.created(), "updated_at": i.updated()}
 		to["closed_at"] = nil
 		if i.Closed {
-			to["state"], to["closed_at"] = "closed", closedAt
+			to["state"], to["closed_at"] = "closed", when(i.Ended, closedAt)
 		}
 		labels, assignees := []any{}, []any{}
 		for _, l := range i.Labels {
@@ -477,7 +515,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r.URL.Query().Get("state"), "opened", false)) {
+		for _, i := range page(r, "per_page", 100, h.list(r, "opened", false)) {
 			all = append(all, write(i))
 		}
 		a.say(200, all)
@@ -537,8 +575,9 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	}
 }
 
-// gitea is as version 1.21 answers, the one that Agenity can start itself: a label is
-// given by its number alone. https://gitea.com/swagger.v1.json, https://codeberg.org/swagger.v1.json
+// gitea is as version 1.21 answers, the oldest one that Agenity works with: a label is given
+// by its number alone. The one that Agenity starts itself takes that too.
+// https://gitea.com/swagger.v1.json, https://codeberg.org/swagger.v1.json
 func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sent map[string]any) {
 	switch {
 	case i == nil && part == "/assignees" && r.Method == http.MethodGet: // "Return all users that have write access and can be assigned to issues"
@@ -559,7 +598,7 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		a.say(201, map[string]any{"id": len(h.labels) + 100, "name": name, "color": "00aabb"})
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "limit", h.Largest, h.list(r.URL.Query().Get("state"), "open", r.URL.Query().Get("type") != "issues")) {
+		for _, i := range page(r, "limit", h.Largest, h.list(r, "open", r.URL.Query().Get("type") != "issues")) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)

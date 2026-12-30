@@ -8,6 +8,7 @@ adapter: claude-code
 command: {binary: /usr/bin/claude, args: [--dangerously-skip-permissions]}
 speaks: [own]
 helpers: true
+memory_mib: 300 # 80 in its first ten minutes, 250 after eight hours of real work
 sign_in: {from: claude-oauth} # Claude Code keeps it itself
 model: {arg: --model}
 prompt_arg: --append-system-prompt
@@ -23,6 +24,7 @@ adapter: codex
 command: {binary: /usr/local/bin/codex, args: [--dangerously-bypass-approvals-and-sandbox, --dangerously-bypass-hook-trust, --no-alt-screen]}
 speaks: [own]
 helpers: true
+memory_mib: 160 # 90 in its first ten minutes; nobody has measured hours of real work
 sign_in: {from: chatgpt} # Codex keeps it itself
 model: {arg: --model}
 briefing: .codex/AGENTS.md
@@ -41,7 +43,7 @@ command: {binary: /usr/local/bin/opencode, args: [--standalone]}
 speaks: [openai-chat, anthropic-messages, gemini]
 any_source: true
 helpers: true
-memory_mib: 600
+memory_mib: 600 # 570 in its first ten minutes
 keys:
   - {env: GROQ_API_KEY, from: groq-api}
   - {env: CEREBRAS_API_KEY, from: cerebras-api}

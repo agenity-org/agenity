@@ -79,6 +79,13 @@ spec:
               value: /var/run/agenity/pods/token
             - name: AGENITY_LINE_URL
               value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
+            {{- if include "chepherd.accountClaims" . }}
+            - name: AGENITY_PODS_SIGN_INS
+              value: account
+            {{- else if include "chepherd.signIns" . }}
+            - name: AGENITY_PODS_SIGN_INS
+              value: "yes"
+            {{- end }}
             {{- end }}
             {{- if .Values.voice.small.enabled }}
             - name: AGENITY_VOICE_SMALL_URL
@@ -100,6 +107,10 @@ spec:
           volumeMounts:
             - name: state
               mountPath: {{ $state }}
+            {{- if include "chepherd.signIns" . }}
+            - name: sign-ins
+              mountPath: {{ $state }}/claude-accounts
+            {{- end }}
             {{- if .Values.register.files }}
             - name: register
               mountPath: /etc/agenity/register
@@ -131,6 +142,11 @@ spec:
         - name: register-keys
           secret:
             secretName: {{ . }}
+        {{- end }}
+        {{- with include "chepherd.signIns" . }}
+        - name: sign-ins
+          persistentVolumeClaim:
+            claimName: {{ . }}
         {{- end }}
         {{- if .Values.elsewhere.kubernetes.enabled }}
         - name: pods-token

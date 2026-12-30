@@ -13,6 +13,7 @@ import (
 // TestAnAgentCannotSayYes: An agent shows its own credential to the door of the person, and asks the tools for it.
 func TestAnAgentCannotSayYes(t *testing.T) {
 	h := newHousehold(t)
+	asksFirst(t, h, true)
 	h.person.AuthToken = "the-token-of-the-person"
 	door := httptest.NewServer(h.person.Handler()) // the whole door, as the daemon serves it
 	t.Cleanup(door.Close)

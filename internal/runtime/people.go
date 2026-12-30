@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Who the people are says internal/people (docs/adr/0029). Here a person is an ID, and "" is the first
@@ -31,7 +32,7 @@ func (r *Runtime) NameOfPerson(id string) string {
 	r.itself.mu.Lock()
 	p := r.itself.people
 	r.itself.mu.Unlock()
-	if p == nil || !p.Several() {
+	if p == nil || id == NoPerson || !p.Several() {
 		return ""
 	}
 	return p.NameOf(id)
@@ -179,11 +180,26 @@ func (s savedSpec) throughOf() (all []string) {
 
 // ─── who said yes ────────────────────────────────────────────────
 
+// hears notes that somebody has written to the lead since it proposed the plan.
+func (p *Plan) hears(person string) {
+	if p.Heard.IsZero() {
+		p.Heard = time.Now().UTC()
+	} else if len(p.Voices) == 0 {
+		p.Voices = []string{""} // a version before has heard the first person, and there was no other
+	}
+	if !slices.Contains(p.Voices, person) {
+		p.Voices = append(slices.Clone(p.Voices), person)
+	}
+}
+
 // whoAnswers is who has answered a plan. Of several who have written to the lead since it proposed the plan, the lead
 // says who it was, by the name that stands at the message: it can name nobody else.
 func (r *Runtime) whoAnswers(p *Plan, named string) (string, error) {
 	switch len(p.Voices) {
 	case 0:
+		if p.Heard.IsZero() {
+			return NoPerson, nil // the lead notes a no, or fewer helpers, and nobody has written to it
+		}
 		return "", nil // in a version before there was only the first person
 	case 1:
 		return p.Voices[0], nil

@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -25,13 +26,20 @@ import (
 // This test program is the container too: with asContainer it does what `agenity elsewhere`
 // does, and with asFirst what that does as the first process of a container. The git of an
 // agent runs it as `agenity git-login`.
-const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
+const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
 func TestMain(m *testing.M) {
 	switch {
+	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go
+		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stderr))
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
 		if err := Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case os.Getenv(asAgenity) != "":
+		if err := Execute(); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)

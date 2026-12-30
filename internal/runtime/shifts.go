@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -473,6 +474,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		_ = r.changeLocked(changed{agents: append(begin, pause...)}) // what is not saved is saved with the next change
 		off := r.shifts.Off
 		r.mu.Unlock()
+		r.limit(ledger.LimitReached, pause)
 		if len(begin) > 0 {
 			r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s is nearly used up: %s hand over", nameIn(all, account), namesOf(begin))})
 		}
@@ -543,14 +545,14 @@ func (r *Runtime) sayTo(d *desired, text string) {
 func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 	r.mu.Lock()
 	var c changed
-	var goOn []*desired
+	var goOn, wait []*desired
 	for _, d := range r.desired {
 		h := halted[d.id]
 		switch {
 		case d.led != "":
 		case d.rests == nil && h != nil && h.Kind == HaltLimit && d.shift == nil:
 			d.rests = h.Until
-			c.agents = append(c.agents, d)
+			c.agents, wait = append(c.agents, d), append(wait, d)
 		case d.rests != nil && !d.rests.After(now) && h == nil && d.state == stateRuns && r.sessions[r.byName[d.spec.Name]] != nil:
 			d.rests = nil
 			if d.shift != nil && d.shift.Next == "" { // nothing had room for the next one
@@ -564,6 +566,8 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 		_ = r.changeLocked(c)
 	}
 	r.mu.Unlock()
+	r.limit(ledger.LimitReached, wait)
+	r.limit(ledger.LimitReset, goOn)
 	for _, d := range goOn {
 		if !r.isToldToGoOn(d) {
 			r.sayTo(d, goOnText)
@@ -930,7 +934,10 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		n.spec.AgentSlug, n.spec.StatSheet.ModelTier, n.spec.Skills, n.spec.AgentArgs = other.Program, other.Model, other.Skills, nil
 	}
 	n.took.Text = r.helperText(n)
-	if n.plan = d.plan; n.plan != nil { // a lead that did not run
+	if d.plan != nil { // a lead that does not run, or has not come back yet: this one is the next all the same
+		plan := *d.plan
+		plan.Term++
+		n.plan = &plan
 		n.took.Text += r.leadStands(d)
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
@@ -944,6 +951,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	}
 	r.mu.Unlock()
 	if err == nil && session != "" {
+		r.hearsUse(d)
 		if err := r.stop(name, session); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 		}
@@ -952,6 +960,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	if err != nil {
 		return // nothing changed, and it is tried again
 	}
+	r.handsOver(d, n, reason(to))
 	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account)), Meta: map[string]any{"name": name}})
 	if !made {
 		r.measured(now.Sub(asked))
@@ -1002,7 +1011,7 @@ func (r *Runtime) startsNow(n *desired) {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.start(name, false); err != nil {
+	} else if _, err := r.StartNow(name, false, false); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()
@@ -1032,6 +1041,7 @@ func (r *Runtime) noRoomFor(d *desired, now time.Time, all []room) {
 		return
 	}
 	if reset.After(now) {
+		r.limit(ledger.LimitReached, []*desired{d})
 		r.pause([]*desired{d}, account, reset, all, off, map[string]*Halt{d.id: {}})
 	} else {
 		r.sayTo(d, goOnText)
@@ -1238,6 +1248,7 @@ func (r *Runtime) TakeOver(by Caller) (say string, err error) {
 	}
 	name, last, account, before, program := n.spec.Name, old.spec.Name, n.spec.ClaudeAccount, old.spec.ClaudeAccount, old.spec.AgentSlug
 	r.mu.Unlock()
+	r.handsOver(old, n, reason(to))
 	if !made {
 		r.measured(time.Since(asked))
 	}

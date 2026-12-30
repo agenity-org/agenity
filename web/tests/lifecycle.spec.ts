@@ -43,6 +43,32 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(page.locator('.srow')).toHaveCount(api.sessions.length);
   }
 
+  test('a stopped agent for which there is no memory', async ({ page }) => {
+    const says = 'This installation is too small for one more agent, because all its agents share one memory. Six agents run, and 210 MB of memory are left beside what they need. One more needs 370 MB.';
+    api.sessions = [agent('one', { live: false, coming_back: { state: 'stopped' } }), agent('three')];
+    api.noMemory = { error: `${says} Until then, stop one that has finished and start this one.`, anyway: false };
+    api.memoryLow = 'The memory here is nearly used up.';
+    await open(page);
+    await expect(page.getByRole('status').filter({ hasText: 'The memory here is nearly used up.' })).toBeVisible();
+    await pick(page, 'one', 'Start');
+    await expect(page.getByRole('status').filter({ hasText: says })).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+
+    api.noMemory = { error: `${says} Until then, stop one that has finished, or start this one all the same: then all of them get slower.`, anyway: true };
+    api.memoryLow = '';
+    await pick(page, 'one', 'Start');
+    await expect(question(page)).toContainText('then all of them get slower');
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(row(page, 'one')).toContainText('Stopped');
+    await pick(page, 'one', 'Start');
+    await question(page).getByRole('button', { name: 'Start it anyway' }).click();
+    await expect(row(page, 'one')).not.toContainText('Stopped');
+    await expect(page.getByText('The memory here is nearly used up.')).toHaveCount(0);
+    const start = 'POST /api/v1/sessions/one/start';
+    expect(calls()).toEqual([start, start, start, start]);
+    expect(api.asked.filter((a) => a.endsWith('/sessions/one/start?anyway=true'))).toHaveLength(1);
+  });
+
   test('a stopped agent stays in the list, grey, and is started again', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);

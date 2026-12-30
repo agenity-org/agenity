@@ -1,6 +1,7 @@
 # 0013: A yes is a word in the conversation
 
-- Status: accepted, 29 December 2026. It changes points 2 and 3 of [0003](0003-a-lead-decides-a-person-approves-once.md)
+- Status: accepted, 29 December 2026. It changes points 2 and 3 of [0003](0003-a-lead-decides-a-person-approves-once.md). Since
+  [0028](0028-a-lead-decides-and-goes-on.md) point 2 holds only for whoever wants to be asked first, and for what goes beyond a limit
 - Patterns: policy apart from judgement; a guard at the trust boundary; graceful degradation
 
 ## The problem

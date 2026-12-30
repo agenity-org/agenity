@@ -23,6 +23,7 @@
     "own"
    ],
    "helpers": true,
+   "memory_mib": 300,
    "installed": true,
    "providers": {
     "claude": "own"
@@ -36,6 +37,7 @@
     "own"
    ],
    "helpers": true,
+   "memory_mib": 160,
    "installed": true,
    "providers": {
     "chatgpt": "own"

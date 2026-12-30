@@ -23,7 +23,10 @@ type Setup struct {
 	GitAccount string   `json:"git_account,omitempty"` // the account that is offered first
 	Finished   bool     `json:"finished,omitempty"`
 	Together   int      `json:"together,omitempty"` // helpers of one lead at the same time; 0: nobody set it
-	About      string   `json:"about,omitempty"`    // what every agent has to know about this place, see environment.go
+	// AskFirst: a person wants to say yes before each bigger work. Else a plan holds at once as far
+	// as it stays inside what they have set, see plan.go.
+	AskFirst bool   `json:"ask_first,omitempty"`
+	About    string `json:"about,omitempty"` // what every agent has to know about this place, see environment.go
 	// NoSkillChecks: a person does not want that a new model is measured by itself, see skill_fit.go.
 	NoSkillChecks bool `json:"no_skill_checks,omitempty"`
 	// Itself is on what Agenity itself answers, nil while nobody has chosen. See itself_choice.go.
@@ -54,6 +57,11 @@ func readSetup(stateDir string) (s Setup, err error) {
 // places and for the others.
 func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
 	return r.changeSetup(func(s *Setup) error { return r.setupWith(s, places, gitAccount, finished, together, about) })
+}
+
+// AskFirst says whether a lead waits for a yes before bigger work.
+func (r *Runtime) AskFirst(on bool) error {
+	return r.changeSetup(func(s *Setup) error { s.AskFirst = on; return nil })
 }
 
 // CheckSkills says whether a new model is measured by itself.

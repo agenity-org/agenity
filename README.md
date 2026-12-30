@@ -10,7 +10,7 @@
 ## What it does
 
 - **Runs agents.** Each agent is a real command-line agent in its own terminal. With podman and the agent image (`make agent-image`), each one runs in its own container.
-- **Lets one of them lead.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and begins. A role is a responsibility, from Product Owner to Finance Manager: a small piece of work the lead does alone, with all of them, and for a big one it starts helpers and gives roles away. For more than three helpers it asks you in the conversation. Helpers come and go as the work needs them, and Agenity holds the limits that you set.
+- **Lets one of them lead.** Give a lead a goal instead of a task. It reads your repository, looks at the programs, models and accounts that you have, and begins. A role is a responsibility, from Product Owner to Finance Manager: a small piece of work the lead does alone, with all of them, and for a big one it starts helpers and gives roles away. What you left open it decides and tells you, and you change it with a word. It asks only before it goes beyond a limit that you set, or before all bigger work when you want that. Helpers come and go as the work needs them, and Agenity holds the limits that you set.
 - **Keeps projects apart.** Several projects run side by side. The agents of one see and reach only each other; what one project wants of another goes through Agenity itself.
 - **Tells them where they are.** Each agent gets a briefing on its program and model: its roles, the skills that help this model, the place, the repository, the tools, and what you wrote about it all.
 - **Lets them talk.** An agent sends a message to a peer with a tool call. The peer gets a short knock in its terminal, reads the task and answers. Messages follow the [A2A](https://a2a-protocol.org) protocol.
@@ -234,7 +234,7 @@ Good for demos and internal use. Known limits:
 | `mobile/` | The phone app, and the Go code of its line |
 | `relay/` | A relay for `agenity rc` |
 | `deploy/chart/` | A Helm chart |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [design system](docs/DESIGN-SYSTEM.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [look of the page](docs/adr/0034-one-look-and-one-frame.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 
 Run the tests with `go test -count=1 ./...`. The end-to-end tests also need podman and the agent image.
 

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -17,7 +18,7 @@ import (
 
 var podsSettings = pods.Settings{Say: log.Printf}
 
-var podsListen, podsFrom string
+var podsListen, podsFrom, podsAskCPU string
 
 var podsCmd = &cobra.Command{
 	Use:    "pods",
@@ -36,15 +37,30 @@ func init() {
 	f.StringSliceVar(&s.Images, "image", nil, "another image that an order may name; more than once for more")
 	f.IntVar(&s.CPUs, "most-cpus", 4, "the most processors for one Pod")
 	f.IntVar(&s.MemoryMiB, "most-memory", 8192, "the most memory for one Pod, in MB")
+	f.StringVar(&podsAskCPU, "ask-cpu", "500m", "the processors that the cluster keeps for an agent. It can use up to its most")
+	f.IntVar(&s.AskMemoryMiB, "ask-memory", 1024, "the memory that the cluster keeps for an agent, in MB. It can use up to its most")
 	f.StringVar(&s.Disk, "most-disk", "10Gi", "the most disk space for one Pod")
 	f.IntVar(&s.Pods, "most-pods", 20, "the most Pods at the same time")
 	f.StringSliceVar(&s.PullSecrets, "pull-secret", nil, "a Secret with which the cluster fetches the images")
+	f.StringVar(&s.SignIns, "sign-ins", "", "the claim of the volume with the sign-ins of Claude, one folder for each account")
+	f.StringToStringVar(&s.Beside, "beside", nil, "the labels of the Pod of Agenity, when that volume can be on one node only")
+	f.BoolVar(&s.Accounts, "account-claims", false, "instead of that volume each account of Claude gets a claim of its own, which this program makes. All agents of the account run on one node")
+	f.StringVar(&s.AccountClass, "account-class", "", "the storage class of these claims, empty for that of the cluster")
+	f.StringVar(&s.AccountSize, "account-size", "1Gi", "the size of each of these claims")
 	rootCmd.AddCommand(podsCmd)
 }
 
 func runPods() error {
 	if podsFrom == "" || podsSettings.AgentImage == "" {
 		return errors.New("--from and --agent-image are needed: the Helm chart gives them")
+	}
+	var err error
+	if podsSettings.AskMilliCPU, err = pods.Millis(podsAskCPU); err != nil {
+		return fmt.Errorf("--ask-cpu: %w", err)
+	} else if podsSettings.AskMemoryMiB < 1 {
+		return errors.New("--ask-memory: write 1 or more")
+	} else if podsSettings.Accounts && podsSettings.SignIns != "" {
+		return errors.New("--account-claims and --sign-ins are two ways for the same thing: choose one")
 	}
 	cluster, own, err := pods.InCluster()
 	if err != nil {

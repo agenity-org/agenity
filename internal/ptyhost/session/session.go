@@ -193,6 +193,9 @@ type Spec struct {
 	// attach — see products/sandbox/docs/user-journey.md Scene 6
 	// "Mobile handoff".
 	RingBytes int
+	// After is by how many steps of nice(2) the program, and all that it starts, comes after
+	// this process when both want the processor. 0: it has the same priority. Only on Linux.
+	After int
 }
 
 // Program is what runs in the terminal of a session: a child of this process (New), or a
@@ -254,7 +257,17 @@ func New(id string, spec Spec) (*Session, error) {
 		cmd.Dir = spec.Cwd
 	}
 
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: spec.Rows, Cols: spec.Cols})
+	var f *os.File
+	start := func() (err error) {
+		f, err = pty.StartWithSize(cmd, &pty.Winsize{Rows: spec.Rows, Cols: spec.Cols})
+		return err
+	}
+	var err error
+	if spec.After > 0 {
+		err = after(spec.After, start)
+	} else {
+		err = start()
+	}
 	if err != nil {
 		return nil, err
 	}

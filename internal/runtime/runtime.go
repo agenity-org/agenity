@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -311,7 +312,8 @@ type Grant struct {
 
 // Runtime is the chepherd state authority.
 type Runtime struct {
-	mu sync.Mutex
+	mu      sync.Mutex
+	counted atomic.Int64 // the agents that run, see Count
 
 	// live process handles (not persisted)
 	sessions map[string]*session.Session // by ID
@@ -333,7 +335,8 @@ type Runtime struct {
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
-	memory        func() (free int64, known bool) // for tests; see freeMemory
+	memory        func() memoryLeft // for tests; see memoryNow
+	memoryLow     bool              // see lookAtMemory
 	shepherdLoops map[string]func(*session.Session)
 
 	// gitAccess looks up what an agent with SpawnSpec.GitAccess gets.
@@ -391,12 +394,15 @@ type Runtime struct {
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
+	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
 	loaded     time.Time  // when this Agenity read its agents
-	saidAlive  time.Time  // when it said last that it runs
+	lastEnd    string     // what is known of the end of the one before, for the person
+	saidAlive  time.Time  // when it said last that it runs, and how
+	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
@@ -963,6 +969,7 @@ func (r *Runtime) orphanReaperLoop() {
 	defer ticker.Stop()
 	for range ticker.C {
 		r.reapOnce(context.Background())
+		r.lookAtMemory()
 	}
 }
 
@@ -1062,9 +1069,11 @@ type SpawnSpec struct {
 	use        useNote // where Claude Code of this start notes how full its subscription is
 	tookOver   string  // the part of its briefing about the work that it goes on with, see shift_text.go
 
-	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
-	// approved it. See plan.go.
-	Goal string
+	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
+	// allows. See plan.go.
+	Goal      string
+	asksFirst bool    // it waits for a yes before bigger work, see Setup.AskFirst
+	named     float64 // the money that the person has named for the goal, see Named
 
 	// Where is the place in which it runs, by its ID in the register. "" is this installation.
 	Where     string
@@ -1076,6 +1085,9 @@ type SpawnSpec struct {
 
 	itself bool   // it is Agenity itself, see itself.go
 	with   string // then: whose conversation it is, see people.go
+
+	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
+	Anyway bool
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -1123,8 +1135,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.ByPerson && spec.desired == nil {
 		spec.Skills = r.skillsThatFit(spec)
 	}
-	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
-		spec.StatSheet.TokenBudgetUSD = firstUSD
+	if spec.Goal != "" {
+		spec.named = spec.StatSheet.TokenBudgetUSD
+		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, firstUSD)
 	}
 	if spec.Where == "here" {
 		spec.Where = "" // one word for it from here on, also in what is saved
@@ -1401,6 +1414,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Env:       spawnEnv,
 		Cwd:       dir,
 		RingBytes: spec.RingBytes,
+		After:     r.after(d.id),
 	})
 	if err != nil {
 		made(nil)
@@ -2112,6 +2126,29 @@ func (r *Runtime) List() []*SessionInfo {
 	return runs
 }
 
+// Count is how many run, as in List. It waits for nobody: while somebody works with the state, it
+// is the last number. The check of the cluster asks for it, and ends the daemon when no answer
+// comes.
+func (r *Runtime) Count() int {
+	if r.mu.TryLock() {
+		n := 0
+		for _, info := range r.info {
+			if info.AgentID != itselfID {
+				n++
+			}
+		}
+		r.counted.Store(int64(n))
+		r.mu.Unlock()
+	}
+	return int(r.counted.Load())
+}
+
+// HoldForTest works with the state until release is called, so that everybody else waits.
+func (r *Runtime) HoldForTest() (release func()) {
+	r.mu.Lock()
+	return r.mu.Unlock
+}
+
 // Agents are the ones that run, as in List, and the ones that should and do not, as
 // in Waiting, at one moment: nobody who starts meanwhile is missing.
 func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
@@ -2398,6 +2435,10 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	}
 	info.StatSheet = info.StatSheet.with(patch)
 	if d := r.desired[info.AgentID]; d != nil {
+		if usd := patch.TokenBudgetUSD; d.plan != nil && usd > 0 && usd != d.spec.StatSheet.TokenBudgetUSD {
+			p := *d.plan
+			p.Named.USD, d.plan = usd, &p // the person has named it
+		}
 		d.spec.StatSheet = d.spec.StatSheet.with(patch)
 		r.saveLocked(d)
 	}
@@ -2584,6 +2625,7 @@ func (r *Runtime) Stop(name string) error { return r.StopFor("operator", name) }
 
 // StopFor is Stop for the caller, an agent or the person.
 func (r *Runtime) StopFor(caller, name string) error {
+	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
@@ -2643,6 +2685,7 @@ func (r *Runtime) stop(name, only string) error {
 	// fired the container removal. Both cases are now diagnosable from
 	// stderr.
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: enter Runtime.Stop\n", name)
+	r.hearsLast(name)
 	r.mu.Lock()
 	id := r.byName[name]
 	info, err := r.agentLocked(name)
@@ -2936,17 +2979,14 @@ type claudeExtras struct {
 // talksIn is the folder whose .claude has the conversations of a claude-code.
 func (info *SessionInfo) talksIn() string { return cmp.Or(info.claudeHome, info.AgentHomeDir) }
 
-func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
-	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
-		return claudeExtras{}
-	}
+// talkOf is the file with the conversation of a claude-code, "" when there is none.
+func (r *Runtime) talkOf(info *SessionInfo) string {
 	var bestPath string
 	var bestMod time.Time
 	for _, dir := range talkDirs(info.talksIn(), info.Cwd, info.folder) {
 		if info.ClaudeUUID != "" {
 			if path := filepath.Join(dir, info.ClaudeUUID+".jsonl"); r.isFile(path) == nil {
-				bestPath = path
-				break
+				return path
 			}
 			continue
 		}
@@ -2963,6 +3003,14 @@ func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
 			}
 		}
 	}
+	return bestPath
+}
+
+func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
+	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
+		return claudeExtras{}
+	}
+	bestPath := r.talkOf(info)
 	if bestPath == "" {
 		return claudeExtras{}
 	}
@@ -3112,15 +3160,24 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true) }
+func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true, false) }
 
-func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
+func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
 	}
 	defer release()
 	info := agents[0]
+	if info.Exited && info.Where == "" { // else it gives back what the next one takes
+		m := r.memoryNow()
+		r.mu.Lock()
+		no := r.noMemoryLocked(m, info.AgentSlug, 1, r.desired[info.AgentID])
+		r.mu.Unlock()
+		if no != nil && !(anyway && no.Anyway) {
+			return nil, no
+		}
+	}
 	spec, err := r.specAgain(&info)
 	spec.goesOn = goesOn
 	if err == nil {

@@ -193,7 +193,7 @@ func TestAMessageSaysWhoWroteIt(t *testing.T) {
 	h.writes(h.ada(), "ann", "begin")
 	h.writes(h.grace(), runtime.Itself, "tell the shop to sell socks")
 	h.hears("[the person] tell the shop to sell socks")
-	_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", false)
+	_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", nil, false)
 	h.works("the word of Grace", err)
 	h.ends("The shop has it.")
 	const passed = "tell the shop to sell socks\n\n(Agenity passed this on, in short: Sell socks.)"
@@ -246,7 +246,7 @@ func TestWhatWaitsForAnAgentStaysWithItsPerson(t *testing.T) {
 		t.Helper()
 		h.writes(token, runtime.Itself, text)
 		h.hears("[the person] " + text)
-		_, err := h.above.PassOn(t.Context(), "ann", short, false)
+		_, err := h.above.PassOn(t.Context(), "ann", short, nil, false)
 		h.works(text, err)
 		h.ends("It waits.")
 	}
@@ -289,7 +289,7 @@ func TestNothingGoesOnForSomebodyWhoIsOut(t *testing.T) {
 	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true} }
 	h.writes(h.grace(), runtime.Itself, "delete the shop")
 	h.hears("[the person] delete the shop")
-	_, err = h.above.PassOn(t.Context(), "ann", "Delete it.", false)
+	_, err = h.above.PassOn(t.Context(), "ann", "Delete it.", nil, false)
 	h.works("her word", err)
 	h.writes(h.grace(), runtime.Itself, "and quickly")
 
@@ -404,7 +404,7 @@ func TestATerminalSaysWhoTypes(t *testing.T) {
 	h := theTwo(t, "link")
 	h.begins("shop", "ann", "Sell socks")
 	_, info := h.rt.Get("ann")
-	if err := h.rt.ProposePlan(runtime.Caller{ID: info.AgentID, Name: "ann"}, runtime.Plan{How: "I do it alone."}); err != nil {
+	if _, err := h.rt.ProposePlan(runtime.Caller{ID: info.AgentID, Name: "ann"}, runtime.Plan{How: "I do it alone."}); err != nil {
 		t.Fatal(err)
 	}
 	door := httptest.NewServer(h.person.Handler())

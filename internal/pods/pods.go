@@ -24,17 +24,31 @@ import (
 
 // Settings are those of whoever runs the installation. No order changes them.
 type Settings struct {
-	Namespace   string   // of this program, and of its Pods
-	Owner       string   // the name of the installation: it knows its Pods by it
-	AgentImage  string   // of an order without an image
-	Images      []string // that an order may name
-	CPUs        int      // the most for one Pod, 0: no limit
-	MemoryMiB   int
-	Disk        string // the most for the files of one Pod
-	Pods        int    // the most at the same time, 0: no limit
-	PullSecrets []string
-	Keep        time.Duration // how long a Pod that ended is still there, for whoever asks why
-	Say         func(format string, args ...any)
+	Namespace  string   // of this program, and of its Pods
+	Owner      string   // the name of the installation: it knows its Pods by it
+	AgentImage string   // of an order without an image
+	Images     []string // that an order may name
+	CPUs       int      // the most for one Pod, 0: no limit
+	MemoryMiB  int
+	// AskMilliCPU and AskMemoryMiB are what the cluster keeps for an agent, see Settings.size.
+	// With 0 that is a quarter of its processors and all of its memory.
+	AskMilliCPU  int
+	AskMemoryMiB int
+	Disk         string // the most for the files of one Pod
+	Pods         int    // the most at the same time, 0: no limit
+	PullSecrets  []string
+	// SignIns is the claim of the volume with the sign-ins, one folder for each account, "" when
+	// there is none. Beside are the labels of the Pod of Agenity when that volume can be on one
+	// node only: then the Pods with a sign-in go to the same node.
+	SignIns string
+	Beside  map[string]string
+	// Accounts: instead of that one volume each account has a claim of its own, which this program
+	// makes, see claims.go. All Pods of the account are on one node then.
+	Accounts     bool
+	AccountClass string // the storage class, "" for that of the cluster
+	AccountSize  string
+	Keep         time.Duration // how long a Pod that ended is still there, for whoever asks why
+	Say          func(format string, args ...any)
 }
 
 // Pods follows the Pods of one installation. The cluster has the truth; what is here is a copy
@@ -266,6 +280,11 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 		return places.Status{}, err
 	}
 	defer p.release(o.ID)
+	if o.SignIn != "" && p.Accounts {
+		if err := p.hasClaim(ctx, o.SignIn); err != nil {
+			return places.Status{}, refused(err, "the disk for the sign-in of its account")
+		}
+	}
 	form["metadata"].(object)["ownerReferences"] = []object{p.owner}
 	var made pod
 	err = p.cluster.call(ctx, http.MethodPost, p.path(""), nil, form, &made)
@@ -274,12 +293,8 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 			return places.Status{}, &places.Refusal{Code: places.Conflict, Message: "There is another Pod of this name."}
 		}
 	}
-	var e *apiError
-	if errors.As(err, &e) && e.Code >= 400 && e.Code < 500 {
-		// A quota or a policy of the cluster. Its words name no secret: the values of an order are not in them.
-		return places.Status{}, &places.Refusal{Code: places.NotPossible, Message: "The cluster does not take the Pod: " + e.Message}
-	} else if err != nil {
-		return places.Status{}, &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer.", Later: true}
+	if err != nil {
+		return places.Status{}, refused(err, "the Pod")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -287,7 +302,26 @@ func (p *Pods) Start(ctx context.Context, o places.Order) (places.Status, error)
 		p.takeLocked(&made)
 		p.changedLocked()
 	}
-	return p.known[o.ID].status, nil
+	now := p.known[o.ID].status
+	now.Keeps = p.keeps(o)
+	return now, nil
+}
+
+// refused says for people why the cluster does not take something. A refusal of this program stays
+// as it is.
+func refused(err error, what string) error {
+	var no *places.Refusal
+	var e *apiError
+	switch {
+	case errors.As(err, &no):
+		return no
+	case errors.As(err, &e) && full(e.Message) != nil:
+		return full(e.Message)
+	case e != nil && e.Code >= 400 && e.Code < 500:
+		// A right or a policy of the cluster. Its words name no secret: the values of an order are not in them.
+		return &places.Refusal{Code: places.NotPossible, Message: "The cluster does not take " + what + ": " + e.Message}
+	}
+	return &places.Refusal{Code: places.NotReached, Message: "The cluster does not answer.", Later: true}
 }
 
 // reserve gives an order its place among the most Pods. It has it from here on, and not only
@@ -311,7 +345,7 @@ func (p *Pods) reserve(id string) error {
 	}
 	delete(others, id)
 	if p.Pods > 0 && len(others) >= p.Pods {
-		return &places.Refusal{Code: places.TooMany, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time.", p.Pods)}
+		return &places.Refusal{Code: places.TooMany, Later: true, Message: fmt.Sprintf("This installation runs at most %d programs on Kubernetes at the same time. There is room again when an agent ends. Whoever runs the installation can raise that number (most.pods).", p.Pods)}
 	}
 	p.starting[id]++
 	return nil

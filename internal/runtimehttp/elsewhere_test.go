@@ -91,3 +91,39 @@ func TestThePageStartsAnAgentElsewhere(t *testing.T) {
 		t.Errorf("a place that says no: %d %s", code, body)
 	}
 }
+
+// Where the cluster takes agents, one of the page goes there without anybody naming the place, but
+// not when its work would be lost there or was begun here.
+func TestThePageNamesNoPlace(t *testing.T) {
+	s, _, _ := bareServer(t)
+	bin := t.TempDir()
+	for _, program := range []string{"opencode", "claude"} { // both are here too
+		if err := os.WriteFile(filepath.Join(bin, program), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	host, err := line.NewHost(ed25519.NewKeyFromSeed(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.Close)
+	s.rt.RunElsewhere(host, map[string]runtime.FarPlace{"kubernetes": {Place: &computers{}, Door: "ws://daemon.example/line", Brought: true}})
+	const repo = "https://git.example/ada/shop.git"
+	for name, c := range map[string]struct {
+		req  beginAgent
+		want string
+	}{
+		"with a repository":         {beginAgent{Agent: "opencode", CloneURL: repo}, "kubernetes"},
+		"without one":               {beginAgent{Agent: "opencode"}, ""},
+		"a person wants it here":    {beginAgent{Agent: "opencode", CloneURL: repo, Place: "here"}, "here"},
+		"in the folder of another":  {beginAgent{Agent: "opencode", CloneURL: repo, Beside: "lead"}, ""},
+		"with an old conversation":  {beginAgent{Agent: "claude-code", CloneURL: repo, ResumeUUID: "1"}, ""},
+		"Claude, and no sign-in":    {beginAgent{Agent: "claude-code", CloneURL: repo}, ""},
+		"Claude, and a person says": {beginAgent{Agent: "claude-code", Place: "kubernetes"}, "kubernetes"},
+	} {
+		if got := s.placeOf(c.req); got != c.want {
+			t.Errorf("%s it starts at %q, want %q", name, got, c.want)
+		}
+	}
+}

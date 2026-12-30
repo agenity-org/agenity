@@ -52,7 +52,8 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
-| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
+| The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
+| Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
 | Hub over which Agenities find each other | `cmd/chepherd-hub/`, `Dockerfile.hub` | Built, a program of its own. It keeps everything in memory |
@@ -86,7 +87,8 @@ account, a place. It calculates that from the vault, the Git accounts and the re
 (`PUT`: the places, the account that is offered first, that the setup was finished). So an installation that has all three, by an update or
 from its own files, is done without a question. The page (`Begin.svelte`) shows the setup while something is missing, and else the page of
 the lead. Models at an address of a person's own become an entry of the register, in the state folder. Only sources of models are read from
-there: a program names a command, and an agent without a container could write one.
+there: a program names a command, and an agent without a container could write one. Whether the models of an installation answer is what
+`agenity try-models` says (`cmd/try_models.go`): it asks each through an agent in an Agenity of its own, beside the one that runs.
 
 **A Git account is a person on a server** (`internal/runtime/git_accounts.go`). The daemon asks the server who a token belongs to before it
 keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the
@@ -113,6 +115,8 @@ in a live conversation it sends what there is after 0.8 seconds of silence, all 
 `POST /api/v1/speech/begin` notes that a conversation aloud begins on some device, and the pages where another one goes on end that.
 `POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
 (`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
+The app asks the same over its line (`Sound` in `mobile/core`), and its phone speaks and listens where nothing comes (`mobile/app/src/voice/service.ts`).
+An iPhone shows the words that it finds itself while somebody speaks, and finds the end of the sentence. Then the recording goes to Agenity, whose text goes out. On Android the phone listens alone.
 The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.
@@ -140,9 +144,14 @@ was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-
 is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
-`agenity.choices`, and starts up to three helpers without asking. For more it notes a plan with `agenity.propose_plan` and tells the person about
-it; `agenity.plan_answered` notes their yes, which counts only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)).
-`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
+`agenity.choices`, decides what the person left open, and starts up to three helpers. For more it notes a plan with `agenity.propose_plan`, which holds
+at once as far as it stays inside what the person has set: helpers at the same time (settings, All agents), the money of a day of each source
+(`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
+their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
+smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
+`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes.
+`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
+"Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
 **How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
@@ -150,13 +159,27 @@ state folder for what was measured or chosen here), the exercises with planted f
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
 
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
-of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
-draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
 **Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
+
+**Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
+each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` there (`round.go`), one round at a time. The result
+goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
+ticket. A repository that Agenity makes gets "The line stands" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
+
+**One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
+to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
+subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
+
+**One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
+project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
+waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. The page only looks up
+(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app still
+counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
@@ -185,7 +208,10 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic of agents. The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
+  an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
+  the processor when nobody else wants it. The health check waits for no lock (`Runtime.Count`). Against a CPU limit of the container that only helps in part: when the
+  agents have used its share up, the kernel holds the daemon too until the next tenth of a second. The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
@@ -224,9 +250,18 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
+  With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
+  - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
+    OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
+    names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
+  - **What a Pod keeps** (`internal/pods/room.go`): a request of 500m and 1024 MiB (`elsewhere.kubernetes.ask`), with a limit of 2 processors and
+    4096 MiB. A quota counts both. A node whose Pods all use their limit at once can run out of memory, and the cluster then ends one of them.
+    The lead reads both numbers in the answer of `agenity.spawn`.
+  - **A full quota** is said in plain words, with its name (`no_room`). A new agent is refused, and its lead reads what to do instead. One that was there
+    waits and is tried again; that does not count as a start that failed. A Pod that no node has room for waits in the cluster as long as it takes.
 - **One Pod for all,** as in the table: `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws` and an image that also holds the agents' programs. The
   daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
 
@@ -264,7 +299,8 @@ More about messages:
   message there goes to this agent alone. The stream of the events says when something is new.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
-  so the daemon knows on whose word it passes something on. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
+  so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
+  what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
@@ -326,17 +362,19 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
+| The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
 | The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
+| The same as an earlier version of the server left it | `embedded-gitea-<version>/` | Only to go back to that version |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
 start until somebody deletes it. The table `desired_agents` holds its name, folder, briefing, model,
 teams, roles, the ID of its Claude conversation, what its model has cost, and for a lead the goal and the plan; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
-killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
+killed. The next one starts the wanted agents one after another; a further one waits while there is no memory for it (next paragraph).
 Which agent started another one is kept too, because it may stop that one (section 6).
 Claude Code goes on with its conversation, other programs begin a new one. A schedule inside Claude Code, as with `/loop`, goes on by itself.
 
@@ -353,9 +391,10 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
-| Agenity was killed | It writes twice a minute that it runs (`last-alive`), so the next one can say since when it was away |
+| Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
 
 Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
 
@@ -367,6 +406,27 @@ Not kept is what a person typed straight into a terminal: Claude Code has it in 
 | it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
 | nobody is signed in to its Claude account | It waits until somebody is. It does not change to another account, unless a person removed its own. One that has just taken over work is put on another one |
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
+
+**Beside the daemon no agent starts without memory for it** (admission control, `internal/runtime/memory.go`, on Linux). This is a net for
+an installation without a container for each agent; one that runs at another place (section 3) has memory of its own and is not
+counted. Before each start, whoever asks for it, Agenity takes what is free: of the machine and, when agents run beside the daemon, of its container or service, where files that
+were only read count as free. From that go 150 MiB that stay free for what agents run for a moment, and what those that run still come to:
+what the register says of their program (`memory_mib`, else 350 MiB) less what they and all that they started have taken. An agent in a
+container of its own counts in full for its first 30 seconds only, because nobody tells the daemon what it has taken. The rest has to
+suffice for the new one. The look and the entry of the new one are not one step, but the entry and the count of the others are (one lock),
+so of two that ask at once the second one sees the first. The first agent always starts.
+
+| Who asks | Without memory |
+|---|---|
+| A person | reads that this installation is too small and that each agent can have a container of its own, how many run, what is left and what one more needs (409). "Start it anyway" is offered, and taken by the API (`anyway`), only while the rest fits into the swap that the container may use: then all get slower. Without swap the system would end one of them, or all in one container |
+| An agent (`agenity.spawn`) | reads the same, with the names of its helpers that run, to whom it can give the work. It cannot start one anyway |
+| A shift, and an agent that comes back | waits, and is looked at again every 30 seconds |
+| A measurement of a skill | needs memory for its three agents, else it says so |
+
+A restart or hand-over of one that runs is not asked: it gives back what the next one takes. While agents run, the look of every 30 seconds
+at what has ended also looks at the memory. When less than 150 MiB are free, each lead that runs hears it once and the page shows a line,
+until there is enough for one more agent. Agenity ends nobody for it: it cannot know whose work can be lost. What it does not
+see is a large build that starts between two looks; the container still ends all then.
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
 notes, and connected peers. **The end** ends the agents and the program of a voice too
@@ -416,6 +476,9 @@ the live state, such as the terminals, is in the memory of one process. A second
 - Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
   So can everybody who was let in, with the help of an agent.
+- **The check after a push runs code that an agent wrote**, as the user of the daemon. It runs in a box (`internal/delivery/box_linux.go`): an environment
+  made from nothing, and by Landlock and seccomp no file but its own, no socket file, no port of Agenity. Where agents have containers of their own and the
+  computer cannot do that, no check runs. What stays open says [ADR 0030](adr/0030-each-push-is-checked-in-a-round.md).
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
   address in the browser, in `Host` or `X-Forwarded-Host`.
@@ -496,6 +559,13 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
+- **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
+  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`). Somebody signs in once, in the terminal of the first agent of the account (`farStart` in
+  `internal/runtime/elsewhere.go`), all its Pods run on one node, and Agenity has nothing of it: an agent on that account beside Agenity needs a sign-in of its own.
+- **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
+  of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
+  nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
+  (`accessMode: ReadWriteOnce`) keeps these Pods on the node of Agenity. The computer of a stranger never gets such a folder.
 - **All else of an agent is its own:** settings, conversations, history. `CLAUDE_SECURESTORAGE_CONFIG_DIR` leads Claude Code to the folder of
   the account. No page of Anthropic names that variable, so the daemon tries it once at its start, with a made-up sign-in in an empty
   folder. When it does not work, the agents work in the whole folder of their account (`CLAUDE_CONFIG_DIR`), and the output says so.
@@ -583,6 +653,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | OpenAI, for ChatGPT subscriptions | Codex: in the window of a sign-in, in the agents, and when the daemon has it asked who is signed in and how full the limits are | To sign in, model calls, limits |
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
+| `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
@@ -593,8 +664,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
-`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer") and
-`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription).
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer"),
+`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push) and `AGENITY_MISE` (the program mise that is there already).
 
 ## 8. Departures from the engineering standards
 

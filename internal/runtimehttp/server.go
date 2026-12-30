@@ -44,6 +44,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -71,6 +72,7 @@ type Server struct {
 	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
 	cloning   sync.Map          // folder → *cloneRun
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
+	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
@@ -110,6 +112,11 @@ type Server struct {
 	// review catch).
 	HubURL string
 
+	// Rounds are the checks after each push, nil when they are off.
+	Rounds Rounds
+	// NewProject is told the address of each repository that Agenity has made, before an agent
+	// works there: it gets its first ticket (internal/delivery). Nil for none.
+	NewProject func(ctx context.Context, address string)
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
 	// People are those who use this Agenity, nil in tests: then there is one person, without a name.
@@ -243,6 +250,7 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
+	courses     *transcriptBroadcaster // by the address of the repository, see course.go
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -258,6 +266,7 @@ func New(rt *runtime.Runtime) *Server {
 		rt:          rt,
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
+		courses:     newTranscriptBroadcaster(),
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -326,6 +335,7 @@ func (s *Server) routes() *routes {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.followCourses()
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)
@@ -352,6 +362,8 @@ func (s *Server) routes() *routes {
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
+	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
+	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
@@ -846,7 +858,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{
 		"ok":       true,
 		"version":  Version,
-		"sessions": len(s.rt.List()),
+		"sessions": s.rt.Count(),
 		"ts":       time.Now().UTC(),
 	}
 	// #693 — surface hub-mesh connection state so Settings ▸ Mesh can
@@ -1099,7 +1111,10 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	}
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
 	if err != nil {
-		return fallbackCwd, fmt.Errorf("embedded gitea: %w", err)
+		return fallbackCwd, err
+	}
+	if info.Made {
+		s.newProject(ctx, info.CloneURLForRepo(repoName))
 	}
 	dir := sandboxDir(s.rt.StateDir(), repoName)
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
@@ -1114,7 +1129,10 @@ func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, 
 	name := cmp.Or(repoNameFromCwd(cwd), "workspace")
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
 	if err != nil {
-		return "", fmt.Errorf("embedded gitea: %w", err)
+		return "", err
+	}
+	if info.Made {
+		s.newProject(context.Background(), info.CloneURLForRepo(name))
 	}
 	return info.CloneURLForRepo(name), nil
 }
@@ -1267,11 +1285,26 @@ type beginAgent struct {
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
+	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 }
 
 // badAgent is what is wrong with such a wish.
 type badAgent struct{ error }
+
+// placeOf is where an agent of a person starts. When nobody named a place, what a container has
+// goes with it: without a repository nothing would be left of the work. And what the person began
+// here goes on here.
+func (s *Server) placeOf(req beginAgent) string {
+	if req.Place != "" {
+		return req.Place
+	}
+	bound := req.CloneURL == "" || req.Beside != "" || req.ResumeUUID != "" || len(req.AgentArgs) > 0
+	if bound && !s.rt.OnlyElsewhere(req.Agent) {
+		return ""
+	}
+	return s.rt.PlaceFor(req.Agent)
+}
 
 // beginAgent starts the agent that a person wants.
 func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.SessionInfo, error) {
@@ -1291,7 +1324,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 			return nil, badAgent{err}
 		}
 	}
-	if req.Place = cmp.Or(req.Place, s.rt.PlaceFor(req.Agent)); req.Place != "" && req.Place != "here" {
+	if req.Place = s.placeOf(req); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {
@@ -1341,6 +1374,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		// from the cwd-encoded path).
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
+		Anyway:  req.Anyway,
 		Goal:    req.Goal,
 		Skills:  req.Skills,
 		Carries: req.Roles,
@@ -1363,6 +1397,11 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if is := s.seenItself(); is != nil {
 			all["itself"] = is
 		}
+		if s.rt != nil {
+			if low := s.rt.MemoryIsLow(); low != "" {
+				all["memory_is_low"] = low
+			}
+		}
 		writeJSON(w, http.StatusOK, all)
 	case http.MethodPost:
 		var req beginAgent
@@ -1384,7 +1423,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) {
 			refuse(w, err)
 			return
 		}
@@ -1446,7 +1485,7 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // a person has to sign in to Claude first, 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError
@@ -2118,6 +2157,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 	// Who does what in the project, and how far it is.
 	if sub == "raci" && r.Method == http.MethodGet {
 		writeJSON(w, http.StatusOK, s.rt.Raci(name))
+		return
+	}
+	if sub == "course" && r.Method == http.MethodGet {
+		s.teamCourse(w, r, name)
 		return
 	}
 	if sub == "progress" && r.Method == http.MethodGet {
@@ -2804,6 +2847,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	defer over.Stop()
 	chats, quiet := s.transcripts.subscribe(allTeams)
 	defer quiet()
+	courses, still := s.courses.subscribe(allTeams)
+	defer still()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -2830,6 +2875,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-chats: // something is new in one of them, the page reads it
 			fmt.Fprint(w, "event: chats\ndata: {}\n\n")
+			flusher.Flush()
+		case <-courses: // the same for the course of a project
+			_, _ = fmt.Fprint(w, "event: course\ndata: {}\n\n")
 			flusher.Flush()
 		case e, ok := <-ch:
 			if !ok {

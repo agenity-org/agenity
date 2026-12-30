@@ -7,7 +7,7 @@
 //
 // Color: deterministic fnv1a(name) → 8-bucket Okabe-Ito palette
 // (colorblind-safe). Each is a token that both themes of the page define
-// (Dashboardws), dark enough or light enough to be read as text. Stable across
+// (lib/look.js), dark enough or light enough to be read as text. Stable across
 // reloads + hosts, zero config. Collision policy: two names MAY share a
 // bucket (8 hues, N agents) — that's accepted because color is never
 // the only signal: the icon + name are always rendered adjacent (a11y),
@@ -16,16 +16,16 @@
 // Icon: operator override (session.icon, set via PATCH
 // /api/v1/sessions/{name}/icon) wins; else a role default; else ●.
 
-// Okabe-Ito. The value behind the token is the one for a dark ground.
+// Okabe-Ito.
 export const IDENTITY_PALETTE = [
-  'var(--id-orange, #e69f00)',
-  'var(--id-sky, #56b4e9)',
-  'var(--id-green, #2fbf8f)',
-  'var(--id-yellow, #f0e442)',
-  'var(--id-blue, #4f9dd9)',
-  'var(--id-vermillion, #e25d33)',
-  'var(--id-purple, #cc79a7)',
-  'var(--id-grey, #9a9a9a)',
+  'var(--id-orange)',
+  'var(--id-sky)',
+  'var(--id-green)',
+  'var(--id-yellow)',
+  'var(--id-blue)',
+  'var(--id-vermillion)',
+  'var(--id-purple)',
+  'var(--id-grey)',
 ];
 
 // Icon by SPECIALTY (the agent's job) — each distinct specialty gets a

@@ -50,16 +50,19 @@
   let busy = $state(false);
   let error = $state('');
   let trust = $state(''); // the folder whose settings the person has to allow first
-  async function start() {
+  let anyway = $state(false); // only memory is missing, and the person may start it all the same
+  async function start(all = {}) {
     if (!ready || busy) return;
     busy = true;
     error = trust = '';
+    anyway = false;
     try {
-      await startAgent({ name, team, roles: chosen, beside: beside.name, program, model, account });
+      await startAgent({ name, team, roles: chosen, beside: beside.name, program, model, account, anyway: all.anyway });
       onclose(name);
     } catch (e) {
       error = e?.message || String(e);
       trust = e?.trust || '';
+      anyway = !!e?.anyway;
     } finally {
       busy = false;
     }
@@ -94,7 +97,7 @@
       {#if fault}<p class="bad" role="alert">{fault}</p>{/if}
       <RunsOn who="this agent" says="It is" what="the program and the model" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} />
       {#if error}
-        <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}</p>
+        <p class="bad" role="alert">{error}{#if trust} <button class="link" type="button" onclick={allow} disabled={busy}>Trust this folder and start</button>{/if}{#if anyway} <button class="link" type="button" onclick={() => start({ anyway: true })} disabled={busy}>Start it anyway</button>{/if}</p>
       {/if}
       <div class="buttons">
         <button class="main" type="button" onclick={start} disabled={!ready || busy}>{busy ? 'It is starting…' : 'Start it'}</button>

@@ -1,0 +1,191 @@
+// Package ledger is the one log of what happened to the work of a project, with its times. Every
+// chart, price and date is counted from it, and from nothing else (docs/adr/0032).
+//
+// Events are only added. A correction is a new event. No money, no account, no name of a person
+// and no text that somebody wrote stands in one: all of that stays where it is.
+package ledger
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Event is one thing that happened.
+type Event struct {
+	ID      string    `json:"id"`      // the same event has the same one, whoever tells it; see ServerID
+	At      time.Time `json:"at"`      // when it happened
+	Learned time.Time `json:"learned"` // when this Agenity came to know it
+	By      By        `json:"by"`
+	Project string    `json:"project"` // the address of its repository, as runtime.RepoAddress gives it
+	Ticket  int       `json:"ticket,omitempty"`
+	Kind    Kind      `json:"kind"`
+	Data    Data      `json:"data"`
+	From    string    `json:"from"` // who told it: Own, or the kind of the Git server
+}
+
+// Own is where the events come from that Agenity saw itself.
+const Own = "agenity"
+
+// By is who did it. All of it is empty when nobody knows.
+type By struct {
+	Agent  string `json:"agent,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Person bool   `json:"person,omitempty"` // and not which one
+}
+
+// Kind says what happened.
+type Kind string
+
+const (
+	TicketCreated  Kind = "ticket.created"  // Type, Cause, CausedBy
+	TicketSized    Kind = "ticket.sized"    // Points, Was, How, Why
+	TicketTyped    Kind = "ticket.typed"    // Type, WasType
+	TicketSplit    Kind = "ticket.split"    // Into. They are created with the cause Split
+	TicketParked   Kind = "ticket.parked"   // Back when it is taken up again
+	TicketDropped  Kind = "ticket.dropped"  // Why
+	TicketReopened Kind = "ticket.reopened" //
+
+	WorkStarted    Kind = "work.started"
+	WorkHandedOver Kind = "work.handed_over" // To, ToModel, Why. A lead can have no ticket
+	WorkSubmitted  Kind = "work.submitted"   // Pull
+	WorkBuilt      Kind = "work.built"       // Pull. It is merged
+
+	ReviewPassed   Kind = "review.passed"
+	ReviewReturned Kind = "review.returned"
+
+	RoundGreen Kind = "round.green" // a push passed its round of checks. It can belong to no ticket
+	RoundRed   Kind = "round.red"   // How: the step that failed
+
+	DeployDone     Kind = "deploy.done" // Tickets
+	DeployFailed   Kind = "deploy.failed"
+	DeployRestored Kind = "deploy.restored"
+	ProofPassed    Kind = "proof.passed" // How, see Closed
+	ProofFailed    Kind = "proof.failed"
+
+	SprintOpened  Kind = "sprint.opened"
+	SprintAdded   Kind = "sprint.added"
+	SprintRemoved Kind = "sprint.removed"
+	SprintClosed  Kind = "sprint.closed"
+
+	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out
+	LimitReached Kind = "limit.reached" // Until
+	LimitReset   Kind = "limit.reset"
+)
+
+// kinds are all of them, true for those that are about one ticket.
+var kinds = map[Kind]bool{
+	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true,
+	WorkStarted: true, WorkHandedOver: false, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
+	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofPassed: true, ProofFailed: true,
+	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
+	TokensUsed: false, LimitReached: false, LimitReset: false,
+}
+
+// Data is what belongs to a kind. Words are single ones out of small sets: see Check.
+type Data struct {
+	Type     string `json:"type,omitempty"` // see Colour
+	WasType  string `json:"was_type,omitempty"`
+	Cause    string `json:"cause,omitempty"` // Plan, Found, Wish or Split; Fold knows what it is without one
+	CausedBy int    `json:"caused_by,omitempty"`
+	Into     []int  `json:"into,omitempty"`
+	Back     bool   `json:"back,omitempty"`
+
+	Points int    `json:"points,omitempty"` // 0 takes the size Was away
+	Was    int    `json:"was,omitempty"`
+	How    string `json:"how,omitempty"`
+	Why    string `json:"why,omitempty"`
+
+	To      string `json:"to,omitempty"` // the name of an agent
+	ToModel string `json:"to_model,omitempty"`
+	Pull    int    `json:"pull,omitempty"` // the number of a pull request
+	Tickets []int  `json:"tickets,omitempty"`
+
+	Activity string    `json:"activity,omitempty"`
+	Calls    int64     `json:"calls,omitempty"`
+	In       int64     `json:"in,omitempty"` // with Cached
+	Cached   int64     `json:"cached,omitempty"`
+	Out      int64     `json:"out,omitempty"`
+	Until    time.Time `json:"until,omitzero"`
+
+	Nr        int64 `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
+	Estimated bool  `json:"estimated,omitempty"` // the server has no history of it: this is what was found
+}
+
+// Closed is How a proof passed that nobody has looked at: the ticket was closed. That counts as
+// long as the last step of the work has no proof of its own (docs/adr/0032).
+const Closed = "closed"
+
+// Asked is Why a size changes after the work has begun: what was asked for is another thing now.
+// That it was more work than somebody thought is no reason (docs/adr/0032).
+const Asked = "asked"
+
+// Why the work of an agent goes on with another one.
+const (
+	Limit  = "limit"  // its subscription is used up
+	Chosen = "chosen" // the person wanted another model
+	Given  = "given"  // the lead gave the ticket to another one
+)
+
+// What an agent uses its tokens for.
+const (
+	Build    = "build"
+	Rework   = "rework" // of what was handed in or closed before
+	Review   = "review"
+	Proving  = "proof"
+	Poker    = "poker"
+	Planning = "planning" // that, and all that belongs to no ticket
+)
+
+var activities = []string{Build, Rework, Review, Proving, Poker, Planning}
+
+// MostPoints is the biggest size.
+const MostPoints = 100
+
+var aWord = regexp.MustCompile(`^[a-z_]{0,30}$`)
+
+// Check says in a sentence why the log does not take an event, nil when it does.
+func Check(e Event) error {
+	about, known := kinds[e.Kind]
+	d := e.Data
+	switch {
+	case !known:
+		return fmt.Errorf("the log knows no event of the kind %q", e.Kind)
+	case about && e.Ticket < 1:
+		return fmt.Errorf("an event of the kind %q is about a ticket, and this one names none", e.Kind)
+	case e.Ticket < 0:
+		return fmt.Errorf("%d is no number of a ticket", e.Ticket)
+	case e.ID == "", e.Project == "", e.From == "":
+		return errors.New("an event needs an id, a project, and who told it")
+	case e.At.IsZero():
+		return errors.New("an event needs the time at which it happened")
+	case d.Points < 0 || d.Points > MostPoints || d.Was < 0:
+		return fmt.Errorf("a ticket has from 1 to %d points, or 0 when its size is taken away, and not %d", MostPoints, d.Points)
+	case d.Type != "" && Colour(d.Type) == "":
+		return fmt.Errorf("there is no type of ticket %q", d.Type)
+	case !slices.Contains([]string{"", Plan, Found, Wish, Split}, d.Cause):
+		return fmt.Errorf("a ticket comes from %s, %s, %s or %s, and not from %q", Plan, Found, Wish, Split, d.Cause)
+	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType):
+		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
+	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
+		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)
+	case min(d.Calls, d.In, d.Cached, d.Out) < 0:
+		return errors.New("nobody uses less than no tokens")
+	}
+	return nil
+}
+
+// ServerID is the ID of something that a Git server tells: the same for everybody who reads it
+// there, and each time. what names it at the server and never changes.
+func ServerID(project string, what ...any) string {
+	return fmt.Sprintf("s-%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", project, fmt.Sprintln(what...))))[:34]
+}
+
+// NewID is that of something that Agenity saw itself.
+func NewID() string { return uuid.Must(uuid.NewV7()).String() }

@@ -12,8 +12,30 @@ Agenity itself gets no right in the cluster, only a token that this program unde
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
 {{- range .Values.image.pullSecrets }}{{ $secrets = append $secrets .name }}{{ end }}
+{{- $signIns := include "chepherd.signIns" . }}
+{{- $each := include "chepherd.accountClaims" . }}
+{{- $own := include "chepherd.fullname" . }}
 {{- if and $k.admissionPolicy (semverCompare "<1.30-0" .Capabilities.KubeVersion.Version) }}
 {{- fail "elsewhere.kubernetes needs Kubernetes 1.30 or newer: an older one cannot hold the Pods to one form" }}
+{{- end }}
+{{- if and $signIns (not $k.signIns.existingClaim) }}
+# One folder for each Claude account, and nothing else of Agenity.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $signIns }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ $k.signIns.accessMode }}
+  {{- with $k.signIns.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $k.signIns.size }}
+---
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount
@@ -34,6 +56,12 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["create", "get", "list", "watch", "delete"]
+  {{- if $each }}
+  # A disk for the sign-in of each account of Claude. Not delete: only a person takes one away.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -75,6 +103,13 @@ spec:
   variables:
     - name: main
       expression: object.spec.containers[0]
+    {{- if $each }}
+    # Over 63 characters it is cut and ends with a part of its hash. Nothing here can compute that,
+    # so of such a name the first 52 characters count, and the program reads the labels of the claim.
+    - name: claim
+      expression: >-
+        {{ printf "%s-account-" $own | toJson }} + object.metadata.labels[?"agenity.org/account"].orValue("")
+    {{- end }}
     # A closed list, so that a field of a later Kubernetes does not come in by itself: what the
     # form of internal/pods has, and what the API server or a default of the cluster adds.
     - name: others
@@ -83,7 +118,7 @@ spec:
         "securityContext", "automountServiceAccountToken", "enableServiceLinks", "imagePullSecrets", "nodeSelector",
         "serviceAccountName", "serviceAccount", "dnsPolicy", "schedulerName", "tolerations", "affinity", "topologySpreadConstraints",
         "priority", "priorityClassName", "preemptionPolicy"]))
-        + dyn(object.spec.securityContext).filter(k, !(k in ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "seccompProfile"]))
+        + dyn(object.spec.securityContext).filter(k, !(k in ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy", "seccompProfile"]))
         + dyn(variables.main).filter(k, !(k in ["name", "image", "imagePullPolicy", "args", "workingDir", "env", "ports", "resources", "resizePolicy",
         "volumeMounts", "securityContext", "readinessProbe", "terminationMessagePath", "terminationMessagePolicy"]))
         + dyn(variables.main.securityContext).filter(k, !(k in ["allowPrivilegeEscalation", "privileged", "readOnlyRootFilesystem", "capabilities"]))
@@ -94,7 +129,7 @@ spec:
   validations:
     - message: These Pods have the labels of Agenity and no other, so that no Service and no rule for other Pods counts for them.
       expression: >-
-        object.metadata.labels.all(k, k in ["agenity.org/pods-of", "agenity.org/order", "agenity.org/runs", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/managed-by"])
+        object.metadata.labels.all(k, k in ["agenity.org/pods-of", "agenity.org/order", "agenity.org/runs", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/managed-by"{{ if $each }}, "agenity.org/account"{{ end }}])
         && object.metadata.labels["agenity.org/pods-of"] == {{ include "chepherd.fullname" . | toJson }}
         && object.metadata.labels["app.kubernetes.io/name"] in ["agenity-agent", "agenity-program"]
         && object.metadata.labels[?"app.kubernetes.io/component"].orValue("") == "agent-pod"
@@ -104,9 +139,29 @@ spec:
     - message: These Pods have no account and no token of the cluster.
       expression: >-
         object.spec.?serviceAccountName.orValue("default") == "default" && !object.spec.?automountServiceAccountToken.orValue(true)
+    {{- if $each }}
+    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the disk of its own Claude account.
+      expression: >-
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit)
+        || has(v.persistentVolumeClaim) && variables.main.image == {{ $agents | toJson }}
+        && object.metadata.labels[?"agenity.org/account"].orValue("").matches("^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$")
+        && (size(variables.claim) <= 63 ? v.persistentVolumeClaim.claimName == variables.claim
+        : size(v.persistentVolumeClaim.claimName) == 63 && v.persistentVolumeClaim.claimName.startsWith(variables.claim.substring(0, 52) + "-")
+        && v.persistentVolumeClaim.claimName.matches("-[0-9a-f]{10}$")))
+        && variables.main.?volumeMounts.orValue([]).all(m, object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))
+        || m.?subPath.orValue("") == ".claude" && m.mountPath == "/run/claude-login")
+    {{- else if $signIns }}
+    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the folder of one Claude account.
+      expression: >-
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit)
+        || has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == {{ $signIns | toJson }} && variables.main.image == {{ $agents | toJson }})
+        && variables.main.?volumeMounts.orValue([]).all(m, object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))
+        || m.?subPath.orValue("").matches("^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?/[.]claude$"))
+    {{- else }}
     - message: These Pods have empty folders of a limited size and no other volume.
       expression: >-
         object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit))
+    {{- end }}
     - message: These Pods have one container.
       expression: >-
         size(object.spec.containers) == 1 && size(object.spec.?initContainers.orValue([])) == 0
@@ -150,6 +205,56 @@ metadata:
 spec:
   policyName: {{ .Release.Namespace }}-{{ $name }}
   validationActions: ["Deny"]
+{{- if $each }}
+---
+# The same for the disks: a claim could also ask for the copy of another one, with all that is in it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-accounts
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["persistentvolumeclaims"]
+  matchConditions:
+    - name: from-the-program-that-creates-pods
+      expression: request.userInfo.username == {{ $account | toJson }}
+  variables:
+    - name: name
+      expression: >-
+        {{ printf "%s-account-" $own | toJson }} + object.metadata.?labels["agenity.org/account"].orValue("")
+  validations:
+    - message: These disks have the name and the labels of one Claude account of this installation.
+      expression: >-
+        object.metadata.?labels["agenity.org/pods-of"].orValue("") == {{ $own | toJson }}
+        && object.metadata.?labels["agenity.org/account"].orValue("").matches("^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$")
+        && (size(variables.name) <= 63 ? object.metadata.name == variables.name
+        : size(object.metadata.name) == 63 && object.metadata.name.startsWith(variables.name.substring(0, 52) + "-") && object.metadata.name.matches("-[0-9a-f]{10}$"))
+    - message: These disks begin empty, have the size and the class of the settings, and one node uses each.
+      expression: >-
+        !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && !has(object.spec.volumeName) && !has(object.spec.selector)
+        && object.spec.accessModes == ["ReadWriteOnce"]
+        && quantity(object.spec.resources.requests.storage).compareTo(quantity({{ $k.signIns.size | toString | toJson }})) == 0
+        {{- with $k.signIns.storageClass }}
+        && object.spec.?storageClassName.orValue("") == {{ . | toJson }}
+        {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-accounts
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  policyName: {{ .Release.Namespace }}-{{ $name }}-accounts
+  validationActions: ["Deny"]
+{{- end }}
 {{- end }}
 ---
 apiVersion: v1
@@ -215,6 +320,19 @@ spec:
             {{- range $secrets }}
             - --pull-secret={{ . }}
             {{- end }}
+            {{- if $each }}
+            - --account-claims
+            - --account-class={{ $k.signIns.storageClass }}
+            - --account-size={{ $k.signIns.size }}
+            {{- end }}
+            {{- with $signIns }}
+            - --sign-ins={{ . }}
+            {{- if ne $k.signIns.accessMode "ReadWriteMany" }}
+            - --beside=app.kubernetes.io/name={{ include "chepherd.name" $ }},app.kubernetes.io/instance={{ $.Release.Name }}
+            {{- end }}
+            {{- end }}
+            - --ask-cpu={{ $k.ask.cpu }}
+            - --ask-memory={{ int $k.ask.memoryMiB }}
             - --most-cpus={{ int $k.most.cpus }}
             - --most-memory={{ int $k.most.memoryMiB }}
             - --most-disk={{ $k.most.disk }}

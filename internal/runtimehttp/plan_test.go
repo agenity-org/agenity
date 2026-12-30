@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -10,10 +11,58 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
-// An agent with a goal leads. It hears the goal as a message of the person, and what they
-// answer to its plan in the conversation is enough.
+// asksFirst is the setting of a person who wants to say yes before bigger work, as the page changes it.
+func asksFirst(t *testing.T, h *household, on bool) {
+	t.Helper()
+	rec := h.ask(h.person.changeSetup, http.MethodPut, "/api/v1/setup", map[string]any{"ask_first": on})
+	var is struct {
+		AskFirst bool `json:"ask_first"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &is); err != nil || rec.Code != http.StatusOK || is.AskFirst != on {
+		t.Fatalf("ask first %v: %d %s", on, rec.Code, rec.Body)
+	}
+}
+
+// As it is from the beginning, nobody has to say yes to a plan. The lead hears that it goes on, and
+// after a no what it has to stop. What it cannot say for itself is that the person has said something.
+func TestALeadGoesOnWithItsPlan(t *testing.T) {
+	h := newHousehold(t)
+	if rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{
+		"name": "ada", "agent": "sovereign-shell", "team": "crew", "cwd": filepath.Join(h.repos, "a"), "goal": "Make it faster"}); rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	plan := func() map[string]any { t.Helper(); return h.agents()["ada"]["plan"].(map[string]any) }
+	more := map[string]any{"how": "I do it alone.", "state": "none", "heard": "2026-01-01T00:00:00Z", "named": map[string]any{"usd": 999, "known": 999}, "term": 7}
+	if got, no := h.call("ada", "propose_plan", more); no || !strings.Contains(got, "go on in the same turn") {
+		t.Errorf("the lead hears %s", got)
+	}
+	if is := plan(); is["state"] != "approved" || is["heard"] != nil || is["named"] != nil || is["term"] != nil {
+		t.Errorf("the page sees %v", is)
+	}
+	if got, no := h.call("ada", "plan_answered", map[string]any{"yes": true, "said": "yes"}); !no || !strings.Contains(got, "holds already") {
+		t.Errorf("a yes that nobody has said: %s", got)
+	}
+	if got, no := h.call("ada", "plan_answered", map[string]any{"yes": false, "said": "Leave that"}); no || !strings.Contains(got, "Nobody new starts now") {
+		t.Errorf("a no: %s", got)
+	}
+	if is := plan(); is["state"] != "stopped" {
+		t.Errorf("after the no the page sees %v", is)
+	}
+	asksFirst(t, h, true)
+	if got, no := h.call("ada", "propose_plan", more); no || !strings.Contains(got, "end your turn") {
+		t.Errorf("with the setting the lead hears %s", got)
+	}
+	if got, no := h.call("ada", "plan_answered", map[string]any{"yes": true, "said": "yes"}); !no || !strings.Contains(got, "written nothing") {
+		t.Errorf("a yes that only the lead has written: %s", got)
+	}
+	asksFirst(t, h, false)
+}
+
+// An agent with a goal leads. It hears the goal as a message of the person. Where they want to be
+// asked first, what they answer to its plan in the conversation is enough.
 func TestALeadHearsItsGoalAndTheAnswerToItsPlan(t *testing.T) {
 	h := newHousehold(t)
+	asksFirst(t, h, true)
 	store, err := sqlite.NewStore(context.Background(), filepath.Join(h.home, "test.db"))
 	if err != nil {
 		t.Fatal(err)

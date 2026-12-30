@@ -1,10 +1,11 @@
 <!--
-  WsTopLine — one line under the top bar for what stops the whole page: the workspace does
-  not answer, or a sign-in has ended. The window for a new one opens over the page.
+  WsTopLine — one line under the top bar for what stops all agents: the workspace does not
+  answer, a sign-in has ended, or the memory is nearly used up. The window for a new one opens over the page.
 
   Props:
     silent      the workspace does not answer
     sessions    as the workspace told them last
+    memoryLow   what it says while the memory is nearly used up, else empty
     onchanged() a new sign-in is there
 -->
 <script>
@@ -12,7 +13,7 @@
   import { agentHalt } from '../../lib/agentHalt.js';
   import { kindOf, makerOf } from '../../lib/signIn.js';
 
-  let { silent = false, sessions = [], onchanged } = $props();
+  let { silent = false, sessions = [], memoryLow = '', onchanged } = $props();
 
   let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in'));
   let open = $state(''); // the account that gets a new sign-in
@@ -28,6 +29,9 @@
     <button onclick={() => { kind = kindOf(ended); open = ended.claude_account; }}>Sign in again</button>
   </div>
 {/if}
+{#if memoryLow && !silent}
+  <div class="top-line" role="status"><span>{memoryLow}</span></div>
+{/if}
 {#if open}
   <ClaudeAccountConnect {kind} account={open} oncomplete={() => { open = ''; onchanged?.(); }} oncancel={() => (open = '')} />
 {/if}
@@ -37,7 +41,7 @@
     flex: 0 0 auto;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
     padding: 0.4rem 0.8rem; font-size: 0.84rem; font-weight: 600;
-    color: var(--calm-warn-text); background: color-mix(in srgb, var(--calm-warn) 14%, var(--calm-surface));
+    color: var(--calm-warn-text); background: var(--sun-wash);
     border-bottom: 1px solid var(--calm-border);
   }
   button {

@@ -159,7 +159,7 @@ func (s *Server) whatAPhoneAsks() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/chats/{name}/messages", s.chatWrite)
 	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
-	for _, part := range []string{"messages", "progress", "raci"} {
+	for _, part := range []string{"messages", "course", "progress", "raci"} {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
 	mux.HandleFunc("GET /api/v1/events/stream", s.eventsStream)
