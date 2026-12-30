@@ -61,6 +61,16 @@ type Program struct {
 		Binary string   `yaml:"binary"`
 		Args   []string `yaml:"args"`
 	} `yaml:"command" json:"-"`
+	// Drive are the ways in which Agenity can talk with it, the best one first: WayACP and
+	// WayTerminal. Empty is the terminal alone.
+	Drive []string `yaml:"drive" json:"-"`
+	// ACP is how it is started to speak the Agent Client Protocol. Its settings stay those of the terminal, so it
+	// can go back to that: what has to differ stands in variables.
+	ACP struct {
+		Binary string            `yaml:"binary"` // empty: that of Command
+		Args   []string          `yaml:"args"`
+		Env    map[string]string `yaml:"env"`
+	} `yaml:"acp" json:"-"`
 	Needs  []string `yaml:"needs" json:"-"` // variables it does not work without
 	Speaks []string `yaml:"speaks" json:"speaks"`
 	// AnySource: Agenity can give it the address of any source that offers what it speaks.
@@ -300,6 +310,15 @@ func Adapter(id string) string {
 	p, _ := Current().Program(id)
 	return cmp.Or(p.Adapter, id)
 }
+
+// The ways in which Agenity talks with a program (docs/adr/0041).
+const (
+	WayACP      = "acp"
+	WayTerminal = "terminal"
+)
+
+// SpeaksACP says whether Agenity talks with it over ACP, where nothing speaks against that.
+func (p Program) SpeaksACP() bool { return len(p.Drive) > 0 && p.Drive[0] == WayACP }
 
 // ClaudeCode is the adapter of Claude Code, and the program that starts when nobody names one.
 const ClaudeCode = "claude-code"
@@ -620,6 +639,22 @@ func (p Program) check() error {
 	for _, i := range p.Speaks {
 		if !slices.Contains(interfaces, i) {
 			return fmt.Errorf("%s: speaks %q, want one of %s", p.ID, i, strings.Join(interfaces, ", "))
+		}
+	}
+	for _, way := range p.Drive {
+		if way != WayACP && way != WayTerminal {
+			return fmt.Errorf("%s: drive: %q, want %s or %s", p.ID, way, WayACP, WayTerminal)
+		}
+	}
+	if slices.Contains(p.Drive, WayACP) && p.ACP.Binary == "" && len(p.ACP.Args) == 0 {
+		return fmt.Errorf("%s: drive: %s needs acp.args or acp.binary", p.ID, WayACP)
+	}
+	if p.ACP.Binary != "" && !filepath.IsAbs(p.ACP.Binary) {
+		return fmt.Errorf("%s: acp.binary %q is no full path", p.ID, p.ACP.Binary)
+	}
+	for name := range p.ACP.Env {
+		if !isVariable.MatchString(name) {
+			return fmt.Errorf("%s: acp.env: %q is no name of a variable", p.ID, name)
 		}
 	}
 	for _, k := range p.Keys {
