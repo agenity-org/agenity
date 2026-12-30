@@ -2,6 +2,7 @@
 // person does there: an answer, and a decision that they take back. The daemon counts, the app shows.
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useSyncExternalStore } from 'react';
+import { memory } from './memory';
 import { onRest, seen } from './moment';
 import { ask, loadChats, onNews, Refusal, state, subscribe as onStore } from './store';
 
@@ -17,19 +18,32 @@ export type Home = Short & {
   all?: boolean; past?: boolean; names: string[]; questions: Item[]; look: Item[]; work: Works[]; news: News[]; more_news: number;
   since: string; first: boolean; decided: Item[]; projects: Short[]; tickets: string; tickets_read?: string; now: string; guessed: number; kept: number;
 };
-/** at: when it came. then: the moment that it shows, 0 for now. old: this Agenity has no Home yet. */
-type Known = { home: Home | null; at: number; then: number; trouble: string; old: boolean; project: string | null | undefined };
+/**
+ * at: when it came. then: the moment that it shows, 0 for now. old: this Agenity has no Home yet. kept: it is from before
+ * the app was started, and Agenity has not answered yet.
+ */
+type Known = { home: Home | null; at: number; then: number; trouble: string; old: boolean; kept: boolean; project: string | null | undefined };
 
-let now: Known = { home: null, at: 0, then: 0, trouble: '', old: false, project: undefined };
+const NOTHING: Known = { home: null, at: 0, then: 0, trouble: '', old: false, kept: false, project: undefined };
+let now: Known = NOTHING, began = false;
+/** What the phone knew last stands there before anybody is asked. */
+function remember() {
+  if (began) return;
+  began = true;
+  const last = state().phase === 'ready' ? memory.read<{ home: Home; at: number; project?: string | null }>('home') : null;
+  if (last?.home) now = { ...NOTHING, home: last.home, at: last.at, project: last.project ?? undefined, kept: true };
+}
 const ears = new Set<() => void>();
 const change = (part: Partial<Known>) => { now = { ...now, ...part }; for (const ear of ears) ear(); };
 const subscribe = (ear: () => void) => { ears.add(ear); return () => { ears.delete(ear); }; };
-export const useHome = () => useSyncExternalStore(subscribe, () => now, () => now);
+const known = () => { remember(); return now; };
+export const useHome = () => useSyncExternalStore(subscribe, known, known);
 
 const REST = 3000, VISIT = 60_000; // an agent at work is news many times a second
 let asks = false, more = false, last = 0, visited = 0, watched = 0, visits = 0, timer: ReturnType<typeof setTimeout> | undefined;
 
 async function load(): Promise<void> {
+  remember();
   clearTimeout(timer);
   if (asks) { more = true; return; }
   asks = true; more = false; last = Date.now();
@@ -37,13 +51,16 @@ async function load(): Promise<void> {
   const query = [project == null ? '' : `project=${encodeURIComponent(project)}`, then ? `at=${encodeURIComponent(new Date(then).toISOString())}` : ''].filter(Boolean).join('&');
   try {
     const home = await ask<Home>('GET', query ? `/home?${query}` : '/home');
-    if (now.project === project) change({ home, at: Date.now(), then, trouble: '', old: false });
+    if (now.project === project) {
+      change({ home, at: Date.now(), then, trouble: '', old: false, kept: false });
+      if (!then) memory.write('home', { home, at: now.at, project });
+    }
     // What was new stays so while the person is here. It is a visit only when they see the page.
     if (visits && !then && Date.now() - visited > VISIT) { visited = Date.now(); ask('POST', '/home/visit', { project: home.all ? null : home.name }).catch(() => {}); }
   } catch (e) {
     const gone = e instanceof Refusal && e.status === 404;
     if (gone && project != null) { asks = false; return choose(null); } // that project is not there any more
-    change(gone ? { old: true } : { trouble: (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '') });
+    change(gone ? { old: true, kept: false } : { trouble: (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '') });
   }
   asks = false;
   if (seen() !== then || now.project !== project) return load();
@@ -55,7 +72,7 @@ function soon() {
   timer = setTimeout(load, Math.max(0, last + REST - Date.now()));
 }
 /** Another project, null for all of them. What was shown of the one before is not shown as this one's. */
-export function choose(project: string | null) { change({ project, home: null, trouble: '' }); return now.old ? undefined : load(); }
+export function choose(project: string | null) { change({ project, home: null, trouble: '', kept: false }); return now.old ? undefined : load(); }
 export const loadHome = load;
 
 /** Kept up to date while a screen that needs it is in front. It is a visit only where the person sees all of it. */
@@ -71,7 +88,7 @@ onNews((kind) => { if (watched && (kind === 'chats' || kind === 'course')) soon(
 let up = false;
 onStore(() => {
   const is = state();
-  if (is.phase === 'new' && now.home) change({ home: null, at: 0, then: 0, trouble: '', old: false, project: undefined });
+  if (is.phase === 'new' && now.home) change(NOTHING);
   if ((is.line.state === 'up') !== up && (up = !up) && watched) load();
 });
 

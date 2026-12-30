@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { beginning } from '../src/voice/beginning';
 import { expect, NATURAL, test, type State } from './agenity';
+import { memoryOf, sheetOf } from './projects';
 
 const CODE = 'https://hub.example/phone#' + 'A'.repeat(60);
 const box = 'chat-box';
@@ -696,6 +697,7 @@ test.describe('aloud', () => {
   // Android shows its question over the app, and the app is in the background as long as it stands there.
   test('the question of the phone for the microphone does not end it, going away does', async ({ app }) => {
     const page = await app();
+    await page.evaluate(() => { (globalThis as any).phoneTest.unseen = false; });
     await expect(page.getByTestId('chat-row').first()).toBeVisible();
     const shows = (is: string) => page.evaluate((v: string) => {
       Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
@@ -728,7 +730,7 @@ test('the settings: language, speed, and out again', async ({ app }) => {
   await page.evaluate(() => localStorage.setItem('left', '1'));
   await page.getByRole('button', { name: 'Disconnect this phone' }).click();
   await expect(page.getByRole('heading', { name: 'Your agents, wherever you are' })).toBeVisible();
-  expect(await page.evaluate(() => [localStorage.getItem('connection'), localStorage.getItem('last')])).toEqual([null, null]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k === 'connection' || k.startsWith('last')))).toEqual([]);
 });
 
 test('the settings say who speaks, and offer the voices of who does', async ({ app, agenity }) => {
@@ -750,9 +752,10 @@ test('the settings say who speaks, and offer the voices of who does', async ({ a
 });
 
 for (const width of [320, 390]) {
-  test(`nothing is wider than a phone of ${width}`, async ({ app, page }) => {
+  test(`nothing is wider than a phone of ${width}`, async ({ app, agenity, page }) => {
+    agenity.state.memory = memoryOf(); agenity.state.sheets = { 2: sheetOf() };
     await page.setViewportSize({ width, height: 700 });
-    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/project/bookshop', '/room/bookshop', '/settings']) {
+    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/library', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
       await app(path);
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);

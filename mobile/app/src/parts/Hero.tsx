@@ -5,7 +5,7 @@
 //   onticket    (number): show this ticket
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type TextProps } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { linesAt, momentAt, stoodAt, unitOf } from '../../../../web/src/lib/course.js';
 import words from '../../../../web/src/words/state.js';
@@ -22,6 +22,7 @@ import { Waiting } from './Waiting';
 
 const useStyles = styles((c) => ({
   hero: { backgroundColor: c.ground, paddingHorizontal: SIZE.side, paddingTop: SPACE[2], paddingBottom: SPACE[3] }, says: { minHeight: 46 }, // two lines, so that nothing jumps while the point moves
+  both: { flexDirection: 'row' }, one: { width: '100%' }, room: { marginHorizontal: '-100%', opacity: 0 }, // it lies over the first one, from both sides
   event: { minHeight: SIZE.tap, paddingVertical: SPACE[2], marginTop: SPACE[2], borderTopWidth: 1.3, borderTopColor: c.ink }, first: { flexDirection: 'row', justifyContent: 'space-between', gap: SPACE[2] },
   opens: { textDecorationLine: 'underline' }, note: { marginTop: SPACE[2] }, instead: { margin: SIZE.side },
 }));
@@ -43,13 +44,17 @@ export function Hero({ team, onticket }: { team: string; onticket?(n: number): v
   const place = momentAt(course, at), lines = linesAt(course, place) as Lines, unit = unitOf(course) as 'point' | 'ticket';
   const event = place >= 0 ? course.event(place) : null, ticket = event?.ticket ? course.byNumber.get(event.ticket) : undefined;
   const what = event ? words.happened(event, ticket, ticket && stoodAt(ticket, place)) : '';
-  const says = [place < 0 ? '' : lines.scope === 0 ? words.nothingOpen : lines.left === 0 ? words.allDone : words.left(lines), !at && unit === 'point' && lines.guessed ? words.notSized(lines.guessed) : ''].filter(Boolean).join(' ');
+  const last = linesAt(course, course.many - 1) as Lines;
+  const stands = (l: Lines, isNow: boolean) => [l.scope === 0 ? words.nothingOpen : l.left === 0 ? words.allDone : words.left(l), isNow && unit === 'point' && l.guessed ? words.notSized(l.guessed) : ''].filter(Boolean).join(' ');
+  // What the phone knew last can say of a time that is over that it comes. Agenity itself counts a new one each hour.
+  const old = known?.kept || known?.failed, when = course.when && (!old || course.when.no || course.when.likely > now) ? course.when : null, end = when ? words.done(when, now) : '';
   return (
     <On surface="sun">
       <View style={s.hero} testID="hero" role="region" aria-label={words.hero}>
-        <Text of="display" role="heading">{place < 0 ? words.before : words.far(lines.proven, lines.scope, unit)}</Text>
-        <Text style={s.says}>{says}</Text>
-        <Burn course={course} at={at} now={now} unit={unit} onrest={rest} ongo={(t) => { film.end(); goTo(t && t < Date.now() ? Math.floor(t / 1000) * 1000 : 0); }} side={<Button onPress={film.plays ? film.halt : film.play}>{film.plays ? words.stop : words.replay}</Button>} />
+        <Both of="display" role="heading" text={place < 0 ? words.before : words.far(lines.proven, lines.scope, unit)} room={at ? words.far(last.proven, last.scope, unit) : ''} />
+        {when ? <Both of="strong" testID="when" text={at ? words.fromNow : end} room={at ? end : words.fromNow} /> : null}
+        <Both style={s.says} text={place < 0 ? '' : stands(lines, !at)} room={at ? stands(last, true) : ''} />
+        <Burn course={course} at={at} now={now} unit={unit} when={when} onrest={rest} ongo={(t) => { film.end(); goTo(t && t < Date.now() ? Math.floor(t / 1000) * 1000 : 0); }} side={<Button onPress={film.plays ? film.halt : film.play}>{film.plays ? words.stop : words.replay}</Button>} />
         <Text of="small">{words.drag}</Text>
         {event ? (
           <Pressable role={ticket && onticket ? 'button' : undefined} disabled={!ticket || !onticket} onPress={() => onticket?.(event.ticket)} style={s.event} testID="happened">
@@ -61,6 +66,17 @@ export function Hero({ team, onticket }: { team: string; onticket?(n: number): v
           : course.error ? <Text of="strong" role="status" style={s.note}>{words.noServer(course.server, course.asOf)}</Text> : null}
       </View>
     </On>
+  );
+}
+
+/** What is said of now keeps its room while an earlier moment is shown, so that the picture stays where the finger is. */
+function Both({ text, room, ...rest }: { text: string; room: string; of?: 'display' | 'strong' } & TextProps) {
+  const s = useStyles('sun');
+  return (
+    <View style={s.both}>
+      <View style={s.one}><Text {...rest}>{text}</Text></View>
+      {room ? <View style={[s.one, s.room]} aria-hidden pointerEvents="none"><Text {...rest} role={undefined} testID={undefined}>{room}</Text></View> : null}
+    </View>
   );
 }
 

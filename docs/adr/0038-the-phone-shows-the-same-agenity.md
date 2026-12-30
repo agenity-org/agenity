@@ -2,7 +2,8 @@
 
 - Status: accepted, 31 December 2026. It goes on from [0020](0020-a-phone-comes-in-through-a-room.md) (how a phone comes in) and [0034](0034-one-look-and-one-frame.md) (the look)
 - Patterns: one source for the look and for what is worked out alike; parts with the names and the behaviour of the page's parts; an anti-corruption layer
-  before Apple's and Google's recognizers; retry with backoff for what passes by itself, a way out for what does not
+  before Apple's and Google's recognizers; retry with backoff for what passes by itself, a way out for what does not; stale-while-revalidate with its age
+  shown (the start); one note for what comes close together, and an answer that names its question, so that saying it twice does no harm
 
 ## The problem
 
@@ -60,10 +61,48 @@ nothing waits for the person there.
 **9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
 Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or
 goes above the finger, and Home is asked once and not for each picture. The lines of the burn-down are drawn once for a width; while the point moves, a window
-over them gets wider or smaller. The Library shows what is known now, and says that while the rest of the app is in the past.
+over them gets wider or smaller. When a project is done is said as on the page (0037), and only of now. The Library shows what is known now, and says that while the rest of the app is in the past. A source of it opens in the app,
+at its place, because the Git server of a project is often not to be reached from a phone. What a proof has shown comes over the line as well, as a picture.
 
 **10. An older Agenity stays usable.** Each route that is not there answers 404. Then the app shows the projects, how far they are and the board from
 `/progress`, as it did before, and says once that the rest comes with an update. Only in that case the app still counts by itself (`web/src/lib/progress.js`).
+
+**11. What rings is what the daemon calls a call** ([0031](0031-each-kind-of-message-has-its-own-way.md)): an open question, and an answer that the person
+waits for. The first one rings at once. What comes within the minute after it goes into the same note without a sound, which then says "2 questions for you".
+When one of them is answered elsewhere, the note is about the other one again; when none is left, it goes. This is worked out in `mobile/core/waiting.go`, once
+for both phones, and the phone only draws it.
+
+**12. An answer is given in the note.** The choices of the question are its buttons, the one that the agent names first is the first, "You decide" is always
+among them, and there is room for own words. It goes to `/for-you/{id}/answer` with the ID of the question, so it cannot end up at another one, and of two
+devices the first one counts. The phone asks for the face, the finger or the code before it sends, because it counts as the word of the person. When it does not
+go out, a new note says so and why. While the app has a lock, a note says who asks and not what, and has no buttons.
+
+**13. What an iPhone allows an app from a free account.** Apple's push service needs a paid account and a server with our key; we have neither, and want no
+third party that learns of each question (0022). What there is without it:
+
+| When | What happens |
+|---|---|
+| While one speaks with it, also with the screen off | A question rings at once: the line is open |
+| For about half a minute after one has left the app | It waits at the hub as an Android phone does, and rings at once |
+| After that | iOS stops the app. It lets it look now and then (`BGAppRefreshTask`): at the earliest after a quarter of an hour, in practice when iOS thinks fit, for an app that is seldom opened after hours, and never when the person has wiped it away or has switched off "Background App Refresh" |
+
+The settings say this in words, so nobody relies on it. The answer in the note works at any time, since iOS starts the app for it. Both parts use what is in
+every iPhone (`UserNotifications`, `BackgroundTasks`); nothing of them needs an entitlement, so whoever signs the app with a free account gets them.
+
+**14. The conversation goes on with the screen off, on an iPhone.** The microphone stays open, as in a call: iOS lets an app live as long as it hears or
+plays sound, and shows its orange dot. A quiet note says with whom one speaks, and has a button that ends it. The recognizer begins anew with each sentence,
+also from behind, but iOS does not let an app open its audio session there: so the app keeps the one session from the first word to the last. What cannot be
+seen then is said aloud: that it does not hear any more. That is after a minute and a half of silence, or when the recognizer or the microphone is away for
+more than five seconds, as during a call. Then the conversation ends, and the app sleeps when the last sentence has gone out. Muted, or before one has allowed
+the microphone, it ends with the app as before. On Android it still ends when one leaves the app: there the recognizer belongs to another app, which not every
+phone lets listen from behind.
+
+**15. Home stands before Agenity has answered.** The phone keeps the last Home, the list of the chats and the courses of the projects that one has looked at.
+At a start it shows them at once, with the time from which they are, and nothing in them can be pressed that would act on something old: a question can be
+answered, since its ID decides, and a decision taken back, but no number is worked on by the app. A date for the end of a project that is over by now is not
+shown, because it would name as coming what has passed. When the answer comes, the line with the time goes. What is kept
+lies in the folder of the app, closed by the phone until it was unlocked once, and goes with "Disconnect this phone". When iOS starts the app only for an
+answer or to look, no screen is drawn and nothing is asked for that nobody sees.
 
 ## What we decided against
 
@@ -76,6 +115,10 @@ over them gets wider or smaller. The Library shows what is known now, and says t
 | The library `expo-network` | One question, "is there a network", is ten lines in our own module, which is there already |
 | To ask whether dictation is on | iOS has no public way to ask. The recognizer's own no says it, and only that no is believed |
 | To open the page "Keyboard" of the settings | The address for it is not public, and Apple refuses apps that use it |
+| The library `expo-notifications` | It asks for the right to push, which a free account cannot give, so the app could not be installed any more. It also needs the screens to run before an answer goes out |
+| To play silence so that iOS never stops the app | It costs the battery of a day, and Apple forbids it. Sound is open only while one speaks |
+| To send questions through a push service of somebody else | See 0022: three companies would learn when somebody is needed |
+| A switch for the conversation with the screen off | A call has none either. One ends it with the button, or by not speaking |
 
 ## What follows
 
