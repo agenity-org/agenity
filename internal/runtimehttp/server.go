@@ -312,6 +312,7 @@ func (s *Server) Handler() http.Handler {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.forYouRoutes(mux)
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)

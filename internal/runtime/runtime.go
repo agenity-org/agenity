@@ -29,6 +29,7 @@ import (
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -431,6 +432,7 @@ type Runtime struct {
 	humanInbox []HumanInboxEntry
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
+	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	covers     Covers                     // see HoldMethod
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
@@ -913,6 +915,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		otherStartTime:      8 * time.Second,
 
 		desired: make(map[string]*desired),
+		forYou:  foryou.In(stateDir),
 		wake:    make(chan struct{}, 1),
 
 		itselfWakes: make(chan struct{}, 1),
@@ -1973,21 +1976,38 @@ func (r *Runtime) setRoleLocked(name, team string, role Role) {
 	}
 }
 
-// HumanInbox appends a human-inbox entry.
+// HumanInbox tells the person something that has no kind (docs/adr/0031): the last words of a turn, what
+// Agenity says, and what a model sends that has forgotten to name one. It stands in the chat and calls nobody.
 func (r *Runtime) HumanInbox(from, body string) {
+	r.inbox(newMessage(time.Now()), from, "", body, body)
+}
+
+// inbox appends a message to the person. heard is the same for Agenity itself, which tells them of it.
+func (r *Runtime) inbox(id, from string, kind foryou.Kind, body, heard string) {
+	if kind != "" {
+		body = "[" + string(kind) + "] " + body
+	}
 	r.mu.Lock()
 	now := time.Now()
-	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
-	if d := r.desired[is.id]; d != nil {
+	owed, of := false, ""
+	if d := r.desired[is.id]; d != nil && kind != foryou.Progress { // that is not for the person
+		if owed = d.wish.Owes; owed || kind == foryou.Answer {
+			of = d.wish.Of
+		}
 		if !strings.HasPrefix(body, "[shift] ") { // Agenity itself says that in its name
 			w := d.wish
 			w.Owes, w.Told = false, now
 			r.wishLocked(d, w)
+		} else {
+			of = ""
 		}
 		if isQuestion(body) {
 			d.asked = now
 		}
+	}
+	if of != "" {
+		r.forYou.Belongs(id, of)
 	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
 	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run
@@ -2005,8 +2025,11 @@ func (r *Runtime) HumanInbox(from, body string) {
 	r.cond.Broadcast()
 	told := r.told
 	var through *Heard
-	if d := r.desired[is.id]; d != nil && d.through {
-		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock()}
+	if d := r.desired[is.id]; d != nil && d.through && passesKind(kind, owed) {
+		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: heard, At: r.PersonsClock()}
+		if kind == foryou.Question { // what Agenity says about it is not a second one
+			through.Of = id
+		}
 	}
 	r.mu.Unlock()
 	if told != nil {
@@ -3813,7 +3836,7 @@ func opencodeMeshPrompt(name string) string {
 Available chepherd tools:
 - agenity_agenity_get_task(taskID): fetch an inbound task envelope
 - agenity_agenity_send_to_session(name, body): reply to or message a peer
-- agenity_agenity_alert_human(kind, urgency, body): escalate to the operator
+- agenity_agenity_alert_human(kind, body, why): tell the operator something; kind "question" only for what nobody else can answer
 - agenity_agenity_list: list peers
 
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
@@ -4413,6 +4436,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 				r.humanInbox[i].Team = newName
 			}
 		}
+		r.forYou.Renamed(name, newName)
 		for _, info := range r.info {
 			if info.Team == name {
 				info.Team = newName

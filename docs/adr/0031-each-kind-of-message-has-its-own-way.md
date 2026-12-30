@@ -1,0 +1,69 @@
+# 0031: Each kind of message has its own way to the person
+
+- Status: accepted, 31 December 2026. It builds on [0013](0013-a-yes-is-a-word-in-the-conversation.md), [0018](0018-a-conversation-with-one-agent.md), [0019](0019-agenity-itself.md),
+  [0022](0022-a-closed-phone-waits-for-a-bell.md) and [0028](0028-a-lead-decides-and-goes-on.md)
+- Patterns: a decision function in the daemon, not in the prompt; one source of the number (derived, never counted along); compare-and-set for the one answer
+  (two devices); idempotent by meaning (the same question is one); choreography over the events of the page that are there already; at most one bell for each
+  thing that calls
+
+## The problem
+
+Agents write much, and all of it came to the person in the same way: a number that went up and a phone that rang. A report that a file is written, a thank you, a
+question that held up the work and an answer that the person had waited for looked alike. So the number said nothing, and the one message that needed them was among
+thirty that did not. What a person wants to know first is how the project stands, and after that whether somebody needs them.
+
+## The decision
+
+**1. A message to the person has a kind.** The agent names it, in the field `kind` of `agenity.send_to_session` (and of `agenity.alert_human`, which is the same thing):
+
+| Kind | The number | The bell | Where it stands |
+|---|---|---|---|
+| `question`: only the person can answer it | up | once | "For you" on the first page, and in the chat: with why, answers to choose from, and what goes on meanwhile |
+| `answer`: to what the person asked or wanted | no | when they have not read it after two seconds | in the chat, under what they asked |
+| `decision`: made for them | no | no | a line of the project, with "Take back" |
+| `look`: something to look at or to keep | one of its own, not red | no | "To look at" |
+| `finished`: a piece of the work | no | no | what is new on the first page |
+| `problem`: the agents solve it | no | no | what is new on the first page. One that only the person can solve is a question |
+| `progress` | no | no | never a message to them: the last step of the agent, and the team room |
+
+**2. The number is the count of the open questions, and nothing else.** It is counted each time from one list (`internal/foryou`, the file `for-you.json`), so the
+page, the phone and the icon cannot differ. What nobody has read yet has a number of its own at its chat, as in a messenger, and that one is not red.
+
+**3. The agent names the kind, and the daemon holds the rule** (`internal/mcpserver/person.go`):
+
+- A question has to say why nobody else can answer it. Without that nothing is sent, and the tool says what to do instead: look it up, or decide it. The second time the
+  same words come without a reason they go into the chat as words without a kind, so that a weak model does not turn in a circle.
+- A helper does not ask the person. Its question goes to the lead of its project, with the request to look first and to decide what is theirs. The lead asks the
+  person in its own name when nobody else can answer. When no lead is there who could hear it, the helper asks. When the person has written to the helper itself, what it asks
+  back is an answer in that conversation.
+- The same question is there once. Two are the same when all words that carry weight are the same, in whatever order. An answer that the person gave counts for the same
+  question for one hour, and the agent gets it without asking them again.
+
+**4. A model forgets fields, and that breaks nothing.** A message without a kind, and the last words of a turn, stand in the chat as before. They raise nothing and ring for
+nothing. The tool says so in its answer, so the next one is better. The fields are read in every form that models write (`"#12"`, one text instead of a list).
+
+**5. A question ends when it has its answer, on whichever way.** Under the question on the page or on the phone. In the chat: the page says which question a message
+answers, and when an older app does not, it is the only open one of that agent, unless the person asks something themselves. By voice: Agenity itself sees the open questions
+beside the projects, and names the one that is answered when it passes the words on. When a message did not answer it after all, the agent asks in the same words, and the
+question has waited all the time. Of two devices the first answer counts, and the second one reads it.
+
+**6. It also ends without the person,** and says why: its ticket is closed (looked at each minute, also when somebody closed it at the Git server), the lead has found the
+answer (`agenity.close_question`), or the agent is gone.
+
+**7. Agenity itself passes on questions and answers, not the rest.** To somebody who speaks with it, it tells what a lead asks and answers, and the first word about what
+they wanted, whatever kind that has. What it says about a question is not a second one and does not ring.
+
+## What we did not take
+
+- **A model that sorts the messages.** It costs for each one, it can be wrong, and then nobody knows why a question did not come. The agent knows what it wants.
+- **To refuse a message without a kind.** Open models forget fields each day. The work would stand still for a form.
+- **To guess the kind from the words.** "Shall I go on?" at the end of a turn is a habit of models and no question that only the person can answer.
+- **A table in the database.** The list has some hundred lines, one process writes it, and the messages themselves are in the database. A file that is written at once, as
+  the marks of what was read, is enough, and it needs no migration in two databases.
+- **To collect questions for a minute before the phone rings.** The first one rings at once. What comes within the minute after it goes into the notes of the phone without a sound.
+
+## What follows
+
+- What an agent writes only at the end of a turn does not ring any more, also when it was an answer. The briefing tells each agent to name the kind.
+- The number is only as honest as the reasons that agents give. How many questions came on a day and how long they waited is measured in the same list, and stands on the first
+  page: it has to fall.

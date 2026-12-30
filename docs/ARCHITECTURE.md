@@ -276,6 +276,11 @@ More about messages:
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
   `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
   message there goes to this agent alone. The stream of the events says when something is new.
+- What an agent sends the person has a kind ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md)). `internal/mcpserver/person.go` holds the rule: a question
+  says why nobody else can answer it, that of a helper goes to its lead, and the same one is there once. `internal/foryou` keeps what waits for the person and what was
+  done for them, in one file. The red number is the count of its open questions, on the page, the phone and the icon, and only they and an unread answer ring a phone
+  (`internal/runtimehttp/for_you.go`). A question ends with its answer on the page, in the chat, by voice or on the phone, when its ticket is closed, and with
+  `agenity.close_question`. A message without a kind stands in the chat and raises nothing.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
@@ -331,6 +336,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when the person has read each chat | `chats-read.json` | Yes |
+| What waits for the person and what was done for them: questions with their answers, decisions, things to look at; the last step of each agent; when the person was at the first page. What is over goes after 30 days | `for-you.json` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | When Agenity ran last | `last-alive` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |

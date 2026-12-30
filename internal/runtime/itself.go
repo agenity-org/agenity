@@ -47,6 +47,7 @@ type Heard struct {
 	Lead bool   // of the project
 	Team string // the project of that agent
 	Told bool   // the agent told this to the person, who had asked it through Agenity
+	Of   string // the message that its answer belongs to: of the person, or the open question of an agent
 	Text string
 	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
 }
@@ -460,7 +461,7 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 	task := d.workingTask(msg)
 	task.Status.State = a2a.TaskStateCompleted
 	d.persistTask(ctx, msg, task, "message/send")
-	h := Heard{Text: text, At: d.rt.PersonsClock()}
+	h := Heard{Text: text, At: d.rt.PersonsClock(), Of: msg.Talk}
 	if !IsPerson(msg.From) {
 		is, _ := d.rt.Standing(msg.From)
 		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
@@ -492,6 +493,7 @@ func (r *Runtime) ToldThroughItself(agent string) bool {
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
 	r.tellsWhatBrokeOff()
+	r.forgetsWhatIsOver()
 	if r.onInstead() {
 		r.answersInstead()
 		return
@@ -499,6 +501,16 @@ func (r *Runtime) typeToItself() {
 	if id, text := r.takesTurn(); id != "" {
 		r.typeTo(id, text)
 	}
+}
+
+// forgetsWhatIsOver leaves out the questions of agents that were answered while Agenity had something else to say.
+func (r *Runtime) forgetsWhatIsOver() {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	r.itself.waits = slices.DeleteFunc(r.itself.waits, func(h Heard) bool {
+		q, known := r.forYou.One(h.Of)
+		return h.Told && known && !q.Open()
+	})
 }
 
 // takesTurn takes what is typed next, and into which session. id is "" when that is nothing.
@@ -710,7 +722,9 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 		return false
 	}
 	if now[0].forPerson() {
-		r.HumanInbox(Itself, words)
+		id := newMessage(time.Now())
+		r.forYou.Belongs(id, now[len(now)-1].Of)
+		r.inbox(id, Itself, "", words, words)
 		return true
 	}
 	if !passed && answer != nil { // else that agent hears from whom it was passed on to

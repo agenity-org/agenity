@@ -518,6 +518,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			go known.Serve(rs.ForPhones())
 			go rs.RingPhones(shepCtx)
 		}
+		if loadErr == nil { // else all agents would look as if they were gone
+			go rs.KeepsForYou(shepCtx)
+		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID
 		if rs.OrgID == "" {
@@ -957,7 +960,7 @@ func watchAgents(rt *runtime.Runtime, sess *session.Session) {
 			if live == nil || live != sess {
 				return
 			}
-			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human.")
+			rt.Poke(sess, "A new session was just spawned: '"+n+"'. Do an immediate agenity.list + agenity.read_pane('"+n+"', 40) to see what it's doing, then report one short status line via agenity.alert_human with kind=progress.")
 		}(name)
 	})
 

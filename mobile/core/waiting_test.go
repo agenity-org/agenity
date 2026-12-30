@@ -154,6 +154,44 @@ func hearsTheBell(t *testing.T, h *home) {
 	}
 }
 
+// An Agenity that knows the kinds of messages says itself what calls the person. What is only unread does not.
+func TestAClosedPhoneSaysOnlyWhatCalls(t *testing.T) {
+	rests = []time.Duration{50 * time.Millisecond, 200 * time.Millisecond}
+	ways(t, saysOnlyWhatCalls)
+}
+
+func saysOnlyWhatCalls(t *testing.T, h *home) {
+	connection, err := Connect(h.code(t), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Rings(h.List()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	at := func(minutes int) string { return t0.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339Nano) }
+	chat := func(name, calls string) string {
+		return `{"name":"` + name + `","team":"shop","unread":4,"last":{"text":"Thanks, it goes on.","at":"` + at(20) + `"}` + calls + `}`
+	}
+	h.lists(`{"for_you":1,"chats":[` + chat("ann", `,"calls":{"text":"Which bank account?","at":"`+at(3)+`","question":true}`) + `,` + chat("bob", "") + `]}`)
+	_, b := listens(t, connection, Since("", at(2)))
+	for _, want := range []string{"say ann: ann · shop: Which bank account? (asks)", "read bob"} {
+		if one := b.next(t); one != want {
+			t.Errorf("it says %q, want %q", one, want)
+		}
+	}
+	b.looked(t)
+
+	// It is answered on the computer, and ann writes on: the note goes, and no other one comes.
+	h.lists(`{"for_you":0,"chats":[` + chat("ann", "") + `]}`)
+	h.Ring()
+	if one := b.next(t); one != "read ann" {
+		t.Errorf("it says %q", one)
+	}
+	b.looked(t)
+	b.quiet(t)
+}
+
 func TestANudgeLeavesAWaitThatIsWellAlone(t *testing.T) {
 	ended := 0
 	w := &Waiting{nudge: make(chan struct{}, 1), ends: func() { ended++ }, since: time.Now()}
