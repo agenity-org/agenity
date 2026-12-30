@@ -137,7 +137,7 @@ func (s *Server) asksInstead(ctx context.Context, talk []any) (said insteadSaid,
 		// The key goes first: some repeat it, and of one that is cut in the middle a part would stay.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		why := []rune(strings.Join(strings.Fields(withoutKey(string(body), call.Key)), " "))
-		return said, fmt.Errorf("it answered %d: %s", resp.StatusCode, string(why[:min(len(why), 300)]))
+		return said, &runtime.Refusal{Status: resp.StatusCode, Said: string(why[:min(len(why), 300)])}
 	}
 	m := &meter{from: resp.Body, asked: len(body), done: func(used runtime.Spent) { s.rt.CountModel(call, used) }}
 	defer m.Close()

@@ -50,6 +50,9 @@ type Heard struct {
 	Text string
 }
 
+// forPerson says whether the person waits for what Agenity says about it.
+func (h Heard) forPerson() bool { return h.From == "" || h.Told }
+
 // sameTurn says whether Agenity hears both at once.
 func (h Heard) sameTurn(o Heard) bool { return h.From == o.From && h.Told == o.Told }
 
@@ -76,7 +79,8 @@ type itself struct {
 	now    []Heard // what it answers at the moment
 	since  time.Time
 	ends   bool     // this conversation is over, and nothing more is typed into it
-	passed bool     // it has passed something on in this turn
+	did    *did     // what it has set going in this turn
+	broken []string // for the person: what is left of the turns that broke off after that
 	words  []string // of the person since something was passed on
 	used   bool     // words were passed on: the next ones are about something new
 	typed  int      // how many letters its conversation has
@@ -85,6 +89,12 @@ type itself struct {
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
 }
+
+// did is what one turn has set going, each in words that go on after "I have". Every turn has its
+// own: a tool can take longer than its turn, and then it notes nothing for the next one.
+type did struct{ what []string }
+
+func (d *did) some() bool { return d != nil && len(d.what) > 0 }
 
 const (
 	// mostTurn is after how long a turn that has not ended is given up.
@@ -145,20 +155,26 @@ func (r *Runtime) keepItself() {
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
-	if len(t.now) > 0 && !t.instead.answers && time.Since(t.since) > mostTurn {
+	left, hangs := "", len(t.now) > 0 && !t.instead.answers && time.Since(t.since) > mostTurn
+	if hangs {
 		// It may still work on that. The next message in the same conversation could then lend it
 		// the word of somebody else, so this one ends.
 		fmt.Fprintf(os.Stderr, "[agenity-itself] no answer came within %s, so it begins anew\n", mostTurn)
+		if t.did.some() {
+			t.hearsAgainLocked() // that puts nothing back then, and the person hears what was done
+		} else if t.now[0].forPerson() {
+			left = t.leftLocked("Please say it once more.")
+		}
 		lost, t.now = t.now, nil
 	}
-	anew := lost != nil || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
+	anew := hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
 		r.beginItselfAnew(d)
 		what := fmt.Sprintf("My model has not answered for %d seconds, and nobody told me why.", int(mostTurn.Seconds()))
-		if len(lost) > 0 && !r.goesInstead(lost, what, "") && lost[0].From == "" {
-			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. Please say it once more.")
+		if hangs && !r.goesInstead(lost, what, "") && left != "" {
+			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. "+left)
 		}
 		return
 	}
@@ -234,9 +250,16 @@ func itselfCanLeave(all []room, on string) bool {
 
 // beginItselfAnew ends it. The next look starts it, on the subscription with the most room.
 func (r *Runtime) beginItselfAnew(d *desired) {
+	r.mu.Lock()
 	r.itself.mu.Lock()
-	r.itself.ends = true
+	still := r.desired[itselfID] == d
+	r.itself.ends = still
 	r.itself.mu.Unlock()
+	r.mu.Unlock()
+	if !still {
+		return // somebody else has just ended it, and the next one is new already
+	}
+	r.tellsWhatBrokeOff()
 	if err := r.Stop(d.spec.Name); err != nil {
 		r.itself.mu.Lock()
 		r.itself.ends = false
@@ -385,6 +408,7 @@ func (r *Runtime) ToldThroughItself(agent string) bool {
 
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
+	r.tellsWhatBrokeOff()
 	if r.onInstead() {
 		r.answersInstead()
 		return
@@ -415,11 +439,53 @@ func (r *Runtime) itselfRunsLocked() string {
 }
 
 // hearsAgainLocked puts back what a subscription was about to answer, but not what the model that is
-// paid by use answers at the moment. The caller holds mu.
+// paid by use answers at the moment. What it has set something going about is not heard again: the
+// next one would do the same a second time. The caller holds mu, and tellsWhatBrokeOff tells it.
 func (t *itself) hearsAgainLocked() {
-	if !t.instead.answers {
-		t.waits, t.now = slices.Concat(t.now, t.waits), nil
+	if t.instead.answers {
+		return
 	}
+	if len(t.now) > 0 && t.did.some() {
+		if t.now[0].forPerson() {
+			t.broken = append(t.broken, t.leftLocked(""))
+		}
+		t.now = nil
+	}
+	t.waits, t.now = slices.Concat(t.now, t.waits), nil
+}
+
+// tellsWhatBrokeOff tells the person of each turn that has set something going and gets no answer any
+// more, as soon as that is certain.
+func (r *Runtime) tellsWhatBrokeOff() {
+	r.mu.Lock()
+	t := &r.itself
+	t.mu.Lock()
+	if t.did.some() && (t.ends || r.itselfRunsLocked() == "") {
+		t.hearsAgainLocked()
+	}
+	broke := t.broken
+	t.broken = nil
+	t.mu.Unlock()
+	r.mu.Unlock()
+	for _, left := range broke {
+		r.HumanInbox(Itself, "[note] "+left)
+	}
+}
+
+// leftLocked says to the person what is left of the turn that gets no answer. again is what helps
+// when that is nothing. The caller holds mu, and there is a turn.
+func (t *itself) leftLocked(again string) string {
+	if h := t.now[0]; h.Told {
+		again = fmt.Sprintf("What %s has told you stands in the chat with %s.", h.From, h.From)
+	}
+	if !t.did.some() {
+		return again
+	}
+	left := "I have " + strings.Join(slices.Compact(slices.Clone(t.did.what)), " and ") + ", but my model broke off before it could answer you."
+	if t.now[0].Told {
+		left += " " + again
+	}
+	return left
 }
 
 // nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
@@ -429,7 +495,7 @@ func (t *itself) nextTurnLocked() string {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
-	t.since, t.passed = time.Now(), false
+	t.since, t.did = time.Now(), &did{}
 	return turnText(t.now)
 }
 
@@ -501,10 +567,10 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 		return false
 	}
 	t.instead.answers = false
-	if !instead {
+	if !instead && len(t.now) > 0 { // not the late words of a turn that was given up
 		t.instead.told = false
 	}
-	now, passed, answer := t.now, t.passed, t.hooks.Answer
+	now, passed, answer := t.now, t.did.some(), t.hooks.Answer
 	t.now, t.refused = nil, nil
 	t.typed += len(words)
 	t.mu.Unlock()
@@ -512,7 +578,7 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 	if len(now) == 0 || words == "" || strings.Trim(words, "-–. ") == "" {
 		return false
 	}
-	if now[0].From == "" || now[0].Told {
+	if now[0].forPerson() {
 		r.HumanInbox(Itself, words)
 		return true
 	}
@@ -548,7 +614,7 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	} else {
 		shown = string(short)
 	}
-	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s: %s\n", reason, shown)
+	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s\n", kindOfFault(reason, shown))
 
 	t, all := &r.itself, r.rooms(time.Now())
 	maker := roomOf(all, on).maker
@@ -583,11 +649,25 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return
 	}
 	t.mu.Lock()
+	if len(t.now) > 0 {
+		again = t.leftLocked(again)
+	}
 	t.now = nil
 	t.mu.Unlock()
-	if now[0].From == "" || now[0].Told {
+	if now[0].forPerson() {
 		r.HumanInbox(Itself, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
 	}
+}
+
+// statusOf finds the one of the service in what Claude Code shows.
+var statusOf = regexp.MustCompile(`^API Error: ([45]\d\d)\b`)
+
+// kindOfFault is what the log gets of it: the text can hold words of the person.
+func kindOfFault(reason, shown string) string {
+	if status := statusOf.FindStringSubmatch(shown); status != nil {
+		return reason + ", status " + status[1]
+	}
+	return reason
 }
 
 // whyNoAnswer says it to a person: what has happened, what helps, and whether to say it again.
@@ -647,11 +727,32 @@ func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 	return by, slices.Clone(t.words), true
 }
 
-// PassedOn notes that this has worked.
-func (r *Runtime) PassedOn() {
-	r.itself.mu.Lock()
-	defer r.itself.mu.Unlock()
-	r.itself.passed, r.itself.used = true, true
+// SetsGoing notes what a tool of Agenity is about to do about what it hears, in words that go on
+// after "I have". From then on that message is never heard once more, also when the turn breaks off
+// while the tool still works. The tool says with ended whether it has worked, and what is done all
+// the same when it has not.
+func (r *Runtime) SetsGoing(what string) (ended func(err error, stays ...string)) {
+	t := &r.itself
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.did == nil {
+		t.did = &did{}
+	}
+	turn, waits := t.did, len(t.now) > 0 && t.now[0].forPerson()
+	turn.what = append(turn.what, what)
+	return func(err error, stays ...string) {
+		t.mu.Lock()
+		if err == nil {
+			t.used = true
+		} else if at := slices.Index(turn.what, what); at >= 0 {
+			turn.what = slices.Replace(turn.what, at, at+1, stays...)
+		}
+		over := t.did != turn || len(t.now) == 0
+		t.mu.Unlock()
+		if err != nil && over && waits { // else the model hears it, and says it
+			r.HumanInbox(Itself, fmt.Sprintf("[failure] I have not %s after all: %v", what, err))
+		}
+	}
 }
 
 // ─── how it runs ─────────────────────────────────────────────────

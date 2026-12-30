@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Agenity itself on a model that is paid by use: it uses its own tools and no others, says its last
@@ -98,6 +101,10 @@ func TestAgenityItselfOnAModelPaidByUse(t *testing.T) {
 		if words, err := answer(t.Context()); words != "" || err == nil || err.Error() != want {
 			t.Errorf("it says %q, %v, want %s", words, err, want)
 		}
+	}
+	var no *runtime.Refusal // by that the log knows what it may not write down
+	if _, err := answer(t.Context()); !errors.As(err, &no) || no.Status != http.StatusTooManyRequests {
+		t.Errorf("a refusal looks like any other fault: %v", err)
 	}
 	long := strings.Repeat("x", 290) // the key begins before the end of what is shown, and goes on after it
 	refuses = long + realKey
