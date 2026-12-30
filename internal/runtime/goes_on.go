@@ -513,7 +513,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		speaker := r.speaksForLocked(d)
 		lost, _ := r.newFoldersLocked(speaker)
 		names := theirNames(lost)
-		r.saidFolders = append(r.saidFolders, lost...)
+		r.saidFolder = append(r.saidFolder, lost...)
 		d.older = o.cut.Older
 		d.folderIsTold()
 		if d.work.Cut = nil; r.desired[d.id] == d {
@@ -664,7 +664,7 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []ag
 			case info.Resumed:
 				one.is = "came back with its conversation"
 			}
-			if d.folderIs() == folderNew || slices.Contains(r.saidFolders, d) {
+			if d.folderIs() == folderNew || slices.Contains(r.saidFolder, d) {
 				one.is += ". Its folder is a new one, and what was in the old one is gone"
 			}
 			one.is += ". " + r.goesOnLocked(d, info)
@@ -718,7 +718,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		r.mu.Unlock()
 		return
 	}
-	r.saidFolders = append(r.saidFolders, lost...)
+	r.saidFolder = append(r.saidFolder, lost...)
 	first := !o.cut.Own && !slices.Contains(r.saidGoesOn, speaker)
 	if first {
 		r.saidGoesOn = append(r.saidGoesOn, speaker)
@@ -774,7 +774,7 @@ func (r *Runtime) speaksForLocked(d *desired) *desired {
 func (r *Runtime) newFoldersLocked(speaker *desired) (lost []*desired, whole bool) {
 	whole = true
 	for _, d := range r.desired {
-		said := slices.Contains(r.saidFolders, d)
+		said := slices.Contains(r.saidFolder, d)
 		if !said && d.folderIs() != folderNew || r.speaksForLocked(d) != speaker {
 			continue
 		}

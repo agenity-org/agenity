@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // home gives this process a new, empty home.
@@ -110,7 +111,7 @@ func TestTheFilesOfAnAgentWithoutARepositoryOutliveTheHome(t *testing.T) {
 			loop(t, r)
 			ben := p.alone(r, "ben")
 			p.talked(ben)
-			if want := filepath.Join(p.realState(), "workspaces/ben.files"); ben.Cwd != want {
+			if want := filepath.Join(p.realState(), "workspaces/ben.files"); ben.Cwd != want || !p.now(r, "ben").OwnFolder {
 				t.Fatalf("he works in %s, want %s", ben.Cwd, want)
 			}
 			write(t, filepath.Join(ben.Cwd, "report/one.md"), "his work\n")
@@ -172,7 +173,7 @@ func TestOnAnOwnComputerAnEarlierAgentKeepsTheHome(t *testing.T) {
 
 	r = p.beside()
 	comeBack(t, r, 1)
-	if old := p.now(r, "old"); old.Cwd != home || old.Note != "" {
+	if old := p.now(r, "old"); old.Cwd != home || old.Note != "" || old.OwnFolder {
 		t.Errorf("he works in %s now, and the person reads %q", old.Cwd, old.Note)
 	}
 	if ben := p.alone(r, "ben"); inside(ben.Cwd, home) || exists(filepath.Join(ben.Cwd, "letter.txt")) {
@@ -588,10 +589,7 @@ func (h *workHouse) chat() (lines []string) {
 func TestTheChatSaysWhenAFolderIsANewOne(t *testing.T) {
 	h := newWorkHouse(t)
 	h.helper("ann", SpawnSpec{})
-	ben, _, err := h.r.SpawnFor(h.as("lead"), SpawnSpec{Name: "ben", AgentSlug: "claude-code", Team: "crew", Role: RoleWorker, Cwd: h.folder, ClaudeTokenID: "work"})
-	ok(t, err)
-	h.listens("ben")
-	h.talked(ben)
+	h.helper("ben", SpawnSpec{AgentSlug: "opencode"}) // as the one of the report, whose conversation ends too
 	dir, err := h.r.makeOwnFolder("ben")
 	ok(t, err)
 	h.change("ben", func(d *desired) { d.spec.Cwd, d.spec.folder = dir, folder{at: dir, real: dir} })
@@ -601,8 +599,8 @@ func TestTheChatSaysWhenAFolderIsANewOne(t *testing.T) {
 
 	h.again("killed")
 	h.settled("lead")
-	if got := h.chat(); len(got) != 1 || !strings.HasSuffix(got[0], ". The work goes on where it was.") {
-		t.Errorf("nothing is lost, and the person reads %q", got)
+	if lines := h.chat(); len(lines) != 1 || !strings.HasSuffix(lines[0], ". The work goes on where it was.") {
+		t.Errorf("nothing is lost, and the person reads %q", lines)
 	}
 	has(t, "ben", h.hears("ben")[0], "It has no repository. 1 file lies in it: `report.md`.")
 
@@ -611,17 +609,30 @@ func TestTheChatSaysWhenAFolderIsANewOne(t *testing.T) {
 	ok(t, os.RemoveAll(dir))
 	h.next()
 	h.settled("lead")
-	got := h.chat()
-	if len(got) == 0 {
+	lines := h.chat()
+	if len(lines) == 0 {
 		t.Fatal("the person reads nothing")
 	}
-	all := strings.Join(got, "\n")
+	all := strings.Join(lines, "\n")
 	has(t, "the person", all, "ben has a new folder, and nothing lies in it: what was in the old one is gone.")
 	hasNot(t, "the person", all, "where it was", "ann has")
 	texts := h.hears("ben")
 	has(t, "ben", texts[len(texts)-1], "It is a new one, `"+dir+"`, and nothing lies in it", "Do not do again what is done and still there.")
 	texts = h.hears("ann")
 	hasNot(t, "ann", texts[len(texts)-1], "It is a new one")
+	const gone = "is not there any more, because its folder ended with the Agenity of that time: do not search for it, make again what your order still needs, or ask whoever gave you the order for it."
+	briefing := func() string {
+		program, _ := register.Current().Program("opencode")
+		h.r.mu.Lock()
+		place := h.r.wantedLocked("ben").place
+		h.r.mu.Unlock()
+		return got(t, h.r.ownFile(program, place, program.Briefing))
+	}
+	has(t, "ben, in his briefing,", briefing(), gone, "What you make in `"+dir+"` is kept.")
+	// So it does when it is written once more, as after a change of the team, and for a model for which it is a short one.
+	for _, short := range []bool{false, true} {
+		has(t, "ben, in his next briefing,", renderFlavorBriefing(h.r.asItIs(SpawnSpec{Name: "ben", AgentSlug: "opencode"}), nil, "", short), gone, "What you make in `"+dir+"` is kept.")
+	}
 
 	for _, name := range []string{"ann", "ben"} { // else the third time in a few minutes waits
 		h.change(name, func(d *desired) { d.work.Told = nil })
@@ -630,6 +641,7 @@ func TestTheChatSaysWhenAFolderIsANewOne(t *testing.T) {
 	h.again("told to stop")
 	h.settled("lead")
 	hasNot(t, "the person", strings.Join(h.chat(), "\n"), "new folder")
+	has(t, "ben, in his briefing after that,", briefing(), gone)
 }
 
 // A team keeps the folder that a person named, but for the home of a container.

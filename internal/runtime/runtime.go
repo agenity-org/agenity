@@ -71,6 +71,8 @@ type SessionInfo struct {
 	Cwd     string   `json:"cwd"`              // working directory the agent was spawned in
 	folder  folder   // what it has of the machine; Cwd is that or lies in it
 	stopped bool     // somebody stopped it; not set for one that ended by itself
+	// OwnFolder: nobody named a folder for it, and Cwd is one that Agenity made. See own_folder.go.
+	OwnFolder bool `json:"own_folder,omitempty"`
 	// GraphifyDisabled opts the session out of the #725 code-graph plugin
 	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
 	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
@@ -405,7 +407,7 @@ type Runtime struct {
 	saidAlive  time.Time // when it said last that it runs, and how
 	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
-	saidFolders []*desired // of whom the person has read that the folder is a new one
+	saidFolder []*desired // of whom the person has read that the folder is a new one
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -1017,7 +1019,7 @@ type SpawnSpec struct {
 	folder       folder         // set when it is not simply Cwd; see settleFolder
 	madeFolder   string         // the folder that Agenity made for this start, see own_folder.go
 	folderAgain  bool           // its folder was gone and is made again for this start
-	folderChange *folderChange  // for its briefing
+	folderSays   string         // what its briefing says of that, see folderChange
 	Member       bool           // it is a member of Team, as Role, from its first start on
 	MemberBrief  string         // then: its briefing there
 	SystemPrompt string         // optional override for the agent's system prompt

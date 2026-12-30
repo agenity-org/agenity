@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -12,21 +13,25 @@ import (
 )
 
 // A person starts an agent without a repository, and it makes files. Then the installation is
-// updated: the next Agenity finds the same state folder and an empty home (startDaemon makes a new
-// one each time). The files are there, on the page and in the folder where the agent works.
+// updated: the next Agenity finds the same state folder and an empty home at the same place, as in a
+// new container. The files are there, on the page and in the folder where the agent works.
 func TestTheFilesOfAnAgentOutliveAnUpdate(t *testing.T) {
 	bin := buildDaemon(t)
 	state, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	home := filepath.Join(t.TempDir(), "home")
 	var d *startedDaemon
 	start := func() {
 		t.Helper()
 		if d != nil {
 			d.stop()
 		}
-		d = startDaemon(t, bin, state, []string{"CHEPHERD_AUTH_MODE=none", "AGENITY_AGENTS_COME_BACK="}, "--no-shepherd")
+		if err := errors.Join(os.RemoveAll(home), os.Mkdir(home, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		d = startDaemon(t, bin, state, []string{"HOME=" + home, "CHEPHERD_AUTH_MODE=none", "AGENITY_AGENTS_COME_BACK="}, "--no-shepherd")
 		d.serves(d.http, "/healthz")
 	}
 	ask := func(method, path, body string) (int, string) {

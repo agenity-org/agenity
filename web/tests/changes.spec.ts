@@ -127,6 +127,30 @@ test('it says in plain words how it stands, and asks again with the button', asy
   await stands({ repository: false }, ['The folder of this agent keeps no versions, so there is no list of its changes.']);
 });
 
+for (const wide of [true, false]) {
+  test(`an agent without a repository shows what lies in its folder, ${wide ? 'wide' : 'on a phone'}`, async ({ page }, info) => {
+    if (!wide) await page.setViewportSize({ width: 390, height: 844 });
+    api.sessions = [agent('one', { cwd: '/data/workspaces/one.files', own_folder: true })];
+    const own = { ...clean, repository: false, own: true, branch: '', remote: false };
+    api.changes.one = { list: own };
+    await open(page, wide ? 'dark' : 'light');
+    await shows(page, 'No file lies in this folder yet.', 'one works without a repository', 'What it makes will stand here.');
+    await expect(page.getByRole('button', { name: 'Download all' })).toHaveCount(0);
+
+    const report = { id: Buffer.from('report.md').toString('base64url'), path: 'report.md' }, page1 = { id: Buffer.from('site/index.html').toString('base64url'), path: 'site/index.html' };
+    api.changes.one = { list: { ...own, lying: [report, page1], files: [file('tool/', 'new', { folder: true })], agents: ['one', 'two'] }, whole: { [report.id]: { parts: [{ from: 1, lines: ['+# My report'] }] } } };
+    await refresh(page);
+    await shows(page, '2 files lie in this folder.', '“Download all” saves the files on your computer.', 'one and two work in this folder. The list shows what they all made.', 'another project in a folder of its own');
+    for (const not of ['saved version.', 'is sent', 'Ask the agent', 'keeps no versions']) await expect(pane(page)).not.toContainText(not);
+    await expect(page.getByRole('button', { name: 'Download all' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'report.md' })).toBeVisible(); // the list is open
+    await page.screenshot({ path: info.outputPath(wide ? 'own-folder.png' : 'own-folder-phone.png') });
+    expect(await paleTexts(page, '.changes')).toEqual([]);
+    await page.getByRole('button', { name: 'report.md' }).click();
+    await expect(page.getByRole('region', { name: 'What stands in the file' })).toContainText('My report');
+  });
+}
+
 test('a file that is as before when the list is made again is not shown any more', async ({ page }) => {
   api.sessions = [agent('one')];
   api.changes.one = { list: busy, files: { ...files } };
