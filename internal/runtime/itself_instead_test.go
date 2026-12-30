@@ -137,9 +137,9 @@ func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
 	}
 }
 
-// refusedWhileTwoWait is a daemon whose one subscription is about to refuse the person while an
-// agent waits for its turn. It gives what the other model is asked, one after the other.
-func refusedWhileTwoWait(t *testing.T) (p *place, r *Runtime, asked chan string) {
+// refusesSoon is a daemon with a subscription and another model, which notes what it is asked. two
+// lets the person speak and an agent wait behind them, in a conversation on the subscription.
+func refusesSoon(t *testing.T) (p *place, r *Runtime, asked chan string, two func()) {
 	t.Helper()
 	openModels(t, ", speaks: true")
 	p = newPlace(t)
@@ -151,38 +151,51 @@ func refusedWhileTwoWait(t *testing.T) (p *place, r *Runtime, asked chan string)
 		return "It is well.", nil
 	}
 	r.itself.mu.Unlock()
-	r.HearsItself(Heard{Text: "How is the shop?"})
-	until(t, "it hears the person", func() bool { return slices.Contains(p.heard(Itself), "[the person] How is the shop?") })
-	r.HearsItself(Heard{From: "ann", Team: "shop", Lead: true, Told: true, Text: "All is sold."})
-	return p, r, asked
+	return p, r, asked, func() {
+		t.Helper()
+		before := len(p.heard(Itself))
+		r.itself.mu.Lock()
+		r.itself.instead.until = time.Time{}
+		r.itself.mu.Unlock()
+		r.HearsItself(Heard{Text: "How is the shop?"})
+		until(t, "it hears the person", func() bool {
+			r.keepItself()
+			return slices.Contains(p.heard(Itself)[before:], personThenAnn[0])
+		})
+		r.HearsItself(Heard{From: "ann", Team: "shop", Lead: true, Told: true, Text: "All is sold."})
+	}
 }
 
-var firstThePersonThenAnn = []string{"[the person] How is the shop?", "[ann, the lead of the project shop, tells the person] All is sold."}
+var personThenAnn = []string{"[the person] How is the shop?", "[ann, the lead of the project shop, tells the person] All is sold."}
 
-// What was refused is answered before what came later, also when somebody types at that moment, and
-// nothing of it goes into the conversation that was refused.
+// What was refused is answered before what came later, whoever types at that moment, and nothing
+// more goes into the conversation that was refused.
 func TestTheOtherModelKeepsTheOrder(t *testing.T) {
-	p, r, asked := refusedWhileTwoWait(t)
-	rest := typists(t, r)
-	r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "server_error", "API Error: Overloaded")
-	until(t, "the other model is asked twice", func() bool { return len(asked) == 2 })
-	rest()
-	if got := []string{<-asked, <-asked}; !slices.Equal(got, firstThePersonThenAnn) {
-		t.Errorf("the other model is asked %q", got)
-	}
-	if got := p.heard(Itself); slices.Contains(got, firstThePersonThenAnn[1]) {
-		t.Errorf("the conversation that was refused hears %q", got)
+	p, r, asked, two := refusesSoon(t)
+	for n := range 10 {
+		two()
+		rest := typists(t, r)
+		r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "server_error", "API Error: Overloaded")
+		until(t, "the other model has answered both", func() bool { return len(asked) == 2 && !r.ItselfWorks() })
+		rest()
+		if got := []string{<-asked, <-asked}; !slices.Equal(got, personThenAnn) {
+			t.Fatalf("round %d: the other model is asked %q", n+1, got)
+		}
+		if got := p.heard(Itself); slices.Contains(got, personThenAnn[1]) {
+			t.Fatalf("round %d: the conversation that was refused hears %q", n+1, got)
+		}
 	}
 }
 
 // The subscription refuses, and on the next one the program does not even start. The other model
 // answers what was under way, instead of nobody.
 func TestTheOtherModelAnswersWhenTheNextStartFails(t *testing.T) {
-	p, r, asked := refusedWhileTwoWait(t)
+	p, r, asked, two := refusesSoon(t)
+	two()
 	write(t, filepath.Join(p.bin, Itself+".ends"), "no memory\n")
 	r.NoAnswer(Caller{ID: itselfID, Name: Itself}, "rate_limit", "You've hit your weekly limit")
-	until(t, "the other model is asked twice", func() bool { r.keepItself(); return len(asked) == 2 })
-	if got := []string{<-asked, <-asked}; !slices.Equal(got, firstThePersonThenAnn) {
+	until(t, "the other model has answered both", func() bool { r.keepItself(); return len(asked) == 2 })
+	if got := []string{<-asked, <-asked}; !slices.Equal(got, personThenAnn) {
 		t.Errorf("the other model is asked %q", got)
 	}
 }

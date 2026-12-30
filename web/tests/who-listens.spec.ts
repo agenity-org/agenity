@@ -283,7 +283,7 @@ test("its own sound from the speakers does not interrupt it, and a person does",
   await expect(state(page)).toHaveText(SPEAKS);
   const began = Date.now();
   await expect(state(page)).toHaveText(LISTENS, { timeout: 15_000 });
-  expect(Date.now() - began, "it was heard to its end").toBeGreaterThan((1.2 + SECONDS) * 1000 - 300);
+  expect(Date.now() - began, "it was heard to its end").toBeGreaterThan(SECONDS * 1000 - 300); // the page says so only once there is sound
 
   comes("This is long too. And there is more. And more.");
   await expect.poll(() => said.length).toBeGreaterThan(2); // the second is made while the first is heard
