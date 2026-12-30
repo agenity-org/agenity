@@ -203,7 +203,7 @@ class ClosedService : Service(), Notes {
   private fun show(chat: String, title: String, text: String, asks: Boolean) {
     val quiet = Closed.quiet(this) // the app is locked, so a note does not show what is behind the lock
     val said = if (quiet) "A new message" else text
-    val note = Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xff2a63e0.toInt())
+    val note = Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xffffd500.toInt())
       .setContentTitle(title).setContentText(said).setStyle(Notification.BigTextStyle().bigText(said))
       .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
       .setContentIntent(opens(chat)).setAutoCancel(true)
@@ -223,7 +223,7 @@ class ClosedService : Service(), Notes {
     val word = from.getStringExtra("word") ?: ""
     val text = if (word != "") "$word." else RemoteInput.getResultsFromIntent(from)?.getCharSequence("words")?.toString()?.trim() ?: ""
     if (text == "") return
-    fun line(what: String, stays: Boolean) = notes.notify(chat, MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xff2a63e0.toInt())
+    fun line(what: String, stays: Boolean) = notes.notify(chat, MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xffffd500.toInt())
       .setContentTitle(title).setContentText(what).setStyle(Notification.BigTextStyle().bigText(what)).setContentIntent(opens(chat)).setAutoCancel(true).setOnlyAlertOnce(true)
       .apply { if (!stays) setTimeoutAfter(4_000) }.build())
     // Android 12 and later ask for the unlocking themselves.

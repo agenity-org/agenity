@@ -31,7 +31,7 @@ function sound(text: string) {
 export type State = ReturnType<typeof usual>;
 export function usual() {
   return {
-    up: true, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
+    up: true, slow: 0, refuses: '', held: null as null | (() => void)[], // the answers to a phone that comes in, while they are held back
     speech: { listen: NOBODY, speak: NOBODY }, made: [] as { text: string; voice?: string }[], fails: null as null | 'busy' | 'silent', // what its voice had to say
     sounds: [] as { language: string | null; before: string; kind?: string; seconds: number; quiet: number; loud: number; at: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
     talks: 0, // when the last conversation aloud began, on whatever device
@@ -107,7 +107,8 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
       if (!state.up) return q.socket.destroy();
       state.asked.push(`${q.method} ${path}`);
       const got: Buffer[] = [];
-      q.on('data', (d) => got.push(d)).on('end', () => {
+      q.on('data', (d) => got.push(d)).on('end', async () => {
+        if (state.slow) await new Promise((go) => setTimeout(go, state.slow));
         const body = Buffer.concat(got), [, , , what, name, part] = path.split('/');
         if (path === '/api/v1/speech/listen') {
           state.sounds.push({ language: url.searchParams.get('language'), before: decodeURIComponent(String(q.headers['x-said-before'] ?? '')), kind: q.headers['content-type'], ...measured(body), at: Date.now() });

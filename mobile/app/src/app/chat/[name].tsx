@@ -1,45 +1,40 @@
 // What the person and one agent wrote each other, and the box to write in.
 import { setStringAsync } from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Pressable, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../../feel';
-import { LineNote, Round } from '../../parts/basics';
+import { Button } from '../../parts/Button';
 import { Dots } from '../../parts/Dots';
 import { Face } from '../../parts/Face';
 import { Head } from '../../parts/Head';
 import { Icon } from '../../parts/Icon';
+import { LineNote } from '../../parts/LineNote';
+import { SayBox, type Field } from '../../parts/SayBox';
+import { B, Text } from '../../parts/Text';
+import { Waiting } from '../../parts/Waiting';
 import { Words } from '../../parts/Words';
 import { chatOf, itself, look, send, titleOf, useApp, type Message } from '../../store';
-import { styles } from '../../theme';
+import { SIZE, SPACE, styles } from '../../theme';
 import { talkWith } from '../../voice/talk';
 import { clock, dayOf } from '../../when';
+import { w } from '../../words';
 
 const useStyles = styles((c) => ({
-  paper: { flex: 1, backgroundColor: c.card }, list: { paddingHorizontal: 14, paddingVertical: 14 },
-  day: { alignSelf: 'center', color: c.quiet, fontSize: 13, fontWeight: '600', marginTop: 18, marginBottom: 10 },
-  shift: { alignSelf: 'center', color: c.quiet, fontSize: 13, lineHeight: 18, textAlign: 'center', maxWidth: 320, marginVertical: 10 },
-  one: { marginTop: 5 }, first: { marginTop: 16 }, mine: { alignItems: 'flex-end' },
-  bubble: { maxWidth: '86%', backgroundColor: c.mine, borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 15, paddingVertical: 9 },
-  bubbleText: { color: c.text, fontSize: 16, lineHeight: 22 },
-  under: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }, time: { color: c.quiet, fontSize: 12 },
-  kind: { color: c.warn, fontSize: 13, fontWeight: '700', marginBottom: 3 }, bad: { color: c.bad }, wrong: { color: c.bad, fontSize: 13, lineHeight: 18, marginTop: 4 }, again: { fontWeight: '700', textDecorationLine: 'underline' },
-  quick: { flexDirection: 'row', gap: 10, marginTop: 12 }, quickOne: { minHeight: 44, borderRadius: 22, paddingHorizontal: 22, justifyContent: 'center', backgroundColor: c.blue }, quickNo: { backgroundColor: c.chip },
-  quickText: { color: c.onBlue, fontSize: 16, fontWeight: '600' }, quickNoText: { color: c.text },
-  hello: { alignItems: 'center', paddingHorizontal: 24, gap: 10 }, helloHead: { color: c.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.4, marginTop: 8 }, helloText: { color: c.quiet, fontSize: 16, lineHeight: 23, textAlign: 'center' },
-  idea: { alignSelf: 'stretch', minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: c.line2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }, ideaText: { color: c.text, fontSize: 16 },
-  foot: { backgroundColor: c.card, paddingHorizontal: 10, paddingTop: 6 },
-  note: { color: c.quiet, fontSize: 14, lineHeight: 19, paddingHorizontal: 10, paddingBottom: 6 },
-  box: { flexDirection: 'row', alignItems: 'flex-end', borderWidth: 1, borderColor: c.line2, borderRadius: 26, backgroundColor: c.card2, paddingLeft: 16, paddingRight: 4, paddingVertical: 3 },
-  field: { flex: 1, color: c.text, fontSize: 17, lineHeight: 22, maxHeight: 150, paddingTop: 11, paddingBottom: 11, textAlignVertical: 'center' },
-  newer: { position: 'absolute', bottom: 12, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 20, paddingHorizontal: 16, backgroundColor: c.card, borderWidth: 1, borderColor: c.line2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4 }, newerText: { color: c.text, fontSize: 14, fontWeight: '600' },
+  paper: { flex: 1, backgroundColor: c.ground }, list: { paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] },
+  day: { alignSelf: 'center', marginTop: SPACE[4], marginBottom: SPACE[2] }, shift: { alignSelf: 'center', textAlign: 'center', maxWidth: 320, marginVertical: SPACE[2] },
+  one: { marginTop: 6 }, first: { marginTop: SPACE[4] }, mine: { alignItems: 'flex-end' },
+  bubble: { maxWidth: '86%', backgroundColor: c.tint, borderRadius: 18, borderEndEndRadius: 4, paddingHorizontal: 14, paddingVertical: 10 }, pale: { opacity: 0.65 },
+  under: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginTop: SPACE[1] }, red: { color: c.red }, again: { textDecorationLine: 'underline' },
+  quick: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3] },
+  empty: { flex: 1, justifyContent: 'center', gap: SPACE[3], paddingHorizontal: SIZE.side }, middle: { alignSelf: 'center' }, center: { textAlign: 'center' },
+  foot: { backgroundColor: c.ground, paddingHorizontal: SPACE[2], paddingTop: SPACE[2] }, note: { paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
+  newer: { position: 'absolute', bottom: SPACE[3], alignSelf: 'center', backgroundColor: c.ground },
 }));
 
 const drafts = new Map<string, string>();
-const HELLO = ['How far are my projects?', 'Start a new project: ', 'I want to speak with a lead myself'];
-const KINDS: Record<string, string> = { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' };
 const AT_ONCE = 5 * 60 * 1000;
 type Shown = Message & { day: string; first: boolean; last: boolean };
 const none: Message[] = [];
@@ -48,11 +43,11 @@ export default function Conversation() {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
   const { name } = useLocalSearchParams<{ name: string }>();
   const chat = useApp((a) => chatOf(a.chats, name));
-  const said = useApp((a) => a.said[name]), mine = useApp((a) => a.mine[name] ?? none);
+  const said = useApp((a) => a.said[name]), mine = useApp((a) => a.mine[name] ?? none), up = useApp((a) => a.line.state === 'up');
   const above = useApp((a) => itself(a.chats)?.name);
   const [text, write] = useState(drafts.get(name) ?? '');
   const [away, setAway] = useState(false); // the newest message is not in sight
-  const list = useRef<FlatList<Shown>>(null), field = useRef<ComponentRef<typeof TextInput>>(null);
+  const list = useRef<FlatList<Shown>>(null), field = useRef<Field>(null);
   useEffect(() => look(name), [name]);
   useEffect(() => { if (text) drafts.set(name, text); else drafts.delete(name); }, [text]);
 
@@ -74,77 +69,69 @@ export default function Conversation() {
     list.current?.scrollToOffset({ offset: 0, animated: true });
   }
   const talk = (agent: string, live: boolean) => { talkWith(agent, live); router.push('/live'); };
+  const note = chat?.state === 'starts' ? w.chat.starts : chat?.state === 'off' ? w.chat.off(chat.why) : chat?.state === 'stopped' ? w.chat.stopped(title) : '';
 
   return (
     <View style={s.paper}>
-      <Head title={title} more={chat?.itself ? 'Above all your projects' : chat?.team} face={chat ? <Face of={chat} size={38} /> : null}
+      <Head title={title} more={chat?.itself ? w.chat.above : chat?.team} face={chat ? <Face of={chat} size={40} /> : null}
         onPress={chat && !chat.itself && chat.team ? () => router.push({ pathname: '/project/[name]', params: { name: chat.team } }) : undefined}
-        right={above ? <Round icon="wave" label="Talk with Agenity live" color={s.c.link} onPress={() => talk(above, true)} /> : null} />
+        right={above && above !== name ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(above, true)} /> : null} />
       <LineNote />
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={8 - low} style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
-          {rows.length || !said ? (
+          {rows.length ? (
             <FlatList ref={list} inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log"
               keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" scrollEventThrottle={100}
               maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
               onScroll={(e) => setAway(e.nativeEvent.contentOffset.y > 240)}
               ListHeaderComponent={<View>
-                {asks ? <View style={s.quick}><Quick word="Yes" onPress={() => go('Yes.')} /><Quick word="No" no onPress={() => go('No.')} /></View> : null}
-                {chat?.state === 'works' ? <Dots label={chat.itself ? 'Agenity writes' : 'Working on it'} words={!chat.itself} /> : null}
+                {asks ? <View style={s.quick}><Button full onPress={() => go(w.chat.saysYes)}>{w.chat.yes}</Button><Button onPress={() => go(w.chat.saysNo)}>{w.chat.no}</Button></View> : null}
+                {chat?.state === 'works' ? <Dots label={chat.itself ? w.chat.writes : w.chat.works} /> : null}
               </View>}
               renderItem={({ item }) => <One m={item} title={title} onagain={() => go(item.body, item)} />} />
-          ) : (
-            <View style={{ flex: 1, justifyContent: 'center' }}>
+          ) : !said ? <View style={s.empty}>{up ? <Waiting what={w.chat.what} /> : null}</View> : (
+            <View style={s.empty}>
               {chat?.itself ? (
-                <View style={s.hello}>
-                  <Face of={chat} size={72} />
-                  <Text style={s.helloHead} role="heading">What shall we do?</Text>
-                  <Text style={s.helloText}>I know how far your projects are. What is for a lead, I pass on, and I tell you the answer.</Text>
-                  {HELLO.map((words) => <Pressable key={words} role="button" style={({ pressed }) => [s.idea, pressed && { backgroundColor: s.c.chip }]} onPress={() => { write(words); field.current?.focus(); }}><Text style={s.ideaText}>{words}</Text></Pressable>)}
-                </View>
-              ) : <Text style={s.helloText}>Say what you need. {chat?.lead ? 'Your Tech Lead' : title} answers here.</Text>}
+                <>
+                  <View style={s.middle}><Face of={chat} size={72} /></View>
+                  <Text of="title" role="heading" style={s.center}>{w.chat.hello}</Text>
+                  <Text soft style={s.center}>{w.chat.helloWhy}</Text>
+                  {w.chat.ideas.map((words) => <Button key={words} wide onPress={() => { write(words); field.current?.focus(); }}>{words.trim()}</Button>)}
+                </>
+              ) : <Text soft style={s.center}>{w.chat.begin(chat?.lead ? w.chat.yourLead : title)}</Text>}
             </View>
           )}
-          {away ? <Pressable role="button" style={s.newer} onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}><Icon name="down" size={18} color={s.c.text} /><Text style={s.newerText}>Newest</Text></Pressable> : null}
+          {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
         </View>
         <View style={[s.foot, { paddingBottom: low }]}>
-          {chat?.state === 'starts' ? <Text style={s.note} role="status">Agenity is starting. You can write already.</Text> : null}
-          {chat?.state === 'off' ? <Text style={s.note} role="status">Agenity cannot answer now: {chat.why}</Text> : null}
-          {chat?.state === 'stopped' ? <Text style={s.note} role="status">{title} is stopped and gets no messages. Start it on the page.</Text> : null}
-          <View style={s.box}>
-            <TextInput ref={field} style={s.field} value={text} onChangeText={write} multiline {...(Platform.OS === 'web' ? { rows: 1 } : {})} placeholder={`Message ${chat?.lead ? 'your Tech Lead' : title}`} placeholderTextColor={s.c.quiet} aria-label={`Message to ${title}`} testID="chat-box" />
-            {text.trim() ? <Round icon="up" label="Send" color={s.c.onBlue} ground={s.c.blue} onPress={() => { const body = text; write(''); go(body); }} />
-              : <Round icon={name === above ? 'wave' : 'mic'} label={name === above ? 'Talk with Agenity live' : `Speak with ${chat?.lead ? 'your lead' : title}`} onPress={() => talk(name, name === above)} />}
-          </View>
+          {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
+          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={chat?.lead ? w.chat.messageLead : w.chat.message(title)}
+            voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
         </View>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Quick({ word, no, onPress }: { word: string; no?: boolean; onPress(): void }) {
-  const s = useStyles();
-  return <Pressable role="button" style={({ pressed }) => [s.quickOne, no && s.quickNo, pressed && { opacity: 0.7 }]} onPress={onPress}><Text style={[s.quickText, no && s.quickNoText]}>{word}</Text></Pressable>;
-}
-
 const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; onagain(): void }) {
   const s = useStyles();
   const copy = () => { setStringAsync(m.body).then(feel.good, () => {}); };
-  if (m.kind === 'shift') return <View><Day day={m.day} /><Text style={s.shift}>{m.body}</Text></View>;
+  if (m.kind === 'shift') return <View><Day day={m.day} /><Text of="tiny" soft style={s.shift}>{m.body}</Text></View>;
+  const kind = m.kind && w.chat.kinds[m.kind];
   return (
     <View>
       <Day day={m.day} />
       <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
-        {m.kind && KINDS[m.kind] ? <Text style={[s.kind, m.kind !== 'question' && s.bad]}>{KINDS[m.kind]}</Text> : null}
-        <Pressable onLongPress={copy} delayLongPress={350} aria-label={`${m.by_person ? 'You' : title}: ${m.body}`} accessibilityHint="Hold to copy" style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && { opacity: 0.65 }] : undefined}>
-          {m.by_person ? <Text style={s.bubbleText}>{m.body}</Text> : <Words text={m.body} repo={m.repo} />}
+        {kind ? <Text of="small" style={s.red}><B>{kind}</B></Text> : m.first && !m.by_person ? <Text of="small" aria-hidden><B>{title}</B></Text> : null}
+        <Pressable onLongPress={copy} delayLongPress={350} aria-label={w.chat.said(m.by_person ? w.chat.you : title, m.body)} accessibilityHint={w.chat.copy} style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && s.pale] : undefined}>
+          {m.by_person ? <Text>{m.body}</Text> : <Words text={m.body} repo={m.repo} />}
         </Pressable>
-        {m.unsent && m.waits ? <View style={s.under}><Icon name="clock" size={13} color={s.c.quiet} /><Text style={s.time}>{m.unsent}</Text></View>
-          : m.unsent ? <Text style={s.wrong}>Not sent. {m.unsent} <Text style={s.again} role="button" onPress={onagain}>Send it again</Text></Text>
-          : m.missed ? <Text style={s.wrong}>It did not get this message.</Text>
-          : m.last && !m.says ? <View style={s.under}><Text style={s.time}>{clock(m.at)}</Text></View> : null}
+        {m.unsent && m.waits ? <View style={s.under}><Icon name="clock" size={14} color={s.c.soft} /><Text of="tiny" soft>{m.unsent}</Text></View>
+          : m.unsent ? <View style={[s.under, { flexWrap: 'wrap' }]}><Text of="small" style={s.red}>{w.chat.unsent(m.unsent)}</Text><Button onPress={onagain}>{w.chat.again}</Button></View>
+          : m.missed ? <Text of="small" style={s.red}>{w.chat.missed}</Text>
+          : m.last && !m.says ? <View style={s.under}><Text of="tiny" soft>{clock(m.at)}</Text></View> : null}
       </View>
     </View>
   );
 });
-function Day({ day }: { day: string }) { const s = useStyles(); return day ? <Text style={s.day}>{day}</Text> : null; }
+function Day({ day }: { day: string }) { const s = useStyles(); return day ? <Text of="tiny" soft style={s.day}><B>{day}</B></Text> : null; }

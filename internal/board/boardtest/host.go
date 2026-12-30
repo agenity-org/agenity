@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -55,6 +56,7 @@ type Host struct {
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
 
+	held   atomic.Value // see Hold
 	mu     sync.Mutex
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
@@ -146,6 +148,9 @@ func (h *Host) Fail(status int) {
 	h.down = status
 }
 
+// Hold keeps each answer back until a channel is closed, nil for not any more.
+func (h *Host) Hold(until <-chan struct{}) { h.held.Store(until) }
+
 func (h *Host) label(name string) int {
 	at := slices.IndexFunc(h.labels, func(l string) bool { return strings.EqualFold(l, name) })
 	if at < 0 {
@@ -188,6 +193,9 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
+		<-until
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.came++

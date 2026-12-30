@@ -71,7 +71,12 @@ type ItselfHooks struct {
 	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
 	// nil where nobody lets it.
 	Instead func(ctx context.Context, heard string) (words string, err error)
+	// CutOff is what the person said before this start of the program, and nobody has answered.
+	CutOff func() []Heard
 }
+
+// ForNow is in each note that says on what it answers for a while.
+const ForNow = " For now I answer on "
 
 // itself is what the daemon knows about that agent. One message after the other is typed: so it is
 // certain whom each answer is for, and on whose word it passes something on. Whoever needs the mu of
@@ -124,6 +129,11 @@ func (r *Runtime) KeepItself(ctx context.Context, hooks ItselfHooks) {
 	r.itself.mu.Lock()
 	r.itself.hooks = hooks
 	r.itself.mu.Unlock()
+	if hooks.CutOff != nil {
+		for _, h := range hooks.CutOff() {
+			r.HearsItself(h)
+		}
+	}
 	for every := time.NewTicker(3 * time.Second); ; {
 		r.keepItself()
 		select {
@@ -249,7 +259,7 @@ func (r *Runtime) startItself() {
 		why = r.whyItLeaves(lacks, "rate_limit")
 	}
 	program, model = r.shown(Choice{program, model})
-	r.HumanInbox(Itself, fmt.Sprintf("[note] %s For now I answer on %s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
+	r.HumanInbox(Itself, fmt.Sprintf("[note] %s"+ForNow+"%s with %s.", cmp.Or(why, r.whyItLeaves(lacks, "authentication_failed")), program, model))
 }
 
 func (r *Runtime) whyItLeaves(on, reason string) string {

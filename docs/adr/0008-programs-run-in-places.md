@@ -43,7 +43,8 @@ opens the line of an agent once ([0007](0007-agents-call-home.md), point 2). So 
 should have the right to read Pods in that namespace.
 
 **6. A Pod is one run.** It belongs to the account of the second program and goes away with it, so nothing stays behind when the chart
-is removed. A Pod that ended is not started again by the cluster: whoever started the agent decides.
+is removed. A Pod that ended is not started again by the cluster: Agenity decides, and since 31 December 2026 it
+orders a new Pod for an agent whose Pod ended against its will ([0007](0007-agents-call-home.md), 7).
 
 **7. What a computer costs stands with the agent,** beside what its model costs, counts for the limit of its money and for the one that
 started it.

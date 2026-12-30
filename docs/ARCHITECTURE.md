@@ -62,7 +62,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Runner: one process per agent with its own A2A address | `cmd/runner/` | Built, not used. No release or image contains it, and the daemon never starts it |
 | Relay for remote control | `relay/`, `cmd/rc.go` | Built, a Go module of its own, no image, no chart, no default address: `agenity rc enable` needs `--relay` or `--signaling-self`. The daemon does not connect to a relay yet |
 | Phones: who may come in, what they may ask for | `internal/phones/`, `internal/runtimehttp/phones.go` | Built ([ADR 0020](adr/0020-a-phone-comes-in-through-a-room.md)). They come in over a room on the hub |
-| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet |
+| Phone app | `mobile/app/` (Expo, React Native), its line `mobile/core/` (Go) | Built, one for iPhone and Android, in no store yet. Its look, its signs and the words of its parts are read from the page (`web/src/lib/look.js`, `web/src/words`), see [ADR 0038](adr/0038-the-phone-shows-the-same-agenity.md) |
 | PostgreSQL store; OpenBao backend | `internal/persistence/postgres/`, `internal/keychain/openbao_backend.go` | Built, not used. The daemon always opens SQLite. It accepts `--keychain-backend=openbao`, but reads no secret from it |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/`, `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md)) |
@@ -158,8 +158,7 @@ state folder for what was measured or chosen here), the exercises with planted f
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
 
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
-of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
-draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
 **Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
@@ -178,9 +177,11 @@ ticket. A repository that Agenity makes gets "The line stands" as its first tick
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
 subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
 
-**One place counts.** `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a project from its log, and has all rules for that.
-`GET /api/v1/teams/<name>/progress` gives them as `series`. An event counts on the day on which it was learned, so a day that is over does not change. The page still
-counts for itself from the tickets (`web/src/lib/progress.js`), until it draws these days.
+**One place counts, and the page goes back to any moment** ([ADR 0037](adr/0037-every-moment-of-a-project.md)). `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a
+project from its log, and each moment at which something happened (`course.go`), and has all rules for that. `GET /api/v1/teams/<name>/course` gives all of them at once, without
+waiting for the Git server; the event `course` says that there is news. An event counts from when it was learned, so what is over does not change. The page only looks up
+(`web/src/lib/course.js`): how far it is, the board, who worked on what, for now or for the moment in its address (`web/src/lib/moment.svelte.js`). The phone app still
+counts from the tickets (`web/src/lib/progress.js`).
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
@@ -246,6 +247,19 @@ to a place (`internal/places/`), and its container runs the image of `Dockerfile
 4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
    agent of that name goes on from the branch.
 
+In the installation's own cluster nobody has to do that. When the container of an agent ends against its will (its memory is used up, its
+node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
+reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
+memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
+again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
+by itself; when a person starts the agent there again, it reads the same.
+
+A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
+last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
+all that a place tells of a container, and only of one that has ended. One that has begun looks for 12 hours. When a container runs for two
+minutes and nothing of it has arrived, the daemon says that too, on the card and once to whoever started the agent. Where the tools' port
+(`--mcp-listen`, `CHEPHERD_MCP_LISTEN`) is open to this computer only and the containers call at another address, the place is not offered.
+
 Claude Code and OpenCode run there. The others need a key of the person beside them. The page shows the place of such an agent and what it
 waits for. A conversation does not move between computers, so *Handoff* refuses there.
 
@@ -302,7 +316,9 @@ More about messages:
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
   what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
-  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
+  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
+  again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
+  but not stored in the moment of the end is given a second time.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -391,7 +407,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |

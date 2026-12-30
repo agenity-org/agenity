@@ -4,6 +4,8 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
 import { bar } from './page';
+import { courseOf } from './courses';
+import { ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -19,7 +21,8 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const NOW = '2026-03-10T12:30:00Z';
+const NOW = '2027-01-16T14:00:00Z';
+const MARCH = '2026-03-10T12:30:00Z';
 const day = (n: number, h = 8) => new Date(Date.UTC(2026, 2, n, h)).toISOString();
 const ticket = (number: number, points: number, created: string, closed_at = '', extra: object = {}) => ({ number, title: `Piece ${number}`, url: `https://github.com/example/app/issues/${number}`, points, column: closed_at ? 'completed' : 'backlog', created, ...(closed_at ? { closed_at } : {}), ...extra });
 const TICKETS = [
@@ -41,6 +44,7 @@ function team() {
       { role: 'frontend-developer', name: 'Frontend Developer', parts: { lead: 'AR', builder: 'C', reader: 'I' } },
     ],
   };
+  api.course.shop = courseOf('shop', +new Date(NOW));
   api.progress.shop = { repo: repo_url, server: 'GitHub', tickets: TICKETS, agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'builder', program: 'opencode', runs: true, usd_used: 2.4, tokens: 480_000 }] };
 }
 
@@ -61,19 +65,19 @@ test('a project whose lead has ended is still there', async ({ page }) => {
   await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
 });
 
-test('what is left and the speed follow from the tickets', () => {
-  const p = progress(TICKETS, +new Date(NOW));
+test('a phone counts from the tickets where Agenity gives no course', () => {
+  const p = progress(TICKETS, +new Date(MARCH));
   expect(p).toMatchObject({ unit: 'points', all: 32, done: 24, open: 8, tickets: 7, ready: 5, without: 1, parked: 1, each: 'day' });
   expect(p.left.map((s) => s.left)).toEqual([19, 16, 8, 21, 16, 13, 8]);
   expect(p.speed.reduce((n, s) => n + s.done, 0)).toBe(24);
   expect(p.speed).toHaveLength(10);
   expect(p.pace).toBe((5 + 3 + 0 + 5) / 4);
   // Nobody has estimated a ticket: each one counts as one.
-  expect(progress([ticket(1, 0, day(1), day(2)), ticket(2, 0, day(1))], +new Date(NOW))).toMatchObject({ unit: 'tickets', all: 2, done: 1, without: 0 });
+  expect(progress([ticket(1, 0, day(1), day(2)), ticket(2, 0, day(1))], +new Date(MARCH))).toMatchObject({ unit: 'tickets', all: 2, done: 1, without: 0 });
   // Work of one morning is cut into hours, work of a year into months.
-  expect(progress([ticket(1, 3, day(10, 8), day(10, 11))], +new Date(NOW)).each).toBe('hour');
-  expect(progress([ticket(1, 3, '2025-03-10T08:00:00Z', day(10, 11))], +new Date(NOW)).each).toBe('month');
-  expect(progress([], +new Date(NOW))).toMatchObject({ all: 0, left: [], speed: [], pace: 0 });
+  expect(progress([ticket(1, 3, day(10, 8), day(10, 11))], +new Date(MARCH)).each).toBe('hour');
+  expect(progress([ticket(1, 3, '2025-03-10T08:00:00Z', day(10, 11))], +new Date(MARCH)).each).toBe('month');
+  expect(progress([], +new Date(MARCH))).toMatchObject({ all: 0, left: [], speed: [], pace: 0 });
   expect([ticks(0), ticks(3), ticks(21), ticks(1000)]).toEqual([[0, 1], [0, 1, 2, 3], [0, 10, 20, 30], [0, 500, 1000]]);
   expect(costs([{ usd_used: 2, worth_usd: 10, tokens: 60 }, { usd_used: 1 }], 13)).toEqual({ paid: 3, worth: 10, tokens: 60, all: 13, each: 1, tokensEach: 60 / 13 });
 });
@@ -83,8 +87,11 @@ for (const theme of ['light', 'dark']) {
     team();
     await open(page, theme);
     await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
-    await expect(project(page)).toContainText('24 of 32');
-    await expect(project(page).getByRole('listitem').filter({ hasText: 'Piece 6' })).toContainText('8 points');
+    const course = unpack(api.course.shop), end = course.many - 1, now = (line: string) => course.lines[line][end];
+    await expect(project(page).getByTestId('hero').getByRole('heading')).toHaveText(`${now('proven')} of ${now('scope')} points proven`);
+    const works = ticketsAt(course, end).filter((t: any) => t.place === 'work');
+    expect(works.length).toBeGreaterThan(0);
+    for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
     await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*claude-opus-5-6/s, /builder/, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
@@ -93,19 +100,17 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
     await part(page, 'Charts').click();
-    await expect(project(page)).toContainText('8 points of 32 are open. At the present speed they are done about Friday, March 13.');
-    await expect(project(page)).toContainText('About 3.3 points a day lately.');
-    await expect(project(page)).toContainText('$0.50');
-    await expect(project(page)).toContainText('1 ticket has no points yet');
-    const left = page.getByRole('group', { name: /What was left/ });
-    await left.focus();
+    await expect(project(page)).toContainText(`${now('proven')} points on 7 days.`);
+    await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
+    const daily = page.getByRole('group', { name: /What was proven on each day/ });
+    await daily.focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(left.getByRole('status')).toContainText('8 points left');
-    await expect(left.getByRole('status')).toContainText('5 points done');
+    await expect(daily.getByRole('status')).toContainText('points');
+    await expect(daily.getByRole('status')).toContainText('proven on Sat 16');
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
     await page.getByText('The numbers as a table').click();
-    await expect(page.getByRole('row', { name: /13 points new/ })).toContainText('21');
+    await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15']);
   });
 }
 
@@ -187,7 +192,6 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   await open(page);
   const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
   await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
-  await expect(tile(/^Points done, 5 of 7 tickets$/)).toHaveText('24 of 32');
   await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
@@ -207,7 +211,7 @@ test('it counts who works and what is done, and the Board counts the same', asyn
 test('what was left undone stands there in one line, and only then', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page)).toContainText('24 of 32');
+  await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await expect(project(page).locator('.undone')).toHaveCount(0);
   api.progress.shop.undone = ['ticket', 'sent'];
   await page.reload();
@@ -265,7 +269,7 @@ test('a project fits on a phone', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('project-phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await part(page, 'Charts').click();
-  await expect(page.getByRole('group', { name: /What was left/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: /What was proven/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone-charts.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
