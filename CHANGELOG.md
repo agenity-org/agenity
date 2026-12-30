@@ -4,7 +4,17 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.35.1] — 2026-12-30
+
+**What to do:** nothing for the program. Come from 0.33.0 or earlier and read what 0.34.0 and 0.35.0 bring.
+
+### Repaired
+
+- When the team of an agent on ChatGPT changed, its new briefing went into the folder `.codex` where Agenity was started, and not to the agent. Started in your home, Agenity wrote over your own `~/.codex/AGENTS.md`. The agent gets it now, and nothing of yours is touched. Only 0.34.0 and 0.35.0 had that.
+
 ## [0.35.0] — 2026-12-30
+
+It has images but no packages: the fault that 0.35.1 repairs stopped them. What it brings is in the packages of 0.35.1.
 
 **What to do:** nothing for the program, unless you come from 0.33.0 and want to use ChatGPT: see 0.34.0. On an Android phone put the new app over the old one; it stays connected.
 
@@ -40,7 +50,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.34.0] — 2026-12-30
 
-It has images but no packages: a test of it was wrong and stopped them. What it brings is in the packages of 0.35.0.
+It has images but no packages: a test of it was wrong and stopped them. What it brings is in the packages of 0.35.1.
 
 **What to do:** to use ChatGPT, build the image of the agents again with `make agent-image`, or without containers install Codex (`npm install -g @openai/codex`). Then press "ChatGPT" in the settings, under "Accounts". For everything else it can stay the one that you have.
 

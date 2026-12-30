@@ -55,6 +55,11 @@ jobs:
         # python; RED->GREEN verified. Refs #743.
         run: python3 scripts/test_lean_coder.py
       - run: go test ./... -race -count=1 -timeout 25m
+      - name: The tests leave nothing in the source tree
+        # goreleaser refuses such a tree, and finds it only after the tag.
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
 
   relay:
     runs-on: ubuntu-latest
