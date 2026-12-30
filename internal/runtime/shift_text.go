@@ -186,7 +186,7 @@ func (r *Runtime) leadStands(old *desired) string {
 	case old.plan.State == PlanStopped:
 		b.WriteString("The person said no to the last plan. Nobody new starts before you have noted another one with `agenity.propose_plan`.\n\n")
 	case old.plan.partly():
-		fmt.Fprintf(&b, "`%s` has asked the person for more: %s. Work on without it. When they answer, note it with `agenity.plan_answered`.\n\n", name, old.plan.limits())
+		fmt.Fprintf(&b, "`%s` has asked the person for more: %s. Work on without it. When they answer, note it with `agenity.plan_answered`.\n\n", old.spec.Name, old.plan.limits())
 	case old.plan.State == PlanWaits:
 		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(old.plan.How))
 	}

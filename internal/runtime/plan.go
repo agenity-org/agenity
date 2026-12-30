@@ -112,7 +112,7 @@ const (
 func (s Setup) MostTogether() int { return cmp.Or(s.Together, usualTogether) }
 
 // firstUSD is what a lead has for looking around and noting a plan, where the cost of its model is
-// counted. Without a plan by then it goes on, see goesOnLocked, unless it has to wait for a yes.
+// counted. Without a plan by then it goes on, see planGoesOnLocked, unless it has to wait for a yes.
 const firstUSD = 2
 
 // unseenUSD is how much a plan to which nobody said yes may cost beyond what the person knows of,
@@ -205,9 +205,9 @@ func (d *desired) moneyOf(p Plan) float64 {
 	return most
 }
 
-// goesOnLocked gives a lead that has used its first money and noted no plan so much as needs no yes:
+// planGoesOnLocked gives a lead that has used its first money and noted no plan so much as needs no yes:
 // it could have had that with a word, and without money it cannot say one. The caller holds mu.
-func (r *Runtime) goesOnLocked(d *desired) {
+func (r *Runtime) planGoesOnLocked(d *desired) {
 	for _, id := range append([]string{d.id}, d.above()...) {
 		a := r.desired[id]
 		if a == nil || a.plan == nil || a.plan.State != PlanNone || a.plan.Named.USD > 0 {
