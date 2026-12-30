@@ -26,6 +26,7 @@ import (
 // did is what came out of a round.
 type did struct {
 	state, step, words, first string
+	help                      string // what helps, see Round.Help
 	last                      []string
 	noWalk                    bool
 	limit                     string   // that ended it
@@ -60,20 +61,20 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	own := filepath.Join(dir, atWork+job.ID)
 	w := workplace{r.mirrorOf(job.Repo), filepath.Join(own, "tree"), filepath.Join(own, "home"), filepath.Join(own, "tmp"),
 		filepath.Join(dir, "cache"), filepath.Join(dir, "tools"), r.logOf(job)}
-	broke := func(step, words string, err error) did {
+	broke := func(step, words, help string, err error) did {
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), words, err)
-		return did{state: Broke, step: step, words: words}
+		return did{state: Broke, step: step, words: words, help: help}
 	}
 	sweep(own)
 	defer sweep(own)
 	for _, d := range []string{w.home, w.tmp, w.cache, w.tools, filepath.Dir(w.log)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return broke(stepMerge, "Agenity cannot make the folder of the round.", err)
+			return broke(stepMerge, "Agenity cannot make the folder of the round.", helpFolder, err)
 		}
 	}
 	log, err := os.OpenFile(w.log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return broke(stepMerge, "Agenity cannot write the log of the round.", err)
+		return broke(stepMerge, "Agenity cannot write the log of the round.", helpFolder, err)
 	}
 	defer log.Close()
 	_, _ = fmt.Fprintf(log, "%s\n%s\n", where.Ran, where.size())
@@ -84,7 +85,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		main = job.Branch // the repository has no main branch yet
 	}
 	if err := r.fetch(ctx, w.mirror, job, main); err != nil {
-		return broke(stepMerge, "The commit could not be fetched from the Git server.", err)
+		return broke(stepMerge, "The commit could not be fetched from the Git server.", helpServer, err)
 	}
 	if _, err := r.git(ctx, w.mirror, "cat-file", "-e", job.Commit+"^{commit}"); err != nil {
 		return did{state: Ended, step: stepMerge, words: "The branch has another commit by now."}
@@ -92,7 +93,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
 	fits, err := r.merge(ctx, w, job, main)
 	if err != nil {
-		return broke(stepMerge, "The files of the commit could not be laid out.", err)
+		return broke(stepMerge, "The files of the commit could not be laid out.", helpFolder, err)
 	} else if fits != "" {
 		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, fits)
 		return did{state: Red, step: stepMerge, words: "It does not fit onto " + main + " any more: " + fits, first: fits}
@@ -114,7 +115,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	if wait := (waitsFor{}); errors.As(err, &wait) {
 		return did{state: Waits, words: wait.words}
 	} else if err != nil {
-		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", err)
+		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
 	}
 	defer b.close()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
@@ -222,7 +223,12 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 			return over(Red, words+", and that twice", cmp.Or(first, words))
 		}
 		d := over(Broke, words, first)
-		d.excused = true
+		d.excused, d.help = true, helpLog
+		return d
+	}
+	away := func(words, first string) *did {
+		d := over(Broke, words, first)
+		d.help = helpNetwork
 		return d
 	}
 	fetches := step == stepTools || step == stepSetup
@@ -238,7 +244,9 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		return over(Broke, step+" was not run to its end", "")
 	case err != nil && step == stepTools && !errors.Is(err, errBoxGone): // nothing of the change has run yet
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
-		return over(Broke, step+" could not be run", "")
+		d := over(Broke, step+" could not be run", "")
+		d.help = helpLog
+		return d
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), step, err)
 		return unsure("the box broke in the middle of " + step)
@@ -260,9 +268,9 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		return over(Red, words, words)
 	case fetches && (len(failed) > 0 || noNetwork.MatchString(said) && !known && !r.reaches(ctx)):
 		if len(failed) > 0 {
-			return over(Broke, inOneLine(failed)+" could not be reached", first)
+			return away(inOneLine(failed)+" could not be reached", first)
 		}
-		return over(Broke, "something could not be fetched: "+first, first)
+		return away("something could not be fetched: "+first, first)
 	case fetches && noNetwork.MatchString(said):
 		return unsure("something could not be fetched: " + first)
 	}

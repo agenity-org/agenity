@@ -10,6 +10,16 @@ import (
 	"time"
 )
 
+// What helps when nobody could run a round. Whoever reads one of these has read before what stands in
+// the way. Each is said to the person once in a while and not at each round, see person.
+const (
+	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
+	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
+	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
+	helpLog     = "The log of this check says how far it came: State, Checks after each push."
+	helpOff     = "Once the way for them is open again, they are checked by themselves."
+)
+
 // tellAll says what came out of each round that is over and that nobody has heard of.
 func (r *Rounds) tellAll(ctx context.Context) {
 	for ctx.Err() == nil {
@@ -67,11 +77,40 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	if err != nil && lead != "" && lead != job.Agent {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear of its round, so %s does: %v\n", job.Agent, lead, err)
 		err = r.Agents.Tell(lead, job.Agent+" pushed this and is not here any more.\n"+toAgent(job, line))
-	} else if job.State == Red && job.Reds == 2 && lead != "" && lead != job.Agent {
+	} else if (job.State == Red && job.Reds == 2 || job.State == Broke) && lead != "" && lead != job.Agent {
 		err = r.Agents.Tell(lead, toLead(job))
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: nobody hears of the round of %s: %v\n", short(job.Commit), err)
+	}
+	if job.State == Broke {
+		r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
+	}
+}
+
+// sayAgain is how long the person hears nothing more of the same.
+const sayAgain = 24 * time.Hour
+
+// person tells the person what stands in the way of the checks and what helps. Ten rounds can wait for
+// the same, so each kind of help is said once.
+func (r *Rounds) person(agent, words, help string) {
+	r.mu.Lock()
+	for what, at := range r.kept.Said {
+		if time.Since(at) > sayAgain {
+			delete(r.kept.Said, what)
+		}
+	}
+	_, known := r.kept.Said[help]
+	if !known {
+		if r.kept.Said == nil {
+			r.kept.Said = map[string]time.Time{}
+		}
+		r.kept.Said[help] = time.Now()
+		_ = r.keepLocked()
+	}
+	r.mu.Unlock()
+	if !known {
+		r.Agents.Person(agent, strings.TrimSpace(words+" "+help))
 	}
 }
 
@@ -181,7 +220,7 @@ func toAgent(job Round, line int) string {
 		}
 		return text + "\n" + m.String()
 	case Broke:
-		return "Agenity could not run the round of your push, so nobody knows whether it is good. That is no fault of yours, and pushing again repeats it. " + job.Words + "\n" + m.String()
+		return "Agenity could not run the round of your push, so nobody knows whether it is good. As far as Agenity sees that is no fault of yours: repair nothing for it, and do not push again for it. " + inOther(job) + "\n" + m.String()
 	}
 	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
 	text := "The round of your push is red. Repair it and push again; you are told once more then, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
@@ -194,8 +233,22 @@ func toAgent(job Round, line int) string {
 	return text
 }
 
-// toLead is what the lead of that agent is told after two red rounds in a row.
+// inOther is what stands in the way of a round that nobody could run, what helps and what comes next.
+func inOther(job Round) string {
+	next := "Nobody tries it again by itself any more; the next push is checked."
+	if job.Next != nil {
+		next = "Agenity tries it again by itself, and you hear what came out. Its ticket stays open until then."
+	}
+	return strings.TrimSpace(job.Words+" "+job.Help) + " " + next
+}
+
+// toLead is what the lead of that agent is told after two red rounds in a row, and when nobody could
+// run one.
 func toLead(job Round) string {
+	if job.State == Broke {
+		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
+		return fmt.Sprintf("Agenity could not check what %s pushed on %s, so nobody knows whether it is good. Do not let anybody repair the project for that. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
+	}
 	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Round: job.Reds, Step: job.Step, First: cmp.Or(job.First, job.Words), Again: again(job.Step)}
 	return fmt.Sprintf("Two rounds of %s on %s were red one after the other. It knows of them. Look whether it needs help, another cut of the piece or another model; you hear this once.\n%s", job.Agent, job.Branch, m)
 }

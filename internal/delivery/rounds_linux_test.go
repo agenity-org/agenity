@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,8 +31,9 @@ type bench struct {
 	// computer gives each round a container, nil for the way beside Agenity.
 	computer Computer
 	mise     string
-	// alone says that this computer has no network.
+	// alone says that this computer has no network, and away that the Git server gives no commits.
 	alone bool
+	away  atomic.Bool
 	stop  func()
 }
 
@@ -42,6 +44,8 @@ type crew struct {
 	gone      bool     // the agent that pushed has ended
 	foreign   []string // the commits that nobody of ours has pushed
 	contained bool
+	tickets   []int    // that ben was given
+	person    []string // what the person was told
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -52,9 +56,14 @@ func (c *crew) Pushed(_ context.Context, _, _, commit string) (Pusher, bool, err
 	line, _ := cmd.Output()
 	return Pusher{Agent: "ben", Line: string(line)}, !slices.Contains(c.foreign, commit), nil
 }
-func (c *crew) Tickets(string, string) []int { return nil }
-func (c *crew) Lead(string) string           { return "lead" }
-func (c *crew) Contained() bool              { return c.contained }
+func (c *crew) Tickets(string, string) []int { return c.tickets }
+func (c *crew) Person(_, text string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.person = append(c.person, text)
+}
+func (c *crew) Lead(string) string { return "lead" }
+func (c *crew) Contained() bool    { return c.contained }
 func (c *crew) Tell(agent, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -87,6 +96,9 @@ func (b *bench) Heads(context.Context, string) (map[string]string, string, error
 }
 
 func (b *bench) Fetch(_ context.Context, _, into string, branches ...string) error {
+	if b.away.Load() {
+		return errors.New("the server hangs up")
+	}
 	args := []string{"-C", into, "fetch", "-q", "--force", "--no-tags", b.origin}
 	for _, branch := range branches {
 		args = append(args, "+refs/heads/"+branch+":refs/heads/"+branch)
@@ -485,8 +497,8 @@ func TestARestartRunsARoundAgainOnce(t *testing.T) {
 	if one.Tries != 2 || len(b.agents.heard("ben")) != 1 {
 		t.Errorf("%+v, and it heard %q", one, b.agents.heard("ben"))
 	}
-	if got := b.rounds.MayClose(t.Context(), b.repo, 7); got != "" {
-		t.Errorf("what Agenity cannot run holds nobody up: %q", got)
+	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "nobody knows whether it works") {
+		t.Errorf("nobody has seen it work, and its ticket may be closed: %q", got)
 	}
 }
 
