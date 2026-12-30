@@ -19,6 +19,13 @@ export function courseOf(name: 'shop' | 'year') {
   };
 }
 
+/** What the daemon has counted for this time, or nothing where it has counted none: its moments are any times, and between two of them something can have happened. */
+export function countedAt({ answer, moments }: ReturnType<typeof courseOf>, time: number) {
+  let t = answer.course.from;
+  const happened = answer.course.at.map((after: number) => (t += after) * 1000), until = (at: number) => happened.filter((x: number) => x <= at).length;
+  return moments.find((m) => until(m.at) === until(time));
+}
+
 /** A project of many moments and tickets, for how fast it goes: each ticket is made, begun, handed in, merged, proven, and begins again. */
 export function long(events: number, tickets: number) {
   const all = ['ready', 'work', 'review', 'built', 'proven'], kinds = ['ticket.created', 'work.started', 'work.submitted', 'work.built', 'proof.passed'];

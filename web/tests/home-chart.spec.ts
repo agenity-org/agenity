@@ -1,7 +1,7 @@
 // The chart of a project as the head of the first page (docs/adr/0034 and 0037): how far it is, and right under it what waits for the person.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { courseOf, long, nowOf } from './courses';
+import { courseOf, datedOf, long, nowOf } from './courses';
 import { paleTexts } from './contrast';
 import { bar, go } from './page';
 
@@ -74,6 +74,34 @@ test('who drags the point takes all of Home with it, and the chart is not drawn 
   await expect(home(page).getByTestId('question')).toBeVisible();
   await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
   expect(await hero(page).evaluate((e) => (e as any).same), 'the same chart all the time').toBe(true);
+});
+
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`Home and State say the same of a project at the same moment, ${width}`, async ({ page }) => {
+  const { now, answer } = datedOf('shop', -1), course = answer.course; // with a likely and a safe date for its end
+  api.course.shop = answer;
+  api.homeThen = () => ({ says: 'It was so.' });
+  await page.setViewportSize({ width, height });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  const at = (part: number) => new Date((course.from + course.at.slice(0, Math.floor(course.at.length * part)).reduce((a: number, b: number) => a + b, 0)) * 1000).toISOString();
+  const said = new Set<string>();
+  for (const moment of ['', at(0.25), at(0.6), new Date((course.from - 3600) * 1000).toISOString()]) {
+    const of = async (place: string) => {
+      await page.goto(`${api.url}/app/?project=shop${moment && `&at=${encodeURIComponent(moment)}`}#/${place}`);
+      await page.reload(); // only what stands behind the # is another one
+      const hero = page.locator('#content').getByTestId('hero');
+      await expect(hero.getByRole('heading')).toBeVisible();
+      await expect(slider(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      return hero.evaluate((e) => ({ words: (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), moment: e.querySelector('[role=slider], input[type=range]')!.getAttribute('aria-valuetext'), drawn: [...e.querySelectorAll('svg path')].map((p) => p.getAttribute('d')) }));
+    };
+    const [home, state] = [await of(''), await of('state')];
+    expect(home, moment || 'now').toEqual(state);
+    expect(home.drawn.length).toBeGreaterThan(2);
+    if (!moment) expect(home.words).toMatch(/[Ll]ikely/);
+    said.add(home.words);
+  }
+  expect(said.size, 'and each moment says its own').toBe(4);
 });
 
 test('without a ticket, and above several projects, the sentence says how it stands', async ({ page }) => {

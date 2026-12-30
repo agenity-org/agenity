@@ -1041,7 +1041,8 @@ func (l *lost) cutsOffLocked(d *desired) {
 func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	name, lead := r.nameAndLead(d)
 	r.mu.Lock()
-	came := run.Key != ""
+	came, stands := run.Key != "", d.work.Stands
+	works := !d.work.Turn.IsZero() || len(d.work.Unread) > 0
 	r.mu.Unlock()
 	if !came {
 		r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q did not begin. %s", name, sentence(errors.New(why))), Meta: map[string]any{"name": name}})
@@ -1055,9 +1056,14 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 		what = fmt.Sprintf("What it pushed is on the branch %s, and its ticket is as it was.", run.Branch)
 	}
 	r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q ended with its computer. %s %s", name, sentence(errors.New(why)), what), Meta: map[string]any{"name": name}})
-	if lead != "" && back {
-		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
-	} else if lead != "" {
+	switch {
+	case lead == "":
+	case back && stands && !works: // its lead has heard that it stands still, and each line costs a turn
+	case back && stands:
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, but Agenity does not tell it to go on: this has happened again and again. Give it a smaller or another piece with agenity.send_to_session, or take it away with agenity.stop_session.", name, sentence(errors.New(why)), what))
+	case back:
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
+	default:
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q does not run any more: %s %s If its work is not done, take it away with agenity.stop_session and start another one of the same name. It goes on from the branch.", name, sentence(errors.New(why)), what))
 	}
 }
