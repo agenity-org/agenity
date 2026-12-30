@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -79,6 +80,7 @@ func (h *household) startDaemon() {
 	if err := tools.AddHTTPListener("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
+	rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
 	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp?token=person"
 	h.t.Cleanup(func() {
 		tools.Stop()
@@ -142,7 +144,7 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 			IsError bool
 		}
 	}
-	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) != 1 {
+	if err != nil || json.Unmarshal(body, &a) != nil || len(a.Result.Content) == 0 {
 		h.t.Fatalf("%s: not the answer of a tool (%v): %.300s", tool, err, body)
 	}
 	return a.Result.Content[0].Text, a.Result.IsError

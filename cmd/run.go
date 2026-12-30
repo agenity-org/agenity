@@ -41,6 +41,7 @@ import (
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/mcpserver"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/profile"
@@ -423,6 +424,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"))) // docs/adr/0042
+	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress); err != nil {
+		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
+	}
+	rt.KeepOwn(mine)
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
 	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows

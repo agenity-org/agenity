@@ -25,6 +25,7 @@ func (s *Server) forYouRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
 	s.lookRoutes(mux)
+	s.mineRoutes(mux)
 }
 
 func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {

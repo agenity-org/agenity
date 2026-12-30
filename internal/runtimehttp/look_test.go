@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 func (h *talkers) keeps(id, whom string, code int) (item foryou.Item, wrong string) {
@@ -147,30 +149,37 @@ func TestWhatAnAgentShowsIsKept(t *testing.T) {
 	h.tells("ann", "look", "A cake.", "files=design/new/order.html")
 	mine := look()[0]
 	item, _ = h.keeps(mine.ID, "me", 200)
-	folder := filepath.Join(h.rt.StateDir(), "kept-for-me", mine.ID)
-	if item.Where != "in the folder "+folder+", on the computer where Agenity runs" {
-		t.Errorf("where it lies: %q", item.Where)
+	if item.How != foryou.KeptForMe || item.Where != "" {
+		t.Errorf("kept for themselves: %+v", item)
 	}
-	if b, err := os.ReadFile(filepath.Join(folder, "files", "order.html")); err != nil || string(b) != "<script>steal()</script>" {
-		t.Errorf("%q, %v", b, err)
-	}
-	var kept struct{ Kept []foryou.Mine }
+	h.keeps(mine.ID, "me", 200) // pressed twice
+	var kept struct{ Kept []own.Thing }
 	rec := h.ask(h.page().ServeHTTP, http.MethodGet, "/api/v1/kept", nil)
-	if err := json.Unmarshal(rec.Body.Bytes(), &kept); err != nil || len(kept.Kept) != 1 || kept.Kept[0].Text != "A cake." || kept.Kept[0].From != "ann" || kept.Kept[0].Team != "shop" || kept.Kept[0].Kept.IsZero() {
+	if err := json.Unmarshal(rec.Body.Bytes(), &kept); err != nil || len(kept.Kept) != 1 || kept.Kept[0].Text != "A cake." || kept.Kept[0].From != "ann" || kept.Kept[0].Team != "shop" || kept.Kept[0].Noted.IsZero() ||
+		kept.Kept[0].Message != mine.ID || kept.Kept[0].By != mine.By || kept.Kept[0].Project != runtime.RepoAddress(git.Repo()) || !slices.Equal(kept.Kept[0].Files, []own.File{{Name: "order.html", Size: 24}}) {
 		t.Errorf("what they have kept: %v %s", err, rec.Body)
 	}
 	if got := h.home(h.firstPage(), "").Kept; got != 1 {
 		t.Errorf("the first page counts %d", got)
 	}
 	address := "/api/v1/kept/" + mine.ID
-	if rec := h.ask(h.page().ServeHTTP, http.MethodGet, address+"/files/0", nil); rec.Code != 200 || rec.Body.String() != "<script>steal()</script>" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Errorf("the file: %d %q", rec.Code, rec.Body)
+	if rec := h.ask(h.page().ServeHTTP, http.MethodGet, address+"/files/0", nil); rec.Code != 200 || rec.Body.String() != "<script>steal()</script>" || rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		rec.Header().Get("Content-Security-Policy") != "sandbox; default-src 'none'" || rec.Header().Get("Content-Length") != "24" {
+		t.Errorf("the file: %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+	if _, err := os.Stat(h.rt.ForYou().Folder(mine.ID)); err != nil {
+		t.Errorf("what was shown: %v", err)
 	}
 	if rec := h.ask(h.page().ServeHTTP, http.MethodDelete, address, nil); rec.Code != 200 || h.home(h.firstPage(), "").Kept != 0 {
 		t.Errorf("taken away: %d %s", rec.Code, rec.Body)
 	}
-	if rec := h.ask(h.page().ServeHTTP, http.MethodGet, address+"/files/0", nil); rec.Code != 404 {
-		t.Errorf("after that: %d", rec.Code)
+	for _, gone := range []string{address + "/files/0", "/api/v1/for-you/" + mine.ID + "/files/0"} {
+		if rec := h.ask(h.page().ServeHTTP, http.MethodGet, gone, nil); rec.Code != 404 {
+			t.Errorf("after that %s: %d", gone, rec.Code)
+		}
+	}
+	if _, err := os.Stat(h.rt.ForYou().Folder(mine.ID)); err == nil {
+		t.Error("the copy from which it was kept still lies there in the clear")
 	}
 
 	// Words alone, and no.

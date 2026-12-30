@@ -65,6 +65,7 @@ type desired struct {
 	stopped              bool // somebody stopped it or it ended by itself, and it does not run until somebody starts it
 	out                  bool // it was taken out of the team of its start; see LeaveTeam
 
+	given   given    // what it has read about the person, see own.go
 	repo    *string  // the one whose tickets it may read, nil until its first start; see noteRepo
 	tickets []Ticket // that it was given
 

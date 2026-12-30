@@ -198,7 +198,9 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	} else {
 		since = s.rt.ForYou().Since(where, now)
 		h.Questions, h.Look, h.Waited = s.waiting(foryou.Question, one), s.waiting(foryou.Look, one), s.rt.ForYou().Days(one, now, waitedDays)
-		h.Kept = len(s.rt.ForYou().Mine())
+		if kept, err := s.keptOnes(""); err == nil { // else the page says why, when they open it
+			h.Kept = len(kept)
+		}
 	}
 	if h.First = since.IsZero(); h.First {
 		since = now.Add(-24 * time.Hour)

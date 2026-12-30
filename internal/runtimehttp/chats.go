@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -68,12 +69,16 @@ type chatRow struct {
 
 	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
 	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
+	Noted   []own.Thing   `json:"noted,omitempty"`   // what of it holds longer (docs/adr/0042)
 	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
+
+	passed bool // Agenity passed it on, with words of its own behind those of the person
 }
 
 func (s *Server) chatRoutes(mux *http.ServeMux) {
 	if s.rt != nil {
 		s.read.begin(s.rt.StateDir())
+		s.rt.OnOwn(runtime.OwnHooks{Said: s.saidTo, Noted: s.newsOfMine})
 	}
 	mux.HandleFunc("GET /api/v1/chats", s.chats)
 	mux.HandleFunc("GET /api/v1/chats/{name}/messages", s.chatMessages)
@@ -184,7 +189,7 @@ func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
 
 func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
 	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
-	all := s.linked(chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name))
+	all := s.noted(s.linked(chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)))
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
 			all[i].Later = all[i].Missed && !all[i].At.Before(since)
@@ -323,7 +328,9 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 				continue
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
-			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
+			m.Body = strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" "))
+			_, m.passed = strings.CutSuffix(m.Body, answerRule)
+			m.Body = strings.TrimSuffix(strings.TrimSuffix(m.Body, viaRule), answerRule)
 			m.Body = itsAnswer.ReplaceAllString(m.Body, "")
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {

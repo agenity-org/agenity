@@ -1,0 +1,95 @@
+package memory
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/persistence"
+)
+
+// Item is a source that is given and not read: one of the things of a person (docs/adr/0042).
+type Item struct {
+	ID      string
+	Kind    string // what it is for the person
+	Text    string
+	Changed time.Time
+	Readers string // as persistence.MemorySource has them
+	Message string // the ID of the message in which it was shown
+	Files   []ItemFile
+}
+
+// ItemFile is one that belongs to it. Its text is "" when nobody can read it.
+type ItemFile struct{ Name, Text string }
+
+// ItemAddress is where an item is found.
+func ItemAddress(id string) string { return Address{Kind: Own, Name: id}.Now() }
+
+// Learn takes items, each in place of what was there of it.
+func (k *Keeper) Learn(ctx context.Context, project string, items ...Item) error {
+	var sources []persistence.MemorySource
+	for _, i := range items {
+		sources = append(sources, itemSource(i))
+	}
+	return k.o.Store.Put(ctx, project, sources)
+}
+
+// Unlearn takes items away.
+func (k *Keeper) Unlearn(ctx context.Context, project string, ids ...string) error {
+	addresses := make([]string, len(ids))
+	for i, id := range ids {
+		addresses[i] = ItemAddress(id)
+	}
+	return k.o.Store.Remove(ctx, project, addresses)
+}
+
+func isPage(name string) bool { return slices.Contains(pageEndings, strings.ToLower(path.Ext(name))) }
+
+// Readable says whether this can read a file of an item.
+func Readable(name string, size int64) bool {
+	if isPage(name) {
+		return size <= longestPage
+	}
+	return size <= longestText && slices.Contains(textEndings, strings.ToLower(path.Ext(name)))
+}
+
+func itemSource(i Item) persistence.MemorySource {
+	text := strings.TrimSpace(clean(i.Text))
+	whole, called, named := []string{text}, "", ""
+	_, pieces := markdown(text)
+	for n := range pieces {
+		pieces[n].place, pieces[n].line = "text", 0
+	}
+	for n, f := range i.Files {
+		name, in := clean(f.Name), clean(f.Text)
+		title, parts := "", []piece(nil)
+		if isPage(name) {
+			title, parts = webpage(in)
+			in = wholeOf(parts)
+		} else {
+			title, parts = markdown(in)
+		}
+		called, named = cmp.Or(called, title), cmp.Or(named, name)
+		whole = append(whole, name, in)
+		if len(parts) == 0 { // nobody can read it, but it has a name
+			parts = []piece{{body: name}}
+		}
+		for _, p := range parts {
+			p.place, p.line = strings.TrimSuffix(fmt.Sprintf("file-%d.%s", n+1, p.place), "."), 0
+			p.head = strings.Trim(name+" › "+p.head, " ›")
+			pieces = append(pieces, p)
+		}
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	s := source(Project{}, Address{Kind: Own, Name: i.ID}, i.Kind, cmp.Or(called, first, named, i.ID), "", strings.Join(whole, "\n\n"), pieces, i.Changed, time.Now(), i.Readers)
+	// What it names lies in a project, and this index has none.
+	s.Relations = nil
+	if i.Message != "" {
+		s.Relations = []persistence.MemoryRelation{{Kind: Shown, Quote: short(plain(first), mostQuote), Target: Address{Kind: Message, Name: i.Message}.Now(), MadeBy: "agenity", State: Checked}}
+	}
+	return s
+}
