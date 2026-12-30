@@ -6,6 +6,7 @@ declare class AgenityCore extends NativeModule<Heard> {
   isCode(link: string): boolean;
   languageName(code: string, inThe: string): string;
   connect(link: string, name: string): Promise<string>;
+  giveUp(): void;
   open(connection: string): void;
   ask(method: string, path: string, body: string): Promise<{ status: number; text: string }>;
   /** newest is when the newest message was written that the person has seen in the list. */

@@ -1285,6 +1285,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		// gets the question.
 		envWithMCP = append(envWithMCP, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
+	if spec.itself { // a person waits for each answer: rather soon the reason why there is none
+		envWithMCP = append(envWithMCP, "CLAUDE_CODE_MAX_RETRIES=2")
+	}
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
@@ -1505,6 +1508,9 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 	r.byName[spec.Name] = id // replaces sentinel with real ID
 	kept := copyOf(info)     // the caller gets info itself
 	r.info[id] = kept
+	if spec.itself {
+		r.itself.begins()
+	}
 	r.activity[id] = act
 	r.sessionToAgent[id] = ag.ID
 	is, _ := r.standingLocked(spec.Name)
@@ -1518,7 +1524,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 		}
 	}
 	if spec.itself {
-		go r.beginsItself()
+		go r.typeToItself()
 	} else if err := r.persistInfo(info); err != nil {
 		// Non-fatal: session is live, just won't survive restart.
 		fmt.Fprintf(os.Stderr, "runtime: persist %s failed: %v\n", id, err)
@@ -1759,7 +1765,8 @@ func (r *Runtime) markExited(id string) {
 	// Podman's client can end with code 0 although the container never ran. An agent
 	// that came back or took over in a handoff, and heard nothing, did not finish its
 	// work, and nobody else has its conversation.
-	again := d != nil && (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady && !r.stopping
+	// Agenity itself always comes back: it is in no list where a person could start it.
+	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
 	info.stopped = info.stopped || again // else postSpawnContainerCheck tells of it once more
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.

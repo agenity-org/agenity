@@ -7,12 +7,23 @@ const API = "/api/v1/speech";
 const RATE = 16000;
 const PIECE = 0.064; // seconds, see public/ear.worklet.js
 const PAUSE = 1.3; // so long nobody speaks, then a sentence is finished
-const SOON = 0.8; // the same in a live conversation, which has to be quick
+const SOON = 0.8; // in a live conversation the service then writes down what there is, in case that was all
+const THOUGHT = 2; // and after so long it was all: who thinks aloud pauses for a second and more
+const ENOUGH = 10; // a sound of so many seconds is understood by itself, and is not heard again when somebody goes on
+const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
-const SHORTEST = 0.25; // less is a click or a cough
+const SHORTEST = 0.2; // less is a click or a cough
 const LONGEST = 120; // the service takes no longer sound at once
 const QUIET = 60000;
-export const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
+const LOUD = 0.006; // while this page reads out, and before the room is known, nothing below this is a person
+// Without that what counts is measured against the room. Tried on 30 December 2026 with 60 recordings of people with accents
+// and 6 of a made voice, from -20 to -55 dB, quiet, beside a fan and beside a keyboard, and with these sounds alone.
+export const HEARD = 0.0012; // -58 dB: what is below this is the microphone itself
+const ROOM = 4; // the quietest of so many seconds is the room: who speaks stops for a moment in that time, a fan does not
+const BEGINS = 2.5; // so many times louder than the room is somebody who begins to speak
+const GOES_ON = 1.7; // and who goes on: the end of a sentence is quieter than its beginning
+const FADES = 0.04; // but what is so much quieter than the person has just been is not them
+const ECHO = 0.5; // so many seconds after the page has read something out its sound may still be in the room
 
 /**
  * Who listens and who speaks now, or null when the daemon does not say: { name, languages, state,
@@ -31,6 +42,8 @@ let sound; // one for the page: a browser lets it play only after a click
 const context = () => (sound ??= new AudioContext());
 
 const loudness = (piece) => Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
+/** The same for what lasts: of eight parts of 8 ms the third quietest counts. A key or a click is over before that. */
+const lasting = (piece) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => loudness(piece.subarray(i * piece.length / 8, (i + 1) * piece.length / 8))).sort((a, b) => a - b)[2];
 
 /** Why there is no microphone, for a person. */
 const noMicrophone = (e) => e?.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it in the address bar, then try again."
@@ -61,14 +74,17 @@ export function lookAt({ onStream = () => {}, onMicrophone = () => {}, onLevel =
   return stop;
 }
 
+let sounds = 0; // so often a voice of a service began to be heard
 /**
  * Calls onVoice once when somebody speaks while this page reads out, until the returned function is
  * called. The browser takes most of its own sound out of the microphone. What is left of it in the
- * first moments is the measure for the rest.
+ * first moments is the measure for the rest. A voice of a service is heard only after a while, so
+ * these moments begin once more with its sound.
  */
 export function notices(onVoice) {
-  let n = 0, own = 0, loud = 0;
+  let n = 0, own = 0, loud = 0, before = sounds;
   const stop = lookAt({ onLevel(level) {
+    if (before !== sounds) { before = sounds; n = own = loud = 0; }
     if (++n <= 5) { own = Math.max(own, level); return; }
     loud = level > Math.max(LOUD * 3, own * 2.5) ? loud + 1 : 0;
     if (loud === 3) { stop(); onVoice(); }
@@ -96,35 +112,55 @@ export function wav(samples) {
 const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of pieces) { all.set(p, at); at += p.length; } return all; };
 
 /**
- * Finds the sentences in the pieces of a microphone. What is loud is measured against the
- * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
- * begins to speak, with the pieces of that so far, onPiece with each further one, and onSentence
- * with all samples after a pause, or null when it was too short. whole: a pause ends nothing, only
- * finish() does, a function of what is returned. pause is how long that is. While over() is true
- * something is read out: only who speaks clearly louder and longer than what is left of it counts.
+ * Finds the sentences in the pieces of a microphone. What is loud is measured against the room, the
+ * quietest of the last seconds, so a fan or a street is no speech, and a quiet voice in a quiet room
+ * is. Who has begun may become quieter. onStart comes when somebody begins to speak, with the pieces
+ * of that so far, onPiece with each further one, and onSentence with all samples after a pause, or
+ * null when it was too short. whole: a pause ends nothing, only finish() does, a function of what is
+ * returned. pause is how long that is. onSoFar gets all samples already after the shorter pause soon,
+ * each time. While over() is true something is read out: only who speaks clearly louder and longer
+ * than what is left of it counts.
  */
-export function sentences({ onStart, onPiece = () => {}, onSentence, whole = false, pause = PAUSE, over = () => false }) {
-  let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
+export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false }) {
+  let kept = [], speaks = false, loud = 0, quiet = 0;
+  let last = [LOUD], levels = [], person = 0; // the last seconds, the pieces that are kept, and the loudest of who speaks
+  let floor = LOUD, echo = 0; // for what is read out
   const seconds = (n) => Math.round(n / PIECE);
+  const above = (times, least) => Math.max(least, Math.min(...last) * times);
+  // Against the room as it is by now: a fan that began was loud only against the silence before it.
+  const enough = () => levels.filter((l) => l > above(GOES_ON, HEARD)).length >= seconds(SHORTEST);
+  const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
   function ends(said) {
-    const enough = loud >= seconds(SHORTEST);
-    kept = []; speaks = false; loud = quiet = 0;
-    onSentence(enough ? joined(said) : null);
+    const all = enough() ? joined(said) : null;
+    kept = []; levels = []; speaks = false; loud = quiet = person = 0;
+    onSentence(all);
+  }
+  /** Whether somebody speaks in this piece. */
+  function hears(piece) {
+    const level = loudness(piece), voice = lasting(piece), reads = over();
+    floor = Math.min(level, floor * 1.01 + 1e-6);
+    last = [...last, voice].slice(-seconds(ROOM));
+    levels.push(voice);
+    person = Math.max(voice, speaks ? person * 0.99 : 0);
+    echo = reads ? seconds(ECHO) : echo - 1;
+    if (echo > 0) return level > Math.max(LOUD, floor * 3) * (!speaks && reads ? 3 : 1);
+    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), Math.min(LOUD, person * FADES)) : above(BEGINS, HEARD));
   }
   const take = (piece) => {
-    const level = loudness(piece);
-    floor = Math.min(level, floor * 1.01 + 1e-6);
-    const isLoud = level > Math.max(LOUD, floor * 3) * (!speaks && over() ? 3 : 1);
     kept.push(piece);
-    if (isLoud) { loud++; quiet = 0; } else quiet++;
+    if (hears(piece)) { loud++; quiet = 0; } else quiet++;
     if (!speaks) {
       if (quiet > 1) loud = 0;
-      if (loud >= (over() ? 4 : 2)) { speaks = true; onStart(kept); } else kept = kept.slice(-seconds(BEFORE));
+      if (loud >= (over() ? 4 : 2)) { speaks = true; return onStart(kept); }
+      // Who speaks at once is louder than the room only after their first short stop.
+      const before = last.length > seconds(1) ? seconds(BEFORE) : seconds(1);
+      kept = kept.slice(-before); levels = levels.slice(-before);
       return;
     }
     onPiece(piece);
+    if (onSoFar && quiet === seconds(soon) && enough()) onSoFar(joined(soFar()));
     if ((whole || quiet < seconds(pause)) && kept.length < seconds(LONGEST)) return;
-    ends(kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))));
+    ends(soFar());
   };
   take.finish = () => { if (speaks) ends(kept); };
   return take;
@@ -133,25 +169,50 @@ export function sentences({ onStart, onPiece = () => {}, onSentence, whole = fal
 /** Thrown when the service does not do it. */
 export class NoService extends Error {}
 
-/** One call. A service that is busy says when to come again; it is asked once more. */
-async function ask(path, init, signal) {
+/** One call. A service that is busy says when to come again; it is asked once more, if that is within so many seconds. */
+async function ask(path, init, signal, most = 10) {
   for (let again = 1; ; again--) {
     let r;
     try { r = await fetch(API + path, { method: "POST", signal, ...init }); } catch (e) { if (signal.aborted) throw e; throw new NoService(); }
     if (r.ok) return r;
     const wait = Number(r.headers.get("retry-after"));
-    if (!again || !(wait > 0 && wait <= 10)) throw new NoService();
+    if (!again || !(wait > 0 && wait <= most)) throw new NoService();
     await new Promise((done) => setTimeout(done, wait * 1000));
     if (signal.aborted) throw new DOMException("over", "AbortError");
   }
 }
 
-/** Who writes down what is said: the service behind the daemon, which gets each sentence as a whole. */
+/**
+ * Who writes down what is said: the service behind the daemon, one call after the other. It understands a
+ * word by those around it, so it gets all that was said since the sentence began, each time that there is
+ * more (soFar), and the text of the last time counts. Only what is longer than ENOUGH stays as it was
+ * written down, and the next sound goes on after it, with the last words of it in a header: no address
+ * and no log has a word in it.
+ */
 function serviceFor(language, signal) {
   const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
   let line = Promise.resolve();
-  const write = async (samples) => (await (await ask("/listen" + l, { headers: { "content-type": "audio/wav" }, body: wav(samples) }, signal)).json()).text;
-  return { sentence: () => ({ add() {}, drop() {}, end: (samples) => (line = line.then(() => write(samples))) }) };
+  const write = async (samples, before) => (await (await ask("/listen" + l, {
+    headers: { "content-type": "audio/wav", ...(before && { "x-said-before": encodeURIComponent([...before].slice(-JUST).join("")) }) }, body: wav(samples),
+  }, signal)).json()).text;
+  return { sentence() {
+    let settled = "", from = 0; // what is not heard again, and where the rest begins
+    let newest, text, heard = { to: 0, text: "" }; // the last sound, its text to come, and what is written down
+    const both = () => [settled, heard.text].filter(Boolean).join(" ");
+    const end = (samples) => {
+      if (newest?.length === samples.length) return text; // nobody has said more
+      newest = samples;
+      text = line = line.catch(() => {}).then(async () => {
+        if (samples !== newest) return ""; // there is more by now, the next one hears this too
+        if (heard.to - from >= ENOUGH * RATE) { settled = both(); from = heard.to; heard.text = ""; }
+        heard = { to: samples.length, text: await write(samples.subarray(from), settled) };
+        return both();
+      });
+      text.catch(() => { if (newest === samples) newest = null; }); // it failed too early: at the end of the thought it is tried once more
+      return text;
+    };
+    return { add() {}, drop() {}, soFar: (samples) => void end(samples).catch(() => {}), end };
+  } };
 }
 
 /**
@@ -161,16 +222,21 @@ function serviceFor(language, signal) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
- * live: a shorter pause ends a sentence. over is that of sentences(). writer is who writes it down,
- * else the service; one that can (earFor) tells onWords what it has understood so far.
+ * leave() is another: it lets go of the microphone too, and what somebody is still saying is dropped,
+ * but what they had finished is still written down. Then only onSaid comes, with true, or onGone.
+ * live: the answer has to come soon. The service writes down what there is after a short pause, and
+ * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
+ * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
+ * tells onWords what it has understood so far.
  */
 export function listenHere({ language, whole = false, live = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
-  const over = new AbortController();
+  const over = new AbortController(), early = live && !writer;
   writer ??= serviceFor(language, over.signal);
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   let now = null; // the sentence that somebody speaks
-  const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
-  const state = () => { if (!over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
+  let left = false; // see leave()
+  const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting && !reads?.()) end(onQuiet); else still(); }, QUIET); };
+  const state = () => { if (!left && !over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
     if (over.signal.aborted) return;
     over.abort(); clearTimeout(quiet);
@@ -183,9 +249,20 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   async function writes(it) {
     try {
       const text = await it;
-      waiting--; state();
-      if (text && !over.signal.aborted) onSaid(text);
+      waiting--;
+      if (text && !over.signal.aborted) onSaid(text, left);
+      state();
     } catch (e) { if (!over.signal.aborted) end(onGone, e); }
+  }
+  /** Lets go of the microphone. It is over when all that was finished has been written down. */
+  async function letsGo(last) {
+    if (ear) ear.port.onmessage = null;
+    const track = stream?.getAudioTracks()[0];
+    if (track) track.onended = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    last();
+    if (ear) await line;
+    end();
   }
   writer.ready?.catch((e) => end(onGone, e));
   (async () => {
@@ -197,7 +274,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       from = c.createMediaStreamSource(stream);
       ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
       take = sentences({
-        whole, over: reads, pause: live ? SOON : PAUSE,
+        whole, over: reads, pause: early ? THOUGHT : live ? SOON : PAUSE,
         onStart: (pieces) => {
           speaks = true;
           const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); });
@@ -205,6 +282,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
           still(); state();
         },
         onPiece: (piece) => now.add(piece),
+        onSoFar: early ? (samples) => now.soFar(samples) : undefined,
         onSentence: (samples) => {
           const mine = now;
           speaks = false; now = null;
@@ -225,15 +303,24 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       end(onTrouble, noMicrophone(e));
     }
   })();
-  return Object.assign(() => end(), { async finish() {
-    if (ear) ear.port.onmessage = null;
-    const track = stream?.getAudioTracks()[0];
-    if (track) track.onended = null;
-    stream?.getTracks().forEach((t) => t.stop());
-    take?.finish();
-    if (ear) await line;
-    end();
-  } });
+  return Object.assign(() => end(), {
+    finish: () => letsGo(() => take?.finish()),
+    leave: () => letsGo(() => { left = true; now?.drop(); now = null; speaks = false; }),
+  });
+}
+
+/**
+ * How much louder a voice is played, so that each is as loud as people expect one, whatever its
+ * service sends: 1 to 8 times. The loudest moment stays below the most that a speaker can do.
+ */
+export function louder(samples) {
+  let peak = 0, sum = 0, n = 0;
+  for (const v of samples) {
+    const a = Math.abs(v);
+    if (a > peak) peak = a;
+    if (a > 0.003) { sum += v * v; n++; } // the pauses say nothing about the voice
+  }
+  return n ? Math.max(1, Math.min(8, 0.1 / Math.sqrt(sum / n), 0.95 / peak)) : 1;
 }
 
 /** A sound that can be played once in this context: begin(ended) and stop(). */
@@ -241,7 +328,10 @@ async function playable(c, bytes, speed) {
   const same = speed === 1 ? null : new Blob([bytes]); // decodeAudioData takes the bytes away
   const from = c.createBufferSource();
   from.buffer = await c.decodeAudioData(bytes);
-  from.connect(c.destination);
+  const out = c.createGain();
+  out.gain.value = louder(from.buffer.getChannelData(0));
+  out.connect(c.destination);
+  from.connect(out);
   const plain = { begin: (ended) => { from.onended = ended; from.start(); }, stop: () => from.stop() };
   if (!same) return plain;
   // An element keeps the pitch of a voice that speaks faster, a buffer does not. Some phones let an
@@ -251,7 +341,7 @@ async function playable(c, bytes, speed) {
   return {
     begin(ended) {
       e = new Audio(URL.createObjectURL(same));
-      c.createMediaElementSource(e).connect(c.destination);
+      c.createMediaElementSource(e).connect(out);
       e.preservesPitch = true;
       e.playbackRate = speed;
       e.onended = () => { free(); ended(); };
@@ -261,31 +351,77 @@ async function playable(c, bytes, speed) {
   };
 }
 
+// How long nobody is heard before somebody else reads. Measured on 28 and 30 December 2026: the natural voice
+// has a sentence of 57 letters, 3.6 seconds of speech, after 1.7 seconds and one of 129 letters after at most
+// 3.1. A service that does one thing at a time may first write down what the person says, which took up to
+// 3.2. So 5 is the first whole number above all that went well. The call that failed took 30.
+const SILENT = 5000;
+// A voice on the processors of a machine nearby needs its time for each letter: 49 ms on four cores. This is
+// enough for two. It works for one person only, so when it is silent it is mostly still at work.
+const LETTER = 120;
+const ALONE = 30000; // instead of both, where nobody else can read
+const BUSY = 2; // seconds that a service may ask for when it is busy, where somebody else can read
+const EARLY = 80, MOST = 120; // letters of the first piece and of any other
+const PAUSES = /[,;:\u2013\u2014\u060c\u061b](?=\s)|[\uff0c\u3001\uff1b]/g; // also the Arabic and the Chinese ones
+
+/**
+ * Cuts long sentences where one breathes: a piece is heard only when all of it is there. The first one is
+ * short if it can be, because the person waits for it. While it is heard the next one is made.
+ */
+export function breaths(pieces) {
+  const all = [];
+  const pause = (text, most) => [...text.slice(0, most + 1).matchAll(PAUSES)].map((m) => m.index + 1).filter((at) => at > 20 && at <= most).at(-1);
+  for (let text of pieces) {
+    for (;;) {
+      const at = (!all.length && text.length > EARLY && pause(text, EARLY)) || (text.length > MOST && (pause(text, MOST) || text.lastIndexOf(" ", MOST) + 1 || MOST));
+      if (!at) break;
+      all.push(text.slice(0, at).trim());
+      text = text.slice(at).trim();
+    }
+    if (text) all.push(text);
+  }
+  return all;
+}
+
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.
- * done comes at the end with the pieces that nobody heard because it could not be done.
+ * done comes at the end with the pieces that nobody heard because it could not be done, or not
+ * soon enough. onSound says when a piece begins to be heard, and when it has ended. near: the voice
+ * runs on processors nearby, so a long piece gets more time. alone: nobody else can read, so each does.
  */
-export function playHere(pieces, { voice = "", speed = 1 } = {}) {
-  const over = new AbortController(), c = context();
+export function playHere(pieces, { voice = "", speed = 1, near = false, alone = false, onSound = () => {} } = {}) {
+  const over = new AbortController(), c = context(), texts = breaths(pieces);
   let now = null;
-  const make = async (text) => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, over.signal)).arrayBuffer(), speed);
+  /** Asks for a piece. What is returned waits for its sound, and hangs up when that takes too long: a service may do one thing at a time. */
+  function make(text) {
+    const call = new AbortController(), until = Date.now() + (alone ? ALONE : Math.max(SILENT, near ? text.length * LETTER : 0));
+    over.signal.addEventListener("abort", () => call.abort(), { once: true });
+    const sound = (async () => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, call.signal, alone ? undefined : BUSY)).arrayBuffer(), speed))();
+    sound.catch(() => {}); // it is looked at in its turn
+    return async () => {
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new NoService()), Math.max(0, until - Date.now())); });
+      try { return await Promise.race([sound, late]); } catch (e) { call.abort(); throw e; } finally { clearTimeout(timer); }
+    };
+  }
   const done = (async () => {
-    let next = pieces.length ? make(pieces[0]) : null;
-    next?.catch(() => {}); // it is looked at in its turn
+    let next = texts.length ? make(texts[0]) : null;
     await throughSpeaker(c);
-    for (let i = 0; i < pieces.length; i++) {
+    for (let i = 0; i < texts.length; i++) {
       let heard;
-      try { heard = await next; } catch { return over.signal.aborted ? [] : pieces.slice(i); }
+      try { heard = await next(); } catch { return over.signal.aborted ? [] : texts.slice(i); }
       if (over.signal.aborted) return [];
       if (c.state !== "running") await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
-      if (c.state !== "running") return pieces.slice(i); // the browser lets it play nothing
-      next = i + 1 < pieces.length ? make(pieces[i + 1]) : null;
-      next?.catch(() => {}); // it is looked at in its turn
+      if (c.state !== "running") return texts.slice(i); // the browser lets it play nothing
+      next = i + 1 < texts.length ? make(texts[i + 1]) : null;
       now = heard;
       await new Promise((resolve) => {
         over.signal.addEventListener("abort", resolve, { once: true });
         now.begin(resolve);
+        if (!i) sounds++;
+        onSound(true);
       });
+      onSound(false);
     }
     return [];
   })();

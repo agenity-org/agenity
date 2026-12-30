@@ -24,7 +24,7 @@ way is better goes to the lead, and so does every wish. Its instructions say tha
 
 **4. The program knows on whose word something is passed on.** One message after the other goes to it, each with who says it. What it passes on in that turn carries that name:
 the person's own words go along word for word, and an agent's request says that it is *not* the word of the person. Also what a lead *answers* the person is the word of that lead. Only a message of the person can begin a project. An agent that
-writes "the person wants this" gets nothing by it. A turn that has not ended after three minutes ends with its conversation, so that it cannot go on under the name of the next message.
+writes "the person wants this" gets nothing by it. A turn that has not ended after 90 seconds ends with its conversation, so that it cannot go on under the name of the next message.
 
 **5. It is the way between two projects.** Agents of different projects do not reach each other (`internal/mcpserver/wall.go`). They write to Agenity, and it passes the request on to the other lead.
 
@@ -32,10 +32,22 @@ writes "the person wants this" gets nothing by it. A turn that has not ended aft
 Once the person writes to the lead directly, the two are among themselves.
 
 **7. Its conversation is short.** It is never continued after a restart. It begins anew with the last thirty messages, also when it has become long, or when its subscription is full and another
-one has room. What matters stands in the projects, not in its memory.
+one has room. What matters stands in the projects, not in its memory. When its program ends by itself the daemon starts it again. What had no answer in the conversation before, it hears once more in the new one,
+and that is put back in the same step in which the new session becomes known: whoever types looks for the session, so a message is never typed twice.
+One message it does not hear again: the one about which it has already set something going, a word to a lead or a new project. The next conversation would do the same a second time. The tool notes that
+before it begins, for the turn that it belongs to, so it also counts when the turn is given up while the tool still works (at most once). The person reads what was done and that the answer did not come.
+Claude Code connects its tool servers beside its start and asks its model whether they are there or not; its setting `alwaysLoad` does not change that in a terminal. So a hook that calls a tool of
+Agenity runs before each message (`UserPromptSubmit`, `hearsHook` in `internal/runtime/last_words.go`): Claude Code waits until the server is connected and its tools are known, 20 seconds at most, and only then asks.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It needs a Claude Code that hands over the end of a turn
-([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself: the page begins with a lead, as before.
+([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
+
+**9. When no subscription answers, another model does.** A subscription can end, be unpaid or be full, and then the person sat in front of three dots. Claude Code reports that by a hook of its own
+(`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more, as in point 7. When there is none, a model that is paid by use answers, if one is connected and its
+source marks it (`speaks: true`). No second program runs for that: the daemon asks the model itself, with the same instructions, the same four tools and one message at a time
+(`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
+The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason
+within seconds. We have not yet put the questions below to a model of this kind.
 
 ## What we measured
 
@@ -66,8 +78,8 @@ shows that the rules hold for such questions, not that they hold for every one.
 
 The message box has two buttons. The **microphone** speaks with the agent of the open chat and waits as long as that one thinks. The **sound wave** speaks with Agenity itself, from every chat. It is the same conversation as the chat with it: what is said stands there, and nothing is decided on another way. Only the page behaves differently:
 
-- **A sentence ends sooner**, after 0.6 to 1 second of silence instead of 1.3.
-- **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it starts only then.
+- **A thought ends by itself.** The browser's own listener ends it after 0.6 to 1 second of silence instead of 1.3. With a voice service it is two seconds, so that who thinks in the middle of it sends one message, and the text is prepared during the pause.
+- **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it listens only until the first word is heard, and again from the interruption on. Who speaks before the first word gets the answer when they have finished.
 - **Nobody is cut off.** An answer that comes while the person speaks is read when they have finished.
 - **It goes on with whom Agenity connects.** After its last words the lead or another agent has the microphone, with a voice of its own, and one button leads back.
 

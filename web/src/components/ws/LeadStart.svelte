@@ -214,7 +214,7 @@
     {#if registerError}
       <p class="bad" role="alert">Agenity did not say what is there: {registerError} <button class="link" type="button" onclick={readRegister}>Try again</button></p>
     {:else}
-      <RunsOn who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
+      <RunsOn chooses who={ME} says="Your lead is" what="the lead" {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} bind:settled />
     {/if}
 
     {#if error}

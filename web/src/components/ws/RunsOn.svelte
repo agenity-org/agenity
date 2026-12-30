@@ -9,6 +9,7 @@
     program, model, account  $bindable, the choice
     ready                    $bindable, whether it can start with them
     settled                  $bindable, whether that is known yet
+    chooses                  of several subscriptions it takes the roomiest one, and does not ask first
 -->
 <script>
   import Stage4AgentTypes from '../v09/Stage4AgentTypes.svelte';
@@ -16,7 +17,7 @@
   import { accountKinds, leadOn, loginOf, modelName } from '../../lib/register.js';
 
   let {
-    who, says, what, register, readRegister,
+    who, says, what, register, readRegister, chooses = false,
     program = $bindable(''), model = $bindable(''), account = $bindable(''), ready = $bindable(false), settled = $bindable(false),
   } = $props();
 
@@ -60,7 +61,7 @@
       <Stage4AgentTypes {register} {agents} bind:agentTypeOverrides={types} bind:agentModelOverrides={models} />
     </div>
     {#key `${types[ME]} ${kinds}`}
-      <Stage4Accounts bare {register} changed={readRegister} {agents} agentTypeOverrides={types} agentModelOverrides={models} bind:accounts bind:loading={settling} bind:ended />
+      <Stage4Accounts bare {chooses} {register} changed={readRegister} {agents} agentTypeOverrides={types} agentModelOverrides={models} bind:accounts bind:loading={settling} bind:ended />
     {/key}
   </div>
   <p class="runs">

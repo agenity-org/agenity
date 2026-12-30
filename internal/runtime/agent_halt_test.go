@@ -47,6 +47,7 @@ func TestWhyAnAgentDoesNotAnswer(t *testing.T) {
 		"it is on another model now":      {lines: []string{ago(noModel, 9), ago(question, 5), ago(realAnswer, 5)}},
 		"too many requests in one moment": {lines: []string{ago(limited, 5, 0)}},
 		"a time that says nothing":        {lines: []string{ago(limited, 5, soon.UnixMilli())}},
+		"the subscription has ended":      {lines: []string{ago(strings.ReplaceAll(ended, "authentication_failed", "oauth_org_not_allowed"), 5)}, kind: HaltPlan},
 		"the service has a fault":         {lines: []string{ago(strings.ReplaceAll(strings.ReplaceAll(ended, "authentication_failed", "server_error"), "true}", "false}"), 5)}},
 		"a long time without an answer":   {lines: append(slices.Repeat([]string{ago(question, 30)}, 300), ago(ended, 5)), kind: HaltSignIn, answered: 30},
 	} {

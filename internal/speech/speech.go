@@ -13,8 +13,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Service is one that listens, speaks or both.
@@ -26,6 +29,7 @@ type Service struct {
 	Speak   string // the model that reads out
 	Voice   string // of Speak
 	Sound   string // mp3 or wav; empty: mp3, and wav when it does not know that
+	Near    string // for Listen: names that can come up, and what was said just before
 }
 
 // The paths of the two calls.
@@ -93,14 +97,62 @@ func lacksModel(a *http.Response) bool {
 	return a.StatusCode == http.StatusNotFound && json.NewDecoder(io.LimitReader(a.Body, 64<<10)).Decode(&said) == nil && said.Error.Code == "model_not_found"
 }
 
+// takesNear are the models that get Near, as the field prompt. OpenAI says of it that it guides the
+// spelling of names. Whisper hears by it, some of the others leave it alone. To a model that writes
+// down because it is told to, prompt can be the order itself: the server of llama.cpp puts it in
+// place of its own, and then the names are the order. So one with any other name gets none.
+var takesNear = regexp.MustCompile(`(?i)whisper|transcribe`)
+
 // WriteDown returns the words in a sound (WAV). language is one such as en, or empty.
 func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (string, error) {
+	near := s.Near
+	if !takesNear.MatchString(s.Listen) {
+		near = ""
+	}
+	said, err := s.writeDown(ctx, sound, language, near)
+	var no *Error
+	switch {
+	case near == "":
+	case errors.As(err, &no) && (no.Status == http.StatusBadRequest || no.Status == http.StatusUnprocessableEntity):
+		return s.writeDown(ctx, sound, language, "") // it may only refuse the field
+	case err == nil && repeats(said, near):
+		// Whisper can write down what it was given when it hears a noise. Without that it says
+		// whether somebody spoke at all, and about how much: a name that it does not know becomes
+		// other words, but a whole list does not become one or two.
+		if alone, err := s.writeDown(ctx, sound, language, ""); err != nil || 2*len(words(alone)) < len(words(said)) {
+			return alone, err
+		}
+	}
+	return said, err
+}
+
+func words(of string) []string {
+	return strings.FieldsFunc(strings.ToLower(of), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+}
+
+// repeats says whether a text may be only what stands in near. The model leaves out some of that,
+// changes the order and says a name twice, so most of the words are enough.
+func repeats(text, near string) bool {
+	given, all := words(near), words(text)
+	other := 0
+	for _, w := range all {
+		if !slices.Contains(given, w) {
+			other++
+		}
+	}
+	return len(all) > 0 && 4*other <= len(all)
+}
+
+func (s Service) writeDown(ctx context.Context, sound []byte, language, near string) (string, error) {
 	var form bytes.Buffer // writing to it does not fail
 	m := multipart.NewWriter(&form)
 	_ = m.WriteField("model", s.Listen)
 	_ = m.WriteField("response_format", "json")
 	if language != "" {
 		_ = m.WriteField("language", language)
+	}
+	if near != "" {
+		_ = m.WriteField("prompt", near)
 	}
 	file, _ := m.CreateFormFile("file", "said.wav")
 	_, _ = file.Write(sound)
@@ -119,7 +171,23 @@ func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (
 		}
 		return "", &Error{Status: a.StatusCode, why: "its answer has no text"}
 	}
-	return strings.TrimSpace(*said.Text), nil
+	return spoken(*said.Text), nil
+}
+
+// Models that listen write down a sound without words as "[BLANK_AUDIO]", "(wind blowing)" or "♪".
+// Nobody says a square bracket. The others can be part of a sentence, so they only count alone.
+var (
+	noWords = regexp.MustCompile(`\[[^\[\]]*\]|[♪♫]+`)
+	noise   = regexp.MustCompile(`^(?:\([^()]*\)|\*[^*]*\*|[\s.,-])+$`)
+)
+
+// spoken is what somebody said of what was written down, "" when nobody did.
+func spoken(text string) string {
+	said := strings.Join(strings.Fields(noWords.ReplaceAllString(text, " ")), " ")
+	if noise.MatchString(said) || !strings.ContainsFunc(said, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }) {
+		return ""
+	}
+	return said
 }
 
 // ReadOut returns the sound of a text while it is made, and its content type.

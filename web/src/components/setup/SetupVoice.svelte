@@ -7,10 +7,11 @@
   Props:
     onchange(state)   after a choice, with the state that the daemon answers
   finish() takes what is picked and does not count yet, for who just goes on; false: it cannot
+  whoListens() and listenWith() are for the row "Listening" of Settings (ws/VoiceRows.svelte)
 -->
 <script>
   import { onDestroy, onMount } from "svelte";
-  import { askWays, waysNow } from "../../lib/aloud.svelte.js";
+  import { aloud, askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
   import { bring } from "../../lib/ear/ear.js";
   import { spokenLanguage } from "../../lib/talk.js";
@@ -35,6 +36,8 @@
   let looks = 0; // counts them: an answer that comes after a newer one does not count
   let gone = false;
   let waits = ""; // the voice for which the person says yes on another page
+  let wish = $state(null); // whether this browser shall listen, until that counts
+  let refused = $state(""); // why it does not
 
   const brought = (v) => v.id.startsWith("provider:"); // by the installation
   const open = (p) => !p.missing || !!p.needs_key;
@@ -61,6 +64,9 @@
   const voiceOf = (id) => voices.find((v) => v.id === id);
   const placeOf = (v) => v.at.find((p) => HALVES.some((h) => now[h].voice === v.id && now[h].place === p.place)) ?? v.at.find(open) ?? v.at[0];
   const listensOnly = (v) => !!v?.listens && !v.speaks;
+  /** This browser listens in place of the active voice, which could do it. */
+  const replaced = (v) => v.id === active && v.id !== "browser" && now.listen.voice === "browser" && canListen(v);
+  const canListen = (v) => (v.id === "own" ? !!now.own?.listen : !!v.listens);
   const does = (v, half) => v.id === "own" ? !!own[half].trim() : !!(half === "listen" ? v.listens : v.speaks);
   const changed = $derived(!!now?.own && (!!own.key || ["address", "listen", "speak", "voice"].some((f) => own[f].trim() !== (now.own[f] ?? ""))));
 
@@ -112,7 +118,7 @@
 
   function choose(id) {
     quiet();
-    error = key = heard = note = "";
+    error = key = heard = note = refused = "";
     picked = id === active && !busy ? null : id;
     if (picked !== null && plain(id)) save();
   }
@@ -120,13 +126,13 @@
   const json = (method, body) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   async function save(e) {
     e?.preventDefault();
-    const id = shown, v = voiceOf(id);
+    const id = shown, v = voiceOf(id), stays = !!v && replaced(v); // another card brings its own ear with it, the same one does not
     if (busy || !complete(id)) return;
     busy = true; error = ""; quiet(); rest();
     try {
       // Who reads out goes on beside a voice that only listens.
       const speaks = listensOnly(v) && now.speak.voice && now.speak.state !== "failed" ? { voice: now.speak.voice, place: now.speak.place } : BROWSER;
-      const p = v && placeOf(v), half = (h) => (!v ? NOBODY : does(v, h) ? { voice: id, place: p.place } : h === "speak" ? speaks : BROWSER);
+      const p = v && placeOf(v), half = (h) => (!v ? NOBODY : does(v, h) && !(stays && h === "listen") ? { voice: id, place: p.place } : h === "speak" ? speaks : BROWSER);
       // It counts only once this browser has what it needs. Until then all is as before.
       if (p?.files) await bring(p.files, spokenLanguage().now);
       if (p?.needs_key) await call("/vault", json("POST", { provider: p.needs_key, label: p.key_for, value: key.trim() }));
@@ -140,6 +146,30 @@
     } finally { busy = false; }
     if (picked === id && !error) picked = null;
     else if (picked !== null && picked !== id && plain(picked)) save(); // another one, picked meanwhile
+  }
+
+  /** The active voice when it can listen, and whether this browser does it in its place. null: there is no choice. */
+  export function whoListens() {
+    const v = now && voiceOf(active), browser = voiceOf("browser");
+    if (!v || v === browser || !browser || !canListen(v)) return null;
+    return { name: v.name, languages: v.listens?.languages ?? [], browser: wish ?? now.listen.voice === "browser", about: browser.at[0].about, waits: busy && wish === null, trouble: refused };
+  }
+  /** This browser listens from now on, or the active voice itself. Who reads out stays. */
+  export async function listenWith(browser) {
+    wish = browser; refused = "";
+    if (busy) return; // the one on its way sees it at its end
+    quiet(); rest();
+    busy = true; heard = note = "";
+    const v = voiceOf(active), { voice, place } = now.speak;
+    try {
+      shows(await call("/voice", json("PUT", { listen: browser ? BROWSER : { voice: v.id, place: placeOf(v).place }, speak: { voice, place } })));
+      onchange(now);
+      await askWays(true);
+      aloud.anew(); // a conversation that goes on listens with it too
+    } catch (why) { refused = why.message; look(); } finally { busy = false; }
+    if (wish !== browser) return listenWith(wish);
+    wish = null;
+    if (picked !== null && plain(picked)) save(); // a card, picked meanwhile
   }
 
   /** The person says yes on a page of the service. It opens in this click, else the browser blocks it. */
@@ -243,7 +273,7 @@
     {#if on && v}
       <div class="body">
         {#if active !== id && v.needs}<small>{v.needs}</small>{/if}
-        {#if p.about && (id !== "browser" || browserCan().listens)}<small>{p.about}</small>{/if}
+        {#if p.about && (id === "browser" ? browserCan().listens : active !== id || now.listen.voice !== "browser" || (id === "own" && changed))}<small>{p.about}</small>{/if}
         {#if foreign(v)}<small>{foreign(v)}</small>{/if}
         {#if id === "own"}
           <div class="fields">

@@ -80,7 +80,7 @@ export async function standIn() {
     phoneComes(name: string) { s.phones.unshift({ id: s.phoneCode.id, name, added: new Date().toISOString(), seen: new Date().toISOString(), here: true }); s.phoneCode = null; },
     economy: { now: '2026-01-01T10:00:00Z', hands_over_by_itself: true, subscriptions: [], agents: [] } as any,
     skillFit: { skills: [], models: [], checks: true } as any,
-    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string } | null, // Agenity itself, when it is there
+    itself: null as { state?: 'starts' | 'works' | 'off'; why?: string; program?: string; model?: string; account?: string } | null, // Agenity itself, when it is there
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -214,7 +214,7 @@ export async function standIn() {
       const who = (half: 'listens' | 'speaks', p: any) => {
         if (!p.voice) return { ...p, name: '', languages: [], state: 'off' };
         const v = s.voice.voices.find((v: any) => v.id === p.voice);
-        return { ...p, name: p.voice === 'browser' ? '' : v.name, languages: v[half].languages ?? [], files: v.at.find((a: any) => a.place === p.place)?.files, ...(p.place === 'here' || s.voiceWaits ? { state: 'starting', reason: s.voiceWaits || 'It fetches its models, only this once: 12 of 708 MB are here.' } : { state: 'ready' }) };
+        return { ...p, name: p.voice === 'browser' ? '' : v.name, languages: v[half].languages ?? [], voices: v[half].voices, files: v.at.find((a: any) => a.place === p.place)?.files, ...(p.place === 'here' || s.voiceWaits ? { state: 'starting', reason: s.voiceWaits || 'It fetches its models, only this once: 12 of 708 MB are here.' } : { state: 'ready' }) };
       };
       const { key, ...own } = body.own ?? {};
       s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };

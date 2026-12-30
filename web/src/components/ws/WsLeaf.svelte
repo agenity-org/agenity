@@ -17,6 +17,7 @@
   import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
   import Face from '../chat/Face.svelte';
+  import WsItself from './WsItself.svelte';
   import { chatOf } from '../../lib/chats.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
@@ -257,6 +258,7 @@
           <input type="text" placeholder="Filter agents…" bind:value={sQuery} aria-label="Filter agents" onclick={(e) => e.stopPropagation()} />
           <span class="sess-count">{liveCount} live</span>
         </div>
+        <div class="itself"><WsItself /></div>
         <div class="sess-scroll">
           {#if sessionGroups.length === 0 || !sessions.length}
             <div class="hollow sm">{sessions.length ? 'No matches' : 'No agents yet'}</div>
@@ -458,6 +460,8 @@
 
   /* ---- Sessions pane (the agent list; replaces the old roster) ---- */
   .sessions { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .itself { flex: 0 0 auto; padding: 0.55rem 0.55rem 0; }
+  .itself:empty { display: none; }
   .sess-search { flex: 0 0 auto; padding: 0.5rem 0.55rem; display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid var(--calm-border); }
   .sess-search input { flex: 1; min-width: 0; padding: 0.38rem 0.55rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font-size: 0.78rem; }
   .sess-search input::placeholder { color: var(--calm-fg-muted); }

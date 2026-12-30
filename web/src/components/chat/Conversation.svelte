@@ -18,8 +18,9 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { chatAddress, choose, fullTitle, itself, loadChats, onNews, titleOf } from '../../lib/chats.svelte.js';
+  import { chatAddress, choose, fullTitle, itself, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import Icon from '../Icon.svelte';
   import MicButton from '../ws/MicButton.svelte';
   import Face from './Face.svelte';
   import Words from './Words.svelte';
@@ -86,11 +87,16 @@
     write();
   }
 
-  // The box grows with the text, as far as its style lets it.
-  $effect(() => { text; if (box) { box.style.height = 'auto'; box.style.height = `${box.scrollHeight}px`; } });
+  // The box grows with the text, as far as its style lets it. Empty it has one line: measured while
+  // the page is still being laid out, its placeholder would stand in many short ones.
+  $effect(() => { if (box) { box.style.height = 'auto'; if (text) box.style.height = `${box.scrollHeight}px`; } });
 
   function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
-  function onscroll() { below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60; if (below) fresh = false; }
+  function onscroll() {
+    if (!paper) return; // the chat has just been closed
+    below = paper.scrollHeight - paper.scrollTop - paper.clientHeight < 60;
+    if (below) fresh = false;
+  }
   // The news can bring a message before its own answer is here. Then it is in the rows already.
   const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before.has(r.id)));
   const all = $derived([...(rows || []), ...mine.filter((m) => !arrived(m))]);
@@ -134,7 +140,7 @@
     <Face {chat} />
     <div class="who">
       <h2>{title}</h2>
-      <p>{chat.itself ? 'Above all your projects' : [chat.team, model].filter(Boolean).join(' · ')}</p>
+      <p title={chat.itself ? runsOn(chat) : undefined}>{chat.itself ? runsOn(chat) || 'Above all your projects' : [chat.team, model].filter(Boolean).join(' · ')}</p>
     </div>
     {#if !chat.itself}<button class="look" type="button" onclick={() => onwork(name)}>See its work</button>{/if}
   </header>
@@ -191,6 +197,7 @@
         <MicButton label={`${speaks ? 'Stop speaking' : 'Speak'} with ${chat.lead ? 'your lead' : name}`} pressed={speaks} onclick={talk} data-testid="talk-aloud" />
       {/if}
       {#if aloud.listens && itself()}
+        {#if aloud.live}<button class="mute" type="button" aria-pressed={aloud.muted} aria-label={aloud.muted ? 'Turn your microphone on' : 'Turn your microphone off'} title={aloud.muted ? 'Turn your microphone on' : 'Turn your microphone off'} onclick={() => aloud.mute()} data-testid="chat-mute"><Icon name={aloud.muted ? 'muted' : 'mic'} size={22} /></button>{/if}
         <MicButton wave label={aloud.live ? 'End the live conversation' : 'Talk with Agenity live'} pressed={aloud.live} onclick={live} data-testid="talk-live" />
       {/if}
       <button class="send" type="button" aria-label="Send" disabled={!text.trim()} onclick={write} data-testid="chat-send">
@@ -254,6 +261,9 @@
   textarea { flex: 1; min-width: 0; box-sizing: border-box; max-height: 38vh; padding: 0.55rem 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.97rem; line-height: 1.45; }
   textarea::placeholder { color: var(--calm-fg-muted); opacity: 1; }
   .send { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; color: var(--calm-on-primary); background: var(--calm-primary); }
+  .mute { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+  .mute:hover { background: color-mix(in srgb, var(--calm-fg) 10%, transparent); }
+  .mute[aria-pressed="true"] { color: var(--calm-danger-text); background: color-mix(in srgb, var(--calm-danger-text) 14%, transparent); }
   .send:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); cursor: default; }
   .reads { margin-top: 0.4rem; border: 0; padding: 0.3rem 0; background: none; font-size: 0.84rem; color: var(--calm-fg-muted); text-decoration: underline; }
   @media (max-width: 719px) {
@@ -261,7 +271,7 @@
     .column { padding: 0.9rem 0.95rem 1.2rem; font-size: 1rem; }
     footer { padding: 0 0.6rem 0.6rem; }
     textarea { font-size: 16px; }
-    .send { width: 44px; height: 44px; }
+    .send, .mute { width: 44px; height: 44px; }
     .look { min-height: 40px; }
   }
 </style>

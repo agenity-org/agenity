@@ -18,6 +18,7 @@
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
+  import WsItself from './WsItself.svelte';
   import Begin from '../setup/Begin.svelte';
   import { stepOfAddress } from '../../lib/setup.js';
   import WsSettings from './WsSettings.svelte';
@@ -30,7 +31,7 @@
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { choose, itself, loadChats, openChat, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { choose, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
 
   let version = $state(''); // of the daemon
 
@@ -645,6 +646,11 @@
 
   // ---------------- workspace operations ----------------
   function selectWorkspace(id) { activeId = id; }
+  page.showsChat = (name) => {
+    const view = workspaces.find((w) => T.hasPane(w, 'chat'));
+    if (view) selectWorkspace(view.id);
+    choose(name);
+  };
   function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
   function cycleWorkspace(delta) {
     if (workspaces.length < 2) return;
@@ -1416,6 +1422,7 @@
     <main class="center">
       <div class="canvas-body">
         {#if nobody}
+          {#if !setsUp && T.hasPane(activeWs, 'sessions')}<div class="above"><WsItself /></div>{/if}
           {#if !showStart}<Begin {sessions} onstarted={onLeadStarted} bind:asks={setsUp} />{/if}
         {:else if phoneLeaf}
           {#if phoneLeaf.widget !== 'chat' || T.leaves(activeWs.layout).length > 1}<PhoneTabs layout={activeWs.layout} activeLeafId={phoneLeaf.id} roster={workRoster} onpane={phonePane} onagent={selectAgent} />{/if}
@@ -1602,6 +1609,7 @@
   /* ===================== BODY — ONE GENERIC TREE ===================== */
   .center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .canvas-body { flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative; background: var(--calm-bg); display: flex; flex-direction: column; }
+  .above { flex: 0 0 auto; box-sizing: border-box; width: 100%; max-width: 42rem; margin: 1rem auto 0; padding: 0 1rem; }
   .stage-grid { flex: 1; width: 100%; min-height: 0; min-width: 0; }
 
   /* AUTO-SELECTOR (roster > 4): a compact strip above the ≤4-pane grid that

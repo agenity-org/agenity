@@ -1074,11 +1074,17 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
 		}
 		resp.Result = map[string]any{"ok": true}
-	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn
-		var a struct{ Text, Talk string }
+	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn, and before Agenity itself hears something
+		var a struct{ Text, Talk, Refused, Turn string }
 		_ = json.Unmarshal(args, &a)
 		s.rt.NotesTalk(w.Caller, a.Talk)
-		s.rt.EndsTurn(w.Caller, a.Text)
+		switch {
+		case a.Turn == "begins": // it has only waited for this server, see hearsHook
+		case a.Refused != "":
+			s.rt.NoAnswer(w.Caller, a.Refused, a.Text)
+		default:
+			s.rt.EndsTurn(w.Caller, a.Text)
+		}
 		resp.Result = map[string]any{}
 	case "alert_human":
 		var a struct{ Body, Kind, Urgency, From string }

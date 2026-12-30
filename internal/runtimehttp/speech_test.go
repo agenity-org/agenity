@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -162,6 +163,51 @@ func outputOf(t *testing.T) func() string {
 	}
 	t.Cleanup(func() { end() })
 	return end
+}
+
+// The page does not wait long for a voice. When it hangs up the voice is told at once, because one
+// that does one thing at a time would keep the next sentence waiting, and the log says how slow it was.
+func TestWhoHangsUpFreesTheVoice(t *testing.T) {
+	log := outputOf(t)
+	asked, left := make(chan struct{}, 2), make(chan struct{}, 2)
+	source := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		asked <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			left <- struct{}{}
+		case <-time.After(20 * time.Second):
+		}
+	}))
+	defer source.Close()
+	h := newHousehold(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	h.write(filepath.Join(dir, "key"), "k")
+	h.write(filepath.Join(dir, "voice.yaml"), "version: agenity.org/v1\nkind: provider\nid: voice\nname: V\naccount: voice-key\noffers: {openai-audio: \""+source.URL+
+		"\"}\nspeech: {speak: mouth, voices: [anna]}\nkey_file: "+filepath.Join(dir, "key")+"\n")
+	door := httptest.NewServer(h.person.Handler())
+	defer door.Close()
+	for _, waits := range []time.Duration{200 * time.Millisecond, slowVoice + 200*time.Millisecond} {
+		ctx, hangUp := context.WithCancel(t.Context())
+		req, _ := http.NewRequestWithContext(ctx, "POST", door.URL+"/api/v1/speech/say", strings.NewReader(`{"text":"a secret"}`))
+		req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+		go func() { <-asked; time.Sleep(waits); hangUp() }()
+		if r, err := http.DefaultClient.Do(req); err == nil {
+			_ = r.Body.Close()
+			t.Fatalf("it answers %d", r.StatusCode)
+		}
+		select {
+		case <-left:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the voice goes on for nobody")
+		}
+	}
+	door.Close() // waits until the handlers have ended
+	said := log()
+	if strings.Count(said, "speech: V: the page hung up after 3.") != 1 || strings.Count(said, "hung up") != 1 || strings.Contains(said, "secret") {
+		t.Errorf("the log: %s", said)
+	}
 }
 
 // A half sound must not look like a whole one.

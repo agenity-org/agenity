@@ -1,8 +1,9 @@
 // The conversation aloud in the Chat, in a browser with a voice (browser-voice.ts).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
@@ -369,7 +370,7 @@ test("hold to record with the service: pressed again at once, and when it fails 
 });
 
 test("the browser helps when the service does not answer", async ({ page }) => {
-  const { heard, said, fails } = await service(page, "", { listen: true, say: "And which colour?" });
+  const { heard, said } = await service(page, "", { listen: true, say: "And which colour?" });
   await talk(page);
   await button(page).click();
   await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + LISTENS);
@@ -379,11 +380,13 @@ test("the browser helps when the service does not answer", async ({ page }) => {
   await expect.poll(() => sent).toEqual(["Make a page"]);
   await expect(state(page)).toHaveText(LISTENS);
   await comes(page, from("lead", "What is its name? And which colour?"));
-  // It is left alone for a minute, so the browser reads all of it.
-  await expect.poll(() => read(page)).toEqual(["What is its name?"]);
+  // Its ear is left alone for a minute, and its voice still reads, until that does not answer either.
+  await expect.poll(() => read(page)).toEqual(["And which colour?"]);
+  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
   await ends(page);
-  await expect.poll(() => read(page)).toEqual(["What is its name?", "And which colour?"]);
-  expect([said, fails.say]).toEqual([[], "And which colour?"]);
+  await comes(page, from("lead", "Tell me."));
+  await expect.poll(() => read(page), "now the browser reads all of it").toEqual(["And which colour?", "Tell me."]);
+  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
 });
 
 test("the browser reads the rest when the service stops in the middle", async ({ page }) => {
@@ -457,7 +460,7 @@ test("what is a sentence", () => {
   expect(said(silence(1), voice(2), silence(2), voice(1), silence(2)).length).toBe(2);
   expect(said(silence(1), voice(2, 0.02), silence(2)).length, "a quiet voice").toBe(1);
   expect(said(silence(3)), "nobody speaks").toEqual([]);
-  expect(said(silence(1), voice(0.1), silence(2)), "a click").toEqual([null]);
+  expect(said(silence(1), voice(0.1), silence(2)), "a click does not even begin one").toEqual([]);
   expect(said(silence(1), voice(0.3), silence(2)).filter(Boolean).length, "a short yes").toBe(1);
   const street = said(over(Float32Array.from([...silence(4), ...voice(2), ...silence(3)]), fan(9, 0.02)));
   expect(street.filter(Boolean).length, "beside a fan").toBe(1);
@@ -468,6 +471,98 @@ test("what is a sentence", () => {
   expect(held, "who holds the button may think").toEqual([]);
   all.finish();
   expect(held.length).toBe(1); expect(held[0]).toBeGreaterThan(4.5);
+});
+
+test.describe("who speaks is measured against the room", () => {
+  const noise = (seconds: number, loud: number) => Float32Array.from({ length: seconds * 16000 }, (_, i) => loud * Math.sin(i * i * 0.37) * Math.SQRT2);
+  const over = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + (b[i] ?? 0));
+  const joined = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((p) => [...p]));
+  /** The seconds of each message, null for what was too short; reads says when something is read out. */
+  const heard = (all: Float32Array, reads = (_: number) => false) => {
+    const found: (number | null)[] = []; let at = 0, began = 0;
+    const take = sentences({ pause: 2, over: () => reads(at), onStart: () => began++, onSentence: (s: Float32Array | null) => found.push(s && s.length / 16000) });
+    for (let i = 0; i + 1024 <= all.length; i += 1024) { at = i / 16000; take(all.slice(i, i + 1024)); }
+    return { found, began, messages: found.filter((s) => s !== null) as number[] };
+  };
+  const ROOM = 0.0002; // the hiss of a microphone in a quiet room
+
+  test("a quiet voice is one message, with its first and its last word", () => {
+    const { messages } = heard(over(joined(silence(5), voice(2, 0.004), silence(1), voice(2, 0.003), silence(3)), noise(13, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(5); expect(messages[0]).toBeLessThan(6);
+  });
+
+  test("who becomes quieter is heard to the end", () => {
+    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(4);
+    // A bang before the first word is not the person.
+    const bang = heard(over(joined(silence(5), noise(0.06, 0.9), silence(1), voice(3, 0.003), silence(3)), noise(13, ROOM))).messages;
+    expect(bang.length).toBe(1);
+    expect(bang[0]).toBeGreaterThan(3);
+  });
+
+  test("who speaks in the moment in which the microphone opens loses no word", () => {
+    const { messages } = heard(over(joined(voice(2, 0.004), silence(3)), noise(5, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(1.9);
+  });
+
+  test("who speaks without a pause does not become the room", () => {
+    const flow = voice(30, 0.004).map((_, i) => 0.004 * Math.sin(i * 0.06) * (0.6 + 0.4 * Math.sin(i * 0.0012)));
+    const { messages } = heard(over(joined(silence(5), flow, silence(3)), noise(38, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(30);
+  });
+
+  test("a quiet short yes counts, a click and a keyboard do not", () => {
+    expect(heard(over(joined(silence(5), voice(0.3, 0.004), silence(3)), noise(8, ROOM))).messages.length).toBe(1);
+    const click = noise(0.02, 0.2), typing = joined(...Array.from({ length: 80 }, (_, i) => joined(click, silence(0.08 + 0.01 * (i % 7)))));
+    expect(heard(over(joined(silence(5), click, silence(3)), noise(8, ROOM))).messages, "a click").toEqual([]);
+    expect(heard(over(joined(silence(5), typing, silence(3)), noise(17, ROOM))).messages, "a keyboard").toEqual([]);
+  });
+
+  test("a fan that starts is no message, and who speaks beside it is one", () => {
+    const fan = noise(30, 0.01).map((v, i) => v * Math.min(1, Math.max(0, i / 16000 - 5) / 3));
+    expect(heard(fan).messages, "nobody speaks").toEqual([]);
+    const { messages } = heard(over(joined(silence(20), voice(2, 0.06), silence(5)), fan));
+    expect(messages.length, "who speaks beside it").toBe(1);
+    expect(messages[0]).toBeLessThan(3);
+  });
+
+  test("the page does not hear itself, and hears a quiet person soon after", () => {
+    const own = joined(silence(5), voice(2, 0.012), silence(1), voice(0.4, 0.004), silence(4)), reads = (at: number) => at < 8;
+    expect(heard(over(own, noise(12, ROOM)), reads).began, "neither while it reads nor by the sound that is left").toBe(0);
+    expect(heard(over(joined(own, voice(1, 0.004), silence(3)), noise(16, ROOM)), reads).messages.length, "a quiet person").toBe(1);
+    expect(heard(over(joined(silence(5), voice(2, 0.1), silence(3)), noise(10, ROOM)), () => true).messages.length, "a loud one interrupts").toBe(1);
+  });
+});
+
+test("the sound of the microphone is made smaller without tones that nobody made", () => {
+  /** How loud a tone comes out, against how it went in, and how much of it is another tone. */
+  const through = (rate: number, tone: number) => {
+    const pieces: Float32Array[] = [];
+    let Ear: any;
+    runInNewContext(readFileSync(new URL("../public/ear.worklet.js", import.meta.url), "utf8"), {
+      sampleRate: rate, registerProcessor: (_: string, c: any) => { Ear = c; },
+      AudioWorkletProcessor: class { port = { postMessage: (p: Float32Array) => pieces.push(p) }; },
+    });
+    const ear = new Ear(), x = Float32Array.from({ length: rate }, (_, i) => Math.sin(2 * Math.PI * tone * i / rate));
+    for (let i = 0; i < x.length; i += 128) ear.process([[x.subarray(i, i + 128)]]);
+    expect(pieces.every((p) => p.length === 1024)).toBe(true);
+    expect(pieces.length, "a second is 15 pieces of 64 ms").toBe(15);
+    const y = pieces.flatMap((p) => [...p]).slice(1000, 13800), wave = (f: (x: number) => number) => 2 * y.reduce((n, v, i) => n + v * f(2 * Math.PI * tone * i / 16000), 0) / y.length;
+    const all = 2 * y.reduce((n, v) => n + v * v, 0) / y.length, own = wave(Math.cos) ** 2 + wave(Math.sin) ** 2;
+    return { own: Math.sqrt(own), other: Math.sqrt(Math.max(0, all - own)), all: Math.sqrt(all) };
+  };
+  for (const rate of [48000, 44100, 96000]) {
+    for (const tone of [200, 1000, 4000, 6500]) {
+      const { own, other } = through(rate, tone);
+      expect(Math.abs(own - 1), `${tone} Hz stays as loud, from ${rate}`).toBeLessThan(0.03);
+      expect(other, `${tone} Hz brings no other tone, from ${rate}`).toBeLessThan(0.01);
+    }
+    for (const tone of [9000, 12000, 15000]) expect(through(rate, tone).all, `${tone} Hz is gone, from ${rate}`).toBeLessThan(0.01);
+  }
 });
 
 test("the real program passes the sound on, and keeps the key", async ({ page }) => {

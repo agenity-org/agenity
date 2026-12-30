@@ -197,6 +197,10 @@ type Server struct {
 	// "they are not getting operator's messages".
 	Deliverer a2a.Deliverer
 
+	// AnswersInstead is Agenity itself on a model that is paid by use, for while no subscription
+	// answers (mcpserver.Server.AnswersInstead). nil: then the person reads the reason instead.
+	AnswersInstead func(ctx context.Context, instructions, heard string) (string, error)
+
 	// #194 — Skill Library (10 LEAN builtins + user-defined CRUD).
 	skills *skills.Store
 

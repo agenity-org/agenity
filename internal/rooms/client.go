@@ -42,6 +42,25 @@ type Refused struct {
 
 func (r *Refused) Error() string { return "the hub says: " + r.Words }
 
+// NoHub is an answer from where the hub should be, and not from a hub with rooms: any other page, an
+// old hub, or what stands in front of a hub that does not work at the moment.
+type NoHub struct {
+	Host   string
+	Status int
+}
+
+func (n *NoHub) Error() string {
+	if n.Is(ErrOldHub) {
+		return ErrOldHub.Error()
+	}
+	return fmt.Sprintf("there is no hub at %s and no Agenity, or it does not work at the moment (it answers with status %d)", n.Host, n.Status)
+}
+
+// Is says of what an old hub answers too that it is one.
+func (n *NoHub) Is(target error) bool {
+	return target == ErrOldHub && (n.Status == http.StatusNotFound || n.Status == http.StatusNotImplemented)
+}
+
 // Room is a room on a hub, as the one with this key sees it.
 type Room struct {
 	Hub  string // its address
@@ -108,10 +127,7 @@ func (r Room) askFor(parent context.Context, open time.Duration, method, path st
 	defer resp.Body.Close()
 	if resp.Header.Get(speaks) == "" {
 		// What somebody else answers there is not shown: it can be any computer.
-		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
-			return ErrOldHub
-		}
-		return fmt.Errorf("there is no hub at %s and no Agenity, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
+		return &NoHub{host(r.Hub), resp.StatusCode}
 	}
 	text, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {

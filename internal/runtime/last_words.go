@@ -42,7 +42,7 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	}
 	if d.spec.itself {
 		r.mu.Unlock()
-		return r.itselfSaid(words)
+		return r.itselfSaid(words, false)
 	}
 	d.owes = false
 	name := d.spec.Name
@@ -58,8 +58,26 @@ func (r *Runtime) lastWordsHook() []any {
 	if !r.claudeCallsTools() {
 		return nil
 	}
+	return saidHook(map[string]any{"text": "${last_assistant_message}"})
+}
+
+// refusedHook is the same for a turn that ends because its model gave no answer: then Claude Code
+// calls no Stop, and the text is what it shows instead of an answer.
+func refusedHook() []any {
+	return saidHook(map[string]any{"text": "${last_assistant_message}", "refused": "${error}"})
+}
+
+// hearsHook runs before Agenity itself hears a message, and Agenity does nothing with it. But Claude
+// Code connects its tool servers beside its start and asks its model whether they are there or not. A
+// hook that calls a tool waits, for as long as its timeout, until the server is connected and its tools
+// are known. Else the first answer can be that it sees no projects.
+func hearsHook() []any {
+	return saidHook(map[string]any{"turn": "begins"})
+}
+
+func saidHook(input map[string]any) []any {
 	return []any{map[string]any{"hooks": []any{map[string]any{
-		"type": "mcp_tool", "server": "agenity", "tool": "agenity.said", "input": map[string]any{"text": "${last_assistant_message}"}, "timeout": 20,
+		"type": "mcp_tool", "server": "agenity", "tool": "agenity.said", "input": input, "timeout": 20,
 	}}}}
 }
 

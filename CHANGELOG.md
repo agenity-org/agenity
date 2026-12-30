@@ -4,6 +4,42 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.35.2] — 2026-12-30
+
+**What to do:** nothing for the program.
+
+### Repaired
+
+- **Agenity itself says why it does not answer.** When Claude refused the subscription, because it had ended, was not paid or was full, or when a sign-in had ended, the chat showed three dots for minutes and then only asked you to say it again. Now Agenity goes on by itself with another subscription that you have connected, and answers there what you had said. When there is none, a model that is paid by use answers, if you have connected one that is marked for it (`speaks: true` in the register), and you read once why. Without that you read the reason within seconds, in the words of Claude and with what to do. Agents of a project whose subscription is refused say so too.
+- **You hear the answer also when the natural voice does not answer.** The page waited in silence until the voice gave up, and said all the time that Agenity speaks. Now it hangs up after about five seconds, your browser reads the answer out, and the page tells you so. After a minute it tries the natural voice again. A voice on your own processors gets more time for a long sentence, as it needs that.
+- **The page says "speaks" only while you hear something.** Before that it says that the answer is there and that you will hear it in a moment. It says that you can interrupt only where it hears you.
+- **Who speaks before the answer is heard loses nothing.** What you say goes out as a message, and the answer is read when you have finished.
+- **An answer that comes in the moment in which you begin a live conversation is read.** The page took it for an old one.
+- **A microphone that you turn off while something is read is off.** It stayed open until the end, in case you interrupted.
+- When only the voice that reads out does not answer, the one that listens goes on.
+- **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.
+- **Agenity itself has its tools before it hears your first question.** Right after its start, or after it had begun anew on another subscription, a question could reach its model before the tools with which it looks at your projects. Then it answered without looking. It waits for them now, 20 seconds at most.
+- **Agenity itself comes back when its program ends by itself**, and answers what you had said last. Until now it stayed away until the next start of Agenity, and the chat showed three dots.
+- **Agenity itself does nothing twice.** When its model broke off after it had given your words to a lead or begun a project, it heard the same message once more and could do all of that again. Now it does not, and you read what was done and that the answer did not come.
+- **What a lead answers you is not lost when Agenity itself gets stuck.** Agenity gave up after a while and said nothing. Now you read that the answer stands in the chat with that lead.
+- **Names that you say are written as they are.** The best models that listen take no names with the sound, and wrote "Igenity", or "talent mesh" for a project TalentMesh. Agenity puts that right where it can be nothing else.
+- **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.
+- **Your names are written down as you know them.** The service that writes down what you say never heard of your projects and agents, so it wrote other words for them. Agenity now gives it their names with the sound, and what you said just before when you go on after a pause. They go to the listening service that you have chosen, to nobody else, and only when its model hears by them. A voice that runs beside Agenity gets none.
+- **A quiet voice is not taken for silence any more.** The page took everything below a fixed loudness for nothing. Who spoke quietly was cut in the middle of a sentence, and up to a quarter of what they said was thrown away. Now the page measures the room, also with a fan or a keyboard in it, and hears who is louder than that, to the last word.
+- **A sentence that you have finished is sent, whatever happens to your microphone afterwards.** It was lost when you turned the microphone off, ended the conversation or changed the voice while the page wrote it down, or when an answer came at that moment. What you are still saying when you turn it off is not sent, and the page says so. When the voice that listens fails while an answer is read, your browser waits until the end, so it does not take what Agenity says for your words. When Agenity connects you with a lead, it lets you finish your sentence, and what the lead writes meanwhile is read out.
+- **You can think while you speak.** In a live conversation each pause of a second cut what you said, and Agenity got it as several messages, each written down from a scrap of two or three seconds, with wrong words. A thought with pauses of up to two seconds is one message now, and the words are found in all that you said. The text is prepared during the pause, so the answer comes about half a second later than before.
+- A voice that its service sends too quietly is played as loud as any other.
+- On a phone the empty message box could stand there as high as half the screen.
+- The sound of your microphone reaches the listening service cleaner: high tones, as in s, f and t, no longer come through as other tones, and nothing is added where a microphone works with 44.1 kHz.
+- With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.
+- **In the phone app every try to connect ends on a page from which you can go on.** You can cancel it. The same link tapped again is tried again, and the page says so. An address where no Agenity answers is named, where the app only asked about the internet. When the phone did not let the app read what you copied, it says that and what you can do, and not that nothing was copied.
+
+### Added
+
+- **Mute.** In a conversation aloud you can turn your microphone off and on, beside the sound wave and in the line below. The answers are still read out.
+- **Your browser can listen while the voice you chose goes on speaking.** When a voice writes down your words wrongly, choose "This browser" under Settings, Voice, "Listening". It counts at once, also in a conversation that is open. In Chrome and Edge on a computer you interrupt the voice by speaking, elsewhere with "Stop reading"; its own sound does not interrupt it, and nothing does while your microphone is off.
+- **You see which agent answers you.** The chat with Agenity names its program, its model and the subscription, and Agenity itself stands above the others under "Agents", with its state.
+
 ## [0.35.1] — 2026-12-30
 
 **What to do:** nothing for the program. Come from 0.33.0 or earlier and read what 0.34.0 and 0.35.0 bring.

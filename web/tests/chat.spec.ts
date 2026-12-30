@@ -223,6 +223,19 @@ test('a phone shows the list or one conversation', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('chat-phone.png') });
 });
 
+test('on a phone an empty message box has one line, also when the page opens in a chat', async ({ page }, info) => {
+  api.itself = {}; api.sessions = []; api.messages = [];
+  await open(page);
+  await page.getByTestId('chat-row').first().click();
+  await box(page).waitFor();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto(api.url + '/app/');
+  await box(page).waitFor();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('box-phone.png') });
+  expect((await box(page).boundingBox())!.height).toBeLessThan(60);
+});
+
 // Agenity itself, the agent above the projects (docs/adr/0019).
 test('the page opens on Agenity itself, which stands above the projects', async ({ page }, info) => {
   api.itself = { state: 'works' };
@@ -237,7 +250,7 @@ test('the page opens on Agenity itself, which stands above the projects', async 
   await expect(box(page)).toHaveValue('Start a new project: ');
   await box(page).pressSequentially('a shop for socks');
   await box(page).press('Enter');
-  expect(api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
+  await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
   api.itself = {};
   api.messages.push(from('Agenity', 'I have begun the project socks. Its lead starts now.'));
   api.news();

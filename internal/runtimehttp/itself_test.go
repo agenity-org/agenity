@@ -2,7 +2,9 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -238,6 +240,57 @@ func TestAgenityBeginsAProject(t *testing.T) {
 	if name := asName("  My Sock-Shop, 2nd!  "); name != "my-sock-shop-2nd" {
 		t.Errorf("the name is %q", name)
 	}
+}
+
+// The model breaks off after its tools have worked. The person reads what was done, and nobody hears
+// the message again and does it a second time.
+func TestThePersonReadsWhatWasDoneBeforeTheModelBrokeOff(t *testing.T) {
+	h := newAboveAll(t)
+	h.can.Store(true)
+	h.adds("ann", "shop")
+	h.asked("bob", "blog", "tech-lead")
+	breaksOff := func(left string) {
+		t.Helper()
+		_, info := h.rt.Get(runtime.Itself)
+		h.rt.NoAnswer(runtime.Caller{ID: info.AgentID, Name: runtime.Itself}, "server_error", "API Error: Overloaded")
+		all := h.chat(runtime.Itself)
+		if last := all[len(all)-1]; !strings.Contains(last, " gave no answer. "+left) || h.rt.ItselfWorks() {
+			t.Errorf("the person reads %q, want %q", last, left)
+		}
+	}
+	const given = "I have given this to ann, but my model broke off before it could answer you."
+	for _, busy := range []bool{false, true} {
+		h.person.steps = func() map[string]bool { return map[string]bool{"ann": busy} }
+		h.writesTo(runtime.Itself, fmt.Sprintf("sell socks, busy %v", busy))
+		h.hears(fmt.Sprintf("sell socks, busy %v", busy))
+		_, err := h.above.PassOn(t.Context(), "ann", "Sell socks.", false)
+		h.works("the word of the person", err)
+		breaksOff(given)
+	}
+
+	// The repository of a new project is made, and the lead does not start in it.
+	var host *httptest.Server
+	host = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/v3/user/repos" && r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"name":"hats","full_name":"ada/hats","clone_url":"%s/ada/hats.git"}`, host.URL)
+		case strings.HasPrefix(r.URL.Path, "/api/v3/"):
+			fmt.Fprint(w, `{"id":7,"login":"ada"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(host.Close)
+	if rec := saveAccount(t, h.person, "github", host.URL, leak); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	h.writesTo(runtime.Itself, "begin a shop for hats")
+	h.hears("begin a shop for hats")
+	_, err := h.above.newProject(t.Context(), runtime.Choice{Program: "sovereign-shell"}, "Hats", "sell hats", "")
+	h.cannot("a lead in a repository that cannot be cloned", "the lead of ada/hats does not start", err)
+	breaksOff("I have made the repository ada/hats, but my model broke off before it could answer you.")
 }
 
 // Who is in the middle of a step hears all that the person said until its end as one message.

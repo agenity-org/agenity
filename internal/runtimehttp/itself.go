@@ -31,7 +31,7 @@ func (s *Server) KeepItself(ctx context.Context) {
 }
 
 func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
-	return runtime.ItselfHooks{
+	hooks := runtime.ItselfHooks{
 		Runs: func() (string, string, bool) {
 			c, ok := s.rt.Choices().WhoSpeaks()
 			return c.Program, c.Model, ok
@@ -43,6 +43,12 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 			}
 		},
 	}
+	if s.AnswersInstead != nil {
+		hooks.Instead = func(ctx context.Context, heard string) (string, error) {
+			return s.AnswersInstead(ctx, whatItIs+s.whatWasSaid(ctx), heard)
+		}
+	}
+	return hooks
 }
 
 const whatItIs = `You are Agenity, the program that runs the AI agents of the person you speak with. You stand above all their projects. In each project a lead, an agent that knows the code, plans and decides, and more agents may work for it. You do no work, and you decide nothing. You know only what the tool projects shows you and what was said to you.
@@ -275,30 +281,34 @@ func (a above) PassOn(ctx context.Context, to, text string, now bool) (any, erro
 			return nil, fmt.Errorf("this message is from %q itself. Pass it on to the lead of the project that it is about", to)
 		}
 		body := fmt.Sprintf("%s of the project %s writes to you through Agenity. It is not the word of the person.\n\n%s\n\n(Agenity passed this on, in short: %s)\n\nYou decide what your project does about it. Your answer goes back with agenity.send_to_session to %q.", by.From, by.Team, strings.Join(words, "\n\n"), text, runtime.Itself)
-		if err := s.fromItself(ctx, to, body); err != nil {
+		ended := s.rt.SetsGoing("given this to " + to)
+		err := s.fromItself(ctx, to, body)
+		ended(err)
+		if err != nil {
 			return nil, err
 		}
-		s.rt.PassedOn()
 		return map[string]any{"ok": true, "to": to}, nil
 	}
 	one := point{Words: words, Short: text, At: time.Now().UTC()}
+	ended := s.rt.SetsGoing("given this to " + to)
 	if !now && s.inAStep()[to] {
-		if err := s.points.add(s.rt.StateDir(), to, one); err != nil {
+		err := s.points.add(s.rt.StateDir(), to, one)
+		ended(err)
+		if err != nil {
 			return nil, err
 		}
-		s.rt.PassedOn()
 		return map[string]any{"ok": true, "to": to, "note": to + " is in the middle of a step. It gets this when the step ends, as one message with all that the person says for it until then. Tell the person so."}, nil
 	}
 	// What has waited goes along, before this: it was said before.
 	waited := s.points.take(s.rt.StateDir(), to)
 	said, err := s.fromPerson(ctx, to, oneMessage(append(waited, one)))
+	ended(err)
 	if err != nil {
 		for _, one := range waited {
 			err = errors.Join(err, s.points.add(s.rt.StateDir(), to, one))
 		}
 		return nil, err
 	}
-	s.rt.PassedOn()
 	out := map[string]any{"ok": true, "to": to}
 	if why := s.rt.WhyNot(to); s.rt.IsStopped(to) {
 		out["note"] = to + " is stopped. It reads this when the person starts it again."
@@ -367,20 +377,22 @@ func (a above) NewProject(ctx context.Context, name, goal, repository string) (a
 	return a.newProject(ctx, best, name, goal, repository)
 }
 
-func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, repository string) (any, error) {
+func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, repository string) (_ any, err error) {
 	s := a.s
 	account := s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt))
 	if account == "" {
 		return nil, errors.New("no Git account is connected. The person connects one in the settings under Accounts")
 	}
 	_, words, _ := s.rt.PassesOn()
+	ended := s.rt.SetsGoing("begun the project " + cmp.Or(asName(strings.TrimSuffix(path.Base(repository), ".git")), asName(name)))
+	var stays []string
+	defer func() { ended(err, stays...) }()
 	begin := beginAgent{Says: inTheirWords(words, goal), Agent: best.Program, StatSheet: runtime.AgentStatSheet{ModelTier: best.Model}, Goal: goal, ProviderID: account}
 	used := s.usedNames()
 	builtIn := account == string(runtime.GitProviderEmbedded)
 	made := ""
 	switch {
 	case repository != "":
-		var err error
 		if begin.ProviderID, begin.CloneURL, made, err = s.existing(account, repository); err != nil {
 			return nil, err
 		}
@@ -399,6 +411,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, 
 				return nil, err
 			} else if err == nil {
 				made, begin.CloneURL = repo.FullName, repo.CloneURL
+				stays = []string{"made the repository " + made} // also when no lead starts in it
 			}
 		}
 	}
@@ -411,7 +424,6 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, name, goal, 
 		return nil, fmt.Errorf("the lead of %s does not start: %s", made, plain(err))
 	}
 	s.rt.AnswersThroughItself(info.Name)
-	s.rt.PassedOn()
 	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": best.Model, "note": "The lead has the goal and starts now. What it tells the person comes to you."}, nil
 }
 

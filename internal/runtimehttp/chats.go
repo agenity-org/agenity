@@ -39,6 +39,9 @@ type chat struct {
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
 	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped"; and of Agenity itself also "starts" and "off"
 	Why     string `json:"why,omitempty"`     // why it is off
+	Program string `json:"program,omitempty"` // these three of Agenity itself: on what it runs
+	Model   string `json:"model,omitempty"`
+	Account string `json:"account,omitempty"`
 }
 
 type lastSaid struct {
@@ -100,6 +103,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name)}
 		if c.Itself {
 			c.Lead = false
+			c.Program, c.Model, c.Account = s.rt.ItselfOn()
 			switch _, up, why := s.rt.ItselfState(); {
 			case up && s.rt.ItselfWorks():
 				c.State = "works"

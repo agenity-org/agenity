@@ -8,6 +8,8 @@ export interface Line {
   isCode(link: string): boolean;
   /** Uses a code. What it returns opens the line from then on, and belongs in the safe place of the phone. */
   connect(link: string, name: string): Promise<string>;
+  /** Ends the connect that runs. Its answer can come all the same. */
+  giveUp(): void;
   open(connection: string, heard: Heard): void;
   ask(method: string, path: string, body: string): Promise<Answer>;
   /** newest is when the newest message was written that the person has seen in the list. */

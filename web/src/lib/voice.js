@@ -50,7 +50,8 @@ function together(results) {
  * spoken for a minute, onTrouble says why it cannot listen. After the last two it is over.
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1, in a
  * browser that lets the page open it at the same time. whole: a pause ends no sentence, only
- * finish() does, as in listenHere. live: a shorter pause does.
+ * finish() does, as in listenHere. live: a shorter pause does. leave() too is that of listenHere: here
+ * a finished sentence is said at once, so nothing comes after it.
  */
 function listenBrowser({ language, whole = false, live = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
@@ -103,7 +104,7 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
   }
   if (sees && chosen("audioinput").id) blind = lookAt({ onMicrophone, onLevel, onTrouble: end, onStream: (t) => { track = t; if (!over) begin(); } });
   else begin(); // in the click: some browsers listen only then
-  return Object.assign(() => end(), { finish: () => new Promise((done) => {
+  return Object.assign(() => end(), { leave: () => end(), finish: () => new Promise((done) => {
     if (over) return done();
     clearTimeout(pause);
     closing = () => {
@@ -129,37 +130,48 @@ function voiceOf(by, all, chosen) {
 }
 const DEEPER = 0.8; // so another agent sounds in a browser: some of its voices are jokes, so none is picked
 
-/** Reads the pieces of a text out. done comes when it has ended, also in a browser that never says so. */
-function readPieces(pieces, language, by = "") {
+/**
+ * Reads the pieces of a text out. done comes when it has ended, also in a browser that never says so,
+ * with the pieces that nobody heard. onSound is that of playHere.
+ */
+function readPieces(pieces, language, by, onSound) {
   const synth = globalThis.speechSynthesis, rate = speed(), chosen = style("", language);
   const voice = chosen && browserVoices(language).find((v) => v.name === chosen);
-  let over = !synth, next = () => {};
+  let over = !synth, next = () => {}, dumb = 0; // so many one after the other did not begin
   const done = (async () => {
-    for (const piece of pieces) {
-      if (over) return;
+    const unheard = [];
+    for (const [i, piece] of pieces.entries()) {
+      if (over || dumb > 1) return [...unheard, ...pieces.slice(i)];
+      let heard = false;
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(piece);
         if (language) u.lang = language;
         if (voice) { u.voice = voice; u.lang = voice.lang; }
         u.rate = rate;
         if (by) u.pitch = DEEPER;
-        let timer = setTimeout(resolve, START);
-        u.onstart = () => { clearTimeout(timer); timer = setTimeout(resolve, START + piece.length * LETTER / rate); };
+        let timer = setTimeout(() => { dumb++; resolve(); }, START);
+        u.onstart = () => { heard = true; dumb = 0; clearTimeout(timer); timer = setTimeout(resolve, START + piece.length * LETTER / rate); onSound(true); };
         u.onend = u.onerror = next = () => { clearTimeout(timer); resolve(); };
         synth.speak(u);
       });
+      if (heard) onSound(false); else unheard.push(piece);
       if (!over) synth.cancel(); // what never began must not come later
     }
+    return unheard;
   })();
   return { done, stop: () => { over = true; synth?.cancel(); next(); } };
 }
 
 const REST = 60000; // so long a service that did not answer is left alone
+const GAP = 500; // a shorter silence between two sentences is a part of speaking
+const NEAR = ["here", "kubernetes"]; // the places of a voice that Agenity runs beside itself, see internal/register/voice.go
 
 const BROWSER = { name: "", languages: [], voices: [], state: "ready", reason: "" };
 const DOES = { listen: "listens", speak: "reads" };
 const told = new Set(); // why the browser takes over, which a person hears once in a conversation
 const rests = new Map(); // the name of a voice that did not answer: until then it is left alone
+/** Who reads too slowly can still listen, so each half has a rest of its own. */
+const restOf = (half, name) => (half === "speak" ? "reads: " : "") + name;
 
 /**
  * The ways of this page to listen and to read, with the answer of askService() or null. The
@@ -170,15 +182,18 @@ export function waysOf(now, anew = false) {
   if (anew) rests.clear();
   const who = { listen: { ...BROWSER, ...now?.listen }, speak: { ...BROWSER, ...now?.speak } };
   const knows = (half, language) => !who[half].languages.length || who[half].languages.includes((language || "").split("-")[0].toLowerCase());
-  const uses = (half, language) => !!who[half].name && who[half].state === "ready" && knows(half, language) && Date.now() >= (rests.get(who[half].name) ?? 0);
+  const uses = (half, language) => !!who[half].name && who[half].state === "ready" && knows(half, language) && Date.now() >= (rests.get(restOf(half, who[half].name)) ?? 0);
   const hears = (language) => uses("listen", language) && canRecord();
+  const canNotice = () => canRecord() && canHearChosen();
   const silent = (half) => (who[half].files ? "cannot do it at the moment" : "does not answer");
   /** Tells why the browser takes over, unless that is the usual thing for this language. */
   function tell(half, language, onNote, more = "") {
     const { name, state } = who[half];
     if (!name || state === "off" || !knows(half, language)) return;
-    const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(name) ? silent(half) : "";
-    if (!why || told.has(name + why)) return;
+    const why = state === "starting" ? "is still starting" : state === "failed" ? "does not work" : rests.has(restOf(half, name)) ? silent(half) : "";
+    if (!why) return;
+    if (half === "speak" && !globalThis.speechSynthesis) return onNote(`${name} ${why}, and this browser has no voice.`); // each time: nobody reads
+    if (told.has(name + why) && !more) return; // what a person has to do is told each time
     told.add(name + why);
     onNote(`${name} ${why}, so your browser ${DOES[half]} ${state === "starting" ? "meanwhile" : "now"}.${more}`);
   }
@@ -206,40 +221,61 @@ export function waysOf(now, anew = false) {
       if (!hears(o.language)) {
         if (Listener()) { o.onListener(""); tell("listen", o.language, o.onNote); return listenBrowser(o); }
         queueMicrotask(gone);
-        return Object.assign(() => {}, { finish: async () => {} });
+        return Object.assign(() => {}, { finish: async () => {}, leave() {} });
       }
       o.onListener(name);
       let finished = false; // the person has let go: nobody listens any more, whatever happens
+      let left = false; // by leave(): somebody else may listen by now
       const { files } = who.listen; // of the ear in this page
       if (files) lacks(files, o.language).then((mb) => { if (mb && !finished) o.onNote(`${name} fetches what it needs for this language, about ${mb} MB. That is only once.`); });
       let stop = listenHere({ ...o, writer: files && earFor(files, o.language), onGone: () => {
         rests.set(name, Date.now() + REST);
-        if (!Listener()) return gone();
-        o.onListener("");
-        tell("listen", o.language, o.onNote, " Please say that again.");
+        const again = " Please say that again.";
+        if (!Listener()) return left ? o.onNote(`${name} ${silent("listen")}.${again}`) : gone();
+        if (!left) o.onListener("");
+        tell("listen", o.language, o.onNote, again);
         if (!finished) stop = listenBrowser(o);
       } });
-      return Object.assign(() => { finished = true; stop(); }, { finish: () => { finished = true; return stop.finish(); } });
+      return Object.assign(() => { finished = true; stop(); }, {
+        finish: () => { finished = true; return stop.finish(); },
+        leave: () => { finished = left = true; stop.leave(); },
+      });
     },
     /** Calls onVoice once when somebody speaks while this page reads out. Not every browser can. */
-    notices: (onVoice) => (canRecord() && canHearChosen() ? notices(onVoice) : () => {}),
+    notices: (onVoice) => (canNotice() ? notices(onVoice) : () => {}),
+    /** Whether a person who speaks into what is read is heard. */
+    interrupts: (language) => hears(language) || canNotice(),
     /**
      * Reads a text out: done comes at its end, stop ends it at once. onNote is that of listen. by is
-     * the name of an agent who speaks beside Agenity itself, and has a voice of its own.
+     * the name of an agent who speaks beside Agenity itself, and has a voice of its own. onSound says
+     * whether somebody is heard: not yet, not between two pieces when the next one is late, and not after done.
      */
-    read(text, language, onNote = () => {}, by = "") {
-      const pieces = spoken(text);
-      if (!uses("speak", language)) { tell("speak", language, onNote); return readPieces(pieces, language, by); }
-      const some = voiceOf(by, who.speak.voices, style(who.speak.name, language));
-      let now = playHere(pieces, { voice: who.speak.voices.includes(some) ? some : "", speed: speed() }), over = false;
-      const done = now.done.then((left) => {
-        if (over || !left.length) return;
-        rests.set(who.speak.name, Date.now() + REST);
+    read(text, language, onNote = () => {}, by = "", onSound = () => {}) {
+      const pieces = spoken(text), { name, voices, place } = who.speak, alone = !globalThis.speechSynthesis;
+      let over = false, gap, now;
+      const sound = (on) => {
+        clearTimeout(gap);
+        if (over) return;
+        if (on) onSound(true); else gap = setTimeout(onSound, GAP, false);
+      };
+      /** The browser reads what is left. */
+      const browser = async (left) => {
         tell("speak", language, onNote);
-        now = readPieces(left, language, by);
-        return now.done;
-      });
-      return { done, stop: () => { over = true; now.stop(); } };
+        now = readPieces(left, language, by, sound);
+        const unheard = await now.done;
+        if (!over && !alone && left.length && unheard.length === left.length) onNote("Your browser could not read that out.");
+      };
+      let done;
+      if (uses("speak", language)) {
+        const some = voiceOf(by, voices, style(name, language));
+        now = playHere(pieces, { voice: voices.includes(some) ? some : "", speed: speed(), near: NEAR.includes(place), alone, onSound: sound });
+        done = now.done.then((left) => {
+          if (over || !left.length) return;
+          rests.set(restOf("speak", name), Date.now() + (alone ? 0 : REST));
+          return browser(left);
+        });
+      } else done = browser(pieces);
+      return { done: done.finally(() => clearTimeout(gap)), stop: () => { over = true; now.stop(); } };
     },
   };
 }

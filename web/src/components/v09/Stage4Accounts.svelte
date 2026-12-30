@@ -39,6 +39,7 @@
     register,
     changed = async () => {}, // a key was added, so the register has one more account
     bare = false, // only what has to be chosen, where another part says the rest
+    chooses = false, // of several subscriptions it takes the roomiest one, and does not ask first
     accounts = $bindable({}),
     loading = $bindable(false),
     ended = $bindable(false), // an account that is chosen needs a new sign-in
@@ -120,7 +121,7 @@
           const signed = ((c.ok && (await c.json()).accounts) || []).filter((x) => !x.maker || x.sign_in); // the others are in the vault
           entries.push(...signed.map((x) => (x.sign_in
             ? { id: x.id, label: x.label, provider: register.providers.find((p) => p.id === x.maker)?.account, provider_label: x.plan }
-            : { id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude' })));
+            : { id: x.id, label: x.label, provider: 'claude-oauth', provider_label: x.plan ? `${x.plan} plan` : 'Claude', used: Math.max(x.five_hours?.used ?? 0, x.week?.used ?? 0) + (x.use === 'itself' ? 1000 : 0) })));
           endedOnes = signed.filter((x) => x.ended).map((x) => x.id);
         } catch {}
       }
@@ -163,6 +164,8 @@
   // account there is for it, or the first one of the provider that its model names.
   // "" is a choice too: the person left the account out for a type that has the
   // sign-in of the machine.
+  // Of several subscriptions the one with the most room, as the daemon chooses for the others.
+  const roomiest = (some) => some.reduce((a, b) => ((b.used ?? 0) < (a.used ?? 0) ? b : a));
   function settle() {
     const next = {};
     for (const a of agents) {
@@ -172,7 +175,7 @@
       const added = works.filter((v) => v.id !== 'host'); // goes before the sign-in found on the machine
       const best = [added, works, fit].find((some) => some.length) ?? [];
       const entry = fit.find((v) => v.id === accounts[a.label])
-        || ((best.length === 1 || agentModelOverrides[a.label]?.includes('/')) && best[0]);
+        || (best.length && (best.length === 1 || chooses || agentModelOverrides[a.label]?.includes('/')) && roomiest(best));
       if (entry) next[a.label] = entry.id;
     }
     accounts = next;

@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Agenity itself is an agent too: the one that the person speaks with above all projects
@@ -47,6 +50,9 @@ type Heard struct {
 	Text string
 }
 
+// forPerson says whether the person waits for what Agenity says about it.
+func (h Heard) forPerson() bool { return h.From == "" || h.Told }
+
 // sameTurn says whether Agenity hears both at once.
 func (h Heard) sameTurn(o Heard) bool { return h.From == o.From && h.Told == o.Told }
 
@@ -58,10 +64,14 @@ type ItselfHooks struct {
 	Briefing func() string
 	// Answer gives an agent of a project the answer to what it wrote to Agenity.
 	Answer func(agent, text string)
+	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
+	// nil where nobody lets it.
+	Instead func(ctx context.Context, heard string) (words string, err error)
 }
 
 // itself is what the daemon knows about that agent. One message after the other is typed: so it is
-// certain whom each answer is for, and on whose word it passes something on.
+// certain whom each answer is for, and on whose word it passes something on. Whoever needs the mu of
+// the Runtime too takes that one first.
 type itself struct {
 	mu     sync.Mutex
 	hooks  ItselfHooks
@@ -69,16 +79,26 @@ type itself struct {
 	now    []Heard // what it answers at the moment
 	since  time.Time
 	ends   bool     // this conversation is over, and nothing more is typed into it
-	passed bool     // it has passed something on in this turn
+	did    *did     // what it has set going in this turn
+	broken []string // for the person: what is left of the turns that broke off after that
 	words  []string // of the person since something was passed on
 	used   bool     // words were passed on: the next ones are about something new
 	typed  int      // how many letters its conversation has
 	why    string   // it does not run, and why
+
+	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
+	instead instead         // it answers on another model for a while
 }
+
+// did is what one turn has set going, each in words that go on after "I have". Every turn has its
+// own: a tool can take longer than its turn, and then it notes nothing for the next one.
+type did struct{ what []string }
+
+func (d *did) some() bool { return d != nil && len(d.what) > 0 }
 
 const (
 	// mostTurn is after how long a turn that has not ended is given up.
-	mostTurn = 3 * time.Minute
+	mostTurn = 90 * time.Second
 	// mostTalk is from how many letters on Agenity begins a new conversation when it has nothing to
 	// do. Each of its answers pays for all of them again.
 	mostTalk = 120_000
@@ -125,28 +145,36 @@ func (r *Runtime) keepItself() {
 	}
 	if d == nil {
 		r.startItself()
+	}
+	if d == nil || state != stateRuns { // else BringBack starts it
+		r.typeToItself()
 		return
 	}
-	if state != stateRuns {
-		return // BringBack starts it
-	}
+	on := r.onInstead()
 	t := &r.itself
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
-	if len(t.now) > 0 && time.Since(t.since) > mostTurn {
+	left, hangs := "", len(t.now) > 0 && !t.instead.answers && time.Since(t.since) > mostTurn
+	if hangs {
 		// It may still work on that. The next message in the same conversation could then lend it
 		// the word of somebody else, so this one ends.
 		fmt.Fprintf(os.Stderr, "[agenity-itself] no answer came within %s, so it begins anew\n", mostTurn)
+		if t.did.some() {
+			t.hearsAgainLocked() // that puts nothing back then, and the person hears what was done
+		} else if t.now[0].forPerson() {
+			left = t.leftLocked("Please say it once more.")
+		}
 		lost, t.now = t.now, nil
 	}
-	anew := lost != nil || idle && (leaves || t.typed > mostTalk)
+	anew := hangs || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
 		r.beginItselfAnew(d)
-		if len(lost) > 0 && lost[0].From == "" {
-			r.HumanInbox(Itself, "I got no answer from my model for this. Please say it once more.")
+		what := fmt.Sprintf("My model has not answered for %d seconds, and nobody told me why.", int(mostTurn.Seconds()))
+		if hangs && !r.goesInstead(lost, what, "") && left != "" {
+			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. "+left)
 		}
 		return
 	}
@@ -172,6 +200,9 @@ func (r *Runtime) startItself() {
 		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
 		StatSheet: AgentStatSheet{ModelTier: model},
 	})
+	if errors.Is(err, ErrBusy) {
+		return // the one before it is still being stopped, and the next look starts it
+	}
 	if err != nil {
 		t.says(err.Error())
 		return
@@ -219,9 +250,16 @@ func itselfCanLeave(all []room, on string) bool {
 
 // beginItselfAnew ends it. The next look starts it, on the subscription with the most room.
 func (r *Runtime) beginItselfAnew(d *desired) {
+	r.mu.Lock()
 	r.itself.mu.Lock()
-	r.itself.ends = true
+	still := r.desired[itselfID] == d
+	r.itself.ends = still
 	r.itself.mu.Unlock()
+	r.mu.Unlock()
+	if !still {
+		return // somebody else has just ended it, and the next one is new already
+	}
+	r.tellsWhatBrokeOff()
 	if err := r.Stop(d.spec.Name); err != nil {
 		r.itself.mu.Lock()
 		r.itself.ends = false
@@ -241,6 +279,9 @@ func (r *Runtime) wakeItself() {
 
 // ItselfState says whether Agenity itself runs, and why not. on is false where nobody lets it run.
 func (r *Runtime) ItselfState() (on, runs bool, why string) {
+	if r.onInstead() {
+		return true, true, ""
+	}
 	r.mu.Lock()
 	d := r.desired[itselfID]
 	if d != nil {
@@ -299,7 +340,7 @@ func (r *Runtime) HasItself() bool {
 		return true
 	}
 	_, _, ok := can()
-	return ok
+	return ok || r.canInstead()
 }
 
 // ItselfWorks says whether it is about to answer.
@@ -367,32 +408,95 @@ func (r *Runtime) ToldThroughItself(agent string) bool {
 
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
-	r.mu.Lock()
-	id := ""
-	if d := r.desired[itselfID]; d != nil {
-		id = r.byName[d.spec.Name]
-	}
-	info := r.info[id]
-	r.mu.Unlock()
-	if info == nil || info.Exited {
-		return // it hears them when it runs
-	}
-	t := &r.itself
-	t.mu.Lock()
-	if len(t.now) > 0 || len(t.waits) == 0 || t.ends {
-		t.mu.Unlock()
+	r.tellsWhatBrokeOff()
+	if r.onInstead() {
+		r.answersInstead()
 		return
 	}
+	r.mu.Lock()
+	id, t := r.itselfRunsLocked(), &r.itself
+	t.mu.Lock()
+	if id == "" || len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
+		t.mu.Unlock()
+		r.mu.Unlock()
+		return // it hears them when it runs and has answered
+	}
+	text := t.nextTurnLocked()
+	t.typed += len(text)
+	t.mu.Unlock()
+	r.mu.Unlock()
+	r.typeTo(id, text)
+}
+
+// itselfRunsLocked is the session in which it runs, "" while there is none. The caller holds mu.
+func (r *Runtime) itselfRunsLocked() string {
+	if d := r.desired[itselfID]; d != nil {
+		if id := r.byName[d.spec.Name]; r.info[id] != nil && !r.info[id].Exited {
+			return id
+		}
+	}
+	return ""
+}
+
+// hearsAgainLocked puts back what a subscription was about to answer, but not what the model that is
+// paid by use answers at the moment. What it has set something going about is not heard again: the
+// next one would do the same a second time. The caller holds mu, and tellsWhatBrokeOff tells it.
+func (t *itself) hearsAgainLocked() {
+	if t.instead.answers {
+		return
+	}
+	if len(t.now) > 0 && t.did.some() {
+		if t.now[0].forPerson() {
+			t.broken = append(t.broken, t.leftLocked(""))
+		}
+		t.now = nil
+	}
+	t.waits, t.now = slices.Concat(t.now, t.waits), nil
+}
+
+// tellsWhatBrokeOff tells the person of each turn that has set something going and gets no answer any
+// more, as soon as that is certain.
+func (r *Runtime) tellsWhatBrokeOff() {
+	r.mu.Lock()
+	t := &r.itself
+	t.mu.Lock()
+	if t.did.some() && (t.ends || r.itselfRunsLocked() == "") {
+		t.hearsAgainLocked()
+	}
+	broke := t.broken
+	t.broken = nil
+	t.mu.Unlock()
+	r.mu.Unlock()
+	for _, left := range broke {
+		r.HumanInbox(Itself, "[note] "+left)
+	}
+}
+
+// leftLocked says to the person what is left of the turn that gets no answer. again is what helps
+// when that is nothing. The caller holds mu, and there is a turn.
+func (t *itself) leftLocked(again string) string {
+	if h := t.now[0]; h.Told {
+		again = fmt.Sprintf("What %s has told you stands in the chat with %s.", h.From, h.From)
+	}
+	if !t.did.some() {
+		return again
+	}
+	left := "I have " + strings.Join(slices.Compact(slices.Clone(t.did.what)), " and ") + ", but my model broke off before it could answer you."
+	if t.now[0].Told {
+		left += " " + again
+	}
+	return left
+}
+
+// nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
+func (t *itself) nextTurnLocked() string {
 	n := 1
 	for n < len(t.waits) && t.waits[n].sameTurn(t.waits[0]) {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
-	t.since, t.passed = time.Now(), false
-	text := turnText(t.now)
-	t.typed += len(text)
-	t.mu.Unlock()
-	r.typeTo(id, text)
+	t.since, t.did = time.Now(), &did{}
+	return turnText(t.now)
 }
 
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
@@ -437,13 +541,15 @@ func onlyText(c rune) rune {
 // agent of a project writes shall not bring one in.
 var namesNoFile = regexp.MustCompile(`(^|\s)@([/~.\\"'])`)
 
-// beginsItself is called when it has started: what it had not answered yet, it hears once more.
-func (r *Runtime) beginsItself() {
-	t := &r.itself
+// begins is a new conversation: what had no answer in the one before, it hears once more. started
+// calls it in the step in which the session comes into the list. Whoever finds it there types into
+// it, and a message that is put back only after that would be typed twice.
+func (t *itself) begins() {
 	t.mu.Lock()
-	t.waits, t.now, t.typed, t.why, t.ends = append(t.now, t.waits...), nil, 0, "", false
-	t.mu.Unlock()
-	r.typeToItself()
+	defer t.mu.Unlock()
+	t.hearsAgainLocked()
+	t.typed, t.why, t.ends = 0, "", false
+	t.instead.missed = t.instead.answers // this conversation does not know that answer
 }
 
 // ─── what it says ────────────────────────────────────────────────
@@ -451,19 +557,28 @@ func (r *Runtime) beginsItself() {
 // nothingToSay is what it answers when a message needs no answer.
 const nothingToSay = "-"
 
-// itselfSaid takes the last words of a turn of Agenity itself.
-func (r *Runtime) itselfSaid(words string) (toPerson bool) {
+// itselfSaid takes the last words of a turn of Agenity itself. instead says that they are those of
+// the model that answers in place of a subscription.
+func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 	t := &r.itself
 	t.mu.Lock()
-	now, passed, answer := t.now, t.passed, t.hooks.Answer
-	t.now = nil
+	if instead != t.instead.answers { // a turn that was given up. What it says is for nobody
+		t.mu.Unlock()
+		return false
+	}
+	t.instead.answers = false
+	if !instead && len(t.now) > 0 { // not the late words of a turn that was given up
+		t.instead.told = false
+	}
+	now, passed, answer := t.now, t.did.some(), t.hooks.Answer
+	t.now, t.refused = nil, nil
 	t.typed += len(words)
 	t.mu.Unlock()
 	defer r.wakeItself()
 	if len(now) == 0 || words == "" || strings.Trim(words, "-–. ") == "" {
 		return false
 	}
-	if now[0].From == "" || now[0].Told {
+	if now[0].forPerson() {
 		r.HumanInbox(Itself, words)
 		return true
 	}
@@ -471,6 +586,125 @@ func (r *Runtime) itselfSaid(words string) (toPerson bool) {
 		answer(now[0].From, words)
 	}
 	return false
+}
+
+// ofTheAccount are the reasons of Claude Code for no answer that another subscription does not have.
+var ofTheAccount = []string{"rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found"}
+
+// NoAnswer takes the reason why the model gave none in a turn of Agenity itself, and what Claude
+// Code shows about it. When that lies in the subscription and there is another one, Agenity begins
+// anew on that and hears the same message once more. Else the person reads the reason at once.
+func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	if d == nil || !d.spec.itself {
+		r.mu.Unlock()
+		return
+	}
+	on := d.spec.ClaudeAccount
+	r.mu.Unlock()
+	r.itself.mu.Lock()
+	given := r.itself.instead.answers // a turn that was given up
+	r.itself.mu.Unlock()
+	if given {
+		return
+	}
+	if short := []rune(strings.Join(strings.Fields(shown), " ")); len(short) > 300 {
+		shown = string(short[:300]) + " …"
+	} else {
+		shown = string(short)
+	}
+	fmt.Fprintf(os.Stderr, "[agenity-itself] its model gave no answer: %s\n", kindOfFault(reason, shown))
+
+	t, all := &r.itself, r.rooms(time.Now())
+	maker := roomOf(all, on).maker
+	t.mu.Lock()
+	if t.refused == nil {
+		t.refused = map[string]bool{}
+	}
+	t.refused[on] = true
+	other := slices.ContainsFunc(all, func(s room) bool {
+		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
+	})
+	t.mu.Unlock()
+	if other && slices.Contains(ofTheAccount, reason) {
+		r.mu.Lock()
+		r.isBadLocked(on, time.Now())
+		r.itselfOff = on
+		r.mu.Unlock()
+		go r.beginItselfAnew(d) // Claude Code waits until this call has ended
+		return
+	}
+	t.mu.Lock()
+	now := t.now
+	t.refused = nil
+	t.mu.Unlock()
+	defer r.wakeItself()
+	if len(now) == 0 {
+		return
+	}
+	what, helps, again := r.whyNoAnswer(on, reason)
+	says := "Claude says: " + shown
+	if r.goesInstead(nil, what, strings.TrimSpace(helps+" "+says)) {
+		return
+	}
+	t.mu.Lock()
+	if len(t.now) > 0 {
+		again = t.leftLocked(again)
+	}
+	t.now = nil
+	t.mu.Unlock()
+	if now[0].forPerson() {
+		r.HumanInbox(Itself, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
+	}
+}
+
+// statusOf finds the one of the service in what Claude Code shows.
+var statusOf = regexp.MustCompile(`^API Error: ([45]\d\d)\b`)
+
+// kindOfFault is what the log gets of it: the text can hold words of the person.
+func kindOfFault(reason, shown string) string {
+	if status := statusOf.FindStringSubmatch(shown); status != nil {
+		return reason + ", status " + status[1]
+	}
+	return reason
+}
+
+// whyNoAnswer says it to a person: what has happened, what helps, and whether to say it again.
+func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
+	name := r.accountName(on)
+	switch reason {
+	case "authentication_failed":
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
+	case "rate_limit":
+		return fmt.Sprintf("On %s there is no room left.", name), "", ""
+	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under Settings, Accounts.", ""
+	}
+	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
+}
+
+// ItselfOn is on what Agenity itself runs now: its program, its model and the subscription.
+func (r *Runtime) ItselfOn() (program, model, account string) {
+	if r.onInstead() {
+		s, _ := r.insteadModel()
+		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
+	}
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d == nil {
+		r.mu.Unlock()
+		return "", "", ""
+	}
+	program, model, on := d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
+	r.mu.Unlock()
+	if p, ok := register.Current().Program(program); ok {
+		program = cmp.Or(p.Name, program)
+	}
+	if on != "" {
+		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
+	}
+	return program, model, account
 }
 
 // PassesOn is on whose word Agenity passes something on at this moment: that of the person, then
@@ -493,11 +727,32 @@ func (r *Runtime) PassesOn() (by Heard, words []string, ok bool) {
 	return by, slices.Clone(t.words), true
 }
 
-// PassedOn notes that this has worked.
-func (r *Runtime) PassedOn() {
-	r.itself.mu.Lock()
-	defer r.itself.mu.Unlock()
-	r.itself.passed, r.itself.used = true, true
+// SetsGoing notes what a tool of Agenity is about to do about what it hears, in words that go on
+// after "I have". From then on that message is never heard once more, also when the turn breaks off
+// while the tool still works. The tool says with ended whether it has worked, and what is done all
+// the same when it has not.
+func (r *Runtime) SetsGoing(what string) (ended func(err error, stays ...string)) {
+	t := &r.itself
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.did == nil {
+		t.did = &did{}
+	}
+	turn, waits := t.did, len(t.now) > 0 && t.now[0].forPerson()
+	turn.what = append(turn.what, what)
+	return func(err error, stays ...string) {
+		t.mu.Lock()
+		if err == nil {
+			t.used = true
+		} else if at := slices.Index(turn.what, what); at >= 0 {
+			turn.what = slices.Replace(turn.what, at, at+1, stays...)
+		}
+		over := t.did != turn || len(t.now) == 0
+		t.mu.Unlock()
+		if err != nil && over && waits { // else the model hears it, and says it
+			r.HumanInbox(Itself, fmt.Sprintf("[failure] I have not %s after all: %v", what, err))
+		}
+	}
 }
 
 // ─── how it runs ─────────────────────────────────────────────────
