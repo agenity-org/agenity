@@ -667,17 +667,21 @@ test('a GitHub of a company is connected at its own address', async ({ page }) =
 
 test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
   isNew();
-  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' }];
+  // Agents run in the second one, and there is no room for one more.
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' },
+    { ...CLUSTER, id: 'second', name: 'Full cluster', ready: false, missing: 'Its share of the memory is used up.' }];
   await open(page, 'light');
   await step(page, 'Where agents run').click();
   const place = (name: string) => part(page, 'Where agents run').locator('.place', { has: page.getByRole('checkbox', { name }) });
   await expect(place('This installation')).toContainText('Nobody else can read what runs there. It costs nothing more.');
-  await expect(place('This installation')).not.toContainText('No agent runs there yet');
+  await expect(place('This installation')).not.toContainText('No agent can start there now');
   await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
   await expect(place('Our cluster')).toContainText('New agents on OpenCode go there by themselves.');
   await expect(place('This installation')).not.toContainText('by themselves');
-  await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
+  await expect(place('Kubernetes')).toContainText('No agent can start there now. This installation has no way there. Whoever runs it can set one up.');
   await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
+  await expect(place('Full cluster')).toContainText('No agent can start there now. Its share of the memory is used up.');
+  await expect(place('Full cluster')).not.toContainText('No agent runs there');
   await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });
   expect(await paleTexts(page, '[data-testid="setup"]')).toEqual([]);
 });
