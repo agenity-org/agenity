@@ -91,6 +91,27 @@ just begun, 322 times because it was hard to foresee, and 155 times because too 
 **10. Tickets while nobody has sized one.** The log counts a ticket without a size as the middle one of the others, 2 at the beginning. "898 points" would then be points that
 nobody gave. So `ledger.Show` counts each ticket as 1 as long as none of those that count has a size, by the same rule by which Home speaks of tickets.
 
+**11. A ticket that is "in work" while nobody works on it comes before everything else** (`internal/runtimehttp/alone.go`). The board says "in work" from the moment
+somebody began, and nothing in the log ends that when the agent stops, waits for its subscription or is gone. So the answer of 2 has `alone`: the daemon puts what the
+log knows beside what each agent does at this moment, and gives for each such ticket who has it, one reason, and since or until when.
+
+| Why | When |
+|---|---|
+| `waits` | whoever has it has asked the person something about this ticket, and does nothing meanwhile |
+| `nobody`, `gone`, `stopped`, `paused` | no agent has it, it is no agent any more, its program does not run and nothing starts it but a person, the person has paused it |
+| `halted` | its model does not answer: the sign-in, the model or the subscription |
+| `rests`, `again` | it goes on by itself at a known time: its subscription is used up, or it is started again |
+| `quiet` | it runs and has done nothing for 10 minutes. The limit is the one by which Home says it, and there is one constant for both |
+
+An agent that is still because it lets a helper do the work is not on this list while a helper works. A ticket that is handed in, or that waits for its proof, is not "in work". `needs`
+says that nothing goes on before the person does something: a question, a subscription, or nobody in the whole project who works. Only that is red. It is said for now and never for an
+earlier moment: what an agent did then is not known.
+
+**12. What moves no line has times of its own** (`internal/ledger/tally.go`): how the checks of each push ended (`checks`) and what the work cost (`cost`). They are no moments, or the point
+would stop at each token. A push is a first try unless the one before it, of the same agent for the same ticket, was red. Tokens are what went in and out, as on the sheet of a ticket; what was
+read again from the cache stands beside them. They belong to the ticket, and are "proven" only while it is: when it comes back they go back to the open ones. Where nobody told of any tokens the
+points are in no sum, so "not known" never becomes 0. By model only those tickets count that one model did alone.
+
 ## What it costs
 
 - The daemon keeps the last answer of the server and the counted state of each project that is looked at in its memory.
