@@ -1,7 +1,7 @@
 // For the tests of the screens in a browser: they say what is heard, and hear what is said.
 import type { Ear, Voice } from './talk';
 
-type Test = { heard?: (words: string, final: boolean) => void; said: string[]; speaks: boolean; ends?: () => void; allowed: boolean };
+type Test = { heard?: (words: string, final: boolean) => void; said: string[]; speaks: boolean; ends?: () => void; allowed: boolean | Promise<boolean> };
 export const test: Test = { said: [], speaks: false, allowed: true };
 (globalThis as any).phoneTest = test;
 

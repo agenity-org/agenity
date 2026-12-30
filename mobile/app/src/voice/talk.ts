@@ -49,6 +49,9 @@ let pause: ReturnType<typeof setTimeout> | undefined, quiet: ReturnType<typeof s
 let next = '';
 let talks = false; // the person is in the middle of a sentence: nobody speaks into it
 
+/** The phone asks whether the app may use the microphone. For Android the app is away meanwhile. */
+let asks = false;
+
 /** Begins it with this agent. */
 export async function talkWith(agent: string, live: boolean) {
   stopTalk();
@@ -56,7 +59,9 @@ export async function talkWith(agent: string, live: boolean) {
   known = null;
   change({ ...NONE, agent, live, does: 'listens' });
   ends = [look(agent), onSaid(news), onConnect((to) => { next = to; clearTimeout(goes); goes = setTimeout(goOn, LAST_WORDS); })];
-  if (!(await phoneEar.allowed())) { if (mine === run) change({ does: 'rests', trouble: 'The app may not use the microphone. Allow it in the settings of the phone.' }); return; }
+  asks = true;
+  const may = await phoneEar.allowed().finally(() => { asks = false; });
+  if (!may) { if (mine === run) change({ does: 'rests', trouble: 'The app may not use the microphone. Allow it in the settings of the phone.' }); return; }
   if (mine === run) hear();
 }
 export function stopTalk() {
@@ -67,6 +72,8 @@ export function stopTalk() {
   deaf(); voice?.stop(); voice = null;
   change(NONE);
 }
+/** The app goes away, and nobody listens on in secret. The question of the phone itself is no going away. */
+export function leaveTalk() { if (!asks) stopTalk(); }
 export function mute(muted: boolean) { change({ muted }); if (muted) { deaf(); clearTimeout(pause); talks = false; } else hear(); }
 /** A tap: it ends what is read, or begins to listen again. */
 export function tap() { if (voice) hush(); else if (now.muted) mute(false); else hear(); }

@@ -8,7 +8,7 @@ import { Cover, Locked } from '../parts/Locked';
 import { liked } from '../liked';
 import { begin, state, toBack, toFront, useApp } from '../store';
 import { useLook } from '../theme';
-import { stopTalk } from '../voice/talk';
+import { leaveTalk } from '../voice/talk';
 
 splash.preventAutoHideAsync().catch(() => {});
 begin();
@@ -28,7 +28,7 @@ export default function Root() {
     const end = AppState.addEventListener('change', (is) => {
       cover(is !== 'active' && liked.get().lock);
       if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); }
-      if (is === 'background') { away = Date.now(); stopTalk(); toBack(); }
+      if (is === 'background') { away = Date.now(); leaveTalk(); toBack(); }
     });
     return () => end.remove();
   }, []);

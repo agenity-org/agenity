@@ -199,6 +199,27 @@ test.describe('aloud', () => {
     await expect.poll(() => agenity.state.said.ada.at(-1).body).toBe('Go on');
   });
 
+  // Android shows its question over the app, and the app is in the background as long as it stands there.
+  test('the question of the phone for the microphone does not end it, going away does', async ({ app }) => {
+    const page = await app();
+    await expect(page.getByTestId('chat-row').first()).toBeVisible();
+    const shows = (is: string) => page.evaluate((v: string) => {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, is);
+    await page.evaluate(() => { const t = (globalThis as any).phoneTest; t.allowed = new Promise((yes) => { t.answer = yes; }); });
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toBeVisible();
+    await shows('hidden');
+    await page.evaluate(() => (globalThis as any).phoneTest.answer(true));
+    await shows('visible');
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    await expect.poll(() => page.evaluate(() => !!(globalThis as any).phoneTest.heard)).toBe(true);
+    await shows('hidden');
+    await expect(page.getByTestId('live-does')).toBeHidden();
+    expect(await page.evaluate(() => !!(globalThis as any).phoneTest.heard), 'nobody listens any more').toBe(false);
+  });
+
   test('without the microphone it says what to do', async ({ app }) => {
     const page = await app();
     await expect(page.getByTestId('chat-row').first()).toBeVisible();
