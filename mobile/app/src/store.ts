@@ -6,6 +6,7 @@ import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
 import { safe } from './safe';
+import { w } from './words';
 
 export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
@@ -138,7 +139,7 @@ export function lockApp(on: boolean) {
 
 // ---- The chats ----
 
-export const titleOf = (c?: Chat) => (c?.lead ? 'Tech Lead' : c?.name ?? '');
+export const titleOf = (c?: Chat) => (c?.lead ? w.head.lead : c?.name ?? '');
 export const itself = (chats: Chat[] | null) => chats?.find((c) => c.itself && c.state !== 'off');
 export const chatOf = (chats: Chat[] | null, name: string) => chats?.find((c) => c.name === name);
 
