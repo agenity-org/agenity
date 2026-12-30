@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -59,17 +60,18 @@ func TestThePagesCourses(t *testing.T) {
 		Now     int64    `json:"now"`
 		Answer  State    `json:"answer"`
 		Moments []moment `json:"moments"`
+		Dated   []When   `json:"dated"` // at the first and at the last of these moments with a date for its end
 	}
 	zone := time.FixedZone("", 4*60*60) // where the browser of those tests is
 	courses := map[string]project{}
 	for name, events := range map[string][]Event{"shop": repairShop(t), "year": aYear(t)} {
 		end := events[len(events)-1].At.Add(3 * time.Hour).Truncate(time.Hour).In(zone)
-		is := project{Now: end.UnixMilli(), Answer: Fold(events, end)}
+		is := project{Now: end.UnixMilli(), Answer: Show(events, end)}
 		r := rand.New(rand.NewPCG(37, 5))
 		begin := is.Answer.Course.Moments[0].At.Add(time.Second)
 		for range 200 {
 			at := begin.Add(time.Duration(r.Int64N(int64(end.Sub(begin))))).Truncate(time.Second).In(zone)
-			then := Fold(events, at)
+			then := Show(events, at)
 			m := moment{At: at.UnixMilli(), Lines: then.Days[len(then.Days)-1].Lines, Where: map[string][3]int{}}
 			for n, ticket := range then.Tickets {
 				if place := ticket.Place(); ticket.Come && place != "" {
@@ -78,6 +80,13 @@ func TestThePagesCourses(t *testing.T) {
 				}
 			}
 			is.Moments = append(is.Moments, m)
+			if w := then.Course.When(at); !w.Likely.IsZero() {
+				is.Dated = append(is.Dated, w)
+			}
+		}
+		slices.SortFunc(is.Dated, func(a, b When) int { return a.At.Compare(b.At) })
+		if n := len(is.Dated); n > 2 {
+			is.Dated = []When{is.Dated[0], is.Dated[n-1]}
 		}
 		courses[name] = is
 	}

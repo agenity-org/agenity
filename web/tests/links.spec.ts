@@ -2,7 +2,7 @@
 // the page opens the same thing itself: the file under "Changes", the ticket on the Board.
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, menu, view } from './page';
+import { bar, place, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ticket } from './tickets';
 
@@ -37,12 +37,11 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const open = async (page: Page) => { await page.goto(api.url + '/app/#chat'); await expect(page.getByTestId('message').first()).toBeVisible(); };
+const open = async (page: Page) => { await page.goto(api.url + '/app/#/talk'); await expect(page.getByTestId('message').first()).toBeVisible(); };
 const words = (page: Page) => page.locator('[data-testid="message"] .words');
 const link = (page: Page, name: string) => words(page).getByRole('link', { name, exact: true });
 const one = (page: Page) => page.locator('.changes .one');
 const shown = (page: Page) => one(page).frameLocator('iframe').getByRole('heading');
-const tab = async (page: Page, name: string) => { if (await view(page, name).count()) await view(page, name).click(); else await menu(page, name); };
 
 for (const [how, address] of [
   ['its address at the built-in Git server', `${SHOP}/src/branch/main/index.html`], ['the same as localhost', `${SHOP.replace('127.0.0.1', 'localhost')}/raw/branch/main/index.html#L3`],
@@ -57,11 +56,11 @@ for (const [how, address] of [
     await expect(words(page)).not.toContainText(['127.0.0.1']);
     if (how.startsWith('its')) await page.screenshot({ path: info.outputPath('chat.png') });
     await link(page, 'index.html').click();
-    await expect(view(page, 'Changes')).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/#\/agent\/lead\/files$/);
     await expect(shown(page)).toHaveText('Good morning');
     expect(page.context().pages()).toHaveLength(1);
     // The same again, from a view that was open meanwhile.
-    await tab(page, 'Chat');
+    await show(page, 'Chat');
     await link(page, 'the page').click();
     await expect(shown(page)).toHaveText('Good morning');
   });
@@ -72,7 +71,7 @@ test('a link to a ticket opens its sheet over the chat, and so does its number',
   await open(page);
   await link(page, 'a ticket').click();
   await expect(page.getByRole('dialog', { name: 'The page says good morning' })).toBeVisible();
-  await expect(view(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('conversation')).toBeVisible();
   await page.screenshot({ path: info.outputPath('ticket.png') });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -99,7 +98,7 @@ test('the path of a file is a link too, as agents are told to write it', async (
   // The Changes stay with this agent, and its folder alone is a link without a file.
   says(`All of it: ${SHOP}`);
   api.news();
-  await tab(page, 'Chat');
+  await show(page, 'Chat');
   await link(page, 'shop').click();
   await expect(page.locator('button.file', { hasText: 'docs/guide.md' })).toBeVisible();
   await expect(one(page)).toContainText('Choose a file to read it.');
@@ -112,7 +111,7 @@ test('Agenity itself passes a link on, and it opens the folder of the lead', asy
   await open(page);
   await expect(link(page, 'alone')).toHaveCount(0);
   await link(page, 'index.html').click();
-  await expect(page.locator('.agent-pill')).toContainText('lead');
+  await expect(page.getByRole('heading', { name: 'Files of lead' })).toBeVisible();
   await expect(shown(page)).toHaveText('Good morning');
 });
 
@@ -127,25 +126,24 @@ test('a file that lies in the copy of a helper is found there', async ({ page },
   await page.locator('.changes').getByRole('button', { name: 'helper', exact: true }).click();
   await expect(shown(page)).toHaveText('Prices');
   await expect(page.locator('.changes').getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('.agent-pill')).toContainText('helper');
+  await expect(page.getByRole('heading', { name: 'Files of helper' })).toBeVisible();
 });
 
 test('on a phone, and where the person has deleted the view', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   says(`It is finished: ${SHOP}/src/branch/main/index.html, see #4.`);
-  await page.goto(api.url + '/app/#chat');
+  await page.goto(api.url + '/app/#/talk');
   await bar(page).waitFor();
   await page.getByTestId('chat-row').filter({ hasText: 'lead' }).first().click();
   await link(page, 'index.html').click();
   await expect(shown(page)).toHaveText('Good morning');
-  await page.evaluate(() => { const key = 'ws-workspaces-v6'; localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key)!).filter((w: any) => !['Changes', 'Board'].includes(w.name)))); localStorage.removeItem('ws-active-v6'); });
-  await page.goto(api.url + '/app/#chat');
+  await page.evaluate(() => localStorage.setItem('ws-workspaces-v6', JSON.stringify([{ id: 'mine', name: 'Mine', layout: { kind: 'leaf', id: 'a', widget: 'sessions', config: {} } }])));
+  await page.goto(api.url + '/app/#/talk/lead');
   await page.reload();
   await link(page, '#4').click();
   await expect(page.getByRole('dialog', { name: 'The page says good morning' })).toBeVisible(); // it needs no view
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await tab(page, 'Chat');
   await link(page, 'index.html').click();
   await expect(shown(page)).toHaveText('Good morning');
 });

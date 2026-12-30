@@ -32,7 +32,8 @@
   .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: var(--s2) 0; border: 0; background: none; color: inherit; text-align: start; text-decoration: none; }
   .opens { cursor: pointer; }
   @media (hover: hover) { .opens:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-  .current { background: var(--tint); box-shadow: 0 0 0 var(--s2) var(--tint); }
+  .current { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
+  .current .line { padding-inline: var(--s4) var(--s2); }
   .words { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
   .more { font-size: var(--small); color: var(--soft); }
   .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -9,14 +9,13 @@ const STEPS = [
   ...[1, 2, 3, 6, 12].map((n) => ({ says: 'month', from: (d) => { midnight(d); if (d.getDate() > 1) d.setMonth(d.getMonth() + 1, 1); }, next: (d) => d.setMonth(d.getMonth() + n) })),
 ];
 
-/** [{ at, says }]: at most `most` of them, none at a side where its word has no room. */
-export function ticksOfTime(begin, end, most) {
-  const until = end - (end - begin) * 0.04;
+/** [{ at, says }]: at most `most` of them. Between full hours a midnight says its date. */
+export function ticksOfTime(begin, until, most) {
   let all = [];
   for (const step of STEPS) { // the closest ones that fit, counted as they really fall
     const at = new Date(begin);
     all = [];
-    for (step.from(at); +at <= until && all.length <= most; step.next(at)) all.push({ at: +at, says: step.says });
+    for (step.from(at); +at <= until && all.length <= most; step.next(at)) all.push({ at: +at, says: step.says === 'hour' && !at.getHours() ? 'date' : step.says });
     if (all.length <= most) break;
   }
   return all.slice(0, most);
