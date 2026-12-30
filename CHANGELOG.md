@@ -4,12 +4,18 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **You see how the work looks.** Under "Changes" a web page, a picture and Markdown have a preview now, with the code one click beside it. Until now you could only read the code or download the file. An agent wrote that page, so nothing in it runs here and it loads nothing from the internet: buttons and links do nothing.
+
 ### Changed
 
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
 
 ### Repaired
 
+- **A link in a message opens what it means.** A lead gave you addresses at the built-in Git server that no person can open. Now a link to a file opens it under "Changes" and a link to a ticket shows it on the Board. Leads and helpers also read that they shall give you no such address.
+- **A file that lies with a helper is found.** "Changes" says who else of the project works in a copy of their own, and leads there with one click.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.

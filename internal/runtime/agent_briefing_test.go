@@ -140,6 +140,36 @@ func TestEveryAgentReadsWhereItWorks(t *testing.T) {
 	}
 }
 
+// An address at the built-in Git server leads a person nowhere. So an agent whose repository lies
+// there hears it, also when nobody named the repository and only its folder says it.
+func TestAnAgentGivesNobodyAnAddressOfTheBuiltInGitServer(t *testing.T) {
+	r, state := bareRuntime(t)
+	remote := func(name, address string) string {
+		return oldClone(t, state, name, "[remote \"origin\"]\n\turl = "+address+"\n")
+	}
+	const here, line = "http://10.0.0.2:3000/chepherd-admin/shop", "give them none"
+	specs := map[string]struct {
+		spec SpawnSpec
+		want bool
+	}{
+		"named":             {SpawnSpec{Name: "a", RepoURL: here}, true},
+		"only in the clone": {SpawnSpec{Name: "a", Cwd: remote("one", here+".git")}, true},
+		"another server":    {SpawnSpec{Name: "a", RepoURL: "https://git.example.com/team/shop.git", Cwd: remote("two", here)}, false},
+		"no repository":     {SpawnSpec{Name: "a", Cwd: t.TempDir()}, false},
+	}
+	for what, c := range specs {
+		if strings.Contains(r.environmentText(c.spec), line) {
+			t.Errorf("%s: it is said without a built-in server", what)
+		}
+	}
+	put(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
+	for what, c := range specs {
+		if text := r.environmentText(c.spec); strings.Contains(text, line) != c.want || strings.Contains(text, "made-up") {
+			t.Errorf("%s: want the line %v, the agent reads\n%s", what, c.want, text)
+		}
+	}
+}
+
 // The tool servers of the installation reach every program, each as it writes them.
 func TestExtraToolServersForEachProgram(t *testing.T) {
 	t.Setenv("CHEPHERD_EXTRA_MCP_JSON", `{"mcpServers":{"openova":{"command":"/bin/mcp","args":["serve"],"env":{"A":"b"}},"far":{"type":"http","url":"https://tools.example.com/mcp","headers":{"X":"y"}},"agenity":{"command":"/bin/false"}}}`)

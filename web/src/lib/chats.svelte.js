@@ -6,11 +6,13 @@ export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/$
 /** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
 export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
 
-let all = $state.raw(null);
+let all = $state.raw(null), git = $state('');
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
+/** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
+export const gitHere = () => git;
 
 /** What the person calls the agent of a chat: a lead by what it is, the others by their names. */
 export const titleOf = (c) => (c?.lead ? "Tech Lead" : c?.name || "");
@@ -20,8 +22,8 @@ export const itself = () => (all || []).find((c) => c.itself && c.state !== "off
 export const itselfAlways = () => (all || []).find((c) => c.itself);
 /** On what it runs, for a person: its program, its model and the subscription. */
 export const runsOn = (c) => [c.program, c.model, c.account && `on ${c.account}`].filter(Boolean).join(" · ");
-/** The page opens the chat with this agent, whatever view is in front. The dashboard sets it. */
-export const page = { showsChat: (_name) => {} };
+/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets both. */
+export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
@@ -49,7 +51,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) all = got.chats;
+      if (got?.chats) { all = got.chats; git = got.git || ''; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }

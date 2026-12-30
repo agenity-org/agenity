@@ -208,6 +208,7 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
   await shows(page, 'Nothing changed since the last commit.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
   const file1 = page.getByRole('region', { name: 'What stands in the file' });
   await page.getByRole('button', { name: REPORT.path }).click();
+  await file1.getByRole('button', { name: 'Code' }).click(); // it opens with its preview: preview.spec.ts
   await expect(file1.locator('.line')).toHaveText(['# The report ' + HTML, ''], { useInnerText: false });
   await expect(file1.locator('.sign')).toHaveCount(0);
   expect(await paleTexts(page, '.changes')).toEqual([]);

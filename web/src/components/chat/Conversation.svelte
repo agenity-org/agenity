@@ -167,7 +167,7 @@
           <article class:person={m.by_person} class:first={m.first} class:waits={m.waits} data-testid="message">
             <span class="unseen">{m.by_person ? 'You' : title}:</span>
             {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
-            {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} />{/if}
+            {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
             {#if m.unsent}
               <p class="wrong">Not sent. {m.unsent} <button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button></p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>

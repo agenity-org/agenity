@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -134,6 +135,12 @@ func TestTheListOfTheChats(t *testing.T) {
 	names, by := h.list()
 	if !slices.Equal(names, []string{"bob", "ann", "eve"}) {
 		t.Errorf("in the order %q", names)
+	}
+	// The page opens links to the built-in Git server itself, so it has to know its address, and nothing else of it.
+	writeFile(t, filepath.Join(h.state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://10.0.0.2:3000","admin_pass":"made-up"}`)
+	var whole map[string]any
+	if h.says(http.MethodGet, "", nil, 200, &whole); whole["git"] != "http://10.0.0.2:3000" || len(whole) != 2 {
+		t.Errorf("the address of the built-in Git server: %v", whole)
 	}
 	if a, b, e := by["ann"], by["bob"], by["eve"]; a.Unread != 2 || b.Unread != 1 || e.Unread != 0 || e.Last != nil || a.Team != "one" || a.Lead == b.Lead && a.Lead {
 		t.Errorf("the chats: %+v", by)

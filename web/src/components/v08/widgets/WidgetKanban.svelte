@@ -15,8 +15,9 @@
       `chepherd-transcript-filter` so the transcript filters to those rows.
 -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from '../../Icon.svelte';
+  import { want, wanted } from '../../../lib/work.svelte.js';
 
   let { agent, sessions, team } = $props();
 
@@ -145,6 +146,12 @@
       if (highlightedNum === num) highlightedNum = null;
     }, 2000);
   }
+
+  // The same for the ticket that a link in a message leads to, as soon as its card is here.
+  $effect(() => {
+    const work = wanted();
+    if (work?.ticket && work.repo === repoUrl && !loading && issues.length) untrack(() => { want(null); focusCard(work.ticket); });
+  });
 
   onMount(() => {
     loadMentions();

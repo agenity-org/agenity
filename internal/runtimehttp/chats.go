@@ -75,7 +75,8 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 // chats are those with every agent that there is, the one with the newest message first.
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.keepsChats(w) {
-		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context())})
+		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
+		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit()})
 	}
 }
 
