@@ -56,11 +56,11 @@ they wanted, whatever kind that has. What it says about a question is not a seco
 **8. The first page of the app is Home** (`GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`), for each project and above all of them. In this
 order: how it stands, in one sentence; the open questions; what there is to look at; who is at work, on which ticket, with the last thing that they said; what is new since the
 person was here last (a pause of half an hour ends a visit). No model writes any of it. Each number is taken from where it is counted: the points from the log of
-[0032](0032-one-log-and-the-rules-of-counting.md), the questions from the list of point 2. `?at=` gives a moment that is over: what was proven, asked and in work then. The
-component `Home.svelte` gets all of it from outside and asks nobody, so that whoever shows an earlier moment gives it that one, and then nothing can be pressed there.
+[0032](0032-one-log-and-the-rules-of-counting.md), the questions from the list of point 2. `?at=` gives a moment that is over: what was proven, asked and in work then, looked
+up in the course of [0037](0037-every-moment-of-a-project.md), so that Home and the chart cannot say two things. While nobody has sized a ticket it counts tickets. The component `Home.svelte` gets all of it from outside and asks nobody, so that whoever shows an earlier moment gives it that one, and then nothing can be pressed there.
 
-**9. The page does not wait for the Git server.** It gets what was read last at once, a third of a second later at most, and an event when there is something newer. When the
-server is silent for more than two minutes the page says of when the tickets are.
+**9. The page does not wait for the Git server.** It gets what is known at once, and the event `course` when there is something newer. When the server gives nothing, the page
+says so, and of when the tickets are.
 
 **10. Who asks an agent at work gets a first answer within ten seconds.** An agent in the middle of a step reads nothing, and that can take a quarter of an hour. The daemon
 puts together what it knows: the ticket, the last thing that the agent said, the tickets of the project, what it told the person before, and how long its steps take, measured at

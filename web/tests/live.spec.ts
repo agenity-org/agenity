@@ -6,7 +6,8 @@ import { MICROPHONE, numbered, silence, voice, withVoice } from "./browser-voice
 import { paleTexts } from "./contrast";
 import { openSettings } from "./page";
 import { louder } from "../src/lib/arriving.js";
-import { breaths, sentences, wav } from "../src/lib/speech.js";
+import { sentences, wav } from "../src/lib/speech.js";
+import { breaths } from "../src/lib/spoken.js";
 
 let api: StandIn;
 let sent: string[];

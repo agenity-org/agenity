@@ -421,8 +421,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	rt.KeepLog(ledger.Open(store.Ledger())) // before anybody works
+	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, stateDir, runFlagListen, mcpListen, runFlagDirectListen)
+	if rounds != nil {
+		mcpSrv.Rounds = rounds
+	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
@@ -517,6 +521,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
+		if rounds != nil {
+			rs.Rounds = rounds
+			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
+		}
 		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
@@ -748,6 +756,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
+	if rounds != nil {
+		go rounds.Run(shepCtx)
+	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
 	}

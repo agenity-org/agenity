@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -53,10 +54,11 @@ type Host struct {
 	Stuck  bool              // no pull request can be merged
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
-	Wait   func()            // each answer begins after it
+	Bare   bool              // the repository has no commit yet
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
 	Guarded bool
 
+	held   atomic.Value // see Hold
 	mu     sync.Mutex
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
@@ -151,6 +153,9 @@ func (h *Host) Fail(status int) {
 	h.down = status
 }
 
+// Hold keeps each answer back until a channel is closed, nil for not any more.
+func (h *Host) Hold(until <-chan struct{}) { h.held.Store(until) }
+
 func (h *Host) label(name string) int {
 	at := slices.IndexFunc(h.labels, func(l string) bool { return strings.EqualFold(l, name) })
 	if at < 0 {
@@ -193,8 +198,8 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.Wait != nil {
-		h.Wait()
+	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
+		<-until
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -250,6 +255,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && token != h.Token {
 		a.no(403)
+		return
+	}
+	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
+		a.say(201, map[string]any{"id": 1})
 		return
 	}
 	if h.answerFile(a, r, rest, sent) {

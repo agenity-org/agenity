@@ -101,6 +101,8 @@ export async function standIn() {
     forYouNo: '', // why an answer does not go out
     shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
     kept: [] as any[], // for the person themselves
+    roundLogs: {} as Record<string, string>, // of the checks after each push
+    course: {} as Record<string, any>, // how it stood at each moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -152,6 +154,7 @@ export async function standIn() {
       s.news();
     },
     /** Says to every open page that there is something new. */
+    courseNews: () => ticks.forEach((r) => r.write('event: course\ndata: {}\n\n')),
     news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
     /** Agenity itself opens the chat with this agent. */
     opensChat: (agent: string) => ticks.forEach((r) => r.write(`event: connect\ndata: ${JSON.stringify({ kind: 'connect', meta: { agent } })}\n\n`)),
@@ -440,8 +443,12 @@ export async function standIn() {
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(s.skillFit);
     }
+    const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
+    if (run) return json(s.course[run] ?? { cards: [], course: { at: [], lines: {}, ways: [] } });
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
+    if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },

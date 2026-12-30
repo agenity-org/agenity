@@ -9,7 +9,7 @@ is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
 |---|---|
 | `src/app/` | The screens; a file is an address |
 | `src/store.ts` | What the phone knows, and every question to Agenity |
-| `src/voice/` | The conversation aloud, with the ear and the voice of the phone |
+| `src/voice/` | The conversation aloud: the ear and the voice of Agenity, and those of the phone |
 | `src/line/`, `modules/agenity-core/` | The door to `mobile/core` |
 | `modules/agenity-core/android/…/Closed.kt` | Messages on Android while the app is closed ([ADR 0022](../../docs/adr/0022-a-closed-phone-waits-for-a-bell.md)) |
 | `tests/` | The screens in a browser, against a stand-in for Agenity |

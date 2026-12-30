@@ -77,17 +77,17 @@ func TestTheDaemonKeepsTheLog(t *testing.T) {
 	ask(http.MethodPost, "/git-providers", fmt.Sprintf(`{"kind":"gitea","repo_url":%q,"token":%q}`, git.URL, git.Token), nil)
 	ask(http.MethodPost, "/sessions", fmt.Sprintf(`{"name":"ada","agent":"claude-code","team":"shop","cwd":%q}`, work), nil)
 
-	var got struct{ Series *ledger.State }
+	var got struct{ Days []ledger.Day }
 	left := func(want int) {
 		t.Helper()
 		for limit := time.Now().Add(60 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			got.Series = nil
-			ask(http.MethodGet, "/teams/shop/progress", "", &got)
-			if s := got.Series; s != nil && len(s.Days) == 1 && s.Days[0].Scope == 3 && s.Days[0].Left == want {
+			got.Days = nil
+			ask(http.MethodGet, "/teams/shop/course", "", &got)
+			if len(got.Days) == 1 && got.Days[0].Scope == 3 && got.Days[0].Left == want {
 				return
 			}
 			if time.Now().After(limit) {
-				t.Fatalf("%d are not left: %+v\n%s", want, got.Series, d.output())
+				t.Fatalf("%d are not left: %+v\n%s", want, got.Days, d.output())
 			}
 		}
 	}

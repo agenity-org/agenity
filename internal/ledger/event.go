@@ -60,6 +60,9 @@ const (
 	ReviewPassed   Kind = "review.passed"
 	ReviewReturned Kind = "review.returned"
 
+	RoundGreen Kind = "round.green" // a push passed its round of checks. It can belong to no ticket
+	RoundRed   Kind = "round.red"   // How: the step that failed
+
 	DeployDone     Kind = "deploy.done" // Tickets
 	DeployFailed   Kind = "deploy.failed"
 	DeployRestored Kind = "deploy.restored"
@@ -79,7 +82,7 @@ const (
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true,
-	WorkStarted: true, WorkHandedOver: false, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true,
+	WorkStarted: true, WorkHandedOver: false, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofPassed: true, ProofFailed: true,
 	SprintOpened: false, SprintAdded: true, SprintRemoved: true, SprintClosed: false,
 	TokensUsed: false, LimitReached: false, LimitReset: false,

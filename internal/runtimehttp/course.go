@@ -1,0 +1,101 @@
+package runtimehttp
+
+import (
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// card is what a person reads of a ticket. The log has only its number.
+type card struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url,omitempty"`
+}
+
+// repoOf is the repository of a project, "" when it has none, and the names of its agents.
+func (s *Server) repoOf(team string) (repo string, names []string) {
+	for _, a := range s.rt.Raci(team).Who[1:] {
+		names = append(names, a.Name)
+		if is, runs := s.rt.Standing(a.Name); runs && repo == "" { // the lead is the first
+			repo = s.rt.TicketRepo(is)
+		}
+	}
+	return repo, names
+}
+
+// teamCourse answers GET /api/v1/teams/{name}/course: the project at every moment since its first
+// ticket, and each of its days (docs/adr/0037). The page only looks things up in it. It is what the
+// log knows, so it does not wait for the Git server; when there is news, the stream of events says
+// "course". ?zone= says where a day ends.
+func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
+	repo, _ := s.repoOf(team)
+	answer := struct {
+		Repo   string     `json:"repo,omitempty"`
+		Server string     `json:"server,omitempty"` // as a person calls it
+		Error  string     `json:"error,omitempty"`  // why it does not show the tickets now
+		AsOf   *time.Time `json:"as_of,omitempty"`  // and when it did the last time
+		Cards  []card     `json:"cards"`
+		*ledger.State
+	}{Repo: repo, Cards: []card{}}
+	if repo != "" {
+		is, err := s.Scribe.Known(r.Context(), repo, false, time.Now().In(zone(r)))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The log of this project cannot be read now."})
+			return
+		}
+		if b, err := board.Open(s.rt.StateDir(), repo); err == nil {
+			answer.Server = b.Server
+		}
+		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
+			answer.AsOf = &is.AsOf
+		}
+		for _, i := range is.Issues {
+			answer.Cards = append(answer.Cards, card{i.Number, i.Title, i.URL})
+		}
+	}
+	writePacked(w, r, answer)
+}
+
+// writePacked answers with JSON that can be long: packed where the asker can read that, and with
+// nothing at all when they have the same already.
+func writePacked(w http.ResponseWriter, r *http.Request, v any) {
+	text, err := json.Marshal(v)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	is := fmt.Sprintf(`"%x"`, sha256.Sum256(text))[:26] + `"`
+	h := w.Header()
+	h.Set("ETag", is)
+	h.Set("Cache-Control", "private, no-cache") // the browser keeps it, and asks each time whether it is still so
+	h.Set("Vary", "Accept-Encoding")
+	if strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == is { // a proxy that packs makes it a weak one
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", "application/json")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || len(text) < 2<<10 {
+		_, _ = w.Write(text)
+		return
+	}
+	h.Set("Content-Encoding", "gzip")
+	z, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	_, _ = z.Write(text)
+	_ = z.Close()
+}
+
+// followCourses wakes the pages that are open when something is new in a project.
+func (s *Server) followCourses() {
+	if s.Scribe != nil {
+		s.Scribe.OnNews(func(project string) { s.courses.notify(runtime.RepoAddress(project)) })
+	}
+}

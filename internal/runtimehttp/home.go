@@ -54,8 +54,9 @@ type homeInShort struct {
 	ForYou   int    `json:"for_you"`
 	AtWork   int    `json:"at_work"`
 	ToLookAt int    `json:"to_look_at"`
-	Proven   int    `json:"proven"` // points
+	Proven   int    `json:"proven"`
 	Of       int    `json:"of"`
+	Unit     string `json:"unit"` // "points", or "tickets" while nobody has sized one
 }
 
 type worksNow struct {
@@ -109,11 +110,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	past := r.URL.Query().Has("at")
 	if past {
 		then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
-		if err != nil || then.After(at) {
+		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "at is a moment that is over, like 2027-01-10T14:30:00Z."})
 			return
 		}
-		at = then.In(at.Location())
+		if then.Before(at) { // the clock of a browser can be ahead
+			at = then.In(at.Location())
+		}
 	}
 	agents := s.whoIsWhere()
 	all := s.itsTeams(agents)
@@ -177,7 +180,8 @@ type aProject struct {
 	work       []worksNow
 	issues     []board.Issue // for their titles, columns and ends
 	read       time.Time     // when the server has given them
-	counted    ledger.Day    // as the log has it, see ledger.Fold
+	silent     bool          // it does not answer now
+	counted    ledger.Lines  // as the log has it, see ledger.Fold
 	repo       string
 	last       time.Time // the newest word of an agent
 }
@@ -223,7 +227,8 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	}
 	tickets := map[string]*homeTicket{}
 	for _, p := range projects {
-		short := homeInShort{Name: p.name, Lead: p.lead, ForYou: count(h.Questions, p.name), AtWork: len(p.work), ToLookAt: count(h.Look, p.name), Proven: p.counted.Proven, Of: p.counted.Scope}
+		short := homeInShort{Name: p.name, Lead: p.lead, ForYou: count(h.Questions, p.name), AtWork: len(p.work), ToLookAt: count(h.Look, p.name)}
+		short.Proven, short.Of, short.Unit = howFar(p.counted)
 		if past {
 			short.Says = howItStood(p, short.ForYou)
 		} else {
@@ -239,14 +244,17 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			}
 		}
 		if !all {
-			h.homeInShort, h.Guessed, h.Read = short, p.counted.Guessed, p.read
+			h.homeInShort, h.Read = short, p.read
+			if short.Unit == "points" {
+				h.Guessed = p.counted.Guessed
+			}
 			switch {
 			case p.repo == "":
 				h.Tickets = "none"
+			case p.silent && p.counted.Scope > 0 && !past:
+				h.Tickets = "old"
 			case p.read.IsZero():
 				h.Tickets = "not read"
-			case !past && now.Sub(p.read) > 2*time.Minute:
-				h.Tickets = "old"
 			}
 		}
 	}
@@ -314,18 +322,15 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	}
 	var holds map[int]string
 	if p.repo != "" {
-		p.issues, p.read = s.ticketsNear(ctx, p.repo)
-		at := s.rt.PersonsClock()
+		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock())
+		p.issues, p.read, p.silent = is.Issues, is.AsOf, err != nil || is.Said != ""
+		at := len(is.Course.Moments) - 1
 		if then != nil {
-			at = *then
+			at = is.Course.At(*then)
+			p.work = s.workedThen(team, p.lead, p.issues, is.Course, at)
 		}
-		is, works, err := s.Scribe.At(ctx, p.repo, at)
-		if err == nil && len(is.Days) > 0 {
-			p.counted = is.Days[len(is.Days)-1]
-		}
-		if then != nil {
-			p.work = s.workedThen(team, p.lead, p.issues, works)
-			return p
+		if at >= 0 {
+			p.counted = is.Course.Moments[at].Lines
 		}
 		holds = s.rt.TicketHolders(p.repo)
 	}
@@ -369,20 +374,40 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	return p
 }
 
-// workedThen is who was at which ticket, also who is gone since. Titles are those of today: the log has none.
-func (s *Server) workedThen(team, lead string, issues []board.Issue, works map[string]board.Worked) (all []worksNow) {
-	for name, on := range works {
-		if is, known := s.rt.Standing(name); known && is.Team != team {
+// workedThen is who was at which ticket at a moment of the project, also who is gone since: the last one
+// that each of them had begun. Titles are those of today, for the log has none.
+func (s *Server) workedThen(team, lead string, issues []board.Issue, c ledger.Course, at int) (all []worksNow) {
+	newest := map[string]worksNow{}
+	for _, w := range c.Ways {
+		now := w.At(at)
+		if now.Place != ledger.InWork || now.Who == "" {
+			continue
+		}
+		if is, known := s.rt.Standing(now.Who); known && is.Team != team {
 			continue // another project with the same repository
 		}
-		one := worksNow{Name: name, Team: team, Lead: name == lead, Ticket: &homeTicket{Number: on.Ticket}, Since: on.Since}
-		if i := slices.IndexFunc(issues, func(i board.Issue) bool { return i.Number == on.Ticket }); i >= 0 {
-			one.Ticket = &homeTicket{on.Ticket, issues[i].Title, issues[i].URL}
+		began := now.From
+		for _, step := range w.Steps { // a new size in between is no new beginning
+			if step.Place != ledger.InWork || step.Who != now.Who {
+				began = -1
+			} else if began < 0 {
+				began = step.From
+			}
+			if step.From == now.From {
+				break
+			}
 		}
-		all = append(all, one)
+		one := worksNow{Name: now.Who, Team: team, Lead: now.Who == lead, Ticket: &homeTicket{Number: w.Number}, Since: c.Moments[began].Event.At}
+		if i := slices.IndexFunc(issues, func(i board.Issue) bool { return i.Number == w.Number }); i >= 0 {
+			one.Ticket = &homeTicket{w.Number, issues[i].Title, issues[i].URL}
+		}
+		if had, is := newest[now.Who]; !is || one.Since.After(had.Since) {
+			newest[now.Who] = one
+		}
 	}
-	slices.SortFunc(all, func(a, b worksNow) int { return a.Since.Compare(b.Since) })
-	return all
+	return slices.SortedFunc(maps.Values(newest), func(a, b worksNow) int {
+		return cmp.Or(a.Since.Compare(b.Since), strings.Compare(a.Name, b.Name))
+	})
 }
 
 // asNews is what a person reads later of something that an agent has told them. A question that they
@@ -417,9 +442,19 @@ func onceEach(all []news) []news {
 
 // ─── how it stands, in one sentence ──────────────────────────────
 
-// far is how much of a project is proven, as the log counts it.
+// howFar is how much is proven, and of how much. While nobody has sized a ticket the tickets are counted:
+// the log takes each one for as big as the others, and nobody has said those points.
+func howFar(c ledger.Lines) (proven, of int, unit string) {
+	if c.Tickets > 0 && c.Guessed == c.Scope {
+		return c.Done, c.Tickets, "tickets"
+	}
+	return c.Proven, c.Scope, "points"
+}
+
+// far is that in words.
 func (p aProject) far() string {
 	c := p.counted
+	proven, of, unit := howFar(c)
 	switch {
 	case p.repo != "" && p.read.IsZero() && c.Scope == 0:
 		return "The tickets cannot be read now"
@@ -427,12 +462,12 @@ func (p aProject) far() string {
 		return "The tickets are not counted yet"
 	case c.Scope == 0:
 		return "There is no ticket yet"
-	case c.Scope == 1:
-		return fmt.Sprintf("%d of 1 point is proven", c.Proven)
+	case of == 1:
+		return fmt.Sprintf("%d of 1 %s is proven", proven, strings.TrimSuffix(unit, "s"))
 	case c.Left == 0:
-		return fmt.Sprintf("All %d points are proven", c.Scope)
+		return fmt.Sprintf("All %d %s are proven", of, unit)
 	}
-	return fmt.Sprintf("%d of %d points are proven", c.Proven, c.Scope)
+	return fmt.Sprintf("%d of %d %s are proven", proven, of, unit)
 }
 
 func howItStands(p aProject, forYou int, now time.Time) string {
@@ -500,75 +535,4 @@ func howLong(d time.Duration) string {
 		return fmt.Sprint(int(d.Hours()), " hours")
 	}
 	return fmt.Sprint(int(d.Hours()/24), " days")
-}
-
-// ─── the tickets, without asking the Git server for each look ────
-
-const (
-	ticketsFresh = 20 * time.Second       // as board.Scribe has it, which is asked together with them
-	ticketsWait  = 3 * time.Second        // for the first ones
-	ticketsSoon  = 300 * time.Millisecond // later: the page gets those of before, and hears when there are newer ones
-	ticketsTake  = 30 * time.Second
-)
-
-// ticketRead are the tickets of one repository, as they were a moment ago.
-type ticketRead struct {
-	mu     sync.Mutex
-	tried  time.Time
-	read   time.Time // when the server has answered last
-	issues []board.Issue
-	asks   chan struct{} // closed when the one who asks now is back
-	late   bool          // somebody has got the older ones meanwhile
-}
-
-// ticketsNear are the tickets of a repository, and when they were read, never if that is zero. Many
-// pages ask at once, and one of them asks the Git server. The log hears of the same news.
-func (s *Server) ticketsNear(ctx context.Context, repo string) (issues []board.Issue, read time.Time) {
-	kept, _ := s.tickets.LoadOrStore(repo, &ticketRead{})
-	t := kept.(*ticketRead)
-	t.mu.Lock()
-	if t.asks == nil && time.Since(t.tried) > ticketsFresh {
-		t.asks = make(chan struct{})
-		go s.asksForTickets(context.WithoutCancel(ctx), repo, t)
-	}
-	asks, wait := t.asks, ticketsWait
-	if !t.read.IsZero() {
-		wait = ticketsSoon
-	}
-	t.mu.Unlock()
-	if asks != nil {
-		select {
-		case <-asks:
-		case <-time.After(wait):
-		case <-ctx.Done():
-		}
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.late = t.asks != nil
-	return t.issues, t.read
-}
-
-func (s *Server) asksForTickets(ctx context.Context, repo string, t *ticketRead) {
-	ctx, cancel := context.WithTimeout(ctx, ticketsTake)
-	defer cancel()
-	var log sync.WaitGroup
-	log.Go(func() { _, _ = s.Scribe.State(ctx, repo, time.Now()) }) // it asks the server for what the log lacks
-	var found []board.Issue
-	b, err := board.Open(s.rt.StateDir(), repo)
-	if err == nil {
-		found, _, err = b.List(ctx, "all")
-	}
-	log.Wait()
-	t.mu.Lock()
-	if t.tried = time.Now(); err == nil {
-		t.issues, t.read = found, t.tried
-	}
-	late := t.late && err == nil
-	close(t.asks)
-	t.asks, t.late = nil, false
-	t.mu.Unlock()
-	if late && s.transcripts != nil {
-		s.transcripts.notify(allTeams)
-	}
 }

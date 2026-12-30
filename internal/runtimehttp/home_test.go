@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,42 +207,42 @@ func TestTheFirstPageOfAMomentThatIsOver(t *testing.T) {
 	if now := h.home(h.firstPage(), ""); now.Past || now.ForYou != 0 || len(now.Work) != 1 || now.Work[0].Name != "ann" {
 		t.Errorf("now: %+v", now)
 	}
-	for _, wrong := range []string{"yesterday", time.Now().Add(time.Hour).Format(time.RFC3339)} {
-		if rec := h.ask(h.firstPage().ServeHTTP, http.MethodGet, "/api/v1/home?at="+url.QueryEscape(wrong), nil); rec.Code != 400 {
-			t.Errorf("%s: %d", wrong, rec.Code)
+	if rec := h.ask(h.firstPage().ServeHTTP, http.MethodGet, "/api/v1/home?at=yesterday", nil); rec.Code != 400 {
+		t.Errorf("yesterday: %d", rec.Code)
+	}
+	if got := at(time.Now().Add(time.Hour)); !got.Past || got.Now.After(time.Now()) || got.ForYou != 0 || got.Proven != 5 {
+		t.Errorf("by a clock that is ahead: %+v", got.homeInShort)
+	}
+	// The same numbers as in the course that the chart shows, at each of its moments.
+	is, err := h.person.Scribe.Known(t.Context(), git.Repo(), true, time.Now())
+	if err != nil || len(is.Course.Moments) < 5 {
+		t.Fatal(err, len(is.Course.Moments))
+	}
+	seen := map[string]bool{}
+	for i, m := range is.Course.Moments {
+		if i+1 < len(is.Course.Moments) && is.Course.Moments[i+1].At.Equal(m.At) {
+			continue // more happened at this instant
 		}
+		got := at(m.At)
+		proven, of, unit := howFar(m.Lines)
+		if got.Proven != proven || got.Of != of || got.Unit != unit || (len(got.Work) > 0) != (m.Work > 0) {
+			t.Errorf("%s: %d of %d %s, and %d at work; the chart has %+v", m.At, got.Proven, got.Of, got.Unit, len(got.Work), m.Lines)
+		}
+		seen[fmt.Sprint(m.Proven, "/", m.Scope, " ", m.Work)] = true
+	}
+	if len(seen) < 3 {
+		t.Errorf("that says little, for there were only %v", seen)
 	}
 }
 
 // A Git server that is slow or silent does not hold up the page: it shows what is known, and says so.
 func TestTheFirstPageWithoutTheGitServer(t *testing.T) {
-	h, git, _ := aShop(t)
-	var slow atomic.Bool
-	answers := make(chan struct{})
-	git.Wait = func() {
-		if slow.Load() {
-			<-answers
-		}
-	}
+	h, git, log := aShop(t)
 	git.Fail(503)
 	if got := h.home(h.firstPage(), ""); got.Tickets != "not read" || !strings.HasPrefix(got.Says, "The tickets cannot be read now") {
 		t.Errorf("never read: %q %q", got.Tickets, got.Says)
 	}
 	git.Fail(0)
-	kept, _ := h.person.tickets.Load(git.Repo())
-	read := kept.(*ticketRead)
-	again := func(ago time.Duration) {
-		read.mu.Lock()
-		defer read.mu.Unlock()
-		read.tried = time.Now().Add(-ago)
-		if !read.read.IsZero() {
-			read.read = read.tried
-		}
-	}
-	again(time.Minute)
-	if got := h.home(h.firstPage(), ""); got.Tickets != "" || got.Says != "The tickets are not counted yet, and nobody is at work now." {
-		t.Errorf("read, and the log has not asked yet: %q %q", got.Tickets, got.Says)
-	}
 	if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
 		t.Fatal(err)
 	}
@@ -251,28 +250,46 @@ func TestTheFirstPageWithoutTheGitServer(t *testing.T) {
 		t.Fatalf("read: %q %q", got.Tickets, got.Says)
 	}
 	git.Fail(503)
-	again(10 * time.Minute)
+	if h.person.Scribe.Read(t.Context(), git.Repo()) == nil {
+		t.Fatal("the server is down")
+	}
 	got := h.home(h.firstPage(), "")
 	if got.Tickets != "old" || got.Read.IsZero() || got.Says != "5 of 10 points are proven, and nobody is at work now." {
 		t.Errorf("silent since: %q %v %q", got.Tickets, got.Read, got.Says)
 	}
 
-	// One that takes long: the page has the older ones at once, and hears when the new ones are there.
+	// Agenity has begun again, and the server takes long: the page has what the log knows at once, and hears when the rest is there.
 	git.Fail(0)
-	slow.Store(true)
-	again(time.Minute)
-	news, stop := h.person.transcripts.subscribe(allTeams)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
+	h.person.followCourses()
+	news, stop := h.person.courses.subscribe(allTeams)
 	defer stop()
+	answers := make(chan struct{})
+	git.Hold(answers)
 	began := time.Now()
-	h.home(h.firstPage(), "")
-	if took := time.Since(began); took > 2*time.Second {
-		t.Errorf("the page waited %s for the Git server", took)
+	got = h.home(h.firstPage(), "")
+	if took := time.Since(began); took > 2*time.Second || got.Of != 10 || got.Tickets != "not read" {
+		t.Errorf("after %s: %d, %q", took, got.Of, got.Tickets)
 	}
 	close(answers)
 	select {
 	case <-news:
 	case <-time.After(10 * time.Second):
-		t.Error("nobody says that the new tickets are there")
+		t.Fatal("nobody says that the new tickets are there")
+	}
+	if got = h.home(h.firstPage(), ""); got.Tickets != "" || got.Read.IsZero() {
+		t.Errorf("and then: %q %v", got.Tickets, got.Read)
+	}
+}
+
+// While nobody has sized a ticket nobody has said a point: Home counts the tickets. The log takes each for 2.
+func TestTheFirstPageCountsTicketsThatNobodyHasSized(t *testing.T) {
+	h, git, _ := aShop(t)
+	git.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"type/story"} })
+	git.Edit(2, func(i *boardtest.Issue) { i.Labels = []string{"type/bug"} })
+	got := h.home(h.firstPage(), "")
+	if got.Says != "1 of 3 tickets are proven, and nobody is at work now." || got.Proven != 1 || got.Of != 3 || got.Unit != "tickets" || got.Guessed != 0 {
+		t.Errorf("%q, %d of %d %s, %d guessed", got.Says, got.Proven, got.Of, got.Unit, got.Guessed)
 	}
 }
 
@@ -281,7 +298,7 @@ func TestHowAProjectStands(t *testing.T) {
 	read := aProject{repo: "r", read: now, agents: 2}
 	with := func(proven, scope int, change func(*aProject)) aProject {
 		p := read
-		p.counted = ledger.Day{Proven: proven, Scope: scope, Left: scope - proven}
+		p.counted = ledger.Lines{Proven: proven, Scope: scope, Left: scope - proven, Tickets: scope}
 		if change != nil {
 			change(&p)
 		}
@@ -301,6 +318,8 @@ func TestHowAProjectStands(t *testing.T) {
 		"All 32 points are proven.":                                                       {with(32, 32, nil), 0},
 		"There is no ticket yet, and one agent is at work.":                               {with(0, 0, work(1)), 0},
 		"The tickets cannot be read now, and nobody is at work now.":                      {aProject{repo: "r", agents: 1}, 0},
+		"The tickets are not counted yet, and nobody is at work now.":                     {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
+		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
 		if got := howItStands(one.p, one.forYou, now); got != want {
 			t.Errorf("%q, want %q", got, want)

@@ -1,0 +1,90 @@
+// The course of a project: how it stood at each moment since its first ticket. The daemon counts
+// (internal/ledger, docs/adr/0037) and gives all moments in one answer, GET /api/v1/teams/{name}/course.
+// Here they are only looked up: nothing in this file knows what a point or a proof is.
+
+/** The answer, unpacked: each line is there written as differences from one moment to the next. */
+export function unpack(answer) {
+  const c = answer?.course ?? {}, n = c.at?.length ?? 0;
+  const running = (list, first = 0) => { const all = new Float64Array(n); let is = first; for (let i = 0; i < n; i++) all[i] = is += list?.[i] ?? 0; return all; };
+  const at = running(c.at, c.from ?? 0).map((s) => s * 1000);
+  const lines = Object.fromEntries(Object.entries(c.lines ?? {}).map(([name, list]) => [name, running(list)]));
+  const late = new Map();
+  for (let i = 0; i < (c.late?.length ?? 0); i += 2) late.set(c.late[i], c.late[i + 1] * 1000);
+  const cards = new Map((answer?.cards ?? []).map((k) => [k.number, k]));
+  const who = (i) => ({ name: c.names[i]?.[0] ?? '', model: c.names[i]?.[1] ?? '' });
+  const tickets = (c.ways ?? []).map(([number, type, ...rest]) => {
+    const steps = [];
+    let from = 0;
+    for (let i = 0; i < rest.length; i += 6) {
+      from += rest[i];
+      steps.push({ from, place: c.places[rest[i + 1]], points: rest[i + 2], guessed: !!rest[i + 3], back: rest[i + 4], ...who(rest[i + 5]) });
+    }
+    return { number, type: c.types[type] || 'story', title: cards.get(number)?.title ?? '', url: cards.get(number)?.url ?? '', steps };
+  });
+  return {
+    many: n, at, lines, tickets, days: answer?.days ?? [], error: answer?.error ?? '', asOf: answer?.as_of ? +new Date(answer.as_of) : 0,
+    server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated, ends: answer?.ends ?? null,
+    byNumber: new Map(tickets.map((t) => [t.number, t])),
+    /** What happened at a moment. */
+    event: (i) => ({ i, at: at[i], happened: at[i] - (late.get(i) ?? 0), kind: c.kinds[c.kind[i]], ticket: c.ticket[i], byPerson: c.by[i] === 1, ...who(c.by[i]) }),
+  };
+}
+
+/** The place of the last one that is not after `t`, -1 when all are. */
+export function last(list, t, of = (x) => x) {
+  let a = 0, b = list.length;
+  while (a < b) { const m = (a + b) >> 1; if (of(list[m]) <= t) a = m + 1; else b = m; }
+  return a - 1;
+}
+
+/** The moment that counts at a time, by its place. 0 or nothing for the time is now. */
+export const momentAt = (course, t) => (t ? last(course.at, t) : course.many - 1);
+
+/** How the lines stood at a moment. */
+export const linesAt = (course, i) => Object.fromEntries(Object.entries(course.lines).map(([name, list]) => [name, i < 0 ? 0 : list[i]]));
+
+/** How a ticket stood at a moment, null when it was not there. */
+export function stoodAt(ticket, i) {
+  const n = last(ticket.steps, i, (s) => s.from);
+  return n < 0 || !ticket.steps[n].place ? null : ticket.steps[n];
+}
+
+/** All tickets that were there at a moment, as they stood. */
+export function ticketsAt(course, i) {
+  const all = [];
+  for (const t of course.tickets) { const s = stoodAt(t, i); if (s) all.push({ ...t, ...s, since: course.at[s.from] }); }
+  return all;
+}
+
+/** Since when a ticket has been where it stands at a moment. A change of its size is no new place. */
+export function sinceWhen(course, ticket, i) {
+  let n = last(ticket.steps, i, (s) => s.from);
+  if (n < 0) return 0;
+  while (n > 0 && ticket.steps[n - 1].place === ticket.steps[n].place) n--;
+  return course.at[ticket.steps[n].from];
+}
+
+/**
+ * A line with at most a few points for each pixel, for one that has 50,000: of each pixel the first,
+ * the lowest, the highest and the last, so it looks the same as with all of them.
+ * Gives [[x, value]] in order, x from 0 to `wide`; the value holds until the next x.
+ */
+export function thinned(course, list, x, wide) {
+  const out = [];
+  let n = 0, value = 0, px = -1, low = 0, high = 0, lowFirst = true, from = 0;
+  const flush = () => {
+    if (px < 0) return;
+    out.push([px, from]);
+    if (low < Math.min(from, value) || high > Math.max(from, value)) out.push(...(lowFirst ? [[px, low], [px, high]] : [[px, high], [px, low]]));
+    if (value !== out.at(-1)[1]) out.push([px, value]);
+  };
+  for (; n < course.many; n++) {
+    const at = Math.max(0, Math.min(wide, Math.round(x(course.at[n]))));
+    if (at !== px) { flush(); px = at; from = low = high = list[n]; lowFirst = true; }
+    value = list[n];
+    if (value < low) { low = value; lowFirst = false; }
+    if (value > high) { high = value; lowFirst = true; }
+  }
+  flush();
+  return out;
+}

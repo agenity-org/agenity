@@ -123,7 +123,7 @@ func (s *Server) ForPhones() http.Handler {
 	s.forYouRoutes(mux)
 	s.homeRoutes(mux)
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
-	for _, part := range []string{"messages", "progress", "raci"} {
+	for _, part := range []string{"messages", "course", "progress", "raci"} {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
 	mux.HandleFunc("GET /api/v1/events/stream", s.eventsStream)
