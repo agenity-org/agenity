@@ -169,7 +169,7 @@ func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	w := Where{Place: InBox, Kind: r.Site.Kind, Limits: limits, Cores: cores, Minutes: int(r.Limit / time.Minute), Most: is.MemoryMiB, MostDisk: is.DiskMiB,
 		Words: "Each check runs in a box of its own " + here + ".", Ran: "It ran in a box of its own " + here + "."}
 	for _, what := range is.NotLimited {
-		w.open = append(w.open, map[string]string{"cpu": "how much of the processor it uses", "memory": "how much memory it uses", "pids": "how many processes it starts"}[what])
+		w.open = append(w.open, map[string]string{"cpu": "how much of the processor a check uses", "memory": "how much memory a check uses", "pids": "how many processes a check starts"}[what])
 	}
 	return w
 }

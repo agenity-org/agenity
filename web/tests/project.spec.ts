@@ -176,11 +176,11 @@ for (const theme of ['light', 'dark']) {
 test('a check whose box waits for a computer of the cluster', async ({ page }, info) => {
   team();
   const why = 'No computer of the cluster has room for it now. It waits.';
-  api.progress.shop.checks = { rounds: [{ id: '4', repo: api.progress.shop.repo, branch: 'feat/basket', commit: '4'.repeat(40), agent: 'builder', tickets: [6], state: 'runs', step: 'tools', asked: NOW, waiting: { before: 0, why } }],
+  api.progress.shop.checks = { rounds: [{ id: '4', repo: api.progress.shop.repo, branch: 'feat/basket', commit: '4'.repeat(40), agent: 'builder', tickets: [6], state: 'runs', step: 'tools', asked: new Date(Date.parse(NOW) - 4 * 60_000).toISOString(), waiting: { before: 0, why } }],
     where: { place: 'box', kind: 'cluster', words: 'Each check runs in a box of its own in the cluster, because Agenity itself runs there.' } };
   await open(page, 'light');
   const row = page.getByTestId('checks').getByRole('listitem');
-  await expect(row).toContainText(why);
+  await expect(row).toHaveText(/^waits feat\/basket .*, #6 No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\.\s*$/);
   await expect(row).not.toContainText('tools');
   await page.getByTestId('checks').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('project-cluster.png') });
