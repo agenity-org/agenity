@@ -67,10 +67,11 @@ func refusedHook() []any {
 	return saidHook(map[string]any{"text": "${last_assistant_message}", "refused": "${error}"})
 }
 
-// hearsHook runs before Agenity itself hears a message, and Agenity does nothing with it. But Claude
-// Code connects its tool servers beside its start and asks its model whether they are there or not. A
-// hook that calls a tool waits, for as long as its timeout, until the server is connected and its tools
-// are known. Else the first answer can be that it sees no projects.
+// hearsHook runs before an agent hears a message, and Agenity does nothing with it. But Claude Code
+// connects its tool servers beside its start and asks its model whether they are there or not. A hook
+// that calls a tool waits, for as long as its timeout, until the server is connected and its tools are
+// known. Else the first answer of Agenity itself can be that it sees no projects, and a lead cannot
+// read what the person wrote.
 func hearsHook() []any {
 	return saidHook(map[string]any{"turn": "begins"})
 }
