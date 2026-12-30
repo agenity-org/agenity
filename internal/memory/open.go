@@ -57,6 +57,8 @@ func (k *Keeper) link(p Project, s persistence.MemorySource, place string) strin
 	}
 	name := strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F", " ", "%20").Replace(a.Name)
 	switch a.Kind {
+	case Change:
+		return home + cmp.Or(map[string]string{"gitlab": "/merge_requests/", "gitea": "/pulls/"}[server], "/pull/") + a.Name
 	case Commit:
 		return home + "/commit/" + a.Name
 	case File:
@@ -214,7 +216,7 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 	if !ok || len(ids) == 0 {
 		return nil, ErrNotHere
 	}
-	s, err := k.one(ctx, ids, a.Now())
+	s, err := k.one(ctx, ids, p.alias(a.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +350,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	if !ok || len(ids) == 0 {
 		return nil, ErrNotHere
 	}
-	s, err := k.one(ctx, ids, a.Now())
+	s, err := k.one(ctx, ids, p.alias(a.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +362,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 			return nil, err
 		}
 	}
-	down, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: alias(a.Now()), Kinds: kinds, Limit: mostLines})
+	down, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: p.alias(a.Now()), Kinds: kinds, Limit: mostLines})
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +372,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	// All that they name, in one question.
 	var addresses []string
 	for _, r := range slices.Concat(up, down) {
-		addresses = append(addresses, alias(r.Target)...)
+		addresses = append(addresses, p.alias(r.Target)...)
 		addresses = append(addresses, r.From)
 	}
 	slices.Sort(addresses)
@@ -383,7 +385,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 		by[s.Address] = s
 	}
 	thing := func(address string) (Thing, time.Time) {
-		for _, name := range alias(address) {
+		for _, name := range p.alias(address) {
 			if s, is := by[name]; is {
 				return k.thing(p, s), s.Changed
 			}

@@ -71,11 +71,24 @@ const (
 
 func New(o Options) *Keeper { return &Keeper{o: o, known: map[string]*known{}} }
 
+func (k *Keeper) project(address string, files []string) Project {
+	p := NewProject(address, files)
+	p.apart = k.o.Server != nil && k.o.Server(address) == "gitlab"
+	return p
+}
+
 func (k *Keeper) of(project string) *known {
+	k.mu.Lock()
+	n := k.known[project]
+	k.mu.Unlock()
+	if n != nil {
+		return n
+	}
+	first := &known{project: k.project(project, nil)}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.known[project] == nil {
-		k.known[project] = &known{project: NewProject(project, nil)}
+		k.known[project] = first
 	}
 	return k.known[project]
 }
@@ -133,7 +146,8 @@ func (k *Keeper) Read(ctx context.Context, project string) error {
 		return err
 	}
 	dir, commit, err := k.o.Mirror(ctx, project)
-	if err == nil {
+	silent := err != nil
+	if err == nil && commit != "" { // a repository without a commit has nothing to read
 		err = k.read(ctx, n, project, dir, was.Version, commit)
 	}
 	now := persistence.MemoryOrigin{Origin: Repository, Version: rulesNow + ":" + commit, Learned: time.Now()}
@@ -142,7 +156,10 @@ func (k *Keeper) Read(ctx context.Context, project string) error {
 			return err
 		}
 		now = was
-		now.Said = err.Error()
+		now.Said = "It could not be read. The log of Agenity says why."
+		if silent {
+			now.Said = err.Error()
+		}
 	}
 	if err := k.o.Store.SetOrigin(context.WithoutCancel(ctx), project, now); err != nil {
 		return err
@@ -163,7 +180,7 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	for i, f := range files {
 		names[i] = f.name
 	}
-	p := NewProject(project, names)
+	p := k.project(project, names)
 	set := func() {
 		n.mu.Lock()
 		n.project, n.dir, n.commit = p, dir, commit
@@ -309,7 +326,25 @@ type Talk struct {
 	Text     string
 	Link     string
 	Changed  time.Time
+	Version  string // of what the server has; the same is not given again
 	Comments []Said
+}
+
+// Address is where it is found.
+func (t Talk) Address() string { return Address{Kind: t.Kind, Name: fmt.Sprint(t.Number)}.Now() }
+
+// Talks are the versions of the tickets and pull requests that are here, by their address.
+func (k *Keeper) Talks(ctx context.Context, project string) (map[string]string, error) {
+	ids, err := k.everything(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	all, err := k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{Kinds: []string{Ticket, Change}})
+	versions := map[string]string{}
+	for _, s := range all {
+		versions[s.Address] = s.Version
+	}
+	return versions, err
 }
 
 // Said is a comment. Its time is its name: a Git server gives the newest ones without a number.
@@ -368,5 +403,5 @@ func talkSource(p Project, t Talk) persistence.MemorySource {
 	if len(pieces) == 0 {
 		pieces = []piece{{place: "text", body: t.Title}}
 	}
-	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number)}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
+	return source(p, Address{Kind: t.Kind, Name: fmt.Sprint(t.Number), Version: t.Version}, t.Kind, clean(t.Title), t.Link, strings.Join(whole, "\n\n"), pieces, t.Changed, time.Now(), persistence.Everybody)
 }

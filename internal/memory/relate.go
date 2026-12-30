@@ -26,6 +26,9 @@ const (
 	Changes    = "changes"     // a commit and a file
 )
 
+// Kinds are all of them.
+var Kinds = []string{Replaces, ReplacedBy, BasedOn, Implements, Repeals, Refers, Changes}
+
 // States of a relation. More come with models and with persons who say yes or no.
 const Checked = "checked"
 
@@ -39,6 +42,7 @@ type Project struct {
 	Address string          // https://git.example.org/owner/name
 	files   map[string]bool // files and folders of the repository
 	numbers map[string]string
+	apart   bool // tickets and pull requests are counted each for themselves, as at a GitLab
 }
 
 // NewProject is a project with these files.
@@ -66,6 +70,7 @@ var (
 	filePath = regexp.MustCompile(`(?:[\w.@-]+/)+[\w.@-]*\w(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?`)
 	ticketNr = regexp.MustCompile(`(?:^|[\s(\[,;:/])#([1-9]\d{0,5})\b`)
 	adrNr    = regexp.MustCompile(`(?i)\b(?:ADR|record|decision)s?[ -]?#?(\d{1,4})\b|\((\d{4})\)`)
+	mergeNr  = regexp.MustCompile(`(?:^|[\s(\[,;:/])!([1-9]\d{0,5})\b`) // of a GitLab
 	reverts  = regexp.MustCompile(`(?i)\breverts commit ([0-9a-f]{7,40})\b`)
 
 	wholeNew  = regexp.MustCompile(`(?i)^[\s\W]*(?:supersedes|replaces)\W*$`)
@@ -278,6 +283,11 @@ func (p Project) pointers(of Address, text string) (found []pointer) {
 	}
 	for _, m := range ticketNr.FindAllStringSubmatchIndex(text, -1) {
 		add(m[2]-1, m[3], Address{Kind: Ticket, Name: text[m[2]:m[3]]}, "number")
+	}
+	if p.apart {
+		for _, m := range mergeNr.FindAllStringSubmatchIndex(text, -1) {
+			add(m[2]-1, m[3], Address{Kind: Change, Name: text[m[2]:m[3]]}, "number")
+		}
 	}
 	inOrder := make([]pointer, 0, len(found))
 	for _, f := range found {

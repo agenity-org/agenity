@@ -189,7 +189,7 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 		}
 	}
 	if len(answers) > 0 || len(named) > 0 || len(about) > 0 {
-		answers, err = k.relate(ctx, ids, answers, named, about, q.Kinds)
+		answers, err = k.relate(ctx, ids, p, answers, named, about, q.Kinds)
 		if err != nil {
 			return nil, err
 		}
@@ -205,7 +205,15 @@ func (k *Keeper) Search(ctx context.Context, who Reader, q Question) (*Answer, e
 
 // howNew says what was not asked, and when the rest was read.
 func (k *Keeper) howNew(ctx context.Context, who Reader, answer *Answer) error {
+	if who.Project == "" {
+		return nil
+	}
 	origins, err := k.o.Store.Origins(ctx, who.Project)
+	for _, from := range []string{Repository, Tickets} {
+		if !slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == from }) {
+			answer.Silent = append(answer.Silent, Silent{from, "It has not been read yet."})
+		}
+	}
 	for _, o := range origins {
 		if o.Said != "" {
 			answer.Silent = append(answer.Silent, Silent{o.Origin, o.Said})
@@ -407,7 +415,7 @@ func (k *Keeper) candidates(ctx context.Context, ids []int64, words []asked) (al
 
 // relate joins what the relations say with what the words have found: what several hits point to, what
 // is about the things that were named, and the decision that holds now before the one that it replaced.
-func (k *Keeper) relate(ctx context.Context, ids []int64, ranked []*found, named []Address, about, kinds []string) ([]*found, error) {
+func (k *Keeper) relate(ctx context.Context, ids []int64, p Project, ranked []*found, named []Address, about, kinds []string) ([]*found, error) {
 	ranked = ranked[:min(len(ranked), deep)]
 	by := map[int64]*found{}
 	points := map[int64]float64{}
@@ -426,7 +434,7 @@ func (k *Keeper) relate(ctx context.Context, ids []int64, ranked []*found, named
 	}
 	// Those that were named come first, in their order.
 	for i, a := range named {
-		at, err := k.one(ctx, ids, a.Now())
+		at, err := k.one(ctx, ids, p.alias(a.Now()))
 		if err != nil {
 			return nil, err
 		}
@@ -500,10 +508,8 @@ func (k *Keeper) relate(ctx context.Context, ids []int64, ranked []*found, named
 	return ranked, nil
 }
 
-// one is the source with an address, nil when it is not there. A Git server counts tickets and pull
-// requests together, and a text calls both #57.
-func (k *Keeper) one(ctx context.Context, ids []int64, address string) (*persistence.MemorySource, error) {
-	names := alias(address)
+// one is the first source that is there of these addresses, nil for none.
+func (k *Keeper) one(ctx context.Context, ids []int64, names []string) (*persistence.MemorySource, error) {
 	some, err := k.named(ctx, ids, names)
 	if err != nil || len(some) == 0 {
 		return nil, err
@@ -522,7 +528,12 @@ func (k *Keeper) named(ctx context.Context, ids []int64, addresses []string) ([]
 	return k.o.Store.Sources(ctx, ids, persistence.MemorySourceQuery{Addresses: addresses})
 }
 
-func alias(address string) []string {
+// alias are the addresses that a text can mean with one. Most Git servers count tickets and pull requests
+// together, and a text calls both #57.
+func (p Project) alias(address string) []string {
+	if p.apart {
+		return []string{address}
+	}
 	if n, is := strings.CutPrefix(address, Ticket+":"); is {
 		return []string{address, Change + ":" + n}
 	}

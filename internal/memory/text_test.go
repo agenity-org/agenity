@@ -187,6 +187,26 @@ func TestRelationsSayWhatStandsThere(t *testing.T) {
 	}
 }
 
+// A GitLab counts tickets and merge requests each for themselves: #7 is never !7.
+func TestNumbersOfAGitLab(t *testing.T) {
+	p := NewProject(shop, nil)
+	p.apart = true
+	_, pieces := markdown("Closes #7, see !7. Not!8")
+	var got []string
+	for _, r := range relations(p, Address{Kind: Commit, Name: "a7b7d26b9c01"}, pieces) {
+		got = append(got, r.Target)
+	}
+	if want := []string{"ticket:7", "change:7"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := p.alias("ticket:7"); !slices.Equal(got, []string{"ticket:7"}) {
+		t.Errorf("ticket 7 is also %v", got)
+	}
+	if got := NewProject(shop, nil).alias("ticket:7"); !slices.Equal(got, []string{"ticket:7", "change:7"}) {
+		t.Errorf("elsewhere ticket 7 is %v", got)
+	}
+}
+
 func TestTextsThatWantToBreakIt(t *testing.T) {
 	p := NewProject(shop, nil)
 	long := strings.Repeat("(", 20000) + strings.Repeat("a/", 20000) + strings.Repeat("#1 ", 20000)

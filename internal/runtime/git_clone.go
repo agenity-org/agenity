@@ -187,6 +187,12 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 // and git asks for it only for the server of the address; the logins that the
 // machine itself has are not used, because the agents would not have them.
 func gitFrom(address, user, password, grows string, limit time.Duration, args ...string) error {
+	_, err := gitAnswer(address, user, password, grows, limit, args...)
+	return err
+}
+
+// gitAnswer is gitFrom with what git said.
+func gitAnswer(address, user, password, grows string, limit time.Duration, args ...string) (string, error) {
 	g := gitRun{args: append([]string{"-c", "credential.helper="}, args...), grows: grows, limit: limit}
 	if password != "" {
 		l := gitLogin{address: address, user: user, password: password, variable: "AGENITY_GIT_CLONE"}
@@ -197,14 +203,14 @@ func gitFrom(address, user, password, grows string, limit time.Duration, args ..
 	}
 	said, err := g.run()
 	if err == nil {
-		return nil
+		return said, nil
 	}
 	if password != "" {
 		said = strings.ReplaceAll(said, password, "…")
 	}
 	refusal := gitRefusal(address, said, err, password != "")
 	fmt.Fprintf(os.Stderr, "runtime: git %s %s: %v\n%s\n", args[0], WithoutUser(address), err, said)
-	return refusal
+	return "", refusal
 }
 
 // cloneRefusal has plain words for a clone that did not take its place, too.

@@ -1,0 +1,91 @@
+package runtimehttp
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// teamMemory answers GET /api/v1/teams/{name}/memory and what lies below it: what the project of a
+// team knows (docs/adr/0036), for the page Library.
+//
+//	/memory                  what there is, from where, how new
+//	/memory/search?q=…       passages with their address; kind= and about= as often as needed
+//	/memory/open?id=…        a source, or the lines around a place in it
+//	/memory/related?id=…     what it rests on and what speaks of it
+func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part string) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	who := s.reader(r, team)
+	if s.Memory == nil || who.Project == "" {
+		if part == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"repo": "", "sources": []any{}, "newest": []any{}})
+			return
+		}
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This project has no repository at a Git server, so there is nothing to look in."})
+		return
+	}
+	asked := r.URL.Query()
+	limit, _ := strconv.Atoi(asked.Get("limit"))
+	limit = max(limit, 0)
+	var answer any
+	var err error
+	switch part {
+	case "":
+		var is *memory.Library
+		if is, err = s.Memory.Library(r.Context(), who); err == nil {
+			answer = struct {
+				Repo string `json:"repo"`
+				*memory.Library
+			}{who.Project, is}
+		}
+	case "search":
+		answer, err = s.Memory.Search(r.Context(), who, memory.Question{Words: asked.Get("q"), Kinds: asked["kind"], About: asked["about"], Limit: limit})
+	case "open":
+		answer, err = s.Memory.Open(r.Context(), who, asked.Get("id"))
+	case "related":
+		answer, err = s.Memory.Related(r.Context(), who, asked.Get("id"), asked["how"], min(limit, 50))
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case errors.Is(err, memory.ErrNotHere):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is nothing at this place that you can read."})
+	case err != nil:
+		if r.Context().Err() == nil {
+			fmt.Fprintf(os.Stderr, "http: the memory of %s: %v\n", who.Project, err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The library cannot be read now. The log says why."})
+	default:
+		writeJSON(w, http.StatusOK, answer)
+	}
+}
+
+// reader is who asks in a team, for the memory. All who are signed in see the same projects today.
+func (s *Server) reader(_ *http.Request, team string) memory.Reader {
+	for _, a := range s.rt.Raci(team).Who[1:] {
+		if is, runs := s.rt.Standing(a.Name); runs { // the lead is the first
+			if repo := s.rt.TicketRepo(is); repo != "" {
+				return memory.Reader{Project: runtime.RepoAddress(repo)}
+			}
+		}
+	}
+	return memory.Reader{}
+}
+
+// memoryPart says whether a path below a team is one of teamMemory, and which.
+func memoryPart(sub string) (part string, is bool) {
+	if sub == "memory" {
+		return "", true
+	}
+	return strings.CutPrefix(sub, "memory/")
+}
