@@ -116,6 +116,25 @@ func TestAnswersOfNoTeamComeBack(t *testing.T) {
 	}
 }
 
+// Agenity itself also answers where no program of it has ever run. That stands in the chat with it after
+// a restart too, and in no Talk.
+func TestAnswersOfItselfComeBackWithoutAProgram(t *testing.T) {
+	h := lasting(t)
+	h.adds("ann", "one")
+	h.rt.HumanInbox(runtime.Itself, "Nothing new.")
+	stands := func(when string) {
+		t.Helper()
+		rows := h.person.chatRows(t.Context(), runtime.Itself, runtime.Itself)
+		if len(rows) != 1 || rows[0].Body != "Nothing new." || rows[0].ByPerson {
+			t.Errorf("%s, the chat with it: %+v", when, rows)
+		}
+		h.stands(when, map[string][]string{"one": nil})
+	}
+	stands("before")
+	h.comeBack()
+	stands("after")
+}
+
 // An answer that cannot be stored is still seen, and the agent is not held up.
 func TestAnAnswerThatCannotBeKeptIsSeen(t *testing.T) {
 	h := newTalkers(t)
