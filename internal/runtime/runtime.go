@@ -1828,7 +1828,8 @@ func (r *Runtime) markExited(id string) {
 	// that came back or took over in a handoff, and heard nothing, did not finish its
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
-	again := d != nil && !r.stopping && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
+	// One that has just moved is no such one: it goes back to where it was.
+	again := d != nil && !r.stopping && !d.onTrial() && (d.spec.itself || (info.CameBack && code != 0 || info.goesOn && sess != nil && !sess.Heard()) && lived < r.pace.steady)
 	if info.lost == nil {
 		info.lost = r.killedLocked(info, code)
 	}

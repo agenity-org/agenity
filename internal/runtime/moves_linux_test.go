@@ -580,7 +580,7 @@ func TestAMoveThatDoesNotWork(t *testing.T) {
 	if m.ordered() != orders+2 {
 		t.Error("it is tried a third time")
 	}
-	if m.chat("ada stays in this installation. It did not get a container of its own: it ended 0s after its start with code 7: it breaks here.") != 1 || m.chat("[shift]") != 2 {
+	if m.chat("ada stays in this installation. It did not get a container of its own: Its program ended soon after it was started. It said: “it breaks here”.") != 1 || m.chat("[shift]") != 2 {
 		t.Errorf("the chat has %q", m.heard())
 	}
 	until(t, "no container is left", func() bool { return len(m.there.runs()) == 0 })
@@ -590,7 +590,7 @@ func TestAMoveThatDoesNotWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.looks("it was tried for the person", func() bool { return m.ordered() == orders+3 && m.settled("ada", "")() })
-	if m.chat("ada could not move: it ended 0s after its start with code 7: it breaks here.") != 1 {
+	if m.chat("ada could not move: Its program ended soon after it was started. It said: “it breaks here”.") != 1 {
 		t.Errorf("the person does not read why: %q", m.heard())
 	}
 	if err := os.Remove(filepath.Join(m.bin, "breaks")); err != nil {

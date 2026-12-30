@@ -482,3 +482,25 @@ func TestAFolderOfSeveral(t *testing.T) {
 		t.Errorf("the lead takes the work of bob: %s", got)
 	}
 }
+
+// The program of an agent that has just moved ends at once. The next look brings the agent back to its old
+// place, however late that look is: meanwhile nobody orders a second container for it.
+func TestAnAgentOnTrialGetsNoSecondContainer(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	orders := m.ordered()
+	write(t, filepath.Join(m.bin, "breaks"), "")
+	m.ahead = 58 * time.Second
+	m.looks("its program has ended there", func() bool {
+		info := infoOf(m.r, "ada")
+		return m.one("ada").spec.Where != "" && (info == nil || info.Exited)
+	})
+	time.Sleep(2 * time.Second)
+	if n := m.ordered() - orders; n != 1 {
+		t.Errorf("%d containers were ordered", n)
+	}
+	m.looks("it is back", m.settled("ada", ""))
+	m.says("ada", "what do you know", "ada knows [pear]")
+}
