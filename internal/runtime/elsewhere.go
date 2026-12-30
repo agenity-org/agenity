@@ -119,6 +119,7 @@ type farRun struct {
 	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
 
 	brings     *luggage  // what is laid into its folder at the start, see luggage.go
+	began      time.Time // its program, as far as this Agenity has seen that
 	since      time.Time // then: when this Agenity began to wait for it,
 	signed     bool      // and that somebody is signed in there
 	place      FarPlace
@@ -842,7 +843,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 		case at == "/begins" && req.Method == http.MethodPost:
 			r.mu.Lock()
 			if !run.Begun {
-				run.Begun = true
+				run.Begun, run.began = true, time.Now()
 				close(run.begins)
 				_ = r.saveLocked(run.agent)
 			}

@@ -25,7 +25,7 @@ goes back. A second mechanism beside it would have to learn all of that once mor
 | The Pod has called home, Claude Code finds its sign-in there, the agent has nothing in work | nothing new | The step is done once more |
 | Its commits are on the Git server, and what is in none lies in the state folder of Agenity | nothing new | The step is done once more. The branch is the same, and an archive that no row names goes away |
 | The row of the agent says the other place | one change of one row | The new one is started, the old one is not |
-| The new one works for a minute | that it has worked | The minute begins once more |
+| The new one works for a minute, counted from the start of its program and not of its container | that it has worked | The minute begins once more |
 
 An agent that is waiting for a computer loses nothing meanwhile. A Pod that is there holds a part of the share of the cluster, so after ten minutes in which its agent had no pause it goes
 away, and the move begins later.

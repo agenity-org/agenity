@@ -1301,6 +1301,13 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 	}
 	info, why := r.info[r.byName[d.spec.Name]], r.whyItDoesNot(d, h)
 	begun := d.spec.Where == "" || d.far != nil && d.far.Begun
+	began := time.Time{} // to fetch a large repository takes minutes, and in those its program has not run
+	if info != nil {
+		began = info.CreatedAt
+	}
+	if d.far != nil && d.far.began.After(began) {
+		began = d.far.began
+	}
 	switch {
 	case why != "" || d.state != stateRuns || info == nil:
 	case info.Exited: // markExited notes how a moment after the end, and then the next look sees it
@@ -1309,7 +1316,7 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 		why = "nobody is signed in to its account in the cluster"
 	case !begun && now.Sub(info.CreatedAt) > r.far.pace.patience:
 		why = "its repository did not get there in time"
-	case begun && now.Sub(info.CreatedAt) > time.Minute:
+	case begun && now.Sub(began) > time.Minute:
 		if t := d.took.Moved.Talk; t != nil && d.spec.Where != "" { // it can look things up in it when its container goes away
 			d.before = append([]earlier{*t}, d.before[:min(len(d.before), mostBefore-1)]...)
 		}

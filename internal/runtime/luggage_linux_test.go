@@ -339,3 +339,33 @@ func TestAProgramThatBeginsMeanwhileGoesOn(t *testing.T) {
 	}
 	m.looks("it moves when the program has ended", m.settled("ada", "kubernetes"))
 }
+
+// The minute in which an agent can still go back counts from the start of its program. The repository of this
+// one takes longer to come than that, and then its program ends at once.
+func TestTheMinuteBeginsWithTheProgram(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.program("git", "#!/bin/sh\ncase \"$HOME $1\" in */container-*' clone') sleep 3 ;; esac\nexec "+git+" \"$@\"\n")
+	text, err := os.ReadFile(filepath.Join(m.bin, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.program("claude", strings.Replace(string(text), "exit 7;", "sleep 0.5; exit 7;", 1))
+	m.works("ada", own)
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	write(t, filepath.Join(m.bin, "breaks"), "")
+	m.ahead = 58 * time.Second
+	m.looks("it is back", func() bool {
+		d := m.one("ada")
+		if d.spec.Where != "" && d.took != nil && d.took.Worked {
+			t.Fatal("the move counts as done, and its program ran for no second")
+		}
+		return d.spec.Where == "" && d.took != nil && d.took.Moved != nil && d.took.Moved.Back && d.state == stateRuns
+	})
+	m.says("ada", "what do you know", "ada knows [pear]")
+}
