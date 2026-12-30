@@ -245,7 +245,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		}
 		r.mu.Unlock()
 	}
-	spec.roles = r.rolesOf(spec)
+	spec.roles, spec.asksFirst = r.rolesOf(spec), r.Setup().AskFirst
 	spec.skills, spec.asks = r.skillsOf(spec)
 	loaded := make([]string, len(spec.skills))
 	for i, one := range spec.skills {

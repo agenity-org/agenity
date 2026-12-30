@@ -568,12 +568,65 @@ test.describe('a lead decides', () => {
       // The lead proposes another one meanwhile, and then the person has said yes.
       api.sessions = [agent('lead', { plan: { ...plan, at: '2026-01-01T00:01:00Z', how: 'Ten write.' } })];
       await expect(dialog).toContainText('Ten write.');
-      api.sessions = [agent('lead', { plan: { ...plan, state: 'approved' } })];
+      api.sessions = [agent('lead', { plan: { ...plan, state: 'approved', heard: '2026-01-01T00:01:00Z' } })];
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId('plan-line')).toHaveCount(0);
       expect(api.answers).toEqual([]);
     });
   }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a plan holds at once: the person reads it, and the line is gone, ${theme}`, async ({ page }, info) => {
+      const holds = { ...plan, state: 'approved' };
+      api.sessions = [agent('lead', { plan: holds }), agent('second', { plan: { goal: 'x' } })];
+      await open(page, theme);
+      const line = page.getByTestId('plan-begun');
+      await expect(line).toHaveCount(1);
+      await expect(line).toContainText('lead works by a plan, at most 2 helpers at the same time, and at most $3.00 in all. If something should be different, say so in the conversation.');
+      await expect(page.getByTestId('plan-line')).toHaveCount(0);
+      expect(await paleTexts(page, '[data-testid="plan-begun"]')).toEqual([]);
+      await page.screenshot({ path: info.outputPath('begun.png') });
+      await line.getByRole('button', { name: 'Read the plan' }).click();
+      const dialog = page.getByRole('dialog', { name: 'The plan of lead' });
+      await expect(dialog).toContainText('One writes, I look at it.');
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(line).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+      await expect(line).toHaveCount(0);
+      api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', agents: [], together: 0, usd: 0 } })]; // the next one
+      await expect(line).toContainText('lead works by a plan, alone. If');
+      api.sessions = [agent('lead', { plan: { ...holds, at: '2026-01-02T00:00:00Z', heard: '2026-01-02T00:01:00Z' } })]; // they have written to it
+      await expect(line).toHaveCount(0);
+    });
+  }
+
+  test('what is more than the person has set waits, and the lead works on', async ({ page }, info) => {
+    api.sessions = [agent('lead', { plan: { ...plan, together: 5, usd: 40, before: { ...plan, state: 'approved', together: 2, usd: 20 } } })];
+    await open(page, 'light');
+    const line = page.getByTestId('plan-line');
+    await expect(line).toContainText('lead works, and wants more than you have set: at most 5 helpers at the same time, and at most $40.00 in all. Say yes in the conversation');
+    await line.getByRole('button', { name: 'Read the plan' }).click();
+    await expect(page.getByTestId('until-yes')).toHaveText('Until you say yes it works on at most 2 helpers at the same time, and at most $20.00 in all.');
+    await page.screenshot({ path: info.outputPath('until.png') });
+  });
+
+  test('who wants to be asked first says so in the settings', async ({ page }, info) => {
+    await open(page, 'light');
+    await openSettings(page, 'All agents');
+    const box = page.getByLabel('Ask me before bigger work');
+    await expect(box).not.toBeChecked();
+    await page.screenshot({ path: info.outputPath('asks.png') });
+    await box.check();
+    await expect(page.getByText('Saved. A lead asks you before its next plan.')).toBeVisible();
+    expect(api.chosen).toMatchObject({ ask_first: true });
+    await page.reload();
+    await openSettings(page, 'All agents');
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await expect(page.getByText('Saved. The next plan of a lead holds at once.')).toBeVisible();
+    expect(api.chosen).toMatchObject({ ask_first: false });
+  });
 
   test('the person sets how many helpers one lead may have', async ({ page }) => {
     await open(page, 'light');

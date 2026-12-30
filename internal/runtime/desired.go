@@ -620,7 +620,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		d.home = cmp.Or(d.home, d.place)
 		d.spec.ByPerson, d.spec.account = false, ""
 		if spec.Goal != "" {
-			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal}, ""
+			d.plan, d.spec.Goal = &Plan{Goal: spec.Goal, Named: Named{USD: spec.named}}, ""
 		}
 		if r.desired == nil {
 			r.desired = map[string]*desired{}

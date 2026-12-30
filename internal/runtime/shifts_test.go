@@ -266,7 +266,7 @@ func TestTheAgentsOfOneSubscriptionHandOverToThoseOfTheNext(t *testing.T) {
 	if _, _, err := h.r.SpawnFor(Caller{ID: lead.id, Name: "lead"}, SpawnSpec{Name: "x", AgentSlug: "claude-code"}); !errors.Is(err, ErrPlan) {
 		t.Errorf("the lead of before starts others: %v", err)
 	}
-	if err := h.r.ProposePlan(Caller{ID: lead.id, Name: "lead"}, Plan{}); err == nil {
+	if _, err := h.r.ProposePlan(Caller{ID: lead.id, Name: "lead"}, Plan{}); err == nil {
 		t.Error("the lead of before proposes a plan")
 	}
 	if got := h.r.NameNow(lead.id); got != "lead" {
@@ -654,7 +654,7 @@ func TestTheNextLeadReadsLittle(t *testing.T) {
 	h.uses("lead", 97, 3*time.Hour)
 	until(t, "the next lead is there", func() bool { h.look(aLook); h.act2("lead-next"); return !h.starting("lead-next") })
 	text := h.r.asItIs(SpawnSpec{Name: "lead-next", AgentSlug: "claude-code"})
-	reads := len([]rune(text.tookOver)) + len([]rune(leadsText(text.Goal)))
+	reads := len([]rune(text.tookOver)) + len([]rune(leadsText(text.Goal, text.asksFirst)))
 	most := reads - len([]rune(leadNote)) + mostNote
 	t.Logf("the next lead reads %d characters for the hand-over, %d with the longest note; the conversation of the one before has %d", reads, most, talk.Len())
 	if most > 12000 || most*50 > talk.Len() {

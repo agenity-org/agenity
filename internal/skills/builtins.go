@@ -101,7 +101,7 @@ What fits into one change with one test needs no plan. When a step shows that th
 			`1. Write what somebody can do afterwards, in their words.
 2. Write how one sees that it works: for each point one line "when ..., then ...". Also what happens when something is wrong or missing.
 3. Write what it does not do.
-4. Collect what is open. Ask only what changes the result, with what you suggest.
+4. Decide what is open as is usual for such a thing, and write down what you decided. Ask only for what nobody but the person can give.
 
 Build only what stands there. When something new comes up, it becomes a point of its own and not a silent part of this one.`,
 			"addyosmani/agent-skills", "product", "planning"),

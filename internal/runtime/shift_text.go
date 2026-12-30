@@ -108,7 +108,7 @@ func (r *Runtime) leadText(n, old *desired) string {
 	b.WriteString("3. Call `agenity.take_over`. From then on you are the lead. Before that you start nobody, tell the person nothing and change no ticket.\n")
 	b.WriteString("4. The person goes on in the same conversation, which says already that a new lead goes on. So do not introduce yourself. Answer what is open, look after the helpers, and go on.\n\n")
 	if p := old.plan.holds(); p != nil {
-		fmt.Fprintf(&b, "The person agreed to this plan, and it holds for you too: %s\n", strings.TrimSpace(p.How))
+		fmt.Fprintf(&b, "This plan holds, for you too: %s\n", strings.TrimSpace(p.How))
 		for _, a := range p.Agents {
 			fmt.Fprintf(&b, "- %s: `%s` %s", a.Does, a.Program, a.Model)
 			if len(a.Skills) > 0 {
@@ -122,7 +122,13 @@ func (r *Runtime) leadText(n, old *desired) string {
 		}
 		b.WriteString("\n\n")
 	}
-	if old.plan != nil && old.plan.State == PlanWaits {
+	switch {
+	case old.plan == nil:
+	case old.plan.State == PlanStopped:
+		b.WriteString("The person said no to the last plan. Nobody new starts before you have noted another one with `agenity.propose_plan`.\n\n")
+	case old.plan.partly():
+		fmt.Fprintf(&b, "`%s` has asked the person for more: %s. Work on without it. When they answer, note it with `agenity.plan_answered`.\n\n", name, old.plan.limits())
+	case old.plan.State == PlanWaits:
 		fmt.Fprintf(&b, "Another plan waits for the person's answer. It will come to you; note it with `agenity.plan_answered`. The plan: %s\n\n", strings.TrimSpace(old.plan.How))
 	}
 	var helpers []string

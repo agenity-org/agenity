@@ -1051,9 +1051,11 @@ type SpawnSpec struct {
 	use        useNote // where Claude Code of this start notes how full its subscription is
 	tookOver   string  // the part of its briefing about the work that it goes on with, see shift_text.go
 
-	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
-	// approved it. See plan.go.
-	Goal string
+	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
+	// allows. See plan.go.
+	Goal      string
+	asksFirst bool    // it waits for a yes before bigger work, see Setup.AskFirst
+	named     float64 // the money that the person has named for the goal, see Named
 
 	// Where is the place in which it runs, by its ID in the register. "" is this installation.
 	Where     string
@@ -1111,8 +1113,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.ByPerson && spec.desired == nil {
 		spec.Skills = r.skillsThatFit(spec)
 	}
-	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
-		spec.StatSheet.TokenBudgetUSD = firstUSD
+	if spec.Goal != "" {
+		spec.named = spec.StatSheet.TokenBudgetUSD
+		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, firstUSD)
 	}
 	if spec.Where == "here" {
 		spec.Where = "" // one word for it from here on, also in what is saved
@@ -2372,6 +2375,10 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	}
 	info.StatSheet = info.StatSheet.with(patch)
 	if d := r.desired[info.AgentID]; d != nil {
+		if usd := patch.TokenBudgetUSD; d.plan != nil && usd > 0 && usd != d.spec.StatSheet.TokenBudgetUSD {
+			p := *d.plan
+			p.Named.USD, d.plan = usd, &p // the person has named it
+		}
 		d.spec.StatSheet = d.spec.StatSheet.with(patch)
 		r.saveLocked(d)
 	}

@@ -365,7 +365,7 @@ func (s *Server) toolList() []map[string]any {
 		{"name": "agenity.economy", "description": "What the work costs and what is left for it. For each subscription: how full its limits of five hours and of the week are, when each is fresh again, for how many minutes it lasts at the speed of now (when that is before it is fresh again), and who works on it. For each agent of your project: its roles, program, model and subscription, what it has used in US dollars where a model is paid by use (usd_used, usd_most), and what its work on a subscription is worth in dollars (worth_usd: nobody pays it, it shows who uses how much). A source of models with a limit for the day says what all agents have used of it today.", "inputSchema": map[string]any{
 			"type": "object", "properties": map[string]any{},
 		}},
-		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you want to reach it. Tell the person the same in the conversation. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model, roles and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). The answer comes later as a message; then call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
+		{"name": "agenity.propose_plan", "description": "For a lead that a person gave a goal, before bigger work: note how you reach it, and tell the person the same in the conversation. The plan holds at once, as far as it stays inside what the person has set; the answer says whether something waits for their yes. Args: goal (string: what you both want to reach, in one or two sentences; leave it out while the person's first words still say it), how (string: a few plain sentences for the person), agents (the kinds of helpers: program, model, roles and skills as agenity.choices names them, and what they do; leave it out when you do it alone), together (how many helpers at the same time), usd (the most that it may cost, for you and all helpers). When the person answers to it, call agenity.plan_answered. Small work needs no plan.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"how"},
 			"properties": map[string]any{
@@ -385,7 +385,7 @@ func (s *Server) toolList() []map[string]any {
 				"usd":      map[string]any{"type": "number"},
 			},
 		}},
-		{"name": "agenity.plan_answered", "description": "For a lead whose plan waits: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan; more money needs another plan). After a yes you begin at once. It is refused while the person has written nothing since you proposed the plan.", "inputSchema": map[string]any{
+		{"name": "agenity.plan_answered", "description": "For a lead with a plan: note what the person answered to it in the conversation. Args: yes (boolean: whether they agree; what is not clearly a yes is none), said (string: their own words), together and usd (numbers, only when they named others than the plan, also when they want it smaller; more money needs another plan). A no or a smaller number counts at once, and the answer says which helpers to stop. A yes is refused while the person has written nothing since you proposed the plan, and a plan that holds needs none.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"yes", "said"},
 			"properties": map[string]any{
@@ -1196,12 +1196,13 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 			return resp
 		}
-		if err := s.rt.ProposePlan(w.Caller, p); err != nil {
+		p, err := s.rt.ProposePlan(w.Caller, p)
+		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "propose_plan: " + err.Error()}
 			return resp
 		}
 		s.changed(w, "plan_proposed", "proposed a plan: %s", p.How)
-		resp.Result = map[string]any{"state": runtime.PlanWaits, "next": "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."}
+		resp.Result = map[string]any{"state": p.State, "next": p.Next()}
 	case "plan_answered":
 		var a struct {
 			Yes      bool
@@ -1223,7 +1224,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		} else {
 			s.changed(w, "plan_answered", "has no yes to its plan: %q", inShort(a.Said, 400))
 		}
-		resp.Result = map[string]any{"plan": p}
+		resp.Result = map[string]any{"plan": p, "next": s.rt.NextAfter(w.Caller, p)}
 	case "choices":
 		resp.Result = s.rt.Choices().ForAgents()
 	case "economy":
