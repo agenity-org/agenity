@@ -204,6 +204,26 @@ func TestNothingOfABoxStays(t *testing.T) {
 		}
 		goesAway(t, pidIn(t, filepath.Join(own, "pid")))
 	})
+	// A box may have 2,048 (places.jobPids), and a check that starts as many as it can leaves them all.
+	t.Run("almost as many as a box can have", func(t *testing.T) {
+		var over time.Time
+		many := "i=0; while [ $i -lt 1800 ]; do sleep 300 >/dev/null 2>&1 & i=$((i+1)); done\ntouch over\nexit 3"
+		own := t.TempDir()
+		_, code, err := boxed(t, t.Context(), own, many, nil)
+		if is, e := os.Stat(filepath.Join(own, "over")); e != nil {
+			t.Fatal(e)
+		} else {
+			over = is.ModTime()
+		}
+		if err != nil || code != 3 {
+			t.Errorf("exit %d, %v", code, err)
+		}
+		d := time.Since(over)
+		t.Logf("what it left behind was gone after %s", d)
+		if d > 5*time.Second {
+			t.Errorf("it took %s to end what was left behind", d)
+		}
+	})
 	t.Run("at the limit", func(t *testing.T) {
 		own := t.TempDir()
 		limit := errors.New("the limit")

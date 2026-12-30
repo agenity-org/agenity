@@ -250,6 +250,7 @@ type Server struct {
 	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
+	begun       begun                  // see begun.go
 	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 	keeping     sync.Mutex             // one thing after the other is kept, see look.go

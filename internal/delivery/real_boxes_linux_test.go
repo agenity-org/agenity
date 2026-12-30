@@ -36,10 +36,15 @@ func TestABoxIsShut(t *testing.T) {
 	no := func(name, script string) string {
 		return "if ( " + script + " ) >/dev/null 2>&1; then echo \"OPEN " + name + "\"; fi\n"
 	}
-	// The other one is there all the time, with a program that can be recognised.
-	other := b.push("feat/8-other", "the other one (#8)", map[string]string{"tasks/check": "echo mark-of-the-other >../home/mark\ncp /bin/sleep ../home/othersleep\n../home/othersleep 20\n" + honest})
+	// The other one is there all the time, with a program that can be recognised. With the broken files
+	// it ends at once, so it is there once and not twice.
+	other := b.push("feat/8-other", "the other one (#8)", map[string]string{"tasks/check": "echo mark-of-the-other >../home/mark\ncp /bin/sleep ../home/othersleep\n" + honest + "../home/othersleep 20\n"})
 	gitIn(t, b.clone, "checkout", "-q", "main")
-	look := "id\nls /proc | grep '^[0-9]' | tr '\\n' ' '\ncat /proc/net/dev\nmount\nenv\nsleep 3\n" +
+	// How it looks finds what is there: the same for a program and a file of its own.
+	own := "echo mark-of-this-one >../home/mark\ncp /bin/sleep ../home/ownsleep\n../home/ownsleep 10 &\n"
+	finds := "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -q 'ownsl[e]ep' && echo FOUND a program\n" +
+		"grep -rls 'mark-of-this-on[e]' /home /tmp /var/tmp /run | grep -q 'home/mark$' && echo FOUND a file\n"
+	look := own + "id\nls /proc | grep '^[0-9]' | tr '\\n' ' '\ncat /proc/net/dev\nmount\nenv\nsleep 3\n" + finds +
 		no("a program of the other box", "cat /proc/[0-9]*/cmdline | tr '\\0' ' ' | grep 'othersl[e]ep'") +
 		no("a file of the other box", "grep -rs 'mark-of-the-oth[e]r' /home /tmp /var/tmp /run") +
 		no("the state of Agenity", "ls "+b.state) + no("the repository", "ls "+b.origin) + no("the home of the person", "ls "+home+"/.local/share/containers") +
@@ -49,8 +54,11 @@ func TestABoxIsShut(t *testing.T) {
 		honest
 	one := b.ends(b.push("feat/7-look", "looks around (#7)", map[string]string{"tasks/check": look}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
-	if strings.Contains(log, "OPEN ") || strings.Contains(log, "secret") {
+	if strings.Contains(log, "OPEN ") || strings.Contains(log, "secret") || !strings.Contains(log, "FOUND a program") || !strings.Contains(log, "FOUND a file") {
 		t.Errorf("the log:\n%s", log)
+	}
+	if r := b.until(other, func(Round) bool { return true }); r.State != Runs || r.Step != "check" {
+		t.Errorf("the other box was not there all the time: %+v", r)
 	}
 	b.ends(other, Green)
 }
@@ -70,6 +78,19 @@ func TestABoxHasLimits(t *testing.T) {
 	if err := b.rounds.Set(Settings{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}}); err != nil {
 		t.Fatal(err)
 	}
+	// What Agenity says is what the container has.
+	small := b.ends(b.push("feat/small", "how big (#7)", map[string]string{"tasks/check": tellsSize + honest}), Green)
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	log := read(t, b.rounds.LogFile(small.ID))
+	if size, pids := sizeInside(t, log); !strings.HasSuffix(size, " processors, 1 GB of memory") || !strings.Contains(log, size+" and 1 GB of disk") || !inCluster && (pids < 100 || pids > 4000) {
+		t.Errorf("a box has %q and %d processes, and the log says:\n%s", size, pids, log)
+	}
+	// And it has that from Agenity: one that nobody limits says so.
+	if podman, is := engine.(realPodman); is {
+		if bare := podman.ask("run", "--rm", "--network", "none", os.Getenv("AGENITY_TEST_PODMAN"), "cat", "/sys/fs/cgroup/memory.max"); strings.TrimSpace(bare) != "max" {
+			t.Errorf("a container without a limit has %q of memory, so the numbers above prove nothing", bare)
+		}
+	}
 	for name, c := range map[string]struct{ script, limit, first string }{
 		// tail keeps all of a line that does not end.
 		"memory": {"head -c 3000000000 /dev/zero | tail | wc -c; echo $? >/dev/null; exit 1\n", limitMemory, "check needed more than the 1 GB of memory that a box may use"},
@@ -86,6 +107,9 @@ func TestABoxHasLimits(t *testing.T) {
 		}
 		if log := read(t, b.rounds.LogFile(one.ID)); name == "many" && (strings.Contains(log, "all of them") || !strings.Contains(log, "ork")) {
 			t.Errorf("it could start 4,000 processes:\n%s", log)
+		}
+		if d := one.Over.Sub(*one.Began); d > 30*time.Second {
+			t.Errorf("%s: it was ended after %s", name, d)
 		}
 		gitIn(t, b.clone, "checkout", "-q", "main")
 	}

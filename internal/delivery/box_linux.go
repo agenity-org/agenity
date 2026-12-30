@@ -140,10 +140,11 @@ func outside(in io.Reader) (e ending, err error) {
 	if spec.Folder != "" {
 		go watchDisk(spec, func(limit string) { full.Store(limit); end() })
 	}
-	over := false
+	over, killedNow := false, map[int]bool{}
 	for {
 		var is syscall.WaitStatus
 		ended, err := syscall.Wait4(-1, &is, 0, nil)
+		delete(killedNow, ended)
 		switch {
 		case errors.Is(err, syscall.EINTR):
 			continue
@@ -164,9 +165,12 @@ func outside(in io.Reader) (e ending, err error) {
 				e.Code = 128 + int(is.Signal())
 			}
 		}
-		if over { // what it left behind ends too, one generation after the other
+		// What it left behind ends too, one generation after the other: who is an orphan now was a child
+		// of one that has just ended. To look again after each one took minutes with 2,000 of them.
+		if over && len(killedNow) == 0 {
 			for _, pid := range childrenOf(os.Getpid()) {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
+				killedNow[pid] = true
 			}
 		}
 	}

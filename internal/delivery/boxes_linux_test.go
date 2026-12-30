@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -107,13 +109,49 @@ func (b *bench) nothingLeft(engine engine) {
 	b.t.Errorf("%q and %q are left", left, folders)
 }
 
+// sizeInside is what a container really has, as its own system says it, in the words of the log. A
+// check prints it with tellsSize. In a cluster whoever runs it says how many processes a Pod may
+// have and whether it may swap, and the page says so (Facts.NotLimited).
+const tellsSize = "for f in cpu.max memory.max memory.swap.max pids.max; do echo \"LIMIT $f $(cat /sys/fs/cgroup/$f)\"; done\n"
+
+func sizeInside(t *testing.T, log string) (words string, pids int) {
+	t.Helper()
+	is, ours := map[string][]int{}, []string{"cpu.max", "memory.max", "memory.swap.max", "pids.max"}
+	if os.Getenv("AGENITY_TEST_CLUSTER") != "" {
+		is["memory.swap.max"], is["pids.max"], ours = []int{0}, []int{0}, ours[:2]
+	}
+	for line := range strings.Lines(log) {
+		if f := strings.Fields(line); len(f) > 2 && f[0] == "LIMIT" && slices.Contains(ours, f[1]) {
+			is[f[1]] = nil
+			for _, number := range f[2:] {
+				n, err := strconv.Atoi(number)
+				if err != nil {
+					t.Fatalf("the container has no limit: %q", line) // "max"
+				}
+				is[f[1]] = append(is[f[1]], n)
+			}
+		}
+	}
+	if len(is["cpu.max"]) != 2 || len(is["memory.max"]) != 1 || len(is["pids.max"]) != 1 || len(is["memory.swap.max"]) != 1 {
+		t.Fatalf("the container does not say its limits: %v\n%s", is, log)
+	}
+	if is["memory.swap.max"][0] != 0 {
+		t.Errorf("besides its memory it may swap %d bytes", is["memory.swap.max"][0])
+	}
+	return fmt.Sprintf("It may use %d processors, %s of memory", is["cpu.max"][0]/is["cpu.max"][1], places.GB(is["memory.max"][0]>>20)), is["pids.max"][0]
+}
+
 func TestTwoRoundsSideBySide(t *testing.T) {
 	b := newBench(t)
 	engine := b.boxed()
 	b.run()
+	real, tells := os.Getenv("AGENITY_TEST_PODMAN") != "", ""
+	if real {
+		tells = tellsSize
+	}
 	// Each writes where the other one could see it, and looks for the other one.
 	check := func(me, other string) string {
-		return "pwd\necho " + me + " | tee ../home/mark ../tmp/mark ../cache/mark >/dev/null\nsleep 2\n" +
+		return tells + "pwd\necho " + me + " | tee ../home/mark ../tmp/mark ../cache/mark >/dev/null\nsleep 2\n" +
 			"for f in ../home/mark ../tmp/mark ../cache/mark; do [ \"$(cat $f)\" = " + me + " ] || { echo \"$f is of another one\"; exit 1; }; done\n" +
 			"ls -d ../../../*/home/tree && { ls ../../../*/home/tree/*; exit 1; }\necho mine >leftover-" + me + "\n[ ! -e leftover-" + other + " ] || exit 1\n" + honest
 	}
@@ -149,8 +187,13 @@ func TestTwoRoundsSideBySide(t *testing.T) {
 		if got := strings.Join(steps, ","); got != "merge,tools,setup,check,check, with broken files" {
 			t.Errorf("the steps: %s", got)
 		}
-		if log := read(t, b.rounds.LogFile(r.ID)); !strings.Contains(log, "It may use 4 processors, 4 GB of memory and 10 GB of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
-			t.Errorf("the log:\n%s", log)
+		// The stand-in is a computer with 8 processors and 16 GB. A real one says itself what the box got.
+		log, size := read(t, b.rounds.LogFile(r.ID)), "It may use 4 processors, 4 GB of memory"
+		if real {
+			size, _ = sizeInside(t, log)
+		}
+		if !strings.Contains(log, size+" and 10 GB of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
+			t.Errorf("a box has %q, and the log says:\n%s", size, log)
 		}
 	}
 	b.nothingLeft(engine)
@@ -418,6 +461,20 @@ func TestTheStockIsOfTheMainBranch(t *testing.T) {
 
 func (b *bench) foreignFirst(branch, message string, files map[string]string) {
 	b.pushes(false, branch, message, files)
+}
+
+// Two blocks of zstd: the first fills the decoder's table, the second has one that does not fit into
+// it. Before github.com/klauspost/compress v1.20.2 that was a panic in a goroutine of the decoder,
+// which nobody can catch, and it ended the first process of the box (GO-2026-6865).
+func TestAStockThatIsBroken(t *testing.T) {
+	const broken = "28b52ffd0000a40000a200040d1a00000090affaff030080ff7fdf82001501001280071c1a00e0ff1f0fb19c5acf4de41d7bab995e0151a473d8b1f3394b67f60100"
+	stock, err := hex.DecodeString(broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(t.TempDir(), bytes.NewReader(stock)); err == nil || errors.Is(err, io.EOF) {
+		t.Errorf("unpack says %v", err)
+	}
 }
 
 func TestPack(t *testing.T) {
