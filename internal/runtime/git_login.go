@@ -520,6 +520,9 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 		return nil
 	}
 	name := filepath.Base(dir)
+	if isOwnName(name) { // a repository above it, as of a home that a person keeps in git, is not the agent's
+		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	}
 	r.workspaceMu.Lock() // the agents of a team start at the same moment
 	defer r.workspaceMu.Unlock()
 	used, err := prepareClone(r.stateDir, dir)
@@ -537,7 +540,7 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 			projects, err := readProjects(r.stateDir)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "runtime: the list of projects cannot be read: %v\n", err)
-				return nil
+				return env
 			}
 			logins, servers := gitLogins(r.stateDir), slices.Clone(all[name])
 			if l := giteaLogin(r.stateDir); l.password != "" && strings.HasPrefix(name, "embedded-") {

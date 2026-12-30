@@ -61,13 +61,14 @@ func (r *Runtime) repository(dir string) (head, settings string, err error) {
 	if dir, err = r.follow(dir); err != nil {
 		return "", "", err
 	}
+	top, own := r.ownFolder(dir)
 	for {
 		at := filepath.Join(dir, ".git")
 		if _, err := os.Lstat(at); err == nil {
 			return r.gitFolders(at)
 		}
 		up := filepath.Dir(dir)
-		if up == dir {
+		if up == dir || own && dir == top { // what lies above that one is not the agent's
 			return "", "", os.ErrNotExist
 		}
 		dir = up

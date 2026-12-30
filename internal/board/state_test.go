@@ -26,9 +26,10 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); h.Requests() != asked || state.Days[0].Left != 3 || len(state.Issues) != 1 || state.Issues[0].Points != 3 {
 		t.Errorf("the server was asked again at once, or the answer is another one: %+v", state.Days)
 	}
+	h.Clock = func() time.Time { return time.Now().Add(2 * time.Second) } // a server counts in seconds
 	h.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
 	s.Did(h.Repo(), ledger.Event{Ticket: 1, Kind: ledger.ProofPassed, By: ledger.By{Agent: "ada"}})
-	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 3; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 4; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("nobody looked at the server")
 		}
@@ -36,7 +37,7 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	if got := <-news; got != h.Repo() {
 		t.Errorf("there is news of %q", got)
 	}
-	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 0 || state.Days[0].Proven != 3 || state.FromBefore != 3 {
+	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 3 || state.Days[0].Built != 3 || state.Days[0].Proven != 0 || state.FromBefore != 0 {
 		t.Errorf("after it was closed: %+v", state)
 	}
 	if state, err := (*Scribe)(nil).Known(context.Background(), h.Repo(), true, time.Now()); err != nil || state.Days != nil {

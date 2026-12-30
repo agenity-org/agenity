@@ -147,6 +147,16 @@ func modelName(program, model string) string {
 	return Choice{program, model}.shown()
 }
 
+// ShownModel is that name where nobody knows which program ran it: the log has only the model.
+func ShownModel(model string) string {
+	for _, p := range register.Current().Programs {
+		if name := modelName(p.ID, model); name != model {
+			return name
+		}
+	}
+	return model
+}
+
 // ─── what there is to choose from ────────────────────────────────
 
 // ContinueOptions are the models that an agent can go on with: those of each subscription, and those

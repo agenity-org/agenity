@@ -1,10 +1,12 @@
 // A stand-in for the daemon: it serves the built page (web/dist) and answers the
 // calls the page makes with fixed data. No daemon, no agent and no network.
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PNG, sheetOf, tableOf, ticket } from './tickets';
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES: Record<string, string> = {
@@ -76,8 +78,12 @@ export async function standIn() {
     addresses: {} as Record<string, any>, // what the daemon says to the address of a repository
     installed: [] as any[], // sources of models that the installation has a key for, for OpenCode
     boardError: '', // why the Board has no issues, or why one stays where it is
-    board: { server: 'GitHub', more: false, issues: [{ number: 7, title: 'The first issue', column: 'backlog', labels: [] }] as any[] },
-    moved: [] as any[], // bodies of the calls that move an issue
+    board: { server: 'GitHub', cards: [ticket(7, 'The first issue', 'ready')] } as any, // tickets.ts says what a card and a sheet are
+    sheets: {} as Record<number, any>, // what a ticket has besides its card
+    lands: {} as Record<number, string>, // where a ticket lies that was moved, when it is not where it was put
+    told: '', // who has what the person said of a ticket that does not work
+    named: {} as Record<string, number>, // how often the team room names a ticket: { '#7': 2 }
+    moved: [] as any[], // bodies of the calls that move a ticket
     phones: [] as any[],
     hub: 'https://hub.example' as string, // where phones find this Agenity
     phoneCode: null as any, // the one on the screen
@@ -95,6 +101,8 @@ export async function standIn() {
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
+    library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
+    libraryTakes: 0, // milliseconds until it answers
     items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
     homeThen: null as null | ((at: number) => any), // and what it says of a moment that is over
@@ -364,8 +372,26 @@ export async function standIn() {
       const says = s.addresses[body.address] ?? { address: body.address, provider_id: '' };
       return json(says, says.error ? 422 : 200);
     }
-    if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
-    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json({ ...s.board, issues: s.board.issues.filter((i) => query.get('state') === 'all' || !i.closed) });
+    // What has not changed says so by its tag, as writePacked does it.
+    const tagged = (v: unknown) => { const all = JSON.stringify(v); res.writeHead(200, { 'content-type': 'application/json', etag: `"${createHash('sha1').update(all).digest('hex')}"` }); res.end(all); };
+    if (path === '/api/v1/kanban/move') {
+      s.moved.push(body);
+      if (s.boardError) return json({ error: s.boardError }, 422);
+      const card = s.board.cards.find((c: any) => c.number === body.number), column = s.lands[body.number] ?? body.to;
+      Object.assign(card, { column, updated: new Date().toISOString() }, column === 'proven' ? { asked: undefined } : {});
+      if (column === 'proven') delete s.sheets[body.number]?.asked;
+      return json({ ok: true, column, ...(body.said && s.told ? { told: s.told } : {}) });
+    }
+    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
+    const [, ofTeam, number, proof] = path.match(/^\/api\/v1\/teams\/([^/]+)\/tickets\/(\d+)(?:\/pictures\/([^/]+))?$/) ?? [];
+    if (ofTeam) {
+      const at = s.sessions.find((x) => (query.get('agent') ? x.name === query.get('agent') : x.team === decodeURIComponent(ofTeam)) && (x.repo_url || x.github_url));
+      const card = s.board.cards.find((c: any) => c.number === Number(number));
+      if (!at || !card) return json({ error: at ? `There is no issue #${number}.` : 'There is no project with this name here, or it is at no Git server.' }, 404);
+      if (proof) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG); }
+      return tagged(sheetOf(at.repo_url || at.github_url, card, s.sheets[card.number], s.board.server));
+    }
+    if (/^\/api\/v1\/teams\/[^/]+\/ticket-mentions$/.test(path)) return json(s.named);
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
@@ -462,6 +488,15 @@ export async function standIn() {
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
     if (once) { s.again.push(once); return json({ ok: true }); }
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    if (knows) {
+      const is = s.library[decodeURIComponent(knows)];
+      await later(s.libraryTakes);
+      if (is?.error) return json({ error: is.error }, 500);
+      if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
+      return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
+    }
     const [, round] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/log$/) ?? [];
     if (round) return s.roundLogs[round] ? json({ log: s.roundLogs[round] }) : json({ error: 'There is no log of this round.' }, 404);
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];

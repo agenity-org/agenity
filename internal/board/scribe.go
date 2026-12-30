@@ -23,6 +23,8 @@ type Scribe struct {
 	log      ledger.Log
 	holders  func(repo string) map[int]string // who has which ticket
 
+	Librarian *Librarian // gets what was read, for the memory of the project
+
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
@@ -46,6 +48,7 @@ type kept struct {
 	said    string                  // what went wrong the last time
 	folded  map[string]ledger.State // of so many events, by the day and where it ends; see Known
 	of      int
+	stood   *standing // see Table
 }
 
 const (
@@ -133,6 +136,9 @@ func (s *Scribe) Did(repo string, e ledger.Event) {
 // Moves is Did for an issue that gets the label of a column.
 func (s *Scribe) Moves(repo string, number int, label string, by ledger.By) {
 	kind, d := labelled(label, false)
+	if kind == "" {
+		kind = ledger.WorkLaidDown
+	}
 	s.Did(repo, ledger.Event{Ticket: number, Kind: kind, By: by, Data: d})
 }
 
@@ -217,6 +223,9 @@ func (s *Scribe) Read(ctx context.Context, repo string) error {
 	if said != "" && said != was {
 		fmt.Fprintf(os.Stderr, "ledger: what happened in %s could not be read: %v\n", project, err)
 	}
+	if err != nil {
+		s.Librarian.hear(project, nil, nil, nil, false, err)
+	}
 	if news || said != was {
 		s.tells(project)
 	}
@@ -238,7 +247,8 @@ func (k *kept) shows(issues []Issue, all bool) (news bool) {
 	for _, i := range issues {
 		i.Text = "" // nobody needs it here, and it can be long
 		was, there := before[i.Number]
-		news = news || !there || was.Title != i.Title || was.Column != i.Column || was.Closed != i.Closed || was.Points != i.Points
+		news = news || !there || was.Title != i.Title || was.Column != i.Column || was.Closed != i.Closed || was.Points != i.Points ||
+			was.Type != i.Type || was.Proven != i.Proven || was.Comments != i.Comments || len(was.Labels) != len(i.Labels) || !slices.Equal(was.Assignees, i.Assignees)
 		k.tickets[i.Number] = i
 	}
 	return news
@@ -260,7 +270,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	var since time.Time
 	last := map[int]time.Time{} // when something was done to a ticket itself
 	note := func(e ledger.Event) {
-		if e.Data.Pull == 0 {
+		if e.Data.Pull == 0 && e.From == from {
 			last[e.Ticket] = later(last[e.Ticket], e.At)
 		}
 	}
@@ -269,8 +279,8 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		has[e.ID] = true
 		if e.From == from {
 			since = later(since, e.At)
-			note(e)
 		}
+		note(e)
 	}
 	if !since.IsZero() {
 		since = since.Add(-overlap)
@@ -283,7 +293,13 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if err != nil {
 		return false, b.explain(ctx, err, 0, false)
 	}
+	issues = b.asWritten(ctx, issues)
 	shown := k.shows(issues, whole)
+	if shown { // the history can take its time
+		s.tells(project)
+	}
+
+	s.Librarian.hear(project, b, issues, nil, whole, nil)
 
 	var news []ledger.Event
 	holders := s.holders(project)
@@ -292,7 +308,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 			return
 		}
 		has[id] = true
-		e.ID, e.Project, e.From = id, project, from
+		e.ID, e.Project, e.From = id, project, cmp.Or(e.From, from)
 		attribute(&e, did, holders)
 		news = append(news, e)
 		note(e)
@@ -322,6 +338,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if works, err := at.works(ctx, since); err != nil {
 		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
 	} else {
+		s.Librarian.hear(project, b, nil, works, false, nil)
 		for _, w := range works {
 			for _, n := range w.tickets() {
 				if !isTicket(n) {
@@ -337,6 +354,12 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 
 	tickets = ledger.Tickets(slices.Concat(log, news))
 	before := ledger.Tickets(log)
+	newest := map[int]time.Time{}
+	for _, all := range [][]ledger.Event{log, news} {
+		for _, e := range all {
+			newest[e.Ticket] = later(newest[e.Ticket], e.At)
+		}
+	}
 	for _, i := range issues {
 		is := tickets[i.Number]
 		is.Come = before[i.Number].Come
@@ -346,7 +369,14 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		}
 		for _, e := range i.differs(is) {
 			d := e.Data
-			add(e, ledger.ServerID(project, "seen", i.Number, e.Kind, d.Points, d.Type, d.Back, e.At.UnixMilli()))
+			id := ledger.ServerID(project, "seen", i.Number, e.Kind, d.Points, d.Type, d.Back, d.How, e.At.UnixMilli())
+			// It is different from all that the log has, so it came after that, whatever the clock of the
+			// server says. The time is ours then, and no word of the server about how new its list is.
+			if last := newest[i.Number]; is.Come && !e.At.After(last) {
+				e.At, e.From = last.Add(time.Millisecond), ledger.Own
+				newest[i.Number] = e.At
+			}
+			add(e, id)
 		}
 	}
 	if whole {
@@ -362,6 +392,10 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 			add(ledger.Event{Ticket: n, At: now, Kind: ledger.TicketDropped, Data: ledger.Data{Why: "gone", Estimated: true}}, ledger.ServerID(project, "gone", n, last[n].UnixMilli()))
 		}
 	}
+	// What is closed from now on is built, and proven when somebody has seen it work.
+	if id := ledger.ServerID(project, "proofs"); !has[id] {
+		news = append(news, ledger.Event{ID: id, At: now, Project: project, Kind: ledger.ProofsBegan, From: ledger.Own})
+	}
 	if err := s.log.Append(ctx, news...); err != nil {
 		return shown, err
 	}
@@ -369,6 +403,23 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		k.whole = now
 	}
 	return shown || len(news) > 0, nil
+}
+
+// asWritten is a list with the tickets as they are that were changed here a moment ago: the list of
+// GitHub shows for a while what was before.
+func (b *Board) asWritten(ctx context.Context, issues []Issue) []Issue {
+	for _, number := range justWritten(b.at.api) {
+		is, err := b.read(ctx, number)
+		if err != nil {
+			continue // the list has what there is to say about it
+		}
+		if at := slices.IndexFunc(issues, func(i Issue) bool { return i.Number == number }); at >= 0 {
+			issues[at] = is
+		} else {
+			issues = append(issues, is)
+		}
+	}
+	return issues
 }
 
 // attribute says who did what a server tells: whoever did it here at that time, and of work the

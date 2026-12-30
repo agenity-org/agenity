@@ -144,7 +144,7 @@ func seconds(t time.Time) int64 { return t.Add(time.Second - 1).Unix() }
 func (c Course) MarshalJSON() ([]byte, error) {
 	kinds, types := listed[Kind](), listed("")
 	names := listed([2]string{}, [2]string{thePerson})
-	places := listed("", Ready, InWork, InReview, Unproven, Proven, Parked)
+	places := listed("", Wishes, Ready, InWork, InReview, Unproven, Proven, Parked)
 	n := len(c.Moments)
 	w := written{
 		At: make([]int64, n), Ticket: make([]int, n), Kind: make([]int, n), By: make([]int, n), Ways: make([][]int, len(c.Ways)),

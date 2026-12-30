@@ -57,7 +57,7 @@ func (i labIssue) issue() Issue {
 	}
 	to := Issue{Number: i.IID, Title: i.Title, Text: i.Description, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
 		Author: i.Author.Username, Assignees: []string{}, URL: link(i.WebURL), Comments: i.Notes, Created: i.CreatedAt, Updated: i.UpdatedAt,
-		Points: pointsOf(labels)}
+		Type: typeIn(labels), Proven: ProvenWhen(i.Description), Points: pointsOf(labels)}
 	if to.Closed {
 		to.Ended = i.ClosedAt
 	}
@@ -90,6 +90,7 @@ func (g gitlab) read(ctx context.Context, number int) (Issue, error) {
 func (g gitlab) comments(ctx context.Context, of Issue) (comments []Comment, err error) {
 	for page := 1; page <= mostComments/100; page++ { // the newest first
 		var said []struct {
+			ID        int64     `json:"id"`
 			Body      string    `json:"body"`
 			Author    labUser   `json:"author"`
 			CreatedAt time.Time `json:"created_at"`
@@ -100,7 +101,7 @@ func (g gitlab) comments(ctx context.Context, of Issue) (comments []Comment, err
 		}
 		for _, note := range said {
 			if !note.System {
-				comments = append(comments, Comment{note.Author.Username, note.CreatedAt, note.Body})
+				comments = append(comments, Comment{note.ID, note.Author.Username, note.CreatedAt, note.Body})
 			}
 		}
 		if len(said) < 100 {
@@ -155,8 +156,12 @@ func (g gitlab) put(ctx context.Context, number int, send map[string]any) (Issue
 	return said.issue(), err
 }
 
-func (g gitlab) comment(ctx context.Context, number int, text string) error {
-	return g.ask(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/notes", number), map[string]any{"body": noCommand(text)}, nil)
+func (g gitlab) comment(ctx context.Context, number int, text string) (int64, error) {
+	var said struct {
+		ID int64 `json:"id"`
+	}
+	err := g.ask(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/notes", number), map[string]any{"body": noCommand(text)}, &said)
+	return said.ID, err
 }
 
 // move gives the new label and takes the old ones away in one request, so an issue is
