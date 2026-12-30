@@ -280,3 +280,37 @@ func TestWhoIsAskedFirstIsAskedOverTheUpdate(t *testing.T) {
 		t.Errorf("its plan is %q", state)
 	}
 }
+
+// A lead that has noted no plan has used its first money, and Agenity is started again. Its next call
+// would get more (TestALeadWithoutAPlanIsNotStuck), so neither it nor its helper is left standing.
+// Alone a lead on a subscription gets none: it calls no model that costs something.
+func TestWhoHasUsedTheFirstMoneyIsToldToGoOn(t *testing.T) {
+	r := planHouse(t)
+	pays := someLead(t, r)
+	costs(t, r, pays, firstUSD)
+	r.mu.Lock()
+	if why := r.quietLockedWhy(r.desired[pays.ID]); why != "" {
+		t.Errorf("a lead that pays for each call: %q", why)
+	}
+	r.mu.Unlock()
+
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{AgentSlug: "opencode"})
+	h.says("lead", "ann", "Do your part.", true)
+	h.change("lead", func(d *desired) {
+		d.plan, d.below.USD, d.spec.StatSheet.TokenBudgetUSD = &Plan{Goal: "Make the page faster"}, firstUSD, firstUSD
+	})
+	h.r.mu.Lock()
+	lead := h.r.wantedLocked("lead")
+	why := h.r.quietLockedWhy(lead)
+	h.r.mu.Unlock()
+	if !strings.Contains(why, "have used $2.00 of $2.00") || lead.pays() {
+		t.Errorf("a lead on a subscription: %q", why)
+	}
+	h.again("told to stop")
+	h.settled()
+	if got := h.names(); len(got) != 2 {
+		t.Errorf("told are %v, want ann and the lead", got)
+	}
+	moneyIs(t, h.r, "lead", unseenUSD)
+}

@@ -315,6 +315,9 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 // quietLockedWhy is why an agent is not told now although it runs, "" when nothing speaks against
 // it. As soon as that is over it is told.
 func (r *Runtime) quietLockedWhy(d *desired) string {
+	if d.pays() {
+		r.planGoesOnLocked(d) // as its next call would, see ModelFor
+	}
 	if err := r.spentLocked(d); err != nil {
 		return strings.TrimPrefix(err.Error(), ErrSpent.Error()+": ")
 	}

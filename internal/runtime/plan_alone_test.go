@@ -188,6 +188,41 @@ func TestALeadWithoutAPlanIsNotStuck(t *testing.T) {
 	}
 }
 
+// A lead on a subscription has a plan without a sum. Then a person lets it continue with a model that
+// takes money: it goes on as one without a plan does, and stops where that one stops.
+func TestALeadThatGoesOnWithAModelThatTakesMoney(t *testing.T) {
+	for what, c := range map[string]struct {
+		set  func(t *testing.T, r *Runtime)
+		plan Plan
+		most float64
+	}{
+		"no limit is set":           {func(*testing.T, *Runtime) {}, Plan{State: PlanApproved}, 20},
+		"the day of a source":       {func(t *testing.T, _ *Runtime) { aDay(t, 5) }, Plan{State: PlanApproved}, 7},
+		"a part of the plan holds":  {func(*testing.T, *Runtime) {}, Plan{State: PlanWaits, Before: &Plan{State: PlanApproved}}, 20},
+		"the person has named less": {func(t *testing.T, r *Runtime) { _ = r.GiveMoney("lead", 2) }, Plan{State: PlanApproved}, 2},
+		"the person said no":        {func(*testing.T, *Runtime) {}, Plan{State: PlanStopped}, 2},
+		"its plan names a sum":      {func(*testing.T, *Runtime) {}, Plan{State: PlanApproved, USD: 2}, 2},
+		"it has to ask first":       {waitsForAYes, Plan{State: PlanApproved}, 2},
+	} {
+		t.Run(what, func(t *testing.T) {
+			r := planHouse(t)
+			lead := someLead(t, r)
+			r.mu.Lock()
+			d := r.desired[lead.ID]
+			c.plan.How = "I do it."
+			d.plan = &c.plan // as it was noted on the subscription
+			r.mu.Unlock()
+			c.set(t, r)
+			costs(t, r, lead, 2)
+			_, err := r.ModelFor(lead, "house")
+			if stops := c.most == 2; stops != errors.Is(err, ErrSpent) {
+				t.Errorf("after two dollars: %v", err)
+			}
+			moneyIs(t, r, "lead", c.most)
+		})
+	}
+}
+
 // The person names a sum when they give a goal: that is the limit from the beginning.
 func TestTheSumThatComesWithTheGoal(t *testing.T) {
 	r := planHouse(t)

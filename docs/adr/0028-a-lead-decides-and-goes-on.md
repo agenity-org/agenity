@@ -42,12 +42,13 @@ plan was proposed. Of what a lead sends as its plan only the plan itself is take
 
 **6. Who wants to be asked first says so:** "Ask me before bigger work" in the settings under All agents (`ask_first`, off). Then everything is as in 0013, the briefing too.
 
-**7. A lead that has used its first two dollars and noted no plan goes on** with what needs no yes. It could have had that with one call, and without money it can say nothing.
+**7. A lead that has used its first two dollars and noted no plan goes on** with what needs no yes. It could have had that with one call, and without money it can say nothing. The same
+holds for a lead on a subscription whose plan names no sum, when a person lets it continue with a model that is paid by use. After a restart such a lead is told to go on too.
 
 **8. Installations that exist** get this with the update. A plan that waited for a yes holds from the start of the new version on, inside the same limits: else the lead would
 wait for a word while its briefing tells it never to wait. The lead is told once, with its limits, and the person reads the same in the chat. With "Ask me before bigger work" it
-waits on, and so does the plan of a lead that a person has stopped: whoever starts it says what comes now. Rows of a version before say nothing of what the person has named, so a limit there that is neither the first two dollars nor the sum of the plan counts as named, and a lead
-without a limit gets one (`limitsOfBefore`).
+waits on, and so does the plan of a lead that a person has stopped: whoever starts it says what comes now. Rows of a version before say nothing of what the person has named,
+so a limit there that is neither the first two dollars nor the sum of the plan counts as named, and a lead without a limit gets one (`limitsOfBefore`).
 
 ## The risk, and what limits it
 

@@ -205,18 +205,39 @@ func (d *desired) moneyOf(p Plan) float64 {
 	return most
 }
 
-// planGoesOnLocked gives a lead that has used its first money and noted no plan so much as needs no yes:
-// it could have had that with a word, and without money it cannot say one. The caller holds mu.
+// planGoesOnLocked gives a lead that has used its first money so much as needs no yes, when no plan of it
+// names a sum: it could have had that with a word, and without money it cannot say one. The caller holds mu.
 func (r *Runtime) planGoesOnLocked(d *desired) {
 	for _, id := range append([]string{d.id}, d.above()...) {
 		a := r.desired[id]
-		if a == nil || a.plan == nil || a.plan.State != PlanNone || a.plan.Named.USD > 0 {
+		if a == nil || a.plan == nil || a.plan.Named.USD > 0 || !a.namesNoSum() {
 			continue
 		}
-		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(*a.plan) > most && !r.Setup().AskFirst {
-			_ = r.withMoneyLocked(a, a.plan, a.unseen(*a.plan)) // what is not saved is given again
+		p := *a.plan
+		if holds := p.holds(); holds != nil {
+			p.Agents = holds.Agents
+		}
+		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(p) > most && !r.Setup().AskFirst {
+			_ = r.withMoneyLocked(a, a.plan, a.unseen(p)) // what is not saved is given again
 		}
 	}
+}
+
+// namesNoSum says whether a lead could not have named how much money it needs: it has noted no plan,
+// or nothing in its plan took money then and its own model does now, because a person chose another
+// one ("Continue with"). When only a helper takes money, the lead can still note a plan with a sum.
+func (d *desired) namesNoSum() bool {
+	if d.plan.State == PlanNone {
+		return true
+	}
+	p := d.plan.holds()
+	return p != nil && p.USD == 0 && d.pays()
+}
+
+// pays says whether each call of the model of an agent costs something that is counted here.
+func (d *desired) pays() bool {
+	_, takes := takesMoney(d.withLead(Plan{})[0])
+	return takes
 }
 
 // limitsOfBefore gives a lead out of a row the limits that this version holds it to. An Agenity
