@@ -1,0 +1,172 @@
+package cmd
+
+import (
+	"context"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/runtime"
+)
+
+// An agent pushes to a private repository at a Gitea, and hears what came out. All of it is real but
+// the Git server's tickets and mise: the runtime, the agent's process, git over http, the box.
+func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	root := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=ben", "-c", "user.email=ben@example.org", "-c", "commit.gpgsign=false", "-c", "credential.helper=",
+			"-c", `credential.helper=!f() { echo username=ada; echo "password=` + h.Token + `"; }; f`}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(root, "init", "-q", "--bare", "-b", "main", "ada/app.git")
+	git(filepath.Join(root, "ada/app.git"), "config", "http.receivepack", "true")
+	backend := &cgi.Handler{Path: filepath.Join(git(root, "--exec-path"), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	both := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/ada/app.git/") {
+			h.ServeHTTP(w, r)
+			return
+		}
+		if _, password, _ := r.BasicAuth(); password != h.Token {
+			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+			http.Error(w, "sign in", http.StatusUnauthorized)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	defer both.Close()
+	h.URL = both.URL
+	ticket := h.Add(boardtest.Issue{Title: "A greeting"})
+
+	// The daemon, and an agent in its clone.
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
+	t.Setenv("HOME", t.TempDir())
+	mise := filepath.Join(t.TempDir(), "mise")
+	t.Setenv("CHEPHERD_MISE", mise)
+	if err := os.WriteFile(mise, []byte("#!/bin/sh\n[ $1 = install ] || exec sh tasks/$2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	rt, err := runtime.New(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{{ID: "1", Kind: "gitea", RepoURL: h.URL, User: "ada", Token: h.Token}}); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "app")
+	git(root, "clone", "-q", h.Repo()+".git", clone)
+	push := func(branch, message string, files map[string]string) string {
+		t.Helper()
+		git(clone, "checkout", "-q", "-B", branch)
+		for name, text := range files {
+			at := filepath.Join(clone, name)
+			if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(clone, "add", name)
+		}
+		git(clone, "commit", "-q", "-m", message)
+		git(clone, "push", "-q", "origin", branch)
+		return git(clone, "rev-parse", "HEAD")
+	}
+	push("main", "begin", map[string]string{
+		delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+		"tasks/setup":         "true\n", "tasks/check": "env\ngrep -q '^say Hello$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }\n", "main.go": "say Hello\n",
+	})
+	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "ben", AgentSlug: "sovereign-shell", Team: "shop", Cwd: clone, ByPerson: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Stop("ben") })
+
+	var mu sync.Mutex
+	var told []string
+	rounds := openRounds(rt, func(agent, text string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, agent+": "+text)
+		return nil
+	}, state, h.URL)
+	if rounds == nil {
+		t.Fatal("no rounds")
+	}
+	rounds.Look = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	over := make(chan struct{})
+	go func() { rounds.Run(ctx); close(over) }()
+	t.Cleanup(func() { cancel(); <-over })
+	hears := func(commit string) string {
+		t.Helper()
+		for range 600 {
+			mu.Lock()
+			at := slices.IndexFunc(told, func(s string) bool { return strings.Contains(s, commit[:8]) })
+			if at >= 0 {
+				defer mu.Unlock()
+				return told[at]
+			}
+			mu.Unlock()
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("nobody hears of %s: %+v", commit, rounds.Show(""))
+		return ""
+	}
+	for range 100 { // the first look, which only notes what is there
+		if rounds.MayClose(ctx, h.Repo(), ticket.Number); len(rt.ReposInWork()) == 1 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := rt.ReposInWork(); !slices.Equal(got, []string{h.Repo()}) {
+		t.Fatalf("agents work in %q", got)
+	}
+
+	bad := push("feat/greet", "another word (#1)", map[string]string{"main.go": "say Bye\n"})
+	if got := hears(bad); !strings.HasPrefix(got, "ben: The round of your push is red.") || !strings.Contains(got, `"first_error":"main.go:1:1: it does not say Hello"`) || !strings.Contains(got, `"ticket":1`) {
+		t.Errorf("it hears %s", got)
+	}
+	if got := rounds.MayClose(ctx, h.Repo(), ticket.Number); !strings.Contains(got, "is red at check") {
+		t.Errorf("its ticket: %q", got)
+	}
+	good := push("feat/greet", "the right word (#1)", map[string]string{"main.go": "say Hello\n", "more": "x\n"})
+	if got := hears(good); !strings.HasPrefix(got, "ben: The round of your push is green") {
+		t.Errorf("it hears %s", got)
+	}
+	if got := rounds.MayClose(ctx, h.Repo(), ticket.Number); got != "" {
+		t.Errorf("its ticket: %q", got)
+	}
+
+	changes := strings.Join(h.Changes(), "\n")
+	for _, want := range []string{"POST /statuses/" + bad + ` {"context":"Agenity: check"`, `"state":"failure"`, "POST /statuses/" + good, `"state":"success"`} {
+		if !strings.Contains(changes, want) {
+			t.Errorf("%s was not said at the Git server:\n%s", want, changes)
+		}
+	}
+	if is := h.See(ticket.Number); len(is.Comments) != 2 || !strings.Contains(is.Comments[0], "red at check") {
+		t.Errorf("at the ticket: %q", is.Comments)
+	}
+	for _, one := range rounds.Show(h.Repo()).Rounds {
+		if text, err := os.ReadFile(rounds.LogFile(one.ID)); err != nil || strings.Contains(string(text), h.Token) || strings.Contains(string(text), "CHEPHERD_") {
+			t.Errorf("the log of %s, %v:\n%s", one.ID, err, text)
+		}
+	}
+}

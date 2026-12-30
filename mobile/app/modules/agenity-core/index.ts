@@ -9,6 +9,7 @@ declare class AgenityCore extends NativeModule<Heard> {
   giveUp(): void;
   open(connection: string): void;
   ask(method: string, path: string, body: string): Promise<{ status: number; text: string }>;
+  sound(path: string, kind: string, before: string, body: Uint8Array, most: number): Promise<{ status: number; body: Uint8Array }>;
   /** newest is when the newest message was written that the person has seen in the list. */
   sleep(newest: string): void;
   wake(): void;

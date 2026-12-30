@@ -1,7 +1,7 @@
 // A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
 // itself can do. Then nothing of the sound passes through Agenity.
 import { readsNow } from "./own-words.js";
-import { spoken } from "./spoken.js";
+import { spoken, voiceOf } from "./spoken.js";
 import { canHearChosen, chosen } from "./devices.js";
 import { earFor, lacks } from "./ear/ear.js";
 import { canRecord, listenHere, lookAt, mayPlay, notices, playHere } from "./speech.js";
@@ -129,14 +129,6 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
   } });
 }
 
-/**
- * The voice of an agent who speaks beside Agenity itself: always the same one for the same agent,
- * and not the chosen one, which is that of Agenity. The names of voices begin with their language.
- */
-function voiceOf(by, all, chosen) {
-  const own = chosen || all[0] || "", others = all.filter((v) => v !== own && v[0] === own[0]);
-  return by && others.length ? others[[...by].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0) % others.length] : chosen;
-}
 const DEEPER = 0.8; // so another agent sounds in a browser: some of its voices are jokes, so none is picked
 
 /**

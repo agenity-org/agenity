@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -109,5 +110,34 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	get("shop", "/what", http.StatusNotFound, nil)
 	if rec := call(t, s, http.MethodPost, "/api/v1/teams/shop/memory/search?q=till", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("a POST: %d", rec.Code)
+	}
+
+	// A phone reads the same, by the name of a project that is here, and nothing by the address of a repository.
+	s.Phones = phonesOf(t, "")
+	h := s.ForPhones()
+	phone := func(method, path string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/v1/teams/"+path, nil))
+		return rec.Code, rec.Body.String()
+	}
+	for _, path := range []string{"", "/search?q=" + url.QueryEscape("Why is the till green?"), "/open?id=" + id, "/related?id=" + id} {
+		if code, said := phone("GET", "shop/memory"+path); code != http.StatusOK || said != get("shop", path, http.StatusOK, nil) {
+			t.Errorf("a phone asks for %q: %d %s", path, code, said)
+		}
+		for _, method := range []string{"POST", "PUT", "DELETE"} {
+			if code, _ := phone(method, "shop/memory"+path); code != http.StatusMethodNotAllowed && code != http.StatusNotFound {
+				t.Errorf("a phone changes something: %s %q: %d", method, path, code)
+			}
+		}
+	}
+	for _, path := range []string{
+		url.PathEscape(bank) + "/memory", url.PathEscape(bank) + "/memory/search?q=heliotrope", url.PathEscape(bank) + "/memory/open?id=" + id, "nobody/memory/search?q=heliotrope",
+		"shop/memory/search?q=heliotrope", "shop/memory/search?q=heliotrope&project=" + url.QueryEscape(bank) + "&repo=" + url.QueryEscape(bank) + "&about=" + url.QueryEscape(bank),
+		"shop/memory/open?id=" + url.QueryEscape(bank+"/docs/adr/0001-first.md"), "shop/memory/open?id=" + url.QueryEscape("file:"+bank+"/docs/adr/0001-first.md"), "shop/memory/open?id=" + url.QueryEscape("file:../../../etc/passwd"),
+		"shop/memory/related?id=" + url.QueryEscape(bank), "shop%2F..%2Fbank/memory/search?q=heliotrope", "shop/memory/other",
+	} {
+		if code, said := phone("GET", path); strings.Contains(said, "codeword") || strings.Contains(said, "vault") || strings.Contains(said, "root:") || code == http.StatusOK && !strings.Contains(said, `"results":[]`) && !strings.Contains(said, `"sources":[]`) {
+			t.Errorf("a phone gets past its project: %s: %d %s", path, code, said)
+		}
 	}
 }

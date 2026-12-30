@@ -1,9 +1,12 @@
 // A conversation aloud with a voice that a person chose: the page records what they say, sentence
 // by sentence, and plays what the voice reads out. The daemon passes both on (internal/runtimehttp/speech.go),
 // because the key of the service stays there.
-import { arriving, headOf, louder, restOf, secondsOf, sized } from "./arriving.js";
+import { arriving, headOf, louder, restOf, secondsOf, sized, wav } from "./arriving.js";
 import { microphone, nameOf, throughSpeaker } from "./devices.js";
 import { LEAD, itself, readsNow } from "./own-words.js";
+import { breaths } from "./spoken.js";
+
+export { wav };
 
 const API = "/api/v1/speech";
 const RATE = 16000;
@@ -138,18 +141,6 @@ export function notices(onVoice) {
 /** Lets this page play later. Call it in a click. */
 export function mayPlay() {
   if (globalThis.AudioContext) context().resume().catch(() => {});
-}
-
-/** The samples as a WAV of 16 bit. */
-export function wav(samples) {
-  const b = new DataView(new ArrayBuffer(44 + samples.length * 2));
-  const word = (at, w) => [...w].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
-  word(0, "RIFF"); b.setUint32(4, 36 + samples.length * 2, true); word(8, "WAVEfmt ");
-  b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
-  b.setUint32(24, RATE, true); b.setUint32(28, RATE * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
-  word(36, "data"); b.setUint32(40, samples.length * 2, true);
-  samples.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
-  return b.buffer;
 }
 
 /**
@@ -672,27 +663,6 @@ const SILENT = 5000;
 const LETTER = 120;
 const ALONE = 30000; // instead of both, where nobody else can read
 const BUSY = 2; // seconds that a service may ask for when it is busy, where somebody else can read
-const EARLY = 80, MOST = 120; // letters of the first piece and of any other
-const PAUSES = /[,;:\u2013\u2014\u060c\u061b](?=\s)|[\uff0c\u3001\uff1b]/g; // also the Arabic and the Chinese ones
-
-/**
- * Cuts long sentences where one breathes: many services send a piece only when all of it is there. The first one is
- * short if it can be, because the person waits for it. While it is heard the next one is made.
- */
-export function breaths(pieces) {
-  const all = [];
-  const pause = (text, most) => [...text.slice(0, most + 1).matchAll(PAUSES)].map((m) => m.index + 1).filter((at) => at > 20 && at <= most).at(-1);
-  for (let text of pieces) {
-    for (;;) {
-      const at = (!all.length && text.length > EARLY && pause(text, EARLY)) || (text.length > MOST && (pause(text, MOST) || text.lastIndexOf(" ", MOST) + 1 || MOST));
-      if (!at) break;
-      all.push(text.slice(0, at).trim());
-      text = text.slice(at).trim();
-    }
-    if (text) all.push(text);
-  }
-  return all;
-}
 
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.

@@ -49,7 +49,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 	if account != nil {
 		user, token = account.User, account.Token
 	}
-	said, err := gitAnswer(address, user, token, "", gitReply, "ls-remote", "--", address, "HEAD")
+	said, err := gitWith(address, user, token, "", gitReply, "ls-remote", "--", address, "HEAD").answer(address, token)
 	if err != nil {
 		return "", "", err
 	}
@@ -79,7 +79,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 			limit = time.Until(end)
 		}
 		// Its own clean-up runs before it ends, so that nothing works on the copy when it is read.
-		_, err := gitAnswer(address, user, token, dir, limit, "-C", dir, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch)
+		err := gitWith(address, user, token, dir, limit, "-C", dir, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch).at(address, token)
 		if err != nil {
 			return "", "", err
 		}

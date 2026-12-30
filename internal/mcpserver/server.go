@@ -83,6 +83,11 @@ type Server struct {
 	// Line is where agents that run on another computer call home (internal/line), nil when
 	// none does. It asks each of them for a token of its own.
 	Line http.Handler
+	// Rounds says why a ticket is not done yet (internal/delivery), nil when nobody checks what
+	// the agents push.
+	Rounds interface {
+		MayClose(ctx context.Context, repo string, ticket int) string
+	}
 	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 

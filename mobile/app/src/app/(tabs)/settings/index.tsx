@@ -10,6 +10,7 @@ import { canLock, itsMe } from '../../../parts/Locked';
 import { ask, leave, lockApp, tellMe, useApp } from '../../../store';
 import { styles } from '../../../theme';
 import { phoneVoice } from '../../../voice/phone';
+import { askService, useService, voiceName, who } from '../../../voice/service';
 
 const useStyles = styles((c) => ({
   all: { paddingHorizontal: 16, paddingBottom: 110 },
@@ -23,8 +24,10 @@ export default function Settings() {
   const line = useApp((a) => a.line);
   const [about, setAbout] = useState<{ name: string; version: string } | null>(null), [locks, setLocks] = useState(false), [voice, setVoice] = useState('');
   useEffect(() => { canLock().then(setLocks, () => {}); }, []);
-  useEffect(() => { if (line.state === 'up') ask<{ name: string; version: string }>('GET', '/phone').then(setAbout, () => {}); }, [line.state]);
+  useEffect(() => { if (line.state === 'up') { ask<{ name: string; version: string }>('GET', '/phone').then(setAbout, () => {}); askService(); } }, [line.state]);
   useEffect(() => { phoneVoice.voices().then((all) => setVoice(all.find((v) => v.id === is.voice)?.name ?? '')); }, [is.voice]);
+  const service = useService(), speaks = who('speak', service), listens = who('listen', service);
+  const its = speaks.voices && voiceName(speaks.voices.includes(is.natural) ? is.natural : speaks.voices[0]);
 
   async function lock(on: boolean) { if (await itsMe().catch(() => false)) lockApp(on); }
   const [turns, setTurns] = useState(false), [wrong, setWrong] = useState('');
@@ -54,10 +57,13 @@ export default function Settings() {
 
       <Title>Voice</Title>
       <Card>
-        <Row first title="Language" more={is.language ? languageName(is.language) : 'As this phone'} onPress={() => router.push('/settings/language')} />
-        <Row title="Voice" more={voice || 'As this phone'} onPress={() => router.push('/settings/voice')} />
+        <Row first title="Who listens" more={listens.name} />
+        <Row title="Who speaks" more={speaks.name} />
+        <Row title="Language" more={is.language ? languageName(is.language) : 'As this phone'} onPress={() => router.push('/settings/language')} />
+        <Row title="Voice" more={(its ?? voice) || (speaks.voices ? 'Its usual one' : 'As this phone')} onPress={() => router.push('/settings/voice')} />
         <Row title="Speed"><View style={s.speeds} role="radiogroup" aria-label="Speed">{SPEEDS.map(([rate, name]) => <Pressable key={rate} role="radio" aria-checked={is.rate === rate} style={[s.speed, { paddingHorizontal: 12 }, is.rate === rate && s.speedOn]} onPress={() => liked.set({ rate })}><Text style={[s.speedText, is.rate === rate && s.speedTextOn]}>{name}</Text></Pressable>)}</View></Row>
       </Card>
+      {speaks.why || listens.why ? <Foot>{[listens.why, speaks.why].filter(Boolean).join(' ')}</Foot> : null}
 
       {locks ? (
         <>

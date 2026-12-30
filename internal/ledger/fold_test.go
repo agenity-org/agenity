@@ -116,7 +116,10 @@ func addsUp(s State) (found []string) {
 	var now Day
 	for _, t := range s.Tickets {
 		c := t.counts()
-		now.Scope, now.Proven, now.Built, now.Guessed = now.Scope+c.scope, now.Proven+c.proven, now.Built+c.built, now.Guessed+c.guessed
+		now.Scope, now.Proven, now.Guessed = now.Scope+c.scope, now.Proven+c.proven, now.Guessed+c.guessed
+		if c.place == Unproven {
+			now.Built += c.scope
+		}
 	}
 	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))
@@ -352,6 +355,8 @@ func TestHowEachEventCounts(t *testing.T) {
 		"laid aside":                        {made(5), did{TicketParked, ada, Data{}}, "0 0 0 0: parked -5 0"},
 		"taken up again":                    {append(made(5), did{TicketParked, ada, Data{}}), did{TicketParked, ada, Data{Back: true}}, "5 0 0 0: parked 5 0"},
 		"taken up by its work":              {append(made(5), did{TicketParked, ada, Data{}}), did{WorkStarted, ada, Data{}}, "5 0 0 0: parked 5 0"},
+		"its round is green":                {append(made(5), did{WorkStarted, ada, Data{}}), did{RoundGreen, ada, Data{}}, "5 0 0 0:"},
+		"its round is red":                  {append(made(5), did{WorkBuilt, ada, Data{}}), did{RoundRed, ada, Data{How: "check"}}, "5 0 5 0:"},
 		"given to another one":              {append(made(5), did{WorkStarted, ada, Data{}}), did{WorkHandedOver, ada, Data{To: "ben"}}, "5 0 0 0:"},
 	} {
 		var events []Event

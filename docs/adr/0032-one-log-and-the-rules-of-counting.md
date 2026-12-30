@@ -26,6 +26,7 @@ somebody wrote gets in.** Of a person it only says that it was one.
 | A pull request for a ticket was opened, merged | the Git server; the ticket is the one that its title, text or branch names | as above |
 | Another agent goes on, and why (limit, chosen, given) | the hand-over in the daemon | the daemon does it for all |
 | A subscription is used up, or fresh again | the daemon | as above |
+| A push passed its round of checks, or at which step it failed | the round ([0030](0030-each-push-is-checked-in-a-round.md)) | the daemon checks the push of each |
 | Tokens: agent, model, ticket, what for | the way to the model through the daemon, and for Claude Code the use that it writes into its own conversation | both end in the same function, `usesLocked` |
 
 At a Git server all agents write with the account of the person. So the daemon notes who does something at the moment when it does it, and gives that
@@ -46,6 +47,7 @@ as `series`, beside what it gave before; `zone` says where a day ends. Until the
 - A size that an agent changes after the work has begun counts only with a reason (`why` of `agenity.write_ticket`): something else is asked for now. That it was more
   work than somebody thought is none. A person needs no reason.
 - A ticket without a size counts as the middle one of those that are proven, 2 at the beginning, and `guessed` says how much of the scope that is.
+- A round of checks, green or red, moves no line: green is not proven.
 - What is opened again comes back on that day. What is dropped or parked leaves on that day.
 - Each day names its movements with their cause, and they add up to the change of the lines. The tests hold every project to that.
 

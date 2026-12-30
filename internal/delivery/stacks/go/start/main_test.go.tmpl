@@ -1,0 +1,9 @@
+package main
+
+import "testing"
+
+func TestGreeting(t *testing.T) {
+	if got, want := greeting("Ada"), "Hello, Ada"; got != want {
+		t.Errorf("greeting is %q, want %q", got, want)
+	}
+}

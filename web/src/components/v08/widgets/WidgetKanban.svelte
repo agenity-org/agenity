@@ -18,6 +18,8 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import Icon from '../../Icon.svelte';
+  import PastBoard from '../../state/PastBoard.svelte';
+  import { isPast } from '../../../lib/moment.svelte.js';
   import { want, wanted } from '../../../lib/work.svelte.js';
 
   let { agent, sessions, team, titled = true } = $props(); // titled: false where the name of the project stands above it
@@ -153,7 +155,7 @@
   // The same for the ticket that a link in a message leads to, as soon as its card is here.
   $effect(() => {
     const work = wanted();
-    if (work?.ticket && work.repo === repoUrl && !loading && issues.length) untrack(() => { want(null); focusCard(work.ticket); });
+    if (!isPast() && work?.ticket && work.repo === repoUrl && !loading && issues.length) untrack(() => { want(null); focusCard(work.ticket); });
   });
 
   onMount(() => {
@@ -178,6 +180,7 @@
   });
 </script>
 
+{#if isPast()}<PastBoard team={team === 'default' ? '' : team} />{:else}
 <div class="kanban">
   <div class="toolbar">
     {#if repoUrl}
@@ -250,6 +253,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .kanban { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--calm-surface); color: var(--calm-fg); }

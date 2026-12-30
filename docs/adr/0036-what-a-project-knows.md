@@ -42,7 +42,9 @@ same. The set is a part of the index of the words, and the statistics by which t
 who asks may see, and the answer is the same, letter by letter, whether hidden texts exist or not. Filtering at the end would leave
 short answers, and hidden texts would show in the order of the others. A way over relations is checked at each step.
 
-An agent asks for the project that it works in. The daemon takes that from who the agent is, never from what it sends.
+An agent asks for the project that it works in. The daemon takes that from who the agent is, never from what it sends. A page and a phone ask by the name of a
+team that is here; the daemon looks up its repository, and nobody can name one. A phone only reads, and what is a person's own (later) goes to that person's
+phone alone.
 
 **5. Asked in words, answered with passages.** Nothing is summed up here. The search takes the words of the question without those that every question has, in
 the forms of their language (English, Turkish and Arabic have their own rules, all others only capital letters and accents), and also the pieces

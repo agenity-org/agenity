@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -9,18 +10,20 @@ import (
 	"github.com/agenity-org/agenity/internal/ledger"
 )
 
-// What somebody does here is in the log soon, and the page gets it when it asks.
+// What somebody does here is in the log soon, and the page hears that there is news.
 func TestTheLogHearsOfItSoon(t *testing.T) {
 	h := boardtest.New(t, "gitea")
 	h.Clock = time.Now
 	h.Add(boardtest.Issue{Labels: []string{"points/3"}})
 	s := scribe(t, h, nil)
-	state, err := s.State(context.Background(), h.Repo(), time.Now())
+	news := make(chan string, 100)
+	s.OnNews(func(project string) { news <- project })
+	state, err := s.Known(context.Background(), h.Repo(), false, time.Now())
 	if err != nil || len(state.Days) != 1 || state.Days[0].Left != 3 {
 		t.Fatalf("the first answer: %+v, %v", state, err)
 	}
 	asked := h.Requests()
-	if state, _ = s.State(context.Background(), h.Repo(), time.Now()); h.Requests() != asked || state.Days[0].Left != 3 {
+	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); h.Requests() != asked || state.Days[0].Left != 3 || len(state.Issues) != 1 || state.Issues[0].Points != 3 {
 		t.Errorf("the server was asked again at once, or the answer is another one: %+v", state.Days)
 	}
 	h.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
@@ -30,10 +33,83 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 			t.Fatal("nobody looked at the server")
 		}
 	}
-	if state, _ = s.State(context.Background(), h.Repo(), time.Now()); state.Days[0].Left != 0 || state.Days[0].Proven != 3 || state.FromBefore != 3 {
+	if got := <-news; got != h.Repo() {
+		t.Errorf("there is news of %q", got)
+	}
+	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 0 || state.Days[0].Proven != 3 || state.FromBefore != 3 {
 		t.Errorf("after it was closed: %+v", state)
 	}
-	if state, err := (*Scribe)(nil).State(context.Background(), h.Repo(), time.Now()); err != nil || state.Days != nil {
+	if state, err := (*Scribe)(nil).Known(context.Background(), h.Repo(), true, time.Now()); err != nil || state.Days != nil {
 		t.Errorf("where nobody keeps a log: %+v, %v", state, err)
+	}
+}
+
+// A server that takes long, or gives nothing, holds nobody up once something is known; and what went
+// wrong stands beside what was known before.
+func TestNobodyWaitsForTheGitServer(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	h.Add(boardtest.Issue{Title: "Socks", Labels: []string{"points/3"}})
+	first := scribe(t, h, nil)
+	if _, err := first.Known(context.Background(), h.Repo(), false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s := NewScribe(first.stateDir, first.log, first.holders) // Agenity was started again
+	news := make(chan string, 100)
+	s.OnNews(func(project string) { news <- project })
+	let := make(chan struct{})
+	h.Hold(let)
+	began := time.Now()
+	is, err := s.Known(context.Background(), h.Repo(), false, time.Now())
+	if err != nil || time.Since(began) > time.Second || len(is.Days) != 1 || is.Days[0].Left != 3 || !is.AsOf.IsZero() {
+		t.Errorf("after %s: %+v, %v", time.Since(began), is, err)
+	}
+	// Who needs the tickets waits for the one answer that is on its way.
+	got := make(chan Known, 1)
+	go func() {
+		is, _ := s.Known(context.Background(), h.Repo(), true, time.Now())
+		got <- is
+	}()
+	select {
+	case is := <-got:
+		t.Errorf("it says that there are no tickets: %+v", is)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(let)
+	if is := <-got; len(is.Issues) != 1 || is.Issues[0].Title != "Socks" {
+		t.Errorf("the tickets: %+v", is.Issues)
+	}
+	<-news // their titles
+
+	h.Hold(nil)
+	h.Fail(http.StatusServiceUnavailable)
+	if err := s.Read(context.Background(), h.Repo()); err == nil {
+		t.Fatal("the server is down")
+	}
+	if is, _ := s.Known(context.Background(), h.Repo(), true, time.Now()); is.Said == "" || len(is.Issues) != 1 || is.Days[0].Left != 3 || is.AsOf.IsZero() {
+		t.Errorf("while it is down: %+v", is)
+	}
+	<-news
+	h.Fail(0)
+	if err := s.Read(context.Background(), h.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := s.Known(context.Background(), h.Repo(), true, time.Now()); is.Said != "" {
+		t.Errorf("it is there again, and %q", is.Said)
+	}
+}
+
+// What the daemon itself writes into the log is news too.
+func TestTheLogOfTheOthersIsNews(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	s := scribe(t, h, nil)
+	var news []string
+	s.OnNews(func(project string) { news = append(news, project) })
+	e := ledger.Event{ID: "1", At: time.Now(), Project: h.Repo(), From: ledger.Own, Kind: ledger.LimitReached}
+	if err := s.Log().Append(context.Background(), e, e); err != nil || len(news) != 1 || news[0] != h.Repo() {
+		t.Errorf("%v, %v", news, err)
+	}
+	if err := s.Log().Append(context.Background(), ledger.Event{}); err == nil || len(news) != 1 {
+		t.Errorf("what the log refuses is no news: %v", news)
 	}
 }
