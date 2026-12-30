@@ -149,6 +149,11 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		over.goneTeams = append(over.goneTeams, Itself)
 		teams = slices.DeleteFunc(teams, func(t *persistence.Team) bool { return t.Name == Itself })
 	}
+	for _, d := range r.keepFoldersLocked() {
+		if !slices.Contains(over.gone, d) {
+			over.agents = append(over.agents, d)
+		}
+	}
 	_ = r.changeLocked(over)
 	r.loadTeamsLocked(teams) // before the first one starts: the text of its team names the others
 	// Their sessions of the last run are over. The agents are shown instead.

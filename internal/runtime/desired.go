@@ -57,6 +57,7 @@ type desired struct {
 	leadGone             string   // the name of the lead that was above it, see withoutLeadLocked
 	paused               bool
 	home                 string // the name whose home it has: a rename does not move the home
+	folderChange         *folderChange
 	place                string // see placeLocked
 	claudeHome           string // in the state folder, "" for its home; see Runtime.claudeHome
 	created              time.Time
@@ -176,6 +177,7 @@ type savedSpec struct {
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
 	Home          string          `json:"home"`
+	FolderChange  *folderChange   `json:"folder_change,omitempty"`
 	Where         string          `json:"where,omitempty"`
 	Far           *farRun         `json:"far,omitempty"`
 	ClaudeHome    string          `json:"claude_home,omitempty"`
@@ -239,7 +241,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
-		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, ClaudeHome: d.claudeHome,
+		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
@@ -330,7 +332,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
 		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
-		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
+		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
@@ -841,6 +843,9 @@ func (r *Runtime) InConversation(id string) bool {
 func (r *Runtime) startedLocked(d *desired, info *SessionInfo) {
 	d.state, d.lastError, d.output, d.ended, d.halt, d.instead, d.madeTeam, d.answered, d.refused = stateRuns, "", "", "", nil, nil, nil, false, ""
 	d.spec.ClaudeTokenID, d.spec.ClaudeAccount = info.ClaudeTokenID, info.ClaudeAccount
+	if d.work.Cut == nil { // else goOn tells it, and the person
+		d.folderIsTold()
+	}
 	_ = r.saveLocked(d)
 	id := info.ID
 	time.AfterFunc(r.pace.steady, func() {

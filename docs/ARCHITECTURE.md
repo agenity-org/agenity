@@ -199,6 +199,10 @@ without the image no agent starts, and the answer says how to build it.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
   (`internal/runtime/folders.go`).
+- An agent for which nobody named a repository or a folder gets a folder of its own, `workspaces/<name>.files` in the state folder. A team gets one for all
+  of its agents. No other agent is started in it, and it is no clone: no tickets, no login for git, no code graph. An agent that worked in the home before 0.37 stays
+  there, but where the home ends with the container it moves out at its next start (`internal/runtime/own_folder.go`, `leave_home.go`,
+  [0040](adr/0040-an-agent-without-a-repository-has-a-folder-of-its-own.md)).
 - The settings of a repository do not decide where Claude Code sends a sign-in: Agenity names the server itself, with `--settings`, which
   goes above them for the whole session. Agenity knows the settings that are harmless, such as a model, a text or a colour. With any
   other one, or with settings behind a link that leads out of the repository, a person has to trust the repository once
@@ -301,6 +305,7 @@ More about messages:
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
   again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
   but not stored in the moment of the end is given a second time.
+  A repository that it made for a new project stands in `<state>/half-begun.json`, and the same project goes on in it within the hour when it has no lead yet (`internal/runtimehttp/begun.go`).
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -361,6 +366,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
@@ -381,14 +387,14 @@ it. Agenity tells an agent that came back to go on when its turn was cut off, wh
 unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
 branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
 open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
-An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
 
 | What could go wrong | What holds |
 |---|---|
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
