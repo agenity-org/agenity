@@ -53,7 +53,7 @@ const LISTENS = "Listening", THINKS = "Agenity is thinking", OFF = "Your microph
 
 async function opens(page: Page, can = { hears: true, speaks: true }, chat = "Tech Lead") {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByTestId("chat-row").filter({ hasText: chat }).click();
   await expect(page.getByRole("heading", { name: chat })).toBeVisible();
 }
@@ -987,7 +987,7 @@ test("who looks at another chat reads with whom they speak, and can go on there"
 test("without Agenity itself there is only the microphone", async ({ page }) => {
   api.itself = null;
   await withVoice(page);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await expect(page.getByTestId("talk-aloud")).toBeVisible();
   await expect(wave(page)).toHaveCount(0);
 });

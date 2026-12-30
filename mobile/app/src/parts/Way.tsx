@@ -1,13 +1,15 @@
 // How much work is left, over the time: down is good.
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ticks } from '../../../../web/src/lib/progress.js';
-import { styles } from '../theme';
+import { SPACE, styles } from '../theme';
+import { w } from '../words';
 import type { Worked } from '../work';
+import { Text } from './Text';
 
-const HIGH = 132, LEFT = 30, TOP = 8;
-const useStyles = styles((c) => ({ axis: { position: 'absolute', color: c.quiet, fontSize: 11 }, times: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: LEFT, marginTop: 4 }, time: { color: c.quiet, fontSize: 12 } }));
+const HIGH = 132, LEFT = 34, TOP = 10;
+const useStyles = styles(() => ({ axis: { position: 'absolute', left: 0 }, times: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: LEFT, marginTop: SPACE[1] } }));
 
 export function Way({ p }: { p: Worked }) {
   const s = useStyles();
@@ -21,18 +23,20 @@ export function Way({ p }: { p: Worked }) {
   path += `H${x(end)}`;
   const day = (at: number) => new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
   return (
-    <View onLayout={(e) => setWide(e.nativeEvent.layout.width)} aria-label={`${p.left.at(-1)!.left} ${p.unit} are left of ${p.all}`} role="img">
-      {wide ? (
-        <View style={{ height: HIGH + 4 }}>
-          <Svg width={wide} height={HIGH + 4}>
-            {marks.map((n) => <Line key={n} x1={LEFT} x2={wide} y1={y(n)} y2={y(n)} stroke={s.c.line} strokeWidth={1} />)}
-            <Path d={path} stroke={s.c.bar} strokeWidth={2} fill="none" strokeLinejoin="round" />
-            <Circle cx={x(end)} cy={y(p.left.at(-1)!.left)} r={5} fill={s.c.bar} stroke={s.c.card} strokeWidth={2} />
-          </Svg>
-          {marks.map((n) => <Text key={n} allowFontScaling={false} style={[s.axis, { left: 0, top: y(n) - 8 }]}>{n}</Text>)}
-        </View>
-      ) : <View style={{ height: HIGH + 4 }} />}
-      <View style={s.times}><Text style={s.time}>{day(begin)}</Text><Text style={s.time}>today</Text></View>
+    <View onLayout={(e) => setWide(e.nativeEvent.layout.width)} aria-label={w.project.left(p.left.at(-1)!.left, p.unit, p.all)} role="img">
+      <View style={{ height: HIGH + 4 }}>
+        {wide ? (
+          <>
+            <Svg width={wide} height={HIGH + 4}>
+              {marks.map((n) => <Line key={n} x1={LEFT} x2={wide} y1={y(n)} y2={y(n)} stroke={s.c.line} strokeWidth={1} />)}
+              <Path d={path} stroke={s.c.ink} strokeWidth={2} fill="none" strokeLinejoin="round" />
+              <Circle cx={x(end)} cy={y(p.left.at(-1)!.left)} r={5} fill={s.c.ink} stroke={s.c.ground} strokeWidth={2} />
+            </Svg>
+            {marks.map((n) => <Text key={n} of="tiny" soft maxFontSizeMultiplier={1.3} style={[s.axis, { top: y(n) - 10 }]}>{n}</Text>)}
+          </>
+        ) : null}
+      </View>
+      <View style={s.times}><Text of="tiny" soft>{day(begin)}</Text><Text of="tiny" soft>{w.project.today}</Text></View>
     </View>
   );
 }

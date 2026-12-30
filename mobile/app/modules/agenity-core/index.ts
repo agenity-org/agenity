@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-type Heard = { state(e: { state: string; why: string }): void; news(e: { kind: string; data: string }): void };
+type Heard = { state(e: { state: string; why: string }): void; news(e: { kind: string; data: string }): void; net(e: { online: boolean }): void };
 
 declare class AgenityCore extends NativeModule<Heard> {
   isCode(link: string): boolean;
@@ -14,6 +14,8 @@ declare class AgenityCore extends NativeModule<Heard> {
   sleep(newest: string): void;
   wake(): void;
   close(): void;
+  /** Whether the phone has a network. It says "net" when that changes. */
+  online(): boolean;
   // Only on Android, see closed.native.ts.
   tell(connection: string, quiet: boolean): void;
   tellNoMore(): void;

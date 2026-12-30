@@ -71,7 +71,7 @@ func (s *Scribe) Known(ctx context.Context, repo string, tickets bool, now time.
 
 // fold counts the events, unless that was done for this day already. Whoever calls it holds book.
 func (k *kept) fold(events []ledger.Event, now time.Time) ledger.State {
-	if k.of != len(events) || len(k.folded) > 8 {
+	if k.folded == nil || k.of != len(events) || len(k.folded) > 8 {
 		k.of, k.folded = len(events), map[string]ledger.State{}
 	}
 	day := fmt.Sprint(now.Format(time.DateOnly), now.Location())

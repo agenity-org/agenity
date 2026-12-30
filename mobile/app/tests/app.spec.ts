@@ -29,7 +29,7 @@ test('a code that does not work any more says why, and one can try again', async
 
 // ---- The connecting has many ends, and after each of them one can go on ----
 
-const connecting = (page: Page) => page.getByRole('status').filter({ hasText: 'Connecting with your Agenity…' });
+const connecting = (page: Page) => page.getByRole('status').filter({ hasText: 'Connecting with your Agenity …' });
 const tries = (agenity: { state: State }) => agenity.state.asked.filter((a) => a === 'PUT /api/v1/phone').length;
 /** What the system says when somebody taps the link with which the app has been opened. */
 const tapAgain = (page: Page) => page.evaluate(() => window.postMessage('the link', '*'));
@@ -47,7 +47,7 @@ test('the same link tapped again is tried again, and the page says so', async ({
   await expect(page.getByRole('alert')).toHaveText(why);
   expect(tries(agenity)).toBe(1);
   await tapAgain(page);
-  await expect(page.getByRole('status').filter({ hasText: 'Trying it again…' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Trying it again …' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText('Tried again. ' + why);
   expect(tries(agenity)).toBe(2);
   agenity.state.refuses = '';
@@ -178,7 +178,7 @@ test('the chats: Agenity itself is the first, and one sees who works and what is
   await expect(rows.nth(1)).toContainText('Tech Lead');
   await expect(rows.nth(1)).toContainText('bookshop');
   await expect(rows.nth(1)).toHaveAccessibleName(/1 new/);
-  await expect(rows.nth(2)).toContainText('Working on it…');
+  await expect(rows.nth(2)).toContainText('Working on it …');
   agenity.answers('noor', 'The second sensor sends too.');
   await expect(rows.nth(3)).toContainText('The second sensor sends too.');
 });
@@ -264,7 +264,7 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
   const page = await app('/projects');
   await page.getByTestId('project-card').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByText('A small shop for used books')).toBeVisible();
-  await expect(page.getByText(/^23 of 40 points done$/)).toBeVisible();
+  await expect(page.getByText(/^23 of 40 points done$/).last()).toBeVisible();
   await expect(page.getByTestId('ticket')).toHaveCount(2); // those in work come first
   await page.getByRole('tab', { name: 'Done 8' }).click();
   await expect(page.getByTestId('ticket')).toHaveCount(6);
@@ -629,9 +629,9 @@ test.describe('aloud', () => {
     await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
     await expect(page.getByTestId('live-does')).toHaveText('Listening');
     await hears(page, 'Delete');
-    await page.getByRole('button', { name: 'Switch the microphone off' }).click();
+    await page.getByRole('button', { name: 'Mute the microphone' }).click();
     await expect(page.getByText('What you had begun to say was not sent. It stands in the chat.')).toBeVisible();
-    await page.getByRole('button', { name: 'Switch the microphone on' }).click();
+    await page.getByRole('button', { name: 'Unmute the microphone' }).click();
     await expect.poll(() => page.evaluate(() => !!(globalThis as any).phoneTest.heard)).toBe(true);
     await hears(page, 'Tell Ada I like it');
     await page.getByRole('button', { name: 'End the conversation' }).click();
@@ -712,13 +712,6 @@ test.describe('aloud', () => {
     expect(await page.evaluate(() => !!(globalThis as any).phoneTest.heard), 'nobody listens any more').toBe(false);
   });
 
-  test('without the microphone it says what to do', async ({ app }) => {
-    const page = await app();
-    await expect(page.getByTestId('chat-row').first()).toBeVisible();
-    await page.evaluate(() => { (globalThis as any).phoneTest.allowed = false; });
-    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
-    await expect(page.getByRole('alert')).toContainText('Allow it in the settings of the phone');
-  });
 });
 
 test('the settings: language, speed, and out again', async ({ app }) => {

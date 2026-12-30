@@ -27,8 +27,11 @@ import (
 // brings all down each time may do so before. So nobody is told more than mostInAnHour times
 // within an hour, whatever went forward.
 //
-// A program that ends by itself again and again needs none of this: it is not started any more
-// after maxAttempts.
+// The same holds for an agent whose own container ends again and again, as when each try of a build
+// uses up its memory (lost in elsewhere.go). Then the others go on, and the line names that agent.
+//
+// A program that ends by itself soon after each start needs none of this: it is not started any
+// more after maxAttempts.
 const (
 	mostInVain   = 3
 	mostInAnHour = 6
@@ -121,6 +124,8 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 	var speaker *desired
 	var stand []*desired
 	others := false // somebody of the team goes on
+	why := r.lastEnd
+	own := "" // what has ended, when it was not Agenity but what one agent has of its own
 	for _, d := range r.desired {
 		if speaker != nil || !d.work.Stands || d.work.Said {
 			continue
@@ -139,6 +144,14 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		}
 		if !open {
 			speaker = s
+			if c := d.work.Cut; c != nil && c.Own { // that is of this one alone
+				stand, why, own = []*desired{d}, c.Why, "program"
+				if why != "" {
+					own = "container"
+				}
+			} else {
+				stand = slices.DeleteFunc(stand, func(o *desired) bool { return o.work.Cut != nil && o.work.Cut.Own })
+			}
 		}
 	}
 	if speaker == nil || r.stopping {
@@ -146,7 +159,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		return
 	}
 	slices.SortFunc(stand, func(a, b *desired) int { return a.created.Compare(b.created) })
-	who, why := "", r.lastEnd
+	who, ended := "", "Agenity has ended"
 	for i, d := range stand {
 		switch d.work.Said = true; {
 		case i > 0 && i == len(stand)-1:
@@ -157,6 +170,8 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		who += d.spec.Name
 	}
 	switch {
+	case own != "":
+		ended, who = "The "+own+" of "+who+" has ended", who+" stands still"
 	case !others:
 		who = "the work stands still"
 	case len(stand) == 1:
@@ -169,7 +184,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-goes-on] that work stands still is not saved, and is said again after the next restart: %v\n", err)
 	}
-	r.tellPerson(speaker, strings.Join(strings.Fields(fmt.Sprintf("Agenity has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, %s now. %s Write here, and it goes on.", who, why)), " "))
+	r.tellPerson(speaker, strings.Join(strings.Fields(fmt.Sprintf("%s again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, %s now. %s Write here, and it goes on.", ended, who, why)), " "))
 }
 
 // ─── how Agenity itself ended ────────────────────────────────────

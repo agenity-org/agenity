@@ -347,6 +347,57 @@ func TestTheQuestionsAboutAConversationAreForAPerson(t *testing.T) {
 	}
 }
 
+// Each answer to the question about the size of a conversation changes what a person has
+// saved for their models. Closing it changes nothing, so that is what Agenity does, once and
+// whatever is marked. The words are those of the program; the frame around them is made up.
+func TestTheSizeOfAConversationStaysAsThePersonHasIt(t *testing.T) {
+	const asks = "Autocompact now defaults to 400k tokens\r\n\r\n" +
+		"Auto will now compact near 400k tokens instead of 1M. Quality should stay the same\r\n" +
+		"for most tasks at lower usage and cost, especially on long sessions.\r\n\r\n"
+	for _, options := range []string{
+		"❯ 1. Apply (all models)\r\n  2. Apply (Sonnet 5.6 only)\r\n  3. Keep 1M\r\n",
+		"  1. Apply (all models)\r\n  2. Apply (Sonnet 5.6 only)\r\n❯ 3. Keep 1M\r\n",
+		"❯ Apply (all models)\r\n  Keep current settings\r\n",
+	} {
+		rule := strings.Repeat("─", 80)
+		closed := "\x1b[?1049h\x1b[2J\x1b[H" + rule + "\r\n❯ \r\n" + rule + "\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+		r := &replay{steps: []step{{"", asks + options + "\r\nEsc to cancel\r\n"}, {"\x1b", closed}}, rows: 24}
+		r.next()
+		took, ready := answer(t, r)
+		if !ready || !slices.Equal(r.pressed, []string{"\x1b"}) || took > 5*time.Second {
+			t.Errorf("%q: ready %v after %s, pressed %q", options, ready, took, r.pressed)
+		}
+		// It does not listen: no second key, which another question could take.
+		r = &replay{steps: []step{{"", asks + options}}, rows: 24}
+		r.next()
+		if _, ready := answer(t, r); ready || !slices.Equal(r.pressed, []string{"\x1b"}) {
+			t.Errorf("%q does not go away: ready %v, pressed %q", options, ready, r.pressed)
+		}
+	}
+}
+
+// An agent goes on with the model that a person has given it, also when there is a newer one.
+func TestAnAgentKeepsItsModel(t *testing.T) {
+	const asks = "You’re resuming an Opus 4.7 session. Continue with Opus 5.6?\r\n\r\n"
+	for _, c := range []struct {
+		options string
+		want    []string
+	}{
+		{"❯ 1. Continue with Opus 5.6\r\n  2. Keep Opus 4.7\r\n", []string{down, enter}},
+		{"❯ 1. Keep Opus 4.7\r\n  2. Continue with Opus 5.6\r\n", []string{enter}},
+	} {
+		steps := []step{{"", asks + c.options}}
+		if len(c.want) == 2 {
+			steps = append(steps, step{down, "\x1b[2A\r  1.\x1b[1B\r❯ 2.\x1b[1B\r"})
+		}
+		r := &replay{steps: steps, rows: 24}
+		r.next()
+		if _, _ = answer(t, r); !slices.Equal(r.pressed, c.want) {
+			t.Errorf("%q: pressed %q, want %q", c.options, r.pressed, c.want)
+		}
+	}
+}
+
 // In another size claude-code draws everything again, from the top of the screen.
 func TestScreenTakesAnotherSize(t *testing.T) {
 	for _, version := range []string{"2.1.357", "2.1.185"} {

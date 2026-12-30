@@ -1,15 +1,16 @@
-import { Stack, usePathname, useRouter } from 'expo-router';
+import { Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as splash from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { Cover, Locked } from '../parts/Locked';
 import { listen } from '../coming';
 import { liked } from '../liked';
 import { begin, state, toBack, toFront, useApp } from '../store';
-import { useLook } from '../theme';
-import { leaveTalk } from '../voice/talk';
+import { useLetters } from '../letters';
+import { theirs, useLook } from '../theme';
+import { backToTalk, leaveTalk } from '../voice/talk';
 
 splash.preventAutoHideAsync().catch(() => {});
 begin();
@@ -23,12 +24,14 @@ export default function Root() {
 
   const [covered, cover] = useState(false); // the system takes a picture of the app for its list
 
-  useEffect(() => { splash.hideAsync().catch(() => {}); }, []);
+  const letters = useLetters();
+  const theme = useMemo(() => theirs(c), [c]);
+  useEffect(() => { if (letters) splash.hideAsync().catch(() => {}); }, [letters]);
   useEffect(() => {
     let away = 0;
     const end = AppState.addEventListener('change', (is) => {
       cover(is !== 'active' && liked.get().lock);
-      if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); }
+      if (is === 'active') { if (away && Date.now() - away > FORGETS && liked.get().lock) lock(true); away = 0; toFront(); backToTalk(); }
       if (is === 'background') { away = Date.now(); leaveTalk(); toBack(); }
     });
     return () => end.remove();
@@ -39,6 +42,7 @@ export default function Root() {
 
   return (
     <KeyboardProvider>
+     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <View style={{ flex: 1, backgroundColor: c.ground }}>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground } }}>
@@ -52,6 +56,7 @@ export default function Root() {
         </Stack>
         {locked ? <Locked onopen={() => lock(false)} /> : covered ? <Cover /> : null}
       </View>
+     </ThemeProvider>
     </KeyboardProvider>
   );
 }

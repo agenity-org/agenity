@@ -30,7 +30,7 @@ test("a pause to think does not cut a message in two", async ({ page }) => {
     return route.fulfill({ json: { text: seconds < 1.6 ? "Ask the" : seconds < 3.5 ? "Ask the lead." : "Ask the lead of the shop about Monday." } });
   });
   await withVoice(page, { hears: false, speaks: false });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByTestId("talk-live").click();
   await expect.poll(() => sent, { timeout: 15_000 }).toEqual(["Ask the lead of the shop about Monday."]);
   expect(heard.length, "about once in a second").toBeLessThan(8);
@@ -82,7 +82,7 @@ for (const room of [-20, -13]) {
     });
     await withVoice(page, { hears: false, speaks: false });
     await speaksIn(page, [[1, 3], [4.5, 6]], room);
-    await page.goto(api.url + "/app/");
+    await page.goto(api.url + "/app/#chat");
     await page.getByTestId("talk-live").click();
     const saying = page.getByTestId("saying").locator(".bubble"), messages = page.getByTestId("message").filter({ hasText: "Ask the lead" });
     await expect(saying).toContainText("Ask");
@@ -119,7 +119,7 @@ test("an answer that waits does not cut off who has begun the next sentence", as
   await page.route("**/api/v1/speech/listen*", async (route) => { const text = asked = textOf(route.request().postDataBuffer()!); await told; await route.fulfill({ json: { text } }).catch(() => {}); });
   await page.route("**/api/v1/speech/say", (route) => { all.push("The answer is read."); return route.fulfill({ contentType: "audio/wav", body: Buffer.from(wav(voice(1))) }); });
   await withVoice(page, { hears: false, speaks: false });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByTestId("talk-aloud").click(); // here a pause of 1.3 seconds ends a sentence
   await page.waitForFunction(() => document.querySelector("[data-testid=talk-state]")!.textContent!.startsWith("Writing it down"));
   await expect(page.locator("[data-hears]")).toHaveCount(1);

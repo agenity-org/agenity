@@ -188,12 +188,12 @@ test('who has tabs of an earlier release gets this one once', async ({ page }) =
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
   await page.goto(api.url + '/app/#agents');
   const names = page.getByRole('tab').locator('.word');
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Changes', 'Mine']);
+  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Changes', 'Mine']);
   await page.getByRole('tab', { name: 'Changes' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {
