@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,13 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
-// How long an answer takes with 5,000 documents and a million relations. It runs only when somebody
-// wants to know (AGENITY_MEMORY_SIZE=1): filling the index takes minutes. The numbers stand in docs/adr/0036.
+// How long an answer takes with 5,000 documents and a million relations, and how long one step of
+// reading holds the database. It runs only when somebody wants to know (AGENITY_MEMORY_SIZE=5000):
+// filling the index takes minutes. The numbers stand in docs/adr/0036.
 func TestTimesWithManyDocuments(t *testing.T) {
-	if os.Getenv("AGENITY_MEMORY_SIZE") == "" {
-		t.Skip("AGENITY_MEMORY_SIZE=1 measures it")
+	documents, _ := strconv.Atoi(os.Getenv("AGENITY_MEMORY_SIZE"))
+	if documents == 0 {
+		t.Skip("AGENITY_MEMORY_SIZE=5000 measures it")
 	}
 	t.Run("SQLite", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "memory.db")
@@ -28,18 +31,18 @@ func TestTimesWithManyDocuments(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer store.Close()
-		many(t, store)
+		many(t, store, documents)
 		if f, err := os.Stat(path); err == nil {
 			t.Logf("the file has %d MB", f.Size()>>20)
 		}
 	})
 	if dsn := os.Getenv("AGENITY_TEST_POSTGRES"); dsn != "" {
-		t.Run("PostgreSQL", func(t *testing.T) { many(t, inPostgres(t, dsn)) })
+		t.Run("PostgreSQL", func(t *testing.T) { many(t, inPostgres(t, dsn), documents) })
 	}
 }
 
-func many(t *testing.T, store persistence.Store) {
-	const documents, each, paragraphsOf, wordsOfOne, vocabulary = 5000, 200, 12, 110, 60000
+func many(t *testing.T, store persistence.Store, documents int) {
+	const each, paragraphsOf, wordsOfOne, vocabulary = 200, 12, 110, 60000
 	luck := rand.New(rand.NewPCG(1, 2))
 	often := rand.NewZipf(luck, 1.07, 8, vocabulary-1)
 	word := func(n uint64) string { // no two are one, and none is a small word of a language
@@ -62,7 +65,8 @@ func many(t *testing.T, store persistence.Store) {
 	k.of(shop).project = p
 
 	var titles [][]string // of each document
-	begin, slowest := time.Now(), time.Duration(0)
+	begin := time.Now()
+	var steps []time.Duration
 	for some := range slices.Chunk(files, atOnce) {
 		var sources []persistence.MemorySource
 		for range some {
@@ -91,7 +95,7 @@ func many(t *testing.T, store persistence.Store) {
 		if err := store.Memory().Put(t.Context(), shop, sources); err != nil {
 			t.Fatal(err)
 		}
-		slowest = max(slowest, time.Since(one))
+		steps = append(steps, time.Since(one))
 	}
 	sets, err := store.Memory().Sets(t.Context(), shop)
 	if err != nil {
@@ -101,7 +105,8 @@ func many(t *testing.T, store persistence.Store) {
 	for _, s := range sets {
 		passages, words = passages+s.Passages, words+s.Size
 	}
-	t.Logf("%d documents, %d passages, %d words, %d relations, filled in %v, the longest step of %d documents %v", documents, passages, words, documents*each, time.Since(begin).Round(time.Second), atOnce, slowest.Round(time.Millisecond))
+	t.Logf("%d documents, %d passages, %d words, %d relations, filled in %v; a step of %d documents: middle %v, longest %v", documents, passages, words, documents*each, time.Since(begin).Round(time.Second),
+		atOnce, slices.Sorted(slices.Values(steps))[len(steps)/2].Round(time.Millisecond), slices.Max(steps).Round(time.Millisecond))
 
 	ada := Reader{shop, "ada"}
 	question := func(ask func(ctx context.Context, i int) error) func(int) error {

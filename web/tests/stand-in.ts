@@ -94,6 +94,8 @@ export async function standIn() {
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
+    library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
+    libraryTakes: 0, // milliseconds until it answers
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -374,6 +376,15 @@ export async function standIn() {
     }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
+    const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related))?$/) ?? [];
+    if (knows) {
+      const is = s.library[decodeURIComponent(knows)];
+      await later(s.libraryTakes);
+      if (is?.error) return json({ error: is.error }, 500);
+      if (!is) return part ? json({ error: 'This project has no repository at a Git server, so there is nothing to look in.' }, 404) : json({ repo: '', sources: [], newest: [] });
+      const found = !part ? is.library : part === 'search' ? is.search[query.get('q')!] ?? { results: [], unknown: [query.get('q')] } : is[part][query.get('id')!];
+      return found ? json(found) : json({ error: 'There is nothing at this place that you can read.' }, 404);
+    }
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },

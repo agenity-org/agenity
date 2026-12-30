@@ -94,7 +94,22 @@ type replacing struct {
 
 // states looks at the moment of reading what of the sources holds no more.
 func (k *Keeper) states(ctx context.Context, ids []int64, sources []persistence.MemorySource) (map[string]state, error) {
-	states := map[string]state{}
+	states, own, err := k.replaced(ctx, ids, sources)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sources {
+		if moved := k.moved(ctx, s, own); len(moved) > 0 && states[s.Address].name == "" {
+			states[s.Address] = state{name: Moved, moved: moved}
+		}
+	}
+	return states, nil
+}
+
+// replaced are those of the sources of which another text or they themselves say that something came
+// in their place. It gives also all that the sources say.
+func (k *Keeper) replaced(ctx context.Context, ids []int64, sources []persistence.MemorySource) (states map[string]state, own []persistence.MemoryRelation, err error) {
+	states = map[string]state{}
 	var of []int64
 	var addresses []string
 	for _, s := range sources {
@@ -102,11 +117,10 @@ func (k *Keeper) states(ctx context.Context, ids []int64, sources []persistence.
 	}
 	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: addresses, Kinds: []string{Replaces}})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	own, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: of})
-	if err != nil {
-		return nil, err
+	if own, err = k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{Of: of}); err != nil {
+		return nil, nil, err
 	}
 	next := map[string]persistence.MemoryRelation{} // the old address, and what came
 	for _, r := range own {
@@ -125,7 +139,7 @@ func (k *Keeper) states(ctx context.Context, ids []int64, sources []persistence.
 		slices.Sort(by)
 		newer, err := k.named(ctx, ids, slices.Compact(by))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for old, r := range next {
 			at := replacing{Quote: r.Quote, Thing: Thing{ID: r.From, Title: r.From}}
@@ -136,12 +150,7 @@ func (k *Keeper) states(ctx context.Context, ids []int64, sources []persistence.
 			states[old] = state{name: Old, by: &at}
 		}
 	}
-	for _, s := range sources {
-		if moved := k.moved(ctx, s, own); len(moved) > 0 && states[s.Address].name == "" {
-			states[s.Address] = state{name: Moved, moved: moved}
-		}
-	}
-	return states, nil
+	return states, own, nil
 }
 
 // moved are the lines that a source quotes from a file and that this file has no more. The lines may
@@ -432,8 +441,8 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 // Library is what a project has: from where, how much, how new.
 type Library struct {
 	Sources []From  `json:"sources"`
-	Newest  []Thing `json:"newest"` // decisions, the newest first
-	Center  string  `json:"center,omitempty"`
+	Newest  []Thing `json:"newest"`           // decisions that hold, the newest first
+	Center  string  `json:"center,omitempty"` // the one of which others speak most
 }
 
 // From is a place where sources come from.
@@ -477,6 +486,13 @@ func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
 	if err != nil || len(decided) == 0 {
 		return out, err
 	}
+	old, _, err := k.replaced(ctx, ids, decided)
+	if err != nil {
+		return nil, err
+	}
+	if decided = slices.DeleteFunc(decided, func(s persistence.MemorySource) bool { return old[s.Address].name != "" }); len(decided) == 0 {
+		return out, nil
+	}
 	addresses := make([]string, len(decided))
 	for i, s := range decided {
 		addresses[i] = s.Address
@@ -484,7 +500,6 @@ func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
 			out.Newest = append(out.Newest, k.thing(p, s))
 		}
 	}
-	// The map begins with the decision of which others speak most.
 	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: addresses, Kinds: []string{Refers, BasedOn, Replaces, ReplacedBy, Implements}, Limit: 5000})
 	if err != nil {
 		return nil, err

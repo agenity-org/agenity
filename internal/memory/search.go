@@ -545,6 +545,7 @@ func (p Project) alias(address string) []string {
 
 // show makes hits of the best sources: their passages with the text around the words.
 func (k *Keeper) show(ctx context.Context, ids []int64, p Project, ranked []*found, words []asked, limit int) ([]Hit, error) {
+	all := ranked
 	ranked = ranked[:min(len(ranked), limit)]
 	hits := []Hit{}
 	if len(ranked) == 0 {
@@ -585,22 +586,28 @@ func (k *Keeper) show(ctx context.Context, ids []int64, p Project, ranked []*fou
 		state := states[s.Address]
 		// The one that holds now stands before the one that it replaced.
 		if state.by != nil && state.by.source.ID != 0 && !has[state.by.source.Address] {
-			if err := add(state.by.source, &found{source: state.by.source.ID, why: state.by.Quote}); err != nil {
+			newer := &found{source: state.by.source.ID, why: state.by.Quote}
+			if i := slices.IndexFunc(all, func(o *found) bool { return o.source == newer.source }); i >= 0 {
+				newer.passages = all[i].passages
+			}
+			if err := add(state.by.source, newer); err != nil {
 				return err
 			}
 		}
 		var some []persistence.MemoryPassage
-		for _, w := range f.passages[:min(len(f.passages), perSource)] {
-			if i := slices.IndexFunc(texts, func(t persistence.MemoryPassage) bool { return t.ID == w.ID }); i >= 0 && (len(some) == 0 || w.score >= f.passages[0].score*2/3) {
-				some = append(some, texts[i])
+		best := func(of []persistence.MemoryPassage) {
+			for _, w := range f.passages[:min(len(f.passages), perSource)] {
+				if i := slices.IndexFunc(of, func(t persistence.MemoryPassage) bool { return t.ID == w.ID }); i >= 0 && (len(some) == 0 || w.score >= f.passages[0].score*2/3) {
+					some = append(some, of[i])
+				}
 			}
 		}
-		if len(some) == 0 { // it came by a relation: its beginning says what it is
+		if best(texts); len(some) == 0 { // it came by a relation, with the words of the question or without them
 			whole, err := k.o.Store.Passages(ctx, ids, nil, s.ID)
 			if err != nil {
 				return err
 			}
-			if len(whole) > 0 {
+			if best(whole); len(some) == 0 && len(whole) > 0 {
 				some = whole[:1]
 			}
 		}

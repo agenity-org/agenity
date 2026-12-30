@@ -7,6 +7,7 @@ package memorydb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -29,8 +30,7 @@ var _ persistence.MemoryRepository = (*DB)(nil)
 func SQLite(db *sql.DB) *DB   { return &DB{db: db} }
 func Postgres(db *sql.DB) *DB { return &DB{db: db, postgres: true} }
 
-// most is how many rows go to the database in one statement. A row has at most twelve values, and both
-// take more than 32,000.
+// most is how many words go to the database in one statement.
 const most = 500
 
 // setMark begins the word by which the index knows the set of a passage. No text has it: the sign is
@@ -51,16 +51,33 @@ func (a *args) add(v any) string {
 	return "$" + strconv.Itoa(len(*a))
 }
 
-// in is a list for IN. An empty one finds nothing.
-func in[T any](a *args, list []T) string {
-	if len(list) == 0 {
+// in is a list of names for IN. An empty one finds nothing. The driver of SQLite compares each "$n" of
+// a statement with all its values, so a long list goes there as one value.
+func (d *DB) in(a *args, list []string) string {
+	switch {
+	case len(list) == 0:
 		return "(NULL)"
+	case !d.postgres && len(list) > 8:
+		all, _ := json.Marshal(list)
+		return "(SELECT value FROM json_each(" + a.add(string(all)) + "))"
 	}
 	marks := make([]string, len(list))
 	for i, v := range list {
 		marks[i] = a.add(v)
 	}
 	return "(" + strings.Join(marks, ", ") + ")"
+}
+
+// these is a list of IDs for IN.
+func these(ids []int64) string {
+	if len(ids) == 0 {
+		return "(NULL)"
+	}
+	all := make([]string, len(ids))
+	for i, id := range ids {
+		all[i] = strconv.FormatInt(id, 10)
+	}
+	return "(" + strings.Join(all, ", ") + ")"
 }
 
 // read runs a question for each row of its answer.
@@ -155,10 +172,10 @@ func (d *DB) Put(ctx context.Context, project string, sources []persistence.Memo
 				relations = append(relations, []any{id, set, r.Kind, r.Place, r.Quote, r.Target, r.TargetPlace, r.HoldsFrom, r.HoldsUntil, r.MadeBy, r.State})
 			}
 		}
-		if err := insert(ctx, tx, `INSERT INTO memory_passages (source, readers, nr, place, head, body, terms, size)`, passages, ""); err != nil {
+		if err := d.insert(ctx, tx, `INSERT INTO memory_passages (source, readers, nr, place, head, body, terms, size)`, passages, ""); err != nil {
 			return err
 		}
-		return insert(ctx, tx, `INSERT INTO memory_relations (source, readers, kind, place, quote, target, target_place, holds_from, holds_until, made_by, state)`, relations, "")
+		return d.insert(ctx, tx, `INSERT INTO memory_relations (source, readers, kind, place, quote, target, target_place, holds_from, holds_until, made_by, state)`, relations, "")
 	})
 }
 
@@ -218,7 +235,7 @@ func (d *DB) step(ctx context.Context, what string, do func(*sql.Tx, change) err
 	if err := do(tx, c); err != nil {
 		return d.fail(what, err)
 	}
-	if err := c.write(ctx, tx); err != nil {
+	if err := d.write(ctx, tx, c); err != nil {
 		return d.fail(what, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -227,7 +244,7 @@ func (d *DB) step(ctx context.Context, what string, do func(*sql.Tx, change) err
 	return nil
 }
 
-func (c change) write(ctx context.Context, tx *sql.Tx) error {
+func (d *DB) write(ctx context.Context, tx *sql.Tx, c change) error {
 	for _, set := range slices.Sorted(maps.Keys(c.sets)) {
 		if _, err := tx.ExecContext(ctx, `UPDATE memory_readers SET passages = passages + $1, size = size + $2 WHERE id = $3`, c.sets[set][0], c.sets[set][1], set); err != nil {
 			return err
@@ -242,12 +259,12 @@ func (c change) write(ctx context.Context, tx *sql.Tx) error {
 				}
 			}
 		}
-		if err := insert(ctx, tx, `INSERT INTO memory_words (readers, word, n)`, rows, ` ON CONFLICT (readers, word) DO UPDATE SET n = memory_words.n + excluded.n`); err != nil {
+		if err := d.insert(ctx, tx, `INSERT INTO memory_words (readers, word, n)`, rows, ` ON CONFLICT (readers, word) DO UPDATE SET n = memory_words.n + excluded.n`); err != nil {
 			return err
 		}
 		for some := range slices.Chunk(fewer, most) {
 			a := args{set}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM memory_words WHERE readers = $1 AND n <= 0 AND word IN `+in(&a, some), a...); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM memory_words WHERE readers = $1 AND n <= 0 AND word IN `+d.in(&a, some), a...); err != nil {
 				return err
 			}
 		}
@@ -255,13 +272,24 @@ func (c change) write(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// insert writes many rows with few statements.
-func insert(ctx context.Context, tx *sql.Tx, into string, rows [][]any, then string) error {
-	for some := range slices.Chunk(rows, most) {
+// insert writes many rows with few statements: many of them where each statement is a way over the
+// network, and fewer where the time grows with the square of the values (see in).
+func (d *DB) insert(ctx context.Context, tx *sql.Tx, into string, rows [][]any, then string) error {
+	atOnce := 50
+	if d.postgres {
+		atOnce = 500
+	}
+	for some := range slices.Chunk(rows, atOnce) {
 		a := args{}
 		values := make([]string, len(some))
 		for i, row := range some {
-			values[i] = in(&a, row)
+			marks := make([]string, len(row))
+			for j, v := range row {
+				if marks[j] = a.add(v); !d.postgres {
+					marks[j] = "?"
+				}
+			}
+			values[i] = "(" + strings.Join(marks, ", ") + ")"
 		}
 		if _, err := tx.ExecContext(ctx, into+" VALUES "+strings.Join(values, ", ")+then, a...); err != nil {
 			return err
@@ -275,15 +303,15 @@ func (d *DB) Sources(ctx context.Context, sets []int64, q persistence.MemorySour
 		return nil, nil
 	}
 	a := args{}
-	where := `s.readers IN ` + in(&a, sets)
+	where := `s.readers IN ` + these(sets)
 	if q.IDs != nil {
-		where += ` AND s.id IN ` + in(&a, q.IDs)
+		where += ` AND s.id IN ` + these(q.IDs)
 	}
 	if q.Addresses != nil {
-		where += ` AND s.address IN ` + in(&a, q.Addresses)
+		where += ` AND s.address IN ` + d.in(&a, q.Addresses)
 	}
 	if q.Kinds != nil {
-		where += ` AND s.kind IN ` + in(&a, q.Kinds)
+		where += ` AND s.kind IN ` + d.in(&a, q.Kinds)
 	}
 	err = read(ctx, d.db, `SELECT s.id, s.project, s.address, r.who, s.kind, s.title, s.link, s.version, s.sum, s.language, s.changed, s.learned
 		FROM memory_sources s JOIN memory_readers r ON r.id = s.readers WHERE `+where+` ORDER BY s.changed DESC, s.id DESC`+limit(&a, q.Limit), a, func(scan func(...any) error) error {
@@ -305,7 +333,7 @@ func (d *DB) Counts(ctx context.Context, sets []int64) (map[string]int, error) {
 		return n, nil
 	}
 	a := args{}
-	err := read(ctx, d.db, `SELECT kind, count(*) FROM memory_sources WHERE readers IN `+in(&a, sets)+` GROUP BY kind`, a, func(scan func(...any) error) error {
+	err := read(ctx, d.db, `SELECT kind, count(*) FROM memory_sources WHERE readers IN `+these(sets)+` GROUP BY kind`, a, func(scan func(...any) error) error {
 		var kind string
 		var some int
 		err := scan(&kind, &some)
@@ -331,7 +359,7 @@ func (d *DB) Words(ctx context.Context, sets []int64, words []string) (map[strin
 		return n, nil
 	}
 	a := args{}
-	err := read(ctx, d.db, `SELECT word, n FROM memory_words WHERE readers IN `+in(&a, sets)+` AND word IN `+in(&a, words), a, func(scan func(...any) error) error {
+	err := read(ctx, d.db, `SELECT word, n FROM memory_words WHERE readers IN `+these(sets)+` AND word IN `+d.in(&a, words), a, func(scan func(...any) error) error {
 		var word string
 		var in int
 		err := scan(&word, &in)
@@ -400,7 +428,7 @@ func (d *DB) Find(ctx context.Context, sets []int64, groups [][]string, atMost i
 	if d.postgres {
 		from, order = `memory_passages p WHERE array_to_tsvector(string_to_array(p.terms, ' ')) @@ $1::tsquery`, `p.id`
 	}
-	q := `SELECT p.id, p.source, p.place, p.head, p.terms, p.size FROM ` + from + ` AND p.readers IN ` + in(&a, sets) + ` ORDER BY ` + order + ` DESC`
+	q := `SELECT p.id, p.source, p.place, p.head, p.terms, p.size FROM ` + from + ` AND p.readers IN ` + these(sets) + ` ORDER BY ` + order + ` DESC`
 	err = read(ctx, d.db, q+limit(&a, atMost), a, func(scan func(...any) error) error {
 		var p persistence.MemoryPassage
 		err := scan(&p.ID, &p.Source, &p.Place, &p.Head, &p.Terms, &p.Size)
@@ -425,11 +453,11 @@ func (d *DB) Passages(ctx context.Context, sets, ids []int64, source int64) (fou
 		return nil, nil
 	}
 	a := args{}
-	where := `readers IN ` + in(&a, sets)
+	where := `readers IN ` + these(sets)
 	if source != 0 {
 		where += ` AND source = ` + a.add(source)
 	} else {
-		where += ` AND id IN ` + in(&a, ids)
+		where += ` AND id IN ` + these(ids)
 	}
 	err = read(ctx, d.db, `SELECT id, source, place, head, body, terms, size FROM memory_passages WHERE `+where+` ORDER BY source, nr`, a, func(scan func(...any) error) error {
 		var p persistence.MemoryPassage
@@ -449,14 +477,14 @@ func (d *DB) Relations(ctx context.Context, sets []int64, q persistence.MemoryRe
 		return nil, nil
 	}
 	a := args{}
-	where := `r.readers IN ` + in(&a, sets)
+	where := `r.readers IN ` + these(sets)
 	if len(q.Of) > 0 {
-		where += ` AND r.source IN ` + in(&a, q.Of)
+		where += ` AND r.source IN ` + these(q.Of)
 	} else {
-		where += ` AND r.target IN ` + in(&a, q.To)
+		where += ` AND r.target IN ` + d.in(&a, q.To)
 	}
 	if len(q.Kinds) > 0 {
-		where += ` AND r.kind IN ` + in(&a, q.Kinds)
+		where += ` AND r.kind IN ` + d.in(&a, q.Kinds)
 	}
 	err = read(ctx, d.db, `SELECT r.id, r.source, s.address, r.kind, r.place, r.quote, r.target, r.target_place, r.holds_from, r.holds_until, r.made_by, r.state
 		FROM memory_relations r JOIN memory_sources s ON s.id = r.source WHERE `+where+` ORDER BY r.id DESC`+limit(&a, q.Limit), a, func(scan func(...any) error) error {
