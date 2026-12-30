@@ -14,6 +14,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You hear the answer also when the natural voice does not answer.** The page waited in silence until the voice gave up, and said all the time that Agenity speaks. Now it hangs up after about five seconds, your browser reads the answer out, and the page tells you so. After a minute it tries the natural voice again. A voice on your own processors gets more time for a long sentence, as it needs that.
 - **The page says "speaks" only while you hear something.** Before that it says that the answer is there and that you will hear it in a moment. It says that you can interrupt only where it hears you.
 - **Who speaks before the answer is heard loses nothing.** What you say goes out as a message, and the answer is read when you have finished.
+- **An answer that comes in the moment in which you begin a live conversation is read.** The page took it for an old one.
 - **A microphone that you turn off while something is read is off.** It stayed open until the end, in case you interrupted.
 - When only the voice that reads out does not answer, the one that listens goes on.
 - **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.

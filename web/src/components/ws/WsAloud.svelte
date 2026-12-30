@@ -46,7 +46,7 @@
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
-  let stopEar = null, stopNotices = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
+  let stopEar = null, stopNotices = null, voice = null, line = [], known = null, since = null, quietNews = () => {}, poll;
   let talks = false; // the person is in the middle of a sentence: nobody speaks into it
   let begun = false; // the person has heard the first of what is read
   let next = "", goes; // with whom it goes on after the last words of Agenity
@@ -83,6 +83,9 @@
     trouble = note = words = unsent = "";
     if (hold) tick().then(() => button?.focus()); // then the space bar is not that of what was clicked
     known = messages && new Set(messages.map((m) => m.id));
+    // Without them the list of the chats says up to when they are old: an answer can come before they are read.
+    const chat = chatOf(agent);
+    since = chat ? Date.parse(chat.last?.at) || 0 : null;
     ways.ready();
     quietNews = onNews(load, { soon: true });
     poll = setInterval(() => { if (ways.waits) askWays(); }, 15000);
@@ -218,7 +221,7 @@
     const r = await fetch(at("messages")).catch(() => null);
     const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
     if (mine !== run || !all) return;
-    const fresh = known ? all.filter((m) => !known.has(m.id)) : [];
+    const fresh = all.filter((m) => (known ? !known.has(m.id) : since !== null && Date.parse(m.at) > since));
     known ??= new Set();
     for (const m of all) known.add(m.id);
     const words = fresh.filter(forMe);

@@ -170,6 +170,20 @@ test("the page says on what Agenity runs, in its chat and among the agents", asy
   await expect(card).toContainText("It cannot answer now: its sign-in has ended");
 });
 
+test("an answer that comes in the moment in which it begins is read, and nothing older", async ({ page }) => {
+  await opens(page);
+  let begins = true;
+  await page.route("**/api/v1/chats/Agenity/messages", (route) => {
+    if (begins) { begins = false; comes(from("Agenity", "One.")); }
+    return route.fallback();
+  });
+  await wave(page).click();
+  await expect.poll(() => read(page)).toEqual(["One."]);
+  await ends(page);
+  await expect(state(page)).toHaveText(LISTENS);
+  expect(await read(page)).toHaveLength(1);
+});
+
 test("who speaks into it interrupts Agenity", async ({ page }) => {
   await opens(page);
   await wave(page).click();
