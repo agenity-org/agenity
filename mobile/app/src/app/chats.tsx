@@ -2,19 +2,20 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Platform, Pressable, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button } from '../../../parts/Button';
-import { Empty } from '../../../parts/Empty';
-import { Face } from '../../../parts/Face';
-import { LineNote } from '../../../parts/LineNote';
-import { Offer } from '../../../parts/Offer';
-import { Text } from '../../../parts/Text';
-import { Trouble } from '../../../parts/Trouble';
-import { Waiting } from '../../../parts/Waiting';
-import { itself, loadChats, titleOf, useApp, wake, type Chat } from '../../../store';
-import { SIZE, SPACE, styles } from '../../../theme';
-import { talkWith } from '../../../voice/talk';
-import { when } from '../../../when';
-import { w } from '../../../words';
+import { Button } from '../parts/Button';
+import { Empty } from '../parts/Empty';
+import { Face } from '../parts/Face';
+import { Head } from '../parts/Head';
+import { LineNote } from '../parts/LineNote';
+import { Offer } from '../parts/Offer';
+import { Text } from '../parts/Text';
+import { Trouble } from '../parts/Trouble';
+import { Waiting } from '../parts/Waiting';
+import { itself, loadChats, titleOf, useApp, wake, type Chat } from '../store';
+import { SIZE, SPACE, styles } from '../theme';
+import { talkWith } from '../voice/talk';
+import { when } from '../when';
+import { w } from '../words';
 
 const useStyles = styles((c) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] }, pressed: { backgroundColor: c.tint },
@@ -25,7 +26,7 @@ const useStyles = styles((c) => ({
   talk: { position: 'absolute', end: SIZE.side },
 }));
 
-export default function Chats() {
+export default function Chats({ tab }: { tab?: boolean }) {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
   const chats = useApp((a) => a.chats), line = useApp((a) => a.line), trouble = useApp((a) => a.trouble);
   const [pulls, pull] = useState(false);
@@ -37,6 +38,7 @@ export default function Chats() {
     : line.state === 'away' || line.state === 'out' ? <Trouble title={w.chats.trouble} why={line.why} onagain={wake} /> : <Waiting what={w.chats.what} rows={4} />;
   return (
     <View style={{ flex: 1 }}>
+      <Head title={w.chats.title} noback={tab} />
       <FlatList
         data={all} keyExtractor={(c) => c.name} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 110 }}
         ListHeaderComponent={<>{chats ? <LineNote /> : null}<Offer /></>} ItemSeparatorComponent={() => <View style={s.line} />}

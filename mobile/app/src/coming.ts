@@ -40,7 +40,7 @@ export async function come(text: string) {
     if (!(await connect(link, Device.deviceName || Device.modelName || 'My phone', wanted))) return;
     runs = failed = ''; came = link;
     feel.good();
-    router.replace('/chats');
+    router.replace('/home');
   } catch (e) {
     await new Promise((go) => setTimeout(go, began + SEEN - Date.now()));
     if (!wanted()) return;

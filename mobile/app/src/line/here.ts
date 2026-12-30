@@ -14,7 +14,7 @@ function listen() {
   events.onopen = () => say('up');
   events.onerror = () => say('away');
   events.onmessage = (e) => heard?.news('message', e.data);
-  for (const kind of ['chats', 'connect']) events.addEventListener(kind, (e) => heard?.news(kind, (e as MessageEvent).data));
+  for (const kind of ['chats', 'connect', 'course']) events.addEventListener(kind, (e) => heard?.news(kind, (e as MessageEvent).data));
 }
 
 export const line: Line = {

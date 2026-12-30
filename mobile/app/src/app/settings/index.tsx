@@ -2,17 +2,17 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, ScrollView } from 'react-native';
-import { closed } from '../../../closed';
-import { liked, useLiked } from '../../../liked';
-import { languageName } from '../../../names';
-import { Group } from '../../../parts/Group';
-import { canLock, itsMe } from '../../../parts/Locked';
-import { Row, Rows } from '../../../parts/Row';
-import { OnOff, Switch } from '../../../parts/Switch';
-import { ask, leave, lockApp, tellMe, useApp } from '../../../store';
-import { phoneVoice } from '../../../voice/phone';
-import { askService, useService, voiceName, who } from '../../../voice/service';
-import { w } from '../../../words';
+import { closed } from '../../closed';
+import { liked, useLiked } from '../../liked';
+import { languageName } from '../../names';
+import { Group } from '../../parts/Group';
+import { canLock, itsMe } from '../../parts/Locked';
+import { Row, Rows } from '../../parts/Row';
+import { OnOff, Switch } from '../../parts/Switch';
+import { ask, leave, lockApp, tellMe, useApp } from '../../store';
+import { phoneVoice } from '../../voice/phone';
+import { askService, useService, voiceName, who } from '../../voice/service';
+import { w } from '../../words';
 
 const SOURCE = 'https://github.com/agenity-org/agenity';
 
