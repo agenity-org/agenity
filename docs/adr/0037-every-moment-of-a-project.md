@@ -40,6 +40,9 @@ says "there is news" when there is. The stream of events then says `course`, and
 each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
 answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
+The history is counted once. News are counted on from there (`ledger.Counting`), and only when something in between was learned earlier than the last event all of it is counted
+again. `Fold` begins one and ends it, so there is no second way to count; a test compares both after each step of 25 histories. In a project with 50,000 events the first page asks for
+0.4 MB after news and stands in 1 ms, where counting everything takes 56 MB. Until then each news cost each open page and phone 100 ms and more.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent

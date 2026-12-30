@@ -23,6 +23,8 @@ func (s *Tally) add(at time.Time, by map[string]int64) {
 	}
 }
 
+func (s Tally) clip() Tally { return Tally{slices.Clip(s.At), slices.Clip(s.By)} }
+
 // Until is each sum as it stood at a time.
 func (s Tally) Until(t time.Time) map[string]int64 {
 	sums := map[string]int64{}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -377,20 +378,34 @@ func TestTheFirstPageOfALongProject(t *testing.T) {
 	began := time.Now()
 	h.home(page, "")
 	t.Logf("%d events, the first time: %s", len(all), time.Since(began).Round(time.Millisecond))
+	// What it asks the memory for is the same on every machine, and the time is not. The history was counted once, and
+	// no question counts it again. The middle of nine, for the program does other things meanwhile.
+	asks := func(do func()) int {
+		var before, after goruntime.MemStats
+		goruntime.ReadMemStats(&before)
+		do()
+		goruntime.ReadMemStats(&after)
+		return int(after.TotalAlloc - before.TotalAlloc)
+	}
+	whole := asks(func() { ledger.Show(all, time.Now()) })
 	took := func(what, query string, before func(i int)) {
 		var each []time.Duration
+		var bytes []int
 		for i := range 9 {
 			before(i)
 			began := time.Now()
-			if got := h.home(page, query); got.Of < 1500 {
-				t.Fatalf("%s: %d of %d", what, got.Proven, got.Of)
-			}
+			bytes = append(bytes, asks(func() {
+				if got := h.home(page, query); got.Of < 1500 {
+					t.Fatalf("%s: %d of %d", what, got.Proven, got.Of)
+				}
+			}))
 			each = append(each, time.Since(began))
 		}
 		slices.Sort(each)
-		t.Logf("%d events, %s: %s in the middle, %s at most", len(all), what, each[4].Round(time.Microsecond), each[8].Round(time.Microsecond))
-		if each[4] > 150*time.Millisecond {
-			t.Errorf("%s takes %s, and the page needs time too", what, each[4])
+		slices.Sort(bytes)
+		t.Logf("%d events, %s: %s and %d kB in the middle, %s at most; to count all of them takes %d kB", len(all), what, each[4].Round(time.Microsecond), bytes[4]>>10, each[8].Round(time.Microsecond), whole>>10)
+		if bytes[4] > whole/10 {
+			t.Errorf("%s asks for %d kB, and to count the whole history again takes %d kB", what, bytes[4]>>10, whole>>10)
 		}
 	}
 	took("now", "", func(int) {})

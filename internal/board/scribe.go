@@ -42,13 +42,12 @@ type kept struct {
 	book    sync.Mutex
 	events  []ledger.Event // the log
 	has     map[string]bool
-	newest  time.Time               // learned
-	tickets map[int]Issue           // as the server showed them last, without their text
-	asOf    time.Time               // when that was
-	said    string                  // what went wrong the last time
-	folded  map[string]ledger.State // of so many events, by the day and where it ends; see Known
-	of      int
-	stood   *standing // see Table
+	newest  time.Time                   // learned
+	tickets map[int]Issue               // as the server showed them last, without their text
+	asOf    time.Time                   // when that was
+	said    string                      // what went wrong the last time
+	counted map[string]*ledger.Counting // by where a day ends; see Known
+	stood   *standing                   // see Table
 
 	foretells sync.Mutex
 	end       *ledger.When // see End
