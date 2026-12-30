@@ -586,6 +586,27 @@ test("a long sentence is cut where one breathes, the first one early", () => {
   expect(breaths(["Of the 1,000 people who were asked in the town more than 900 say that the bakery should open earlier."])[0], "a number stays whole").toContain("1,000 people");
 });
 
+test.describe("on the clock of the person", () => {
+  test.use({ timezoneId: "Asia/Kolkata" });
+  test("what is said and what is written brings how far it is from UTC, and the chat shows only the words", async ({ page }) => {
+    const zones: number[] = [];
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/messages")) zones.push(r.postDataJSON().zone); });
+    await nobodySpeaks(page);
+    await opens(page);
+    await wave(page).click();
+    await expect(state(page)).toHaveText(LISTENS);
+    await hears(page, "What time is it");
+    await expect.poll(() => zones).toEqual([330]);
+    await line(page).getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByTestId("chat-box").fill("And what day?");
+    await page.getByTestId("chat-box").press("Enter");
+    await expect.poll(() => zones).toEqual([330, 330]);
+    expect(sent).toEqual(["Agenity: What time is it", "Agenity: And what day?"]);
+    await expect(page.getByTestId("message").last()).toContainText("And what day?");
+    await expect(page.getByTestId("conversation")).not.toContainText("330");
+  });
+});
+
 test("without Agenity itself there is only the microphone", async ({ page }) => {
   api.itself = null;
   await withVoice(page);

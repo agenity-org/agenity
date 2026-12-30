@@ -18,7 +18,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { chatAddress, choose, fullTitle, itself, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, choose, fullTitle, itself, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import Icon from '../Icon.svelte';
   import MicButton from '../ws/MicButton.svelte';
@@ -73,7 +73,7 @@
     const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     toEnd();
-    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: m.body }) }).catch(() => null);
+    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
     mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
     load();

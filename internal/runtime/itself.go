@@ -48,6 +48,7 @@ type Heard struct {
 	Team string // the project of that agent
 	Told bool   // the agent told this to the person, who had asked it through Agenity
 	Text string
+	At   time.Time // when, see PersonsClock. Only Agenity gets it, beside the text
 }
 
 // forPerson says whether the person waits for what Agenity says about it.
@@ -88,6 +89,7 @@ type itself struct {
 
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
 	instead instead         // it answers on another model for a while
+	clock   *time.Location  // of the person, nil while nobody has said it
 }
 
 // did is what one turn has set going, each in words that go on after "I have". Every turn has its
@@ -298,6 +300,37 @@ func (r *Runtime) ItselfState() (on, runs bool, why string) {
 
 // ─── what it hears ───────────────────────────────────────────────
 
+// PersonIsAt notes how many minutes the clock of the person is ahead of UTC. The daemon can run
+// anywhere, so their page and their phone say it with each message.
+func (r *Runtime) PersonIsAt(minutes int) {
+	if minutes < -12*60 || minutes > 14*60 {
+		return // no clock is that far away
+	}
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	r.itself.clock = time.FixedZone("", minutes*60)
+}
+
+// PersonsClock is what time it is now where the person is, in UTC while nobody knows where.
+func (r *Runtime) PersonsClock() time.Time {
+	r.itself.mu.Lock()
+	defer r.itself.mu.Unlock()
+	return time.Now().In(cmp.Or(r.itself.clock, time.UTC))
+}
+
+// OnTheClock is such a time as Agenity itself gets it. "UTC" alone says that nobody knows the zone.
+func OnTheClock(at time.Time) string {
+	zone := " UTC-07:00"
+	if at.Location() == time.UTC {
+		zone = " UTC"
+	}
+	return at.Format("Monday 2 January 2006, 15:04" + zone)
+}
+
+// whoAndWhen is what stands before each message, see turnText. A model can repeat it, or put the like
+// before its own words, and that is not for the person.
+var whoAndWhen = regexp.MustCompile(`\[[^\[\]]*, \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d UTC[^\[\]]*\] *`)
+
 // HearsItself gives Agenity a message. What the person says comes before what agents say.
 func (r *Runtime) HearsItself(h Heard) {
 	if long := []rune(h.Text); len(long) > mostHeard {
@@ -377,7 +410,7 @@ func (d *A2ADeliverer) toItself(ctx context.Context, msg a2a.Message) (*a2a.Task
 	task := d.workingTask(msg)
 	task.Status.State = a2a.TaskStateCompleted
 	d.persistTask(ctx, msg, task, "message/send")
-	h := Heard{Text: text}
+	h := Heard{Text: text, At: d.rt.PersonsClock()}
 	if !IsPerson(msg.From) {
 		is, _ := d.rt.Standing(msg.From)
 		h.From, h.Team, h.Lead = msg.From, is.Team, is.Leads()
@@ -500,7 +533,8 @@ func (t *itself) nextTurnLocked() string {
 }
 
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
-// program that reads it, and Agenity can tell the person from an agent.
+// program that reads it, and Agenity can tell the person from an agent. Then comes when that was, for
+// Agenity has no clock; of several messages it is when the first and the last one were said.
 func turnText(all []Heard) string {
 	h := all[0]
 	who := "the person"
@@ -514,6 +548,12 @@ func turnText(all []Heard) string {
 			who += ", tells the person"
 		} else {
 			who += ", writes to you, and the person does not see it"
+		}
+	}
+	if last := all[len(all)-1].At; !last.IsZero() {
+		who += ", " + OnTheClock(h.At)
+		if until := OnTheClock(last); until != OnTheClock(h.At) {
+			who += " to " + until
 		}
 	}
 	var text []string
@@ -560,6 +600,7 @@ const nothingToSay = "-"
 // itselfSaid takes the last words of a turn of Agenity itself. instead says that they are those of
 // the model that answers in place of a subscription.
 func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
+	words = strings.TrimSpace(whoAndWhen.ReplaceAllString(words, ""))
 	t := &r.itself
 	t.mu.Lock()
 	if instead != t.instead.answers { // a turn that was given up. What it says is for nobody

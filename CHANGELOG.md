@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Repaired
+
+- **Agenity itself knows what time it is.** Asked for the time, it said that it has no clock. Now it gets the time of each message with it, on the clock of your computer or phone, and can also say how long ago something was. You see and hear nothing of that unless you ask.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

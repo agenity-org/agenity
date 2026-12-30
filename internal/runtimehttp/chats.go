@@ -175,10 +175,16 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var a struct{ Body string }
+	var a struct {
+		Body string
+		Zone *int // how many minutes the clock of the person is ahead of UTC
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
 		return
+	}
+	if a.Zone != nil {
+		s.rt.PersonIsAt(*a.Zone)
 	}
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
