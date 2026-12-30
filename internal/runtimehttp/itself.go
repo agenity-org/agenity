@@ -151,7 +151,7 @@ func (s *Server) cutOff(ctx context.Context, began time.Time) (open []runtime.He
 	}
 	slices.Reverse(open)
 	got, first := []string{}, open[0].At
-	waits, _ := s.points.waiting(s.rt.StateDir())
+	waits := s.points.newest(s.rt.StateDir()) // an older one may wait there too
 	for _, name := range s.allAgents() {
 		is, known := s.rt.Standing(name)
 		if at := waits[name]; known && (at.After(first) || slices.ContainsFunc(s.chatRowsOf(ctx, name, is.Team, tasks), func(m chatRow) bool {
@@ -573,6 +573,9 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 	case builtIn: // it is made there when the lead starts
 		made = free(asName(name), used)
 	default:
+		if half, ok := s.begun.find(s.rt.StateDir(), account, asName(name), used); ok {
+			made, begin.CloneURL = half.FullName, half.CloneURL
+		}
 		for n := 1; made == ""; n++ {
 			try := free(asName(name), used)
 			if n > 1 {
@@ -584,6 +587,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 			} else if err == nil {
 				made, begin.CloneURL = repo.FullName, repo.CloneURL
 				stays = []string{"made the repository " + made} // also when no lead starts in it
+				s.begun.keep(s.rt.StateDir(), halfBegun{account, asName(name), made, begin.CloneURL, time.Now()})
 			}
 		}
 	}

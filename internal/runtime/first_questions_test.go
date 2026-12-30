@@ -398,6 +398,23 @@ func TestAnAgentKeepsItsModel(t *testing.T) {
 	}
 }
 
+// The words of another question can stand above the one that is open, in the conversation from before
+// or in what a tool has printed. The one right above the options is answered.
+func TestTheQuestionThatIsOpenStandsAboveItsOptions(t *testing.T) {
+	const size, model = "Autocompact now defaults to 400k tokens\r\n\r\n", "You’re resuming an Opus 4.7 session. Continue with Opus 5.6?\r\n\r\n"
+	for _, c := range []struct{ shows, want string }{
+		{"● The browser will not become available in this session. Continue without it.\r\n\r\n" + size + "❯ 1. Apply (all models)\r\n  2. Keep 1M\r\n", "\x1b"},
+		{model + size + "  1. Apply (all models)\r\n❯ 2. Keep 1M\r\n", "\x1b"},
+		{size + model + "❯ 1. Keep Opus 4.7\r\n  2. Continue with Opus 5.6\r\n", enter},
+	} {
+		r := &replay{steps: []step{{"", c.shows}}, rows: 24}
+		r.next()
+		if _, _ = answer(t, r); !slices.Equal(r.pressed, []string{c.want}) {
+			t.Errorf("%q: pressed %q, want %q", c.shows, r.pressed, c.want)
+		}
+	}
+}
+
 // In another size claude-code draws everything again, from the top of the screen.
 func TestScreenTakesAnotherSize(t *testing.T) {
 	for _, version := range []string{"2.1.357", "2.1.185"} {
