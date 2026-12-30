@@ -44,6 +44,12 @@ func (r *Runtime) Take(ctx context.Context, name, id string, begin func(name str
 			return err
 		}
 	}
+	return r.give(ctx, name, "take", file, begin)
+}
+
+// give is Take for what the script calls "take", or "show": one file by the name that the agent uses.
+// The name for that one has its folders, from the top of the repository.
+func (r *Runtime) give(ctx context.Context, name, what, file string, begin func(name string, size int64) io.Writer) error {
 	_, info := r.Get(name)
 	if info == nil {
 		return ErrNoPlace
@@ -53,7 +59,7 @@ func (r *Runtime) Take(ctx context.Context, name, id string, begin func(name str
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
-		_ = to.CloseWithError(r.inItsPlace(ctx, info, "take", file, takes, takeTime, to))
+		_ = to.CloseWithError(r.inItsPlace(ctx, info, what, file, takes, takeTime, to))
 	}()
 	defer func() {
 		cancel()
@@ -88,7 +94,11 @@ func (r *Runtime) Take(ctx context.Context, name, id string, begin func(name str
 	case h.Size > mostTaken:
 		return ErrTooBig
 	}
-	if _, err := io.Copy(begin(filepath.Base(file), h.Size), files); err != nil {
+	called := filepath.Base(file)
+	if what == "show" {
+		called = path.Clean(h.Name)
+	}
+	if _, err := io.Copy(begin(called, h.Size), files); err != nil {
 		return err
 	}
 	return rest(files, in)

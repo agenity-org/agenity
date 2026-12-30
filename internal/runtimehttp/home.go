@@ -38,6 +38,7 @@ type home struct {
 	First     bool          `json:"first"`     // they have not been here before, so it is one day
 	Decided   []foryou.Item `json:"decided"`   // that the person can still take back, the newest first
 	Waited    []foryou.Day  `json:"waited"`    // how much the person was needed, today last
+	Kept      int           `json:"kept"`      // so many things they have kept for themselves, of all projects
 	Projects  []homeInShort `json:"projects"`  // only on the page above all
 	Tickets   string        `json:"tickets"`   // "", "none", "old" (the server does not answer) or "not read"
 	Read      time.Time     `json:"tickets_read,omitzero"`
@@ -193,6 +194,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	} else {
 		since = s.rt.ForYou().Since(where, now)
 		h.Questions, h.Look, h.Waited = s.waiting(foryou.Question, one), s.waiting(foryou.Look, one), s.rt.ForYou().Days(one, now, waitedDays)
+		h.Kept = len(s.rt.ForYou().Mine())
 	}
 	if h.First = since.IsZero(); h.First {
 		since = now.Add(-24 * time.Hour)

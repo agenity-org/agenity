@@ -244,6 +244,7 @@ type Server struct {
 	points      points                 // see points.go
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 	tickets     sync.Map               // repository → *ticketRead, see home.go
+	keeping     sync.Mutex             // one thing after the other is kept, see look.go
 }
 
 // New constructs a Server bound to the runtime.

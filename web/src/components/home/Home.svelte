@@ -19,6 +19,8 @@
 <script>
   import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
   import Face from '../chat/Face.svelte';
+  import Kept from './Kept.svelte';
+  import Look from './Look.svelte';
   import Question from './Question.svelte';
 
   let { home = null, trouble = '', hero = null, state: charts = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {} } = $props();
@@ -46,6 +48,10 @@
     back = { ...back, [id]: no || 'Taken back. The agent undoes it where that is possible.' };
   }
   const older = $derived((home?.decided || []).filter((d) => !home.news.some((n) => n.id === d.id)));
+
+  // What they have just kept stays here until they go, so that they can read where it lies.
+  let kept = $state([]);
+  const look = $derived([...(home?.look || []), ...(past ? [] : kept.filter((k) => !home?.look.some((l) => l.id === k.id) && (home?.all || k.team === home?.name)))].sort((a, b) => (a.at < b.at ? -1 : 1)));
 
   const waited = $derived.by(() => {
     const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
@@ -102,17 +108,16 @@
             {#if waited}<p class="hint" data-testid="home-waited">{waited}</p>{/if}
           </section>
 
-          {#if home.look.length}
+          {#if look.length || home.kept}
             <section class="look" id="home-look" aria-labelledby="home-look-h">
-              <h2 id="home-look-h">To look at <b class="count quiet">{home.look.length}</b></h2>
+              <h2 id="home-look-h">To look at {#if home.look.length}<b class="count quiet">{home.look.length}</b>{/if}</h2>
               <ul class="lines">
-                {#each home.look as l (l.id)}
-                  <li data-testid="look">
-                    <p>{inOneLine(l.text)}</p>
-                    <p class="by"><button type="button" onclick={() => onchat(l.from)}>{whoIs(l.from, l.team)}</button> · {when(l.at)}{#if l.ticket}&nbsp;· #{l.ticket}{/if}</p>
-                  </li>
+                {#each look as l, i (l.id)}
+                  <li><Look {l} who={whoIs(l.from, l.team)} when={when(l.at)} {past} opens={i < 3} onwho={() => onchat(l.from)} onkept={(k) => { kept = [...kept.filter((o) => o.id !== k.id), k]; onsent(); }} /></li>
                 {/each}
               </ul>
+              {#if !look.length}<p class="none">Nothing new.</p>{/if}
+              {#if home.kept && !past}<Kept count={home.kept} {onsent} />{/if}
             </section>
           {/if}
 

@@ -7,7 +7,8 @@
 # done with a git folder of its own, which reads the same commits and has a copy of the index.
 #
 # $1 is "all"; "one" for what changed in the file whose name comes in, or "whole" for all of
-# its lines; "take" for that file itself, or for all files when no name comes in; "work" for
+# its lines; "take" for that file itself, or for all files when no name comes in; "show" for one
+# file by the name that the agent uses, from where it works, from the top or whole; "work" for
 # what was done since the time that comes in, as "touch -t" wants it, in UTC. For each
 # answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
 # "tar 0 0" an archive follows, as long as it is.
@@ -110,10 +111,22 @@ done
 hides=$(theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
 
-if [ "$1" = take ]; then
+if [ "$1" = take ] || [ "$1" = show ]; then
 	command -v tar >/dev/null || { echo "tar is not installed" >"$own/error" && fail; }
 	file=$(cat && echo x) file=${file%x}
-	if [ -n "$file" ]; then
+	if [ "$1" = show ]; then
+		called=${file##*/}
+		for from in "$place" "$top"; do
+			at=$(cd "$from" && cd -- "$(dirname -- "$file")" 2>/dev/null && pwd -P) && [ -f "${at%/}/$called" ] && break
+			at=
+		done
+		file=${at%/}/$called
+		case $file in
+			*/.git/*) : >"$own/names" ;;
+			"${top%/}"/*) printf '%s\0' "${file#"${top%/}"/}" >"$own/names" ;;
+			*) : >"$own/names" ;;
+		esac
+	elif [ -n "$file" ]; then
 		printf '%s\0' "$file" >"$own/names"
 	else
 		ours ls-files --cached --others --exclude-standard -z >"$own/names" 2>"$own/error" || fail

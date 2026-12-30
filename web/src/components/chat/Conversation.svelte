@@ -26,6 +26,7 @@
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { inOneLine, takeBack } from '../../lib/home.svelte.js';
+  import Look from '../home/Look.svelte';
   import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
   import Icon from '../Icon.svelte';
@@ -206,6 +207,8 @@
               <Question q={m.item} onsent={load} />
             {:else if m.item?.kind === 'question' && !['answered', 'in the chat'].includes(m.item.how)}
               <p class="over">{m.item.said || 'It needs no answer any more.'}</p>
+            {:else if m.item?.kind === 'look'}
+              <Look l={m.item} onkept={load} />
             {:else if m.item?.kind === 'decision'}
               <p class="over">{#if m.item.ended}You have taken this back.{:else if undone[m.item.id]}{undone[m.item.id]}{:else}<button type="button" onclick={() => undo(m.item.id)}>Take back</button>{/if}</p>
             {/if}

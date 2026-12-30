@@ -24,6 +24,7 @@ func (s *Server) forYouRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/for-you", s.forYou)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
+	s.lookRoutes(mux)
 }
 
 func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +171,12 @@ func over(i foryou.Item) string {
 		return "This is answered already: “" + short(i.Said, 300) + "”"
 	case foryou.TakenBack:
 		return "This is taken back already."
+	case foryou.Kept:
+		return "This is kept for the project already."
+	case foryou.KeptForMe:
+		return "You have kept this already."
+	case foryou.NotKept:
+		return "You have said no to this already."
 	}
 	return cmp.Or(i.Said, "This is over already.")
 }
@@ -204,6 +211,7 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
+	s.rt.ForYou().Sweep(time.Now())
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		ticket := fmt.Sprint(q.Repo, "#", q.Ticket)

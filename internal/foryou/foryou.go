@@ -78,7 +78,7 @@ type Item struct {
 	From   string `json:"from"` // its name when it wrote this
 	Text   string `json:"text"`
 	Ticket int    `json:"ticket,omitempty"`
-	Repo   string `json:"repo,omitempty"` // of that ticket
+	Repo   string `json:"repo,omitempty"` // of that ticket, and where something to look at can be kept
 
 	// Of a question: why nobody else can answer it, what there is to choose from, and what the
 	// agents do until the answer is there.
@@ -92,6 +92,11 @@ type Item struct {
 	Ended time.Time `json:"ended,omitzero"`
 	How   How       `json:"how,omitempty"`
 	Said  string    `json:"said,omitempty"` // the answer, or why it needs none
+
+	// Of something to look at: what came with it, and where it is kept since then. See kept.go.
+	Files []File `json:"files,omitempty"`
+	Where string `json:"where,omitempty"` // in words for the person
+	Link  string `json:"link,omitempty"`
 }
 
 // Open is whether it waits for the person.

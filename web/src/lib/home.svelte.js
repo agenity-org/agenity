@@ -56,6 +56,22 @@ async function post(id, what, body) {
 export const answerIt = (id, text) => post(id, "answer", { text });
 export const takeBack = (id, text = "") => post(id, "take-back", { text });
 
+async function said(call) {
+  const r = await call.catch(() => null);
+  const got = await r?.json().catch(() => null);
+  return r?.ok && got ? { ...got, ok: true } : { ok: false, error: got?.error || NO_ANSWER, item: got?.item };
+}
+/** Keeps something to look at for "project", "me" or "nobody". { ok, item, error }: with an item also when
+ *  another device was faster. */
+export async function keepIt(id, whom) {
+  const got = await said(fetch(`/api/v1/for-you/${encodeURIComponent(id)}/keep`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ for: whom }) }));
+  loadChats();
+  return got;
+}
+/** What the person has kept for themselves: { kept, folder } or { error }. */
+export const keptForMe = () => said(fetch("/api/v1/kept"));
+export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeURIComponent(id)}`, { method: "DELETE" }))).error || "";
+
 /** A time as somebody says it, on the clock of this device. */
 export function whenWas(at, now = Date.now()) {
   const t = new Date(at), minutes = Math.round((now - t) / 60_000);

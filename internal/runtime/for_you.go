@@ -51,7 +51,7 @@ func (r *Runtime) LastStep(agent string) foryou.Step {
 func (r *Runtime) itemFrom(from string, kind foryou.Kind, i foryou.Item) foryou.Item {
 	is, _ := r.Standing(from)
 	i.Kind, i.From, i.By, i.Team, i.At = kind, from, is.id, is.Team, time.Now()
-	i.ID = newMessage(i.At)
+	i.ID = cmp.Or(i.ID, newMessage(i.At)) // the files of something to look at have it before
 	return i
 }
 

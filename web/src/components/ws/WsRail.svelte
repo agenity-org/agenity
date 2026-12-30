@@ -159,8 +159,8 @@
   .small .fresh { position: absolute; top: 6px; right: 6px; margin: 0; }
 
   .bar { position: relative; flex: 0 0 auto; display: flex; padding: 0.2rem 0.25rem calc(0.2rem + env(safe-area-inset-bottom)); background: var(--calm-surface); border-top: 1px solid var(--calm-border); z-index: 30; }
-  .bar .tabs { flex: 4; flex-direction: row; gap: 0; overflow: visible; }
-  .bar .item { flex: 1 1 0; min-width: 0; min-height: 50px; flex-direction: column; justify-content: center; gap: 0.2rem; padding: 0 0.1rem; position: relative; font-size: 0.68rem; }
+  .bar .tabs { flex: 5; flex-direction: row; gap: 0; overflow: visible; }
+  .bar .item { flex: 1 1 0; min-width: 0; min-height: 50px; flex-direction: column; justify-content: center; gap: 0.2rem; padding: 0; position: relative; font-size: 0.68rem; }
   .bar .item.on { background: transparent; color: var(--calm-accent-text); }
   .bar .word { flex: 0 0 auto; max-width: 100%; }
   .bar .news { position: absolute; top: 1px; left: calc(50% + 5px); }

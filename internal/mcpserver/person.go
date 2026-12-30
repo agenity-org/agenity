@@ -23,11 +23,12 @@ import (
 type toPerson struct {
 	Body, Kind, Why, Meanwhile string
 	Choices                    choices
+	Files                      paths
 	Ticket                     number
 }
 
 // kindsText is what an agent reads about the kinds, and personFields how it fills them in.
-const kindsText = "question (only they can answer it: money, a sign-in, their taste, what cannot be undone. Say why, give choices, and go on with what needs no answer), answer (to what they asked or wanted), decision (you made it for them, and they can take it back), look (something to look at or to keep), finished (a piece is done and checked), problem (you solve it yourselves; one that only they can solve is a question), progress (goes to the team room, and not to them). Only a question calls them, so nothing else is one."
+const kindsText = "question (only they can answer it: money, a sign-in, their taste, what cannot be undone. Say why, give choices, and go on with what needs no answer), answer (to what they asked or wanted), decision (you made it for them, and they can take it back), look (something to look at or to keep, with its files), finished (a piece is done and checked), problem (you solve it yourselves; one that only they can solve is a question), progress (goes to the team room, and not to them). Only a question calls them, so nothing else is one."
 
 func personFields(more map[string]any) map[string]any {
 	kinds := []string{}
@@ -39,6 +40,7 @@ func personFields(more map[string]any) map[string]any {
 		"why":       map[string]any{"type": "string", "description": "of a question: why neither you nor the tickets nor the files of the project can answer it"},
 		"choices":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "of a question: two to four short answers to choose from, the one that you would take first"},
 		"meanwhile": map[string]any{"type": "string", "description": "of a question: what goes on until the answer is there"},
+		"files":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "of look: the paths in your folder of what there is to look at, such as a picture, a web page with its styles and pictures, or Markdown. The person sees them, and can keep them for the project or for themselves"},
 		"ticket":    map[string]any{"type": "integer", "description": "the number of the ticket that it is about. A question ends by itself when that is closed"},
 	} {
 		more[name] = field
@@ -82,6 +84,32 @@ func (c *choices) UnmarshalJSON(b []byte) error {
 	}
 	if *c = all; len(all) < 2 { // one is none to choose from
 		*c = nil
+	}
+	return nil
+}
+
+// paths are given as a list, and some models write one text or {"path": "a.png"}.
+type paths []string
+
+func (p *paths) UnmarshalJSON(b []byte) error {
+	var list []any
+	var text string
+	if json.Unmarshal(b, &text) == nil {
+		for _, one := range strings.Split(text, "\n") {
+			list = append(list, one)
+		}
+	} else {
+		_ = json.Unmarshal(b, &list)
+	}
+	for _, one := range list {
+		if is, folded := one.(map[string]any); folded {
+			one = cmp.Or(is["path"], is["file"], is["name"])
+		}
+		if s, is := one.(string); is {
+			if s = strings.TrimSpace(s); s != "" && !slices.Contains(*p, s) {
+				*p = append(*p, s)
+			}
+		}
 	}
 	return nil
 }
@@ -134,7 +162,7 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 		return map[string]any{"ok": true, "routed": "operator-inbox", "note": "It stands in the chat with you, and calls nobody. Say with kind what it is for the person, the next time: " + kindsText}, nil
 	}
 	item := foryou.Item{Text: body, Why: strings.TrimSpace(a.Why), Choices: a.Choices, Meanwhile: strings.TrimSpace(a.Meanwhile), Ticket: int(a.Ticket)}
-	if me, known := s.rt.Standing(from); known && item.Ticket > 0 {
+	if me, known := s.rt.Standing(from); known && (item.Ticket > 0 || kind == foryou.Look) {
 		item.Repo = s.rt.TicketRepo(me)
 	}
 	if kind == foryou.Question {
@@ -146,6 +174,21 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 		// The person has written to this helper, and it asks back in that conversation.
 		kind = foryou.Answer
 	}
+	note := ""
+	if len(a.Files) > 0 && kind != foryou.Look {
+		note = "The files did not go along: only look has some."
+	} else if len(a.Files) > 0 {
+		shown, not, err := s.rt.Shows(context.Background(), from, a.Files)
+		if err != nil {
+			return nil, &rpcErr{Code: -32000, Message: err.Error()}
+		}
+		if len(shown.Files) == 0 {
+			return nil, &rpcErr{Code: -32602, Message: "Nothing was sent, because none of the files could be shown. Give paths of files in your folder.\n" + strings.Join(not, "\n")}
+		}
+		if item.ID, item.Files = shown.ID, shown.Files; len(not) > 0 {
+			note = "Not all files went along:\n" + strings.Join(not, "\n")
+		}
+	}
 	item = s.rt.TellsPerson(from, kind, item)
 	switch kind {
 	case foryou.Progress:
@@ -153,7 +196,11 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	case foryou.Decision:
 		return map[string]any{"ok": true, "routed": "operator-inbox", "decision": item.ID, "note": "It holds. When the person takes it back, you get a message."}, nil
 	}
-	return map[string]any{"ok": true, "routed": "operator-inbox"}, nil
+	said := map[string]any{"ok": true, "routed": "operator-inbox"}
+	if note != "" {
+		said["note"] = note
+	}
+	return said, nil
 }
 
 func (s *Server) asksPerson(from string, q foryou.Item) (any, *rpcErr) {

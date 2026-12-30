@@ -99,6 +99,8 @@ export async function standIn() {
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
     visits: [] as any[], // the projects at whose first page somebody was
     forYouNo: '', // why an answer does not go out
+    shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
+    kept: [] as any[], // for the person themselves
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
@@ -384,10 +386,30 @@ export async function standIn() {
       const line = (name: string) => ({ name, says: 'Nobody is at work now.', proven: 0, of: 0, ...s.home[name], for_you: s.openOnes('question', name).length, at_work: s.home[name]?.work?.length ?? 0, to_look_at: s.openOnes('look', name).length });
       const work = all ? names.flatMap((t) => s.home[t]?.work ?? []) : s.home[of]?.work ?? [];
       return json({
-        all: all || undefined, names, waited: [], news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
+        all: all || undefined, names, waited: [], kept: s.kept.length, news: [], more_news: 0, since: new Date(Date.now() - 864e5).toISOString(), first: false, tickets: '', now: new Date().toISOString(), ...line(all ? '' : of),
         work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}),
       });
     }
+    const [, of, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];
+    if (of) {
+      const file = Object.values(s.shown[of] ?? {})[+which];
+      if (file === undefined) return json({ error: 'This file is not there any more.' }, 404);
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'content-length': Buffer.byteLength(file) });
+      return res.end(file);
+    }
+    const [, looked] = path.match(/^\/api\/v1\/for-you\/([^/]+)\/keep$/) ?? [];
+    if (looked) {
+      const item = s.items.find((i) => i.id === looked);
+      if (s.forYouNo) return json({ error: s.forYouNo }, 422);
+      if (item.ended) return json({ error: 'You have kept this already.', item }, 409);
+      s.sent.push(body);
+      Object.assign(item, { ended: new Date().toISOString() }, { project: { how: 'kept', where: 'docs/kept/order.html', link: 'https://git.example.org/ada/shop/blob/main/docs/kept/order.html' }, me: { how: 'kept for me', where: 'in the folder /state/kept-for-me/1, on the computer where Agenity runs' }, nobody: { how: 'not kept' } }[body.for as string]);
+      if (body.for === 'me') s.kept.unshift({ ...item, kept: item.ended });
+      s.news();
+      return json({ item });
+    }
+    if (path === '/api/v1/kept') return json({ kept: s.kept, folder: '/state/kept-for-me' });
+    if (path.startsWith('/api/v1/kept/') && method === 'DELETE') { s.kept = s.kept.filter((k) => k.id !== path.split('/').at(-1)); s.news(); return json({ ok: true }); }
     const [, thing, does] = path.match(/^\/api\/v1\/for-you\/([^/]+)\/(answer|take-back)$/) ?? [];
     if (thing) {
       const item = s.items.find((i) => i.id === thing);
