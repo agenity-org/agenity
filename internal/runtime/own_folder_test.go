@@ -627,7 +627,7 @@ func TestTheChatSaysWhenAFolderIsANewOne(t *testing.T) {
 	has(t, "ben", texts[len(texts)-1], "It is a new one, `"+dir+"`, and nothing lies in it", "Do not do again what is done and still there.")
 	texts = h.hears("ann")
 	hasNot(t, "ann", texts[len(texts)-1], "It is a new one")
-	const gone = "is not there any more, because its folder ended with the Agenity of that time: do not search for it, make again what your order still needs, or ask whoever gave you the order for it."
+	const gone = "is not there any more, because the folder it was in is gone: do not search for it, make again what your order still needs, or ask whoever gave you the order for it."
 	briefing := func() string {
 		program, _ := register.Current().Program("opencode")
 		h.r.mu.Lock()

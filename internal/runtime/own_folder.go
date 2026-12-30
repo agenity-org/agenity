@@ -133,7 +133,7 @@ func (c *folderChange) forAgent(cwd string) string {
 	if c.Is == folderMoved {
 		return fmt.Sprintf("Until %s you worked in another folder. What you had made there lies in `%s` now, and paths into the old one do not count any more.", at, cwd)
 	}
-	return fmt.Sprintf("What you made before %s is not there any more, because its folder ended with the Agenity of that time: do not search for it, make again what your order still needs, or ask whoever gave you the order for it. What you make in `%s` is kept.", at, cwd)
+	return fmt.Sprintf("What you made before %s is not there any more, because the folder it was in is gone: do not search for it, make again what your order still needs, or ask whoever gave you the order for it. What you make in `%s` is kept.", at, cwd)
 }
 
 // aboutFolder says that to the person, beside the agent.
