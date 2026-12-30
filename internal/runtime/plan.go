@@ -50,6 +50,9 @@ type Plan struct {
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
 	Named Named     `json:"named,omitzero"`
+	// AfterNo: the person has stopped the plan before this one, and this one waits for their yes.
+	// Until then nobody new starts.
+	AfterNo bool `json:"after_no,omitempty"`
 	// Term is the number of its lead. It only grows: each one that takes over gets the next.
 	Term int `json:"term,omitempty"`
 
@@ -141,7 +144,7 @@ func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
 	p.At, p.Term, p.Named = time.Now().UTC(), d.plan.Term, d.plan.Named
 	if asks {
-		p.State, p.Before = PlanWaits, d.plan.holds()
+		p.State, p.Before, p.AfterNo = PlanWaits, d.plan.holds(), d.plan.State == PlanStopped || d.plan.AfterNo
 		return p, r.planLocked(d, &p)
 	}
 	p = d.inside(p)
@@ -205,18 +208,91 @@ func (d *desired) moneyOf(p Plan) float64 {
 	return most
 }
 
-// planGoesOnLocked gives a lead that has used its first money and noted no plan so much as needs no yes:
-// it could have had that with a word, and without money it cannot say one. The caller holds mu.
+// planGoesOnLocked gives a lead that has used its first money so much as needs no yes, when no plan of it
+// names a sum: it could have had that with a word, and without money it cannot say one. The caller holds mu.
 func (r *Runtime) planGoesOnLocked(d *desired) {
 	for _, id := range append([]string{d.id}, d.above()...) {
 		a := r.desired[id]
-		if a == nil || a.plan == nil || a.plan.State != PlanNone || a.plan.Named.USD > 0 {
+		if a == nil || a.plan == nil || a.plan.Named.USD > 0 || !a.namesNoSum() {
 			continue
 		}
-		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(*a.plan) > most && !r.Setup().AskFirst {
-			_ = r.withMoneyLocked(a, a.plan, a.unseen(*a.plan)) // what is not saved is given again
+		p := *a.plan
+		if holds := p.holds(); holds != nil {
+			p.Agents = holds.Agents
+		}
+		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(p) > most && !r.Setup().AskFirst {
+			_ = r.withMoneyLocked(a, a.plan, a.unseen(p)) // what is not saved is given again
 		}
 	}
+}
+
+// namesNoSum says whether a lead could not have named how much money it needs: it has noted no plan,
+// or nothing in its plan took money then and its own model does now, because a person chose another
+// one ("Continue with"). When only a helper takes money, the lead can still note a plan with a sum.
+func (d *desired) namesNoSum() bool {
+	if d.plan.State == PlanNone {
+		return true
+	}
+	p := d.plan.holds()
+	return p != nil && p.USD == 0 && d.pays()
+}
+
+// pays says whether each call of the model of an agent costs something that is counted here.
+func (d *desired) pays() bool {
+	_, takes := takesMoney(d.withLead(Plan{})[0])
+	return takes
+}
+
+// limitsOfBefore gives a lead out of a row the limits that this version holds it to. An Agenity
+// before noted no word of the person on the money (Named), and after a yes to a plan in which nothing
+// was counted it stored 0, which is no limit at all: a helper on a model paid by use had none.
+func (d *desired) limitsOfBefore() {
+	if d.plan == nil {
+		return
+	}
+	p, most := *d.plan, &d.spec.StatSheet.TokenBudgetUSD
+	now := Plan{} // the plan that counts
+	if holds := p.holds(); holds != nil {
+		now = *holds
+	}
+	if d.older {
+		p.Named.Known = d.used() // it let nobody use money without a word of the person
+		if *most != 0 && *most != firstUSD && *most != now.USD {
+			p.Named.USD = *most // neither what each lead begins with nor that of a plan: the person has set it
+		}
+	}
+	if *most == 0 {
+		now.Named = p.Named
+		*most = d.moneyOf(now)
+	}
+	d.plan = &p
+}
+
+// holdsNow lets a plan hold that waits as a whole for a yes, as far as it stays inside what the person
+// has set. An Agenity before asked for each plan, and who is not asked first any more (Setup.AskFirst)
+// has nothing to say yes to: the lead would wait while its briefing says that it never does. most is
+// how many helpers it may have. It is told when it goes on, see goOn. One that is not told keeps its
+// plan as it is: a person starts it and says what comes now, or it reads of the plan in what it
+// takes over. What it proposes then holds at once.
+func (d *desired) holdsNow(most int) {
+	if d.plan == nil || d.plan.State != PlanWaits || d.plan.partly() || d.work.Cut == nil {
+		return
+	}
+	p := *d.plan
+	p.At, p.Heard, p.Before, p.AfterNo, p.Together = time.Now().UTC(), time.Time{}, nil, false, min(p.Together, most)
+	p = d.inside(p)
+	d.plan, d.spec.StatSheet.TokenBudgetUSD = &p, d.moneyOf(p)
+	c := *d.work.Cut
+	c.Holds, d.work.Cut = true, &c
+}
+
+// heldNow is what the person reads of that.
+func (p *Plan) heldNow() string {
+	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" in the settings under All agents."
+	if p.partly() {
+		return "The plan that waited for your yes holds now, as far as it stays inside what you have set: " + p.Before.limits() + ". The rest of it waits for your yes." + own
+	}
+	return "The plan that waited for your yes holds now, because it stays inside what you have set: " + p.limits() + "." + own
 }
 
 // used is what a lead and all below it have used.
@@ -224,7 +300,8 @@ func (d *desired) used() float64 { return d.spent.USD + d.below.USD }
 
 // withLead are the agents of a plan, the lead first.
 func (d *desired) withLead(p Plan) []PlannedAgent {
-	return append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: d.runsOn}}, p.Agents...)
+	runsOn := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier) // before it is started again only the second one is known
+	return append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: runsOn}}, p.Agents...)
 }
 
 // takesMoney is the source of the model of an agent, and whether each call there costs something
@@ -339,6 +416,9 @@ func (r *Runtime) PersonSaid(agent string) {
 	if info := r.info[agent]; info != nil {
 		d = r.desired[info.AgentID]
 	}
+	if d != nil {
+		r.goesOnForPersonLocked(d)
+	}
 	if d != nil && d.through {
 		d.through = false // they speak with it directly again
 		_ = r.saveLocked(d)
@@ -397,7 +477,7 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	if !holds {
 		p.At = time.Now().UTC()
 	}
-	p.State, p.Together, p.USD, p.Before = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil
+	p.State, p.Together, p.USD, p.Before, p.AfterNo = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil, false
 	if p.Together < 0 || p.Together > most {
 		return Plan{}, fmt.Errorf("together: between 1 and %d. More the person sets in the settings, under All agents", most)
 	}
@@ -417,13 +497,16 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	return p, r.withMoneyLocked(d, &p, d.moneyOf(p))
 }
 
-// noLocked is a no of the person. A plan that only waited is gone, and what holds stays. One that
-// held is over: nobody new starts, and there is money left to put away what was begun.
+// noLocked is a no of the person. A plan that only waited is gone, and what was before it stays: the
+// plan that holds, or the no to that one. One that held is over: nobody new starts, and there is money
+// left to put away what was begun.
 func (r *Runtime) noLocked(d *desired) (Plan, error) {
 	p := *d.plan
 	if p.State == PlanWaits && !p.partly() {
 		term, named := p.Term, p.Named
-		if p.State = PlanNone; p.Before != nil {
+		if p.State = PlanNone; p.AfterNo {
+			p.State, p.AfterNo = PlanStopped, false
+		} else if p.Before != nil {
 			p = *p.Before
 		}
 		p.At, p.Term, p.Named = time.Now().UTC(), term, named
@@ -593,6 +676,8 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		switch {
 		case lead.plan.State == PlanStopped:
 			return fmt.Errorf("%w: the person said no to the plan of %q. Nobody new starts before the lead has noted another one with agenity.propose_plan", ErrPlan, lead.spec.Name)
+		case lead.plan.AfterNo:
+			return fmt.Errorf("%w: the person said no to the plan of %q before, and the new one waits for their yes. Nobody new starts before that", ErrPlan, lead.spec.Name)
 		case runs >= set:
 			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
 		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0) && asks:

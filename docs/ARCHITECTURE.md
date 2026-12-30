@@ -162,6 +162,14 @@ and from the notes of git what was done, and at the Git server whether a ticket 
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
+**One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
+to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
+subscriptions and the tokens of each ticket come from `internal/runtime/ledger.go`. No program and no model writes there itself.
+
+**One place counts.** `ledger.Fold` (`internal/ledger/fold.go`) makes the days of a project from its log, and has all rules for that.
+`GET /api/v1/teams/<name>/progress` gives them as `series`. An event counts on the day on which it was learned, so a day that is over does not change. The page still
+counts for itself from the tickets (`web/src/lib/progress.js`), until it draws these days.
+
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
@@ -189,7 +197,10 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
+  an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
+  the processor when nobody else wants it. The health check waits for no lock (`Runtime.Count`). Against a CPU limit of the container that only helps in part: when the
+  agents have used its share up, the kernel holds the daemon too until the next tenth of a second. The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
@@ -228,11 +239,10 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
-  With `elsewhere.kubernetes.signIns.enabled=true` a Claude agent there works on the subscription that is signed in in Agenity; without it a
-  person signs in in the terminal of each new Pod. See *Claude accounts* below.
+  With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
   - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
     OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
     names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
@@ -374,9 +384,10 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
-| Agenity was killed | It writes twice a minute that it runs (`last-alive`), so the next one can say since when it was away |
+| Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
 
 Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
 
@@ -530,7 +541,10 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
-- **In a Pod of its own an agent gets the same folder** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). `claude-accounts/` is then a volume
+- **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
+  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`). Somebody signs in once, in the terminal of the first agent of the account (`farStart` in
+  `internal/runtime/elsewhere.go`), all its Pods run on one node, and Agenity has nothing of it: an agent on that account beside Agenity needs a sign-in of its own.
+- **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
   of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
   nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
   (`accessMode: ReadWriteOnce`) keeps these Pods on the node of Agenity. The computer of a stranger never gets such a folder.

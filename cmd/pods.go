@@ -44,6 +44,9 @@ func init() {
 	f.StringSliceVar(&s.PullSecrets, "pull-secret", nil, "a Secret with which the cluster fetches the images")
 	f.StringVar(&s.SignIns, "sign-ins", "", "the claim of the volume with the sign-ins of Claude, one folder for each account")
 	f.StringToStringVar(&s.Beside, "beside", nil, "the labels of the Pod of Agenity, when that volume can be on one node only")
+	f.BoolVar(&s.Accounts, "account-claims", false, "instead of that volume each account of Claude gets a claim of its own, which this program makes. All agents of the account run on one node")
+	f.StringVar(&s.AccountClass, "account-class", "", "the storage class of these claims, empty for that of the cluster")
+	f.StringVar(&s.AccountSize, "account-size", "1Gi", "the size of each of these claims")
 	rootCmd.AddCommand(podsCmd)
 }
 
@@ -56,6 +59,8 @@ func runPods() error {
 		return fmt.Errorf("--ask-cpu: %w", err)
 	} else if podsSettings.AskMemoryMiB < 1 {
 		return errors.New("--ask-memory: write 1 or more")
+	} else if podsSettings.Accounts && podsSettings.SignIns != "" {
+		return errors.New("--account-claims and --sign-ins are two ways for the same thing: choose one")
 	}
 	cluster, own, err := pods.InCluster()
 	if err != nil {

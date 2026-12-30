@@ -102,20 +102,24 @@ func (r *Runtime) Choices() Choices {
 }
 
 // ownCluster is whether a place is the cluster of this installation, where each agent has a
-// container of its own, and whether it has the sign-ins of Claude.
-func (r *Runtime) ownCluster(place string) (is, signIns bool) {
+// container of its own, and whether an agent on Claude finds a sign-in there. apart: one that is
+// for the cluster only.
+func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	p := r.far.places[place]
-	return p.Brought && !p.Stranger, p.SignIns && r.claudeApart()
+	r.mu.Unlock()
+	return p.Brought && !p.Stranger, p.SignIns && (p.Apart || r.claudeApart()), p.SignIns && p.Apart
 }
 
 // whoGoesTo says it for people, "" of a place where nobody goes by itself.
 func (r *Runtime) whoGoesTo(place string) string {
 	const rest = " What an agent there has not sent to the Git server is lost when its container goes, so without a repository it stays in this installation."
-	switch is, signIns := r.ownCluster(place); {
+	switch is, signIns, apart := r.ownCluster(place); {
 	case !is:
 		return ""
+	case apart:
+		return "New agents go there by themselves, so none takes the memory of another. The first one on Claude asks you to sign in in its terminal, once for each account, and the later ones find that. " +
+			"An agent on the same account in this installation needs a sign-in of its own. All agents of one account run on one computer of the cluster. Codex stays in this installation." + rest
 	case signIns:
 		return "New agents go there by themselves, so none takes the memory of another. Codex stays in this installation." + rest
 	}
@@ -133,7 +137,7 @@ func (r *Runtime) PlaceFor(slug string) string {
 		return ""
 	}
 	for _, p := range all {
-		if is, signIns := r.ownCluster(p.ID); is && (signIns || !register.IsClaude(program.ID)) {
+		if is, signIns, _ := r.ownCluster(p.ID); is && (signIns || !register.IsClaude(program.ID)) {
 			return p.ID
 		}
 	}

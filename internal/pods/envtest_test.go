@@ -540,7 +540,7 @@ func TestTheClusterTakesTheFolderOfOneAccount(t *testing.T) {
 	const ns = "agents"
 	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces", nil, object{"apiVersion": "v1", "kind": "Namespace", "metadata": object{"name": ns}}, nil))
 	must(t, admin.call(t.Context(), "POST", "/api/v1/namespaces/"+ns+"/serviceaccounts", nil, object{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": object{"name": "default"}}, nil))
-	args := install(t, admin, ns, "elsewhere.kubernetes.signIns.enabled=true", "elsewhere.kubernetes.signIns.accessMode=ReadWriteOnce")
+	args := install(t, admin, ns, "elsewhere.kubernetes.signIns.enabled=true", "elsewhere.kubernetes.signIns.volume=shared", "elsewhere.kubernetes.signIns.accessMode=ReadWriteOnce")
 	own, _ := as(t, admin, ns, "agents-chepherd-pods")
 	p := New(own, Settings{Namespace: ns, Owner: flag(args, "owner"), AgentImage: flag(args, "agent-image"), Images: []string{flag(args, "image")}, SignIns: flag(args, "sign-ins"),
 		Beside: map[string]string{"app.kubernetes.io/instance": "agents"}})

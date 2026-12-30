@@ -66,6 +66,9 @@ func TestTheTicketsAsTheyStand(t *testing.T) {
 		open := map[string]bool{}
 		for _, i := range got {
 			open[i.Title] = i.Open && i.Number > 0
+			if i.Closed.IsZero() == (i.Title == "Done") {
+				t.Errorf("%s: %q was closed at %v", kind, i.Title, i.Closed)
+			}
 		}
 		if err != nil || !maps.Equal(open, map[string]bool{"In work": true, "Set aside": false, "Done": false}) {
 			t.Errorf("%s: %+v, %v", kind, got, err)

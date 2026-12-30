@@ -138,9 +138,9 @@ func TestTheWorkOfAStepIsRead(t *testing.T) {
 	write(t, filepath.Join(dir, "sub", "c.txt"), "x")
 	git(t, dir, "add", "sub")
 	git(t, dir, "commit", "-q", "-m", "second")
-	look("a commit", stepEnd{Worked: true, Unsent: 1, Remote: true})
+	look("a commit", stepEnd{Worked: true, Commits: true, Unsent: 1, Remote: true})
 	git(t, dir, "push", "-q", "origin", "main")
-	look("a commit that is sent", stepEnd{Worked: true, Remote: true})
+	look("a commit that is sent", stepEnd{Worked: true, Commits: true, Remote: true})
 
 	since = time.Now().Add(time.Second)
 	time.Sleep(time.Until(since.Add(1100 * time.Millisecond)))

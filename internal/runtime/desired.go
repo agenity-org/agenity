@@ -319,7 +319,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 	if older {
 		s.Work = &work{}
 	}
-	return &desired{
+	d := &desired{
 		work: *s.Work, older: older,
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
@@ -335,7 +335,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
-	}, nil
+	}
+	d.limitsOfBefore()
+	return d, nil
 }
 
 // withoutPassword is the address of a repository without what signs somebody in. The
@@ -616,7 +618,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 		if err := r.planAllowsLocked(spec); err != nil {
 			return nil, err
 		}
-		if spec.Where == "" {
+		if spec.needsRoom() {
 			if no := r.noMemoryLocked(m, spec.AgentSlug, 1, nil); no != nil && !(spec.Anyway && no.Anyway) {
 				return nil, no
 			}

@@ -1,5 +1,6 @@
 // A conversation aloud: with the voice that a person chose (speech.js), else with what the browser
 // itself can do. Then nothing of the sound passes through Agenity.
+import { readsNow } from "./own-words.js";
 import { spoken } from "./spoken.js";
 import { canHearChosen, chosen } from "./devices.js";
 import { earFor, lacks } from "./ear/ear.js";
@@ -146,11 +147,13 @@ function readPieces(pieces, language, by, onSound) {
   const synth = globalThis.speechSynthesis, rate = speed(), chosen = style("", language);
   const voice = chosen && browserVoices(language).find((v) => v.name === chosen);
   let over = !synth, next = () => {}, dumb = 0; // so many one after the other did not begin
+  let left = pieces; // what nobody has heard to its end
   const done = (async () => {
     const unheard = [];
     for (const [i, piece] of pieces.entries()) {
       if (over || dumb > 1) return [...unheard, ...pieces.slice(i)];
-      let heard = false;
+      let heard = null;
+      left = pieces.slice(i);
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(piece);
         if (language) u.lang = language;
@@ -158,16 +161,17 @@ function readPieces(pieces, language, by, onSound) {
         u.rate = rate;
         if (by) u.pitch = DEEPER;
         let timer = setTimeout(() => { dumb++; resolve(); }, START);
-        u.onstart = () => { heard = true; dumb = 0; clearTimeout(timer); timer = setTimeout(resolve, START + piece.length * LETTER / rate); onSound(true); };
+        u.onstart = () => { heard ??= readsNow(piece); dumb = 0; clearTimeout(timer); timer = setTimeout(resolve, START + piece.length * LETTER / rate); onSound(true); };
         u.onend = u.onerror = next = () => { clearTimeout(timer); resolve(); };
         synth.speak(u);
       });
-      if (heard) onSound(false); else unheard.push(piece);
+      if (heard) { onSound(false); heard(!over); } else unheard.push(piece);
+      if (!over) left = pieces.slice(i + 1);
       if (!over) synth.cancel(); // what never began must not come later
     }
     return unheard;
   })();
-  return { done, stop: () => { over = true; synth?.cancel(); next(); } };
+  return { done, stop: () => { over = true; synth?.cancel(); next(); return left; } };
 }
 
 const REST = 60000; // so long a service that did not answer is left alone
@@ -284,7 +288,7 @@ export function waysOf(now, anew = false) {
           return browser(left);
         });
       } else done = browser(pieces);
-      return { done: done.finally(() => clearTimeout(gap)), stop: () => { over = true; now.stop(); } };
+      return { done: done.finally(() => clearTimeout(gap)), stop: () => { over = true; return now.stop(); } };
     },
   };
 }

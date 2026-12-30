@@ -373,7 +373,7 @@ func (r *Runtime) ContinueWith(name string, to Onto, asRole bool) error {
 	}
 	r.mu.Unlock()
 	if told {
-		r.sayTo(d, staysText)
+		r.saysItStays(d)
 	}
 	r.broadcast()
 	return err
@@ -426,7 +426,7 @@ func (r *Runtime) staysAsItIs(d *desired, why string) {
 	if stood {
 		stays = "It is stopped as before"
 	} else {
-		r.sayTo(d, staysText)
+		r.saysItStays(d)
 	}
 	if now != "" {
 		stays += ", on " + now

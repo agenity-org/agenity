@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -312,7 +313,8 @@ type Grant struct {
 
 // Runtime is the chepherd state authority.
 type Runtime struct {
-	mu sync.Mutex
+	mu      sync.Mutex
+	counted atomic.Int64 // the agents that run, see Count
 
 	// live process handles (not persisted)
 	sessions map[string]*session.Session // by ID
@@ -393,12 +395,15 @@ type Runtime struct {
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
+	books       books                              // see ledger.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
 	loaded     time.Time  // when this Agenity read its agents
-	saidAlive  time.Time  // when it said last that it runs
+	lastEnd    string     // what is known of the end of the one before, for the person
+	saidAlive  time.Time  // when it said last that it runs, and how
+	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
@@ -1411,6 +1416,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Env:       spawnEnv,
 		Cwd:       dir,
 		RingBytes: spec.RingBytes,
+		After:     r.after(d.id),
 	})
 	if err != nil {
 		made(nil)
@@ -2132,6 +2138,29 @@ func (r *Runtime) List() []*SessionInfo {
 	return runs
 }
 
+// Count is how many run, as in List. It waits for nobody: while somebody works with the state, it
+// is the last number. The check of the cluster asks for it, and ends the daemon when no answer
+// comes.
+func (r *Runtime) Count() int {
+	if r.mu.TryLock() {
+		n := 0
+		for _, info := range r.info {
+			if info.AgentID != itselfID {
+				n++
+			}
+		}
+		r.counted.Store(int64(n))
+		r.mu.Unlock()
+	}
+	return int(r.counted.Load())
+}
+
+// HoldForTest works with the state until release is called, so that everybody else waits.
+func (r *Runtime) HoldForTest() (release func()) {
+	r.mu.Lock()
+	return r.mu.Unlock
+}
+
 // Agents are the ones that run, as in List, and the ones that should and do not, as
 // in Waiting, at one moment: nobody who starts meanwhile is missing.
 func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
@@ -2608,6 +2637,7 @@ func (r *Runtime) Stop(name string) error { return r.StopFor("operator", name) }
 
 // StopFor is Stop for the caller, an agent or the person.
 func (r *Runtime) StopFor(caller, name string) error {
+	r.hearsLast(name)
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	_, err := r.agentLocked(name)
@@ -2667,6 +2697,7 @@ func (r *Runtime) stop(name, only string) error {
 	// fired the container removal. Both cases are now diagnosable from
 	// stderr.
 	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: enter Runtime.Stop\n", name)
+	r.hearsLast(name)
 	r.mu.Lock()
 	id := r.byName[name]
 	info, err := r.agentLocked(name)
@@ -2960,17 +2991,14 @@ type claudeExtras struct {
 // talksIn is the folder whose .claude has the conversations of a claude-code.
 func (info *SessionInfo) talksIn() string { return cmp.Or(info.claudeHome, info.AgentHomeDir) }
 
-func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
-	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
-		return claudeExtras{}
-	}
+// talkOf is the file with the conversation of a claude-code, "" when there is none.
+func (r *Runtime) talkOf(info *SessionInfo) string {
 	var bestPath string
 	var bestMod time.Time
 	for _, dir := range talkDirs(info.talksIn(), info.Cwd, info.folder) {
 		if info.ClaudeUUID != "" {
 			if path := filepath.Join(dir, info.ClaudeUUID+".jsonl"); r.isFile(path) == nil {
-				bestPath = path
-				break
+				return path
 			}
 			continue
 		}
@@ -2987,6 +3015,14 @@ func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
 			}
 		}
 	}
+	return bestPath
+}
+
+func (r *Runtime) claudeRuntimeExtras(info *SessionInfo) claudeExtras {
+	if !register.IsClaude(info.AgentSlug) || info.Where != "" { // its conversation is on another computer
+		return claudeExtras{}
+	}
+	bestPath := r.talkOf(info)
 	if bestPath == "" {
 		return claudeExtras{}
 	}

@@ -44,6 +44,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -70,6 +71,7 @@ type Server struct {
 	Vault     *vault.Vault      // optional: credential vault (nil = vault API returns 503)
 	cloning   sync.Map          // folder → *cloneRun
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
+	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
@@ -901,7 +903,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{
 		"ok":       true,
 		"version":  Version,
-		"sessions": len(s.rt.List()),
+		"sessions": s.rt.Count(),
 		"ts":       time.Now().UTC(),
 	}
 	// #693 — surface hub-mesh connection state so Settings ▸ Mesh can
