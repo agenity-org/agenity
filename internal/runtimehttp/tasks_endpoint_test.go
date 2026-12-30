@@ -12,11 +12,15 @@ package runtimehttp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
@@ -92,5 +96,65 @@ func TestTasksList_RejectsNonGET(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("status = %d, want 405", resp.StatusCode)
+	}
+}
+
+// Who waits for an answer of an agent: the newest messages count, not the first that there ever were.
+func TestTasksListSaysWhoWaitsForAnAnswer(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := sqlite.NewStore(ctx, filepath.Join(t.TempDir(), "asked.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	began := time.Now().Add(-time.Hour).UTC()
+	n := 0
+	say := func(from, to, text string) {
+		n++
+		in, _ := json.Marshal(a2a.Message{From: from, ContextID: to, Parts: []a2a.Part{{Kind: "text", Text: text}}})
+		if err := store.Tasks().Save(ctx, &persistence.Task{ID: fmt.Sprintf("t-%04d", n), RunnerSID: "r", State: "TASK_STATE_COMPLETED", Method: "message/send",
+			InputBlob: in, CreatedAt: began.Add(time.Duration(n) * time.Second), UpdatedAt: began}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 60 { // more than one page of old ones
+		say("writer", "lead", "old")
+	}
+	say("lead", "tester", "please try the page")
+	say("tester", "lead", "it works")
+	say("lead", "tester", strings.Repeat("ö", 400))
+	say("operator", "tester", "how far are you?")
+	say("tester", "writer", "a word to somebody else")
+	srv := httptest.NewServer((&Server{TaskStore: store.Tasks()}).Handler())
+	defer srv.Close()
+	get := func(query string) (all []struct {
+		From, To, Text string
+		Answered       bool
+	}) {
+		resp, err := http.Get(srv.URL + "/api/v1/tasks" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body := map[string]any{"tasks": &all}
+		raw := struct{ Tasks json.RawMessage }{}
+		if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw.Tasks, body["tasks"]); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	to := get("?to=tester")
+	if len(to) != 2 || to[0].From != "lead" || to[0].Answered || to[1].Text != "please try the page" || !to[1].Answered {
+		t.Errorf("what the tester was asked: %+v", to)
+	}
+	if got := len([]rune(to[0].Text)); got != 282 {
+		t.Errorf("a long one has %d letters, want 280 and its mark", got)
+	}
+	if all := get(""); len(all) != 50 || all[0].To != "writer" {
+		t.Errorf("the newest stand first: %d, %+v", len(all), all[0])
 	}
 }

@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
@@ -22,13 +23,17 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	if err != nil || len(state.Days) != 1 || state.Days[0].Left != 3 {
 		t.Fatalf("the first answer: %+v, %v", state, err)
 	}
+	if end := s.End(h.Repo(), state, time.Now()); end.No != ledger.Early || end.Done != 0 {
+		t.Errorf("nothing is proven yet, and when it is done: %+v", end)
+	}
 	asked := h.Requests()
 	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); h.Requests() != asked || state.Days[0].Left != 3 || len(state.Issues) != 1 || state.Issues[0].Points != 3 {
 		t.Errorf("the server was asked again at once, or the answer is another one: %+v", state.Days)
 	}
+	h.Clock = func() time.Time { return time.Now().Add(2 * time.Second) } // a server counts in seconds
 	h.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
 	s.Did(h.Repo(), ledger.Event{Ticket: 1, Kind: ledger.ProofPassed, By: ledger.By{Agent: "ada"}})
-	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 3; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 4; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("nobody looked at the server")
 		}
@@ -36,8 +41,15 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	if got := <-news; got != h.Repo() {
 		t.Errorf("there is news of %q", got)
 	}
-	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 0 || state.Days[0].Proven != 3 || state.FromBefore != 3 {
+	if state, _ = s.Known(context.Background(), h.Repo(), false, time.Now()); state.Days[0].Left != 3 || state.Days[0].Built != 3 || state.Days[0].Proven != 0 || state.FromBefore != 0 {
 		t.Errorf("after it was closed: %+v", state)
+	}
+	if err := s.Says(context.Background(), h.Repo(), ledger.Event{Ticket: 1, Kind: ledger.ProofPassed, By: ledger.By{Person: true}, Data: ledger.Data{How: ledger.Person}}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ = s.Known(context.Background(), h.Repo(), false, time.Now())
+	if end := s.End(h.Repo(), state, time.Now()); state.Days[0].Left != 0 || !reflect.DeepEqual(end, ledger.When{}) {
+		t.Errorf("nothing is left, and when it is done: %+v", end)
 	}
 	if state, err := (*Scribe)(nil).Known(context.Background(), h.Repo(), true, time.Now()); err != nil || state.Days != nil {
 		t.Errorf("where nobody keeps a log: %+v, %v", state, err)
@@ -121,5 +133,20 @@ func TestTheLogOfTheOthersIsNews(t *testing.T) {
 	}
 	if err := s.Log().Append(context.Background(), ledger.Event{}); err == nil || len(news) != 1 {
 		t.Errorf("what the log refuses is no news: %v", news)
+	}
+}
+
+// A person reads of tickets while nobody has sized one, and of points from the first size on.
+func TestAProjectWithoutSizes(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Clock = time.Now
+	h.Add(boardtest.Issue{})
+	h.Add(boardtest.Issue{})
+	if is, err := scribe(t, h, nil).Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.Days[0].Scope != 2 || !is.Days[0].InTickets() {
+		t.Errorf("two tickets without a size: %+v, %v", is.Days, err)
+	}
+	h.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"points/5"} })
+	if is, err := scribe(t, h, nil).Known(context.Background(), h.Repo(), false, time.Now()); err != nil || is.Days[0].Scope != 7 || is.Days[0].InTickets() {
+		t.Errorf("one of them has a size: %+v, %v", is.Days, err)
 	}
 }

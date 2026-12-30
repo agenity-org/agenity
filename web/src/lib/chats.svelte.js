@@ -31,8 +31,15 @@ export const itselfAlways = () => (all || []).find((c) => c.itself);
 export const runsOn = (c) => [c.program, c.model, c.account && `on ${c.account}`].filter(Boolean).join(" · ");
 /** The model of an agent out of the list of the agents, for a person. The daemon knows the names (model_name). */
 export const modelOf = (s) => s?.model_name || s?.model || s?.stat_sheet?.model_tier || "";
-/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets both. */
-export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
+/** By project: the one with the newest message first, and in it the lead does, then whoever wrote last. */
+export function byProject(list) {
+  const teams = new Map();
+  for (const c of list || []) if (!c.itself) teams.set(c.team, [...(teams.get(c.team) || []), c]);
+  return [...teams].map(([team, of]) => ({ team, of: of.sort((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
+}
+/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets them.
+ *  turnsTo: the conversation that is in front, if one is, becomes the one with this agent. Nobody goes elsewhere for it. */
+export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, showsRoom: (_project, _ticket) => {}, turnsTo: (name) => choose(name) };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
@@ -85,5 +92,10 @@ export const showsOne = () => shows;
 export function choose(name = "") {
   if (name) open = name;
   shows = !!name;
-  try { localStorage.setItem(OPEN, open); sessionStorage.setItem(OPEN, shows ? "1" : ""); } catch {}
+  try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
+}
+/** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
+export function nowTalking() {
+  const list = all || [], above = list.find((c) => c.itself);
+  return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;
 }

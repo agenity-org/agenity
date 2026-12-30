@@ -225,7 +225,7 @@ func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 	// HumanInbox is synchronous so the entry should be visible on
 	// the very next GET. Poll briefly for slack against an HTTP
 	// scheduling hiccup.
-	want := "[" + alertKind + "] " + alertBody
+	want := alertBody // its kind stands beside the words, not in them (docs/adr/0031)
 	if err := pollAssert(t, 2*time.Second, func() error {
 		entries := h.fetchInbox()
 		for _, e := range entries {

@@ -45,6 +45,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -72,6 +73,7 @@ type Server struct {
 	cloning   sync.Map          // folder → *cloneRun
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
+	Memory    *memory.Keeper    // what the projects know, nil when nobody reads them
 	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
 	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
 
@@ -248,6 +250,7 @@ type Server struct {
 	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
+	begun       begun                  // see begun.go
 	began       time.Time              // it has heard nothing that was said before, see cutOff
 	steps       func() map[string]bool // for a test: who is in the middle of a step
 	keeping     sync.Mutex             // one thing after the other is kept, see look.go
@@ -319,6 +322,8 @@ func (s *Server) Handler() http.Handler {
 	// v0.6 unified-model endpoints
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
+	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
+	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
 	// fetches with one round-trip for the frontend's "all" scope. Each
 	// row carries its team tag so the UI can render cross-team feeds.
@@ -345,7 +350,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/repo-address", s.repoByAddress)
 	s.setupRoutes(mux)
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
-	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
+	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
@@ -1033,7 +1038,8 @@ func (s *Server) gitAccess(providerID string) []string {
 	return stripEnvKey(s.collectVCSTokenEnv(providerID), "ANTHROPIC_API_KEY")
 }
 
-// resolveProviderCwd maps a provider_id to a working directory.
+// resolveProviderCwd maps a provider_id to a working directory, "" when neither a repository
+// nor a folder is named.
 // cloneURL, when non-empty, is the specific repo URL the operator selected
 // in the Stage 2 discovery tree (#651). It overrides the provider's generic
 // base RepoURL (e.g. "https://github.com") so git clone targets the right repo.
@@ -1044,7 +1050,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 	}
 	if providerID == "" {
 		if fallbackCwd == "" {
-			fallbackCwd, _ = os.UserHomeDir()
+			return "", nil // it gets a folder of its own, see runtime.settleFolder
 		}
 		// #594 — translate v0.9-wizard's hardcoded
 		// '/home/chepherd/...' (container-only path) to the daemon's
@@ -1063,7 +1069,7 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 				}
 			}
 		}
-		// #649 — when running containerised and cwd defaulted to the
+		// #649 — when running containerised and cwd is the
 		// bare container home (/home/chepherd), toHostPath cannot
 		// translate it (the prefix table only covers sub-paths). The
 		// resulting mount -v /home/chepherd:/home/chepherd:rw hits a
@@ -1142,9 +1148,6 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			}
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)
-	}
-	if fallbackCwd == "" {
-		fallbackCwd, _ = os.UserHomeDir()
 	}
 	return fallbackCwd, errors.New("the account for this repository is not connected any more. Connect it again under “Where's the code?”")
 }
@@ -2197,6 +2200,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if part, is := memoryPart(sub); is {
+		s.teamMemory(w, r, name, part)
+		return
+	}
 	// Who does what in the project, and how far it is.
 	if sub == "raci" && r.Method == http.MethodGet {
 		writeJSON(w, http.StatusOK, s.rt.Raci(name))
@@ -2576,6 +2583,12 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	cwd, unused, err := s.rt.FolderForTeam(cwd, team) // its agents work in one
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	defer unused()
 	// Spawn each member; auto-join to team
 	effectiveTopology := p.Topology
 	if req.Topology != "" {
@@ -2747,6 +2760,18 @@ func (s *Server) savedTeam(team string) (name string, apply []byte, err error) {
 				m["name"], changed = now[name], true
 			}
 		}
+	}
+	if was, _ := rec["cwd"].(string); was != "" {
+		dir, _, err := s.rt.FolderForTeam(was, team)
+		if err != nil {
+			return team, nil, err
+		}
+		for _, m := range members {
+			if m, ok := m.(map[string]any); ok && m["cwd"] == was {
+				m["cwd"] = dir
+			}
+		}
+		rec["cwd"], changed = dir, changed || dir != was
 	}
 	var teams []string
 	entries, _ := os.ReadDir(root)
@@ -3254,10 +3279,10 @@ func (s *Server) webrtcICE(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// tasksList implements GET /api/v1/tasks — returns recent A2A tasks
-// from the TaskRepository for the dashboard's A2A Inbox tab (#225
-// row G2). Returns the most recent 50 tasks. Always an array
-// (possibly empty); never 503 when no TaskStore is wired.
+// tasksList implements GET /api/v1/tasks: the newest 50 messages that agents got, each with who wrote
+// it, to whom, how it begins, and whether the one who got it has written back since. With ?to=<agent>
+// only what others wrote to that agent: this is how a person sees who waits for an answer of it.
+// Always an array, also where nothing keeps them.
 //
 // Refs #225 row G2.
 func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
@@ -3265,33 +3290,49 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.TaskStore == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"tasks": []any{}})
-		return
-	}
-	tasks, err := s.TaskStore.List(r.Context(), persistence.TaskListOpts{Limit: 50})
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
 	type taskView struct {
 		ID        string    `json:"id"`
 		RunnerSID string    `json:"runnerSID"`
 		State     string    `json:"state"`
 		Method    string    `json:"method"`
+		From      string    `json:"from,omitempty"`
+		To        string    `json:"to,omitempty"`
+		Text      string    `json:"text,omitempty"`
+		Answered  bool      `json:"answered"`
 		CreatedAt time.Time `json:"createdAt"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
-	out := make([]taskView, 0, len(tasks))
+	const most, read, letters = 50, 200, 280
+	out := []taskView{}
+	if s.TaskStore == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
+		return
+	}
+	tasks, err := s.TaskStore.List(r.Context(), persistence.TaskListOpts{Newest: true, Limit: read})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	to := r.URL.Query().Get("to")
+	wrote := map[[2]string]bool{} // who has written to whom after the one that is looked at
 	for _, task := range tasks {
-		out = append(out, taskView{
-			ID:        task.ID,
-			RunnerSID: task.RunnerSID,
-			State:     task.State,
-			Method:    task.Method,
-			CreatedAt: task.CreatedAt,
-			UpdatedAt: task.UpdatedAt,
-		})
+		one := taskView{ID: task.ID, RunnerSID: task.RunnerSID, State: task.State, Method: task.Method, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt}
+		var msg a2a.Message
+		if json.Unmarshal(task.InputBlob, &msg) == nil {
+			one.From, one.To = msg.From, msg.ContextID
+			one.Text, _ = a2a.ExtractText(msg)
+			if cut := []rune(one.Text); len(cut) > letters {
+				one.Text = string(cut[:letters]) + " …"
+			}
+			one.Answered = wrote[[2]string{one.To, one.From}]
+			wrote[[2]string{one.From, one.To}] = true
+		}
+		if to != "" && (one.To != to || one.From == "" || one.From == to || runtime.IsPerson(one.From)) {
+			continue
+		}
+		if out = append(out, one); len(out) == most {
+			break
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
 }

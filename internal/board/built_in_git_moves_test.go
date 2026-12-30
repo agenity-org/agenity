@@ -297,7 +297,7 @@ func TestTheBuiltInGitMovesWithItsWork(t *testing.T) {
 	must("create", err)
 	must("points", b.Estimate(ctx, first.Number, 5))
 	must("move", b.Move(ctx, first.Number, "status/uat"))
-	must("comment", b.Comment(ctx, first.Number, "Oil helps."))
+	must("comment", alone(b.Comment(ctx, first.Number, "Oil helps.")))
 	must("give", b.Change(ctx, first.Number, Change{Assignee: ptr(user)}))
 	second, err := b.Create(ctx, "The window is dirty", "")
 	must("create", err)

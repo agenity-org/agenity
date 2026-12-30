@@ -1,0 +1,155 @@
+package memory
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+)
+
+var updateGolden = flag.Bool("update", false, "write what the tests of the page answer with")
+
+// The tests of the page Library answer with a file. It is what the daemon says about a small
+// made-up bakery: its answers to each of these questions, and every source that they lead to.
+//
+//	go test ./internal/memory -run TestTheLibraryOfThePage -update
+func TestTheLibraryOfThePage(t *testing.T) {
+	const bakery = "https://github.com/example/bakery"
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	r := newRepo(t)
+	k := keeper(store, map[string]*repo{bakery: r})
+
+	r.commit("docs: what the bakery needs", map[string]string{
+		"README.md": "# Bread in the morning\n\nCustomers order bread today and fetch it tomorrow. The plan is in [docs/plan.md](docs/plan.md).\n",
+		"docs/plan.md": "# The plan\n\n## Orders\n\nA customer chooses bread, a day and a time, and gets a confirmation.\n\n## Money\n\nHow an order is paid stands in " +
+			"[docs/adr/0001-paid-online.md](adr/0001-paid-online.md).\n",
+		"docs/adr/0001-paid-online.md": "# 0001: Every order is paid online\n\n## Decision\n\nAn order counts only when it is paid. Otherwise bread is baked that nobody fetches.\n",
+		"shop/pay.js":                  "export const paid = (order) => order.money >= order.price;\n",
+	})
+	r.commit("feat: a customer chooses a time (#7)", map[string]string{
+		"docs/adr/0002-half-hours.md": "# 0002: Times are half hours\n\n## Decision\n\nA customer fetches an order at a full or a half hour, because the counter has room for four people. " +
+			"The times come from `shop/times.js`.\n\n## Not taken\n\nTimes to the minute: the baker would have to look at a clock all morning.\n",
+		"shop/times.js": "// Full and half hours, from eight to twelve.\nexport const times = [8, 9, 10, 11].flatMap((h) => [`${h}:00`, `${h}:30`]);\n",
+	})
+	r.commit("docs: allergens stand before the payment", map[string]string{
+		"docs/allergens.md": "# Allergen list\n\nThe baker keeps this list. A recipe that changes is changed here on the same day.\n\n| Bread | Contains |\n|---|---|\n| Sourdough | wheat, traces of sesame |\n| Rye | rye |\n| Simit | wheat, sesame |\n",
+		"docs/adr/0003-allergens-before-payment.md": "# 0003: Allergens stand above the pay button\n\n## Decision\n\nA customer sees what a bread contains before the order is paid, not after it. The list is [docs/allergens.md](../allergens.md). " +
+			"It is shown where ticket #12 puts it.\n\n## Why\n\nSomebody with an allergy has no use for a list that comes with the receipt.\n",
+	})
+	r.commit("feat: pay at the counter too\n\nCloses #17", map[string]string{
+		"docs/adr/0004-pay-at-the-counter.md": "# 0004: An order can be paid at the counter\n\nReplaces [0001](0001-paid-online.md).\n\n## Decision\n\nWho has fetched and paid three orders may pay the next ones at the counter. " +
+			"**Everybody else pays online**, because an order that nobody fetches costs the baker the bread.\n",
+		"shop/pay.js": "// docs/adr/0004-pay-at-the-counter.md says who may pay later.\nexport const paid = (order) => order.money >= order.price;\nexport const mayPayLater = (customer) => customer.fetched >= 3;\n",
+	})
+	r.commit("fix: no time in the past", map[string]string{"shop/times.js": "// Full and half hours, from eight to twelve, and none that is over.\nexport const times = (now) => [8, 9, 10, 11].flatMap((h) => [`${h}:00`, `${h}:30`]).filter((t) => t > now);\n"})
+	k.mustRead(t, bakery)
+	at := time.Date(2027, 1, 5, 14, 15, 2, 0, time.UTC)
+	ticket := func(n int, title, text string, comments ...Said) Talk {
+		return Talk{Kind: Ticket, Number: n, Title: title, Text: text, Link: fmt.Sprintf("%s/issues/%d", bakery, n), Changed: at.Add(time.Duration(n) * time.Minute), Version: fmt.Sprint(n), Comments: comments}
+	}
+	if err := k.Hear(t.Context(), bakery, []Talk{
+		ticket(7, "A customer chooses a time", "Proven when a customer fetches two breads at 9:30."),
+		ticket(12, "Show allergens before the payment", "As docs/adr/0003-allergens-before-payment.md says. Proven when a customer with an allergy leaves the page without paying.",
+			Said{at, "The baker wants the word sesame in bold letters, because two customers asked for it last week."}),
+		ticket(17, "Pay at the counter", "Regular customers do not want to pay online."),
+		ticket(18, "Print the list of the day at six, sorted by the time at which each order is fetched, with the breads of each customer below it and a box to tick for whoever stands at the counter that morning", "The baker reads it while the oven heats."),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	who := Reader{Project: bakery}
+	is := struct {
+		Library any               `json:"library"`
+		Search  map[string]any    `json:"search"`
+		Open    map[string]any    `json:"open"`
+		Related map[string]any    `json:"related"`
+		Places  map[string]string `json:"places"`
+	}{Search: map[string]any{}, Open: map[string]any{}, Related: map[string]any{}, Places: map[string]string{}}
+	library, err := k.Library(t.Context(), who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is.Library = struct {
+		Repo string `json:"repo"`
+		*Library
+	}{bakery, library}
+	var lead func(id string)
+	lead = func(id string) {
+		if _, has := is.Open[id]; !has {
+			if o, err := k.Open(t.Context(), who, id); err == nil {
+				is.Open[id] = o
+			}
+		}
+		a, _ := ParseAddress(id)
+		if _, has := is.Related[a.Now()]; has {
+			return
+		}
+		around, err := k.Related(t.Context(), who, a.Now(), nil, 8)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		is.Related[a.Now()] = around
+		for _, l := range append(around.Up, around.Down...) {
+			for _, end := range []string{l.Place, l.From.ID, l.To.ID} {
+				if end != "" {
+					lead(end)
+				}
+			}
+		}
+	}
+	for name, question := range map[string]string{
+		"allergens": "Must allergens be shown before payment?", "paid": "Why is every order paid online?", "times": "Why are times half hours?", "sesame": "sesame in bold letters", "nothing": "Which airline flies to Lisbon?", "near": "Who may pay by cheque in instalments?",
+	} {
+		is.Places[name] = question
+		found, err := k.Search(t.Context(), who, Question{Words: question, Limit: 6})
+		if err != nil {
+			t.Fatal(err)
+		}
+		is.Search[question] = found
+		for _, h := range append(found.Results, found.Near...) {
+			lead(h.ID)
+		}
+		if (name == "nothing" || name == "near") != (len(found.Results) == 0) {
+			t.Errorf("%q has %d answers", question, len(found.Results))
+		}
+	}
+	// The one that holds now comes with the words that answer, not with the line that names the old one.
+	if paid := is.Search[is.Places["paid"]].(*Answer).Results; !strings.HasPrefix(paid[0].Title, "0004") || paid[0].Why == "" || !strings.Contains(paid[0].Text+paid[1].Text, "Everybody else pays online") {
+		t.Errorf("the decision that holds: %+v, %+v", paid[0], paid[1])
+	}
+	lead(library.Center)
+	if a, _ := ParseAddress(library.Center); a.Name == "docs/adr/0001-paid-online.md" || len(library.Newest) != 3 {
+		t.Errorf("the library begins with what holds no more: %s, %v", library.Center, library.Newest)
+	}
+
+	var b strings.Builder
+	in := json.NewEncoder(&b)
+	in.SetEscapeHTML(false)
+	in.SetIndent("", " ")
+	if err := in.Encode(is); err != nil {
+		t.Fatal(err)
+	}
+	// When it was read is the time of this test.
+	says := regexp.MustCompile(`"read": "[^"]*"`).ReplaceAllString(b.String(), `"read": "2027-01-06T09:00:00Z"`)
+	path := filepath.Join("..", "..", "web", "tests", "library.json")
+	if *updateGolden {
+		if err := os.WriteFile(path, []byte(says), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if want, err := os.ReadFile(path); err != nil || string(want) != says {
+		t.Errorf("%s is not what the daemon says any more (%v); run this test with -update", path, err)
+	}
+}

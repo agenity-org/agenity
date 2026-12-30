@@ -1,11 +1,11 @@
 // How far a project is, and going back in time with all of the page (docs/adr/0037).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { countedOf, courseOf, long, nowOf, small, type Counted } from './courses';
+import { countedOf, courseOf, datedOf, long, nowOf, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
-import { bar } from './page';
-import { last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
+import { bar, place, show } from './page';
 import { ticksOfTime } from '../src/lib/time.js';
+import { daysAt, drawing, last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -36,7 +36,7 @@ async function open(page: Page, { theme = 'light', now = NOW, to = '' } = {}) {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(`${api.url}/app/${to}#agents`);
   await expect(bar(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Project' }).click();
+  await show(page, 'State');
 }
 /** As somebody who got the address of a moment. */
 async function openAt(page: Page, t: number) { const url = new URL(page.url()); url.searchParams.set('at', new Date(t).toISOString()); await page.goto(url.href); }
@@ -44,11 +44,10 @@ const hero = (page: Page) => page.getByTestId('hero');
 const slider = (page: Page) => page.getByRole('slider', { name: 'Go to a moment of the project' });
 const title = (page: Page) => hero(page).getByRole('heading');
 const pastBar = (page: Page) => page.getByTestId('past');
-const part = (page: Page, name: string) => page.getByTestId('project-page').getByRole('tab', { name });
 const go = (page: Page, t: number) => slider(page).fill(String(t));
 
 /** What a page says of a moment, against what Fold counted. */
-const PLACES = ['ready', 'work', 'review', 'built', 'proven', 'parked'];
+const PLACES = ['wishes', 'ready', 'work', 'review', 'built', 'proven', 'parked'];
 function missteps(moments: Counted[], look: (t: number) => { lines: any; tickets: any[] }) {
   return moments.filter((m) => {
     const { lines, tickets } = look(m.at);
@@ -71,26 +70,104 @@ for (const name of ['shop', 'year'] as const) {
   });
 }
 
-test('a line with a few points for each pixel is the same line', () => {
-  const course = unpack(long(50_000, 500, NOW)), x = (t: number) => ((t - course.at[0]) / (course.at[course.many - 1] - course.at[0])) * 330;
-  const few = thinned(course, course.lines.left, x, 330);
+test('a day that is not over ends at the moment that is shown', async ({ page }) => {
+  project(courseOf('shop'));
+  await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
+  await page.getByText('The numbers as a table').click();
+  const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
+  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
+  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23']); // in the evening it is 10
+  await expect(page.getByRole('row')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Back to now' }).click();
+  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18']);
+});
+
+for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year', 1360]] as const)
+  test(`a date stands under the middle of its day: ${name}, ${wide} wide`, async ({ page }) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    project(courseOf(name));
+    await open(page);
+    const chart = page.getByRole('group', { name: /The arrow keys/ });
+    await expect(chart.locator('[data-date]').last()).toBeVisible();
+    const is = await chart.evaluate((el) => {
+      const mid = (e: Element) => { const r = e.getBoundingClientRect(); return r.x + r.width / 2; }, dates = [...el.querySelectorAll('[data-date]')];
+      return {
+        off: dates.map((d) => { const day = el.querySelector(`[data-day="${d.getAttribute('data-date')}"]`); return day ? Math.abs(mid(day) - mid(d)) : 0; }),
+        all: [...el.querySelectorAll('[data-value]')].reduce((sum, e) => sum + Number(e.getAttribute('data-value')), 0),
+        under: [...el.querySelectorAll('[data-value^="-"]')].length,
+        bars: dates.filter((d) => el.querySelector(`[data-day="${d.getAttribute('data-date')}"]`)).length,
+        gaps: dates.slice(1).map((d, i) => d.getBoundingClientRect().left - dates[i].getBoundingClientRect().right),
+        over: dates.at(-1)!.getBoundingClientRect().right - el.getBoundingClientRect().right,
+      };
+    });
+    expect(is.bars).toBeGreaterThan(0);
+    expect(is.all, 'the days add up to what is proven').toBe(unpack(courseOf(name)).lines.proven.at(-1));
+    if (name === 'shop') expect(is.under, 'on one day more came back than was proven').toBe(1);
+    expect(Math.max(...is.off)).toBeLessThan(1);
+    expect(Math.min(...is.gaps)).toBeGreaterThan(4);
+    expect(is.over).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath('charts-days.png') });
+  });
+
+for (const wide of [320, 390, 720, 1360])
+  test(`the words on the picture lie on no line, ${wide} wide`, async ({ page }, info) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    for (const [name, now] of [['shop', NOW], ['shop', at(17, 12)], ['shop', at(16, 18)], ['shop', at(14, 20)], ['year', nowOf('year')]] as const) {
+      project(courseOf(name, now));
+      await open(page, { now });
+      await expect(title(page)).toContainText('proven');
+      await page.evaluate(() => document.fonts.ready);
+      const lies = await hero(page).getByRole('img').evaluate((svg) => {
+        const words = svg.querySelector('text.scope')!.getBoundingClientRect(), box = svg.getBoundingClientRect(), all: string[] = [];
+        for (const line of svg.querySelectorAll<SVGPathElement>('path.all, path.line'))
+          for (let at = 0; at <= line.getTotalLength(); at += 1) {
+            const p = line.getPointAtLength(at), x = p.x + box.left, y = p.y + box.top;
+            if (x > words.left && x < words.right && y > words.top + 2 && y < words.bottom - 2) { all.push(`${line.getAttribute('class')} at ${Math.round(p.x)}, ${Math.round(p.y)}`); break; }
+          }
+        if (words.left < box.left || words.top < box.top - 1) all.push('they stand out of the picture');
+        return all;
+      });
+      expect(lies, `${name}, ${new Date(now).toISOString()}`).toEqual([]);
+      if (now === NOW) await page.screenshot({ path: info.outputPath('words.png') });
+    }
+  });
+
+test('the axis has dates, however long the project is and whenever it began', () => {
+  const HOUR = 3_600_000;
+  for (const span of [2, 5, 9, 26, 50, 110, 144, 150, 190, 24 * 12, 24 * 20, 24 * 45, 24 * 100, 24 * 400, 24 * 1500])
+    for (let shift = 0; shift < 40; shift++)
+      for (const most of [3, 6, 13]) {
+        const begin = at(10, 9) + shift * 17.3 * HOUR, end = begin + span * HOUR, all = ticksOfTime(begin, end, most), what = `${span} hours, begun ${new Date(begin).toISOString()}, room for ${most}`;
+        expect(all.length, what).toBeLessThanOrEqual(most);
+        expect(all.length, what).toBeGreaterThanOrEqual(span >= 24 * 400 || span < 4 ? 1 : 2);
+        if (span > 24) expect(all.some((t) => t.says !== 'hour'), what).toBe(true);
+        for (const t of all) {
+          expect(t.at >= begin && t.at <= end, what).toBe(true);
+          const d = new Date(t.at);
+          expect([d.getMinutes(), t.says === 'hour' ? 0 : d.getHours(), t.says === 'month' ? d.getDate() : 1], what).toEqual([0, 0, 1]);
+        }
+      }
+});
+
+test('a line with a few points for each pixel is the same line, and is made once', () => {
+  const course = unpack(long(50_000, 500, NOW)), end = course.at[course.many - 1], begin = course.at[0], left = course.lines.left as Float64Array;
+  const px = Array.from(course.at as Float64Array, (t) => Math.round(((t - begin) / (end - begin)) * 330)), few = thinned(px, left) as [number, number][];
   expect(few.length).toBeLessThan(4 * 331);
   // At each pixel it has the lowest and the highest that there is, and ends as the line ends.
-  const reach = (all: [number, number][]) => { const by = new Map<number, [number, number]>(); for (const [px, v] of all) { const r = by.get(px) ?? [v, v]; by.set(px, [Math.min(r[0], v), Math.max(r[1], v)]); } return by; };
-  const whole = reach(Array.from(course.at as Float64Array, (t, i) => [Math.round(x(t)), course.lines.left[i]] as [number, number])), is = reach(few as [number, number][]);
-  for (const [px, r] of whole) expect(is.get(px)).toEqual(r);
-  expect(few.at(-1)![1]).toBe(course.lines.left[course.many - 1]);
+  const reach = (all: [number, number][]) => { const by = new Map<number, [number, number]>(); for (const [at, v] of all) { const r = by.get(at) ?? [v, v]; by.set(at, [Math.min(r[0], v), Math.max(r[1], v)]); } return by; };
+  expect(reach(few)).toEqual(reach(px.map((at, i) => [at, left[i]])));
+  expect(few.at(-1)).toEqual([330, left[course.many - 1]]);
+
+  const is = drawing(course, end, 330);
+  expect(is.left.at(-1)).toEqual([330, left[course.many - 1]]);
+  expect(is.most).toBe(Math.max(...course.lines.scope));
+  expect(drawing(course, end + 60_000, 330), 'a minute of a long project is no new picture').toBe(is);
+  expect(drawing(course, end + (end - begin) / 100, 330)).not.toBe(is);
+  expect(drawing(course, end, 331)).not.toBe(is);
   expect(last([1, 3, 3, 7], 3)).toBe(2);
   expect(last([1, 3], 0)).toBe(-1);
 });
 
-test('the times under a chart are round, and never more than there is room for', () => {
-  for (const long of [20, 90, 600, 3000, 20_000, 100_000, 400_000, 2_000_000].map((m) => m * 60_000)) {
-    const all = ticksOfTime(NOW - long, NOW, 4);
-    expect(all.length).toBeLessThanOrEqual(5);
-    expect(all.every((t: any) => t.at >= NOW - long && t.at < NOW)).toBe(true);
-  }
-});
 
 test('Home says how far it is, and the numbers of now and of each moment are those of Fold', async ({ page }) => {
   project(courseOf('shop'));
@@ -103,17 +180,18 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await expect(title(page)).toHaveText(`${m.lines.proven === m.lines.scope ? 'All' : `${m.lines.proven} of`} ${m.lines.scope} points proven`);
     await expect(hero(page).getByRole('img')).toContainText(`${m.lines.left} left`);
   }
-  await part(page, 'Board').click(); // the board goes there with it
+  await show(page, 'Board'); // the board goes there with it
   const column = (name: string) => page.getByTestId('past-board').getByRole('region', { name, exact: true });
   const course = countedOf('shop');
   for (const m of course.slice(25, 40)) {
     await openAt(page, m.at);
     await expect(pastBar(page)).toBeVisible();
     const many = (p: string) => m.where[p]?.[0] ?? 0;
-    await expect(column('Backlog').locator('.many')).toHaveText(String(many('ready')));
-    await expect(column('In progress').getByRole('article')).toHaveCount(many('work'));
-    await expect(column('In review').getByRole('article')).toHaveCount(many('review') + many('built'));
-    await expect(column('Done').getByRole('article')).toHaveCount(many('proven'));
+    await expect(column('Ready').locator('.many')).toHaveText(String(m.where.ready?.[1] ?? 0)); // its points, as on the board of today
+    await expect(column('Wishes').getByRole('article')).toHaveCount(many('wishes'));
+    await expect(column('In work').getByRole('article')).toHaveCount(many('work') + many('review'));
+    await expect(column('Waits for proof').getByRole('article')).toHaveCount(many('built'));
+    await expect(column('Proven').getByRole('article')).toHaveCount(many('proven'));
   }
 });
 
@@ -209,16 +287,16 @@ test('what happened there has a name and leads to its ticket on the board of tha
   await expect(card).toBeInViewport();
   await expect(card).toHaveClass(/meant/);
   await expect(card).toContainText('came back once');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0); // nothing moves there
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0); // nothing moves there
   await expect(page.getByRole('button', { name: 'Load the tickets again' })).toHaveCount(0);
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click(); // the view of that name goes there too
+  await show(page, 'Board'); // the view of that name goes there too
   await expect(page.getByTestId('past-board').getByRole('article')).not.toHaveCount(0);
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   api.sessions[0].team = 'default'; // agents without a project have no course
   await expect(page.getByTestId('past-board')).toContainText('These agents belong to no project');
-  await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
+  await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.getByTestId('board')).toBeVisible();
 });
 
 test('the film of the project runs to now, can be stopped, and has twelve pictures for who wants less motion', async ({ page }) => {
@@ -245,6 +323,146 @@ test('the film of the project runs to now, can be stopped, and has twelve pictur
   await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible();
 });
 
+test('what happens between the first answer and the open stream of events is not lost', async ({ page }) => {
+  project(courseOf('shop', at(15, 12)));
+  let asked = 0, go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await page.route('**/api/v1/events/stream*', async (route) => { await held; await route.continue(); });
+  await page.route('**/api/v1/teams/shop/course*', async (route) => { asked++; await route.continue(); });
+  await open(page, { now: at(15, 12) });
+  await expect(title(page)).toContainText('points proven');
+  const before = await title(page).textContent();
+  api.course.shop = { ...courseOf('shop', at(15, 12)), error: 'dial tcp: refused', as_of: new Date(at(15, 11)).toISOString() };
+  api.courseNews(); // nobody hears it yet
+  expect(asked).toBe(1);
+  go();
+  await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
+  await expect(title(page)).toHaveText(before!);
+});
+
+test('from one place to the next the course is not read again, and news of that time is not lost', async ({ page }) => {
+  project(courseOf('shop', at(15, 12)));
+  let asked = 0;
+  await page.route('**/api/v1/teams/shop/course*', async (route) => { asked++; await route.continue(); });
+  await open(page, { now: at(15, 12) });
+  await expect(title(page)).toContainText('points proven');
+  const before = asked;
+  for (const name of ['Board', 'Home', 'Board', 'State']) await place(page, name).click();
+  await expect(title(page)).toContainText('points proven');
+  expect(asked, 'what is known is enough').toBe(before);
+  // Where nobody shows it, news is remembered.
+  await place(page, 'Library').click();
+  await expect(hero(page)).toHaveCount(0);
+  api.course.shop = { ...courseOf('shop', at(15, 12)), error: 'dial tcp: refused', as_of: new Date(at(15, 11)).toISOString() };
+  api.courseNews();
+  await page.waitForTimeout(600);
+  expect(asked, 'nobody looks at it').toBe(before);
+  await place(page, 'State').click();
+  await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
+});
+
+test('news that comes while an answer is on its way is not lost', async ({ page }) => {
+  const away = { ...courseOf('shop', at(15, 12)), error: 'dial tcp: refused', as_of: new Date(at(15, 11)).toISOString() };
+  project(courseOf('shop', at(15, 12)));
+  let asked = 0, go = () => {}, comes = () => {};
+  const held = new Promise<void>((r) => (go = r)), first = new Promise<void>((r) => (comes = r));
+  await page.route('**/api/v1/teams/shop/course*', async (route) => {
+    if (++asked > 1) return route.continue();
+    const old = await route.fetch(); // as it was before the news
+    comes();
+    await held;
+    await route.fulfill({ response: old });
+  });
+  const opened = open(page, { now: at(15, 12) });
+  await first;
+  await page.waitForTimeout(300); // the stream is open by now
+  api.course.shop = away;
+  api.courseNews();
+  await page.waitForTimeout(50);
+  go();
+  await opened;
+  await expect(hero(page).getByRole('status')).toContainText('GitHub does not answer now.');
+  expect(asked).toBe(2);
+});
+
+const iso = (t: number) => new Date(t).toISOString();
+for (const [name, when, says] of [
+  ['tomorrow', { likely: iso(at(16, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done tomorrow, 05:00, safely by Monday, 22:00. Of the last 20 such dates 17 held.'],
+  ['today, and none of the earlier dates was wrong', { likely: iso(at(15, 20)), safe: iso(at(16, 1)), held: 9, of: 9 }, 'Likely done today, 20:00, safely by tomorrow, 01:00. Of the last 9 such dates all held.'],
+  ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb.'],
+  ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. Of the last 20 such dates 17 held.'],
+  ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. The last such date did not hold.'],
+  ['too early', { no: 'early', hours: 9, day: 24, done: 1, need: 5 }, 'When it is done can be said after a day of work and 5 proven tickets. So far: 9 hours, 1 proven ticket.'],
+  ['too few tickets', { no: 'early', hours: 143, done: 2, need: 5 }, 'When it is done can be said after 5 proven tickets. So far: 2 proven tickets.'],
+  ['not a day yet', { no: 'early', hours: 1, day: 24, done: 8 }, 'When it is done can be said after a day of work. So far: 1 hour.'],
+  ['quiet', { no: 'quiet', since: iso(at(14, 9)) }, 'Nothing was proven since Thu 14 Jan, 09:00, so nobody can say when it is done.'],
+  ['no date came due', { no: 'untested', of: 3, need: 8 }, 'There is a date once 8 earlier ones could be compared with what really happened. So far: 3.'],
+  ['the earlier dates were wrong', { no: 'uneven', held: 6, of: 20 }, 'Nobody can say when it is done: of the last 20 dates only 6 held.'],
+] as const)
+  test(`when it is done: ${name}`, async ({ page }) => {
+    project({ ...courseOf('shop', at(15, 12)), when });
+    await open(page, { now: at(15, 12) });
+    await expect(hero(page).locator('.when')).toHaveText(says);
+    await expect(hero(page).getByTestId('end')).toHaveCount('likely' in when ? 1 : 0);
+    // A date is said from now on. Whoever looks at an earlier moment gets none, and nothing on the page jumps.
+    const top = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await title(page).boundingBox())!.y, before = await top();
+    await go(page, at(13, 15));
+    await expect(hero(page).locator('.when')).toHaveText('When it is done is counted from now, and not from an earlier moment.');
+    await expect(hero(page).getByTestId('end')).toHaveCount(0);
+    expect(await top()).toBe(before);
+  });
+
+for (const [name, wide] of [['shop', 320], ['shop', 390], ['shop', 1360], ['year', 320], ['year', 390], ['year', 1360]] as const)
+  test(`the picture stays where the hand is, whatever is said above it: ${name}, ${wide} wide`, async ({ page }) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    const { now, answer } = datedOf(name, 0);
+    answer.course.lines.guessed[0] += 2; // two of the points are a guess
+    if (name === 'year') answer.course.lines.guessed[0] -= answer.course.lines.guessed.reduce((a: number, b: number) => a + b, 0) - 5;
+    project(answer);
+    await open(page, { now });
+    await expect(hero(page)).toContainText('guess');
+    await page.evaluate(() => document.fonts.ready);
+    const under = async () => (await hero(page).getByRole('img').boundingBox())!.y - (await hero(page).boundingBox())!.y; // the red bar comes over both
+    const is = await under(), begin = answer.course.from * 1000;
+    for (let n = 0; n < 24; n++) {
+      await go(page, Math.round(begin + ((now - begin) * n) / 24));
+      expect(await under(), `at ${n} of 24`).toBe(is);
+    }
+  });
+
+for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year', 1360]] as const)
+  for (const days of [0.2, 1, 6, 40, 90])
+    test(`the likely and the safe end stand on the picture: ${name}, ${wide} wide, in ${days} days`, async ({ page }, info) => {
+      await page.setViewportSize({ width: wide, height: 860 });
+      const now = name === 'shop' ? at(15, 12) : nowOf(name) - 3_600_000, likely = now + days * 86_400_000, safe = now + 1.6 * days * 86_400_000;
+      project({ ...courseOf(name, now), when: { at: iso(now), likely: iso(likely), safe: iso(safe), held: 17, of: 20 } });
+      await open(page, { now });
+      const picture = hero(page).getByRole('img');
+      await expect(picture).toHaveAccessibleName(/Likely done on .*, safely by /);
+      const is = await picture.evaluate((svg) => {
+        const box = svg.getBoundingClientRect(), of = (e: Element) => { const r = e.getBoundingClientRect(); return { left: r.left - box.left, right: r.right - box.left, top: r.top, bottom: r.bottom, says: e.textContent }; };
+        const texts = [...svg.querySelectorAll('text')].map(of), way = svg.querySelector<SVGPathElement>('.way')!, on = new Set<string>();
+        for (let at = 0; at <= way.getTotalLength(); at++) {
+          const p = way.getPointAtLength(at), y = p.y + box.top;
+          if (p.x <= box.width) for (const t of texts) if (p.x > t.left && p.x < t.right && y > t.top + 3 && y < t.bottom - 3) on.add(t.says!);
+        }
+        return { wide: box.width, texts, on: [...on], now: Number(svg.querySelector('.point')!.getAttribute('cx')) };
+      });
+      for (const t of is.texts) { expect(t.left, t.says!).toBeGreaterThanOrEqual(-1); expect(t.right, t.says!).toBeLessThanOrEqual(is.wide + 1); }
+      for (const [i, a] of is.texts.entries()) for (const b of is.texts.slice(i + 1)) expect(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 3 || b.bottom <= a.top + 3, `"${a.says}" and "${b.says}"`).toBe(true);
+      expect(is.on, 'words on the way').toEqual([]);
+      expect(is.now, 'what was has at least half of the picture').toBeGreaterThanOrEqual(is.wide / 2 - 1);
+      await page.screenshot({ path: info.outputPath('end.png') });
+    });
+
+test('a project in which nobody has sized a ticket is counted in tickets', async ({ page }) => {
+  project(courseOf('year'));
+  await open(page, { now: nowOf('year') });
+  await expect(title(page)).toHaveText('447 of 449 tickets proven');
+  await expect(hero(page)).toContainText('2 left: 2 wait for their proof.');
+  await expect(hero(page)).not.toContainText(/points|guess/);
+});
+
 test('news reaches an open page, and who is in the past stays there', async ({ page }) => {
   project(courseOf('shop', at(15, 12)));
   await open(page, { now: at(15, 12) });
@@ -267,7 +485,8 @@ const TITLE = 'Whoever orders for a closed day hears at once which day is the ne
 const cases: [string, any, RegExp[]][] = [
   ['one ticket that nobody has sized', ONE, [/^0 of 1 ticket proven$/, /1 left: 1 not begun\./]],
   ['no ticket has a size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'work.started', 1, 'work', 1, false], [60, 'proof.passed', 1, 'proven', 1, false]]), [/^1 of 2 tickets proven$/, /1 left: 1 not begun/]],
-  ['one of them has no size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'work.built', 1, 'built', 5]]), [/^0 of 6 points proven$/, /6 left: 5 wait for their proof, 1 not begun\./, /1 ticket has no size yet and counts as one point\./]],
+  ['one of them has no size', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.created', 2, 'ready', 5, false], [60, 'work.built', 1, 'built', 5]]), [/^0 of 10 points proven$/, /10 left: 5 wait for their proof, 5 not begun\./, /5 of these points are a guess: a ticket without a size counts like the usual one\./]],
+  ['only those without a size are left', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false], [60, 'ticket.created', 2, 'ready', 1, false], [60, 'ticket.dropped', 1, '', 1, false]]), [/^0 of 1 ticket proven$/, /1 left: 1 not begun\.\s/, /“Piece 1” was dropped/]],
   ['everything is parked', small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 5], [60, 'ticket.parked', 1, 'parked', 5]]), [/^Nothing is open$/, /Each ticket is parked or dropped\./, /“Piece 1” was parked/]],
   ['a title without an end', { ...ONE, cards: [{ number: 1, title: TITLE, url: '' }] }, [/^0 of 1 ticket proven$/, /Whoever orders for a closed day/]],
   ['the titles are not known yet', { ...ONE, cards: [] }, [/^0 of 1 ticket proven$/, /Ticket 1 came on the board/]],
@@ -289,7 +508,7 @@ for (const [name, answer, says] of cases) {
 test('a project without tickets, and one without a repository, say what is missing', async ({ page }) => {
   project({ repo: 'https://github.com/example/app', server: 'GitHub', cards: [], course: { at: [], lines: {}, ways: [] } });
   await open(page);
-  await expect(hero(page)).toContainText('There are no tickets yet.');
+  await expect(hero(page)).toContainText('No tickets yet');
   await expect(slider(page)).toHaveCount(0);
   api.course.shop = { cards: [], course: { at: [], lines: {}, ways: [] } };
   await page.reload();
@@ -327,8 +546,14 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
   for (const theme of ['light', 'dark']) {
     test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height });
-      project(courseOf('shop', at(16, 18)));
-      await open(page, { theme, now: at(16, 18) });
+      const { now: dated, answer } = datedOf('year', 0);
+      project(answer);
+      await open(page, { theme, now: dated });
+      await expect(hero(page).locator('.when')).toHaveText(/^Likely done .*, safely by /);
+      await page.screenshot({ path: info.outputPath('home-long.png') });
+      project({ ...courseOf('shop', at(16, 18)), when: { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 } });
+      await page.clock.setFixedTime(at(16, 18));
+      await page.reload();
       await expect(title(page)).toContainText('points proven');
       const shoot = async (name: string, root: string) => {
         expect(await paleTexts(page, root), name).toEqual([]);
@@ -339,52 +564,73 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       for (const b of await hero(page).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await go(page, at(13, 15));
       await expect(pastBar(page)).toBeVisible();
-      await shoot('home-then', '.page');
-      await part(page, 'Board').click();
-      await shoot('board-then', '.page');
-      await part(page, 'Charts').click();
-      await shoot('charts-then', '.page');
+      await shoot('home-then', '.frame');
+      await show(page, 'Board');
+      await shoot('board-then', '.frame');
+      await show(page, 'State');
+      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
+      await shoot('charts-then', '.frame');
     });
   }
 }
 
-test('50,000 events on a phone four times slower: how fast it stands, and how many pictures while the point moves', async ({ browser }, info) => {
+// What is counted is the time that the processor gave to the page, not what a clock on the wall says: that
+// one also counts the other tests of the same machine. The clock is written down beside it.
+test('50,000 events on a phone four times slower: what a change of the view costs, and each picture while the point moves', async ({ browser }, info) => {
   test.setTimeout(120_000);
   project(long(50_000, 500, NOW));
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   const page = await context.newPage(), cdp = await context.newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await open(page);
   await expect(title(page)).toContainText('points proven', { timeout: 20_000 });
-  const drags = async (locator: Locator) => {
-    const box = (await locator.boundingBox())!, y = box.y + box.height / 2;
-    const pictures = page.evaluate(() => new Promise<number[]>((done) => { const all: number[] = []; let before = performance.now(); const tick = (t: number) => { all.push(t - before); before = t; if (all.length < 240) requestAnimationFrame(tick); else done(all.slice(5)); }; requestAnimationFrame(tick); }));
-    const touch = (type: string, x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] } as any);
-    await touch('touchStart', box.x + 260);
-    let on = true, n = 0;
-    const moves = (async () => { while (on) { n++; await touch('touchMove', box.x + 150 + 110 * Math.cos(n / 25)); } await touch('touchEnd', 0); })();
-    const all = await pictures;
-    on = false;
-    await moves;
-    all.sort((a, b) => a - b);
-    return { a_second: Math.round((1000 * all.length) / all.reduce((a, b) => a + b, 0)), slowest_of_20: Math.round(all[Math.floor(all.length * 0.95)]), moves: n };
+  const PARTS = { all: 'TaskDuration', script: 'ScriptDuration', style: 'RecalcStyleDuration', layout: 'LayoutDuration' };
+  const work = async (what: () => Promise<unknown>) => {
+    const read = async () => new Map((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value * 1000]));
+    const before = await read();
+    await what();
+    const after = await read();
+    return Object.fromEntries(Object.entries(PARTS).map(([name, of]) => [name, Math.round(after.get(of)! - before.get(of)!)]));
   };
-  const home = await drags(hero(page).getByRole('img'));
-  // How long from a tap until the other view stands.
-  const taps = await page.evaluate(async () => {
-    const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-testid=project-page] [role=tab]')].find((t) => t.textContent === name)!;
-    const all: number[] = [];
-    for (const name of ['Board', 'Overview', 'Board', 'Overview']) {
-      const from = performance.now();
-      tab(name).click();
-      await new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
-      all.push(Math.round(performance.now() - from));
-    }
-    return all;
+
+  // A finger goes to and fro on the picture.
+  const box = (await hero(page).getByRole('img').boundingBox())!, PICTURES = 240;
+  const touch = (type: string, x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y + box.height / 2 }] } as any);
+  let gaps: number[] = [], moves = 0;
+  const dragging = await work(async () => {
+    const pictures = page.evaluate((many) => new Promise<number[]>((done) => { const all: number[] = []; let before = performance.now(); const tick = (t: number) => { all.push(t - before); before = t; if (all.length < many) requestAnimationFrame(tick); else done(all.slice(5)); }; requestAnimationFrame(tick); }), PICTURES);
+    await touch('touchStart', box.x + 260);
+    let on = true;
+    const going = (async () => { while (on) { moves++; await touch('touchMove', box.x + 150 + 110 * Math.cos(moves / 25)); } await touch('touchEnd', 0); })();
+    gaps = (await pictures).sort((a, b) => a - b);
+    on = false;
+    await going;
   });
-  console.log(`MEASURED ${JSON.stringify({ home, taps })}`);
-  await info.attach('measured', { body: JSON.stringify({ home, taps }) });
-  expect(home.a_second).toBeGreaterThan(30); // alone it is above 60; here it shares its machine with other tests
-  expect(Math.max(...taps)).toBeLessThan(300);
+  const drag = { a_second: Math.round((1000 * gaps.length) / gaps.reduce((a, b) => a + b, 0)), slowest_of_20: Math.round(gaps[Math.floor(gaps.length * 0.95)]), moves, work: +(dragging.all / PICTURES).toFixed(1) };
+
+  // From a tap until the other view stands: the first time, and the middle one of five after it.
+  const goes: Record<string, any[]> = { Board: [], Home: [] };
+  for (let n = 0; n < 12; n++) {
+    const name = n % 2 ? 'Home' : 'Board';
+    let clock = 0;
+    const is = await work(async () => {
+      clock = await page.evaluate(async (name) => {
+        const from = performance.now();
+        [...document.querySelectorAll<HTMLElement>('nav.bar a')].find((a) => a.textContent!.trim() === name)!.click();
+        await new Promise((go) => requestAnimationFrame(() => setTimeout(go)));
+        return Math.round(performance.now() - from);
+      }, name);
+    });
+    goes[name].push({ ...is, clock });
+  }
+  const taps = Object.fromEntries(Object.entries(goes).map(([name, [first, ...then]]) => [name, { first, then: then.sort((a, b) => a.all - b.all)[2] }]));
+  console.log(`MEASURED ${JSON.stringify({ drag, taps })}`);
+  await info.attach('measured', { body: JSON.stringify({ drag, taps }) });
+  expect(drag.work, 'milliseconds for each picture while the point moves').toBeLessThan(20); // 50 pictures a second have room for that
+  for (const [name, { first, then }] of Object.entries(taps)) {
+    expect(first.all, `${name}, the first time`).toBeLessThan(140); // a board that lays out all of its cards takes 175 to 215,
+    expect(then.all, `${name}, later`).toBeLessThan(100); // and later 134 to 158
+  }
   await context.close();
 });

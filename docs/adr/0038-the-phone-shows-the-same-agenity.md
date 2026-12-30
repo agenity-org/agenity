@@ -45,12 +45,34 @@ What passes is tried again after a half, one, two and four seconds, then each fi
 "One moment", never "Listening". What does not pass is tried once more when the person comes back from the settings: the conversation waits for that and does
 not end, since nobody is listening while it waits. In all six cases one tap leads to the chat, to write instead.
 
+**6. A phone reads a project by its name, never a repository by its address.** What it may ask lies below `/api/v1/teams/{name}/`: the course of the project
+(0037), the sheet of one ticket, the Library. It reads the chats of these projects already, so this shows it no more than it may see. The routes of the
+page for the board take the address of any repository that the Git accounts of the installation can read, so they stay shut for phones: whoever finds a phone
+must not find more than its projects. The board on the phone is therefore looked up in the course, with the same code as on the page (`web/src/lib/course.js`).
+
+**7. The phone changes nothing on the board.** No card is moved there and no size is changed. What a person does on the phone is to answer, to write and to
+speak. Where a route is not there, because Agenity is older, the screen says so in one sentence and shows no number.
+
+**8. Five places, and one bar at the foot:** Home, State, Talk, Board, Library, as in the prototype. All else stands under "More": the chats with each agent,
+the team of each project, the settings. Only Home has a number, and it is `for_you` as the daemon counts it. What one has not read has no red number, since
+nothing waits for the person there.
+
+**9. There is one moment for the whole app** (`src/moment.ts`), and it has two values: the one under the finger, and the one where the finger came to rest.
+Only the picture that one drags follows the first. The bar that says "you look at the past", Home, the board and the lists take the second, so nothing comes or
+goes above the finger, and Home is asked once and not for each picture. The lines of the burn-down are drawn once for a width; while the point moves, a window
+over them gets wider or smaller. The Library shows what is known now, and says that while the rest of the app is in the past.
+
+**10. An older Agenity stays usable.** Each route that is not there answers 404. Then the app shows the projects, how far they are and the board from
+`/progress`, as it did before, and says once that the rest comes with an update. Only in that case the app still counts by itself (`web/src/lib/progress.js`).
+
 ## What we decided against
 
 | Instead | Why not |
 |---|---|
 | A web page inside the app | It cannot be there without a network, does not follow the letters of the system, and feels like a foreign thing in the hand |
 | A library of parts (React Native Paper, Tamagui) | It brings its own look. Twelve small parts are less than the code to talk it out of that |
+| A library for charts (Victory Native, react-native-gifted-charts) | One line, one band and one point, which have to say the same as on the page. They are 150 lines on `react-native-svg`, which the signs use already |
+| The board of the page's route `/kanban` on the phone | It takes the address of any repository, see 6 |
 | The library `expo-network` | One question, "is there a network", is ten lines in our own module, which is there already |
 | To ask whether dictation is on | iOS has no public way to ask. The recognizer's own no says it, and only that no is believed |
 | To open the page "Keyboard" of the settings | The address for it is not public, and Apple refuses apps that use it |

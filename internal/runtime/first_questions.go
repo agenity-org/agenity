@@ -363,13 +363,16 @@ func look(t terminal) (q *firstQuestion, options []string, marked int, ready boo
 	for _, line := range lines[from:to] {
 		options = append(options, optionStart.ReplaceAllString(line, ""))
 	}
+	// The words of another question can stand above it: in the conversation from before, or in
+	// what a tool has printed. The one that is open stands right above its options.
+	q, last := &firstQuestion{asks: strings.Join(options, "\n")}, -1
 	text := strings.Join(lines[:to], " ")
 	for i := range firstQuestions {
-		if q := &firstQuestions[i]; strings.Contains(text, q.asks) && slices.ContainsFunc(options, q.wants) {
-			return q, options, at - from, false
+		if n := strings.LastIndex(text, firstQuestions[i].asks); n > last && slices.ContainsFunc(options, firstQuestions[i].wants) {
+			q, last = &firstQuestions[i], n
 		}
 	}
-	return &firstQuestion{asks: strings.Join(options, "\n")}, options, at - from, false
+	return q, options, at - from, false
 }
 
 // inInput says whether text stands in the input of claude-code, and whether that is

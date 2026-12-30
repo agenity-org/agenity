@@ -3,6 +3,7 @@ package ledger
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"reflect"
@@ -121,6 +122,10 @@ func addsUp(s State) (found []string) {
 			now.Built += c.scope
 		}
 	}
+	all := slices.Collect(maps.Values(s.Tickets))
+	if on := Sums(all); on[3].Points != before.Built || on[4].Points != before.Proven || on[0].Points+on[1].Points+on[2].Points+on[3].Points != before.Left {
+		found = append(found, fmt.Sprintf("the board has %+v, and the last day is %+v", on, before))
+	}
 	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))
 	}
@@ -130,7 +135,7 @@ func addsUp(s State) (found []string) {
 // anything is a history of any events in any order, a third of them learned up to three days late.
 func anything(seed uint64, many int) []Event {
 	r := rand.New(rand.NewPCG(seed, 7))
-	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached}
+	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan}
 	pick := func(words ...string) string { return words[r.IntN(len(words))] }
 	var events []Event
 	for i := range many {
@@ -159,7 +164,11 @@ func anything(seed uint64, many int) []Event {
 			e.Data.How = pick("", Closed)
 		case TokensUsed:
 			e.Data.Activity, e.Data.Out = Build, 5
-		case LimitReached:
+		case WorkSubmitted:
+			e.Data.How = pick("", Uat, Completed)
+		case WorkLaidDown:
+			e.Data.How = pick(InWork, Uat, Completed, Back)
+		case LimitReached, ProofsBegan:
 			e.Ticket = 0
 		}
 		events = append(events, e)
@@ -493,4 +502,33 @@ func aBigProject() []Event {
 		events = append(events, e)
 	}
 	return events
+}
+
+// While nobody has sized a ticket a project is counted in tickets, and nobody reads of points that nobody gave.
+func TestWhileNobodyHasSizedATicket(t *testing.T) {
+	events := []Event{
+		event("1", 1, TicketCreated, noon, Data{}), event("2", 2, TicketCreated, noon, Data{}), event("3", 3, TicketCreated, noon, Data{}),
+		event("4", 3, TicketSized, noon.Add(time.Hour), Data{Points: 5}), event("5", 3, TicketDropped, noon.Add(2*time.Hour), Data{}),
+		event("6", 1, ProofPassed, noon.Add(3*time.Hour), Data{}),
+	}
+	lines := func(at time.Time, count func([]Event, time.Time) State) Lines {
+		is := count(events, at)
+		if m := is.Course.Moments[len(is.Course.Moments)-1].Lines; m != is.Days[len(is.Days)-1].Lines {
+			t.Errorf("the day says %+v, and the moment %+v", is.Days[len(is.Days)-1].Lines, m)
+		}
+		return is.Days[len(is.Days)-1].Lines
+	}
+	end := noon.Add(4 * time.Hour)
+	if l := lines(end, Show); l.Scope != 2 || l.Proven != 1 || l.Left != 1 || l.Guessed != 2 || l.Done != 1 || l.Tickets != 2 {
+		t.Errorf("the one with a size is dropped, and it says %+v", l)
+	}
+	if l := lines(end, Fold); l.Scope != 4 || l.Proven != 2 {
+		t.Errorf("the log counts on: %+v", l)
+	}
+	if a, b := lines(noon.Add(90*time.Minute), Show), lines(noon.Add(90*time.Minute), Fold); a != b || a.Scope != 9 {
+		t.Errorf("one has a size, so it is points: %+v and %+v", a, b)
+	}
+	if is := Show(nil, end); len(is.Days) != 0 {
+		t.Errorf("without a ticket: %+v", is)
+	}
 }

@@ -4,11 +4,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
+import { show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
 const question = (page: Page) => page.getByRole('dialog');
-const entries = (page: Page) => page.locator('.ctx-item').allTextContents();
+const entries = (page: Page) => page.getByRole('menu').getByRole('menuitem').allInnerTexts();
 async function pick(page: Page, name: string, entry: string) {
   await row(page, name).click({ button: 'right' });
   await page.getByRole('menuitem', { name: entry, exact: true }).click();
@@ -88,6 +89,25 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(pane(page, 'one')).toContainText('I am one');
     await expect(row(page, 'one')).not.toContainText('Stopped');
     expect(calls().slice(1)).toEqual(['POST /api/v1/sessions/one/start']);
+  });
+
+  test('before an agent without a repository is deleted, the question says where its files are', async ({ page }, info) => {
+    const cwd = '/data/workspaces/one.files';
+    api.sessions = [agent('one', { cwd, own_folder: true }), agent('three', { repo_url: 'https://git.example.org/ann/page' })];
+    await open(page);
+    await pick(page, 'one', 'Delete');
+    await expect(question(page)).toContainText(`The files it made stay in ${cwd}, where Agenity runs. To have them on your computer, use “Download all” under Changes first.`);
+    await page.screenshot({ path: info.outputPath('delete.png') });
+    await page.keyboard.press('Escape');
+    await pick(page, 'three', 'Delete');
+    await expect(question(page)).toContainText('The files it worked on stay.');
+    await expect(question(page)).not.toContainText('Download all');
+    await page.keyboard.press('Escape');
+    await row(page, 'three').click();
+    await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveCount(0); // this one has a repository
+    await row(page, 'one').click();
+    await expect(page.locator('.fact', { hasText: 'Folder' })).toHaveText('Folder' + cwd);
+    await page.screenshot({ path: info.outputPath('facts.png') });
   });
 
   test('a click on a stopped agent takes the pane of no other one', async ({ page }) => {
@@ -261,12 +281,12 @@ test.describe('with the real program', () => {
     await expect(row(page, 'mine')).toContainText('Stopped', soon);
     expect(await a.names()).toEqual(['mine', 'other']);
 
-    await page.getByRole('tab', { name: 'Team room' }).click();
+    await show(page, 'Team room');
     await page.getByTestId('transcript-compose').fill('@mine go on');
     await page.getByTestId('transcript-compose').press('Enter');
     await expect(page.getByText('mine is stopped. Start it, then write again.')).toBeVisible(soon);
 
-    await page.getByRole('tab', { name: 'Agents' }).click();
+    await show(page, 'Agents');
     await pick(page, 'mine', 'Start');
     await expect(row(page, 'mine')).not.toContainText('Stopped', soon);
     await expect(pane(page, 'mine').locator('.xterm-rows')).toBeVisible(soon);

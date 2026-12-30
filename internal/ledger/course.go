@@ -12,6 +12,7 @@ import (
 type Course struct {
 	Moments []Moment // in their order
 	Ways    []*Way   // by the numbers of the tickets
+	Begun   int      // the moment at which the first work began, by its place, -1 while none has
 }
 
 // Moment is one at which something happened.
@@ -27,6 +28,7 @@ type Moment struct {
 type Way struct {
 	Number int
 	Type   string // as it is now
+	Begun  int    // the moment at which the work at it began, by its place, -1 while nobody saw that
 	Steps  []Step
 }
 
@@ -64,8 +66,11 @@ func (f *fold) step(e *Event, k *known, was Ticket, on time.Time) {
 	f.tell(e, on)
 	w := f.ways[k.Number]
 	if w == nil {
-		w = &Way{Number: k.Number}
+		w = &Way{Number: k.Number, Begun: -1}
 		f.ways[k.Number] = w
+	}
+	if w.Begun < 0 && !k.begun.IsZero() {
+		w.Begun = len(moments)
 	}
 	if moves {
 		is.From = len(moments)
@@ -104,6 +109,9 @@ type written struct {
 	By     []int            `json:"by"`             // by its place in Names
 	Lines  map[string][]int `json:"lines"`          // by the names of Lines
 	Ways   [][]int          `json:"ways"`           // number, type, then for each step: moments since the one before, place, points, guessed, back, who
+
+	Begun []int `json:"begun"` // for each of Ways: Way.Begun
+	First int   `json:"first"` // Course.Begun
 
 	Kinds  []Kind      `json:"kinds"`
 	Names  [][2]string `json:"names"` // of an agent and its model. The first is nobody, the second a person
@@ -144,17 +152,18 @@ func seconds(t time.Time) int64 { return t.Add(time.Second - 1).Unix() }
 func (c Course) MarshalJSON() ([]byte, error) {
 	kinds, types := listed[Kind](), listed("")
 	names := listed([2]string{}, [2]string{thePerson})
-	places := listed("", Ready, InWork, InReview, Unproven, Proven, Parked)
+	places := listed("", Wishes, Ready, InWork, InReview, Unproven, Proven, Parked)
 	n := len(c.Moments)
 	w := written{
 		At: make([]int64, n), Ticket: make([]int, n), Kind: make([]int, n), By: make([]int, n), Ways: make([][]int, len(c.Ways)),
+		Begun: make([]int, len(c.Ways)), First: c.Begun,
 		Lines: map[string][]int{},
 	}
 	var before Lines
 	last := int64(0)
 	lines := func(l *Lines) map[string]int {
 		return map[string]int{"scope": l.Scope, "left": l.Left, "ready": l.Ready, "work": l.Work, "review": l.Review, "built": l.Built, "proven": l.Proven,
-			"new": l.New, "keep": l.Keep, "repair": l.Repair, "learn": l.Learn, "guessed": l.Guessed, "tickets": l.Tickets, "done": l.Done, "first": l.First}
+			"new": l.New, "keep": l.Keep, "repair": l.Repair, "learn": l.Learn, "guessed": l.Guessed, "tickets": l.Tickets, "done": l.Done, "first": l.First, "half": l.Half, "usual": l.Usual}
 	}
 	for name := range lines(&before) {
 		w.Lines[name] = make([]int, n)
@@ -193,7 +202,7 @@ func (c Course) MarshalJSON() ([]byte, error) {
 			line = append(line, s.From-from, places.of(s.Place), s.Points, guessed, s.Back, names.of([2]string{s.Who, s.Model}))
 			from = s.From
 		}
-		w.Ways[i] = line
+		w.Ways[i], w.Begun[i] = line, way.Begun
 	}
 	names.list[1] = [2]string{}
 	w.Kinds, w.Names, w.Types, w.Places = kinds.list, names.list, types.list, places.list

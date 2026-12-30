@@ -9,31 +9,30 @@
 <script>
   import Chart from './Chart.svelte';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
-  import { linesAt, momentAt } from '../../lib/course.js';
+  import { daysAt, linesAt, momentAt, unitOf } from '../../lib/course.js';
   import { costs } from '../../lib/progress.js';
   import { seen } from '../../lib/moment.svelte.js';
-  import w from '../../words/state.js';
+  import { w as words } from '../../words/index.js';
 
   let { team, agents } = $props();
+  const w = words.state;
   $effect(() => follow(team));
   const known = $derived(courseOf(team)), course = $derived(known?.course);
   const at = $derived(seen()), place = $derived(course ? momentAt(course, at) : -1);
-  const unit = $derived(!course?.many || course.lines.guessed[course.many - 1] === course.lines.scope[course.many - 1] ? 'ticket' : 'point');
+  const unit = $derived(course ? unitOf(course) : 'ticket');
   const proven = $derived(course?.many ? linesAt(course, course.many - 1).proven : 0);
   const c = $derived(costs(agents, proven));
   const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en')}`;
 
-  const start = (day) => +new Date(`${day}T00:00`);
-  const next = (t) => { const d = new Date(t); d.setDate(d.getDate() + 1); return +d; };
-  const days = $derived((course?.days ?? []).map((d, i, all) => ({ ...d, at: start(d.day), burnt: d.proven - (all[i - 1]?.proven ?? 0) })).filter((d) => !at || d.at <= at));
-  const marks = $derived(days.map((d) => ({ at: d.at, to: next(d.at), value: Math.max(0, d.burnt), says: w.provenOn(w.day(d.at)) })));
+  const days = $derived(course ? daysAt(course, at) : []);
+  const marks = $derived(days.map((d, i) => { const value = d.proven - (days[i - 1]?.proven ?? 0); return { at: d.at, value, says: (value < 0 ? w.lostOn : w.provenOn)(w.day(d.at)) }; }));
 </script>
 
 {#if course?.many && place >= 0}
   <section aria-labelledby="speed-title">
     <h3 id="speed-title">{w.daily(unit)}</h3>
     <p class="says">{w.dailySays(linesAt(course, place).proven, days.length, unit)}</p>
-    <Chart label={w.dailyLabel(unit)} {marks} begin={marks[0].at} end={marks.at(-1).to} unit={`${unit}s`} />
+    {#if marks.length}<Chart label={w.dailyLabel(unit)} {marks} unit={`${unit}s`} />{/if}
   </section>
   {#if !at}
     <section aria-labelledby="cost-title">
@@ -54,9 +53,9 @@
     </table></div>
   </details>
 {:else if course}
-  <p class="empty">{place < 0 && course.many ? w.before : course.repo ? (course.error ? w.noServer(course.server, course.asOf) : w.noTickets) : w.noRepo}</p>
+  <p class="empty">{place < 0 && course.many ? w.before : course.repo ? (course.error ? w.noServer(course.server, course.asOf) : w.noTickets[1]) : w.noRepo[1]}</p>
 {:else}
-  <p class="empty" role="status">{known?.failed || w.looking}</p>
+  <p class="empty" role="status">{known?.failed || words.parts.loading(w.what)}</p>
 {/if}
 
 <style>

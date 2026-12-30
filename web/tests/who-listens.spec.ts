@@ -6,7 +6,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
 import { wav } from "../src/lib/speech.js";
-import { openSettings } from "./page";
+import { openSettings, show } from "./page";
 
 const IOGRID = { voice: "better", place: "iogrid" }, BROWSER = { voice: "browser", place: "browser" }, SMALL = { voice: "small", place: "here" };
 const NATURAL = "Natural voice", MINE = "This browser", GOES = "What you say goes to ioGrid";
@@ -97,7 +97,7 @@ const browserEars = (page: Page) => page.evaluate(() => (window as any).ears.fil
 const microphones = (page: Page) => page.evaluate(() => (window as any).microphones.filter((t: any) => t.readyState === "live").length);
 const somebodySpeaks = (page: Page, seconds: number) => page.evaluate((s) => (window as any).somebodySpeaks(s), seconds);
 async function live(page: Page) {
-  await page.getByRole("tab", { name: "Chat" }).first().click();
+  await show(page, 'Chat');
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
 }

@@ -3,7 +3,8 @@
   sent yet, and what is different in one file, line by line. Below stand all files that lie
   there, also those that are committed: a person can read them and download one, or all in a
   zip. It is for a person who does not know git, so a commit is a saved version here, and to push is
-  to send. It only shows: the agent does both.
+  to send. It only shows: the agent does both. An agent that nobody gave a repository has a folder
+  of its own without versions (list.own): there it shows what lies in it.
 
   It asks when it is opened, when another agent is chosen or the agent starts or stops, and
   with the button. The names and the lines are written by an agent: they are shown as text,
@@ -80,7 +81,7 @@
   function toWanted() {
     const work = wanted()?.files ? wanted() : missing;
     if (!list || work?.agent !== agent) return false;
-    if (work !== missing) want(null);
+    if (work !== missing) { want(null); if (!work.files.length) chosen = null; } // the folder, and no file of it
     const file = work.files.map((path) => list.lying?.find((f) => f.path === path)).find(Boolean);
     missing = file || !work.files.length ? null : work;
     if (file) open({ ...file, whole: true });
@@ -168,12 +169,13 @@
   let lying = $derived((list?.lying?.length || 0) + (list?.more_lying || 0));
 
   let filesLine = $derived.by(() => {
+    if (list?.own) return lying ? `${count(lying, 'file lies', 'files lie')} in this folder.` : 'No file lies in this folder yet.';
     if (list?.no_commit) return files ? 'There is no saved version yet. Everything here is new.' : 'There is no saved version yet, and nothing to save.';
     return files ? `${count(files, 'file', 'files')} changed since the last saved version.` : 'Nothing changed since the last saved version.';
   });
 
   let commitsLine = $derived.by(() => {
-    if (!list || list.no_commit) return '';
+    if (!list || list.own || list.no_commit) return '';
     if (!list.remote) return 'The saved versions are only here. This folder has no place to send them to.';
     if (list.not_counted) return 'It could not be found out which saved versions are not sent yet.';
     if (!list.unsent) return 'Every saved version is sent.';
@@ -182,12 +184,12 @@
     return `${n} ${list.unsent === 1 ? 'is' : 'are'} not sent yet.`;
   });
 
-  let filesHint = $derived(files ? `Ask the agent to save${list.remote ? ' and send' : ''} its work, so that nothing is lost.` : '');
+  let filesHint = $derived(list?.own ? `${agent} works without a repository, so there are no saved versions to compare with.${lying ? ' “Download all” saves the files on your computer.' : ' What it makes will stand here.'}` : files ? `Ask the agent to save${list.remote ? ' and send' : ''} its work, so that nothing is lost.` : '');
   let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to send its work, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
 
   let who = $derived.by(() => {
     const names = list?.agents || [];
-    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} work in this folder. The list shows what they all changed.` : '';
+    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} work in this folder. The list shows what they all ${list.own ? 'made' : 'changed'}.` : '';
   });
 
   // The others of this project whose folder is another one: what they made can lie only there.
@@ -237,12 +239,12 @@
 
     {#if trouble}
       <p class="hollow" role="alert">{trouble}</p>
-    {:else if list && !list.repository}
+    {:else if list && !list.repository && !list.own}
       <p class="hollow">The folder of this agent keeps no versions, so there is no list of its changes.</p>
     {:else if list}
       <div class="both">
         <div class="list">
-          <section aria-label="Changed files">
+          <section aria-label={list.own ? 'Files' : 'Changed files'}>
             <h3>{filesLine}</h3>
             {#if filesHint}<p>{filesHint}</p>{/if}
             {#if who}<p>{who}</p>{/if}
@@ -280,7 +282,7 @@
           {/if}
           {#if lying}
             <!-- What an agent has committed is in no list above, and a person still looks for it. -->
-            <details open={!files}>
+            <details open={!files || list.own}>
               <summary>{lying === 1 ? 'The file in this folder' : `All ${lying} files in this folder`}</summary>
               <ul>
                 {#each list.lying as f (f.id)}
@@ -321,7 +323,7 @@
               {/each}
             {/if}
           </section>
-        {:else if files}
+        {:else if files && !list.own}
           <p class="one nothing">Choose a file to see what changed in it.</p>
         {:else if lying}
           <p class="one nothing">Choose a file to read it.</p>

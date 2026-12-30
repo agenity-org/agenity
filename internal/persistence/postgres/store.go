@@ -7,6 +7,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/conversations"
+	"github.com/agenity-org/agenity/internal/persistence/memorydb"
 	"github.com/agenity-org/agenity/internal/persistence/migrate"
 )
 
@@ -37,6 +38,7 @@ type Store struct {
 	channels    *ChannelRepository
 	desired     *DesiredAgentRepository
 	ledger      *LedgerRepository
+	memory      *memorydb.DB
 	talks       *conversations.Repository
 }
 
@@ -77,6 +79,7 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		channels:    NewChannelRepository(db),
 		desired:     NewDesiredAgentRepository(db),
 		ledger:      NewLedgerRepository(db),
+		memory:      memorydb.Postgres(db),
 		talks:       conversations.New(db),
 	}
 }
@@ -115,4 +118,5 @@ func (s *Store) DesiredAgents() persistence.DesiredAgentRepository {
 
 func (s *Store) Ledger() persistence.LedgerRepository { return s.ledger }
 
+func (s *Store) Memory() persistence.MemoryRepository              { return s.memory }
 func (s *Store) Conversations() persistence.ConversationRepository { return s.talks }

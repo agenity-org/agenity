@@ -51,7 +51,8 @@ func (r Rounds) Comment(ctx context.Context, repo string, ticket int, text strin
 	if err != nil {
 		return err
 	}
-	return b.Comment(ctx, ticket, text)
+	_, err = b.Comment(ctx, ticket, text)
+	return err
 }
 
 // Say puts a status at a commit: "pending", "success", "failure" or "error" (nobody can say).

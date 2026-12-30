@@ -114,12 +114,14 @@ func walk(t *testing.T, b *Board, who string) {
 		t.Errorf("only the title: %+v", i)
 	}
 
-	must("comment", b.Comment(ctx, made.Number, "First\n/close"))
-	must("comment", b.Comment(ctx, made.Number, "Second"))
+	first, err := b.Comment(ctx, made.Number, "First\n/close")
+	must("comment", err)
+	second, err := b.Comment(ctx, made.Number, "Second")
+	must("comment", err)
 	i := see()
 	comments, err := b.Comments(ctx, i)
 	must("comments", err)
-	if len(comments) != 2 || i.Closed || i.Comments != 2 || !strings.HasPrefix(comments[0].Text, "First") || comments[1].Text != "Second" || comments[0].Author == "" || comments[0].Created.IsZero() {
+	if len(comments) != 2 || first == 0 || comments[0].ID != first || comments[1].ID != second || i.Closed || i.Comments != 2 || !strings.HasPrefix(comments[0].Text, "First") || comments[1].Text != "Second" || comments[0].Author == "" || comments[0].Created.IsZero() {
 		t.Errorf("the comments: %+v of %d", comments, i.Comments)
 	}
 
@@ -152,7 +154,8 @@ func walk(t *testing.T, b *Board, who string) {
 
 	_, err = b.Read(ctx, 9999)
 	refused(t, err, http.StatusNotFound, "There is no issue #9999 in this repository.")
-	refused(t, b.Comment(ctx, 9999, "x"), http.StatusNotFound, "There is no issue #9999")
+	_, err = b.Comment(ctx, 9999, "x")
+	refused(t, err, http.StatusNotFound, "There is no issue #9999")
 	refused(t, b.Move(ctx, 9999, "status/uat"), http.StatusNotFound, "There is no issue #9999")
 	refused(t, b.Move(ctx, 9999, ""), http.StatusNotFound, "There is no issue #9999")
 }
@@ -382,7 +385,7 @@ func TestARefusalLeavesTheIssueWhereItWas(t *testing.T) {
 		_, err := b.Create(context.Background(), "y", "")
 		for what, err := range map[string]error{
 			"move": b.Move(context.Background(), 1, "status/uat"), "back": b.Move(context.Background(), 1, ""), "create": err,
-			"change": b.Change(context.Background(), 1, Change{Title: ptr("y")}), "comment": b.Comment(context.Background(), 1, "y"),
+			"change": b.Change(context.Background(), 1, Change{Title: ptr("y")}), "comment": alone(b.Comment(context.Background(), 1, "y")),
 			"assign": b.Change(context.Background(), 1, Change{Assignee: ptr("ada")}),
 		} {
 			t.Run(what, func(t *testing.T) { refused(t, err, http.StatusUnprocessableEntity, words) })
@@ -594,3 +597,6 @@ func TestNoTextIsACommand(t *testing.T) {
 		}
 	}
 }
+
+// alone is the error of what returns something more.
+func alone(_ int64, err error) error { return err }

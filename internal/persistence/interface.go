@@ -52,6 +52,7 @@ type Store interface {
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
 	Ledger() LedgerRepository
+	Memory() MemoryRepository
 	Conversations() ConversationRepository
 
 	// Close releases the underlying connection pool.

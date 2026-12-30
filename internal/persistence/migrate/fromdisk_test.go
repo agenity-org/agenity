@@ -210,6 +210,7 @@ func (s *minimalStore) DesiredAgents() persistence.DesiredAgentRepository {
 	return stubDesiredAgents{}
 }
 func (s *minimalStore) Ledger() persistence.LedgerRepository { return nil }
+func (s *minimalStore) Memory() persistence.MemoryRepository { return nil }
 func (s *minimalStore) Conversations() persistence.ConversationRepository {
 	return nil
 }

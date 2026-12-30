@@ -12,7 +12,7 @@
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
 
-  let { boundSession = null, sessions = [] } = $props();
+  let { boundSession = null, sessions = [], named = true } = $props(); // named: false where its name stands above it
 
   const API = '/api/v1';
   let busy = $state('');
@@ -142,16 +142,16 @@
   let handoffOptions = $derived(sessions.filter((x) => x.name !== s?.name && !x.exited && x.live !== false));
 </script>
 
-<div class="inspector">
+<div class="inspector" class:named>
   {#if !s}
     <div class="empty">
       <p>Choose an agent to see more about it.</p>
     </div>
   {:else}
     <div class="ident">
-      <Face chat={chatOf(s.name) || s} size={42} />
+      {#if named}<Face chat={chatOf(s.name) || s} size={42} />{/if}
       <div class="ident-text">
-        <div class="ident-name">{s.name}</div>
+        {#if named}<div class="ident-name">{s.name}</div>{/if}
         <div class="ident-sub">
           {[chatOf(s.name)?.lead ? 'Tech Lead' : s.role === 'worker' ? '' : s.role, s.team].filter(Boolean).join(' · ') || 'agent'}
         </div>
@@ -187,6 +187,7 @@
       {#if s.agent}<div class="fact"><span>Program</span><b>{s.agent}</b></div>{/if}
       <div class="fact"><span>Runs on</span><b>{s.where ? s.far?.place ?? s.where : 'This installation'}</b></div>
       <div class="fact"><span>Last active</span><b>{s.idle_seconds == null || s.idle_seconds < 0 ? 'not yet' : s.idle_seconds < 6 ? 'now' : `${fmtIdle(s.idle_seconds)} ago`}</b></div>
+      {#if !repoUrl && !s.where && s.cwd}<div class="fact"><span>Folder</span><b>{s.cwd}</b></div>{/if}
       {#if s.branch}<div class="fact"><span>Branch</span><b>{s.branch}</b></div>{/if}
       {#if repoUrl}
         <div class="fact">
@@ -230,6 +231,7 @@
 
 <style>
   .inspector { height: 100%; box-sizing: border-box; overflow: auto; padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1rem; color: var(--calm-fg); }
+  .inspector:not(.named) { padding: 0 0 1rem; }
   .empty { margin: auto; text-align: center; color: var(--calm-fg-muted); font-size: 0.88rem; }
   .ident { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
   .ident-text { min-width: 0; flex: 1; }

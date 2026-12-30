@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agenity, dashboard, endAll, notBuilt, soon } from './program';
-import { bar, menu, view } from './page';
+import { arrange, arrangements, bar, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -41,8 +41,7 @@ async function open(page: Page, theme = 'dark') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
   await bar(page).waitFor();
-  if (await view(page, 'Changes').count()) await view(page, 'Changes').click();
-  else await menu(page, 'Changes'); // a phone
+  await show(page, 'Changes');
 }
 const pane = (page: Page) => page.locator('.changes');
 const shows = (page: Page, ...texts: string[]) => Promise.all(texts.map((t) => expect(pane(page)).toContainText(t)));
@@ -127,6 +126,32 @@ test('it says in plain words how it stands, and asks again with the button', asy
   await stands({ repository: false }, ['The folder of this agent keeps no versions, so there is no list of its changes.']);
 });
 
+for (const wide of [true, false]) {
+  test(`an agent without a repository shows what lies in its folder, ${wide ? 'wide' : 'on a phone'}`, async ({ page }, info) => {
+    if (!wide) await page.setViewportSize({ width: 390, height: 844 });
+    api.sessions = [agent('one', { cwd: '/data/workspaces/one.files', own_folder: true })];
+    const own = { ...clean, repository: false, own: true, branch: '', remote: false };
+    api.changes.one = { list: own };
+    await open(page, wide ? 'dark' : 'light');
+    await shows(page, 'No file lies in this folder yet.', 'one works without a repository', 'What it makes will stand here.');
+    await expect(page.getByRole('button', { name: 'Download all' })).toHaveCount(0);
+
+    const report = { id: Buffer.from('report.md').toString('base64url'), path: 'report.md' }, page1 = { id: Buffer.from('site/index.html').toString('base64url'), path: 'site/index.html' };
+    api.changes.one = { list: { ...own, lying: [report, page1], files: [file('tool/', 'new', { folder: true })], agents: ['one', 'two'] }, whole: { [report.id]: { parts: [{ from: 1, lines: ['+# My report'] }] } }, saved: { [report.id]: '# My report' } };
+    await refresh(page);
+    await shows(page, '2 files lie in this folder.', '“Download all” saves the files on your computer.', 'one and two work in this folder. The list shows what they all made.', 'another project in a folder of its own');
+    for (const not of ['saved version.', 'is sent', 'Ask the agent', 'keeps no versions']) await expect(pane(page)).not.toContainText(not);
+    await expect(page.getByRole('button', { name: 'Download all' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'report.md' })).toBeVisible(); // the list is open
+    await page.screenshot({ path: info.outputPath(wide ? 'own-folder.png' : 'own-folder-phone.png') });
+    expect(await paleTexts(page, '.changes')).toEqual([]);
+    await page.getByRole('button', { name: 'report.md' }).click();
+    const read = page.getByRole('region', { name: 'What stands in the file' });
+    await read.getByRole('button', { name: 'Code' }).click();
+    await expect(read).toContainText('# My report');
+  });
+}
+
 test('a file that is as before when the list is made again is not shown any more', async ({ page }) => {
   api.sessions = [agent('one')];
   api.changes.one = { list: busy, files: { ...files } };
@@ -145,14 +170,15 @@ test('a file that is as before when the list is made again is not shown any more
 });
 
 test('it follows the agent that the person looks at, and says what to do when that one does not run', async ({ page }) => {
-  await open(page);
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.goto(api.url + '/app/#changes'); // nobody is there: then only an address leads to it
   await expect(page.getByTestId('ws-start')).toBeVisible();
   api.sessions = [agent('one'), agent('two', { live: false })];
   api.changes.one = { list: busy };
   await shows(page, '4 files changed');
-  await view(page, 'Agents').click();
+  await show(page, 'Agents');
   await page.locator('.srow', { hasText: 'two' }).click();
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await show(page, 'Changes');
   await shows(page, 'Start the agent to see its changes.');
   await expect(pane(page)).not.toContainText('4 files');
   api.changes.two = { list: { ...clean, files: [ODD] } };
@@ -183,17 +209,19 @@ test('it says when there is no answer', async ({ page }) => {
 });
 
 test('who has tabs of an earlier release gets this one once', async ({ page }) => {
+  api.sessions = [agent('one')];
   const tab = (name: string, widget: string) => ({ id: name, name, layout: { kind: 'leaf', id: widget, widget, config: {} } });
   await page.goto(api.url + '/favicon.svg');
   await page.evaluate((w) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify([tab('Work', 'sessions'), tab('Talk', 'transcript'), tab('Mine', 'events')]));
   await page.goto(api.url + '/app/#agents');
-  const names = page.getByRole('tab').locator('.word');
-  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Changes', 'Mine']);
-  await page.getByRole('tab', { name: 'Changes' }).click({ button: 'right' });
+  // The Team room was a view of its own then: today it is a place, and only what a person arranges is left here.
+  expect(await arrangements(page)).toEqual(['Agents', 'Changes', 'Mine']);
+  await arrange(page, 'Changes');
+  await page.getByRole('button', { name: 'More for Changes' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  expect(await arrangements(page)).toEqual(['Agents', 'Mine']);
   await page.reload();
-  await expect(names).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Agents', 'Mine']);
+  expect(await arrangements(page)).toEqual(['Agents', 'Mine']);
 });
 
 test('what an agent has committed can still be read and downloaded', async ({ page }) => {
@@ -255,7 +283,7 @@ test('the real program shows what is in the folder of an agent', async ({ page }
   git('add', '.');
   git('commit', '-qm', 'the shop');
   await dashboard(page, a, `http://localhost:${a.port}`);
-  await page.getByRole('tab', { name: 'Changes' }).click();
+  await show(page, 'Changes');
   await expect(pane(page)).toContainText('Nothing changed since the last saved version.', soon);
   await shows(page, 'The saved versions are only here.', '“Download all” saves the files on your computer.');
   write('shop.txt', 'open\nfrom ten\n');

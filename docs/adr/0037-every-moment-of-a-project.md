@@ -3,7 +3,8 @@
 - Status: accepted, 31 December 2026. It builds on [0032](0032-one-log-and-the-rules-of-counting.md) and ends what stayed open there: the page does not count
   any more
 - Patterns: a read model (projection) of an event log, sent whole; column store with differences, packed; conditional GET; stale-while-revalidate; news as
-  a sign that says "ask again", not as a difference; M4 aggregation (first, lowest, highest and last of each pixel) for the lines
+  a sign that says "ask again", not as a difference; M4 aggregation (first, lowest, highest and last of each pixel) for the lines; for the end a
+  Monte Carlo simulation over a block bootstrap, with a back-test on the project's own past
 
 ## The problem
 
@@ -35,13 +36,16 @@ project like this repository, 455 tickets in seven months, is far below that.
 was learned, and says when it happened. Times go to the page in whole seconds, rounded up, so that nothing is there too early.
 
 **4. Nobody waits for the Git server.** `Scribe.Known` answers from the log at once, asks the server meanwhile when its last answer is older than 20 seconds, and
-says "there is news" when there is. The stream of events then says `course`, and each page that shows a project asks again. Only when nothing at all is
+says "there is news" when there is. The stream of events then says `course`, and each page that shows a project asks again. It also asks again
+each time its stream opens, for news can come between its first answer and that, and once more when news comes while an answer is on its way, for that
+answer can be from before it. Only when nothing at all is
 known yet it waits, five seconds at most. When the server is down everything stays, and the page says since when it is not up to date.
 Titles are not in the log, by its own rule. They come from the last answer of the server, so after a restart while it is down a ticket reads "Ticket 12".
 
 **5. There is one moment for the whole page** (`web/src/lib/moment.svelte.js`), now or an earlier one, and it stands in the address as `?at=`. It can be sent
 to somebody, and the way back of the browser leads to now. While somebody drags, nothing is written there. The board in the past is another component, which has
-nothing that changes something. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
+nothing that changes something. The red bar comes when the hand has let go: before that the time stands on the axis under the point, so that the
+picture stays where the hand is. What has no past (terminals, changes, the chat, costs) stays as it is now, and the red bar says so.
 
 **6. "What happened here" names the last thing that happened before the point,** not the nearest one. The nearest one may lie just after it, and then the
 sentence would name something that the numbers beside it do not have yet.
@@ -54,6 +58,36 @@ them. While the point moves, only what is cut off, the point and the words chang
 first moment and to now, and it says the numbers of the moment. A finger that wants to move the page up does not take the point with it. The film of the project
 ("Replay") takes nine seconds; whoever has asked the device for less motion gets twelve pictures instead.
 
+**9. When it is done is counted from what the project really did, and only said when such dates held** (`internal/ledger/when.go`). The daemon counts it, once in
+each hour and after each news, and the answer of 2 has it as `when`. It goes by full hours, so a date does not change with every minute; an hour in which something was
+proven, or came back, counts at once.
+
+- *How.* The last 7 days are cut into pieces of 8 hours. A possible course is a row of such pieces, drawn again and again until as much is proven as is left. 200 of
+  them give the likely end (half are done by then) and the safe one (85 of 100). Pieces and not hours, because agents work in bursts and stand still for a night or a
+  limit; and hours in which work waited for the person are in them as they were. The seed comes from the log, so everybody sees the same date.
+- *Then it is compared with what happened.* The same is asked for each sixth hour of the last 60 days, for all that was left then and for a half, a quarter and an
+  eighth of it. As late as 95 of 100 of those dates came true, the safe one of today is moved. The page says how many of the last 20 held.
+- *No date* while less than a day has passed or fewer than 5 tickets are proven (`early`), when nothing was proven for 24 hours (`quiet`), while fewer than 8 earlier
+  dates came due (`untested`), and when the earlier ones were so wrong that the safe end would lie more than 90 days away (`uneven`). The page says which, in one sentence.
+- *From now on only.* At an earlier moment there is no date: it would have to be the one that was said then, and it would stand beside an end that everybody knows.
+
+Measured on the histories of six real repositories, whole and by each label with 20 tickets or more, 39 projects in all, asked every 7 hours, 15,480 times:
+
+| What | Of 100 dates held |
+|---|---|
+| The safe date, 927 in 23 projects | 81 (each project counted alike: 74) |
+| The same without the biggest repository, 214 dates | 74 (70) |
+| The likely date, 927 | 45 |
+| Days instead of pieces, over the whole history or the last 7 or 14 days, what comes in counted too | 6 to 40 |
+| The same without what comes in | 57 to 72 |
+| Silent unless earlier dates held, without moving the date | 45 to 66 |
+
+So it is a good date and no promise, and the page never says "85 of 100". There was no date 12,342 times because nothing was being proven, 1,813 times because it had
+just begun, 242 times because the earlier ones were wrong, and 155 times because too few had come due. In a project at work that is a date in 7 of 10 hours. A call takes 44 ms at most.
+
+**10. Tickets while nobody has sized one.** The log counts a ticket without a size as the middle one of the others, 2 at the beginning. "898 points" would then be points that
+nobody gave. So `ledger.Show` counts each ticket as 1 as long as none of those that count has a size, by the same rule by which Home speaks of tickets.
+
 ## What it costs
 
 - The daemon keeps the last answer of the server and the counted state of each project that is looked at in its memory.
@@ -65,3 +99,7 @@ first moment and to now, and it says the numbers of the moment. A finger that wa
 - 200 moments of the example of the method, and of a real public history (455 tickets, 2,372 events, other numbers and times, no names), as
   `Fold` counts them when that moment is now, against what the page looks up. The same file (`web/tests/courses.json`) is checked on both sides.
 - Programs that would be wrong have to be found out by these tests: one that shows today at each moment, one whose board stays behind its numbers, one that is a moment late.
+- What a view costs is measured as the time that the processor gives to the page, with 50,000 events and 500 tickets on a processor four times slower, so the
+  neighbours of the test do not count. The picture goes through all moments once for each width and is kept with its course. On a build machine a change to the
+  picture costs 20 ms, one to the board of then about 40, and each picture while the point moves 7; the limits are 100 (140 the first time) and 20. A board that lays
+  out all its cards costs 134 to 158, and 175 to 215 the first time, so it fails.

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 export type Counted = { at: number; lines: Record<string, number>; where: Record<string, [number, number, number]> };
-type Project = { now: number; answer: any; moments: Counted[] };
+type Project = { now: number; answer: any; moments: Counted[]; dated: any[] | null };
 const COURSES: Record<string, Project> = JSON.parse(readFileSync(new URL('./courses.json', import.meta.url), 'utf8'));
 const REPO = 'https://github.com/example/app';
 
@@ -29,9 +29,15 @@ export function courseOf(name: 'shop' | 'year', until = COURSES[name].now) {
   };
 }
 export const nowOf = (name: 'shop' | 'year') => COURSES[name].now;
+/** The course at the first or the last of its moments that had a date for its end, as the daemon gave it then, and that moment. */
+export function datedOf(name: 'shop' | 'year', which: 0 | -1) {
+  const when = COURSES[name].dated!.at(which), now = +new Date(when.at);
+  return { now, answer: { ...courseOf(name, now), when } };
+}
 export const countedOf = (name: 'shop' | 'year') => COURSES[name].moments;
 
-/** A course by hand: at each moment [minutes since the one before, kind, ticket, place, points, sized]. */
+/** A course by hand: at each moment [minutes since the one before, kind, ticket, place, points, sized].
+ *  One that nobody has sized has the points of the usual one, as Fold gives them, and 1 while none is sized. */
 export function small(from: number, steps: [number, string, number, string, number, boolean?][], extra: object = {}) {
   const places = ['', 'ready', 'work', 'review', 'built', 'proven', 'parked'], kinds = [...new Set(steps.map((s) => s[1]))];
   const names = ['scope', 'left', 'ready', 'work', 'review', 'built', 'proven', 'guessed', 'tickets', 'done'];

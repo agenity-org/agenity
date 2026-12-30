@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endAll, notBuilt, program, soon } from './program';
+import { show } from './page';
 
 test.skip(notBuilt, 'the program is not built');
 let bin = ''; // not in this folder, whose package.json would make the script a module
@@ -83,7 +84,7 @@ async function smallWork(page: Page) {
 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.goto(`http://localhost:${a.port}/app/`);
-  await page.getByRole('tab', { name: 'Chat' }).click();
+  await show(page, 'Chat');
   await expect(says(page, 'No more:'), 'the fourth is bigger work').toContainText('propose_plan', soon);
   expect(await helpers()).toEqual(['helper-1', 'helper-2', 'helper-3']);
   // The log says why.
