@@ -485,7 +485,10 @@ the live state, such as the terminals, is in the memory of one process. A second
   cards under `/a2a/` and the public signing keys, and use a link that lets them in. The address to which a Git server sends a person back
   checks the browser that began.
 - **Each person has their own conversation with Agenity itself** ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)). No route gives it to
-  anybody else. Everything else is common: whoever is let in reaches all projects, terminals and files here. There are no rights for each project.
+  anybody else. A question, a decision, something to look at and what is kept "for me" are for one person too: the others read only that there is one and for whom. Everything
+  else is common: whoever is let in reaches all projects, terminals and files here. There are no rights for each project.
+- **Work runs on what belongs to whoever ordered it** (`internal/runtime/whose_work.go`): their subscriptions and keys, and what somebody has lent to the project. It never goes to
+  somebody else's by itself; it waits, and says whose it needs.
 - **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
   gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory.
 - **What it opens follows from the role** that the agent has at the moment of the call (`internal/runtime/standing.go`). One table,
@@ -526,7 +529,7 @@ the live state, such as the terminals, is in the memory of one process. A second
 |---|---|
 | `local` (default) | The API asks for the sign-in token, or for the session that somebody got with a link |
 | `none` | The API asks nobody. Only behind a sign-in gate of your own |
-| `oidc` (also the preset `enterprise`) | The API asks for the ID token of the company's sign-in service, in `Authorization`, as a gate in front passes it on, and checks it itself. It needs `AGENITY_OIDC_ISSUER` and `AGENITY_OIDC_AUDIENCE`; `AGENITY_OIDC_KEYS_URL` is for a service that is reached at another address from here, and `AGENITY_FIRST_PERSON` names to whom everything from before belongs |
+| `oidc` (also the preset `enterprise`) | The API asks for the ID token of the company's sign-in service, in `Authorization`, as a gate in front passes it on, and checks it itself. It needs `AGENITY_OIDC_ISSUER` and `AGENITY_OIDC_AUDIENCE`; `AGENITY_OIDC_KEYS_URL` is for a service that is reached at another address from here, and `AGENITY_FIRST_PERSON` names to whom everything from before belongs: without it nobody comes in where there is something from before. A phone counts for three days after the last sign-in of its person; `AGENITY_PHONE_DAYS` is another number |
 | An unknown word | The daemon does not start and says what to do |
 
 With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the

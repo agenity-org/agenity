@@ -38,8 +38,10 @@ to be rewritten at the update, a phone that was connected goes on and is theirs,
 
 Whom the setting names *is* the first person: also when they came once before, for example before their address was checked, and also when somebody else
 was it until now. What they had under their own ID comes along. Whoever was it before gets an ID of their own at that moment, and keeps the subscriptions and
-phones that they have connected. The log and the events say that it changed. What was said to Agenity itself while somebody else was the first person cannot be
-told apart from what was there before, and goes to whom the setting names.
+phones that they have connected. The log and the events say that it changed. The list keeps who was the first person, and from when until when. So what somebody has said to
+Agenity itself, was asked or has kept while they were it stays theirs, and whom the setting names gets only what is from before and their own. The change happens when Agenity
+starts with the new setting. When two people match it, whoever is the first person already stays it. A new address at the issuer takes nothing away from somebody who was
+found by an earlier one: they are known by the name that the issuer has for them.
 
 Without the setting it depends on whether there is something from before: an agent, a message, a finished setup, a subscription or a phone. When there is nothing, the
 first one who signs in is the first person, and the page tells them so until they have read it. When there is something, **nobody becomes the first person by being
@@ -57,10 +59,12 @@ place in that table some day; nothing of it is built.
 | A message, a yes or a no | who said it: in the message, in the plan, in the events. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
 | A phone | whose it is; it acts as this person and as nobody else, and only as long as the company lets them in (see 10) |
 | A subscription, a key of a model | who connected it. The work of nobody else runs on it, and nobody else changes it (see 6a) |
-| A voice | who connected it. Everybody here speaks with it; nobody else writes over it or takes it away |
+| A voice | who connected it. Everybody here speaks with it; nobody else writes over it or takes it away. There is room for one voice at an address of one's own, so the next person takes another way until it is removed |
+| A question, a decision, something to look at, what is kept "for me" | for whom it is. Nobody else reads, answers or keeps it (see 6c) |
 | The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route. What goes on to a project is Agenity's own short text (see 6b) |
 
-The author of a message is who asks, and never what the request says. Only a peer from outside that is registered here speaks under its own name.
+The author of a message is who asks, and never what the request says. Only a peer from outside that is registered here speaks under its own name. Only the first
+person registers one, because whoever is registered under a name gets what is written to it, and the name of an agent that is here counts for the agent.
 
 **6a. Subscriptions of different people are never pooled.** That is a rule of this product and of those who sell the subscriptions. Pattern: ownership checked at the
 one place where work gets its account, not at the places that ask for it (`internal/runtime/whose_work.go`).
@@ -89,6 +93,25 @@ did not order. A program for each person would separate them best, and cost the 
 project is read by all of them. So only the short text of Agenity goes on, marked as passed on by Agenity, and the goal of a project that begins from a conversation
 follows the same rule. The person reads in their conversation exactly what went out, and to whom.
 
+**6c. What an agent asks somebody is between the two.** The kinds of [0031](0031-each-kind-of-message-has-its-own-way.md) that need a person, or were decided for one, belong to one person:
+a question, a decision, and something to look at. What an agent has finished, a problem and an answer in the project are for everybody there. Pattern: ownership checked
+at the one place where rows and items are read, not in each view.
+
+- **To whom a question goes.** To whoever has written to the agent and waits for its answer. Else to the person who has ordered its work. When they are not here any more, to the first
+  person, so that no question goes to nobody.
+- Only they see it on Home and under "For you", only their number goes up and only their phone rings. Only they answer it, take the decision back, or keep what they were
+  shown. Whoever else asks for it by its ID gets the answer for one that there is not.
+- The others read a line in the project: there is a question, and for whom. Else a project would stand still, and nobody could say why. The sentence about how a project
+  stands says the same. The words are in no list, no search, no event and no message that anybody else can read, and Agenity itself knows them only in the
+  conversation of that person.
+- What somebody keeps "for me" is theirs alone, and the first person does not see it on the page either. It lies in the state folder of the installation, so whoever runs the computer
+  can read it there; its folder is named to nobody else. What is kept "for the project" goes to the project, which all read.
+- The first answer, which says at once what is known while an agent is at work, stands at the message of whoever asked. Agenity itself writes it only when it is in the
+  conversation of that person already: it does not leave somebody else for it. Else the daemon says in plain words what it knows.
+- When somebody is taken out, their open questions end, and the agent hears that nobody answers and asks again. A yes of theirs that no lead has noted yet does not hold.
+- **What stays open:** the terminal of an agent shows what the program prints, also what it asks and hears. Whoever is here may open it. An agent can also write into the team room what
+  somebody has told it; its instructions say that it does not, and nothing enforces that.
+
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for
 the words of another one. What agents write to Agenity while several people are here stands in a conversation of nobody, and what Agenity makes of it goes
@@ -113,7 +136,7 @@ are a weekend and a day; shorter would stop phones of people who do not open the
 | Repudiation | A message, a yes and a no carry the ID of who gave them, and the page shows the name. So do a rename, a stop, a new start, a hand-over and new instructions of an agent, and a change of the rules for all |
 | Information | The conversations with Agenity itself, and what goes on from them to a project (see 6b). A test asks every route as somebody else and looks for a word of them. A link is worth something to whoever has it: it is for one use, and the list shows who came in. The log never has a token or a code |
 | Denial of service | A token with an unknown key can make Agenity ask the issuer once in 30 seconds; the first one asks at once, and all who wait share its answer. Who has no subscription holds up nobody else. When the issuer is away, known keys count for a day more |
-| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. The first person can make a link for somebody and come in as them: each person sees their open browsers, and reads it when a new one came in. An agent runs on what belongs to whoever ordered its work, for whoever may write to it: people who share an Agenity trust each other with the projects |
+| Elevation | Only the first person lets somebody in or takes somebody out. Whoever is taken out loses their sessions, phones and links at that moment, and terminals and streams that are open end. The first person can make a link for somebody and come in as them: each person sees under "People" where they are signed in and with whose link, ends what is not theirs, and each of their browsers says it when another one has come in after it. Only the browser in which they have read that stops saying it, so whoever came in as them cannot take the word away. A browser says itself what it is called, so that is only a hint An agent runs on what belongs to whoever ordered its work, for whoever may write to it: people who share an Agenity trust each other with the projects |
 
 ## What follows
 
@@ -127,7 +150,7 @@ are a weekend and a day; shorter would stop phones of people who do not open the
 - A program inside a cluster that called Agenity past the gate is refused from then on.
 - To go back, set `AGENITY_AUTH_MODE=none`, or start the version before: it reads everything, knows one person again, and leaves the list as it is.
   **In the version before every connected phone speaks as the owner, also that of somebody else, and all subscriptions are in one pool again.** So take the phones and the
-  subscriptions of the others out first.
+  subscriptions of the others out first. What each of them was asked and has kept stands in one list there too.
 - At the update from a version that had all subscriptions in one pool nobody has said yet who connected which, so all are the first person's.
 - Somebody who came in by a link and later signs in with a company gets a new ID: Agenity cannot know that it is the same person. Their phones, their subscriptions and their
   conversation stay with the old one. They connect them once more, and the first person takes the old one out.
