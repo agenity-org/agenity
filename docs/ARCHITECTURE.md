@@ -345,6 +345,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
 | The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
+| The same as an earlier version of the server left it | `embedded-gitea-<version>/` | Only to go back to that version |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its

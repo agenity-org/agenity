@@ -1153,7 +1153,7 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	}
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
 	if err != nil {
-		return fallbackCwd, fmt.Errorf("embedded gitea: %w", err)
+		return fallbackCwd, err
 	}
 	dir := sandboxDir(s.rt.StateDir(), repoName)
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
@@ -1168,7 +1168,7 @@ func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, 
 	name := cmp.Or(repoNameFromCwd(cwd), "workspace")
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
 	if err != nil {
-		return "", fmt.Errorf("embedded gitea: %w", err)
+		return "", err
 	}
 	return info.CloneURLForRepo(name), nil
 }
