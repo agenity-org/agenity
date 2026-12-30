@@ -482,7 +482,7 @@
   .source-block textarea { border: none; border-top: 1px solid var(--border); border-radius: 0; margin: 0; }
   .source-block .row { padding: 0 0.7rem 0.7rem; }
   .add-row select { flex: 1; }
-  button.primary { background: var(--accent); color: #000; border: none; border-radius: 6px; padding: 0.45rem 1rem; font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--ground); border: none; border-radius: 6px; padding: 0.45rem 1rem; font-weight: 600; cursor: pointer; }
   button.primary:disabled { opacity: 0.4; cursor: not-allowed; }
   button.ghost { background: transparent; color: var(--fg-muted); border: 1px solid var(--border-strong); border-radius: 6px; padding: 0.45rem 0.95rem; cursor: pointer; }
   .err { color: var(--danger); margin-top: 0.6rem; }

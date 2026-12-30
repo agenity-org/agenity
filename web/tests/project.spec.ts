@@ -36,7 +36,7 @@ function team() {
   api.sessions = [agent('lead', { team: 'shop', repo_url, plan: { goal: 'A shop' } }), agent('builder', { team: 'shop', repo_url }), agent('reader', { team: 'shop' })];
   api.raci.shop = {
     team: 'shop', lead: 'lead', goal: 'Build the shop, with a basket and payment.',
-    who: [{ name: 'person' }, { name: 'lead', program: 'claude-code', model: 'claude-opus-5-6', leads: true }, { name: 'builder', program: 'opencode', model: 'deepseek/deepseek-flash' }, { name: 'reader', program: 'claude-code', model: 'claude-haiku-5-5' }],
+    who: [{ name: 'person' }, { name: 'lead', program: 'claude-code', model: 'claude-opus-5-6', model_name: 'Opus 5.6', leads: true }, { name: 'builder', program: 'opencode', model: 'deepseek/deepseek-flash', model_name: 'DeepSeek Flash' }, { name: 'reader', program: 'claude-code', model: 'claude-haiku-5-5' }],
     rows: [
       { role: 'product-owner', name: 'Product Owner', what: 'What is built', parts: { person: 'A', lead: 'R', reader: 'I' } },
       { role: 'tech-lead', name: 'Tech Lead', parts: { lead: 'AR', person: 'I' } },
@@ -93,7 +93,7 @@ for (const theme of ['light', 'dark']) {
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*claude-opus-5-6/s, /builder/, /reader/]);
+    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
     await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
     await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
     expect(await paleTexts(page, '.project')).toEqual([]);

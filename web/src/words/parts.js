@@ -1,6 +1,7 @@
 // What the parts of src/parts say themselves.
 export default {
   close: 'Close',
+  cancel: 'Cancel',
   send: 'Send',
   stop: 'Stop',
   tryAgain: 'Try again',
