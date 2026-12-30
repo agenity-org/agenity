@@ -111,10 +111,10 @@
 
   let asking = $state(null);   // { title, text, yes, danger?, onyes }: a question that stands open
 
-  async function act(name, kind) {
+  async function act(name, kind, anyway = false) {
     busy = kind; actionError = '';
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
-    actionError = await callAgent(name, kind);
+    actionError = await callAgent(name, kind, { anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, true); } }; } });
     busy = '';
   }
   function pick(kind) {

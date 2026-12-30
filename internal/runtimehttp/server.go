@@ -1321,6 +1321,7 @@ type beginAgent struct {
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
+	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 }
 
@@ -1395,6 +1396,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		// from the cwd-encoded path).
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
+		Anyway:  req.Anyway,
 		Goal:    req.Goal,
 		Skills:  req.Skills,
 		Carries: req.Roles,
@@ -1417,6 +1419,11 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if is := s.seenItself(); is != nil {
 			all["itself"] = is
 		}
+		if s.rt != nil {
+			if low := s.rt.MemoryIsLow(); low != "" {
+				all["memory_is_low"] = low
+			}
+		}
 		writeJSON(w, http.StatusOK, all)
 	case http.MethodPost:
 		var req beginAgent
@@ -1438,7 +1445,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": asks.Error(), "trust": asks.Folder})
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) {
 			refuse(w, err)
 			return
 		}
@@ -1499,7 +1506,7 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // a person has to sign in to Claude first, 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)):
 		return http.StatusConflict
 	case errors.Is(err, runtime.ErrNotSaved):
 		return http.StatusInternalServerError

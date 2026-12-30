@@ -22,6 +22,7 @@
   import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
   import Words from './Words.svelte';
@@ -125,7 +126,12 @@
   const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
   const off = $derived(!!session && isStopped(session));
   let starts = $state('');
-  async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); loadChats(); }
+  let asking = $state(null); // a question that stands open, as AskFirst wants it
+  async function start(all = {}) {
+    starts = 'Starting it …';
+    starts = await callAgent(name, 'start', { anyway: !!all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: true }); } }; } });
+    loadChats();
+  }
 
   const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
   const speaks = $derived(aloud.agent === name && !aloud.live);
@@ -196,6 +202,7 @@
     {:else if off}
       <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
+    {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
     {#if trouble}<p class="wrong" role="status">{trouble}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
       <p class="note" role="status">You are speaking with {fullTitle(chatOf(aloud.agent) ?? { name: aloud.agent })}. {#if aloud.live}<button type="button" onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>Speak here instead</button>{:else}<button type="button" onclick={() => aloud.stop()}>Stop</button>{/if}</p>

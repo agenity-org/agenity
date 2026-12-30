@@ -40,7 +40,7 @@ type place struct {
 
 var quickPace = pace{
 	steady: time.Minute, quiet: 40 * time.Millisecond, settle: 4 * time.Second,
-	pauses: []time.Duration{20 * time.Millisecond}, memory: 20 * time.Millisecond, grace: 20 * time.Millisecond,
+	pauses: []time.Duration{20 * time.Millisecond}, memory: 20 * time.Millisecond, grows: 20 * time.Millisecond, grace: 20 * time.Millisecond,
 }
 
 func newPlace(t *testing.T) *place {
@@ -81,7 +81,7 @@ done
 	}
 	p.t.Setenv("PATH", p.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r.pace = quickPace
-	r.memory = func() (int64, bool) { return 0, false }
+	r.memory = func() memoryLeft { return memoryLeft{} }
 	return r
 }
 
@@ -367,8 +367,8 @@ func TestTheyComeBackOneAfterAnother(t *testing.T) {
 	second := p.daemon()
 	second.pace.quiet, second.pace.settle = 2*time.Second, 10*time.Second // a start alone takes less, also on a busy machine
 	var mu sync.Mutex
-	free := int64(memoryForOne - 1)
-	second.memory = func() (int64, bool) { mu.Lock(); defer mu.Unlock(); return free, true }
+	free := int64(oneMore - 1)
+	second.memory = func() memoryLeft { mu.Lock(); defer mu.Unlock(); return memoryLeft{known: true, free: free} }
 	var at []time.Time
 	var order []string
 	second.AddSpawnHook(func(_ *session.Session, name string) {
@@ -388,7 +388,7 @@ func TestTheyComeBackOneAfterAnother(t *testing.T) {
 	bring(t, second)
 	until(t, "b waits for memory", func() bool {
 		b := waiting(second, "b")
-		return b != nil && b.State == stateWaiting && strings.Contains(b.Reason, "not enough memory") && b.NextTry != nil
+		return b != nil && b.State == stateWaiting && strings.Contains(b.Reason, "too small for one more agent") && b.NextTry != nil
 	})
 	if now := running(second); !slices.Equal(now, []string{"a"}) {
 		t.Errorf("%v run without memory, want one", now)
@@ -397,7 +397,7 @@ func TestTheyComeBackOneAfterAnother(t *testing.T) {
 		t.Error("two agents have the name b")
 	}
 	mu.Lock()
-	free = memoryForOne
+	free = oneMore
 	mu.Unlock()
 	until(t, "all are back", func() bool {
 		mu.Lock()
@@ -1809,7 +1809,7 @@ func TestACrashedAgentHoldsNobodyUp(t *testing.T) {
 	first := p.daemon()
 	p.start(first, SpawnSpec{Name: "a"})
 	second := p.daemon()
-	second.memory = func() (int64, bool) { return 0, true }
+	second.memory = func() memoryLeft { return memoryLeft{known: true} }
 	if err := second.LoadAgents(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -2116,11 +2116,11 @@ func TestFreeMemory(t *testing.T) {
 	root := t.TempDir()
 	const mib = 1 << 20
 	free := func(beside bool) int64 {
-		got, known := freeMemory(root, beside)
-		if !known {
+		got := freeMemory(root, beside)
+		if !got.known {
 			return -1
 		}
-		return got / mib
+		return got.free / mib
 	}
 	if got := free(true); got != -1 {
 		t.Errorf("without any numbers: %d", got)
@@ -2139,6 +2139,11 @@ func TestFreeMemory(t *testing.T) {
 	}
 	if got := free(false); got != 8000 {
 		t.Errorf("agents in their own containers: %d", got)
+	}
+	// After a clone most of it are files that were read twice; 100 MiB of them are programs that run.
+	write(t, filepath.Join(root, "sys/fs/cgroup/service/memory.stat"), fmt.Sprintf("anon 5\nfile_mapped %d\ninactive_file %d\nactive_file %d\n", 100*mib, 300*mib, 600*mib))
+	if got := free(true); got != 948 {
+		t.Errorf("with files that were read: %d", got)
 	}
 }
 

@@ -944,7 +944,7 @@ func (r *Runtime) startsNow(n *desired) {
 		case r.wake <- struct{}{}:
 		default:
 		}
-	} else if _, err := r.start(name, false); err != nil {
+	} else if _, err := r.StartNow(name, false, false); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 	}
 	r.wakeShifts()

@@ -191,3 +191,43 @@ func TestASavedTeamWithAStoppedMember(t *testing.T) {
 		t.Errorf("%d %s, and a is %+v", rec.Code, rec.Body, now)
 	}
 }
+
+// Without memory for one more agent a person reads what holds, whether they start a new one or one
+// that is stopped, and "anyway" counts only where nobody would be ended for it.
+func TestAPersonStartsOneWithoutMemory(t *testing.T) {
+	h := newHousehold(t)
+	h.asked("a", "crew", "code-reviewer")
+	h.asked("b", "crew", "code-reviewer")
+	call := func(do http.HandlerFunc, path string, body any, code int, anyway any) {
+		t.Helper()
+		rec := h.ask(do, http.MethodPost, "/api/v1/sessions"+path, body)
+		var got map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if rec.Code != code || got["anyway"] != anyway {
+			t.Errorf("%s %v: %d %s", path, body, rec.Code, rec.Body)
+		}
+		if says, _ := got["error"].(string); code == http.StatusConflict && !strings.HasPrefix(says, "This installation is too small for one more agent, because all its agents share one memory. One agent runs, and 50 MB of memory are left beside what it needs. One more needs 370 MB. Each agent can have a container of its own instead: ") {
+			t.Errorf("%s: the person reads %q", path, says)
+		}
+	}
+	one := func(name string, anyway bool) map[string]any {
+		return map[string]any{"name": name, "agent": "sovereign-shell", "team": "crew", "cwd": filepath.Join(h.repos, "a"), "anyway": anyway}
+	}
+	if err := h.rt.StopAndKeep("operator", "b"); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.SetFreeMemoryForTest(550<<20, 0)
+	call(h.person.sessionsRoot, "", one("c", false), http.StatusConflict, false)
+	call(h.person.sessionsRoot, "", one("c", true), http.StatusConflict, false)
+	call(h.person.sessionByName, "/b/start", nil, http.StatusConflict, false)
+	call(h.person.sessionByName, "/b/start?anyway=true", nil, http.StatusConflict, false)
+	call(h.person.sessionByName, "/b/start-fresh", nil, http.StatusConflict, false)
+	if b := h.agents()["b"]; b["coming_back"].(map[string]any)["state"] != "stopped" || h.agents()["c"] != nil {
+		t.Errorf("b is %v, c is %v", b, h.agents()["c"])
+	}
+	h.rt.SetFreeMemoryForTest(550<<20, 2<<30)
+	call(h.person.sessionsRoot, "", one("c", false), http.StatusConflict, true)
+	call(h.person.sessionByName, "/b/start", nil, http.StatusConflict, true)
+	call(h.person.sessionByName, "/b/start?anyway=true", nil, http.StatusOK, nil)
+	call(h.person.sessionsRoot, "", one("c", true), http.StatusCreated, nil)
+}

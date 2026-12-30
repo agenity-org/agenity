@@ -133,12 +133,13 @@
     await begin();
   });
   let trust = $state(''); // the folder whose settings the person has to allow first
+  let anyway = $state(false); // only memory is missing, and the person may start it all the same
   async function begin() {
     try {
       if (trust) await trustFolder(trust);
       trust = '';
-      await startLead(lead);
-    } catch (e) { trust = e.trust || trust; throw e; }
+      await startLead({ ...lead, anyway });
+    } catch (e) { trust = e.trust || trust; anyway = !!e.anyway; throw e; }
     const { name, team } = lead;
     close();
     onstarted(name, team);
@@ -235,7 +236,7 @@
       {:else if step === 'lead'}
         <p>{busy ? 'You are in the project. Your lead starts…' : 'You are in the project, and your lead has not started.'}</p>
         {#if error}<p class="err" role="alert">{error}</p>{/if}
-        <div class="row"><button class="yes" type="button" disabled={busy} onclick={() => run(begin)}>{trust ? 'Trust this folder and start' : 'Start it again'}</button></div>
+        <div class="row"><button class="yes" type="button" disabled={busy} onclick={() => run(begin)}>{trust ? 'Trust this folder and start' : anyway ? 'Start it anyway' : 'Start it again'}</button></div>
       {:else}
         {#if silent}<p class="err" role="alert">{silent}</p>{/if}
         {#if !projects.length && !silent}

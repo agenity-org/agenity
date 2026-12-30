@@ -66,6 +66,7 @@
 
   // ---- data state ----
   let sessions = $state([]);
+  let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
   let teams = $state([]);
   let memberships = $state([]);
   let events = $state([]);
@@ -206,6 +207,7 @@
       const first = noneSince === null;
       setItself(s.itself);
       sessions = s.sessions || [];
+      memoryLow = s.memory_is_low || '';
       if (opensOn) {
         // The Chat is where a person goes on when there is nothing in the view of last time.
         const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
@@ -1028,10 +1030,11 @@
   // the same as in its Details (lib/lifecycle.js), and its settings.
   let asking = $state(null);    // { title, text, yes, danger?, onyes }: a question that stands open
 
-  async function agentLifecycle(name, kind) {
+  async function agentLifecycle(name, kind, anyway = false) {
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
     notice = doing(kind, name);
-    flash((await callAgent(name, kind)) || done(kind, name));
+    const ask = (q) => { asking = { ...q, onyes: () => { asking = null; agentLifecycle(name, kind, true); } }; };
+    flash((await callAgent(name, kind, { anyway, ask })) || done(kind, name));
     refresh();
   }
 
@@ -1487,7 +1490,7 @@
     {/snippet}
     {#if !tight}{@render rail()}{/if}
     <div class="page">
-    <WsTopLine {silent} {sessions} onchanged={refresh} />
+    <WsTopLine {silent} {sessions} {memoryLow} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
     <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
 

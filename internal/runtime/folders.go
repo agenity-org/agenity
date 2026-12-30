@@ -144,8 +144,12 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	if spec.Skills == nil { // it named none, and not that it wants none
 		spec.Skills = r.skillsThatFit(spec)
 	}
-	spec.ByPerson = false
-	return r.Spawn(spec)
+	spec.ByPerson, spec.Anyway = false, false // what that costs the others only a person decides
+	info, s, err := r.Spawn(spec)
+	if no := (*NoMemory)(nil); errors.As(err, &no) {
+		err = r.goOnWithout(no, me.id)
+	}
+	return info, s, err
 }
 
 // folderForAgent is what a new agent gets when an agent with the folder own asks

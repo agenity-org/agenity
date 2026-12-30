@@ -47,13 +47,19 @@ const calls = { start: ['POST', '/start'], restart: ['POST', '/restart'], fresh:
 // sentence makes a sentence of what the daemon says.
 export const sentence = (text) => text && text[0].toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
 
-// callAgent does it. '' when it worked, else what went wrong, in words for the person.
-export async function callAgent(name, kind) {
+// callAgent does it. '' when it worked, else what went wrong, in words for the person. When only
+// memory is missing and nobody would be ended for it, `ask` gets the question for AskFirst; after a
+// yes the caller comes again with `anyway`.
+export async function callAgent(name, kind, { anyway = false, ask } = {}) {
   const [method, path] = calls[kind];
   try {
-    const r = await fetch(API + encodeURIComponent(name) + path, { method });
+    const r = await fetch(API + encodeURIComponent(name) + path + (anyway ? '?anyway=true' : ''), { method });
     if (r.ok) return '';
     const e = await r.json().catch(() => ({}));
+    if (e.anyway && ask) {
+      ask({ title: `Start ${name} anyway?`, text: sentence(e.error), yes: 'Start it anyway' });
+      return `${name} has not started.`;
+    }
     return sentence(e.error) || `This did not work (${r.status}). Try again.`;
   } catch {
     return 'No connection to Agenity. Try again.';

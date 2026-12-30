@@ -65,8 +65,9 @@ type Program struct {
 	Speaks []string `yaml:"speaks" json:"speaks"`
 	// AnySource: Agenity can give it the address of any source that offers what it speaks.
 	// Without it the program knows only the sources whose key it takes.
-	AnySource bool    `yaml:"any_source" json:"any_source,omitempty"`
-	Helpers   bool    `yaml:"helpers" json:"helpers"` // it starts helpers of its own
+	AnySource bool `yaml:"any_source" json:"any_source,omitempty"`
+	Helpers   bool `yaml:"helpers" json:"helpers"` // it starts helpers of its own
+	// MemoryMiB is what it comes to while it works, without the builds and tests that it starts.
 	MemoryMiB int     `yaml:"memory_mib" json:"memory_mib,omitempty"`
 	Hidden    bool    `yaml:"hidden" json:"hidden,omitempty"` // it can be started, and is not offered
 	Keys      []Key   `yaml:"keys" json:"-"`
