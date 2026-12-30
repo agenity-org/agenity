@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FlatList, Platform, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineNote, Round } from '../../../parts/basics';
+import { Offer } from '../../../parts/Offer';
 import { Face } from '../../../parts/Face';
 import { itself, loadChats, titleOf, useApp, type Chat } from '../../../store';
 import { styles } from '../../../theme';
@@ -33,7 +34,7 @@ export default function Chats() {
     <View style={{ flex: 1 }}>
       <FlatList
         data={all} keyExtractor={(c) => c.name} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 110 }}
-        ListHeaderComponent={LineNote} ItemSeparatorComponent={() => <View style={s.line} />}
+        ListHeaderComponent={<><LineNote /><Offer /></>} ItemSeparatorComponent={() => <View style={s.line} />}
         refreshControl={<RefreshControl refreshing={pulls} onRefresh={async () => { pull(true); await loadChats(); pull(false); }} />}
         ListEmptyComponent={chats ? <View style={s.none}><Text style={s.noneText}>There is nobody to talk with yet. Open Agenity on your computer and tell it what you want to get done.</Text></View> : undefined}
         renderItem={({ item }) => <One chat={item} onPress={() => router.push({ pathname: '/chat/[name]', params: { name: item.name } })} />}

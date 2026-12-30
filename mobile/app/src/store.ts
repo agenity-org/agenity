@@ -1,6 +1,8 @@
 // What the phone knows: how its line is, the chats and what was said in them. The screens read it
 // with a hook, and everything that asks Agenity goes through here.
 import { useSyncExternalStore } from 'react';
+import { closed } from './closed';
+import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
 import { safe } from './safe';
@@ -69,12 +71,14 @@ export function begin() {
   change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {} });
   open(connection);
   beat();
+  if (closed.can && liked.get().tells) closed.on(connection, liked.get().lock); // the phone may have ended it
 }
 function open(connection: string) {
   line.open(connection, {
     state(state, why) {
       change({ line: { state, why } });
       if (state === 'up') { loadChats().then(loadProjects); for (const name of looked.keys()) loadChat(name); sendAgain(); }
+      if (state === 'out') closed.off();
     },
     news(kind, data) {
       if (kind === 'chats') { loadChats(); for (const name of looked.keys()) loadChat(name); }
@@ -96,9 +100,35 @@ export async function connect(link: string, name: string) {
 export async function leave() {
   clearInterval(beats);
   line.close();
+  closed.off();
+  liked.set({ tells: undefined }); // the next Agenity is another one
   await safe.remove(CONNECTION);
   memory.forget();
   change({ ...NOTHING });
+}
+
+// ---- Messages while the app is closed ----
+
+/** Whether the app asks the person if it should tell them: once, when there is something to tell. */
+export const wouldTell = (chats: Chat[] | null, tells?: boolean) => closed.can && tells === undefined && !!chats?.some((c) => c.last);
+/** What is in the way comes as an error in words. */
+export async function tellMe(on: boolean) {
+  if (!on) {
+    closed.off();
+    liked.set({ tells: false });
+    ask('PUT', '/phone', { rings: false }).catch(() => {});
+    return;
+  }
+  if (!(await closed.may())) throw new Error('The phone does not let this app show notes. You can allow it in the settings of the phone, under Apps, Agenity.');
+  if (!(await ask<{ rings?: boolean }>('PUT', '/phone', { rings: true })).rings) throw new Error('Your Agenity is older than 0.35 and cannot do this yet. Update it first.');
+  closed.on(safe.get(CONNECTION)!, liked.get().lock);
+  liked.set({ tells: true });
+  closed.stayAwake();
+}
+/** With the lock on, a note says who has written and not what. */
+export function lockApp(on: boolean) {
+  liked.set({ lock: on });
+  if (closed.can && liked.get().tells) closed.on(safe.get(CONNECTION)!, on);
 }
 
 // ---- The chats ----
@@ -214,7 +244,11 @@ let beats: ReturnType<typeof setInterval> | undefined;
 function beat() { clearInterval(beats); beats = setInterval(() => { if (front && now.line.state === 'up') loadChats(); }, LOOK); }
 
 export function toFront() { front = true; if (now.phase === 'ready') { line.wake(); beat(); for (const name of looked.keys()) read(name); } }
-export function toBack() { front = false; clearInterval(beats); if (now.phase === 'ready') line.sleep(); }
+export function toBack() {
+  front = false;
+  clearInterval(beats);
+  if (now.phase === 'ready') line.sleep((now.chats ?? []).reduce((newest, c) => (c.last && Date.parse(c.last.at) > (Date.parse(newest) || 0) ? c.last.at : newest), ''));
+}
 export const wake = () => line.wake();
 
 const MOST = 60; // messages of a chat that are there before the line is

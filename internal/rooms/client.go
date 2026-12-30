@@ -54,7 +54,6 @@ type Room struct {
 }
 
 var asks = &http.Client{
-	Timeout: longest + 20*time.Second,
 	// Nobody but the hub that the person named is asked.
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -69,6 +68,17 @@ func CheckHub(address string) error {
 }
 
 func (r Room) ask(ctx context.Context, method, path string, send, out any) error {
+	return r.askFor(ctx, longest, method, path, send, out)
+}
+
+// Fresh lets go of the connections to the hub. After a change of the network they are dead, and
+// nobody would say so for minutes.
+func Fresh() { asks.CloseIdleConnections() }
+
+// askFor is ask for a question that the hub may leave open so long.
+func (r Room) askFor(parent context.Context, open time.Duration, method, path string, send, out any) error {
+	ctx, cancel := context.WithTimeout(parent, open+20*time.Second)
+	defer cancel()
 	var body []byte
 	if send != nil {
 		var err error
@@ -90,8 +100,8 @@ func (r Room) ask(ctx context.Context, method, path string, send, out any) error
 	req.Header = seen.Header
 	resp, err := asks.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if parent.Err() != nil {
+			return parent.Err()
 		}
 		var why *url.Error // it has the whole address, with the name of the room
 		if errors.As(err, &why) {
@@ -153,8 +163,18 @@ func (r Room) ice(ctx context.Context) (webrtcrtc.Config, error) {
 
 func (r Room) frames(ctx context.Context, wait time.Duration) ([]frame, error) {
 	var got frames
-	err := r.ask(ctx, http.MethodGet, fmt.Sprintf("/frames?wait=%d", int(wait.Seconds())), nil, &got)
+	err := r.askFor(ctx, wait, http.MethodGet, fmt.Sprintf("/frames?wait=%d", int(wait.Seconds())), nil, &got)
 	return got.Frames, err
+}
+
+// bell is the talk of a frame that says nothing but: come and look.
+const bell = "bell"
+
+// Rung waits until the owner rings, and says whether it did: after some minutes the hub answers
+// that nobody has. A guest that looks for the owner at the same time takes the bell away.
+func (r Room) Rung(ctx context.Context) (bool, error) {
+	got, err := r.frames(ctx, dozes)
+	return slices.ContainsFunc(got, func(f frame) bool { return f.Talk == bell }), err
 }
 
 // Dial opens a connection to the owner of the room. It goes from computer to computer, or
@@ -266,6 +286,12 @@ func (o *Owner) put(ctx context.Context) error {
 	defer o.mu.Unlock()
 	o.heard = now
 	return nil
+}
+
+// Ring tells a guest that there is something new for it. The hub sees that and nothing else. For a
+// guest that does not wait now the bell lies there for a minute and a half.
+func (o *Owner) Ring(ctx context.Context, guest string) error {
+	return o.room.ask(ctx, http.MethodPost, "/frames", frame{To: guest, Talk: bell, Payload: []byte("1")}, nil)
 }
 
 // told says whether the hub has heard the newest list.

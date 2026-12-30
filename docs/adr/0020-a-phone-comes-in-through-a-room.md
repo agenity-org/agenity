@@ -46,6 +46,6 @@ product; the page in a frame would not feel like an app, and has no safe place f
 
 - Without a hub no phone finds Agenity. `--hub-url` names one, the common one is there without it.
 - Whoever holds an unlocked phone talks in the person's name. The app can ask for the face, the finger or the code of the phone first.
-- The systems of the phones stop an app that is not on the screen, and its line with it. A message that comes then is seen when the app opens. A push
-  needs a server with the keys of Apple and Google and is a decision of its own.
+- The systems of the phones stop an app that is not on the screen, and its line with it. How an Android phone hears of a message all the same is in
+  [0022](0022-a-closed-phone-waits-for-a-bell.md). On an iPhone it is seen when the app opens.
 - Agenity and phone must both know the hub's rooms: an older hub answers with a sentence that says so.

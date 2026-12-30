@@ -12,7 +12,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 export type State = ReturnType<typeof usual>;
 export function usual() {
   return {
-    up: true, refuses: '', asked: [] as string[], named: '', read: {} as Record<string, string>,
+    up: true, refuses: '', asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
       { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
       { name: 'ada', team: 'bookshop', lead: true, unread: 1, last: { text: 'Shall the shipping cost be shown before the sign-in?', at: ago(2) } },
@@ -87,7 +87,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
       q.on('data', (d) => (body += d)).on('end', () => {
         const [, , , what, name, part] = path.split('/'), given = body ? JSON.parse(body) : {};
         if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
-        if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); state.named = given.name; } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
+        if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
         if (what === 'chats' && !name) return json(r, 200, { chats: state.chats });
         if (what === 'chats' && part === 'read') { state.read[name] = given.at; const c = state.chats.find((x) => x.name === name); if (c) c.unread = 0; return json(r, 200, { ok: true }); }
         if (what === 'chats' && q.method === 'POST') {
@@ -120,7 +120,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
     const wrong: string[] = [];
     page.on('pageerror', (e) => wrong.push(e.message));
     await use(async (path = '/') => {
-      await page.addInitScript(() => { if (!localStorage.getItem('left')) localStorage.setItem('connection', '{"connected":"test"}'); });
+      await page.addInitScript(() => { if (!localStorage.getItem('left')) { localStorage.setItem('connection', '{"connected":"test"}'); if (!localStorage.getItem('liked')) localStorage.setItem('liked', '{"tells":false}'); } });
       await page.goto(agenity.at + path);
       return page;
     });

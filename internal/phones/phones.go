@@ -66,6 +66,7 @@ type phone struct {
 	Key   string    `json:"key,omitempty"` // "" while the code waits
 	Added time.Time `json:"added,omitzero"`
 	Seen  time.Time `json:"seen,omitzero"`
+	Rings bool      `json:"rings,omitempty"` // it wants to hear of new messages while its app is closed
 
 	knock string // the name in the room of whoever has the code
 	until time.Time
@@ -343,6 +344,35 @@ func (p *Phones) Name(id, name string) error {
 		}
 	}
 	return nil
+}
+
+// Rings says whether a phone waits for the bell while its app is closed.
+func (p *Phones) Rings(id string, on bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, one := range p.kept.Phones {
+		if one.ID == id && one.Rings != on {
+			one.Rings = on
+			return p.saveLocked()
+		}
+	}
+	return nil
+}
+
+// Ring rings the phones that want it. What there is they ask for themselves, over their line. One
+// that does not hear it, because it is off or without a network, looks when it is back.
+func (p *Phones) Ring() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, one := range p.kept.Phones {
+		if one.Rings && one.Key != "" && p.owner != nil {
+			go func(owner *rooms.Owner, guest string) {
+				ctx, cancel := context.WithTimeout(p.ctx, 20*time.Second)
+				defer cancel()
+				_ = owner.Ring(ctx, guest)
+			}(p.owner, one.room())
+		}
+	}
 }
 
 // Remove lets a phone in no more, from this moment on. It says whether there was one.

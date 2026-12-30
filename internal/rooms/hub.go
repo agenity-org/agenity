@@ -36,6 +36,7 @@ const (
 	keepsShort = 45 * time.Second // the same when no room is left; an owner speaks every 25 seconds
 	keepsFrame = 90 * time.Second // that nobody fetches; who sent it has given up by then
 	longest    = 25 * time.Second // that a question waits for an answer
+	dozes      = 4 * time.Minute  // that a guest waits for the bell; many ways through the internet end after five
 )
 
 // What things cost beside the bytes in them, as measured and a little more.
@@ -461,7 +462,11 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 // take gives a key what came for it, and waits a while when that is nothing.
 func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	seconds, _ := strconv.Atoi(r.URL.Query().Get("wait"))
-	ctx, cancel := context.WithTimeout(r.Context(), min(time.Duration(max(seconds, 0))*time.Second, longest))
+	most := dozes
+	if a.owns() { // it has to be heard, or its room goes
+		most = longest
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), min(time.Duration(max(seconds, 0))*time.Second, most))
 	defer cancel()
 	for {
 		h.mu.Lock()

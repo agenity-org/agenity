@@ -2,11 +2,12 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { closed } from '../../../closed';
 import { liked, useLiked } from '../../../liked';
 import { languageName } from '../../../names';
 import { Card, Foot, Row, Title } from '../../../parts/basics';
 import { canLock, itsMe } from '../../../parts/Locked';
-import { ask, leave, useApp } from '../../../store';
+import { ask, leave, lockApp, tellMe, useApp } from '../../../store';
 import { styles } from '../../../theme';
 import { phoneVoice } from '../../../voice/phone';
 
@@ -25,7 +26,9 @@ export default function Settings() {
   useEffect(() => { if (line.state === 'up') ask<{ name: string; version: string }>('GET', '/phone').then(setAbout, () => {}); }, [line.state]);
   useEffect(() => { phoneVoice.voices().then((all) => setVoice(all.find((v) => v.id === is.voice)?.name ?? '')); }, [is.voice]);
 
-  async function lock(on: boolean) { if (await itsMe().catch(() => false)) liked.set({ lock: on }); }
+  async function lock(on: boolean) { if (await itsMe().catch(() => false)) lockApp(on); }
+  const [turns, setTurns] = useState(false), [wrong, setWrong] = useState('');
+  async function tell(on: boolean) { setTurns(true); setWrong(''); try { await tellMe(on); } catch (e) { setWrong(e instanceof Error ? e.message : String(e)); } setTurns(false); }
   function disconnect() {
     const go = async () => { await leave(); };
     if (Platform.OS === 'web') return void go();
@@ -40,6 +43,14 @@ export default function Settings() {
         <Row title="Disconnect this phone" bad onPress={disconnect} />
       </Card>
       <Foot>{line.state === 'away' ? line.why : 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, in the settings.'}</Foot>
+
+      {closed.can ? (
+        <>
+          <Title>Messages</Title>
+          <Card><Row first title="Tell me while the app is closed"><Switch value={!!is.tells} disabled={turns} onValueChange={tell} aria-label="Tell me while the app is closed" trackColor={{ true: s.c.blue }} /></Row></Card>
+          <Foot>{wrong || (is.lock ? 'The app is locked, so a note says who has written and not what.' : 'You can answer right in the note. The phone gets the message from your Agenity itself, and no push service hears of it.')}</Foot>
+        </>
+      ) : null}
 
       <Title>Voice</Title>
       <Card>

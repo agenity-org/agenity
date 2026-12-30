@@ -118,6 +118,38 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
   await expect(page.getByText('to kim')).toBeVisible();
 });
 
+test('the app asks once whether it tells what is new while it is closed', async ({ app, agenity, page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('begun')) { localStorage.setItem('begun', '1'); localStorage.setItem('liked', '{}'); } });
+  await app();
+  const does = () => page.evaluate(() => (globalThis as any).closedTest), offer = page.getByTestId('offer');
+  await expect(offer).toBeVisible();
+  agenity.state.old = true;
+  await offer.getByRole('button', { name: 'Yes, tell me' }).click();
+  await expect(offer.getByRole('alert')).toContainText('older than 0.35');
+  expect((await does()).on).toBeNull();
+  agenity.state.old = false;
+  await offer.getByRole('button', { name: 'Yes, tell me' }).click();
+  await expect(offer).toHaveCount(0);
+  expect(agenity.state.rings).toBe(true);
+  expect(await does()).toMatchObject({ on: { quiet: false }, awake: true });
+  await page.reload(); // it goes on after a start of the app
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(offer).toHaveCount(0);
+  expect((await does()).on).toEqual({ quiet: false });
+
+  await page.goto(agenity.at + '/settings');
+  const turn = page.getByRole('switch', { name: 'Tell me while the app is closed' });
+  await expect(turn).toBeChecked();
+  await turn.click();
+  await expect(turn).not.toBeChecked();
+  await expect.poll(() => agenity.state.rings).toBe(false);
+  expect((await does()).on).toBeNull();
+  await page.evaluate(() => { (globalThis as any).closedTest.may = false; });
+  await turn.click();
+  await expect(page.getByText('under Apps, Agenity')).toBeVisible();
+  await expect(turn).not.toBeChecked();
+});
+
 test.describe('aloud', () => {
   const says = (page: any, words: string) => page.evaluate((w: string) => (globalThis as any).phoneTest.heard(w, true), words);
   const said = (page: any) => page.evaluate(() => (globalThis as any).phoneTest.said as string[]);

@@ -1,11 +1,13 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/phones"
 )
@@ -52,6 +54,38 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 	})
 }
 
+// RingPhones rings the phones with a closed app when an agent has written to the person, until ctx
+// ends. What the person reads on the page at once does not ring.
+func (s *Server) RingPhones(ctx context.Context) {
+	news, quiet := s.transcripts.subscribe(allTeams)
+	defer quiet()
+	for last := time.Now(); ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-news:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(reads):
+		}
+		newest := last
+		for _, c := range s.chatList(ctx) {
+			if c.Unread > 0 && !c.Last.ByPerson && !c.Through && c.Last.At.After(newest) {
+				newest = c.Last.At
+			}
+		}
+		if newest.After(last) {
+			last = newest
+			s.Phones.Ring()
+		}
+	}
+}
+
+// reads is how long somebody has who looks at the page.
+var reads = 2 * time.Second
+
 // ForPhones is all that a phone can ask for, over its line. It has no way to the subscriptions,
 // the Git accounts, the terminals and the settings: who finds a phone finds none of these. What
 // is written there counts as the word of the person.
@@ -65,7 +99,10 @@ func (s *Server) ForPhones() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"name": is.Name, "version": Version})
 	})
 	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
-		var a struct{ Name string }
+		var a struct {
+			Name  string
+			Rings *bool // whether it wants the bell, see RingPhones
+		}
 		is, known := s.Phones.Asking(r.Context())
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&a); err != nil || !known {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "This cannot be read."})
@@ -74,7 +111,15 @@ func (s *Server) ForPhones() http.Handler {
 		if err := s.Phones.Name(is.ID, a.Name); err != nil {
 			fmt.Fprintf(os.Stderr, "[phones] a name cannot be noted: %v\n", err)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		said := map[string]any{"ok": true}
+		if a.Rings != nil {
+			if err := s.Phones.Rings(is.ID, *a.Rings); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Agenity cannot note that now."})
+				return
+			}
+			said["rings"] = *a.Rings // an Agenity before 0.35 says nothing about it
+		}
+		writeJSON(w, http.StatusOK, said)
 	})
 	mux.HandleFunc("GET /api/v1/chats", s.chats)
 	mux.HandleFunc("GET /api/v1/chats/{name}/messages", s.chatMessages)

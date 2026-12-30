@@ -33,11 +33,14 @@ type home struct {
 	url    string
 	breaks func()
 	news   chan string // is sent on the stream of the events
+
+	chats   atomic.Pointer[string]
+	written chan string // what the person has written into a chat
 }
 
 func newHome(t *testing.T) *home {
 	t.Helper()
-	h := &home{news: make(chan string, 8)}
+	h := &home{news: make(chan string, 8), written: make(chan string, 8)}
 	h.hub.Store(rooms.NewHub())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.hub.Load().ServeHTTP(w, r) }))
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
@@ -84,6 +87,7 @@ func (h *home) starts(t *testing.T) {
 			}
 		}
 	})
+	h.chatRoutes(mux)
 	go p.Serve(mux)
 }
 

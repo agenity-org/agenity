@@ -503,6 +503,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Phones = known
 			defer known.Close()
 			go known.Serve(rs.ForPhones())
+			go rs.RingPhones(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation
 		rs.OrgID = runFlagFederationOrgID

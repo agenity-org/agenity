@@ -115,6 +115,9 @@ func TestAgenityItselfStandsBetweenThePersonAndTheLeads(t *testing.T) {
 	// What the lead answers comes back the same way, until the person writes to it directly.
 	h.rt.HumanInbox("ann", "Done. 3 kinds, 4 euros each.")
 	h.hears("[ann, the lead of the project shop, tells the person] Done. 3 kinds, 4 euros each.")
+	if _, by := h.list(); !by["ann"].Through || by[runtime.Itself].Through {
+		t.Errorf("a phone would ring twice: %+v", by)
+	}
 	// Its answer is not the word of the person, whatever it says.
 	_, err = h.above.NewProject(t.Context(), "x", "a project", "")
 	h.cannot("the answer of a lead begins a project", "only the person begins a project", err)
@@ -126,6 +129,9 @@ func TestAgenityItselfStandsBetweenThePersonAndTheLeads(t *testing.T) {
 	h.ends("-")
 	h.writesTo("ann", "thank you")
 	h.rt.HumanInbox("ann", "You are welcome.")
+	if _, by := h.list(); by["ann"].Through {
+		t.Error("nobody would hear of what the lead says directly")
+	}
 	h.writesTo(runtime.Itself, "good night")
 	h.hears("good night")
 	if h.heard("welcome") {
