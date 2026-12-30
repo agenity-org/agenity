@@ -108,7 +108,7 @@ test('on a phone the five places are below, and More holds the others', async ({
   expect(Math.round(b.y + b.height)).toBe(780);
   for (const t of await places.all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await more(page);
-  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'About', 'Dark theme', 'Sign out']);
+  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
   await show(page, 'Agents');
   await expect(page.locator('.srow')).toHaveCount(2);
   await more(page, 'New work');
