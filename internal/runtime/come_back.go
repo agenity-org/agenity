@@ -192,9 +192,13 @@ func (d *desired) infoLocked() *SessionInfo {
 	if d.state == stateStopped {
 		halt = nil // it is stopped, and that is why it does not answer
 	}
+	repo := normalizeRepoURL(withoutPassword(d.spec.RepoURL))
+	if repo == "" && d.repo != nil { // of an agent that was started in a folder: without it a stopped project has no board
+		repo = *d.repo
+	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
-		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
+		Cwd: d.spec.Cwd, RepoURL: repo, CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		ComingBack: why, Halt: halt, Where: d.spec.Where,
