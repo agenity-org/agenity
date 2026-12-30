@@ -42,7 +42,7 @@ func withNow(schema map[string]any) map[string]any {
 
 func itsTools() []map[string]any {
 	return []map[string]any{
-		{"name": "agenity.projects", "description": "All projects at this moment: the goal, who works on it and for which roles, how far it is, and what the lead told the person last. Look here before you say anything about a project.", "inputSchema": words(nil)},
+		{"name": "agenity.projects", "description": "All projects at this moment: the goal, who works on it and for which roles, how far it is, and what the lead told the person last. A message of the person can bring the same in short, in its last line. Look here for what that does not say, and always when there is no such line.", "inputSchema": words(nil)},
 		{"name": "agenity.pass_on", "description": "Give an agent a message. The original words of whoever you do it for go along by themselves. An agent in the middle of a step gets it when the step ends.", "inputSchema": withNow(words(map[string]string{
 			"to":   "the name of the agent as agenity.projects gives it; the lead, unless the person named somebody else",
 			"text": "what is wanted, in short and complete sentences, without anything that nobody said",

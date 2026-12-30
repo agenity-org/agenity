@@ -153,7 +153,11 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 
 // chatRows are the messages between the person and one agent.
 func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
-	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, s.readSent(ctx))
+	return s.chatRowsOf(ctx, name, team, s.readSent(ctx))
+}
+
+func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
+	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
 	all := chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
