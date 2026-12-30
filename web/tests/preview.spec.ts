@@ -200,7 +200,7 @@ test('also a browser with its usual settings opens no connection for it', async 
   has({ 'index.html': hostile(at, api.url), 'style.html': '<link rel="stylesheet" href="ends.css"><p>styled</p>', 'ends.css': `p { color: red }</style><link rel="preconnect" href="${at}/css"><img src="${at}/css">`,
     'drawn.svg': `<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><foreignObject width="90" height="90"><html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="preconnect" href="${at}/svg"/></head><body><img src="${at}/svg"/></body></html></foreignObject></svg>`,
     'mutation.html': `<svg><style><!--</style><link rel="preconnect" href="${at}/a">--></style></svg><math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;link rel=preconnect href=${at}/b&gt;"><noembed><link rel=preconnect href=${at}/c></noembed><noscript><p title="</noscript><link rel=preconnect href=${at}/d><a href=${at}/e>e</a>"></p></noscript>` });
-  const runs = spawn(program, ['--headless=new', '--no-sandbox', '--no-first-run', `--user-data-dir=${home}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+  const runs = spawn(program, ['--headless=new', '--no-sandbox', '--no-first-run', `--user-data-dir=${home}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore', detached: true });
   let browser: Browser | undefined;
   try {
     await expect.poll(() => existsSync(join(home, 'DevToolsActivePort')), soon).toBe(true);
@@ -221,9 +221,10 @@ test('also a browser with its usual settings opens no connection for it', async 
   } finally {
     await browser?.close().catch(() => {});
     const over = new Promise((done) => runs.on('exit', done));
-    runs.kill();
+    // With the programs that it started: one of them writes into the folder for a moment longer.
+    process.kill(-runs.pid!, 'SIGKILL');
     await over;
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await expect.poll(() => { try { rmSync(home, { recursive: true, force: true }); return 'gone'; } catch (e) { return String(e); } }, soon).toBe('gone');
   }
 });
 
