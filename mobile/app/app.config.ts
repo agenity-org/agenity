@@ -48,7 +48,8 @@ const config: ExpoConfig = {
   plugins: [
     'expo-router',
     ['expo-splash-screen', { image: './assets/icon-front.png', imageWidth: 132, backgroundColor: '#2a63e0', dark: { backgroundColor: LOOK.dark } }],
-    ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: false }],
+    // With false here the text of the next line goes too, and iOS ends an app that opens the microphone without one.
+    ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: MICROPHONE }],
     ['expo-speech-recognition', { microphonePermission: MICROPHONE, speechRecognitionPermission: SPEECH }],
     ['expo-local-authentication', { faceIDPermission: FACE }],
     ['expo-secure-store', { configureAndroidBackup: false, faceIDPermission: FACE }],
