@@ -1,8 +1,10 @@
-// The frame of the page: the bar with the views, the menu, the settings. The answers of the daemon are made up.
+// The frame of the page (docs/adr/0034): the places and their addresses, on a computer and on a phone, the arrangements side by side, More with the
+// settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, inPane, menu, openSettings, view } from './page';
+import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, settings, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
+import { ticket } from './tickets';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -16,135 +18,308 @@ test.afterEach(async () => {
   await api.close();
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
-async function open(page: Page, theme = 'light', phone = false) {
+async function open(page: Page, { theme = 'light', phone = false, to = '' } = {}) {
   if (phone) await page.setViewportSize({ width: 390, height: 780 });
-  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
-  await page.goto(api.url + '/app/');
+  await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); if (!localStorage.getItem('chepherd-theme')) localStorage.setItem('chepherd-theme', t); }, theme);
+  await page.goto(api.url + '/app/' + to);
   await bar(page).waitFor();
 }
-const names = (page: Page) => page.getByRole('tablist', { name: 'Views' }).getByRole('tab');
-const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
+const content = (page: Page) => page.locator('#content');
+const lit = (page: Page) => bar(page).locator('[aria-current="page"]');
 
-test('the views stand on the left, for every day first, and the keys go through them', async ({ page }) => {
+test('the places stand at the left, the way back and a reload lead where one was, and the keys go through them', async ({ page }) => {
   await open(page);
-  await expect(names(page)).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Board', 'Agents', 'Terminal', 'Changes'].map((name) => new RegExp(`^\\s*${name}\\s*$`)));
-  await expect(view(page, 'Home')).toHaveAttribute('aria-selected', 'true');
-  await view(page, 'Chat').focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(view(page, 'Project')).toBeFocused();
+  await expect(bar(page).locator('a, button')).toHaveText(['Agenity', 'Home', 'State', 'Board', 'Team', 'Library', 'New work', 'Projects', 'More']);
+  await expect(lit(page)).toHaveText('Home');
+  await expect(beside(page)).toBeVisible(); // the conversation stands beside every place
+  await place(page, 'State').focus();
   await page.keyboard.press('Enter');
-  await expect(view(page, 'Project')).toHaveAttribute('aria-selected', 'true');
-  // Only the signs: the names are still there for who does not see them, and it stays so.
-  await page.getByRole('button', { name: 'Only the signs' }).click();
-  expect((await bar(page).boundingBox())!.width).toBeLessThan(70);
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Show the names' })).toBeVisible();
-  await view(page, 'Board').click();
+  await expect(page.getByTestId('project-page')).toBeVisible();
+  await expect(page).toHaveTitle('State · shop · Agenity');
+  await page.keyboard.press('Tab'); // the next name: nothing takes the keyboard away
+  await expect(place(page, 'Board')).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('board')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('board')).toBeVisible();
+  await expect(lit(page)).toHaveText('Board');
+  await page.goBack();
+  await expect(page.getByTestId('project-page')).toBeVisible();
+  await page.goBack();
+  await expect(lit(page)).toHaveText('Home');
+  for (const [key, name] of [['4', 'Team'], ['3', 'Board'], ['5', 'Library'], ['2', 'State'], ['1', 'Home']]) {
+    await page.keyboard.press(`Control+${key}`);
+    await expect(lit(page)).toHaveText(name);
+  }
 });
 
-test('a view can be added, named, deleted, and the usual ones come back', async ({ page }) => {
+test('an arrangement can be added, named, deleted, and the usual ones come back', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: 'Add a view' }).click();
-  await expect(names(page)).toHaveCount(9);
-  await names(page).last().dblclick();
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.type('Mine');
-  await page.keyboard.press('Enter');
-  await expect(names(page).last()).toHaveText('Mine');
-  await view(page, 'Board').click({ button: 'right' });
+  await show(page, 'Agents');
+  expect(await arrangements(page)).toEqual(['Agents', 'Terminal', 'Changes']);
+  await arrangement(page).click();
+  await page.getByRole('menuitem', { name: 'New one' }).click();
+  await expect(arrangement(page)).toContainText('Arrangement 4');
+  await page.getByRole('button', { name: 'More for Arrangement 4' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const name = page.getByRole('textbox', { name: 'Name of the view' });
+  await expect(name).toBeFocused();
+  await name.fill('Mine');
+  await name.press('Enter');
+  await expect(arrangement(page)).toContainText('Mine');
+  await expect(page).toHaveURL(/#\/watch\/mine$/);
+  await arrange(page, 'Changes');
+  await page.getByRole('button', { name: 'More for Changes' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await expect(view(page, 'Board')).toHaveCount(0);
-  await menu(page, 'The usual views');
-  await expect(view(page, 'Board')).toHaveCount(1);
-  await expect(view(page, 'Mine')).toHaveCount(1); // what a person made stays
+  expect(await arrangements(page)).toEqual(['Agents', 'Terminal', 'Mine']);
+  await arrangement(page).click();
+  await page.getByRole('menuitem', { name: 'The usual views' }).click();
+  const all = await arrangements(page);
+  expect(all).toHaveLength(4);
+  expect(all).toEqual(expect.arrayContaining(['Changes', 'Mine'])); // what a person made stays
 });
 
-test('what a person had before 0.32 stands in the new order, with what they changed', async ({ page }) => {
+test('what a person had before 0.32 is left as they changed it, and what is a place now is no arrangement', async ({ page }) => {
   const pane = (widget: string) => ({ kind: 'leaf', id: widget, widget, config: {} });
   const two = (kind: string, a: object, b: object) => ({ kind, id: kind + Math.random(), ratio: 0.3, a, b });
   const old = [
     { id: 'a', name: 'Chat', layout: pane('chat') }, { id: 'b', name: 'Work', layout: two('h', pane('sessions'), pane('inspector')) },
     { id: 'c', name: 'Team room', layout: two('h', pane('sessions'), pane('transcript')) }, { id: 'd', name: 'Board', layout: two('h', pane('kanban'), pane('sessions')) },
-    { id: 'e', name: 'My corner', layout: pane('events') },
+    { id: 'e', name: 'My corner', layout: pane('events') }, { id: 'f', name: 'Whom', layout: two('h', pane('mesh'), pane('tasks')) },
   ];
   await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; for (const k of ['changes', 'project', 'chat']) localStorage.setItem(`ws-${k}-tab`, 'added'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify(old));
   await open(page);
-  await expect(names(page)).toHaveText(['Home', 'Chat', 'Team room', 'Board', 'Agents', 'My corner']);
-  await view(page, 'Team room').click();
-  await expect(page.locator('.leaf')).toHaveCount(1); // nobody had changed it
-  await view(page, 'Board').click();
+  await show(page, 'Team room'); // nobody had changed it: it is the place of that name
+  await expect(page.getByTestId('team-transcript')).toBeVisible();
+  await show(page, 'My corner');
+  expect(await arrangements(page)).toEqual(['Agents', 'Board', 'My corner', 'Whom']);
+  await arrange(page, 'Board');
   await expect(page.locator('.leaf')).toHaveCount(2); // the person's own arrangement
+  await arrange(page, 'Whom'); // two panes that are gone show the nearest to them
+  await expect(page.locator('.srow')).toHaveCount(2);
+  await expect(page.getByTestId('team-transcript')).toBeVisible();
 });
 
-test('on a phone the views are below, and the menu holds the others', async ({ page }) => {
-  await open(page, 'light', true);
-  await expect(names(page)).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Board']);
+test('on a phone the five places are below, and More holds the others', async ({ page }) => {
+  await open(page, { phone: true });
+  const places = bar(page).getByRole('link');
+  await expect(places).toHaveText(['Home', 'Board', 'Talk', 'Team', 'Library']);
   const b = (await bar(page).boundingBox())!;
   expect(Math.round(b.y + b.height)).toBe(780);
-  for (const t of await names(page).all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await menu(page, 'Agents');
+  for (const t of await places.all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await more(page);
+  await expect(settings(page).locator('.nav-item')).toHaveText(['New work', 'State', 'Projects', 'Team room', 'Appearance', 'Voice', 'Accounts', 'Phones', 'Costs and limits', 'All agents', 'Roles', 'Skills', 'Project rules', 'Checks', 'About', 'Dark theme', 'Sign out']);
+  await show(page, 'Agents');
   await expect(page.locator('.srow')).toHaveCount(2);
-  await menu(page, 'New work');
+  await more(page, 'New work');
   await expect(page.getByTestId('ws-start')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test('a phone opens on the Chat when the view of last time has nothing to show', async ({ page }, info) => {
-  const last = async (name: string) => { // opened, and then the page is loaded again
-    if (await view(page, name).count()) await view(page, name).click(); else await menu(page, name);
-    await expect(page.getByTestId('chat')).toHaveCount(0);
-    await page.reload();
-    await bar(page).waitFor();
-  };
-  await open(page, 'light', true);
-  // There is something to see: the page stays where the person was.
-  await last('Terminal');
-  await expect(page.locator('.leaf .agent-pill')).toContainText('ann');
-  await last('Board');
+test('nothing moves in the list at the left when Talk comes and goes, and a choice of a project is as wide as its name', async ({ page }) => {
+  api.sessions.push(agent('cem', { team: 'blog', plan: { goal: 'A blog' } }));
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page);
+  const where = () => page.locator('nav.rail > a').evaluateAll((all) => Object.fromEntries(all.map((a) => [a.textContent!.trim(), a.getBoundingClientRect().top]).filter(([n]) => ['Home', 'State', 'Board', 'Team', 'Library'].includes(n as string))));
+  const before = await where();
+  expect(Object.keys(before)).toHaveLength(5);
+  await expect(place(page, 'Talk')).toHaveCount(0);
+  await go(page, 'Team');
+  await content(page).getByRole('link', { name: 'Side by side' }).click();
+  await expect(place(page, 'Talk')).toBeVisible();
+  expect(await where()).toEqual(before);
+  for (const to of ['#/board', '#/']) {
+    await page.goto(`${api.url}/app/?project=shop${to}`);
+    const choice = content(page).getByRole('combobox', { name: 'Project' });
+    await expect(choice).toBeVisible();
+    expect((await choice.boundingBox())!.width, to).toBeLessThan(110); // "All projects" needs 122
+  }
+});
+
+test('on a phone each of the five is one tap away from anywhere, and shows what it is for', async ({ page }) => {
+  api.itself = { state: 'works' };
+  api.tells('ann', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop'], at: new Date().toISOString() });
+  await open(page, { phone: true });
+  const says: [string, () => Promise<unknown>][] = [
+    ['Home', async () => { await expect(page.getByTestId('home-says')).toBeInViewport(); await expect(page.getByTestId('question').getByRole('button', { name: 'The one of the shop' })).toBeInViewport(); }], // how far it is, and what waits for the person
+    ['Board', () => expect(page.getByText('The first issue')).toBeInViewport()],
+    ['Talk', () => expect(page.getByTestId('chat-box')).toBeInViewport()],
+    ['Team', () => expect(page.locator('.term-pane')).toBeInViewport()], // the terminal of the agent one looked at last
+    ['Library', () => expect(content(page).getByRole('heading', { name: 'Library', exact: true })).toBeInViewport()],
+  ];
+  for (const from of ['#/', '#/state', '#/board', '#/talk/ann', '#/team', '#/agent/ben/files', '#/watch/terminal', '#/library', '#/settings/roles', '#/projects', '#/room']) {
+    for (const [name, shows] of says) {
+      await page.evaluate((h) => { location.hash = h; }, from);
+      await expect(bar(page)).toBeVisible();
+      const inside = from !== '#/' && !!(await place(page, name).getAttribute('aria-current')); // one is there already: then to its beginning
+      await place(page, name).click();
+      if (inside && name === 'Talk') await expect(page.getByTestId('chat-row')).toHaveCount(3);
+      else if (inside && name === 'Team') await expect(page.getByTestId('agent')).toHaveCount(2);
+      else await shows();
+      if (name === 'Team' && !inside) for (const one of ['ben', 'ann']) { // each other terminal is one more tap away
+        await page.getByTestId('agents-strip').getByRole('link', { name: one }).click();
+        await expect(page.locator(`.term-pane[data-agent="${one}"]`)).toBeInViewport();
+      }
+    }
+  }
+});
+
+test('a phone opens where the person was, and with Agenity itself when it is alone', async ({ page }, info) => {
+  const again = async (to: string) => { await page.goto(api.url + '/favicon.svg'); await page.goto(api.url + '/app/' + to); await bar(page).waitFor(); };
+  await open(page, { phone: true });
+  await expect(lit(page)).toHaveText('Home');
+  await show(page, 'Board');
+  await page.reload();
   await expect(page.getByText('The first issue')).toBeVisible();
 
-  // The agents have stopped, and a terminal has nobody to show.
+  // The agents have stopped. What has its place in the address stays, says so, and there they are started again.
   api.sessions = api.sessions.map((s) => ({ ...s, live: false, coming_back: { state: 'stopped' } }));
-  for (const name of ['Terminal', 'Changes']) {
-    await last(name);
-    await expect(page.getByTestId('chat'), name).toBeVisible();
-  }
-  await expect(view(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
-  await page.screenshot({ path: info.outputPath('phone-opens.png') });
-  await last('Agents'); // it lists them, and there they are started again
-  await expect(page.locator('.srow')).toHaveCount(2);
+  await again('#/team');
+  await expect(page.getByTestId('agent')).toHaveCount(2);
+  await expect(page.getByTestId('agent').first()).toContainText('Stopped');
+  await page.getByRole('button', { name: 'More for ann' }).click();
+  await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
+  await expect.poll(() => api.calls).toContain('POST /api/v1/sessions/ann/start');
 
-  // Nobody is there any more but Agenity itself.
+  // Nobody is there any more but Agenity itself: one speaks with it.
   api.sessions = [];
   api.itself = {};
-  for (const name of ['Agents', 'Project', 'Board', 'Team room']) {
-    await last(name);
-    await expect(page.getByTestId('chat'), name).toBeVisible();
-  }
-  // Who asks for a view by its address or in the bar gets it.
-  await page.goto(api.url + '/favicon.svg');
-  await page.goto(api.url + '/app/#project');
-  await expect(page.getByTestId('project-page')).toBeVisible();
+  await again('');
+  await expect(page.getByTestId('chat-box')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('phone-opens.png') });
+  // Who asks for a place by its address or in the bar gets it.
+  await again('#project');
+  await expect(content(page)).toHaveAttribute('data-place', 'state');
+  await expect(content(page)).toContainText('There is no project yet');
+  await go(page, 'Home');
+  await expect(content(page)).toHaveAttribute('data-place', 'home');
   // A wide page stays where it was.
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.reload();
-  await expect(page.getByTestId('project-page')).toBeVisible();
+  await again('');
+  await expect(lit(page)).toHaveText('Home');
   await page.waitForTimeout(1000);
-  await expect(page.getByTestId('project-page')).toBeVisible();
+  await expect(lit(page)).toHaveText('Home');
+});
+
+test('an old address leads to where the same stands now', async ({ page }) => {
+  await open(page);
+  for (const [old, now, what] of [['#mesh', '#/team', 'team'], ['#tasks', '#/team', 'team'], ['#team-room', '#/room', 'room'], ['#chat', '#/talk', 'talk'], ['#terminal', '#/watch/terminal', 'watch'], ['#/board/7/x', '#/board', 'board'], ['?settings=roles', '#/settings/roles', 'settings']]) {
+    await page.goto(api.url + '/favicon.svg');
+    await page.goto(api.url + '/app/' + old);
+    await expect(content(page), old).toHaveAttribute('data-place', what);
+    expect(new URL(page.url()).hash, old).toBe(now);
+  }
+});
+
+test('the project stands in the address, holds for each place, and the way back leads to the one before', async ({ page }) => {
+  api.sessions.push(agent('cem', { team: 'blog', repo_url: 'https://github.com/example/blog' }));
+  await open(page, { to: '?project=shop#/board' });
+  const choice = content(page).getByLabel('Project', { exact: true });
+  await expect(choice).toHaveValue('shop');
+  await choice.selectOption('blog');
+  await expect(page).toHaveURL(/\?project=blog#\/board$/);
+  await place(page, 'State').click();
+  await expect(content(page).getByLabel('Project', { exact: true })).toHaveValue('blog');
+  await bar(page).getByRole('group', { name: 'Projects' }).getByRole('link', { name: 'shop' }).click();
+  await expect(page).toHaveURL(/\?project=shop#\/state$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\?project=blog#\/state$/);
+  await expect(content(page).getByLabel('Project', { exact: true })).toHaveValue('blog');
+  await page.reload();
+  await expect(content(page).getByLabel('Project', { exact: true })).toHaveValue('blog');
+});
+
+test('who goes back finds a long page as far down as they left it', async ({ page }) => {
+  api.sessions = Array.from({ length: 30 }, (_, i) => agent(`a${String(i).padStart(2, '0')}`, { team: 'shop', repo_url: 'https://github.com/example/app' }));
+  await open(page, { to: '#/team' });
+  const one = page.getByTestId('agent').filter({ hasText: 'a20' }), list = page.locator('[data-place="team"] .team');
+  await one.scrollIntoViewIfNeeded();
+  const down = await list.evaluate((e) => Math.round(e.scrollTop));
+  expect(down).toBeGreaterThan(500);
+  await one.getByRole('link', { name: 'Watch' }).click();
+  await expect(page.locator('.term-pane[data-agent="a20"]')).toBeVisible();
+  await page.goBack();
+  await expect(one).toBeInViewport();
+  expect(Math.abs(await list.evaluate((e) => Math.round(e.scrollTop)) - down)).toBeLessThan(3);
+  await place(page, 'Board').click();
+  await place(page, 'Team').click(); // not the way back: it begins at the top
+  await expect(page.getByTestId('agent').first()).toBeInViewport();
+});
+
+test('new work lies over the place, and Escape, the way back and its button lead there again', async ({ page }) => {
+  await open(page, { to: '#/board' });
+  const sheet = page.getByRole('dialog', { name: 'New work' }), button = bar(page).getByRole('button', { name: 'New work' });
+  for (const away of [() => page.keyboard.press('Escape'), () => page.goBack(), () => sheet.getByRole('button', { name: 'Close' }).click()]) {
+    await button.click();
+    await expect(sheet).toBeVisible();
+    await expect(page).toHaveURL(/#\/new$/);
+    await away();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/board$/);
+    await expect(page.getByTestId('board')).toBeVisible();
+    await expect(button).toBeFocused();
+  }
+  await page.goto(api.url + '/favicon.svg');
+  await page.goto(api.url + '/app/#/new'); // by its address: below it is Home
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(lit(page)).toHaveText('Home');
+});
+
+test('at an agent stands who asked it for what, and what still waits for an answer', async ({ page }) => {
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  api.tasks = [
+    { id: 't2', from: 'ann', to: 'ben', text: 'Please try the page <b>on a phone</b>.', answered: false, createdAt: at(5) },
+    { id: 't1', from: 'ann', to: 'ben', text: 'Is the price right?', answered: true, createdAt: at(90) },
+    { id: 't0', from: 'ben', to: 'ann', text: 'Not for ben', answered: false, createdAt: at(95) },
+  ];
+  await open(page, { to: '#/agent/ben/about' });
+  const asked = page.getByRole('region', { name: 'What other agents wrote to it' });
+  await expect(asked.locator('details')).toHaveText([/ann.*No answer yet.*Please try the page <b>on a phone<\/b>\./s, /ann.*Answered.*Is the price right\?/s]);
+  await expect(asked).not.toContainText('Not for ben');
+});
+
+test('the messages that name a ticket are one tap from its sheet, wherever it lies', async ({ page }) => {
+  api.board = { server: 'GitHub', cards: [ticket(7, 'The order page', 'work')] };
+  await page.route('**/api/v1/teams/shop/ticket-mentions', (r) => r.fulfill({ json: { '#7': 2 } }));
+  await open(page, { to: '#/team' });
+  await page.evaluate(() => { location.href = '/app/?project=shop#/ticket/7'; });
+  await page.getByRole('dialog', { name: 'The order page' }).getByRole('button', { name: '2 messages in the team room name it' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/room\/7$/);
+  await expect(page.getByTestId('transcript-filter-chip')).toContainText('Only what names #7');
+  await page.getByRole('button', { name: 'Show all messages' }).click();
+  await expect(page).toHaveURL(/#\/room$/);
+  await expect(page.getByTestId('transcript-filter-chip')).toHaveCount(0);
 });
 
 test('on a phone the settings are a list, and each section has the whole screen', async ({ page }) => {
-  await open(page, 'dark', true);
+  await open(page, { theme: 'dark', phone: true });
   await openSettings(page);
-  await expect(settings(page).getByRole('button', { name: 'Roles' })).toBeVisible();
+  await expect(settings(page).getByRole('link', { name: 'Roles' })).toBeVisible();
   await expect(settings(page).getByRole('heading', { name: 'Appearance' })).toBeHidden();
-  await settings(page).getByRole('button', { name: 'Appearance' }).click();
+  await settings(page).getByRole('link', { name: 'Appearance' }).click();
   await expect(settings(page).getByRole('heading', { name: 'Appearance' })).toBeVisible();
-  await expect(settings(page).getByRole('button', { name: 'Roles' })).toBeHidden();
-  await settings(page).getByRole('button', { name: 'Settings', exact: true }).click();
-  await settings(page).getByRole('button', { name: 'Close the settings' }).click();
+  await expect(settings(page).getByRole('link', { name: 'Roles' })).toBeHidden();
+  await settings(page).getByRole('link', { name: 'More', exact: true }).click();
+  await expect(settings(page).getByRole('link', { name: 'Roles' })).toBeVisible();
+  await go(page, 'Home');
   await expect(settings(page)).toHaveCount(0);
+});
+
+test('the look and the size of the letters hold everywhere, also after a reload', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await settings(page).getByRole('button', { name: 'Dark theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const height = () => place(page, 'Board').locator('span').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  const before = await height();
+  await settings(page).getByRole('button', { name: 'Larger text', exact: true }).click();
+  await settings(page).getByRole('button', { name: 'Larger text', exact: true }).click();
+  await expect.poll(height).toBeCloseTo(before * 1.2, 1);
+  await page.reload();
+  await expect.poll(height).toBeCloseTo(before * 1.2, 1);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('a role takes and gives up a skill, and a refusal is said', async ({ page }) => {
@@ -183,17 +358,24 @@ test('the rules of a project are read, changed and saved', async ({ page }) => {
   expect(rules).toBe('Ask before you change a price.');
 });
 
-for (const theme of ['light', 'dark']) test(`every view and every section can be read, ${theme}`, async ({ page }) => {
+for (const theme of ['light', 'dark']) test(`every place and every section can be read, ${theme}`, async ({ page }) => {
   test.slow();
-  await open(page, theme);
-  for (const t of await names(page).all()) { await t.click(); await page.mouse.move(700, 5); await page.waitForTimeout(250); for (const part of ['.rail', '.page']) expect(await paleTexts(page, part), await t.innerText()).toEqual([]); }
+  api.itself = { state: 'works' };
+  await open(page, { theme });
+  const PLACES = ['#/', '#/state', '#/board', '#/team', '#/library', '#/projects', '#/talk', '#/talk/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
+  for (const to of PLACES) {
+    await page.evaluate((h) => { location.hash = h; }, to);
+    await page.mouse.move(700, 5);
+    await page.waitForTimeout(300);
+    expect(await paleTexts(page, '.frame'), to).toEqual([]);
+  }
   await openSettings(page);
-  for (const part of await settings(page).locator('.nav-item').all()) { await part.click(); await page.waitForTimeout(250); expect(await paleTexts(page, '.settings-overlay'), await part.innerText()).toEqual([]); }
+  for (const part of await settings(page).locator('a.nav-item').all()) { await part.click(); await page.waitForTimeout(250); expect(await paleTexts(page, '.settings'), await part.innerText()).toEqual([]); }
 });
 
 test('a pane has one menu, and the last one of a view cannot be closed', async ({ page }) => {
   await open(page);
-  await view(page, 'Terminal').click();
+  await show(page, 'Terminal');
   await expect(page.locator('.leaf')).toHaveCount(2);
   await inPane(page.locator('.leaf').first(), 'Close pane');
   await expect(page.locator('.leaf')).toHaveCount(1);
@@ -201,13 +383,13 @@ test('a pane has one menu, and the last one of a view cannot be closed', async (
   await expect(page.getByRole('menuitem', { name: 'Close pane' })).toBeDisabled();
 });
 
-test('while it is set up for the first time, the bar has no views', async ({ page }) => {
+test('while it is set up for the first time, the bar has no places', async ({ page }) => {
   api.sessions = [];
   api.isNew = true;
   api.providers = [];
   await open(page);
   await expect(page.getByTestId('setup')).toBeVisible();
-  await expect(names(page)).toHaveCount(0);
+  for (const name of ['Home', 'State', 'Board', 'Team', 'Library']) await expect(place(page, name)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New work' })).toHaveCount(0);
   await openSettings(page); // these are there from the beginning
   await expect(settings(page)).toBeVisible();
@@ -221,15 +403,14 @@ for (const phone of [false, true]) {
     api.claude = [{ id: 'c1', label: 'my account' }];
     api.chosen.finished = true;
     api.itself = { state: 'works' };
-    await open(page, 'light', phone);
+    await open(page, { phone });
     await expect(page.getByTestId('chat-box')).toBeVisible();
-    // A view of the agents, of which there are none, asks for what is missing. The way back stays, also after a reload.
-    if (phone) await menu(page, 'Agents');
-    else await view(page, 'Agents').click();
+    // The place of the agents, of which there are none, asks for what is missing. The way back stays, also after a reload.
+    await go(page, 'Team');
     await expect(page.getByTestId('setup')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('setup')).toBeVisible();
-    await view(page, 'Chat').click();
+    if (phone) await go(page, 'Talk'); else await go(page, 'Home');
     await expect(page.getByTestId('chat-box')).toBeVisible();
     await expect(page.getByTestId('setup')).toHaveCount(0);
   });

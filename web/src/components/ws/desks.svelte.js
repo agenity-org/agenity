@@ -2,26 +2,21 @@
 // closed and saved. Which there are, their order and the one that is open stay in this browser (localStorage); what a
 // person saves under a name lies with the daemon. layoutWs.js has the trees, this file says what happens to them.
 //
-// makeDesks() is called once, while a component is set up: its effects end with that component.
-import { tick, untrack } from 'svelte';
+// makeDesks() is called once, in frame/Watch.svelte, which also keeps the address and the one that is open together.
 import { isStopped } from '../../lib/lifecycle.js';
-import { choose, itself, loadChats, openChat, page } from '../../lib/chats.svelte.js';
-import { ITSELF, isItself, seenItself } from '../../lib/itself.svelte.js';
-import { aloud } from '../../lib/aloud.svelte.js';
-import { live, onAgents, onConnect, signedIn } from '../../lib/live.svelte.js';
+import { ITSELF, isItself } from '../../lib/itself.svelte.js';
+import { live, onAgents, signedIn } from '../../lib/live.svelte.js';
 import { flash } from '../../lib/says.svelte.js';
 import { size } from '../../lib/size.svelte.js';
-import { stepOfAddress } from '../../lib/setup.js';
-import { want } from '../../lib/work.svelte.js';
-import { isPast } from '../../lib/moment.svelte.js';
-import { openTicket } from '../../lib/ticket.svelte.js';
+import { showAgent } from '../../frame/does.svelte.js';
+import { lastAgent } from '../../frame/last.svelte.js';
 import * as T from './layoutWs.js';
 
 const API = '/api/v1';
 
 export function makeDesks() {
   // ---- data state ----
-  let selectedAgent = $state('');
+  let selectedAgent = $state(lastAgent());
   let mruFocus = $state([]);
 
   // ---- workspaces (the desktops) ----
@@ -280,11 +275,8 @@ export function makeDesks() {
 
   function selectAgent(name) {
     selectedAgent = name;
-    // The Chat and the page of a project have no terminals. The desktop that has some shows the agent.
-    if (activeWs && !T.hasPane(activeWs, 'terminal')) {
-      const work = workspaces.find((w) => terminalOf(w.layout, name)) || workspaces.find((w) => T.hasPane(w, 'terminal'));
-      if (work) { selectWorkspace(work.id); tick().then(() => selectAgent(name)); return; }
-    }
+    // An arrangement without a terminal has no place for it: then it gets the page.
+    if (activeWs && !T.hasPane(activeWs, 'terminal')) { showAgent(name); return; }
     const pane = activeWs && terminalOf(activeWs.layout, name);
     const swapped = !pane && !!activeWs && (isItself(name) ? showItself() : showAgentSelector && workRoster.includes(name) && showInstead(name));
     pushMRU(name);
@@ -417,38 +409,7 @@ export function makeDesks() {
   let focusedSession = $derived(live.shown.find((s) => s.name === selectedAgent) || null);
 
   // ---------------- workspace operations ----------------
-  function selectWorkspace(id) { activeId = id; }
-  page.showsChat = (name) => {
-    const view = workspaces.find((w) => T.hasPane(w, 'chat'));
-    if (view) selectWorkspace(view.id);
-    choose(name);
-    aloud.opens(name);
-  };
-  // A link in a message leads to a file or a ticket of a repository that an agent works in.
-  page.showsWork = (work) => {
-    if (work.ticket && !isPast()) { // its sheet lies over where the person is
-      const project = live.sessions.find((s) => s.name === work.agent)?.team || 'default';
-      return openTicket({ project, number: work.ticket, agent: project === 'default' ? work.agent : '' });
-    }
-    const pane = work.ticket ? 'kanban' : 'changes';
-    if (!workspaces.some((w) => T.hasPane(w, pane))) workspaces = [...workspaces, T.seedWorkspaces().find((w) => T.hasPane(w, pane))]; // the person has deleted it
-    const view = workspaces.filter((w) => T.hasPane(w, pane)).sort((a, b) => T.countLeaves(a.layout) - T.countLeaves(b.layout))[0];
-    selectedAgent = work.agent;
-    pushMRU(work.agent);
-    want(work);
-    selectWorkspace(view.id);
-    if (size.tight) phonePane(T.leaves(view.layout).find((l) => l.widget === pane).id);
-  };
-  // What the team room says about a ticket.
-  page.showsRoom = async (project, ticket) => {
-    const view = workspaces.find((w) => T.hasPane(w, 'transcript'));
-    if (!view) return;
-    selectWorkspace(view.id);
-    await tick();
-    window.dispatchEvent(new CustomEvent('agenity-talk-team', { detail: project }));
-    window.dispatchEvent(new CustomEvent('chepherd-transcript-filter', { detail: ticket }));
-  };
-  function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
+  function selectWorkspace(id) { if (id !== activeId) activeId = id; }
   function cycleWorkspace(delta) {
     if (workspaces.length < 2) return;
     const idx = workspaces.findIndex((w) => w.id === activeId);
@@ -456,11 +417,10 @@ export function makeDesks() {
     activeId = workspaces[next].id;
   }
   function addWorkspace() {
-    const w = { id: T.nextId('ws'), name: `Workspace ${workspaces.length + 1}`, layout: T.defaultLayout() };
+    const w = { id: T.nextId('ws'), name: `Arrangement ${workspaces.length + 1}`, layout: T.defaultLayout() };
     workspaces = [...workspaces, w];
     wsFocus = { ...wsFocus, [w.id]: T.leaves(w.layout)[0]?.id || '' };
     activeId = w.id;
-    flash(`Added “${w.name}”`);
   }
   function duplicateWorkspace(id) {
     const src = workspaces.find((w) => w.id === id);
@@ -474,7 +434,7 @@ export function makeDesks() {
     flash(`Duplicated “${src.name}”`);
   }
   function deleteWorkspace(id) {
-    if (workspaces.length <= 1) { flash('Keep at least one workspace'); return; }
+    if (workspaces.length <= 1) { flash('One arrangement stays.'); return; }
     const idx = workspaces.findIndex((w) => w.id === id);
     workspaces = workspaces.filter((w) => w.id !== id);
     const { [id]: _f, ...rf } = wsFocus; wsFocus = rf;
@@ -490,13 +450,6 @@ export function makeDesks() {
     arr.splice(to, 0, it);
     workspaces = arr;
   }
-  function reorderWorkspace(from, to) {
-    if (from < 0 || to < 0 || from >= workspaces.length || to >= workspaces.length) return;
-    const arr = [...workspaces];
-    const [it] = arr.splice(from, 1);
-    arr.splice(to, 0, it);
-    workspaces = arr;
-  }
   function startRename(id) {
     const w = workspaces.find((x) => x.id === id);
     if (!w) return;
@@ -504,7 +457,7 @@ export function makeDesks() {
   }
   function commitRename() {
     if (!renamingId) return;
-    const v = renameVal.trim() || (workspaces.find((w) => w.id === renamingId)?.name || 'Workspace');
+    const v = renameVal.trim() || (workspaces.find((w) => w.id === renamingId)?.name || 'Arrangement');
     workspaces = workspaces.map((w) => (w.id === renamingId ? { ...w, name: v } : w));
     renamingId = ''; renameVal = '';
   }
@@ -532,7 +485,7 @@ export function makeDesks() {
   function cancelSaveView() { savingView = false; saveViewName = ''; }
   async function commitSaveView() {
     const name = (saveViewName || '').trim();
-    if (!name) { flash('Name the view first'); return; }
+    if (!name) { flash('It needs a name.'); return; }
     viewsBusy = true;
     try {
       const r = await fetch(`${API}/workspaces/${encodeURIComponent(name)}`, {
@@ -541,7 +494,7 @@ export function makeDesks() {
         body: JSON.stringify(viewSnapshot()),
       });
       if (!r.ok) { flash(`Save failed (${r.status})`); return; }
-      flash(`Saved view “${name}”`);
+      flash(`Saved as “${name}”`);
       savingView = false; saveViewName = '';
       await loadSavedViewNames();
     } catch (e) {
@@ -557,7 +510,7 @@ export function makeDesks() {
       if (!r.ok) { flash(`Load failed (${r.status})`); return; }
       const blob = await r.json();
       const next = T.sanitizeWorkspaceList(blob);
-      if (!next || !next.length) { flash('View is empty / unreadable'); return; }
+      if (!next || !next.length) { flash('There is nothing in it that can be shown.'); return; }
       // Replace the working set, reseed per-workspace focus, persist locally.
       workspaces = next;
       const focusSeed = {};
@@ -567,7 +520,7 @@ export function makeDesks() {
       activeId = workspaces[0].id;
       T.saveWorkspaces(viewSnapshot());
       T.saveActiveId(activeId);
-      flash(`Loaded view “${name}”`);
+      flash(`“${name}” is open`);
     } catch (e) {
       flash('Load failed');
     } finally {
@@ -645,7 +598,7 @@ export function makeDesks() {
   function setDefaultView(name) {
     defaultViewName = (defaultViewName === name) ? '' : name;
     T.saveDefaultViewName(defaultViewName);
-    flash(defaultViewName ? `“${name}” is now your default view` : 'Default view cleared');
+    flash(defaultViewName ? `A new browser begins with “${name}”.` : 'A new browser begins with the usual views.');
   }
 
   // #5 — spatial pane navigation. Move focus to the nearest pane whose centre
@@ -710,31 +663,10 @@ export function makeDesks() {
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
 
-  let opensOn = ''; // the view with which the page opens, until it is known which agents there are
-  // nothingIn says that a pane would be empty, for want of the agents that it needs.
-  function nothingIn(pane) {
-    const here = live.sessions.filter((s) => !s.exited);
-    switch (pane?.widget) {
-      case 'terminal': case 'changes': return !T.paneAgents(live.sessions).length;
-      case 'home': return !live.sessions.length;
-      case 'project': return !here.some((s) => s.team && s.team !== 'skill-check' && s.role !== 'shepherd');
-      case 'kanban': return !here.some((s) => s.repo_url || s.github_url);
-      case 'sessions': case 'inspector': case 'transcript': return !live.sessions.length;
-    }
-    return false;
-  }
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };
     showPane(id);
   }
-
-  // Mesh and Tasks ask by themselves, and only while such a pane is there.
-  let peers = $state([]);
-  let tasks = $state([]);
-  let hasMeshPane = $derived(workspaces.some((w) => T.leaves(w.layout).some((l) => l.widget === 'mesh')));
-  let hasTasksPane = $derived(workspaces.some((w) => T.leaves(w.layout).some((l) => l.widget === 'tasks')));
-  async function loadMesh() { try { const r = await fetch(`${API}/peers`); if (r.ok) { const j = await r.json(); peers = j.peers || []; } } catch {} }
-  async function loadTasks() { try { const r = await fetch(`${API}/tasks`); if (r.ok) { const j = await r.json(); tasks = j.tasks || []; } } catch {} }
 
   // ---------------- persistence ----------------
   // Persist whenever the workspaces array or active id changes (after the
@@ -763,31 +695,8 @@ export function makeDesks() {
     fillEmptyPanes();
   });
 
-  // Poll mesh/tasks only while a pane of that type exists.
-  $effect(() => {
-    if (!persistReady || live.needLogin) return;
-    if (!hasMeshPane && !hasTasksPane) return;
-    if (hasMeshPane) loadMesh();
-    if (hasTasksPane) loadTasks();
-    const iv = setInterval(() => { if (hasMeshPane) loadMesh(); if (hasTasksPane) loadTasks(); }, 4000);
-    return () => clearInterval(iv);
-  });
-
-  let firstNew = $state('');
-  $effect(() => {
-    const pane = firstNew && activeWs && terminalOf(activeWs.layout, firstNew);
-    if (pane) untrack(() => { firstNew = ''; phonePane(pane); });
-  });
-
   // ---------------- what comes from the daemon ----------------
   $effect(() => onAgents(({ renamed, itself: runs }) => {
-    if (opensOn) {
-      // The Chat is where a person goes on when there is nothing in the view of last time, and where they
-      // begin while there is no project that could stand on the first page.
-      const chat = activeId === opensOn && nothingIn(phoneLeaf || T.leaves(activeWs?.layout)[0]) && workspaces.find((w) => T.hasPane(w, 'chat'));
-      opensOn = '';
-      if (chat) selectWorkspace(chat.id);
-    }
     if (renamed.size) {
       workspaces = workspaces.map((w) => ({ ...w, layout: T.followNames(w.layout, renamed) }));
       selectedAgent = renamed.get(selectedAgent) || selectedAgent;
@@ -803,31 +712,12 @@ export function makeDesks() {
       selectedAgent = T.paneAgents(here)[0] || here.find((x) => !x.exited)?.name || '';
     }
   }));
-  // The person asked Agenity for somebody else: the page in front of them that shows its chat
-  // opens theirs. A live conversation goes on with them, whatever is in front of the person.
-  onConnect(async (e) => {
-    let to = '';
-    try { to = JSON.parse(e.data).meta?.agent; } catch {}
-    if (!to || !itself()) return;
-    const here = itself().name, speaks = aloud.live && aloud.agent === here;
-    const shows = T.hasPane(activeWs, 'chat') && document.visibilityState === 'visible' && (openChat() || here) === here;
-    if (!speaks && !shows) return;
-    if (speaks) aloud.goesTo(to);
-    if (shows) { await loadChats(); choose(to); }
-  });
-
   /** Runs once, when it is known how the daemon checks who asks: takes what this browser has kept. */
   function begin() {
     // Load persisted workspaces, else seed the defaults.
     const loaded = T.loadWorkspaces();
     workspaces = T.withNewTabs(loaded && loaded.length ? loaded : T.seedWorkspaces());
-    // The first time that there is a Home the page opens on it.
-    const savedActive = loaded?.some((w) => T.hasPane(w, 'home')) || !T.hasPane(workspaces[0], 'home') ? T.loadActiveId() : '';
-    activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
-    // An address can name the one to open: /app/#work, /app/#team-room. It counts once.
-    const asked = { '#work': '#agents', '#talk': '#team-room' }[location.hash.toLowerCase()] ?? location.hash.toLowerCase(); // the names they had before
-    const named = asked && workspaces.find((w) => '#' + w.name.toLowerCase().replace(/\s+/g, '-') === asked);
-    if (named) { activeId = named.id; history.replaceState(history.state, '', location.pathname + location.search); }
+    activeId = (workspaces.find((w) => w.id === T.loadActiveId()) || workspaces[0]).id;
     // Seed per-workspace focus to the first leaf of each.
     const focusSeed = {};
     for (const w of workspaces) focusSeed[w.id] = T.leaves(w.layout)[0]?.id || '';
@@ -835,7 +725,6 @@ export function makeDesks() {
     persistReady = true;
     defaultViewName = T.loadDefaultViewName();
     if (!(loaded && loaded.length)) startWithSaved();
-    if ((size.tight || T.hasPane(activeWs, 'home')) && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
   }
   // The view with a star, else the one that the daemon has as "Default", over the first ones. Only
   // where this browser has none of its own yet, and quietly: without either the first ones stay.
@@ -843,35 +732,21 @@ export function makeDesks() {
     if (defaultViewName) applyDefaultViewOnStartup(defaultViewName);
     else applyServerDefaultForNewUser();
   }
-  /** Somebody has signed in on a page that has kept nothing yet. */
-  function signedInNow() { if (!T.loadWorkspaces()) startWithSaved(); }
-
-  /** Shows the conversation; false when no arrangement has one. A phone shows it before its other panes. */
-  function showChat() {
-    const chat = workspaces.find((w) => T.hasPane(w, 'chat'));
-    if (!chat) return false;
-    selectWorkspace(chat.id);
-    const { [chat.id]: _, ...rest } = phoneChose;
-    phoneChose = rest;
-    return true;
-  }
-  /** A phone shows the pane of this agent as soon as there is one. A desktop has it anyway. */
-  function showsFirst(name) { if (size.tight) firstNew = name; }
-
   return {
-    begin, signedInNow,
+    begin,
     get list() { return workspaces; }, get active() { return activeWs; }, get activeId() { return activeId; },
     get selected() { return selectedAgent; }, get focusedSession() { return focusedSession; },
     get focusedLeaf() { return focusedLeafId; }, get maximizedLeaf() { return maximizedLeafId; }, get phoneLeaf() { return phoneLeaf; },
     get roster() { return workRoster; }, get selector() { return showAgentSelector; }, get visible() { return visibleAgents; },
-    get peers() { return peers; }, get tasks() { return tasks; },
-    showsItself, showChat, showsFirst, selectAgent, openAgentInNewPane, phonePane,
+    /** The person has looked at this one on a page of its own. */
+    looked: (name) => { if (name) selectedAgent = name; },
+    selectAgent, openAgentInNewPane, phonePane,
     // the panes
     onFocusLeaf, onSetRatio, onSetFixed, onSplit, onCloseLeaf, onSetAgent, onSetWidget, onMaximizeLeaf, onCollapseLeaf,
     setFocusedLeaf, setMaxLeaf, focusNeighborPane, layout: curLayout,
     // the arrangements
-    select: selectWorkspace, selectByIndex: selectWorkspaceByIndex, cycle: cycleWorkspace, add: addWorkspace, duplicate: duplicateWorkspace,
-    remove: deleteWorkspace, move: moveWorkspace, reorder: reorderWorkspace,
+    select: selectWorkspace, cycle: cycleWorkspace, add: addWorkspace, duplicate: duplicateWorkspace,
+    remove: deleteWorkspace, move: moveWorkspace,
     get renaming() { return renamingId; }, get newName() { return renameVal; }, set newName(v) { renameVal = v; }, startRename, commitRename, cancelRename,
     // what is saved under a name
     get saved() { return savedViews; }, get busy() { return viewsBusy; }, get saving() { return savingView; },

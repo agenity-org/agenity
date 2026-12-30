@@ -100,6 +100,8 @@ export async function standIn() {
     continued: [] as any[], // [name, body] of the calls that choose something there
     continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
+    tasks: [] as any[], // what agents wrote to each other, the newest first
+    peers: [] as any[], // programs from elsewhere
     progress: {} as Record<string, any>, // its tickets and costs
     library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
     libraryTakes: 0, // milliseconds until it answers
@@ -274,6 +276,9 @@ export async function standIn() {
       s.voice = { ...s.voice, chosen: true, listen: who('listens', body.listen), speak: who('speaks', body.speak), ...(body.own ? { own: { ...own, key_id: key ? 'k1' : s.voice.own?.key_id } } : {}) };
     }
     if (path === '/api/v1/voice') return json(s.voice);
+    if (path === '/api/v1/tasks') return json({ tasks: s.tasks.filter((t) => !query.get('to') || t.to === query.get('to')) });
+    if (path.startsWith('/api/v1/tasks/')) return json({ input: { parts: [{ kind: 'text', text: s.tasks.find((t) => t.id === path.split('/').pop())?.whole }] } });
+    if (path === '/api/v1/peers') return json({ peers: s.peers });
     if (path === '/api/v1/projects' && method === 'GET') return json({ hub: '', projects: s.projects, invitation: s.invitation || undefined });
     if (path.startsWith('/api/v1/projects')) {
       s.projectCalls.push({ method, path: path.slice('/api/v1/projects'.length), ...body });
