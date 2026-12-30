@@ -355,6 +355,16 @@ func (r *Runtime) endSign(place FarPlace, sign *signRun) error {
 	return place.Stop(ctx, at)
 }
 
+// signedInAsAnother is what a person reads who signed in to an account with another address than the one as
+// which its agents work. It is "" when that is the same one, and when nobody knows.
+func (r *Runtime) signedInAsAnother(account, email string) string {
+	note, _ := r.accountNote(account)
+	if email == "" || note.Email == "" || strings.EqualFold(email, note.Email) {
+		return ""
+	}
+	return fmt.Sprintf("You signed in as %s, but this is %s, and its agents work as %s. Try again and sign in as that one. This sign-in is taken away again.", email, r.accountName(account), note.Email)
+}
+
 // signHome answers such a container. It gets nothing, and says one thing: what Claude Code says
 // about its sign-in. It hears "yes", or in a sentence for the person why that does not count.
 func (r *Runtime) signHome(w http.ResponseWriter, req *http.Request, sign *signRun) {
@@ -364,12 +374,12 @@ func (r *Runtime) signHome(w http.ResponseWriter, req *http.Request, sign *signR
 	}
 	said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
 	is, understood := answerIn(string(said))
-	note, _ := r.accountNote(sign.account)
+	another := r.signedInAsAnother(sign.account, is.email)
 	switch {
 	case !understood || !is.signedIn:
 		_, _ = io.WriteString(w, "Nobody is signed in to Claude here.")
-	case is.email != "" && note.Email != "" && !strings.EqualFold(is.email, note.Email):
-		_, _ = fmt.Fprintf(w, "You signed in as %s, but this is %s, and its agents work as %s. Try again and sign in as that one. This sign-in is taken away again.", is.email, r.accountName(sign.account), note.Email)
+	case another != "":
+		_, _ = io.WriteString(w, another)
 	default:
 		r.mu.Lock()
 		sign.done = true

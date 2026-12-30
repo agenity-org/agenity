@@ -683,7 +683,8 @@ if [ "$AGENITY_PROGRAM" = claude ]; then
     (echo $BASHPID > .local/login; exec claude auth login)
     [ -z "$others" ] || kill "$others" 2>/dev/null
     claude auth status >/dev/null 2>&1 || fail "Nobody signed in, so the agent does not start."
-    curl -fsS -X DELETE "$home/sign-in"
+    other=$(claude auth status 2>/dev/null | curl -fsS -X DELETE --data-binary @- "$home/sign-in")
+    [ -z "$other" ] || { claude auth logout >/dev/null 2>&1; fail "$other"; }
   fi
 fi
 if [ -n "$AGENITY_REPOSITORY" ]; then
@@ -833,6 +834,9 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			run.signIn = req.Method == http.MethodPost
 			r.mu.Unlock()
 			if req.Method == http.MethodDelete {
+				said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
+				is, _ := answerIn(string(said))
+				_, _ = io.WriteString(w, r.signedInAsAnother(run.SignIn, is.email))
 				return
 			}
 			if run.place.Apart {

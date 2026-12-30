@@ -80,7 +80,8 @@ While the share of the cluster is used up nobody goes, and that counts as no try
 one of them has started, and files outside of its repository. Settings, "Where agents run", turns it off.
 
 **6. Nobody stands still for a sign-in.** An agent on an account without a sign-in in the cluster starts here, also when the cluster was named for it by nobody. The page asks once for each account, on the first page only
-when agents wait for it. The button opens the sign-in of Claude Code in a small container that has the disk of that account and nothing else. After it the agents of the account move by point 5. In the same way
+when agents wait for it. The button opens the sign-in of Claude Code in a small container that has the disk of that account and nothing else. After it the agents of the account move by point 5. Whoever signs in with another address than the one of the account, there or in the terminal of an agent, reads as whom its agents work, and the sign-in is
+taken away: else all of them would go on with the subscription of somebody else. In the same way
 a hand-over inside the cluster to a subscription that is not signed in there comes back into this installation first and goes on from here.
 
 **7. It goes back when it does not work.** The old folder, the record of its conversation and its row are kept until the new one has worked for a minute. If its program ends, its repository does not come or
@@ -105,6 +106,8 @@ installation. Who was moved back by a person stays.
   leaves out, and it takes away the container that nobody knows. One that has moved stays in its container. But when that ends, its new one begins on `agenity/<name>` and without what was in no commit,
   because 0.36.0 knows neither the branch (`moves.branch`) nor the archive (`moves.kept`). The branch stays at the Git server, and the archive in `luggage/` until a newer version starts again. So before you set it back, move the agents back
   into this installation, or let them commit what they have.
+- Before a move Agenity asks in the new container only whether somebody is signed in, and not who: the address stands beside the sign-in in the home where somebody signed in, and not on the disk of the account. So it is
+  compared where the sign-in is made (point 6).
 - It says nothing about an agent on a computer of somebody else ([0008](0008-programs-run-in-places.md)): nobody is sent there by itself.
 
 ## What was rejected
