@@ -58,3 +58,26 @@ func deep(n int) byte {
 	}
 	return room[n/2]
 }
+
+// Who reads a terminal to its end can ask for the code at once, also while the session waits for the end too.
+func TestTheExitCodeWaitsForTheEnd(t *testing.T) {
+	program, err := Start(&Spec{Command: []string{"/bin/sh", "-c", "exec >/dev/null 2>&1 </dev/null; sleep 0.3; exit 7"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer program.Close()
+	var all sync.WaitGroup
+	for range 3 {
+		all.Go(func() {
+			if code := program.ExitCode(); code != 7 {
+				t.Errorf("the code is %d", code)
+			}
+		})
+		all.Go(func() {
+			if err := program.Wait(); err == nil {
+				t.Error("it does not say that it ended with a code")
+			}
+		})
+	}
+	all.Wait()
+}
