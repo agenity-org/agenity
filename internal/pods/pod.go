@@ -80,7 +80,7 @@ func (s *Settings) form(o places.Order) (object, error) {
 	no := func(code, field, message string) (object, error) {
 		return nil, &places.Refusal{Code: code, Field: field, Message: message}
 	}
-	if err := o.Check(); err != nil {
+	if err := cmp.Or(o.Check(), places.OnKubernetes(o)); err != nil {
 		return nil, err
 	}
 	image, kind := o.Image, "program"
