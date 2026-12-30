@@ -12,7 +12,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - **A finished ticket stands under Done on the Board.** It vanished there as soon as it was closed, while "Project" counted it. Now both count the same: done is what is closed. A ticket that you put under Done is closed at your Git server, and one that you take from there is open again. One that an agent only calls done stands under In review until somebody has closed it. The Board carries the name of the project, not an address.
 - **"Agents at work" counts who works.** It counted everybody in the project. Now it says "1 of 3".
-- **"Project" and "Changes" speak plain words.** You read of saved versions that are sent, not of commits, repositories and RACI.
+- **"Project" and "Changes" speak plain words.** You read of saved versions that are sent, not of commits and repositories. The names of the method (RACI, burn-down, velocity) stay beside the plain words.
 - **On a phone, Agenity opens on Chat when the view you had open last has nothing to show,** such as a terminal after all agents have stopped.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.

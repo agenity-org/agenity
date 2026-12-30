@@ -114,7 +114,7 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
   await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
   await expect(tile(/^Points done, 5 of 7 tickets$/)).toHaveText('24 of 32');
-  await expect(project(page)).not.toContainText('RACI');
+  await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
   await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');

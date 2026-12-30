@@ -30,14 +30,14 @@
 
 {#if p.left.length}
   <section aria-labelledby="left-title">
-    <h3 id="left-title">What is left <span>({p.unit})</span></h3>
+    <h3 id="left-title">What is left <span>(burn-down, {p.unit})</span></h3>
     <p class="says">
       {#if p.open}{many(p.open)} of {p.all} are open{p.ends ? `. At the present speed they are done about ${p.each === 'hour' || p.each === '6 hours' ? time.format(p.ends) : about(p.ends)}` : ''}.{:else}Everything is done: {many(p.all)}.{/if}
     </p>
     <Chart kind="steps" label={`What was left at each time, in ${p.unit}`} marks={left} begin={p.left[0].at} end={now} unit={p.unit === 'points' ? 'points left' : 'tickets left'} />
   </section>
   <section aria-labelledby="speed-title">
-    <h3 id="speed-title">Speed <span>({p.unit} {EACH[p.each]})</span></h3>
+    <h3 id="speed-title">Speed <span>(velocity, {p.unit} {EACH[p.each]})</span></h3>
     <p class="says">{p.pace ? `About ${many(p.pace)} ${EACH[p.each]} lately.` : `${many(p.done)} done so far.`}</p>
     <Chart kind="columns" label={`What was done in each ${p.each}, in ${p.unit}`} marks={speed} begin={p.speed[0].from} end={p.speed.at(-1).to} unit={`${p.unit} done`} />
   </section>

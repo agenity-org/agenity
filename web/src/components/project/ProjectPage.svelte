@@ -96,7 +96,7 @@
             <h3>In work now</h3>
             <ul class="works">{#each works.slice(0, 8) as t (t.number)}<li>{#if t.url}<a href={t.url} target="_blank" rel="noopener noreferrer">#{t.number}</a>{:else}#{t.number}{/if} {t.title}{t.points ? ` · ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}</li>{/each}</ul>
           {/if}
-          <div class="line"><h3>Who does what</h3>{#if who.lead}<button class="to" onclick={() => onpickagent(who.lead)}>Show {who.lead}</button>{/if}</div>
+          <div class="line"><h3>Who does what <span>(RACI)</span></h3>{#if who.lead}<button class="to" onclick={() => onpickagent(who.lead)}>Show {who.lead}</button>{/if}</div>
           {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
         {:else if !error}<p role="status">Loading…</p>{/if}
       {:else if part === 'board'}
@@ -139,4 +139,5 @@
   .hint { color: var(--calm-fg-muted); }
   .pad { padding: 1.5rem; margin: 0; }
   .bad { color: var(--calm-danger-text); }
+  h3 span { font-weight: 400; font-size: 0.85rem; color: var(--calm-fg-muted); }
 </style>
