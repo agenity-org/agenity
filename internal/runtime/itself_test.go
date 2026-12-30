@@ -76,6 +76,10 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	}
 }
 
+func spokenBy(program string) ItselfHooks {
+	return ItselfHooks{Runs: func() (string, string, bool) { return program, "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+}
+
 // itselfAt is a daemon at p that Agenity itself runs on, once it is there.
 func itselfAt(t *testing.T, p *place) *Runtime {
 	t.Helper()
@@ -85,7 +89,7 @@ func itselfAt(t *testing.T, p *place) *Runtime {
 	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "claude-code", "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	r.itself.hooks = spokenBy("claude-code")
 	t.Cleanup(func() { _ = r.Stop(Itself) })
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
 	return r
@@ -161,10 +165,35 @@ func TestWhatTookThePlaceOfAgenityItselfGoes(t *testing.T) {
 		t.Errorf("an agent of a person is saved %d times", n)
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.teams[Itself] != nil {
+	team := r.teams[Itself]
+	r.mu.Unlock()
+	if team != nil {
 		t.Error("its team is shown as a project")
 	}
+}
+
+// A new installation has nobody to speak with until a person has set it up. Where Agenity itself has
+// run once it goes on, also when nobody went through the steps and the last agent is deleted.
+func TestAgenityItselfStaysWithoutAnotherAgent(t *testing.T) {
+	p := newPlace(t)
+	r := p.daemon()
+	loop(t, r)
+	r.itself.hooks = spokenBy("claude-code")
+	r.keepItself()
+	if r.HasItself() || itselfOn(r) != "" {
+		t.Error("it runs before anybody has set anything up")
+	}
+	p.start(r, SpawnSpec{Name: "lead", Team: "shop", Cwd: p.folder})
+	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
+	if err := r.Stop("lead"); err != nil {
+		t.Fatal(err)
+	}
+	r.Shutdown(10 * time.Second)
+	r = p.daemon()
+	loop(t, r)
+	r.itself.hooks = spokenBy("claude-code")
+	t.Cleanup(func() { _ = r.Stop(Itself) })
+	until(t, "Agenity itself runs without another agent", func() bool { r.keepItself(); return itselfOn(r) != "" })
 }
 
 // What a lead begins on, and what Agenity itself: only with an account, and by the marks of the register.

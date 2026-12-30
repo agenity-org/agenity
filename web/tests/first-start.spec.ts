@@ -194,4 +194,23 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await page.getByRole('button', { name: 'New work', exact: true }).click();
   await expect(lead.locator('.project')).toContainText('Project bob/shop on bob at', soon);
   await expect(setup).toHaveCount(0);
+
+  // An installation that has all of it, without another agent, and nobody went through the steps:
+  // Agenity itself is there all the same, and one can talk with it.
+  const left = () => page.evaluate(async () => {
+    const all = async () => { const got = await (await fetch('/api/v1/sessions')).json(); return (got.sessions ?? got).map((x: { name: string }) => x.name); };
+    for (const name of await all()) await fetch('/api/v1/sessions/' + encodeURIComponent(name), { method: 'DELETE' });
+    return all();
+  });
+  await expect.poll(left, soon).toEqual([]);
+  const file = join(a.home, 'state', 'setup.json'), { finished, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify(rest));
+  rmSync(join(a.home, 'state', 'workspaces', 'agenity-itself'), { recursive: true });
+  await a.restart('SIGTERM');
+  await page.goto(`http://127.0.0.1:${a.port}/app/`);
+  await expect(page.getByTestId('talk-live')).toBeVisible(soon);
+  await expect(setup).toHaveCount(0);
+  await says('Good morning');
+  await expect(page.getByTestId('message').last()).toContainText('I hear you.', soon);
+  await page.screenshot({ path: info.outputPath('agenity-itself-alone.png') });
 });

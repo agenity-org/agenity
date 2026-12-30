@@ -310,7 +310,8 @@ func (r *Runtime) ItselfWorks() bool {
 }
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
-// setup. Until then the page asks for what is missing, and Agenity has nobody to speak with.
+// setup. Until then the page asks for what is missing, and Agenity has nobody to speak with. Where
+// Agenity itself has run once it is in use for good, also when a person deletes the last agent.
 func (r *Runtime) inUse() bool {
 	r.mu.Lock()
 	others := len(r.desired)
@@ -318,7 +319,11 @@ func (r *Runtime) inUse() bool {
 		others--
 	}
 	r.mu.Unlock()
-	return others > 0 || r.Setup().Finished
+	if others > 0 || r.Setup().Finished {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(r.stateDir, "workspaces", itselfFolder))
+	return err == nil
 }
 
 // toItself is the end of the way of a message to Agenity itself. It is stored as one that has
