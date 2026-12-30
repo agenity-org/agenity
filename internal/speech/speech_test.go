@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestNoErrorHasAWordInIt(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"I do not read out: ` + string(b) + r.Header.Get("Authorization") + `"}`))
 	}))
 	defer service.Close()
-	s := Service{Name: "Our voice", Address: service.URL + "/", Key: "the-key", Listen: "ear", Speak: "mouth", Voice: "anna"}
+	s := Service{Name: "Our voice", Address: service.URL + "/", Key: "the-key", Listen: "whisper-1", Speak: "mouth", Voice: "anna", Near: "the bank"}
 	for _, status = range []int{200, 302, 400, 401, 404, 422, 500, 503} {
 		_, _, one := s.ReadOut(t.Context(), secret)
 		_, two := s.WriteDown(t.Context(), []byte(secret), "en")
@@ -128,6 +129,79 @@ func TestWhoHasTheModel(t *testing.T) {
 	}
 }
 
+// A model that hears by names gets them, one that would take them for its order does not, and one
+// that refuses them still listens.
+func TestNamesGoToTheModelThatHearsByThem(t *testing.T) {
+	refuses := 0
+	var got []string
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		near := r.FormValue("prompt")
+		got = append(got, near)
+		if refuses != 0 && near != "" {
+			http.Error(w, "I do not know "+near, refuses)
+			return
+		}
+		_, _ = io.WriteString(w, `{"text":"Ask ioGrid to stop."}`)
+	}))
+	defer service.Close()
+	for _, c := range []struct {
+		model   string
+		refuses int
+		want    []string
+	}{
+		{"whisper-small.en", 0, []string{secret}},
+		{"openai/Whisper-large-v3", 0, []string{secret}},
+		{"cohere-transcribe-2.0", 0, []string{secret}},
+		{"ear", 0, []string{""}},
+		{"whisper-1", 400, []string{secret, ""}},
+		{"gpt-4o-transcribe-diarize", 422, []string{secret, ""}},
+	} {
+		got, refuses = nil, c.refuses
+		said, err := Service{Address: service.URL, Listen: c.model, Near: secret}.WriteDown(t.Context(), Silence, "en")
+		if err != nil || said != "Ask ioGrid to stop." || !slices.Equal(got, c.want) {
+			t.Errorf("%s, which answers %d to them: %q, %v, and it got %q", c.model, c.refuses, said, err, got)
+		}
+	}
+	for _, refuses = range []int{401, 404, 413, 429, 500, 503} {
+		got = nil
+		if _, err := (Service{Address: service.URL, Listen: "whisper-1", Near: secret}).WriteDown(t.Context(), Silence, "en"); err == nil || strings.Contains(err.Error(), "bank") || len(got) != 1 {
+			t.Errorf("%d has nothing to do with the names: %v after %d calls", refuses, err, len(got))
+		}
+	}
+}
+
+// Whisper can write down the names that it was given when it hears a noise. Nobody said them then.
+func TestNamesThatNobodySaid(t *testing.T) {
+	const near = "Tester, OpenOva, ioGrid, Agenity. Ask the team to wait."
+	with, without := "", ""
+	calls := 0
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		text := without
+		if r.FormValue("prompt") != "" {
+			text = with
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"text": text})
+	}))
+	defer service.Close()
+	for _, c := range []struct {
+		with, without, want string
+		calls               int
+	}{
+		{" OpenOva, ioGrid, Agenity.", " [BLANK_AUDIO]", "", 2},
+		{" Ask the team to wait.", "(wind blowing)", "", 2},
+		{" Agenity.", " A gent ity.", "Agenity.", 2},
+		{" Agenity, stop.", "", "Agenity, stop.", 1},
+		{" Ask ioGrid.", "", "Ask ioGrid.", 1},
+		{" [BLANK_AUDIO]", "Thank you.", "", 1},
+	} {
+		with, without, calls = c.with, c.without, 0
+		if got, err := (Service{Address: service.URL, Listen: "whisper-small.en", Near: near}).WriteDown(t.Context(), Silence, "en"); err != nil || got != c.want || calls != c.calls {
+			t.Errorf("%q with the names and %q without: %q, %v after %d calls, want %q after %d", c.with, c.without, got, err, calls, c.want, c.calls)
+		}
+	}
+}
+
 // A sound without words is nothing that somebody said.
 func TestOnlyWordsAreSaid(t *testing.T) {
 	for text, want := range map[string]string{
@@ -135,7 +209,7 @@ func TestOnlyWordsAreSaid(t *testing.T) {
 		"[BLANK_AUDIO] [ Silence ]":       "",
 		"(wind blowing)":                  "",
 		"*coughs* (sighs).":               "",
-		"\u266a \u266a":                    "",
+		"\u266a \u266a":                   "",
 		"...":                             "",
 		" Can you hear me? [BLANK_AUDIO]": "Can you hear me?",
 		"Call me (after five) today":      "Call me (after five) today",

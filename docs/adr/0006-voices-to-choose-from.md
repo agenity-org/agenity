@@ -44,6 +44,12 @@ work. After another choice it finishes the sentence that it is working on.
 **7. No sound and no word is kept.** The log of the container is switched off, and an error names the status of the service and never its
 answer, which could repeat what was said.
 
+*Names (added on 30 December 2026).* With each sound the model that listens gets the names of the person's projects and agents, and what
+the person said just before when they go on; the daemon holds those last words in memory for about two minutes and nowhere else. They go in
+the field `prompt`, only to the service that listens and only to a model that hears by it, which is one with `whisper` or `transcribe` in
+its name. The server of llama.cpp puts that field in place of its own order to write down, so a program that Agenity runs gets none. A
+service that refuses the field (400 or 422) is asked again without it.
+
 **8. A graphics card can be rented at ioGrid** (added on 28 December 2026). ioGrid sells voice in two ways: as a service, by the minute of
 sound, and as a computer with a card, by the minute that it is switched on. The second is an entry of the register too (`listens` and
 `speaks` of a place, each with its image and arguments). The program is the same server of llama.cpp, in its image for cards, with the bigger

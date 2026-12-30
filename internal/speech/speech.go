@@ -28,6 +28,7 @@ type Service struct {
 	Speak   string // the model that reads out
 	Voice   string // of Speak
 	Sound   string // mp3 or wav; empty: mp3, and wav when it does not know that
+	Near    string // for Listen: names that can come up, and what was said just before
 }
 
 // The paths of the two calls.
@@ -95,14 +96,52 @@ func lacksModel(a *http.Response) bool {
 	return a.StatusCode == http.StatusNotFound && json.NewDecoder(io.LimitReader(a.Body, 64<<10)).Decode(&said) == nil && said.Error.Code == "model_not_found"
 }
 
+// takesNear are the models that get Near, as the field prompt. OpenAI says of it that it guides the
+// spelling of names. Whisper hears by it, some of the others leave it alone. To a model that writes
+// down because it is told to, prompt can be the order itself: the server of llama.cpp puts it in
+// place of its own, and then the names are the order. So one with any other name gets none.
+var takesNear = regexp.MustCompile(`(?i)whisper|transcribe`)
+
 // WriteDown returns the words in a sound (WAV). language is one such as en, or empty.
 func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (string, error) {
+	near := s.Near
+	if !takesNear.MatchString(s.Listen) {
+		near = ""
+	}
+	said, err := s.writeDown(ctx, sound, language, near)
+	var no *Error
+	switch {
+	case near == "":
+	case errors.As(err, &no) && (no.Status == http.StatusBadRequest || no.Status == http.StatusUnprocessableEntity):
+		return s.writeDown(ctx, sound, language, "") // it may only refuse the field
+	case err == nil && repeats(said, near):
+		// Whisper can write down what it was given when it hears a noise. Without that it says
+		// whether somebody spoke at all.
+		if alone, err := s.writeDown(ctx, sound, language, ""); err != nil || alone == "" {
+			return "", err
+		}
+	}
+	return said, err
+}
+
+// repeats says whether all of a text stands in near, word for word.
+func repeats(text, near string) bool {
+	words := func(of string) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(of), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) }), " ") + " "
+	}
+	return text != "" && strings.Contains(words(near), words(text))
+}
+
+func (s Service) writeDown(ctx context.Context, sound []byte, language, near string) (string, error) {
 	var form bytes.Buffer // writing to it does not fail
 	m := multipart.NewWriter(&form)
 	_ = m.WriteField("model", s.Listen)
 	_ = m.WriteField("response_format", "json")
 	if language != "" {
 		_ = m.WriteField("language", language)
+	}
+	if near != "" {
+		_ = m.WriteField("prompt", near)
 	}
 	file, _ := m.CreateFormFile("file", "said.wav")
 	_, _ = file.Write(sound)
