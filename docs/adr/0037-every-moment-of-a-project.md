@@ -66,24 +66,27 @@ proven, or came back, counts at once.
   them give the likely end (half are done by then) and the safe one (85 of 100). Pieces and not hours, because agents work in bursts and stand still for a night or a
   limit; and hours in which work waited for the person are in them as they were. The seed comes from the log, so everybody sees the same date.
 - *Then it is compared with what happened.* The same is asked for each sixth hour of the last 60 days, for all that was left then and for a half, a quarter and an
-  eighth of it. As late as 95 of 100 of those dates came true, the safe one of today is moved. The page says how many of the last 20 held.
+  eighth of it. As late as 95 of 100 of those dates came true, the safe one of today is moved. The page says how often the safe date held the last 20 times.
 - *No date* while less than a day has passed or fewer than 5 tickets are proven (`early`), when nothing was proven for 24 hours (`quiet`), while fewer than 8 earlier
-  dates came due (`untested`), and when the earlier ones were so wrong that the safe end would lie more than 90 days away (`uneven`). The page says which, in one sentence.
+  dates came due (`untested`), and when the project is hard to foresee (`uneven`): fewer than 4 of 5 of its own last 20 safe dates held, or the safe end would lie more than 90
+  days away. The page says which, in one sentence. A date that is called safe and beside which stands "10 of 15 held" is not safe.
 - *From now on only.* At an earlier moment there is no date: it would have to be the one that was said then, and it would stand beside an end that everybody knows.
 
 Measured on the histories of six real repositories, whole and by each label with 20 tickets or more, 39 projects in all, asked every 7 hours, 15,480 times:
 
 | What | Of 100 dates held |
 |---|---|
-| The safe date, 927 in 23 projects | 81 (each project counted alike: 74) |
-| The same without the biggest repository, 214 dates | 74 (70) |
-| The likely date, 927 | 45 |
+| The safe date, 847 in 23 projects | 82 (each project counted alike: 74) |
+| The same without the biggest repository, 190 dates | 76 (70) |
+| The likely date, 847 | 47 |
+| The safe date also where fewer than 4 of 5 of the last ones held, 927 dates | 81 (74) |
+| Moved further where fewer held, until 80, 90 or all of the last ones would have, 881 to 795 dates | 81 to 83 (73 to 74) |
 | Days instead of pieces, over the whole history or the last 7 or 14 days, what comes in counted too | 6 to 40 |
 | The same without what comes in | 57 to 72 |
 | Silent unless earlier dates held, without moving the date | 45 to 66 |
 
 So it is a good date and no promise, and the page never says "85 of 100". There was no date 12,342 times because nothing was being proven, 1,813 times because it had
-just begun, 242 times because the earlier ones were wrong, and 155 times because too few had come due. In a project at work that is a date in 7 of 10 hours. A call takes 44 ms at most.
+just begun, 322 times because it was hard to foresee, and 155 times because too few had come due. In a project at work that is a date in 6 of 10 hours. A call takes 45 ms at most.
 
 **10. Tickets while nobody has sized one.** The log counts a ticket without a size as the middle one of the others, 2 at the beginning. "898 points" would then be points that
 nobody gave. So `ledger.Show` counts each ticket as 1 as long as none of those that count has a size, by the same rule by which Home speaks of tickets.
