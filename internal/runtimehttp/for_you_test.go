@@ -458,7 +458,7 @@ func TestTheAnswerIsTheProof(t *testing.T) {
 	h.gives()
 	h.asked("ann", "shop", "tech-lead")
 	h.asked("bob", "shop", "backend-developer")
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	h.person.rt.KeepLog(h.person.Scribe.Log())
 	mux := http.NewServeMux()
 	mux.Handle("/", h.page())
@@ -590,7 +590,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 	h.git(in, "init", "-q")
 	h.git(in, "remote", "add", "origin", git.Repo()+".git")
 	h.connects(git)
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	h.person.rt.KeepLog(h.person.Scribe.Log())
 	h.gives()
 	for name, role := range map[string]string{"ann": "tech-lead", "bob": "backend-developer", "eve": "qa-engineer"} {

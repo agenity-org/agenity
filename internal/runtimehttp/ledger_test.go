@@ -37,7 +37,7 @@ func TestTheLogKnowsWhoMovedATicketOnTheBoard(t *testing.T) {
 		t.Fatalf("the account: %d %s", rec.Code, rec.Body)
 	}
 	log := someLog(t)
-	s.Scribe = board.NewScribe(state, log, func(string) map[int]string { return map[int]string{1: "ada"} })
+	s.Scribe = board.NewScribe(state, log, func(string) map[int]ledger.By { return map[int]ledger.By{1: {Agent: "ada"}} })
 	for _, to := range []string{ledger.InWork, ledger.Proven, ledger.InWork} {
 		if rec := call(t, s, http.MethodPost, "/api/v1/kanban/move", fmt.Sprintf(`{"repo":%q,"number":1,"to":%q}`, h.Repo(), to)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"column":"`+to+`"`) {
 			t.Fatalf("to %s: %d %s", to, rec.Code, rec.Body)

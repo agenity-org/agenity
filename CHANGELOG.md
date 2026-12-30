@@ -283,6 +283,7 @@ It has images but no packages: a test of it was wrong and stopped them. What it 
 ### Fixed
 
 - In browsers from before 2023 the page stayed empty as soon as a project had several agents.
+- State and the sheet of a ticket name the agent that works on it. When your lead put a ticket into work and gave it away in the same breath, they named the lead, and Home named the right one. Tickets that are in work now are put right when Agenity starts. The tokens that a lead uses to give work away count as planning, and no more as building of that ticket.
 
 ## [0.31.0] — 2026-12-30
 

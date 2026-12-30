@@ -250,11 +250,21 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	if a.Free != nil {
 		wants = *a.Free
 	}
-	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it.
+	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it,
+	// and who gets it together with its beginning has it first.
 	by := s.by(w)
 	works := by
 	if holder := s.rt.TicketHolders(repo)[ticket.Number]; holder != "" {
 		works = s.rt.By(holder)
+	}
+	begins := a.Column == board.Columns[1].ID
+	give := func() error {
+		err := s.giveTicket(a.Agent, ticket)
+		if err == nil && begins {
+			works = s.rt.By(a.Agent)
+		}
+		s.Scribe.Soon(repo)
+		return err
 	}
 	handedIn := func(column string) bool {
 		return column == board.Columns[2].ID || column == board.Done.ID
@@ -266,7 +276,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		case err != nil:
 		case handedIn(a.Column):
 			s.rt.HandedIn(works.Agent, ticket.Number, false)
-		case a.Column == board.Columns[1].ID:
+		case begins:
 			s.rt.WorksAt(works.Agent, ticket.Number, issue.Closed || handedIn(issue.Column))
 		}
 		return err
@@ -333,6 +343,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			}
 			return ready()
 		}},
+		{"given to " + a.Agent, a.Agent != "" && begins, give},
 		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
 		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
 		{"now of the type " + a.Type, a.Type != "" && a.Type != issue.Type, func() error {
@@ -346,7 +357,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		{"dropped", a.Dropped != "", drop},
 		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, shut(true)},
 		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, shut(false)},
-		{"given to " + a.Agent, a.Agent != "", func() error { return s.giveTicket(a.Agent, ticket) }},
+		{"given to " + a.Agent, a.Agent != "" && !begins, give},
 		{"free to take", wants && !free, func() error { return b.Free(ctx, ticket.Number, true) }},
 		{"not free to take any more", !wants && free, func() error { return b.Free(ctx, ticket.Number, false) }},
 	} {
