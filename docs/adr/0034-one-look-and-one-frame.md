@@ -46,9 +46,9 @@ More come after a line. No place has a second row of tabs.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
 whole page, the project and the moment (record 0037), behind "#/" the place. Every link is a plain link, so it can be opened beside, sent and gone back to, and a reload stands
-where one was, also as far down. New work and a document lie over the place one was at, and closing them leads back there; a ticket
-will do the same when it has a sheet of its own, until then its address shows its card on the board. An address of before 0.38 leads to where
-the same stands now.
+where one was, also as far down. New work, a ticket and a source of the Library lie over the place one was at, and closing them leads back
+there. A ticket names its project itself, so one can open it over the Home of all projects without leaving that. At an earlier moment (record 0037)
+a ticket has no sheet, for the sheet says what is now; the board of that moment shows its card. An address of before 0.38 leads to where the same stands now.
 
 | Address | What it shows |
 |---|---|
@@ -56,8 +56,8 @@ the same stands now.
 | `#/talk`, `#/talk/<agent>`, `#/room`, `#/room/<number>` | the conversations, one of them, what the agents of the project write each other, only what names this ticket |
 | `#/agent/<name>`, `/files`, `/about` | the terminal of an agent, the files it changed, what is known of it and what was asked of it |
 | `#/watch/<name>` | terminals and other panes side by side, in an arrangement of one's own |
-| `#/ticket/<number>` | this ticket on the board |
-| `#/document/<id>`, `#/new` | over the place one was at |
+| `#/library/<question>/<id>` | what the Library answers, and what stands in the middle of its map; the second one also without the first |
+| `#/ticket/<number>`, `#/document/<id>`, `#/new` | a ticket, a source of the Library, new work, each over the place one was at |
 | `#/projects`, `#/more`, `#/settings/<section>` | all projects, and what one sets |
 
 **9. A second tap on a place leads to its beginning.** The bar remembers where one was in Talk and in Team: one tap from anywhere shows the last conversation or the terminal

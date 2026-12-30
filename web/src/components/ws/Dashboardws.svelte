@@ -7,6 +7,7 @@
 -->
 <script>
   import { onMount } from 'svelte';
+  import TicketSheet from '../board/TicketSheet.svelte';
   import PastBar from '../state/PastBar.svelte';
   import WsAloud from './WsAloud.svelte';
   import WsPlan from './WsPlan.svelte';
@@ -37,6 +38,7 @@
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
   import { follow, seesField, size } from '../../lib/size.svelte.js';
+  import { closeTicket, ticket } from '../../lib/ticket.svelte.js';
   import { w } from '../../words/index.js';
   const f = w.frame;
 
@@ -47,11 +49,11 @@
   // What was said aloud and did not go out waits in the conversation too.
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
 
-  const ofProject = ['state', 'board', 'ticket', 'room', 'library'];
+  const ofProject = ['state', 'board', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
   // The room of a team in which nobody is any more can still be read.
   const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
-  $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom) choose(project.now, { replace: true }); });
+  $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject.includes(here.under.place) && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
 
@@ -64,7 +66,7 @@
   });
 
   // The name of the page says where one is, and whoever does not see it hears it.
-  const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place === 'ticket' ? 'board' : here.under.place]);
+  const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
   $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
   // The icon of an installed page has the number too: how many questions wait for this person.
   $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
@@ -137,7 +139,7 @@
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
         {#if here.under.place === 'home'}<Home {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
         {:else if here.under.place === 'state'}<State />
-        {:else if ['board', 'ticket'].includes(here.under.place)}<Board />
+        {:else if here.under.place === 'board'}<Board />
         {:else if here.under.place === 'talk'}<Talk {nobody} onstarted={onLeadStarted} />
         {:else if here.under.place === 'room'}<Room />
         {:else if here.under.place === 'team'}<Team {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
@@ -155,6 +157,7 @@
   <p class="heard" aria-live="polite">{where}</p>
 
   <Dialogs />
+  {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
   {#if here.place === 'new'}<Over label={f.newWork}><Later is="begin" sessions={live.sessions} onstarted={onLeadStarted} onclose={away} /></Over>{/if}
   {#if live.refused || says.now}
     <div class="toast" role="status">

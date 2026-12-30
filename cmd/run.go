@@ -39,6 +39,7 @@ import (
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/phones"
@@ -422,6 +423,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
+	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
+	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server})
+	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -469,6 +473,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}()
 	go rt.FollowUse(shepCtx)
 	go scribe.Follow(shepCtx, rt.TicketRepos)
+	go librarian.Work(shepCtx)
+	go knows.Follow(shepCtx, rt.TicketRepos)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
 
 	// HTTP/WS server — for web (chepherd-rc-web), mobile (rc-ios/android),
@@ -492,6 +498,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.SessionStore = store.Sessions()
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
 		rs.Scribe = scribe
+		rs.Memory = knows
 		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
@@ -750,6 +757,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.KeepProofs(scribe.Unproven)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if rounds != nil {
 		go rounds.Run(shepCtx)

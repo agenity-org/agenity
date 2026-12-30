@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,11 @@ type Pull struct {
 	Author string `json:"author"`
 	Open   bool   `json:"open"`
 	Merged bool   `json:"merged"`
+	Title  string `json:"title"`
+
+	Files   string `json:"files,omitempty"` // how many it changes, "" when the server does not say it; a GitLab says "1000+"
+	Added   *int   `json:"added,omitempty"` // lines
+	Removed *int   `json:"removed,omitempty"`
 }
 
 // Fork is where somebody works who may not write to the repository.
@@ -179,6 +185,9 @@ type hubPull struct {
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	MergedAt  *time.Time `json:"merged_at"`
+	Files     *int       `json:"changed_files"` // these three only where one alone is asked for
+	Added     *int       `json:"additions"`
+	Removed   *int       `json:"deletions"`
 	Head      struct {
 		SHA  string  `json:"sha"`
 		Ref  string  `json:"ref"`
@@ -191,7 +200,11 @@ type hubPull struct {
 }
 
 func (p hubPull) pull() Pull {
-	return Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged}
+	is := Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged, Title: p.Title, Added: p.Added, Removed: p.Removed}
+	if p.Files != nil {
+		is.Files = strconv.Itoa(*p.Files)
+	}
+	return is
 }
 
 func (g github) free(ctx context.Context, number int, is bool) error {
@@ -326,7 +339,8 @@ func (g gitea) merge(ctx context.Context, number int, commit string) error {
 }
 
 func (g github) remark(ctx context.Context, number int, text string) error {
-	return g.comment(ctx, number, text) // it numbers both together
+	_, err := g.comment(ctx, number, text) // it numbers both together
+	return err
 }
 
 // labRepo is a project on GitLab. https://docs.gitlab.com/api/projects/
@@ -383,10 +397,11 @@ type labPull struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	MergedAt    *time.Time `json:"merged_at"`
+	Files       string     `json:"changes_count"`
 }
 
 func (p labPull) pull() Pull {
-	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged"}
+	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged", Title: p.Title, Files: p.Files}
 }
 
 func (g gitlab) offer(ctx context.Context, from Fork, branch, title, text string) (Pull, error) {

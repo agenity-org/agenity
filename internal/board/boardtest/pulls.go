@@ -149,13 +149,13 @@ func (h *Host) pullJSON(p *Pull) map[string]any {
 			state = "merged"
 		}
 		return map[string]any{"title": p.Title, "description": p.Text, "created_at": opened, "updated_at": updated, "merged_at": merged, "iid": p.Number, "web_url": fmt.Sprintf("%s/-/merge_requests/%d", h.Repo(), p.Number), "state": state, "sha": p.Commit,
-			"source_branch": p.Branch, "target_branch": p.Into, "author": map[string]any{"username": p.Owner}, "source_project_id": h.labID(p.Owner)}
+			"changes_count": "4", "source_branch": p.Branch, "target_branch": p.Into, "author": map[string]any{"username": p.Owner}, "source_project_id": h.labID(p.Owner)}
 	}
 	head := map[string]any{"sha": p.Commit, "ref": p.Branch, "label": p.Owner + ":" + p.Branch, "repo": h.repoOf(p.Owner, false)}
 	if h.Kind == "github" {
 		head["user"] = map[string]any{"login": p.Owner}
 	}
-	return map[string]any{"title": p.Title, "body": p.Text, "created_at": opened, "updated_at": updated, "merged_at": merged, "number": p.Number, "html_url": fmt.Sprintf("%s/pull/%d", h.Repo(), p.Number), "state": state, "merged": p.Merged != "",
+	return map[string]any{"title": p.Title, "body": p.Text, "created_at": opened, "updated_at": updated, "merged_at": merged, "number": p.Number, "html_url": fmt.Sprintf("%s/pull/%d", h.Repo(), p.Number), "state": state, "merged": p.Merged != "", "changed_files": 4, "additions": 30, "deletions": 10,
 		"user": map[string]any{"login": p.Owner}, "head": head, "base": map[string]any{"ref": p.Into}}
 }
 

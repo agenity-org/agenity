@@ -6,7 +6,7 @@ import { live, onConnect } from '../lib/live.svelte.js';
 import { size } from '../lib/size.svelte.js';
 import { want } from '../lib/work.svelte.js';
 import { choose as chooseProject } from '../lib/project.svelte.js';
-import { newWork } from './does.svelte.js';
+import { newWork, showTicket } from './does.svelte.js';
 
 /** The conversation stands beside the place. Not beside the terminals: they need the width. */
 export const beside = () => size.talk && here.under.place !== 'watch';
@@ -26,11 +26,15 @@ export function leads() {
   page.showsChat = (name) => { if (!name) { newWork(); return; } showTalk(name); aloud.opens(name); };
   page.turnsTo = (name) => { choose(name); if (here.place === 'talk') go(to('talk', name)); };
   page.showsWork = (work) => {
-    const team = live.sessions.find((s) => s.name === work.agent)?.team;
+    const project = live.sessions.find((s) => s.name === work.agent)?.team || 'default';
+    if (work.ticket) { showTicket(project, work.ticket, { agent: project === 'default' ? work.agent : '' }); return; }
     want(work);
-    if (!work.ticket) { go(to('agent', work.agent, 'files')); return; }
-    if (team && here.project !== team) chooseProject(team, { replace: true });
-    go(to('ticket', String(work.ticket)));
+    go(to('agent', work.agent, 'files'));
+  };
+  // What the agents wrote each other about a ticket.
+  page.showsRoom = (project, ticket) => {
+    go(to('room', String(ticket.num)));
+    if (here.project !== project) chooseProject(project, { replace: true });
   };
   // The person asked Agenity for somebody else: where its chat is in front of them, theirs opens.
   // A live conversation goes on with them, whatever is in front of the person.

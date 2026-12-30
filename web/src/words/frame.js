@@ -33,14 +33,11 @@ export default {
   nobodyToTalk: 'There is nobody to speak with yet.',
 
   // Library
-  libraryNone: 'Nothing is kept here yet',
-  libraryWhy: 'What your team writes down for a project will stand here. The files that an agent changed are at the agent.',
   toTeam: 'To the team',
 
   // Board, State, Team room
   noWork: 'There is no project yet',
   noWorkWhy: 'Say what you want to get done, and a lead begins it.',
-  loadTickets: 'Load again',
   points: (n) => (n === 1 ? '1 point' : `${n} points`),
   noBoard: 'This project has no board',
   noBoardWhy: 'Its tickets would stand at GitHub, GitLab or another Git server, and it is at none of them.',

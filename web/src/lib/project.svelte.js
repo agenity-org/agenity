@@ -13,8 +13,8 @@ export const project = {
   get all() { return all; },
   /** '' while there is none. */
   get now() { return now; },
-  /** Its lead, else the first of its agents with a repository. */
-  get first() { return live.sessions.find((s) => s.team === now && s.plan && s.repo_url) || live.sessions.find((s) => s.team === now && s.repo_url); },
+  /** Its lead, else the first of its agents with a repository. Without a project, whoever has one. */
+  get first() { const its = live.sessions.filter((s) => (s.repo_url || s.github_url) && (!now || s.team === now)); return its.find((s) => s.plan) || its[0]; },
 };
 
 /** Another one, on the place where one is. */

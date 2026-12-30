@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, settings, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
+import { ticket } from './tickets';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -38,9 +39,9 @@ test('the places stand at the left, the way back and a reload lead where one was
   await page.keyboard.press('Tab'); // the next name: nothing takes the keyboard away
   await expect(place(page, 'Board')).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.getByTestId('board')).toBeVisible();
   await page.reload();
-  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.getByTestId('board')).toBeVisible();
   await expect(lit(page)).toHaveText('Board');
   await page.goBack();
   await expect(page.getByTestId('project-page')).toBeVisible();
@@ -124,7 +125,7 @@ test('on a phone each of the five is one tap away from anywhere, and shows what 
     ['Board', () => expect(page.getByText('The first issue')).toBeInViewport()],
     ['Talk', () => expect(page.getByTestId('chat-box')).toBeInViewport()],
     ['Team', () => expect(page.locator('.term-pane')).toBeInViewport()], // the terminal of the agent one looked at last
-    ['Library', () => expect(content(page).getByRole('heading', { name: 'Library' })).toBeInViewport()],
+    ['Library', () => expect(content(page).getByRole('heading', { name: 'Library', exact: true })).toBeInViewport()],
   ];
   for (const from of ['#/', '#/state', '#/board', '#/talk/ann', '#/team', '#/agent/ben/files', '#/watch/terminal', '#/library', '#/settings/roles', '#/projects', '#/room']) {
     for (const [name, shows] of says) {
@@ -235,7 +236,7 @@ test('new work lies over the place, and Escape, the way back and its button lead
     await away();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/#\/board$/);
-    await expect(page.locator('.kanban')).toBeVisible();
+    await expect(page.getByTestId('board')).toBeVisible();
     await expect(button).toBeFocused();
   }
   await page.goto(api.url + '/favicon.svg');
@@ -258,10 +259,13 @@ test('at an agent stands who asked it for what, and what still waits for an answ
   await expect(asked).not.toContainText('Not for ben');
 });
 
-test('the messages that name a ticket are one tap from its card', async ({ page }) => {
-  await page.route('**/api/v1/teams/shop/ticket-mentions', (r) => r.fulfill({ json: { 7: 2 } }));
-  await open(page, { to: '#/board' });
-  await page.getByTestId('mention-badge').click();
+test('the messages that name a ticket are one tap from its sheet, wherever it lies', async ({ page }) => {
+  api.board = { server: 'GitHub', cards: [ticket(7, 'The order page', 'work')] };
+  await page.route('**/api/v1/teams/shop/ticket-mentions', (r) => r.fulfill({ json: { '#7': 2 } }));
+  await open(page, { to: '#/team' });
+  await page.evaluate(() => { location.href = '/app/?project=shop#/ticket/7'; });
+  await page.getByRole('dialog', { name: 'The order page' }).getByRole('button', { name: '2 messages in the team room name it' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/#\/room\/7$/);
   await expect(page.getByTestId('transcript-filter-chip')).toContainText('Only what names #7');
   await page.getByRole('button', { name: 'Show all messages' }).click();

@@ -10,6 +10,7 @@ test('what is written is read again, whatever a name holds', () => {
     expect(read(write('agent', name, 'files')), name).toEqual(is('agent', name, 'files'));
     expect(new URL(write('watch', name), 'http://x/app/?project=shop').search, 'it stays behind the #').toBe('?project=shop');
   }
+  for (const [what, part] of [['why rial', ''], ['why rial', 'adr/0034'], ['', 'adr/0034']]) expect(read(write('library', what, part)), `${what} ${part}`).toEqual(is('library', what, part));
   expect(write('home')).toBe('#/');
   expect(write('board')).toBe('#/board');
   for (const [place, has] of Object.entries(PLACES) as [string, { what?: true | 'must' }][]) {

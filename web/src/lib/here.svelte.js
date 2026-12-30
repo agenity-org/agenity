@@ -5,7 +5,8 @@ import { PLACES, lead, read, write } from './address.js';
 export const to = write;
 
 const HOME = { place: 'home', what: '', part: '' };
-let now = $state.raw(HOME), under = $state.raw(HOME), project = $state('');
+let now = $state.raw(HOME), under = $state.raw(HOME), project = $state(''), of = $state(''), agent = $state('');
+let began = false;
 let entry = 0; // the entry of the history one is at; a new one gets the next number
 let last = 0;
 
@@ -16,8 +17,10 @@ export const here = {
   get under() { return under; }, get over() { return PLACES[now.place].over ? now : null; },
   /** Which name in the bar is lit. */
   get lit() { return PLACES[under.place].bar; },
-  /** The project in the address, '' for none in particular. */
+  /** The project of the place, '' for none in particular. */
   get project() { return project; },
+  /** The one in the address. A ticket that lies over the place can be of another project, and one of no project says whose repository it is in. */
+  get of() { return of; }, get agent() { return agent; },
 };
 
 /** Reads the address again, after somebody else has changed it. */
@@ -27,7 +30,11 @@ function look() {
   if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); } else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); }
   if (JSON.stringify(is) !== JSON.stringify(now)) now = is;
   if (!PLACES[is.place].over) { if (JSON.stringify(is) !== JSON.stringify(under)) under = is; }
-  project = new URL(location.href).searchParams.get('project') ?? '';
+  const url = new URL(location.href);
+  if (is.place !== 'ticket' && url.searchParams.has('agent')) { url.searchParams.delete('agent'); history.replaceState(history.state, '', url); }
+  agent = url.searchParams.get('agent') ?? '';
+  of = url.searchParams.get('project') ?? '';
+  if (is.place !== 'ticket' || !began) project = of; // what lies below a ticket stays as it was
 }
 
 /** Goes to a place: go(to('agent', 'tester')). replace: the way back does not lead through where one is now. */
@@ -38,16 +45,19 @@ export function go(address, { replace = false } = {}) {
   look();
 }
 
-/** Away from what lies over the page: back where it was opened, else to the place below it. */
+/** Away from what lies over the page: back where it was opened, else to the place below it. Its promise says when one is there. */
 export function away() {
-  if (!here.over) return;
-  if (history.state?.over) history.back();
-  else go(write(under.place, under.what, under.part), { replace: true });
+  if (!here.over) return Promise.resolve();
+  if (!history.state?.over) { go(write(under.place, under.what, under.part), { replace: true }); return Promise.resolve(); }
+  const there = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+  history.back();
+  return there;
 }
-/** Opens what lies over the page, so that away() leads back. */
-export function open(address) {
-  if (address === location.hash) return;
-  history.pushState({ entry: ++last, over: true }, '', address);
+/** Opens what lies over the page, so that away() leads back. replace: in place of what lies there now. */
+export function open(address, { replace = false } = {}) {
+  if (new URL(address, location.href).href === location.href) return;
+  if (replace) history.replaceState(history.state, '', address);
+  else history.pushState({ entry: ++last, over: true }, '', address);
   look();
 }
 
@@ -58,6 +68,7 @@ export function chooseProject(name, { replace = false } = {}) {
   if (name) url.searchParams.set('project', name); else url.searchParams.delete('project');
   if (replace) history.replaceState(history.state, '', url); else history.pushState({ entry: ++last }, '', url);
   look();
+  project = name;
 }
 
 /** Follows the address of the browser. Returns what ends that. */
@@ -68,6 +79,7 @@ export function followAddress() {
   if (settings) { url.searchParams.delete('settings'); url.hash = write('settings', settings); history.replaceState(history.state, '', url); }
   last = Math.max(0, ...Object.keys(places).map((k) => parseInt(k, 10)).filter(Number.isFinite), history.state?.entry ?? 0);
   look();
+  began = true;
   under = PLACES[now.place].over ? { place: PLACES[now.place].over, what: '', part: '' } : now;
   window.addEventListener('popstate', look);
   window.addEventListener('pagehide', keepPlaces);

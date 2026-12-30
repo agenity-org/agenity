@@ -12,12 +12,12 @@ export const PLACES = {
   talk: { bar: 'talk', what: true }, // the conversations, or the one with this agent
   room: { bar: 'talk', what: true }, // what the agents of a project write each other, or only what names this ticket
   board: { bar: 'board' },
-  ticket: { bar: 'board', what: 'must' }, // its card on the board, until its sheet can lie over the place one was at
+  ticket: { bar: 'board', what: 'must', over: 'board' },
   team: { bar: 'team' },
   agent: { bar: 'team', what: 'must', parts: ['files', 'about'] }, // its terminal, the files it changed, what is known of it
   watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name
-  library: { bar: 'library' },
-  document: { bar: 'library', what: 'must', over: 'library' },
+  library: { bar: 'library', what: true, parts: 'any' }, // what was asked, and what stands in the middle of the map; the second one also without the first
+  document: { bar: 'library', what: 'must', over: 'library' }, // a source of the library, with the place in it
   projects: { bar: 'projects' },
   more: { bar: 'more' },
   settings: { bar: 'more', what: 'must' },
@@ -31,12 +31,12 @@ export function read(hash) {
   if (!hash.startsWith('#/')) return null;
   const [name = '', what = '', part = '', ...more] = hash.slice(2).split('/').map(plain);
   const place = name || 'home', is = Object.hasOwn(PLACES, place) && PLACES[place];
-  if (!is || more.length || (is.what === 'must' && !what) || (what && !is.what) || (part && !is.parts?.includes(part))) return null;
+  if (!is || more.length || (is.what === 'must' && !what) || (what && !is.what) || (part && is.parts !== 'any' && !is.parts?.includes(part))) return null;
   return { place, what, part };
 }
 
 /** The hash of a place: write('agent', 'tester', 'files') is "#/agent/tester/files". */
-export const write = (place, ...rest) => `#/${place === 'home' ? '' : [place, ...rest.filter(Boolean)].map(encodeURIComponent).join('/')}`;
+export const write = (place, what = '', part = '') => `#/${place === 'home' ? '' : [place, ...(part ? [what, part] : what ? [what] : [])].map(encodeURIComponent).join('/')}`;
 
 // The names that views had until 0.38, and where the same stands now. A view that a person has made has the address of its own name.
 const BEFORE = {

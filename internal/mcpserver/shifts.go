@@ -50,7 +50,7 @@ func (s *Server) shiftCall(tool string, args json.RawMessage, w who) (any, *rpcE
 // What the next lead may do before it leads: read, ask, and take over.
 var beforeItLeads = []string{
 	"get_task", "send_to_session", "take_over", "look_back", "list", "choices", "list_peers", "get_peer_card", "peer_status", "read_pane", "read_canon",
-	"list_teams", "list_memberships", "list_reviews", "graph_explain", "graph_path", "tickets", "ticket", "economy",
+	"list_teams", "list_memberships", "list_reviews", "graph_explain", "graph_path", "tickets", "ticket", "economy", "search", "fetch", "related",
 }
 
 // notTheLead is why an agent may not use a tool because it does not lead yet or any more, "" when

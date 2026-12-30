@@ -10,12 +10,12 @@
   import Hero from '../components/state/Hero.svelte';
   import Button from '../parts/Button.svelte';
   import { itself } from '../lib/chats.svelte.js';
-  import { go, here, to } from '../lib/here.svelte.js';
+  import { here, to } from '../lib/here.svelte.js';
   import { live } from '../lib/live.svelte.js';
   import { choose } from '../lib/project.svelte.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
-  import { showAgent } from './does.svelte.js';
+  import { showAgent, showTicket } from './does.svelte.js';
   import Later from './Later.svelte';
   import More from './More.svelte';
 
@@ -23,7 +23,7 @@
   const f = w.frame;
 </script>
 
-{#snippet hero(team)}{#key team}<Hero {team} onticket={(n) => go(to('ticket', String(n)))} />{/key}{/snippet}
+{#snippet hero(team)}{#key team}<Hero {team} onticket={(n) => showTicket(team, n)} />{/key}{/snippet}
 <!-- On a phone State has no name in the bar. -->
 {#snippet onward(team)}<Button href={to('state')} onclick={() => choose(team, { replace: true })}>{f.toState}</Button>{/snippet}
 {#snippet more()}<More />{/snippet}

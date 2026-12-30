@@ -38,6 +38,8 @@ type method struct {
 	Told  []string  `json:"told,omitempty"`  // what it was told is missing, and nobody has told it anything since
 	Lacks []string  `json:"lacks,omitempty"` // what was missing all the same
 	Below bool      `json:"below,omitempty"` // one that it started did work for which there is no ticket
+
+	Proofs []int `json:"proofs,omitempty"` // tickets of which it was told that nobody has seen them work
 }
 
 // stepEnd is what can be read when an agent has ended its turn.
@@ -95,16 +97,20 @@ func (m method) after(s stepEnd, now time.Time) (method, []string) {
 	return method{At: now, Lacks: lacks}, nil
 }
 
-// says is what the agent is told, on one line: it is typed into some.
-func (s stepEnd) says(tell []string) string {
+// says is what the agent is told, on one line: it is typed into some. unproven are the tickets that
+// LacksProof is about.
+func (s stepEnd) says(tell []string, unproven ...int) string {
 	if len(tell) == 0 {
 		return ""
 	}
 	said := []string{"This is Agenity, not the person. Your step is over, but something is missing."}
 	if slices.Contains(tell, LacksTicket) {
-		said = append(said, "No ticket belongs to the work that was done: make one with agenity.write_ticket, with its points, and move it to where it is, or close it when its check has passed. When one fits already, do that with that one.")
+		said = append(said, "No ticket belongs to the work that was done: make one with agenity.write_ticket, with its points, and move it to where it is: uat when it is done. When one fits already, do that with that one.")
 	}
-	if !slices.Equal(tell, []string{LacksTicket}) {
+	if slices.Contains(tell, LacksProof) {
+		said = append(said, saysUnproven(unproven))
+	}
+	if slices.Contains(tell, LacksSent) || slices.Contains(tell, LacksSaved) {
 		if s.Files > 0 {
 			end := ", with the number of its ticket if there is one, and push."
 			if !s.Remote {
@@ -351,12 +357,16 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		return ""
 	}
 	s = s.of(leads)
+	unproven, new := r.waitForProof(d, is, m)
+	if m.Told != nil {
+		new = nil
+	}
 	switch {
 	case m.Told != nil: // what it did not do is still missing
 		s.Worked = true
 	case !s.Worked && m.Below && leads: // its own files are as they were
 		s.Worked, s.Files, s.Unsent = true, 0, 0
-	case !s.Worked:
+	case !s.Worked && len(new) == 0:
 		return ""
 	}
 	s.Ticket = r.hasTicket(ctx, d, is, since)
@@ -383,6 +393,13 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		}
 	}
 	next, tell := m.after(s, now)
+	if !s.Worked { // it did no work of its own, so nothing else is different
+		next = m
+	}
+	if next.Proofs = slices.DeleteFunc(slices.Clone(m.Proofs), func(n int) bool { return !slices.Contains(unproven, n) }); len(new) > 0 {
+		tell = append(tell, LacksProof)
+		next.Told, next.Proofs = tell, append(next.Proofs, new...)
+	}
 	d.method = &next
 	for _, o := range others { // what lies there is not their work any more
 		theirs := method{}
@@ -399,7 +416,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	if len(tell) > 0 {
 		fmt.Fprintf(os.Stderr, "[agenity-method] %s is told what is missing: %s\n", name, strings.Join(tell, ", "))
 	}
-	return s.says(tell)
+	return s.says(tell, new...)
 }
 
 // makesTickets is whether an agent may make tickets, as the tool for them sees it (mayWrite).

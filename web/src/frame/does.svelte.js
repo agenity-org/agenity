@@ -3,11 +3,15 @@
 import { tick } from 'svelte';
 import { page } from '../lib/chats.svelte.js';
 import { askOnto, canContinue } from '../lib/continue.svelte.js';
-import { go, open, to } from '../lib/here.svelte.js';
+import { go, here, open, to } from '../lib/here.svelte.js';
 import { ITSELF, askModel, isItself, seenItself } from '../lib/itself.svelte.js';
 import { callAgent, doing, done, keyboardTo, lifecycle, question } from '../lib/lifecycle.js';
 import { live, refresh } from '../lib/live.svelte.js';
+import { isPast } from '../lib/moment.svelte.js';
+import { choose as chooseProject } from '../lib/project.svelte.js';
 import { flash } from '../lib/says.svelte.js';
+import { openTicket } from '../lib/ticket.svelte.js';
+import { want } from '../lib/work.svelte.js';
 
 let menu = $state.raw(null); // { label, x, y, items }
 let asking = $state.raw(null); // { title, text, yes, danger?, onyes }: a question that stands open
@@ -31,6 +35,13 @@ export function showMenu(label, x, y, items) { menu = { label, x, y, items }; }
 /** The screen of an agent. */
 export const showAgent = (name) => go(to('agent', name));
 export const newWork = () => open(to('new'));
+/** A ticket: its sheet lies over where one is. It says only what is now, so at an earlier moment the board of that moment shows the card. */
+export function showTicket(project, number, { title = '', agent = '' } = {}) {
+  if (!isPast()) { openTicket({ project, number, agent }, title); return; }
+  want({ ticket: number });
+  go(to('board'));
+  if (here.project !== project && project !== 'default') chooseProject(project, { replace: true });
+}
 
 export function agentSettings(name) {
   const s = live.sessions.find((x) => x.name === name);

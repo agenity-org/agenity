@@ -39,7 +39,7 @@ export function byProject(list) {
 }
 /** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets them.
  *  turnsTo: the conversation that is in front, if one is, becomes the one with this agent. Nobody goes elsewhere for it. */
-export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, turnsTo: (name) => choose(name) };
+export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, showsRoom: (_project, _ticket) => {}, turnsTo: (name) => choose(name) };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
