@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type Ticket struct {
 	Tokens                 *Tokens // nil when nobody knows, and never 0 for that
 
 	person bool      // who made it
+	whoID  string    // of the agent Who, "" when nobody knows
 	taken  bool      // somebody works at it now
 	said   string    // Uat or Completed, by whoever built it
 	offer  int       // the pull request that is open for it
@@ -241,9 +243,9 @@ func (t *Ticket) hears(e *Event) {
 	case WorkStarted: // what lay aside is taken up, and what was in is repaired
 		t.Started, t.Parked, t.Lies, t.taken = true, false, InWork, true
 		t.said, t.merged, t.Handed, t.Asked = "", false, false, ""
-		t.has(e.By.Agent, e.By.Model)
+		t.has(e.By)
 	case WorkHandedOver:
-		t.has(d.To, d.ToModel)
+		t.has(By{Agent: d.To, ID: d.ToID, Model: d.ToModel})
 	case WorkLaidDown:
 		switch {
 		case d.How == Back:
@@ -254,7 +256,7 @@ func (t *Ticket) hears(e *Event) {
 		t.Lies, t.said, t.taken, t.Handed = "", "", false, false
 	case WorkSubmitted:
 		t.Started, t.Handed, t.Again, t.taken = true, true, true, true
-		t.has(e.By.Agent, e.By.Model)
+		t.has(e.By)
 		if d.Pull != 0 {
 			t.offer = d.Pull
 		}
@@ -297,14 +299,19 @@ func (t *Ticket) hears(e *Event) {
 }
 
 // has notes which agent the ticket is with, when the log knows it.
-func (t *Ticket) has(agent, model string) {
+func (t *Ticket) has(by By) {
 	switch {
-	case agent == "":
-	case agent != t.Who:
-		t.Who, t.Model = agent, model
+	case by.Agent == "":
+	case by.Agent != t.Who:
+		t.Who, t.whoID, t.Model = by.Agent, by.ID, by.Model
 	default:
-		t.Model = cmp.Or(model, t.Model)
+		t.whoID, t.Model = cmp.Or(by.ID, t.whoID), cmp.Or(by.Model, t.Model)
 	}
+}
+
+// With says whether the ticket is with this agent, whatever its name is now.
+func (t *Ticket) With(by By) bool {
+	return t.Who == by.Agent || t.whoID != "" && t.whoID == by.ID
 }
 
 // Busy says at which ticket each agent works, by its name.
@@ -320,18 +327,12 @@ func Busy(events []Event) map[string]int {
 		}
 		switch e.Kind {
 		case WorkHandedOver:
-			if busy[e.By.Agent] == e.Ticket {
-				delete(busy, e.By.Agent)
-			}
+			maps.DeleteFunc(busy, func(_ string, at int) bool { return at == e.Ticket })
 			if e.Data.To != "" {
 				busy[e.Data.To] = e.Ticket
 			}
 		case WorkSubmitted, ProofPassed, TicketDropped, TicketParked:
-			for name, at := range busy {
-				if at == e.Ticket {
-					delete(busy, name)
-				}
-			}
+			maps.DeleteFunc(busy, func(_ string, at int) bool { return at == e.Ticket })
 		}
 	}
 	return busy

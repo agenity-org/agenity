@@ -35,7 +35,7 @@ func (s *Scribe) Puts(ctx context.Context, repo string, number int, to, said str
 		return Put{}, err
 	}
 	by, from := ledger.By{Person: true}, is.Column()
-	put := Put{Judged: Judged{Issue: issue}, Column: from, Holder: ledger.By{Agent: s.holders(runtime.RepoAddress(repo))[number]}}
+	put := Put{Judged: Judged{Issue: issue}, Column: from, Holder: s.holders(runtime.RepoAddress(repo))[number]}
 	waits := []string{ledger.Wishes, ledger.Ready}
 	switch {
 	case to == from:

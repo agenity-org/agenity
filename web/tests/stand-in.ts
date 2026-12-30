@@ -385,6 +385,12 @@ export async function standIn() {
       const card = s.board.cards.find((c: any) => c.number === body.number), column = s.lands[body.number] ?? body.to;
       Object.assign(card, { column, updated: new Date().toISOString() }, column === 'proven' ? { asked: undefined } : {});
       if (column === 'proven') delete s.sheets[body.number]?.asked;
+      const passed = column === 'proven', failed = !!body.said && column === 'work';
+      for (const q of s.openOnes('question').filter((q) => q.proof && q.ticket === body.number)) { // as Server.tellsOf
+        if (passed || failed) s.answered(q.id, passed ? 'It works' : `It does not work: ${body.said}`);
+        else Object.assign(q, { ended: new Date().toISOString(), how: 'closed', said: `Ticket #${body.number} does not wait for its proof any more.` });
+      }
+      s.news();
       return json({ ok: true, column, ...(body.said && s.told ? { told: s.told } : {}) });
     }
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
