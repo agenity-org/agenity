@@ -108,11 +108,14 @@ setup or in the settings (`web/src/components/setup/SetupVoice.svelte`, `GET` an
 each other if they want. Until then it is a source of the register that has `speech`, and without one the browser. Such a source is not for
 agents, and they do not hear of it. The page finds where a sentence ends and sends it as a WAV of 16 kHz to `POST /api/v1/speech/listen`;
 in a live conversation it sends what there is after 0.8 seconds of silence, all of it again when the person goes on, and hands the text on after two;
-`POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
+`POST /api/v1/speech/say` gives the sound of a text while it is made, and the page plays a WAV of one channel while it arrives
+(`web/src/lib/arriving.js`). An mp3, and each voice at another speed than its own, is heard when a piece of it is all there.
+The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.
 Listening and reading rest apart from each other. A voice that reads has five seconds until something is heard, one beside Agenity more for a
-long piece; then the page hangs up, which frees the voice, and the browser reads what nobody has heard.
+long piece; then the page hangs up, which frees the voice, and the browser reads what nobody has heard. The same holds in the middle of a
+piece, and when its sound breaks off: the browser goes on a few words later rather than read one of them twice.
 
 **The ear in the page** (`web/src/lib/ear/`, [ADR 0025](adr/0025-an-ear-in-the-page.md)) listens without any service, with the voice "This
 device" of the register. The program is part of the page and runs beside it in a worker. The files of its model come from the daemon,

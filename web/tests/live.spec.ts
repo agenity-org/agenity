@@ -4,7 +4,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
-import { breaths, louder, sentences, wav } from "../src/lib/speech.js";
+import { louder } from "../src/lib/arriving.js";
+import { breaths, sentences, wav } from "../src/lib/speech.js";
 
 let api: StandIn;
 let sent: string[];
