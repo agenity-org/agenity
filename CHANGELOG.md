@@ -16,6 +16,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **What Agenity has answered stays in its chat.** Without a subscription its answers were gone after a restart or an update, and only your questions were left.
 - **A lead whose program ends at once is no dead end.** The chat only said "It did not get this message.", Project said that there is no project, and Restart, Start fresh, Stop and Delete were grey. Now the chat says what happened, in the words of the program where it had any, and offers "Start it again". What you wrote goes out by itself then, once. And while a helper works and the lead waits, the chat with the lead says so.
 - **A link in a message opens what it means.** A lead gave you addresses at the built-in Git server that no person can open. Now a link to a file opens it under "Changes" and a link to a ticket shows it on the Board. Leads and helpers also read that they shall give you no such address.
 - **A file that lies with a helper is found.** "Changes" says who else of the project works in a copy of their own, and leads there with one click.

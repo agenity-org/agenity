@@ -1950,6 +1950,9 @@ func (r *Runtime) HumanInbox(from, body string) {
 		d.owes = false
 	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
+	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run
+		e.By, e.Team = itselfID, Itself
+	}
 	if keep := r.keepAnswer; keep != nil && e.By != "" {
 		r.mu.Unlock() // it asks the runtime, and writes to the database
 		e.Kept = keep(e)
