@@ -32,8 +32,15 @@ func NewFront() *Front {
 	return f
 }
 
-// ServeHTTP answers what comes from outside.
-func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) { f.hub.ServeHTTP(w, r) }
+// ServeHTTP answers what comes from outside. The owner of a room asks only inside: what comes in
+// its name from here was signed for another hub, whose keeper still has it.
+func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if b, err := base64.RawURLEncoding.DecodeString(r.Header.Get(headKey)); err != nil || f.of(Name(b)) != nil {
+		no(w, http.StatusNotFound, notHere)
+		return
+	}
+	f.hub.ServeHTTP(w, r)
+}
 
 func (f *Front) has(room string, serve func(net.Conn)) {
 	f.mu.Lock()
@@ -100,7 +107,7 @@ func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		i.f.ServeHTTP(w, in)
+		i.f.hub.ServeHTTP(w, in)
 		_ = in.Body.Close()
 	}()
 	select {

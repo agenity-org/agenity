@@ -173,11 +173,11 @@ func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.Handle
 		slow := http.NewResponseController(w)
 		_ = slow.SetReadDeadline(time.Now().Add(20 * time.Second)) // not every writer knows it
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostBody))
-		_ = slow.SetReadDeadline(time.Time{})
-		if err != nil {
+		if err != nil { // the time stays: the rest of the body may never come
 			no(w, http.StatusRequestEntityTooLarge, "This is too long for a hub.")
 			return
 		}
+		_ = slow.SetReadDeadline(time.Time{})
 		key, once, at, err := signer(r, body)
 		if err != nil {
 			no(w, http.StatusUnauthorized, "The hub does not take it: "+err.Error())

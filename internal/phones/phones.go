@@ -211,7 +211,9 @@ func (p *Phones) let(ctx context.Context) error {
 	p.mu.Lock()
 	owner, list := p.owner, rooms.List{Gone: map[string]string{}}
 	for _, one := range p.kept.Phones {
-		list.Guests = append(list.Guests, one.room())
+		if one.Key != "" || time.Now().Before(one.until) {
+			list.Guests = append(list.Guests, one.room())
+		}
 	}
 	for name, at := range p.kept.Gone {
 		if time.Since(at) > keeps {
@@ -262,6 +264,7 @@ func (p *Phones) Invite(ctx context.Context) (link, id string, until time.Time, 
 		p.mu.Unlock()
 		return "", "", until, fmt.Errorf("There is no code now: %w", err)
 	}
+	time.AfterFunc(time.Until(one.until), p.letSoon) // a code that nobody has used is gone then
 	door := line.Door{To: "hub+" + p.o.Hub, As: one.ID, Token: token, Key: p.host.Fingerprint()}
 	return p.o.Hub + "/phone#" + base64.RawURLEncoding.EncodeToString([]byte(door.String())), one.ID, one.until, nil
 }

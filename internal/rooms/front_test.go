@@ -1,6 +1,7 @@
 package rooms
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -80,6 +81,16 @@ func TestAFrontIsForItsOwnGuestsAlone(t *testing.T) {
 		w := httptest.NewRecorder()
 		if h.ServeHTTP(w, r); w.Code != http.StatusUnauthorized {
 			t.Errorf("with the name of another one: %d %s", w.Code, w.Body)
+		}
+	}
+	// What the owner has signed is good inside alone: a common hub from before may still have it.
+	for _, one := range []struct{ method, more string }{{"PUT", ""}, {"GET", "/frames?wait=0"}, {"POST", "/frames"}} {
+		body := []byte(`{"guests":[]}`)
+		r := httptest.NewRequest(one.method, "/v2/rooms/"+room+one.more, bytes.NewReader(body))
+		sign(r, owner, body)
+		w := httptest.NewRecorder()
+		if f.ServeHTTP(w, r); w.Code != http.StatusNotFound {
+			t.Errorf("the owner from outside, %+v: %d %s", one, w.Code, w.Body)
 		}
 	}
 	if rooms, bytes := holds(h); rooms != 1 || bytes != before {

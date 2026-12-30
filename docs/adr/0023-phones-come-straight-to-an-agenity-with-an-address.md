@@ -30,9 +30,9 @@ runs the same SSH as over a hub, with the same check of both keys. No UDP, no re
 | | |
 |---|---|
 | Spoofing | Each request is signed by a key that the owner has let in. The line itself checks both keys again, and the phone the fingerprint of the code |
-| Tampering, replay | The method, the path, the time and the body are signed. A request is taken once, and only for some minutes |
+| Tampering, replay | The method, the path, the time and the body are signed. A request is taken once, and only for some minutes. The owner asks inside the program alone, so what it once signed for a common hub does nothing here |
 | Information | A stranger gets the same answer for a room that is not there and for one that is. The proxy in front sees when a phone talks and how much |
-| Denial of service | Who names no room of this Agenity, or no key that it has let in, is sent away before a body is read or a signature is checked, and nothing is kept of him. A key that is known has a limit of its own, and one long wait. No limit counts by address: behind a proxy all have the same one |
+| Denial of service | Who names no room of this Agenity, or no key that it has let in, is sent away before a body is read or a signature is checked, and nothing is kept of him. A key that is known has a limit of its own, and one long wait. Each request has 20 seconds to arrive, and an answer that comes before the whole of it ends the connection: half requests would fill the ways of the proxy. No limit counts by address: behind a proxy all have the same one |
 | Elevation | Behind the port are only the rooms. In a line there is only the list of [0020](0020-a-phone-comes-in-through-a-room.md), point 3 |
 
 ## What follows

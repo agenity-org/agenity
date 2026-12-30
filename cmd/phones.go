@@ -23,7 +23,7 @@ func openForPhones(ctx context.Context, listen string, door http.Handler) error 
 	if err != nil {
 		return fmt.Errorf("--phones-listen: %w", err)
 	}
-	srv := &http.Server{Handler: door, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10}
+	srv := serverForPhones(door)
 	context.AfterFunc(ctx, func() { _ = srv.Close() })
 	go func() {
 		if err := srv.Serve(at); !errors.Is(err, http.ErrServerClosed) {
@@ -31,4 +31,20 @@ func openForPhones(ctx context.Context, listen string, door http.Handler) error 
 		}
 	}()
 	return nil
+}
+
+// serverForPhones stands open to strangers. One who announces a body and does not send it would
+// hold his connection, and with enough of them every way from a proxy to here: before Go sends an
+// answer it waits for the rest. So such an answer ends the connection, and a request has its time.
+// Neither touches a line or a long question, which have been read when they begin.
+func serverForPhones(door http.Handler) *http.Server {
+	return &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.ContentLength != 0 {
+				w.Header().Set("Connection", "close")
+			}
+			door.ServeHTTP(w, r)
+		}),
+		ReadTimeout: 20 * time.Second, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10,
+	}
 }
