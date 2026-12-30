@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Repaired
+
+- **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

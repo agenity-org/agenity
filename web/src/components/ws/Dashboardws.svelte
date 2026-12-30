@@ -1396,7 +1396,7 @@
         news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
-        bare={nobody && setsUp} {menuOpen} {menu}
+        bare={nobody && setsUp && !itself()} {menuOpen} {menu}
         onselect={selectWorkspace}
         onadd={addWorkspace}
         onnew={() => (showStart = true)}

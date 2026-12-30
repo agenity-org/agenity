@@ -168,3 +168,25 @@ test('while it is set up for the first time, the bar has no views', async ({ pag
   await openSettings(page); // these are there from the beginning
   await expect(settings(page)).toBeVisible();
 });
+for (const phone of [false, true]) {
+  test(`Agenity itself is there to speak with, also when the only Git account is gone, ${phone ? 'on a phone' : 'on a wide page'}`, async ({ page }) => {
+    api.sessions = [];
+    api.isNew = true;
+    api.builtin = false;
+    api.providers = [];
+    api.claude = [{ id: 'c1', label: 'my account' }];
+    api.chosen.finished = true;
+    api.itself = { state: 'works' };
+    await open(page, 'light', phone);
+    await expect(page.getByTestId('chat-box')).toBeVisible();
+    // A view of the agents, of which there are none, asks for what is missing. The way back stays, also after a reload.
+    if (phone) await menu(page, 'Agents');
+    else await view(page, 'Agents').click();
+    await expect(page.getByTestId('setup')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('setup')).toBeVisible();
+    await view(page, 'Chat').click();
+    await expect(page.getByTestId('chat-box')).toBeVisible();
+    await expect(page.getByTestId('setup')).toHaveCount(0);
+  });
+}
