@@ -1,4 +1,5 @@
 // The ear and the voice of the phone itself. Nothing has to be installed for them.
+import { setAudioModeAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { File, Paths } from 'expo-file-system';
 import { ExpoSpeechRecognitionModule as ear } from 'expo-speech-recognition';
@@ -19,9 +20,13 @@ export const phoneEar: Ear = {
   whileSpeaking: Platform.OS === 'ios',
   /** Android gives the microphone to one at a time, and many of its recognizers take no sound from the app. */
   records: Platform.OS === 'ios',
+  /** The recognizers of Android belong to other apps, and hear nothing for one that nobody sees. */
+  unseen: Platform.OS === 'ios',
   async allowed() {
-    const now = await ear.getPermissionsAsync();
-    return now.granted || (await ear.requestPermissionsAsync()).granted;
+    const may = (await ear.getPermissionsAsync()).granted || (await ear.requestPermissionsAsync()).granted;
+    // Otherwise the library stops each sound when the app goes away. The ear sets the rest of the session anew when it begins.
+    if (may && Platform.OS === 'ios') await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }).catch(() => {});
+    return may;
   },
   async languages() { try { const { locales } = await ear.getSupportedLocales({}); return [...new Set(locales)].sort(); } catch { return []; } },
   listen({ language, records, onBegin, onWords, onLevel, onEnd, onLack }) {

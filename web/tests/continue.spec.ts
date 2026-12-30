@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { endAll, notBuilt, program, soon } from './program';
-import { show } from './page';
+import { restsAt, show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator('.leaf', { has: page.locator(`.term-pane[data-agent="${name}"]`) });
@@ -208,8 +208,9 @@ test.describe('with a stand-in for the daemon', () => {
       await above(page, 'tara').getByRole('button').click();
       const ask = question(page, 'tara');
       await ask.getByRole('radio', { name: /Kimi/ }).check();
+      const box = await restsAt(ask);
       expect(await paleTexts(page, 'dialog'), 'in the question').toEqual([]);
-      const box = (await ask.boundingBox())!, yes = (await ask.getByRole('button', { name: /^Continue/ }).boundingBox())!;
+      const yes = (await ask.getByRole('button', { name: /^Continue/ }).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
@@ -218,7 +219,7 @@ test.describe('with a stand-in for the daemon', () => {
       if (size === 'wide') return;
       const small = await ask.locator('button, label').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).filter((b) => b.width < 40 || b.height < 40).length);
       expect(small, 'what one taps is 40 px').toBe(0);
-      expect(await ask.getByRole('button', { name: 'Cancel' }).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }), 'the word stands in one line').toBe(1);
+      expect(await ask.getByRole('button', { name: 'Cancel' }).locator('span').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }), 'the word stands in one line').toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(390);
     });
   }

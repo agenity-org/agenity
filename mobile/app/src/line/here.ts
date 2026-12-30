@@ -4,9 +4,11 @@ import type { Heard, Line, State } from './line';
 let events: EventSource | null = null;
 let heard: Heard | null = null;
 let told: State = 'calling';
+let asleep = false; // as on a phone nothing goes out then
 const say = (now: 'up' | 'away') => { if (now !== told) { told = now; heard?.state(now, now === 'up' ? '' : 'Your Agenity does not answer. Is it running, and does its computer have the internet?'); } };
 
 function listen() {
+  asleep = false;
   events?.close();
   told = 'calling';
   heard?.state('calling', '');
@@ -27,15 +29,19 @@ export const line: Line = {
   giveUp() { /* the answer comes all the same, and the app has to bear that */ },
   open(_connection, h) { heard = h; listen(); },
   async ask(method, path, body) {
-    const r = await fetch(path, { method, ...(body ? { body, headers: { 'content-type': 'application/json' } } : {}) }).catch(() => null);
+    const r = asleep ? null : await fetch(path, { method, ...(body ? { body, headers: { 'content-type': 'application/json' } } : {}) }).catch(() => null);
     if (!r) throw new Error('The line broke. Please try it again.');
     return { status: r.status, text: await r.text() };
+  },
+  async picture(path) {
+    const r = await fetch(path), all = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, body: btoa(all.reduce((s, x) => s + String.fromCharCode(x), '')) };
   },
   async sound(path, kind, body, most, before) {
     const r = await fetch(path, { method: 'POST', body: body as BodyInit, headers: { 'content-type': kind, ...(before ? { 'x-said-before': before } : {}) }, signal: AbortSignal.timeout(most) });
     return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
   },
-  sleep() { events?.close(); },
+  sleep() { asleep = true; events?.close(); },
   wake: listen,
   close() { events?.close(); heard = null; },
 };

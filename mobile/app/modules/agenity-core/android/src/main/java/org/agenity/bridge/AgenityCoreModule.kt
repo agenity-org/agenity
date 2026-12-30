@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Base64
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -63,6 +64,10 @@ class AgenityCoreModule : Module() {
     AsyncFunction("ask") { method: String, path: String, body: String, promise: Promise ->
       val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
       apart(promise) { now.ask(method, path, body).let { mapOf("status" to it.status.toInt(), "text" to it.text()) } }
+    }
+    AsyncFunction("picture") { path: String, promise: Promise ->
+      val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
+      apart(promise) { now.ask("GET", path, "").let { mapOf("status" to it.status.toInt(), "body" to Base64.encodeToString(it.body ?: ByteArray(0), Base64.NO_WRAP)) } }
     }
     AsyncFunction("sound") { path: String, kind: String, before: String, body: ByteArray, most: Int, promise: Promise ->
       val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))

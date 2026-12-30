@@ -6,16 +6,22 @@ import { FlatList, Platform, Pressable, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../feel';
+import c from '../../../../web/src/words/chat.js';
+import t from '../../../../web/src/words/home.js';
 import { Button } from './Button';
 import { Dots } from './Dots';
 import { Face } from './Face';
 import { Head } from './Head';
 import { Icon } from './Icon';
 import { LineNote } from './LineNote';
+import { Look } from './Look';
+import { Question } from './Question';
 import { SayBox, type Field } from './SayBox';
+import { TakeBack } from './TakeBack';
 import { B, Text } from './Text';
 import { Waiting } from './Waiting';
 import { Words } from './Words';
+import { inOneLine } from '../said';
 import { chatOf, itself, look, send, titleOf, useApp, type Message } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { talkWith } from '../voice/talk';
@@ -25,7 +31,7 @@ import { w } from '../words';
 const useStyles = styles((c) => ({
   paper: { flex: 1, backgroundColor: c.ground }, list: { paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] },
   day: { alignSelf: 'center', marginTop: SPACE[4], marginBottom: SPACE[2] }, shift: { alignSelf: 'center', textAlign: 'center', maxWidth: 320, marginVertical: SPACE[2] },
-  one: { marginTop: 6 }, first: { marginTop: SPACE[4] }, mine: { alignItems: 'flex-end' },
+  item: { alignSelf: 'stretch', marginTop: SPACE[2], gap: SPACE[1] }, one: { marginTop: 6 }, first: { marginTop: SPACE[4] }, mine: { alignItems: 'flex-end' },
   bubble: { maxWidth: '86%', backgroundColor: c.tint, borderRadius: 18, borderEndEndRadius: 4, paddingHorizontal: 14, paddingVertical: 10 }, pale: { opacity: 0.65 },
   under: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginTop: SPACE[1] }, red: { color: c.red }, again: { textDecorationLine: 'underline' },
   quick: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3] },
@@ -36,7 +42,7 @@ const useStyles = styles((c) => ({
 
 const drafts = new Map<string, string>();
 const AT_ONCE = 5 * 60 * 1000;
-type Shown = Message & { day: string; first: boolean; last: boolean };
+type Shown = Message & { day: string; first: boolean; last: boolean; about: string; waited: boolean };
 const none: Message[] = [];
 
 /** tab: it is the place Talk, so there is no way back, and the way to the other chats stands in its head. */
@@ -57,11 +63,15 @@ export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
     return all.map((m, i): Shown => {
       const same = (o?: Message) => !!o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && Math.abs(+new Date(o.at) - +new Date(m.at)) < AT_ONCE;
       const day = dayOf(m.at), p = all[i - 1];
-      return { ...m, day: !p || dayOf(p.at) !== day ? day : '', first: !same(p), last: !same(all[i + 1]) };
+      const to = m.answers ? all.findIndex((o) => o.id === m.answers) : -1; // what stands right above it needs no word
+      return {
+        ...m, day: !p || dayOf(p.at) !== day ? day : '', first: !same(p), last: !same(all[i + 1]),
+        about: to >= 0 && to < i - 1 ? inOneLine(all[to].body, 90) : '', waited: !!m.at_once?.by && !all.some((o) => o.answers === m.id),
+      };
     }).reverse();
   }, [said, mine]);
   const newest = rows[0];
-  const asks = newest && !newest.by_person && newest.kind === 'question';
+  const asks = newest && !newest.by_person && newest.kind === 'question' && !newest.item; // of an Agenity that does not know who it is for
 
   function go(body: string, instead?: Message) {
     feel.tap();
@@ -117,21 +127,32 @@ const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; 
   const s = useStyles();
   const copy = () => { setStringAsync(m.body).then(feel.good, () => {}); };
   if (m.kind === 'shift') return <View><Day day={m.day} /><Text of="tiny" soft style={s.shift}>{m.body}</Text></View>;
-  const kind = m.kind && w.chat.kinds[m.kind];
+  const kind = m.kind && (c.kinds as Record<string, string>)[m.kind], red = !!kind && !['decision', 'look', 'finished'].includes(m.kind!);
   return (
     <View>
       <Day day={m.day} />
       <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
-        {kind ? <Text of="small" style={s.red}><B>{kind}</B></Text> : m.first && !m.by_person ? <Text of="small" aria-hidden><B>{title}</B></Text> : null}
+        {m.about ? <Text of="small" soft>{c.answers(m.about)}</Text> : null}
+        {kind ? <Text of="small" style={red && s.red}><B>{kind}</B></Text> : m.first && !m.by_person ? <Text of="small" aria-hidden><B>{title}</B></Text> : null}
         <Pressable onLongPress={copy} delayLongPress={350} aria-label={w.chat.said(m.by_person ? w.chat.you : title, m.body)} accessibilityHint={w.chat.copy} style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && s.pale] : undefined}>
           {m.by_person ? <Text>{m.body}</Text> : <Words text={m.body} repo={m.repo} />}
         </Pressable>
         {m.unsent && m.waits ? <View style={s.under}><Icon name="clock" size={14} color={s.c.soft} /><Text of="tiny" soft>{m.unsent}</Text></View>
           : m.unsent ? <View style={[s.under, { flexWrap: 'wrap' }]}><Text of="small" style={s.red}>{w.chat.unsent(m.unsent)}</Text><Button onPress={onagain}>{w.chat.again}</Button></View>
-          : m.missed ? <Text of="small" style={s.red}>{w.chat.missed}</Text>
+          : m.missed ? <Text of="small" style={m.later ? undefined : s.red}>{m.later ? w.chat.later : w.chat.missed}</Text>
           : m.last && !m.says ? <View style={s.under}><Text of="tiny" soft>{clock(m.at)}</Text></View> : null}
+        {m.item ? <View style={s.item}><About m={m} /></View> : null}
+        {m.at_once ? <View style={s.item} testID="at-once"><Text of="small"><B>{c.atOnce}</B></Text><Text>{m.at_once.text}</Text>{m.waited ? <Text of="small" soft>{c.later(title)}</Text> : null}</View> : null}
       </View>
     </View>
   );
 });
+/** What can be done with it, or how it ended. */
+function About({ m }: { m: Shown }) {
+  const item = m.item!;
+  if (item.kind === 'question') return !item.ended ? <Question q={item} /> : ['answered', 'in the chat'].includes(item.how ?? '') ? null : <Text of="small" soft>{item.said || c.over}</Text>;
+  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{item.how === 'kept' ? `${t.keptProject} ${item.where || t.inRepo}` : item.how === 'kept for me' ? t.keptMe(item.where ?? '') : t.notKept}</Text> : <Look l={item} />;
+  if (item.kind === 'decision') return item.ended ? <Text of="small" soft>{c.tookBack}</Text> : <TakeBack id={item.id} />;
+  return null;
+}
 function Day({ day }: { day: string }) { const s = useStyles(); return day ? <Text of="tiny" soft style={s.day}><B>{day}</B></Text> : null; }
