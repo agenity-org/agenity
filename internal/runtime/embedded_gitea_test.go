@@ -33,7 +33,7 @@ case "$*" in
 *' logs '*) printf '%%s\n' '2026/12/30 22:10:01 cmd/web.go:93:runWeb() [I] Starting' '2026/12/30 22:10:02 routers/init.go:61:mustInit() [F] ORM engine: the disk is full' 'Received signal 15' ;;
 *' run '*)
   touch there running
-  echo "$*" | sed 's/.*--label agenity.git-server=\([^ ]*\).*/\1/' > label
+  echo "$*" | sed 's/.*--label agenity-git-server=\([^ ]*\).*/\1/' > label
   echo changed >> '%[2]s/data/gitea/gitea.db' ;;
 *'user create'*) echo 'Command error: CreateUser: user already exists [name: chepherd-admin]'; exit 1 ;;
 esac
