@@ -61,7 +61,8 @@ const (
 // Where is where rounds run now, and why there.
 type Where struct {
 	Place string `json:"place"`
-	Words string `json:"words"` // one sentence with the reason, for a person
+	Words string `json:"words"`         // one sentence with the reason, for a person
+	Ran   string `json:"ran,omitempty"` // the same of a round that is over
 	Cores int    `json:"cores,omitempty"`
 	Limits
 	Minutes int `json:"minutes"`
@@ -69,7 +70,6 @@ type Where struct {
 	Most int `json:"most_mib,omitempty"`
 
 	waits string   // why no round can begin now
-	ran   string   // Words for a round that is over
 	open  []string // what the code of a round reaches here, for a person
 }
 
@@ -109,7 +109,7 @@ func (r *Rounds) where(ctx context.Context) Where {
 		}
 	}
 	w.Words = "The checks run beside Agenity, one after the other, because " + why + "."
-	w.ran = "It ran beside Agenity, because " + why + "."
+	w.Ran = "It ran beside Agenity, because " + why + "."
 	return w
 }
 
@@ -123,7 +123,7 @@ func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	limits.AtOnce = cmp.Or(limits.AtOnce, min(max(is.MemoryMiB/2/limits.MemoryMiB, 1), mostAtOnce))
 	w := Where{Place: InBox, Limits: limits, Cores: max(is.Cores/2, 1), Minutes: int(r.Limit / time.Minute), Most: is.MemoryMiB,
 		Words: "Each check runs in a box of its own on this computer, because podman is here.",
-		ran:   "It ran in a box of its own on this computer, because podman is here."}
+		Ran:   "It ran in a box of its own on this computer, because podman is here."}
 	for _, what := range is.NotLimited {
 		w.open = append(w.open, map[string]string{"cpu": "how much of the processor it uses", "memory": "how much memory it uses", "pids": "how many processes it starts"}[what])
 	}
@@ -385,7 +385,7 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY=1")...),
 		Write:  []string{"{box}/tree", "{box}/home", "{box}/tmp", "{box}/cache", "/tmp", "/var/tmp", "/run"}, // all of them in this box alone
 		Read:   []string{"{mise}"},
-		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20 / 2,
+		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20,
 	}
 	if step == stepTools { // only there: the checks do not change the tools
 		spec.Write = append(spec.Write, "{box}/tools")

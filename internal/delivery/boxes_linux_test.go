@@ -250,6 +250,12 @@ func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
 	if red.Step != "setup" || !slices.Equal(red.Refused, []string{"registry.example.org"}) || red.First != "setup wanted something from registry.example.org, and a box does not reach that" {
 		t.Errorf("%+v\n%s", red, read(t, b.rounds.LogFile(red.ID)))
 	}
+	// One that only looks for news of itself there and ends for another reason: that reason counts.
+	news := b.ends(b.push("feat/x", "news (#7)", map[string]string{"tasks/setup": "curl -s -m 10 https://news.example.org/x\necho 'error: no compiler'\nexit 1\n"}), Red)
+	if news.First != "error: no compiler" || !slices.Equal(news.Refused, []string{"news.example.org"}) {
+		t.Errorf("%+v", news)
+	}
+	red = b.ends(b.push("feat/x", "a host again (#7)", map[string]string{"tasks/setup": ask + "echo ready >made\n"}), Red)
 	if err := b.rounds.Again("r99"); !errors.Is(err, ErrNoRound) {
 		t.Errorf("%v", err)
 	}

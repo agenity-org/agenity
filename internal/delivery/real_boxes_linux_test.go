@@ -86,6 +86,37 @@ func TestABoxHasLimits(t *testing.T) {
 	b.nothingLeft(engine)
 }
 
+// Whether the hosts of the list are enough shows only the real mise with the real tools: a project of
+// each stack as Agenity begins it, in a box, fetched from the network.
+func TestTheToolsOfEachStackComeIntoABox(t *testing.T) {
+	image := os.Getenv("AGENITY_TEST_PODMAN_TOOLS")
+	if image == "" {
+		t.Skip("this fetches some 300 MB from the network: scripts/boxes-real-podman.sh")
+	}
+	t.Setenv("AGENITY_TEST_PODMAN", image)
+	for _, stack := range Stacks {
+		t.Run(stack, func(t *testing.T) {
+			b := newBench(t)
+			engine := b.boxed()
+			gitIn(t, b.clone, "rm", "-rq", ".")
+			if _, err := WriteLine(b.clone, Wanted{Stack: stack}); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, b.clone, "add", "-A")
+			b.limit = 5 * time.Minute
+			b.run()
+			for n, message := range []string{"The line stands (#1)", "once more, out of the stock (#1)"} {
+				one := b.ends(b.push("feat/line", message, map[string]string{"notes": message}), Green)
+				t.Logf("%d: %s, refused %q: %+v", n, sentence(one), one.Refused, one.Took)
+				if len(one.Refused) > 0 {
+					t.Errorf("it wanted %q", one.Refused)
+				}
+				b.nothingLeft(engine)
+			}
+		})
+	}
+}
+
 // ─── Agenity is killed ───────────────────────────────────────────
 
 const holdsABox = "holds-a-box"

@@ -76,7 +76,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return broke(stepMerge, "Agenity cannot write the log of the round.", err)
 	}
 	defer log.Close()
-	_, _ = fmt.Fprintf(log, "%s\n%s\n", where.ran, where.size())
+	_, _ = fmt.Fprintf(log, "%s\n%s\n", where.Ran, where.size())
 
 	at(stepMerge)
 	main := p.Main
@@ -255,7 +255,7 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		return over(Red, words, words)
 	case e.Code == 0:
 		return nil
-	case fetches && len(refused) > 0:
+	case fetches && blames(said, refused):
 		words := fmt.Sprintf("%s wanted something from %s, and a box does not reach that", step, inOneLine(refused))
 		return over(Red, words, words)
 	case fetches && (len(failed) > 0 || noNetwork.MatchString(said) && !known && !r.reaches(ctx)):
@@ -269,6 +269,15 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	d := red(step, said)
 	d.refused = refused
 	return &d
+}
+
+// refusal is what programs write when a proxy does not let them through.
+var refusal = regexp.MustCompile(`(?i)tunnel|\b403\b|forbidden`)
+
+// blames says whether a program ended because of hosts that it did not reach. Some ask for news of
+// themselves on the way, go on without, and end for another reason.
+func blames(said string, refused []string) bool {
+	return len(refused) > 0 && (refusal.MatchString(said) || slices.ContainsFunc(refused, func(host string) bool { return strings.Contains(said, host) }))
 }
 
 func inOneLine(names []string) string {

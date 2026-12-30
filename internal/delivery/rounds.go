@@ -604,7 +604,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		return nil
 	}
 	now := time.Now()
-	one.State, one.Began, one.Tries, one.Where, one.Took = Runs, &now, one.Tries+1, where.ran, nil
+	one.State, one.Began, one.Tries, one.Where, one.Took = Runs, &now, one.Tries+1, where.Ran, nil
 	own, stop := context.WithCancelCause(ctx)
 	r.running[one.ID] = stop
 	delete(r.why, one.ID)

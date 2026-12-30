@@ -9,6 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 image=localhost/agenity-box-test:now
+tools=localhost/agenity-box-test:tools
 [ "$(id -u)" != 0 ] || { echo "run this without root, as a person does" >&2; exit 1; }
 if [ -n "$(podman volume ls --quiet)" ]; then
   echo "there are volumes of podman already, and the tests count what is left" >&2
@@ -17,7 +18,7 @@ fi
 podman info --format 'podman {{.Version.Version}}, cgroups {{.Host.CgroupsVersion}}, it can limit {{.Host.CgroupControllers}}'
 
 work=$(mktemp -d)
-trap 'podman image rm --force "$image" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+trap 'podman image rm --force "$tools" "$image" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 CGO_ENABLED=0 go build -o "$work/agenity" .
 cat >"$work/mise" <<'EOF'
 #!/bin/sh
@@ -34,11 +35,19 @@ WORKDIR /home/agent
 LABEL org.agenity.box=1
 EOF
 podman build --quiet -t "$image" "$work" >/dev/null
+# The same with the real mise, which Agenity fetches as in Dockerfile.agent.
+cat >"$work/Dockerfile" <<EOF
+FROM $image
+USER root
+RUN HOME=/tmp/mise agenity mise --version && install -m 755 /tmp/mise/.cache/agenity/mise-*/mise /usr/local/bin/mise && rm -rf /tmp/mise
+USER agent
+EOF
+podman build --quiet -t "$tools" "$work" >/dev/null
 
-AGENITY_TEST_PODMAN=$image go test ./internal/delivery -count=1 -timeout 25m -v \
-  -run '^(TestTwoRoundsSideBySide|TestNobodyBelievesTheChange|TestTheChangeReadsNothingOfOurPrograms|TestABoxReachesOnlyTheHostsOfItsList|TestTheStockIsOfTheMainBranch|TestABoxIsShut|TestABoxHasLimits|TestABoxEndsWithAgenity)$' | tee "$work/log"
+AGENITY_TEST_PODMAN=$image AGENITY_TEST_PODMAN_TOOLS=$tools go test ./internal/delivery -count=1 -timeout 25m -v \
+  -run '^(TestTwoRoundsSideBySide|TestNobodyBelievesTheChange|TestTheChangeReadsNothingOfOurPrograms|TestABoxReachesOnlyTheHostsOfItsList|TestTheStockIsOfTheMainBranch|TestABoxIsShut|TestABoxHasLimits|TestABoxEndsWithAgenity|TestTheToolsOfEachStackComeIntoABox)$' | tee "$work/log"
 # A test that is skipped proves nothing.
-if grep -q -- '^ *--- SKIP' "$work/log" || [ "$(grep -c -- '^--- PASS' "$work/log")" != 8 ]; then
-  echo "not all eight tests ran" >&2
+if grep -q -- '^ *--- SKIP' "$work/log" || [ "$(grep -c -- '^--- PASS' "$work/log")" != 9 ]; then
+  echo "not all nine tests ran" >&2
   exit 1
 fi
