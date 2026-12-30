@@ -16,6 +16,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
   - **The live conversation** over the whole screen: speak, interrupt, go over to a lead and back. The phone's own ear and voice do it, in every language that the phone knows.
 - **A phone comes in with a code** that works once and for ten minutes. The line goes from the phone to your Agenity, encrypted from end to end; in the same network directly. It cannot reach your subscriptions, Git accounts, terminals or settings. Settings → Phones shows every phone, and "Remove" cuts it off at once ([ADR 0020](docs/adr/0020-a-phone-comes-in-through-a-room.md)).
 - The app can ask for your face, your finger or the phone's code.
+- **What you say to Agenity for a busy agent waits until its step is over** and arrives as one message, in your own words. "Stop" or a change of direction goes at once. After 15 minutes it goes in any case, and a restart loses nothing.
 - A chat says whether its agent is at work or stopped, also for programs that use the API.
 
 ### Repaired

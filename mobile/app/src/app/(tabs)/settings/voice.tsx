@@ -10,7 +10,7 @@ export default function Voice() {
   useEffect(() => {
     const mine = (is.language || phoneLanguage()).slice(0, 2).toLowerCase();
     phoneVoice.voices().then((voices) => setAll([{ id: '', name: 'As this phone' },
-      ...voices.filter((v) => v.language.toLowerCase().startsWith(mine)).sort((a, b) => Number(b.good) - Number(a.good) || a.name.localeCompare(b.name)).map((v) => ({ id: v.id, name: v.name, more: `${languageName(v.language)}${v.good ? ' · better quality' : ''}` }))]));
+      ...voices.filter((v) => v.language.toLowerCase().startsWith(mine)).sort((a, b) => Number(b.good) - Number(a.good) || a.name.localeCompare(b.name, undefined, { numeric: true })).map((v) => ({ id: v.id, name: v.name, more: `${languageName(v.language)}${v.good ? ' · better quality' : ''}` }))]));
   }, []);
   function pick(voice: string) {
     liked.set({ voice });
