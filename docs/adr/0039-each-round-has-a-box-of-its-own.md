@@ -1,0 +1,81 @@
+# 0039: Each round of checks has a box of its own
+
+- Status: accepted, 31 December 2026. It carries on [0030](0030-each-push-is-checked-in-a-round.md) and changes its "What the code of a round reaches" wherever a container can be started
+- Patterns: ports and adapters (a place is an adapter, [0008](0008-programs-run-in-places.md)); a job as an order with a limit and a result; an outward-calling worker over one line
+  ([0007](0007-agents-call-home.md)); a trust boundary between the program that watches and the code that is watched; a forward proxy with an allow-list of names; bulkhead; a queue with
+  admission by free room; a cache that only the main branch writes
+
+## The problem
+
+A round runs code that an agent wrote. Until now it ran beside Agenity, behind walls that a process puts around itself. It could use all memory and fill the disk, its network was open, two rounds could not
+run at the same time, and where agents have containers and the computer has no Landlock, no round ran at all. And a person wants to say where it runs: on this computer, in the cluster of Agenity, or in the
+cluster of their own building, whichever Git server they have.
+
+## The decision
+
+**1. A round is a job, and one kind of order carries it.** A place does the same for an agent and for a job: it takes an image and a size, starts one container, says how it stands, and ends it. So `places.Order` gets the
+mark `Job` and a limit for the disk, and no second interface. What differs is checked where the order is made: a job always has an end, never a sign-in, a port or a person at a terminal, and its result is an exit code. A
+place that does not know jobs refuses one; it never starts it as an agent.
+
+**2. Nothing of the computer is in a box.** No folder and no socket is mounted into it, and it has no network at all. It has one way out, the line of 0007. In podman that line needs no address: it is the
+standard input and output of the container. So the same program works where Agenity is on the other side of a router, and nothing has to reach into the place.
+
+**3. The commit is handed in, never an account.** Agenity merges the commit with the main branch itself, as before, and sends the result as a bundle of Git: these two branches with their history, as the workflow file fetches
+them too, and no other branch. The box knows no address of the Git server and no account. Its pass opens the line once and is worth nothing when the job is over.
+
+**4. The box reaches a few hosts, by name.** What the programs in it fetch goes through a proxy at their own `127.0.0.1`, over the line, and Agenity opens the connection: only to port 443 of the hosts of 0030 and of those that the person
+has added, and never to an address of the computer itself. A name that points into the network at home counts only when the person has added it. A host that was refused stands in the result by its name, with
+the button that allows it. The hosts are a setting of the person and stand nowhere in the repository, because an agent could change them there.
+
+A filter in the network of the container would need root, and would know addresses and no names. The price: all that is fetched passes through Agenity.
+
+**5. Two witnesses say what came out, and the code of the change is neither.** The *place* knows that the container ended, with which code, and whether a limit ended it. *Our program* is the first process of the container; it starts each step, and the
+kernel tells it how the step ended. It says so over the line. What a step prints is a log for people and decides nothing.
+
+Both run as the same user: a second one needs rights that a careful cluster gives to nobody. This keeps them apart:
+
+| The code of the change tries | What stands against it |
+|---|---|
+| to print "green", or to write a file with a result | There is no such file, and nobody reads the log for an answer |
+| to end our program | It is the first process of the container. The kernel hands it no signal from inside that it does not ask for, and it asks for none |
+| to end the program that runs one step | That is its parent, and it can. Then nobody knows the code of the step, and the round is red |
+| to read the pass, write into the line, or change our program in memory | Our programs take themselves out of reach (`PR_SET_DUMPABLE`): the kernel then refuses `ptrace`, `/proc/1/mem`, `/proc/1/fd` and the environment to a process of the same user |
+| to put another `mise`, `git` or shell into place in `setup` | They are in the image, which nobody in the box can write |
+| to leave something running after `setup` | Each step ends with all that it has started, before the next one begins |
+| to say "no such host" or "the box is broken" and be excused | What our program has to say comes on a way of its own. Words of the change excuse a round once; the second time it is red |
+| to use up memory, disk, processes or time | A limit, and its name in the result |
+
+What stays possible is a check that the change itself has made weak. That is a matter of the check and not of the box: 0030 tries one with broken files, and more comes with the tickets for the judge.
+
+**6. Limits.** Half of the processors, a quarter of the memory (2 to 8 GB), 10 GB of disk, 2,048 processes, and the time of 0030; the person can change memory, disk and how many run at once. Podman holds memory, processor and processes. Without root nobody can give a
+folder a size: our program measures what the box has written and ends the step, as Kubernetes does it for its volumes, and it ends it too when the disk of the computer has less than 2 GB left. What a computer cannot limit without root is named on the page, never left out in silence.
+
+**7. Only the main branch fills the cache.** Tools and packages are fetched once and kept as one file that Agenity holds. Each box gets a copy and can do with it what it likes. The file is made in a box of its own from the main branch
+alone, when its lock files have changed and nobody waits. Everybody who has landed something there is in each round anyway, because a round runs on the merge with it. So no branch can leave something for another one, which was
+possible until now.
+
+**8. Full means waiting, and the page says for how long.** So many boxes run at once as have room, and one begins only when its memory and its disk are free now. Until then the round stands in the row, with how long it has waited and what it waits for. It is never started
+beside an agent instead.
+
+**9. Where a round runs is said in one sentence, with the reason,** at the ticket and in the settings. How long it waited, how long each step took and which limit ended it stand in its log and with the event.
+
+**10. Without podman the way of 0030 stays:** one round at a time, beside Agenity, behind its walls, and the page says what they do not close. The same holds while the image of the agents is older than this. Whether there is a box is decided before a round begins. When podman does not
+answer, the round waits; it does not run beside Agenity in secret.
+
+The image is that of the agents, called by its content and not by its name, so one that is built meanwhile changes no round. It has mise in it now (44 MB more to fetch, 193 MB on the disk), so agents do not fetch it either.
+
+## What was rejected
+
+- **A container for each step.** The place alone would know each code. But then the files lie in a volume that outlives a container and has to be shared, which a cluster does only on one node; and a start for each of five steps.
+- **A folder of this computer in the box.** It needs numbers of users that fit, labels of SELinux, a path that podman sees when Agenity itself is in a container, and does not work in a cluster. It would be a second way.
+- **Podman's network with a list of addresses.** Without root there is no filter, and `registry.npmjs.org` has other addresses tomorrow.
+- **One cache that every round writes,** as in 0030: a commit can leave a changed `node` there, and each later round believes it.
+- **`--userns=auto`,** numbers of users of its own for each box: podman copies the image for each, about 4 GB. A box has no number of the person or of an agent as it is.
+- **OpenShell, gVisor, libkrun.** Stronger walls, each with a service or a kernel that few computers have. They fit behind the same order later.
+
+## What follows
+
+- A box that may fetch from `github.com` can also send there. Nothing in it is secret but the project's own files, and those of a private project can leave that way. Fewer hosts are better, so none is on the list that a round did not need.
+- A project that needs another host for its check is red after this change, with the name of the host and one tap to allow it. Beside Agenity, without podman, the network stays open as it was.
+- Docker is not used for boxes yet: the way of 0030 stays there.
+- A volume for the cache of a cluster and the Pod of a job are step 2, a cluster in another building step 3, the runner of a Git server step 4. They are written here when they are built.
