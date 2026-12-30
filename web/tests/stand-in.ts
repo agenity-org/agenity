@@ -299,7 +299,7 @@ export async function standIn() {
       return json(says, says.error ? 422 : 200);
     }
     if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
-    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
+    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json({ ...s.board, issues: s.board.issues.filter((i) => query.get('state') === 'all' || !i.closed) });
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));

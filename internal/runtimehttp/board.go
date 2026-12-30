@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/agenity-org/agenity/internal/board"
 )
@@ -16,9 +18,10 @@ func boardSays(w http.ResponseWriter, err error) {
 	writeJSON(w, refusal.Status, map[string]any{"error": refusal.Words})
 }
 
-// kanbanIssues answers GET /api/v1/kanban?repo=<address>&state=open with the issues of a
+// kanbanIssues answers GET /api/v1/kanban?repo=<address>&state=all with the issues of a
 // repository on GitHub, GitLab or Gitea, in one form for all: {server, issues, more}.
-// more says that there are others than these, which are the newest.
+// more says that there are others than these, which are the newest. What was closed because
+// nobody wants it any more is not on the Board.
 func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -39,8 +42,10 @@ func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
+	issues = slices.DeleteFunc(issues, func(i board.Issue) bool { return i.Dropped })
 	for i := range issues {
 		issues[i].Text = "" // the cards do not show it, and it can be long
+		issues[i].Column = issues[i].Shown()
 	}
 	if issues == nil {
 		issues = []board.Issue{}
@@ -48,7 +53,8 @@ func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"server": b.Server, "issues": issues, "more": more})
 }
 
-// kanbanMove puts an issue into another column.
+// kanbanMove puts an issue into another column. The person has the last word: what they put under
+// Done is closed, and what they take from there is open again.
 // POST /api/v1/kanban/move  body: {repo, issue_number, status_label}
 func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -67,6 +73,13 @@ func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	b, err := board.Open(s.rt.StateDir(), req.Repo)
 	if err == nil {
 		err = b.Move(r.Context(), req.IssueNumber, req.StatusLabel)
+	}
+	if err == nil {
+		var is board.Issue
+		done := strings.EqualFold(req.StatusLabel, board.Done.Label)
+		if is, err = b.Read(r.Context(), req.IssueNumber); err == nil && is.Closed != done {
+			err = b.Change(r.Context(), req.IssueNumber, board.Change{Closed: &done})
+		}
 	}
 	if err != nil {
 		boardSays(w, err)

@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 )
 
@@ -84,6 +86,58 @@ func TestTheBoardAsksWithTheConnectedAccount(t *testing.T) {
 					t.Errorf("a token that has ended: %d %s", rec.Code, words)
 				}
 			}
+		})
+	}
+}
+
+// Closed means done, and only that: the Board counts what the page of the project counts.
+func TestDoneOnTheBoardIsWhatIsClosed(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab", "gitea"} {
+		t.Run(kind, func(t *testing.T) {
+			s, _, _ := bareServer(t)
+			t.Setenv("GITHUB_TOKEN", "")
+			h := boardtest.New(t, kind)
+			h.Token = leak
+			if rec := saveAccount(t, s, kind, h.URL, leak); rec.Code >= 300 {
+				t.Fatalf("the account: %d %s", rec.Code, rec.Body)
+			}
+			h.Add(boardtest.Issue{Title: "closed", Closed: true})
+			h.Add(boardtest.Issue{Title: "closed out of a review", Closed: true, Labels: []string{"status/uat"}})
+			h.Add(boardtest.Issue{Title: "called done, and nobody has closed it", Labels: []string{"status/completed"}})
+			h.Add(boardtest.Issue{Title: "new"})
+			want := "1 completed, 2 completed, 3 uat, 4 backlog"
+			if kind == "github" { // only there one can say so
+				h.Add(boardtest.Issue{Title: "nobody wanted it any more", Closed: true, Reason: "not_planned"})
+			}
+			shows := func(when, want string) {
+				t.Helper()
+				var got struct{ Issues []board.Issue }
+				rec := call(t, s, http.MethodGet, "/api/v1/kanban?state=all&repo="+url.QueryEscape(h.Repo()), "")
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				var at []string
+				for _, i := range slices.Backward(got.Issues) {
+					at = append(at, fmt.Sprint(i.Number, " ", i.Column))
+				}
+				if all := strings.Join(at, ", "); all != want {
+					t.Errorf("%s the Board shows %q, want %q", when, all, want)
+				}
+			}
+			shows("at first", want)
+
+			move := func(number int, label string, closed bool) {
+				t.Helper()
+				body, _ := json.Marshal(map[string]any{"repo": h.Repo(), "issue_number": number, "status_label": label})
+				if rec := call(t, s, http.MethodPost, "/api/v1/kanban/move", string(body)); rec.Code != http.StatusOK || h.See(number).Closed != closed {
+					t.Errorf("#%d to %q: %d %s, closed %v", number, label, rec.Code, rec.Body, h.See(number).Closed)
+				}
+			}
+			move(4, "status/completed", true)
+			move(3, "status/completed", true)
+			move(1, "", false)
+			move(2, "status/in-progress", false)
+			shows("after the person moved them", "1 backlog, 2 in-progress, 3 completed, 4 completed")
 		})
 	}
 }

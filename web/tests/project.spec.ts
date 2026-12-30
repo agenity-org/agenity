@@ -102,6 +102,34 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('it counts who works and what is done, and the Board counts the same', async ({ page }, info) => {
+  team();
+  const [lead, builder, reader] = api.sessions;
+  Object.assign(lead, { idle_seconds: 90, bytes_5m: 4000 }); // it waits for the builder
+  Object.assign(builder, { idle_seconds: 1, bytes_5m: 4000 });
+  Object.assign(reader, { idle_seconds: 1, bytes_5m: 0 });
+  // As the daemon says it: what is closed is done, and what was dropped is not on the Board.
+  api.board.issues = TICKETS.filter((t) => !(t as any).dropped).map((t) => ({ number: t.number, title: t.title, column: t.column, closed: 'closed_at' in t, labels: [] }));
+  await open(page);
+  const tile = (name: RegExp) => project(page).locator('dl div').filter({ has: page.locator('dt', { hasText: name }) }).locator('dd');
+  await expect(tile(/^Agents at work$/)).toHaveText('1 of 3');
+  await expect(tile(/^Points done, 5 of 7 tickets$/)).toHaveText('24 of 32');
+  await expect(project(page)).not.toContainText('RACI');
+  await page.screenshot({ path: info.outputPath('counts.png') });
+  builder.idle_seconds = 60;
+  await expect(tile(/^Agents at work$/)).toHaveText('0 of 3');
+
+  await part(page, 'Board').click();
+  const column = (name: string) => page.locator('.kanban .col').filter({ has: page.locator('.col-label', { hasText: new RegExp(`^${name}$`) }) });
+  await expect(column('Done').locator('.col-count')).toHaveText('5');
+  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
+  await expect(column('In progress').getByTestId('kanban-card')).toHaveText(/Piece 6/);
+  await expect(project(page).getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
+  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click();
+  await expect(page.locator('.repo-hint')).toHaveText('shop');
+  await expect(column('Done').getByTestId('kanban-card')).toHaveCount(5);
+});
+
 test('the lead gives a role away, and the matrix follows', async ({ page }) => {
   team();
   await open(page);
@@ -131,9 +159,9 @@ test('each part of a project, on two of them', async ({ page }) => {
   await part(page, 'Overview').click();
   await expect(project(page)).toContainText('Nobody here has a role yet.');
   await part(page, 'Charts').click();
-  await expect(project(page)).toContainText('This project has no repository at a Git server');
+  await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
   await page.reload(); // it stays where the person was
-  await expect(project(page)).toContainText('This project has no repository at a Git server');
+  await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
 });
 
 test('without an agent there is no project yet', async ({ page }) => {
