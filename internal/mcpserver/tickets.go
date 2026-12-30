@@ -297,6 +297,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if no := do(step.what, step.do()); no != nil {
 			return nil, no
 		}
+		if step.what == "closed" {
+			s.rt.TicketClosed(repo, ticket.Number)
+		}
 	}
 	if len(did) == 0 {
 		return map[string]any{"number": ticket.Number, "url": issue.URL, "did": "nothing, it is like that already"}, nil

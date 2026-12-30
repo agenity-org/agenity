@@ -99,6 +99,16 @@ func TestNobodyWaitsForTheGitServer(t *testing.T) {
 	}
 }
 
+// A server that has never answered: nothing is known, and it says why.
+func TestAServerThatHasNeverAnswered(t *testing.T) {
+	h := boardtest.New(t, "gitea")
+	h.Fail(http.StatusServiceUnavailable)
+	is, err := scribe(t, h, nil).Known(context.Background(), h.Repo(), false, time.Now())
+	if err != nil || is.Said == "" || !is.AsOf.IsZero() || len(is.Days) != 0 || len(is.Course.Moments) != 0 {
+		t.Errorf("%+v, %v", is, err)
+	}
+}
+
 // What the daemon itself writes into the log is news too.
 func TestTheLogOfTheOthersIsNews(t *testing.T) {
 	h := boardtest.New(t, "gitea")

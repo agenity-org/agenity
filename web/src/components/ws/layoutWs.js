@@ -13,7 +13,7 @@
 //   split : { kind:'h'|'v', id, a, b, ratio }   // ratio = size of `a`
 //
 // PANE TYPES (leaf.widget): sessions | terminal | kanban | events |
-//   transcript | changes | inspector | mesh | tasks | mcplog. Terminal leaves carry
+//   transcript | changes | inspector | mesh | tasks | mcplog | home | chat | project. Terminal leaves carry
 //   config.agent. There are NO special fixed regions — the former roster is
 //   now the `sessions` pane type and the former inspector is `inspector`, so
 //   the whole desktop is one uniform, resizable, content-changeable tree.
@@ -34,6 +34,7 @@ export function nextId(prefix = 'n') {
 // runtime pane. Every entry here is a generic, composable pane the operator
 // can put anywhere in the split-tree.
 export const PANE_TYPES = [
+  { id: 'home',       label: 'Home' },
   { id: 'chat',       label: 'Chat' },
   { id: 'sessions',   label: 'Agents' },
   { id: 'terminal',   label: 'Terminal' },
@@ -175,11 +176,11 @@ export function countLeaves(node) { return leaves(node).length; }
 // kindOf is what a view is for, by the panes that it holds: its sign in the bar, and its place there.
 export function kindOf(w) {
   const has = (widget) => hasPane(w, widget);
-  return has('chat') ? 'chat' : has('project') ? 'project' : has('transcript') ? 'room' : has('kanban') ? 'board'
+  return has('home') ? 'home' : has('chat') ? 'chat' : has('project') ? 'project' : has('transcript') ? 'room' : has('kanban') ? 'board'
     : has('sessions') ? 'agents' : has('changes') ? 'changes' : has('terminal') ? 'terminal' : 'view';
 }
 // behind: it shows how the agents work in detail, not what a person looks at every day.
-export const behind = (w) => !['chat', 'project', 'room', 'board'].includes(kindOf(w));
+export const behind = (w) => !['home', 'chat', 'project', 'room', 'board'].includes(kindOf(w));
 
 export function splitLeaf(tree, leafId, dir, newWidget = 'terminal', newConfig = {}) {
   const fresh = leaf(newWidget, newConfig);
@@ -477,13 +478,15 @@ export function retrofitAutoRegion(layout) {
 //     fixed + EQUAL width (SESSIONS_W === DETAILS_W).
 //   Terminal — a full-width pure auto-region terminal grid (same count-driven
 //     centre, no rails) for an at-a-glance wall of live agents.
-//   Chat (first, active on load) — one conversation with one agent at a time.
+//   Home (first, active on load): what waits for the person, and how the projects stand.
+//   Chat — one conversation with one agent at a time.
 //   Team room — Sessions(260px) | Transcript: what a team writes each other.
 //   Project — one project on one page: who does what, board, charts, team room, costs.
 //   Changes — what the chosen agent changed (WsChanges). It names the agent itself.
 //   Board — Kanban | (Events / MCP Log).
 export function seedWorkspaces() {
   return [
+    homeTab(),
     chatTab(),
     projectTab(),
     { id: nextId('ws'), name: ROOM, layout: leaf('transcript', {}) },
@@ -503,6 +506,7 @@ export function seedWorkspaces() {
 }
 
 const ROOM = 'Team room', AGENTS = 'Agents';
+function homeTab() { return { id: nextId('ws'), name: 'Home', layout: leaf('home', {}) }; }
 function chatTab() { return { id: nextId('ws'), name: 'Chat', layout: leaf('chat', {}) }; }
 function projectTab() { return { id: nextId('ws'), name: 'Project', layout: leaf('project', {}) }; }
 function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf('changes', {}) }; }
@@ -510,8 +514,8 @@ function changesTab() { return { id: nextId('ws'), name: 'Changes', layout: leaf
 // withNewTabs adds the tabs that came later to tabs that were made before there were any. It
 // does so once in a browser: who closes such a tab does not get it again. `anyway` is for tabs
 // that take the place of the first ones.
-// The Chat stands first. The tab of the team was called Talk until 0.30.
-const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab], ['chat', 'ws-chat-tab', chatTab]];
+// Home stands first, then the Chat. The tab of the team was called Talk until 0.30.
+const NEW_TABS = [['changes', 'ws-changes-tab', changesTab], ['project', 'ws-project-tab', projectTab], ['chat', 'ws-chat-tab', chatTab], ['home', 'ws-home-tab', homeTab]];
 export const hasPane = (w, widget) => leaves(w.layout).some((l) => l.widget === widget);
 export function withNewTabs(list, anyway = false) {
   list = list.map((w) => (w.name === 'Talk' && hasPane(w, 'transcript') ? { ...w, name: ROOM } : w.name === 'Work' && hasPane(w, 'sessions') ? { ...w, name: AGENTS } : w));
@@ -522,7 +526,7 @@ export function withNewTabs(list, anyway = false) {
     } catch { continue; }
     if (list.some((w) => leaves(w.layout).some((l) => l.widget === widget))) continue;
     const room = list.findIndex((w) => w.name === ROOM);
-    const here = widget === 'chat' ? 0 : room < 0 ? list.length : room + 1;
+    const here = widget === 'home' ? 0 : widget === 'chat' ? list.findIndex((w) => hasPane(w, 'home')) + 1 : room < 0 ? list.length : room + 1;
     list = [...list.slice(0, here), make(), ...list.slice(here)];
   }
   return anyway ? list : inNewOrder(list);
@@ -531,7 +535,7 @@ export function withNewTabs(list, anyway = false) {
 // inNewOrder brings the tabs of before 0.32 into the order of the bar, once in a browser. Of two
 // it takes the old side panes away, where nobody has changed them: the list of agents beside the
 // Team room, and what the program notes beside the Board.
-const SEEDS = ['Chat', 'Project', ROOM, 'Board', AGENTS, 'Terminal', 'Changes'];
+const SEEDS = ['Home', 'Chat', 'Project', ROOM, 'Board', AGENTS, 'Terminal', 'Changes'];
 function inNewOrder(list) {
   try {
     if (localStorage.getItem('ws-bar')) return list;

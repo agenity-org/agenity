@@ -36,18 +36,18 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const open = (page: Page, path = '/app/') => page.goto(api.url + path);
+const open = (page: Page, path = '/app/#chat') => page.goto(api.url + path);
 const row = (page: Page, text: string) => page.getByTestId('chat-row').filter({ hasText: text });
 const messages = (page: Page) => page.getByTestId('message');
 const box = (page: Page) => page.getByTestId('chat-box');
 const tab = (page: Page, name: string) => page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name });
 
 for (const theme of ['light', 'dark']) {
-  test(`the page opens on the Chat, and one look tells who said what, ${theme}`, async ({ page }, info) => {
+  test(`one look at the Chat tells who said what, ${theme}`, async ({ page }, info) => {
     await page.addInitScript((t) => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); }, theme);
     await open(page);
     await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
-    await expect(tab(page, 'Chat')).toContainText('Chat 2'); // new from two others, and the open one is read
+    await expect(tab(page, 'Chat').getByLabel('Something new')).toBeVisible(); // from two others, and the open one is read. The number is that of Home
     await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
     // Only what the person and this agent wrote each other.
     await expect(messages(page)).toHaveCount(5);
@@ -180,14 +180,14 @@ test('the quiet line leads to the terminal of the agent, and a stopped one can b
   await expect.poll(() => api.calls).toContain('POST /api/v1/sessions/writer/start');
 });
 
-test('whoever had the older page gets the Chat once, and Talk is the Team room', async ({ page }) => {
+test('whoever had the older page gets Home and the Chat once, and Talk is the Team room', async ({ page }) => {
   const pane = (id: string, widget: string) => ({ kind: 'leaf', id, widget, config: {} });
   const old = [{ id: 'w1', name: 'Work', layout: pane('l1', 'terminal') }, { id: 'w2', name: 'Talk', layout: pane('l2', 'transcript') }];
   await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-active-v6', 'w2'); localStorage.setItem('ws-changes-tab', 'added'); localStorage.setItem('ws-project-tab', 'added'); }, JSON.stringify(old));
-  await open(page);
+  await open(page, '/app/');
   const names = page.getByRole('tablist', { name: 'Views' }).locator('.word');
-  await expect(names).toHaveText(['Chat', 'Team room', 'Work']);
-  await expect(tab(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(names).toHaveText(['Home', 'Chat', 'Team room', 'Work']);
+  await expect(tab(page, 'Home')).toHaveAttribute('aria-selected', 'true');
   await tab(page, 'Team room').click();
   await expect(page.getByTestId('team-transcript')).toBeVisible();
   await page.reload();
@@ -195,7 +195,7 @@ test('whoever had the older page gets the Chat once, and Talk is the Team room',
   await tab(page, 'Chat').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.reload();
-  await expect(names).toHaveText(['Team room', 'Work']);
+  await expect(names).toHaveText(['Home', 'Team room', 'Work']);
 });
 
 test('the chat with a lead whose program ended says why, and starts it again', async ({ page }, info) => {
@@ -286,7 +286,7 @@ test('on a phone an empty message box has one line, also when the page opens in 
   await page.getByTestId('chat-row').first().click();
   await box(page).waitFor();
   await page.setViewportSize({ width: 390, height: 780 });
-  await page.goto(api.url + '/app/');
+  await page.goto(api.url + '/app/#chat');
   await box(page).waitFor();
   await page.waitForTimeout(500);
   await page.screenshot({ path: info.outputPath('box-phone.png') });

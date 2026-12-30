@@ -1,0 +1,224 @@
+<!--
+  Home: the first page (docs/adr/0031). How a project stands, in one sentence; what waits for the person,
+  before everything else; who is at work; and what is new since they were here last. With several projects
+  there is one such page above them. It gets all that it shows, and asks nobody.
+
+  A moment that is over (home.past) shows what was asked and in work then. Nothing can be pressed there but
+  what leads somewhere.
+
+  Props:
+    home              what GET /api/v1/home has said, null while there is nothing yet
+    trouble           why there is nothing new, "" when there is
+    hero(name)        a snippet in place of the sentence at the top, as wide as the page: how far this project is, with
+                      its burn-down
+    state(name)       a snippet with the state of the project in six questions
+    onproject(name)   another project, null for all of them
+    onwork(name)      to see what an agent does
+    onchat(name)      to talk with an agent, "" for Agenity itself
+    onsent()          an answer has gone out, or they want to try again
+-->
+<script>
+  import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
+  import Badge from '../../parts/Badge.svelte';
+  import Bar from '../../parts/Bar.svelte';
+  import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { say, w } from '../../words/index.js';
+  import Face from '../chat/Face.svelte';
+  import Kept from './Kept.svelte';
+  import Look from './Look.svelte';
+  import Question from './Question.svelte';
+
+  let { home = null, trouble = '', hero = null, state: charts = null, onproject = () => {}, onwork = () => {}, onchat = () => {}, onsent = () => {} } = $props();
+
+  const t = w.home;
+  const ALL = '/'; // no project has this name
+  let top = $state();
+  const past = $derived(!!home?.past);
+  const headed = $derived(!!hero && !!home && !home.all); // somebody else says how it stands
+  // Only the name goes there: a new answer with the same name is nothing new for a chart with 50,000 moments.
+  const name = $derived(home?.name ?? '');
+  const now = $derived(past ? Date.parse(home.now) : undefined);
+  const when = (at) => whenWas(at, now);
+
+  const leads = $derived(new Set([home?.lead, ...(home?.projects || []).map((p) => p.lead)].filter(Boolean)));
+  /** Who it is, for a person: the lead by what it is. On the page above all the project stands there too. */
+  function whoIs(name, team) {
+    const is = leads.has(name) ? t.lead : name;
+    return home?.all && team ? t.of(is, team) : is;
+  }
+  const faceOf = (one) => ({ name: one.name, team: one.team, lead: one.lead });
+  const numberOf = (ticket) => (ticket ? t.ticket(ticket.number) : '');
+  const inLine = (...parts) => parts.filter(Boolean).join(' · ');
+
+  let back = $state({}); // the decision that was taken back → what came of it
+  async function undo(id) {
+    if (back[id]) return;
+    back = { ...back, [id]: { goes: true } };
+    const no = await takeBack(id);
+    back = { ...back, [id]: { says: no || t.tookBack } };
+  }
+  const older = $derived((home?.decided || []).filter((d) => !home.news.some((n) => n.id === d.id)));
+
+  // What they have just kept stays here until they go, so that they can read where it lies.
+  let kept = $state([]);
+  const look = $derived([...(home?.look || []), ...(past ? [] : kept.filter((k) => !home?.look.some((l) => l.id === k.id) && (home?.all || k.team === home?.name)))].sort((a, b) => (a.at < b.at ? -1 : 1)));
+
+  const waited = $derived.by(() => {
+    const days = home?.waited || [], asked = days.reduce((n, d) => n + d.asked, 0), hours = days.reduce((n, d) => n + d.hours, 0);
+    return !asked && hours < 0.1 ? '' : t.waited(days.length, asked, hours);
+  });
+  const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
+</script>
+
+{#snippet undoes(id)}
+  {#if back[id]?.says}<p class="soft" role="status">{back[id].says}</p>
+  {:else}<Button busy={!!back[id]} onclick={() => undo(id)}>{back[id] ? t.takesBack : t.takeBack}</Button>{/if}
+{/snippet}
+
+<div class="home" bind:this={top} data-testid="home">
+  <header data-on="sun">
+    <div class="in" class:headed>
+      {#if home?.names?.length > 1}
+        <h1 class="heard">{home.all ? t.all : home.name || t.noProject}</h1>
+        <select aria-label={t.project} value={home.all ? ALL : home.name} onchange={(e) => onproject(e.currentTarget.value === ALL ? null : e.currentTarget.value)}>
+          <option value={ALL}>{t.all}</option>
+          {#each home.names as name (name)}<option value={name}>{name || t.noProject}</option>{/each}
+        </select>
+      {:else}<h1>{!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : home.name || t.noProject}</h1>{/if}
+      {#if home && !headed}
+        {#if past}<p>{t.wasSo(whenWas(home.now))}</p>{/if}
+        {#if !home.all || home.projects.length}<p class="says" data-testid="home-says">{home.says}</p>{/if}
+        {#if home.of > 0 && !home.all}<div class="far"><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(say(home.proven), say(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></div>{/if}
+        {#if home.tickets === 'old'}<p data-testid="home-old">{home.tickets_read ? t.oldTickets(when(home.tickets_read)) : t.noServer}</p>{/if}
+      {/if}
+    </div>
+  </header>
+  {#if headed}{@render hero(name)}{/if}
+
+  <div class="in">
+    {#if home}
+      {#if trouble}<Trouble title={t.notNew(read)} why={trouble} onagain={onsent} />{/if}
+      {#if home.all && !home.projects.length}
+        <Empty title={t.none}>{t.noneWhy}{#snippet action()}<Button full onclick={() => onchat('')}>{t.begin}</Button>{/snippet}</Empty>
+      {/if}
+
+      <div class="columns">
+        <div class="left">
+          <section class="you" aria-labelledby="home-you">
+            <h2 id="home-you">{past ? t.forYouThen : t.forYou} <Badge count={home.for_you} /></h2>
+            {#if home.questions.length}
+              <p class="soft">{t.only}</p>
+              {#each home.questions as q (q.id)}<Question {q} who={whoIs(q.from, q.team)} when={when(q.at)} {past} {onsent} />{/each}
+            {:else}<p class="soft">{past ? t.nothingThen : home.at_work ? t.goesOn : t.nothing}</p>{/if}
+            {#if waited}<p class="soft" data-testid="home-waited">{waited}</p>{/if}
+          </section>
+
+          {#if look.length || home.kept}
+            <section class="look" aria-labelledby="home-look">
+              <h2 id="home-look">{t.look} {#if home.look.length}<span class="n">{home.look.length}</span>{/if}</h2>
+              {#each look as l, i (l.id)}
+                <Look {l} who={whoIs(l.from, l.team)} when={when(l.at)} {past} shows={i < 3} onwho={() => onchat(l.from)} onkept={(k) => { kept = [...kept.filter((o) => o.id !== k.id), k]; onsent(); }} />
+              {:else}<p class="soft">{t.nothingNew}</p>{/each}
+              {#if home.kept && !past}<Kept count={home.kept} {onsent} />{/if}
+            </section>
+          {/if}
+
+          {#if home.all && home.projects.length}
+            <section class="projects" aria-labelledby="home-projects">
+              <h2 id="home-projects">{t.projects}</h2>
+              <Rows>
+                {#each home.projects as p (p.name)}
+                  <Row title={p.name || t.noProject} more={p.says} onclick={() => { onproject(p.name); top?.scrollTo(0, 0); }} data-testid="home-project">
+                    {#snippet lead()}<Face chat={{ name: p.name || '?', team: p.name, lead: !!p.name }} size={44} />{/snippet}
+                    {#snippet tail()}<Badge count={p.for_you} />{/snippet}
+                  </Row>
+                {/each}
+              </Rows>
+            </section>
+          {/if}
+
+          <section class="work" aria-labelledby="home-work">
+            <h2 id="home-work">{past ? t.workThen : t.work} {#if home.work.length}<span class="n">{home.work.length}</span>{/if}</h2>
+            <Rows>
+              {#each home.work as one (one.name)}
+                <Row title={whoIs(one.name, one.team)} more={one.model} onclick={() => onwork(one.name)} data-testid="home-works">
+                  {#snippet lead()}<Face chat={faceOf(one)} size={44} />{/snippet}
+                  <div class="does" data-testid="home-does">
+                    {#if one.ticket}<p>{#if one.ticket.url}<a href={one.ticket.url} target="_blank" rel="noopener noreferrer">{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
+                    {#if past && one.since}<p class="soft">{t.since(when(one.since))}</p>
+                    {:else if one.step}<p class="soft">{inLine(inOneLine(one.step, 160), when(one.at))}</p>{/if}
+                  </div>
+                </Row>
+              {:else}<li class="soft">{past ? t.nothingThen : t.nobody}</li>{/each}
+            </Rows>
+          </section>
+        </div>
+
+        <div class="right">
+          {#if charts && !home.all}<div class="charts">{@render charts(name)}</div>{/if}
+          <section class="news" aria-labelledby="home-news">
+            <h2 id="home-news">{past ? t.newThen : home.first ? t.newFirst : t.newSince(when(home.since))}</h2>
+            <Rows>
+              {#each home.news as n (n.id)}
+                <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
+                  {...(n.by ? { onclick: () => onchat(n.by) } : n.ticket?.url ? { href: n.ticket.url, target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                  {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
+                </Row>
+              {:else}<li class="soft">{t.unchanged}</li>{/each}
+            </Rows>
+            {#if home.more_news}<p class="soft">{t.more(home.more_news)}</p>{/if}
+            {#if older.length}
+              <details>
+                <summary>{t.decided(older.length)}</summary>
+                <Rows>
+                  {#each older as d (d.id)}
+                    <Row title={inOneLine(d.text)} more={inLine(whoIs(d.from, d.team), when(d.at))} onclick={() => onchat(d.from)}>{@render undoes(d.id)}</Row>
+                  {/each}
+                </Rows>
+              </details>
+            {/if}
+          </section>
+        </div>
+      </div>
+    {:else if trouble}<Trouble title={t.notShown} why={trouble} onagain={onsent} />
+    {:else}<Waiting what={t.the} rows={5} />{/if}
+  </div>
+</div>
+
+<style>
+  .home { height: 100%; min-height: 0; overflow-y: auto; container-type: inline-size; background: var(--ground); color: var(--ink); }
+  .in { max-width: 74rem; margin: 0 auto; padding: var(--s4) var(--size-side) var(--s5); }
+  .in > :global(.trouble), .in > :global(.empty) { margin-bottom: var(--s5); }
+  h1 { font-size: var(--name); min-height: var(--size-tap); line-height: var(--size-tap); overflow-wrap: anywhere; }
+  select { max-width: 100%; min-height: var(--size-tap); margin-inline-start: -4px; border: 0; background: var(--ground); font-size: var(--name); font-weight: var(--w-head); text-overflow: ellipsis; cursor: pointer; }
+  .says { max-width: 46rem; font-size: clamp(var(--title), 3.4cqi, 2rem); font-weight: var(--w-head); line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+  .far { max-width: 46rem; margin-top: var(--s2); }
+  header p + p { margin-top: var(--s1); }
+  header .in { padding-block: var(--s2) var(--s4); }
+  header .headed { padding-bottom: 0; }
+  h2 { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+  .n { font-size: var(--name); font-weight: var(--w-text); color: var(--soft); }
+  .soft { font-size: var(--small); color: var(--soft); }
+  .you > .soft { max-width: 36rem; }
+  .you > :global([data-testid='question']) { margin-top: var(--s3); }
+  .you > :global([data-testid='question'] + .soft) { margin-top: var(--s3); }
+  .columns { display: flex; flex-direction: column; gap: var(--s6); }
+  .left, .right { display: contents; }
+  /* On a phone the state stands above who is at work. */
+  .you { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news { order: 5; }
+  section { min-width: 0; }
+  .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
+  .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
+  summary { min-height: var(--size-tap); line-height: var(--size-tap); font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); cursor: pointer; }
+  details { margin-top: var(--s2); }
+  @container (min-width: 700px) {
+    .in { padding-inline: var(--size-sideWide); }
+    .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
+    .left, .right { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
+  }
+</style>

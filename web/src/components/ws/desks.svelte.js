@@ -695,12 +695,13 @@ export function makeDesks() {
       || all.find((l) => l.id === focusedLeafId) || all[0] || null;
   });
 
-  let opensOn = ''; // the view with which a phone opens, until it is known which agents there are
+  let opensOn = ''; // the view with which the page opens, until it is known which agents there are
   // nothingIn says that a pane would be empty, for want of the agents that it needs.
   function nothingIn(pane) {
     const here = live.sessions.filter((s) => !s.exited);
     switch (pane?.widget) {
       case 'terminal': case 'changes': return !T.paneAgents(live.sessions).length;
+      case 'home': return !live.sessions.length;
       case 'project': return !here.some((s) => s.team && s.team !== 'skill-check' && s.role !== 'shepherd');
       case 'kanban': return !here.some((s) => s.repo_url || s.github_url);
       case 'sessions': case 'inspector': case 'transcript': return !live.sessions.length;
@@ -766,8 +767,9 @@ export function makeDesks() {
   // ---------------- what comes from the daemon ----------------
   $effect(() => onAgents(({ renamed, itself: runs }) => {
     if (opensOn) {
-      // The Chat is where a person goes on when there is nothing in the view of last time.
-      const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
+      // The Chat is where a person goes on when there is nothing in the view of last time, and where they
+      // begin while there is no project that could stand on the first page.
+      const chat = activeId === opensOn && nothingIn(phoneLeaf || T.leaves(activeWs?.layout)[0]) && workspaces.find((w) => T.hasPane(w, 'chat'));
       opensOn = '';
       if (chat) selectWorkspace(chat.id);
     }
@@ -804,8 +806,8 @@ export function makeDesks() {
     // Load persisted workspaces, else seed the defaults.
     const loaded = T.loadWorkspaces();
     workspaces = T.withNewTabs(loaded && loaded.length ? loaded : T.seedWorkspaces());
-    // The first time that there is a Chat the page opens on it.
-    const savedActive = loaded?.some((w) => T.hasPane(w, 'chat')) || !T.hasPane(workspaces[0], 'chat') ? T.loadActiveId() : '';
+    // The first time that there is a Home the page opens on it.
+    const savedActive = loaded?.some((w) => T.hasPane(w, 'home')) || !T.hasPane(workspaces[0], 'home') ? T.loadActiveId() : '';
     activeId = (savedActive && workspaces.find((w) => w.id === savedActive)) ? savedActive : workspaces[0].id;
     // An address can name the one to open: /app/#work, /app/#team-room. It counts once.
     const asked = { '#work': '#agents', '#talk': '#team-room' }[location.hash.toLowerCase()] ?? location.hash.toLowerCase(); // the names they had before
@@ -818,7 +820,7 @@ export function makeDesks() {
     persistReady = true;
     defaultViewName = T.loadDefaultViewName();
     if (!(loaded && loaded.length)) startWithSaved();
-    if (size.tight && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
+    if ((size.tight || T.hasPane(activeWs, 'home')) && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
   }
   // The view with a star, else the one that the daemon has as "Default", over the first ones. Only
   // where this browser has none of its own yet, and quietly: without either the first ones stay.

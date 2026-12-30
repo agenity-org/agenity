@@ -88,7 +88,7 @@ async function opens(page: Page, { db, ms, way = "while it arrives" }: { db: num
       connect.call(from, person); from.start();
     };
   }, { gain: db === null ? 0 : 10 ** (db / 20), ms, faster: way === "faster" });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
   await page.getByRole("tab", { name: "Chat" }).first().click();
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);

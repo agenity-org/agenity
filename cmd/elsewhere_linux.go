@@ -45,7 +45,9 @@ func elsewhere() error {
 		return err
 	}
 	if err := g.Run(ctx); !errors.Is(err, context.Canceled) {
-		return err
+		// The last line of a container that ended is what its place knows of it, and a person reads it.
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	return nil
 }
