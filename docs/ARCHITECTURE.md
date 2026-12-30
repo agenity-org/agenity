@@ -315,6 +315,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when the person has read each chat | `chats-read.json` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
+| When Agenity ran last | `last-alive` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
@@ -334,8 +335,26 @@ start until somebody deletes it. The table `desired_agents` holds its name, fold
 teams, roles, the ID of its Claude conversation, what its model has cost, and for a lead the goal and the plan; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
 killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
 Which agent started another one is kept too, because it may stop that one (section 6).
-Claude Code goes on with its conversation, other programs begin a new one. What an agent was working on stops, and Agenity sends it no
-message before somebody writes to it. Only a schedule inside Claude Code, as with `/loop`, goes on by itself.
+Claude Code goes on with its conversation, other programs begin a new one. A schedule inside Claude Code, as with `/loop`, goes on by itself.
+
+**Work that a restart cut off goes on by itself** (`internal/runtime/goes_on.go`). The row of an agent also says whether its turn runs and
+which messages it has not read (`work`). Claude Code says when a turn begins and ends, Codex when it ends, and of all others the screen shows
+it. Agenity tells an agent that came back to go on when its turn was cut off, when its last order has no answer, or when something lies there
+unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
+branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
+open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+
+| What could go wrong | What holds |
+|---|---|
+| An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
+| Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
+| Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
+| Many conversations are loaded in one moment | One agent after the other, five seconds apart |
+| It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
+| Agenity was killed | It writes twice a minute that it runs (`last-alive`), so the next one can say since when it was away |
+
+Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
 
 | An agent is not started again when | Then |
 |---|---|

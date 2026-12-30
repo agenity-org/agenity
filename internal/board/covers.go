@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Covers says whether a ticket of a repository belongs to work that began at a time: one that was
@@ -17,6 +19,22 @@ func Covers(stateDir string) func(ctx context.Context, repo string, since time.T
 		}
 		all, _, err := b.List(ctx, "all")
 		return slices.ContainsFunc(all, func(i Issue) bool { return i.covers(since, ours) }), err
+	}
+}
+
+// Now lists the tickets of a repository, the open ones and the closed ones. One that somebody has
+// set aside is not to be done.
+func Now(stateDir string) func(ctx context.Context, repo string) ([]runtime.TicketNow, error) {
+	return func(ctx context.Context, repo string) (now []runtime.TicketNow, err error) {
+		b, err := Open(stateDir, repo)
+		if err != nil {
+			return nil, err
+		}
+		all, _, err := b.List(ctx, "all")
+		for _, i := range all {
+			now = append(now, runtime.TicketNow{Number: i.Number, Title: i.Title, Open: !i.Closed && i.Column != Columns[4].ID, Updated: i.Updated})
+		}
+		return now, err
 	}
 }
 

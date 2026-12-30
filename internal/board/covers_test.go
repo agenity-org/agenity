@@ -1,6 +1,7 @@
 package board
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -48,6 +49,30 @@ func TestTheTicketsAreReadAtTheServer(t *testing.T) {
 		h.Off = true
 		if is, err := covers(t.Context(), h.Repo(), since, nil); is || err == nil {
 			t.Errorf("%s: without issues: %v, %v", kind, is, err)
+		}
+	}
+}
+
+// Whoever has to go on with the work of a repository gets its tickets as they stand: what is
+// closed or set aside is not to be done.
+func TestTheTicketsAsTheyStand(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab", "gitea"} {
+		h := boardtest.New(t, kind)
+		state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(kind), RepoURL: h.URL, Token: h.Token, CommitName: "Ada"})
+		h.Add(boardtest.Issue{Title: "In work", Labels: []string{"status/in-progress"}})
+		h.Add(boardtest.Issue{Title: "Set aside", Labels: []string{"status/parked"}})
+		h.Add(boardtest.Issue{Title: "Done", Closed: true})
+		got, err := Now(state)(t.Context(), h.Repo())
+		open := map[string]bool{}
+		for _, i := range got {
+			open[i.Title] = i.Open && i.Number > 0
+		}
+		if err != nil || !maps.Equal(open, map[string]bool{"In work": true, "Set aside": false, "Done": false}) {
+			t.Errorf("%s: %+v, %v", kind, got, err)
+		}
+		h.Off = true
+		if got, err := Now(state)(t.Context(), h.Repo()); len(got) != 0 || err == nil {
+			t.Errorf("%s: without issues: %v, %v", kind, got, err)
 		}
 	}
 }

@@ -567,3 +567,49 @@ func TestARenamedTeamKeepsItsTalkUnderAnOldName(t *testing.T) {
 		}
 	}
 }
+
+// After a restart the person reads one line in the Talk of a team, and not what Agenity tells each
+// agent. What an agent has told the person says whether it has answered, and that line does not.
+func TestThePersonReadsOneLineAfterARestart(t *testing.T) {
+	h := newTalkers(t)
+	h.asked("ann", "one", "tech-lead")
+	h.asked("bob", "one", "qa-engineer")
+	h.asked("cat", "two", "tech-lead")
+	h.posts("one", "Make a page")
+	h.rt.HumanInbox("bob", "I look at it.")
+	h.rt.HumanInbox("ann", "It is begun.")
+	h.rt.HumanInbox("ann", "[question] Which colour?")
+	h.rt.HumanInbox("ann", "[shift] Agenity was interrupted. The work goes on where it was.")
+	h.rt.HumanInbox("cat", "Elsewhere.")
+	if err := h.deliverer.TellToGoOn("ann", "This is Agenity. Go on where you stopped."); err != nil {
+		t.Fatal(err)
+	}
+	h.stands("after a restart", map[string][]string{"two": {"cat: Elsewhere."}, "one": {
+		"operator: Make a page | delivered ann", "bob: I look at it.", "ann: It is begun.", "ann: Which colour?", "ann: Agenity was interrupted. The work goes on where it was.",
+	}})
+	is, _ := h.rt.Get("ann")
+	if is == nil {
+		t.Fatal("ann does not run")
+	}
+	_, info := h.rt.Get("ann")
+	var told []string
+	for _, m := range ToldPerson(h.store.Channels())(info.AgentID, "one") {
+		if !runtime.IsPerson(m.To) || m.At.IsZero() {
+			t.Errorf("to %q at %v", m.To, m.At)
+		}
+		told = append(told, m.From+": "+m.Text)
+	}
+	if want := []string{"ann: It is begun.", "ann: [question] Which colour?"}; !slices.Equal(told, want) {
+		t.Errorf("ann has told the person %q, want %q", told, want)
+	}
+	if got := ToldPerson(h.store.Channels())(info.AgentID, "nobody"); got != nil {
+		t.Errorf("in a team without a Talk: %v", got)
+	}
+	last := h.deliverer.Talked()
+	if n := len(last); n != 2 || last[0].From != "operator" || last[0].To != "ann" || last[0].Text != "Make a page" || last[1].From != "daemon" || last[1].Failed || last[1].ID == "" {
+		t.Errorf("the messages of the agents: %+v", last)
+	}
+	if _, unread := h.rt.WorksForTest("ann"); !slices.Equal(unread, []string{last[0].ID}) {
+		t.Errorf("ann has not read %v, want the message of the person alone", unread)
+	}
+}

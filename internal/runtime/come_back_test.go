@@ -41,6 +41,7 @@ type place struct {
 var quickPace = pace{
 	steady: time.Minute, quiet: 40 * time.Millisecond, settle: 4 * time.Second,
 	pauses: []time.Duration{20 * time.Millisecond}, memory: 20 * time.Millisecond, grace: 20 * time.Millisecond,
+	apart: 10 * time.Millisecond, team: 20 * time.Second, again: time.Minute,
 }
 
 func newPlace(t *testing.T) *place {

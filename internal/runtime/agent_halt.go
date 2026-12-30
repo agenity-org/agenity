@@ -201,8 +201,8 @@ func (r *Runtime) waitsForSignIn(d *desired, home string, spec SpawnSpec) {
 }
 
 // tellWhatIsOpen tells an agent that goes on after a start that Claude is connected again,
-// when its conversation ends with a request that was refused for want of a sign-in. Nothing
-// else is typed into one that came back. before is the account that it had then.
+// when its conversation ends with a request that was refused for want of a sign-in. It is said
+// only to one that is not told to go on anyway (goes_on.go). before is the account that it had then.
 func (r *Runtime) tellWhatIsOpen(info *SessionInfo, before string) {
 	if !info.Resumed {
 		return

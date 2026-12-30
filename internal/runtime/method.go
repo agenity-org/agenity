@@ -158,6 +158,7 @@ func (r *Runtime) HoldMethod(ctx context.Context, covers Covers) {
 			case <-ctx.Done():
 				return
 			case <-look.C:
+				r.followTurns()
 				r.looksAtSteps(ctx)
 			}
 		}
@@ -182,7 +183,11 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	if d == nil || r.somebodyWorksBeside(d) {
 		return ""
 	}
-	return r.endOf(ctx, d, func() bool { return true })
+	missing := r.endOf(ctx, d, func() bool { return true })
+	if missing != "" {
+		r.TurnBegins(by) // it goes on with that
+	}
+	return missing
 }
 
 // looksAtSteps looks for the programs that do not say when a step ends.
