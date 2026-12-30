@@ -6,7 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [0.35.0] — 2026-12-30
 
-**What to do:** nothing for the program. On an Android phone put the new app over the old one; it stays connected.
+**What to do:** nothing for the program, unless you come from 0.33.0 and want to use ChatGPT: see 0.34.0. On an Android phone put the new app over the old one; it stays connected.
 
 ### Added
 
@@ -23,6 +23,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - An iPhone tells you nothing while the app is closed. Apple wakes an app only through its own service, and that needs the app in Apple's store.
 
 ## [0.34.0] — 2026-12-30
+
+It has images but no packages: a test of it was wrong and stopped them. What it brings is in the packages of 0.35.0.
 
 **What to do:** to use ChatGPT, build the image of the agents again with `make agent-image`, or without containers install Codex (`npm install -g @openai/codex`). Then press "ChatGPT" in the settings, under "Accounts". For everything else it can stay the one that you have.
 
