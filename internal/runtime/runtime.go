@@ -399,7 +399,9 @@ type Runtime struct {
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
 	loaded     time.Time  // when this Agenity read its agents
-	saidAlive  time.Time  // when it said last that it runs
+	lastEnd    string     // what is known of the end of the one before, for the person
+	saidAlive  time.Time  // when it said last that it runs, and how
+	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.

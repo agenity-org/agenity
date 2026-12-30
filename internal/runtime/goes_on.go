@@ -30,8 +30,11 @@ type work struct {
 	Turn   time.Time   `json:"turn,omitzero"`    // its turn began then and is not over
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
-	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostTold times
+	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
 	Again  string      `json:"again,omitempty"`  // the order that it was told once more. That one alone is no reason to tell it again
+	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, after it was told to go on
+	Stands bool        `json:"stands,omitempty"` // it is told no more, see stands_still.go
+	Said   bool        `json:"said,omitempty"`   // the person has read that
 }
 
 // cut is what a restart did to an agent.
@@ -68,6 +71,7 @@ type TicketNow struct {
 	Title   string
 	Open    bool // it is to be done: neither closed nor set aside
 	Updated time.Time
+	Closed  time.Time // zero while it is not
 }
 
 // KeepWork says how agents are told to go on after a restart. Without it nobody is told.
@@ -118,19 +122,28 @@ func (w *work) reads(message string) (was bool) {
 func (r *Runtime) wentOn(d *desired) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c := d.work.Cut
+	c := d.takesBack()
 	if c == nil {
 		return
 	}
-	d.work.Cut, d.work.Unread, d.older = nil, append(slices.Clone(c.Unread), d.work.Unread...), c.Older
 	if c.Mid && d.work.Turn.IsZero() {
 		d.work.Turn = time.Now() // its screen says when that is over
 	}
 	_ = r.saveLocked(d)
 }
 
+// takesBack forgets a stop and returns it. What was not read stays unread.
+func (d *desired) takesBack() *cut {
+	c := d.work.Cut
+	if c != nil {
+		d.work.Unread, d.older = append(slices.Clone(c.Unread), d.work.Unread...), c.Older
+	}
+	d.work.Cut, d.work.Stands = nil, false
+	return c
+}
+
 // getsMessage notes a message that is about to be typed into the session with this ID.
-func (r *Runtime) getsMessage(id, message string) {
+func (r *Runtime) getsMessage(id, from, message string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	info := r.info[id]
@@ -138,6 +151,9 @@ func (r *Runtime) getsMessage(id, message string) {
 		return
 	}
 	d := r.desired[info.AgentID]
+	if IsPerson(from) || from == Itself { // that one passes on what the person said
+		r.goesOnForPersonLocked(d)
+	}
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
@@ -187,6 +203,8 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	d.work.Turn = time.Time{}
 	if runs {
 		d.work.Turn = time.Now()
+	} else if d.work.Stands { // somebody told it something, and it has done that
+		d.takesBack()
 	}
 	_ = r.saveLocked(d)
 }
@@ -240,21 +258,7 @@ func (r *Runtime) followTurns() {
 
 // ─── when Agenity ended ──────────────────────────────────────────
 
-// A file says each half a minute that Agenity runs. When it is killed, the next one reads there
-// until when. At an orderly end the rows say it.
-const saysItRuns = 30 * time.Second
-
 func (r *Runtime) lastAlive() string { return filepath.Join(r.stateDir, "last-alive") }
-
-func (r *Runtime) isAlive(now time.Time) {
-	if r.stateDir == "" || now.Sub(r.saidAlive) < saysItRuns {
-		return
-	}
-	r.saidAlive = now
-	if err := os.WriteFile(r.lastAlive(), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "[agenity-goes-on] that Agenity runs cannot be noted: %v\n", err)
-	}
-}
 
 // cutOffLocked notes, before the agents come back, what the end of the last Agenity did to d.
 func (r *Runtime) cutOffLocked(d *desired, ended time.Time) {
@@ -279,6 +283,8 @@ func (r *Runtime) goesOn(ctx context.Context) {
 		r.isAlive(now)
 		if d, info := r.nextToGoOn(now); d != nil {
 			r.goOn(ctx, d, info)
+		} else {
+			r.saysWhoStands(now)
 		}
 	}
 }
@@ -318,6 +324,8 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 		return strings.TrimPrefix(err.Error(), ErrSpent.Error()+": ")
 	}
 	switch {
+	case d.work.Stands:
+		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
 	case d.paused:
 		return "it is paused"
 	case d.rests != nil:
@@ -330,8 +338,9 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 
 // waitsLocked is how long an agent waits that was told to go on mostTold times just now.
 func (r *Runtime) waitsLocked(d *desired, now time.Time) time.Duration {
-	if n := len(d.work.Told); n >= mostTold {
-		return d.work.Told[n-mostTold].Add(r.pace.again).Sub(now)
+	told := d.work.told(now)
+	if n := len(told); n >= mostTold {
+		return told[n-mostTold].Add(r.pace.again).Sub(now)
 	}
 	return 0
 }
@@ -363,14 +372,19 @@ func (r *Runtime) awaitsItsAgentsLocked(lead *desired, now time.Time) bool {
 		if one.Leads() && !slices.Contains(d.above(), lead.id) { // two leads do not wait for each other
 			return false
 		}
-		switch d.state {
-		case stateQueued, stateStarting, stateWaiting:
-			return true
-		case stateRuns:
-			return d.work.Cut != nil && d.quiet == "" && r.quietLockedWhy(d) == "" && r.waitsLocked(d, now) <= 0
-		}
-		return false
+		return r.comesLocked(d, now)
 	})
+}
+
+// comesLocked is whether it is still open how d came back, and whether it goes on.
+func (r *Runtime) comesLocked(d *desired, now time.Time) bool {
+	switch d.state {
+	case stateQueued, stateStarting, stateWaiting:
+		return true
+	case stateRuns:
+		return d.work.Cut != nil && d.quiet == "" && r.quietLockedWhy(d) == "" && r.waitsLocked(d, now) <= 0
+	}
+	return false
 }
 
 // ordersLocked is whether a name may give d orders: the person, who also speaks through Agenity
@@ -490,6 +504,9 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		r.tellWhatIsOpen(info, before)
 		return
 	}
+	if r.leadsNowhere(ctx, d, info, is, o, hooks) {
+		return
+	}
 	o.changes, o.noChanges = r.Changes(ctx, info.Name)
 	if ctx.Err() == nil {
 		r.tellsToGoOn(d, info, o, hooks)
@@ -569,7 +586,7 @@ func (r *Runtime) readsTalkLocked(o *open, d *desired, talked, told []SentMessag
 	o.said = newest(o.said, mostEarlier)
 }
 
-func newest(all []SentMessage, n int) []SentMessage { return all[max(len(all)-n, 0):] }
+func newest[T any](all []T, n int) []T { return all[max(len(all)-n, 0):] }
 
 // toldNowLocked is whether d was told to go on since this Agenity runs.
 func (r *Runtime) toldNowLocked(d *desired) bool {
@@ -643,10 +660,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		return
 	}
 	before := d.work
-	d.work = work{Turn: now, Unread: before.Unread, Told: append(slices.Clone(before.Told), now), Again: before.Again}
-	if n := len(d.work.Told); n > mostTold {
-		d.work.Told = d.work.Told[n-mostTold:]
-	}
+	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Again: before.Again, Word: before.Word}
 	if o.order != nil {
 		d.work.Again = o.order.ID
 	}

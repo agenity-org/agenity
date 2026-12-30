@@ -339,6 +339,9 @@ func (r *Runtime) PersonSaid(agent string) {
 	if info := r.info[agent]; info != nil {
 		d = r.desired[info.AgentID]
 	}
+	if d != nil {
+		r.goesOnForPersonLocked(d)
+	}
 	if d != nil && d.through {
 		d.through = false // they speak with it directly again
 		_ = r.saveLocked(d)
