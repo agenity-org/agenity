@@ -23,11 +23,10 @@ export function long(ms) {
   return many(Math.round(hours / 24), 'day');
 }
 
-/** How good such dates were until now. */
+/** How often the safe date held until now. Under five nobody can say that. */
 function kept({ held, of }) {
-  if (!of) return '';
-  if (of === 1) return held ? ' The last such date held.' : ' The last such date did not hold.';
-  return ` Of the last ${say(of)} such dates ${held === of ? 'all' : held ? say(held) : 'none'} held.`;
+  if (of < 5) return ' How often such a safe date holds here is not known yet.';
+  return held === of ? ` The safe date held each of the last ${say(of)} times.` : ` The safe date held ${say(held)} of the last ${say(of)} times.`;
 }
 
 /** A time that comes, as one says it: "tomorrow, 05:00", "Friday, 05:00", "Fri 15 Jan". */
@@ -69,7 +68,7 @@ export default {
       }
       case 'quiet': return `Nothing was proven${e.since ? ` since ${DATE.format(e.since)}` : ' yet'}, so nobody can say when it is done.`;
       case 'untested': return `There is a date once ${say(e.need)} earlier ones could be compared with what really happened. So far: ${say(e.of)}.`;
-      case 'uneven': return `Nobody can say when it is done: of the last ${many(e.of, 'date')} only ${say(e.held)} held.`;
+      case 'uneven': return `This project is hard to foresee, so there is no date: ${e.of ? `of its last ${say(e.of)} safe dates only ${say(e.held)} held` : 'at the pace of its last days it is not done within 90 days'}.`;
     }
     const likely = soon(e.likely, now), safe = soon(e.safe, now), oneDay = new Date(e.likely).toDateString() === new Date(e.safe).toDateString();
     return `Likely done ${likely}, safely ${likely === safe ? 'at that time too' : oneDay ? `by ${HOUR.format(e.safe)} that day` : `by ${safe}`}.${kept(e)}`;
@@ -133,6 +132,8 @@ export default {
   inWorkThen: 'In work then',
   nobody: 'Nothing was in work.',
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
+  /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */
+  sum: (points, unsized) => [points || !unsized ? many(points, 'point') : '', unsized ? `${say(unsized)} without a size` : ''].filter(Boolean).join(', '),
   size: (s) => (s.guessed ? 'no size yet' : many(s.points, 'point')),
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,

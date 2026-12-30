@@ -165,11 +165,33 @@ func Marks(events []Event, ticket int) (way []Mark) {
 	return way
 }
 
-// Sum is a column of the board: how many tickets stand there, and how many points they count.
+// Steps are the parts of the way of a ticket in this project, in their order. Between the work and its
+// proof stands what the log has of any of its tickets: where nobody runs checks, nobody waits for them.
+func Steps(events []Event) []string {
+	between, has := []string{Checked, Read, Merged, RolledOut}, map[string]bool{}
+	for _, e := range events {
+		switch e.Kind {
+		case RoundGreen, RoundRed:
+			has[Checked] = true
+		case ReviewPassed, ReviewReturned:
+			has[Read] = true
+		case WorkSubmitted, WorkBuilt:
+			has[Merged] = has[Merged] || e.Data.Pull > 0
+		case DeployDone:
+			has[RolledOut] = true
+		}
+	}
+	return slices.Concat([]string{Wishes, Ready, InWork}, slices.DeleteFunc(between, func(s string) bool { return !has[s] }), []string{Proven})
+}
+
+// Sum is a column of the board: how many tickets stand there, and how many points they have. What
+// nobody has sized has none that a person reads there. The charts count it, and say that it is a guess.
 type Sum struct {
 	ID      string `json:"id"`
 	Tickets int    `json:"tickets"`
 	Points  int    `json:"points"`
+	Unsized int    `json:"unsized,omitempty"` // of the tickets
+	Guessed int    `json:"-"`                 // the points that those have in the charts
 }
 
 // Columns are those of the board, from the left. What is handed in is still in work there.
@@ -194,9 +216,13 @@ func Sums(tickets []Ticket) []Sum {
 	}
 	for _, t := range tickets {
 		if at := slices.Index(Columns, t.Column()); at >= 0 {
-			size, _ := t.Size()
 			sums[at].Tickets++
-			sums[at].Points += size
+			if size, guessed := t.Size(); guessed {
+				sums[at].Unsized++
+				sums[at].Guessed += size
+			} else {
+				sums[at].Points += size
+			}
 		}
 	}
 	return sums

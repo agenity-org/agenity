@@ -221,7 +221,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		s.rt.PersonIsAt(*a.Zone)
 	}
 	body := strings.TrimSpace(a.Body)
-	ended := s.answers(name, a.Answers, body)
+	ended := s.answers(r.Context(), name, a.Answers, body)
 	answered, over := []string{}, ""
 	for _, q := range ended {
 		answered = append(answered, q.ID)

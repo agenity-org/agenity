@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -180,20 +181,51 @@ func TestHowBigACourseIs(t *testing.T) {
 		events = append(events, e)
 	}
 	end := events[len(events)-1].At.Add(time.Hour)
-	began := time.Now()
-	s := Fold(events, end)
-	folded := time.Since(began)
-	text, err := json.Marshal(s.Course)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrote := time.Since(began) - folded
+	var s State
+	var text []byte
+	folded := works(func() { s = Fold(events, end) })
+	wrote := works(func() {
+		var err error
+		if text, err = json.Marshal(s.Course); err != nil {
+			t.Fatal(err)
+		}
+	})
 	var small bytes.Buffer
 	z, _ := gzip.NewWriterLevel(&small, gzip.BestSpeed)
 	_, _ = z.Write(text)
 	_ = z.Close()
-	t.Logf("%d moments, folded in %s, written in %s, %d kB, packed %d kB in %s", len(s.Course.Moments), folded, wrote, len(text)>>10, small.Len()>>10, time.Since(began)-folded-wrote)
-	if len(s.Course.Moments) < 35_000 || small.Len() > 700<<10 || folded+wrote > time.Second {
+	t.Logf("%d moments, folded with %s, written with %s, %d kB, packed %d kB", len(s.Course.Moments), folded, wrote, len(text)>>10, small.Len()>>10)
+	if len(s.Course.Moments) < 35_000 || small.Len() > 700<<10 {
 		t.Error("that is too much for a page that is to stand at once")
+	}
+	folded.within(t, "to fold", len(events), 80<<20, time.Second/2)
+	wrote.within(t, "to write", 10_000, 60<<20, time.Second/2)
+}
+
+// work is what a piece of the program needed. The time says something only where nobody else uses the machine and
+// nobody watches each access to the memory, but how much it asks the memory for is the same everywhere.
+type work struct {
+	allocs, bytes int
+	time          time.Duration
+}
+
+func works(do func()) work {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	began := time.Now()
+	do()
+	took := time.Since(began)
+	runtime.ReadMemStats(&after)
+	return work{int(after.Mallocs - before.Mallocs), int(after.TotalAlloc - before.TotalAlloc), took}
+}
+
+func (w work) String() string {
+	return fmt.Sprintf("%d allocations of %d MB in %s", w.allocs, w.bytes>>20, w.time)
+}
+
+func (w work) within(t *testing.T, what string, allocs, bytes int, took time.Duration) {
+	t.Helper()
+	if w.allocs > allocs || w.bytes > bytes || !watched && w.time > took {
+		t.Errorf("%s: %s. That is more than %d allocations of %d MB, or %s", what, w, allocs, bytes>>20, took)
 	}
 }

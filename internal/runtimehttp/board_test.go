@@ -61,7 +61,11 @@ func lies(table board.Table) (cards, sums string) {
 	}
 	for _, c := range table.Columns {
 		if c.Tickets > 0 {
-			all = append(all, fmt.Sprintf("%s %d of %d", c.ID, c.Points, c.Tickets))
+			sum := fmt.Sprintf("%s %d of %d", c.ID, c.Points, c.Tickets)
+			if c.Unsized > 0 { // and nobody reads a number for those
+				sum += fmt.Sprintf(" -%d", c.Unsized)
+			}
+			all = append(all, sum)
 		}
 	}
 	return strings.Join(at, ", "), strings.Join(all, ", ")
@@ -156,7 +160,7 @@ func TestThePersonPutsATicketWhereItBelongs(t *testing.T) {
 					read()
 				}
 			}
-			shows("at first", "1 built, 2 built, 3 work, 4 ready, 5 wishes", "wishes 2 of 1, ready 1 of 1, work 5 of 1, built 11 of 2")
+			shows("at first", "1 built, 2 built, 3 work, 4 ready, 5 wishes", "wishes 0 of 1 -1, ready 1 of 1, work 5 of 1, built 11 of 2")
 
 			put := func(number int, to, words, lies string, closed bool) {
 				t.Helper()
@@ -170,7 +174,7 @@ func TestThePersonPutsATicketWhereItBelongs(t *testing.T) {
 			put(2, ledger.Proven, "I walked through.", ledger.Proven, true)
 			put(3, ledger.Unproven, "", ledger.Unproven, false)
 			put(5, ledger.InWork, "", ledger.InWork, false)
-			shows("after some moves", "1 proven, 2 proven, 3 built, 4 ready, 5 work", "ready 1 of 1, work 2 of 1, built 5 of 1, proven 11 of 2")
+			shows("after some moves", "1 proven, 2 proven, 3 built, 4 ready, 5 work", "ready 1 of 1, work 0 of 1 -1, built 5 of 1, proven 11 of 2")
 			if one, two := h.See(1).Comments, h.See(2).Comments; len(one) != 0 || !slices.Equal(two, []string{"**Proven.** I walked through."}) {
 				t.Errorf("the comments: %q, %q", one, two)
 			}
@@ -180,13 +184,13 @@ func TestThePersonPutsATicketWhereItBelongs(t *testing.T) {
 			put(3, ledger.InWork, "", ledger.InWork, false)
 			put(4, ledger.Parked, "", ledger.Parked, false)
 			put(5, ledger.Wishes, "", ledger.Wishes, false)
-			shows("after they went back", "1 work, 2 wishes, 3 work, 4 parked, 5 wishes", "wishes 5 of 2, work 13 of 2, parked 1 of 1")
+			shows("after they went back", "1 work, 2 wishes, 3 work, 4 parked, 5 wishes", "wishes 3 of 2 -1, work 13 of 2, parked 1 of 1")
 			if c := h.See(1).Comments; !slices.Equal(c, []string{"**It does not work yet.** It does not open."}) {
 				t.Errorf("the comments: %q", c)
 			}
 			put(4, ledger.Unproven, "", ledger.Unproven, false)
 			put(1, ledger.Wishes, "", ledger.Ready, false)
-			shows("at last", "1 ready, 2 wishes, 3 work, 4 built, 5 wishes", "wishes 5 of 2, ready 8 of 1, work 5 of 1, built 1 of 1")
+			shows("at last", "1 ready, 2 wishes, 3 work, 4 built, 5 wishes", "wishes 3 of 2 -1, ready 8 of 1, work 5 of 1, built 1 of 1")
 
 			for to, words := range map[string]string{ledger.Ready: "is a wish until it says when it is proven", "done": "There is no column", "review": "There is no column"} {
 				body, _ := json.Marshal(map[string]any{"repo": h.Repo(), "number": 5, "to": to})
