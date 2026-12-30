@@ -96,7 +96,14 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	from := time.Now()
 	said, err := v.WriteDown(r.Context(), sound, language)
 	seconds, loud, most := speech.Loudness(sound)
-	fmt.Printf("speech: heard %.1f s, %.0f dB, at most %.0f dB, in %.1f s\n", seconds, loud, most, time.Since(from).Seconds())
+	became := fmt.Sprintf("%d words", len(word.FindAllString(said, -1)))
+	switch {
+	case r.Context().Err() != nil:
+		became = "the page hung up"
+	case err != nil:
+		became = "no answer"
+	}
+	fmt.Printf("speech: heard %.1f s, %.0f dB, at most %.0f dB, in %.1f s: %s\n", seconds, loud, most, time.Since(from).Seconds(), became)
 	if err != nil {
 		speechFailed(w, r, v, err)
 		return
@@ -124,11 +131,18 @@ func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
 	if slices.Contains(now.Voices, body.Voice) { // the voice can be another one since the page has asked
 		v.Voice = body.Voice
 	}
-	defer func(began time.Time) { // so that a slow voice stands in the log too
-		if took := time.Since(began); r.Context().Err() != nil && took > slowVoice {
-			fmt.Printf("speech: %s: the page hung up after %.1f seconds, before it had the whole sound\n", v.Name, took.Seconds())
+	began, out := time.Now(), &atOnce{w: w}
+	defer func() { // so that the log says when the person heard something, and how slow the voice was
+		took, gone := time.Since(began).Seconds(), r.Context().Err() != nil
+		switch letters := len([]rune(body.Text)); {
+		case !out.first.IsZero() && gone:
+			fmt.Printf("speech: read out %d letters, the first sound after %.1f s, the page hung up after %.1f s\n", letters, out.first.Sub(began).Seconds(), took)
+		case !out.first.IsZero():
+			fmt.Printf("speech: read out %d letters, the first sound after %.1f s, the last after %.1f s\n", letters, out.first.Sub(began).Seconds(), took)
+		case gone && took > slowVoice.Seconds():
+			fmt.Printf("speech: %s: the page hung up after %.1f seconds, before it had any sound\n", v.Name, took)
 		}
-	}(time.Now())
+	}()
 	sound, kind, err := v.ReadOut(r.Context(), body.Text)
 	if err != nil {
 		speechFailed(w, r, v, err)
@@ -138,15 +152,21 @@ func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no") // nor does a proxy in front of it collect the sound
-	if _, err := io.Copy(atOnce{w}, sound); err != nil {
+	if _, err := io.Copy(out, sound); err != nil {
 		panic(http.ErrAbortHandler) // the page must not take the first half for all of it
 	}
 }
 
-// atOnce passes on what it gets without collecting it first.
-type atOnce struct{ w http.ResponseWriter }
+// atOnce passes on what it gets without collecting it first, and knows when the first of it came.
+type atOnce struct {
+	w     http.ResponseWriter
+	first time.Time
+}
 
-func (a atOnce) Write(b []byte) (int, error) {
+func (a *atOnce) Write(b []byte) (int, error) {
+	if a.first.IsZero() {
+		a.first = time.Now()
+	}
 	n, err := a.w.Write(b)
 	if err == nil {
 		_ = http.NewResponseController(a.w).Flush() // who cannot do that sends it a little later

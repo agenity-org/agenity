@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -91,8 +92,9 @@ func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 	if answer := say("until Monday."); answer != `200 {"text":"to wait until Monday."}` || got["prompt"] != nil {
 		t.Errorf("a model that is told what to do hears no names: %s after %q", answer, got["prompt"])
 	}
-	if said := log(); strings.Count(said, "speech: heard 1.0 s, -99 dB, at most -99 dB, in ") != 4 {
-		t.Errorf("how long and how loud each sound was: %s", said)
+	if lines := regexp.MustCompile(`(?m)^speech: heard 1\.0 s, -99 dB, at most -99 dB, in \d+\.\d s: (.+)$`).FindAllStringSubmatch(log(), -1); len(lines) != 4 ||
+		lines[0][1] != "6 words" || lines[1][1] != "4 words" || lines[2][1] != "no answer" || lines[3][1] != "4 words" {
+		t.Errorf("how long and how loud each sound was, and what became of it: %q", lines)
 	}
 	for _, word := range []string{"Nadezhda", "Moonbase", "tidePool", "Monday"} {
 		if said := log(); strings.Contains(said, word) {
