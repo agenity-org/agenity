@@ -349,6 +349,25 @@ func TestAKeyThatTheMakerRepeats(t *testing.T) {
 	}
 }
 
+// TestTheMakerRefusesTheKey: the person hears it once, in the chat of the agent, and never the key.
+func TestTheMakerRefusesTheKey(t *testing.T) {
+	m, rt, base, agent := gate(t, "openai-chat")
+	key := strings.TrimSpace(agent("ada", "house/big/model", 0))
+	m.answer = func(w http.ResponseWriter) { w.WriteHeader(401) }
+	for range 3 {
+		if code, _ := call(t, base+"/model/house/chat/completions", "Authorization", "Bearer "+key, askBig); code != 401 {
+			t.Errorf("the agent gets %d", code)
+		}
+	}
+	var said []string
+	for _, e := range rt.Inbox() {
+		said = append(said, e.From+": "+e.Body)
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0], "ada: [shift] House does not accept its key (it answered 401)") || strings.Contains(said[0], realKey) {
+		t.Errorf("the person reads %q", said)
+	}
+}
+
 // TestNoWayAroundTheCall: Paths, hosts, an upgrade, methods: none reaches the maker, or only as the one call.
 func TestNoWayAroundTheCall(t *testing.T) {
 	m, _, base, agent := gate(t, "openai-chat")

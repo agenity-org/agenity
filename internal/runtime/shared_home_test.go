@@ -330,3 +330,37 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// Two agents that start at once in a home where OpenCode never ran: each makes its database alone.
+func TestTheFirstOpenCodesDoNotMeet(t *testing.T) {
+	r, home := sharedHomeRuntime(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	program := filepath.Join(dir, "opencode")
+	write(t, program, `#!/bin/sh
+d=$HOME/.local/share/opencode; mkdir -p $d
+[ -e $d/ready ] || mkdir $d/making || { echo "exited before reporting readiness"; exit 1; }
+touch $d/opencode.db; sleep 0.7; touch $d/ready; echo "takes messages"; exec cat > /dev/null
+`)
+	if err := os.Chmod(program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "coder.yaml"), "version: agenity.org/v1\nkind: program\nid: coder\nname: Coder\nadapter: opencode\ncommand: {binary: "+program+"}\nready: takes messages\n")
+	var all sync.WaitGroup
+	for _, name := range []string{"ada", "ben", "cem"} {
+		all.Go(func() {
+			_, s, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: "coder", Team: "x", Cwd: t.TempDir()})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if !AnswerFirstQuestions(s) {
+				t.Errorf("%s has ended", name)
+			}
+		})
+	}
+	all.Wait()
+	if _, err := os.Stat(filepath.Join(home, ".local", "share", "opencode", "ready")); err != nil {
+		t.Error(err)
+	}
+}

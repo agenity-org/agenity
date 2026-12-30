@@ -350,6 +350,9 @@ type Runtime struct {
 	containerRuntime ContainerRuntime // podman | docker | bare
 	spawner          AgentSpawner
 
+	refused       map[string]time.Time // when the person was told that a source refuses its key, by its ID
+	firstOpenCode sync.Mutex           // held while OpenCode makes its database in a shared home
+
 	programs map[string]programStarter // by the place, see programs.go
 	voice    voices
 
@@ -1364,6 +1367,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
 	}
+	made := r.beforeOpenCode(spec.AgentSlug, spawnEnv)
 	s, err := session.New(id, session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
@@ -1371,6 +1375,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		RingBytes: spec.RingBytes,
 	})
 	if err != nil {
+		made(nil)
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New FAILED: %v\n", spec.Name, err)
 		return nil, nil, fmt.Errorf("runtime.Spawn: ptyhost: %w", err)
 	}
@@ -1383,6 +1388,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
+	made(s)
 
 	// Resolve the effective stat sheet — operator override falls back to
 	// the per-role default when fields are zero-valued.

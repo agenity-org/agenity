@@ -152,6 +152,28 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	_ = r.changeLocked(changed{agents: rows}) // what is not saved is saved with the next change
 }
 
+// KeyRefused tells the person that a source does not take its key any more: the programs of the
+// agents say it only in their own terminals, and then stand still. Once an hour is enough.
+func (r *Runtime) KeyRefused(c ModelCall, status int) {
+	p, ok := register.Current().Provider(c.source)
+	r.mu.Lock()
+	id := c.agent
+	if len(c.above) > 0 { // the person talks with the first one
+		id = c.above[len(c.above)-1]
+	}
+	d := r.desired[id]
+	if !ok || d == nil || time.Since(r.refused[c.source]) < time.Hour {
+		r.mu.Unlock()
+		return
+	}
+	if r.refused == nil {
+		r.refused = map[string]time.Time{}
+	}
+	r.refused[c.source] = time.Now()
+	r.mu.Unlock()
+	r.tellPerson(d, fmt.Sprintf("%s does not accept its key (it answered %d), so agents on its models cannot go on. Put a new key under Accounts, or ask whoever set up this Agenity to renew it. Then write to the agent again.", p.Name, status))
+}
+
 // gateURL is where an agent reaches the way to its model: beside the tools of Agenity.
 func (r *Runtime) gateURL() string {
 	tools := cmp.Or(os.Getenv("CHEPHERD_AGENT_MCP_URL"), os.Getenv("CHEPHERD_MCP_URL"), r.deriveAgentMCPURL())
