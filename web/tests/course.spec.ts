@@ -166,7 +166,7 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await openAt(page, m.at);
     await expect(pastBar(page)).toBeVisible();
     const many = (p: string) => m.where[p]?.[0] ?? 0;
-    await expect(column('Ready').locator('.many')).toHaveText(String(m.where.ready?.[1] ?? 0)); // its points, as on the board of today
+    await expect(column('Ready').locator('.many')).toHaveText(m.where.ready?.[1] === 1 ? '1 point' : `${m.where.ready?.[1] ?? 0} points`); // as on the board of today
     await expect(column('Wishes').getByRole('article')).toHaveCount(many('wishes'));
     await expect(column('In work').getByRole('article')).toHaveCount(many('work') + many('review'));
     await expect(column('Waits for proof').getByRole('article')).toHaveCount(many('built'));

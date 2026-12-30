@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -440,6 +443,141 @@ func TestAQuestionEndsByItself(t *testing.T) {
 	}
 	h.person.endsWhatIsOver(t.Context())
 	h.waits("when the agent is gone", "0 0")
+}
+
+// Whether a ticket works can be a question that only the person answers. Their answer is the proof, whichever
+// way it takes, and nothing that they say otherwise is taken for one.
+func TestTheAnswerIsTheProof(t *testing.T) {
+	h := newTalkers(t)
+	git := boardtest.New(t, "gitea")
+	git.Clock = time.Now
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.asked("bob", "shop", "backend-developer")
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.rt.KeepLog(h.person.Scribe.Log())
+	mux := http.NewServeMux()
+	mux.Handle("/", h.page())
+	mux.HandleFunc("/api/v1/kanban/move", h.person.kanbanMove)
+	reads := func() {
+		t.Helper()
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads()
+	made := 0
+	asks := func() (number int, id string) {
+		t.Helper()
+		made++
+		git.Add(boardtest.Issue{Title: fmt.Sprint("Piece ", made), Text: "Proven when: it is there", Labels: []string{"status/completed", "points/3"}})
+		if err := h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: made}); err != nil {
+			t.Fatal(err)
+		}
+		reads()
+		if _, err := h.person.Scribe.AsksForProof(t.Context(), git.Repo(), made, ledger.By{Agent: "ann"}, ledger.By{Person: true}, ledger.By{Agent: "bob"}, "Look at the colour of the front page in your shop.", strings.TrimSpace); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Piece %d: does it work?", made, made), Choices: []string{board.Works, board.WorksNot}, Ticket: made, Repo: git.Repo(), Proof: true})
+		h.waits("when it is asked", "1 0")
+		return made, q.ID
+	}
+	says := func(way http.Handler, path string, body map[string]any, code int) string {
+		t.Helper()
+		rec := h.ask(way.ServeHTTP, http.MethodPost, path, body)
+		if rec.Code != code {
+			t.Fatalf("%s %v: %d %s, want %d", path, body, rec.Code, rec.Body, code)
+		}
+		return rec.Body.String()
+	}
+	stands := func(number int, column, waits string) {
+		t.Helper()
+		reads()
+		table, err := h.person.Scribe.Table(t.Context(), git.Repo(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range table.Cards {
+			if c.Number == number && c.Column != column {
+				t.Errorf("#%d lies in %s and not in %s", number, c.Column, column)
+			}
+		}
+		h.waits(fmt.Sprintf("after #%d", number), waits)
+	}
+	heard := func(who, words string) bool {
+		return slices.ContainsFunc(h.talk("shop"), func(row string) bool { return strings.Contains(row, words) && strings.Contains(row, "delivered "+who) })
+	}
+
+	// On the first page.
+	n, id := asks()
+	git.Fail(http.StatusBadGateway)
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It works"}, http.StatusBadGateway)
+	git.Fail(0)
+	h.waits("after the server could not be asked", "1 0")
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It works"}, 201)
+	stands(n, ledger.Proven, "0 0")
+	if is := git.See(n); !is.Closed || len(is.Comments) != 1 {
+		t.Errorf("#%d is not closed, or has words that nobody said: %+v", n, is)
+	}
+	if !heard("ann", fmt.Sprintf("(Answers your question “Ticket %d, Piece %d: does it work?”)", n, n)) {
+		t.Errorf("the lead does not hear it: %q", h.talk("shop"))
+	}
+
+	// On a phone, with what they saw: whoever built it reads that, and the lead has the answer.
+	n, id = asks()
+	says(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
+	stands(n, ledger.InWork, "0 0")
+	if c := git.See(n).Comments; c[len(c)-1] != "**It does not work yet.** the yellow is too pale." {
+		t.Errorf("the ticket says %q", c)
+	}
+	if !heard("bob", fmt.Sprintf("Ticket #%d “Piece %d” does not work yet: the yellow is too pale.", n, n)) || !heard("ann", "It does not work: the yellow is too pale.") {
+		t.Errorf("not all of them hear it: %q", h.talk("shop"))
+	}
+
+	// On the board, where nobody knows of the question.
+	n, id = asks()
+	says(mux, "/api/v1/kanban/move", map[string]any{"repo": git.Repo() + ".git", "number": n, "to": ledger.Proven}, 200)
+	stands(n, ledger.Proven, "0 0")
+	if is, _ := h.rt.ForYou().One(id); is.How != foryou.Answered || is.Said != "It works" {
+		t.Errorf("the question ends as %+v", is)
+	}
+	if !heard("ann", fmt.Sprintf("Ticket %d, Piece %d: does it work?”)", n, n)) {
+		t.Errorf("the lead does not hear it: %q", h.talk("shop"))
+	}
+
+	// In the chat only words that say so are an answer.
+	n, _ = asks()
+	says(mux, "/api/v1/chats/ann/messages", map[string]any{"body": "I look at it in the evening, it works better with my glasses."}, 201)
+	stands(n, ledger.Unproven, "1 0")
+	says(mux, "/api/v1/chats/ann/messages", map[string]any{"body": "It works."}, 201)
+	stands(n, ledger.Proven, "0 0")
+
+	// They leave it to the others. That proves nothing.
+	n, id = asks()
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
+	stands(n, ledger.Unproven, "0 0")
+
+	// The lead has it built again, so nobody has to look now. Built again it is another question, also within the hour.
+	n, id = asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
+	reads()
+	h.person.endsWhatIsOver(t.Context())
+	stands(n, ledger.InWork, "0 0")
+	if is, _ := h.rt.ForYou().One(id); is.How != foryou.Closed || is.Said != fmt.Sprintf("Ticket #%d does not wait for its proof any more.", n) {
+		t.Errorf("the question ends as %+v", is)
+	}
+	for _, words := range []string{"It does not work", "It works"} {
+		q, was := h.rt.AsksPerson("ann", foryou.Item{Text: "Does it work now?", Ticket: n, Repo: git.Repo(), Proof: true})
+		if was != foryou.New {
+			t.Errorf("before %q: they are not asked again", words)
+		}
+		says(mux, "/api/v1/for-you/"+q.ID+"/answer", map[string]any{"text": words}, 201)
+	}
+	stands(n, ledger.Proven, "0 0")
 }
 
 // A decision holds until the person takes it back, and then the lead reads that.

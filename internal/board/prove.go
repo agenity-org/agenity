@@ -138,6 +138,28 @@ func (s *Scribe) Prove(ctx context.Context, repo string, l Looked) (Judged, erro
 	return did, nil
 }
 
+// What the person can choose from when they are asked whether a ticket works.
+const (
+	Works    = "It works"
+	WorksNot = "It does not work"
+)
+
+// Verdict reads the answer to that: whether it says so or so, and what they saw when it does not work.
+// Other words are for whoever asked, and prove nothing.
+func Verdict(answer string) (is, passed bool, seen string) {
+	answer = strings.TrimSpace(answer)
+	if strings.EqualFold(strings.TrimRight(answer, " .!"), Works) {
+		return true, true, ""
+	}
+	if len(answer) < len(WorksNot) || !strings.EqualFold(answer[:len(WorksNot)], WorksNot) {
+		return false, false, ""
+	}
+	if seen = strings.TrimSpace(strings.TrimLeft(answer[len(WorksNot):], " \n.:,;!")); len(seen) < 4 { // "It does not work yet"
+		seen = answer
+	}
+	return true, false, seen
+}
+
 // mayProve is why the word of an agent does not count.
 func mayProve(issue Issue, is ledger.Ticket, log []ledger.Event, who []ledger.By, l Looked, now time.Time) error {
 	n, rule := l.Number, ledger.RuleOf(is.Type)

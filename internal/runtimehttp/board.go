@@ -1,15 +1,19 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -71,16 +75,80 @@ func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := map[string]any{"ok": true, "column": put.Column}
-	if put.Failed {
-		if name := s.rt.Repairs(put.Builders, put.Holder.Agent, ""); name != "" {
-			s.rt.WorksAt(name, req.Number, true)
-			_, info := s.rt.Get(name)
-			if there, err := s.tell(r.Context(), info.Team, name, fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", req.Number, put.Issue.Title, strings.TrimSpace(req.Said))); err == nil && there {
-				answer["told"] = name
-			}
-		}
+	if name := s.tellsOf(r.Context(), req.Repo, req.Number, put, strings.TrimSpace(req.Said), ""); name != "" {
+		answer["told"] = name
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// judges does what the person answers to the question whether a ticket works, with the same words as
+// on its card: it is proven, or whoever built it repairs it. Whoever asked gets the answer as every other one.
+func (s *Server) judges(ctx context.Context, q foryou.Item, passed bool, seen string) error {
+	to := ledger.InWork
+	if passed {
+		to = ledger.Proven
+	}
+	put, err := s.Scribe.Puts(ctx, q.Repo, q.Ticket, to, seen)
+	if err == nil {
+		s.tellsOf(ctx, q.Repo, q.Ticket, put, seen, s.rt.NameNow(q.By))
+	}
+	return err
+}
+
+// tellsOf tells everybody whom it concerns that the person has put a ticket somewhere. Whoever had asked
+// them whether it works gets that as the answer, but for knows, who has it already. Whoever repairs it
+// gets what they saw, and is returned.
+func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board.Put, seen, knows string) (repairs string) {
+	repo = runtime.RepoAddress(repo)
+	words, heard := board.Works, []string{knows}
+	if put.Failed {
+		words = board.WorksNot + ": " + seen
+	}
+	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+		if !q.Proof || q.Ticket != number || q.Repo != repo || !put.Failed && put.Column != ledger.Proven {
+			continue
+		}
+		q, first := s.rt.ForYou().End(q.ID, foryou.Answered, words, time.Now())
+		if to := s.rt.NameNow(q.By); first && to != "" {
+			sent, err := s.toAgent(ctx, to, about("Answers your question", q.Text, "")+"\n"+words)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[board] the answer about ticket #%d to %s: %v\n", number, to, err)
+				continue
+			}
+			s.rt.ForYou().Belongs(sent["id"].(string), q.ID)
+			heard = append(heard, to)
+		}
+	}
+	switch put.Column {
+	case ledger.Proven:
+		s.rt.TicketClosed(repo, number)
+	case ledger.Unproven:
+	default:
+		s.rt.NoProof(repo, number, noProof(number))
+	}
+	if s.transcripts != nil {
+		s.transcripts.notify(allTeams)
+	}
+	if !put.Failed {
+		return ""
+	}
+	if repairs = s.rt.Repairs(put.Builders, put.Holder.Agent, ""); repairs == "" {
+		return ""
+	}
+	s.rt.WorksAt(repairs, number, true)
+	if slices.Contains(heard, repairs) {
+		return repairs
+	}
+	_, info := s.rt.Get(repairs)
+	if there, err := s.tell(ctx, info.Team, repairs, fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)); err != nil || !there {
+		return ""
+	}
+	return repairs
+}
+
+// noProof is why nobody needs to know any more whether a ticket works.
+func noProof(number int) string {
+	return fmt.Sprintf("Ticket #%d does not wait for its proof any more.", number)
 }
 
 func columnOfLabel(label string) string {

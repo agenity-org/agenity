@@ -98,6 +98,8 @@ export default {
   inWorkThen: 'In work then',
   nobody: 'Nothing was in work.',
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
+  /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */
+  sum: (points, unsized) => [points || !unsized ? many(points, 'point') : '', unsized ? `${say(unsized)} without a size` : ''].filter(Boolean).join(', '),
   size: (s) => (s.guessed ? 'no size yet' : many(s.points, 'point')),
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,

@@ -16,6 +16,7 @@
     onwork(name)      to see what an agent does
     onchat(name)      to talk with an agent, "" for Agenity itself
     onsent()          an answer has gone out, or they want to try again
+    A ticket opens as its sheet, over the page (lib/ticket.svelte.js).
 -->
 <script>
   import { inOneLine, takeBack, whenWas } from '../../lib/home.svelte.js';
@@ -27,6 +28,7 @@
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { openTicket, to } from '../../lib/ticket.svelte.js';
   import { say, w } from '../../words/index.js';
   import Face from '../chat/Face.svelte';
   import Kept from './Kept.svelte';
@@ -53,6 +55,11 @@
   }
   const faceOf = (one) => ({ name: one.name, team: one.team, lead: one.lead });
   const numberOf = (ticket) => (ticket ? t.ticket(ticket.number) : '');
+  /** The link to the sheet of a ticket. Agents without a project are found by their name. */
+  function sheet(ticket, team, agent) {
+    const which = { project: team || 'default', number: ticket.number, agent: team ? '' : agent };
+    return { href: to(which), onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openTicket(which, ticket.title); } };
+  }
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
 
   let back = $state({}); // the decision that was taken back → what came of it
@@ -149,7 +156,7 @@
                 <Row title={whoIs(one.name, one.team)} more={one.model} onclick={() => onwork(one.name)} data-testid="home-works">
                   {#snippet lead()}<Face chat={faceOf(one)} size={44} />{/snippet}
                   <div class="does" data-testid="home-does">
-                    {#if one.ticket}<p>{#if one.ticket.url}<a href={one.ticket.url} target="_blank" rel="noopener noreferrer">{numberOf(one.ticket)} {one.ticket.title}</a>{:else}{numberOf(one.ticket)} {one.ticket.title}{/if}</p>{/if}
+                    {#if one.ticket}<p><a {...sheet(one.ticket, one.team, one.name)}>{numberOf(one.ticket)} {one.ticket.title}</a></p>{/if}
                     {#if past && one.since}<p class="soft">{t.since(when(one.since))}</p>
                     {:else if one.step}<p class="soft">{inLine(inOneLine(one.step, 160), when(one.at))}</p>{/if}
                   </div>
@@ -166,7 +173,7 @@
             <Rows>
               {#each home.news as n (n.id)}
                 <Row title={t.itWas(t.what[n.kind] ?? n.kind, inOneLine(n.text))} more={inLine(n.said, n.by ? whoIs(n.by, n.team) : home.all && n.team, when(n.at), numberOf(n.ticket))} data-testid="home-news"
-                  {...(n.by ? { onclick: () => onchat(n.by) } : n.ticket?.url ? { href: n.ticket.url, target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                  {...(n.by ? { onclick: () => onchat(n.by) } : n.ticket && n.team ? sheet(n.ticket, n.team) : {})}>
                   {#if n.kind === 'decision' && !past}{@render undoes(n.id)}{/if}
                 </Row>
               {:else}<li class="soft">{t.unchanged}</li>{/each}
