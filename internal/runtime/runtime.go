@@ -332,6 +332,7 @@ type Runtime struct {
 	stopping      bool           // the daemon ends
 	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
+	there         thereBook      // which accounts are signed in in the cluster, see signs_in_there.go
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace

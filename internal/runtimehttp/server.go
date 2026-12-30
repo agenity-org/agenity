@@ -1331,15 +1331,19 @@ type badAgent struct{ error }
 // placeOf is where an agent of a person starts. When nobody named a place, what a container has
 // goes with it: without a repository nothing would be left of the work. And what the person began
 // here goes on here.
-func (s *Server) placeOf(req beginAgent) string {
+//
+// An agent on Claude stays here until somebody has signed in to its account there, see
+// Runtime.StartsIn.
+func (s *Server) placeOf(req beginAgent, role runtime.Role) string {
+	spec := runtime.SpawnSpec{AgentSlug: req.Agent, ClaudeTokenID: req.ClaudeTokenID, Role: role, Goal: req.Goal, ByPerson: true}
 	if req.Place != "" {
-		return req.Place
+		return s.rt.StartsIn(req.Place, &spec)
 	}
 	bound := req.CloneURL == "" || req.Beside != "" || req.ResumeUUID != "" || len(req.AgentArgs) > 0
 	if bound && !s.rt.OnlyElsewhere(req.Agent) {
 		return ""
 	}
-	return s.rt.PlaceFor(req.Agent)
+	return s.rt.StartsIn(s.rt.PlaceFor(req.Agent), &spec)
 }
 
 // beginAgent starts the agent that a person wants.
@@ -1360,7 +1364,14 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 			return nil, badAgent{err}
 		}
 	}
-	if req.Place = s.placeOf(req); req.Place != "" && req.Place != "here" {
+	role := runtime.Role(req.Role)
+	if role == "" || role == runtime.RoleWorker {
+		role = runtime.RightsByPerson(req.Roles)
+	}
+	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
+		role = runtime.Role(runtime.RoleMemberOrchestrator)
+	}
+	if req.Place = s.placeOf(req, role); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {
@@ -1370,13 +1381,6 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 	}
 	if err != nil {
 		return nil, badAgent{err}
-	}
-	role := runtime.Role(req.Role)
-	if role == "" || role == runtime.RoleWorker {
-		role = runtime.RightsByPerson(req.Roles)
-	}
-	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
-		role = runtime.Role(runtime.RoleMemberOrchestrator)
 	}
 	args := req.AgentArgs
 	if req.ResumeUUID != "" {
@@ -1436,6 +1440,9 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 		if s.rt != nil {
 			if low := s.rt.MemoryIsLow(); low != "" {
 				all["memory_is_low"] = low
+			}
+			if asks := s.rt.SignInsThere(); len(asks) > 0 {
+				all["sign_ins_there"] = asks
 			}
 		}
 		writeJSON(w, http.StatusOK, all)

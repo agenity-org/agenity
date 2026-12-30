@@ -527,8 +527,9 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
 - **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
-  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`). Somebody signs in once, in the terminal of the first agent of the account (`farStart` in
-  `internal/runtime/elsewhere.go`), all its Pods run on one node, and Agenity has nothing of it: an agent on that account beside Agenity needs a sign-in of its own.
+  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`), all its Pods run on one node, and Agenity has nothing of what is on it. Somebody signs in there once for each account, in a small container that the page
+  opens (`StartLoginThere` in `internal/runtime/signs_in_there.go`). Until then the agents of the account start and stay beside Agenity (`StartsIn`), so none waits for a person. That it was done Agenity knows from
+  `claude auth status` in a container, and keeps as a time for each account (`signed-in-there.json`).
 - **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
   of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
   nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use

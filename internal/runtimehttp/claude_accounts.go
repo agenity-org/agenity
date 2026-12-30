@@ -18,7 +18,8 @@ import (
 //	PATCH  /api/v1/claude-accounts/{id}            {"name": ...} or {"use": ...}
 //	DELETE /api/v1/claude-accounts/{id}            signs it out and removes it
 //	POST   /api/v1/claude-accounts/{id}/hand-over  its agents hand over now
-//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...}
+//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...};
+//	                                               with "there" for the account in the cluster of this installation
 //	GET    /api/v1/claude-logins/{id}              whether it is over, and whether it worked
 //	WS     /api/v1/claude-logins/{id}/attach       its terminal, as that of an agent
 //	DELETE /api/v1/claude-logins/{id}              ends it
@@ -72,12 +73,19 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		var body struct{ Account, Kind string }
+		var body struct {
+			Account, Kind string
+			There         bool
+		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		l, err := s.rt.StartLogin(body.Kind, body.Account)
+		start := s.rt.StartLogin
+		if body.There {
+			start = func(_, account string) (*runtime.ClaudeLogin, error) { return s.rt.StartLoginThere(account) }
+		}
+		l, err := start(body.Kind, body.Account)
 		if err != nil {
 			refuseAccount(w, err)
 			return

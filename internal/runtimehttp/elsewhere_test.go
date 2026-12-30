@@ -122,7 +122,7 @@ func TestThePageNamesNoPlace(t *testing.T) {
 		"Claude, and no sign-in":    {beginAgent{Agent: "claude-code", CloneURL: repo}, ""},
 		"Claude, and a person says": {beginAgent{Agent: "claude-code", Place: "kubernetes"}, "kubernetes"},
 	} {
-		if got := s.placeOf(c.req); got != c.want {
+		if got := s.placeOf(c.req, runtime.RoleWorker); got != c.want {
 			t.Errorf("%s it starts at %q, want %q", name, got, c.want)
 		}
 	}

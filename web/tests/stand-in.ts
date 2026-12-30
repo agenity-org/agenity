@@ -106,6 +106,7 @@ export async function standIn() {
     launchError: 'the folder of this agent cannot be used',
     noMemory: null as { error: string; anyway: boolean } | null, // for one more agent
     memoryLow: '', // what a person reads while the memory is nearly used up
+    asksThere: [] as any[], // the Claude accounts that nobody has signed in to in the cluster yet
     untrusted: '', // a folder in which no agent starts before a person trusts it
     launchTakes: 0, // milliseconds
     startTakes: 0, // milliseconds of a restart, a start and a start fresh
@@ -116,6 +117,7 @@ export async function standIn() {
       const login = s.logins.find((l) => l.id === id);
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
+      if (login.there) { s.asksThere = s.asksThere.filter((a) => a.account !== login.account); return; }
       const before = s.claude.find((a) => a.id === login.account);
       if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
@@ -161,7 +163,7 @@ export async function standIn() {
       done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
-      places: { done: !missing.includes('places'), all: places },
+      places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}) },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
   }
@@ -297,7 +299,7 @@ export async function standIn() {
     }
     if (one && method === 'DELETE') { s.sessions = s.sessions.filter((x) => x.name !== one); return json({ stopped: one }); }
     if (path === '/api/v1/claude-logins') {
-      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, over: false, signed_in: false };
+      const login = { id: 'login-' + (s.logins.length + 1), account: body.account || (body.kind === 'chatgpt' ? 'chatgpt-1' : 'account-1'), kind: body.kind, there: body.there, over: false, signed_in: false };
       s.logins.push(login);
       await s.beginWaits;
       return json({ id: login.id, account: login.account });
@@ -376,7 +378,7 @@ export async function standIn() {
     if (of) return json((what === 'raci' ? s.raci[of] : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
     const [, talk] = path.match(/^\/api\/v1\/teams\/([^/]+)\/messages$/) ?? [];
     const fixed: Record<string, unknown> = {
-      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.itself ? { itself: seen() } : {}) },
+      '/api/v1/sessions': { sessions: s.sessions, ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
       '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })) },
       '/api/v1/economy': s.economy,
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },

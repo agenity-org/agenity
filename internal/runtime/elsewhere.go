@@ -84,12 +84,13 @@ type FarPlace struct {
 	Apart bool
 }
 
-// elsewhere is what the daemon needs for them. mu of the Runtime guards runs and offers.
+// elsewhere is what the daemon needs for them. mu of the Runtime guards runs, offers and signs.
 type elsewhere struct {
 	host   *line.Host
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
 	offers map[string]*offer   // by place
+	signs  map[string]*signRun // by its ID, see signs_in_there.go
 	pace   farPace
 }
 
@@ -188,6 +189,9 @@ func (r *Runtime) sweep(place string) {
 	}
 	for _, run := range r.far.runs { // also those that are being stopped
 		known[run.ID], known[run.At] = true, true
+	}
+	for _, sign := range r.far.signs {
+		known[sign.id], known[sign.at] = true, true
 	}
 	r.mu.Unlock()
 	for _, s := range there {
@@ -414,6 +418,9 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	run.credential = r.newCredential(id, d.id, spec.Name)
 	if run.Begun {
 		close(run.begins)
+		if place.Apart { // of a version that kept no note
+			r.noteThere(run.SignIn, true)
+		}
 	}
 	r.mu.Lock()
 	if run.Repo != "" && run.Branch == "" {
@@ -750,9 +757,12 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		id, _ := line.Caller(req.Context())
 		r.mu.Lock()
-		run := r.far.runs[id]
+		run, sign := r.far.runs[id], r.far.signs[id]
 		r.mu.Unlock()
-		if run == nil {
+		if sign != nil {
+			r.signHome(w, req, sign)
+			return
+		} else if run == nil {
 			http.Error(w, "Agenity does not know this computer any more.", http.StatusForbidden)
 			return
 		}
@@ -767,6 +777,9 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			if req.Method == http.MethodDelete {
 				return
 			}
+			if run.place.Apart {
+				r.noteThere(run.SignIn, false)
+			}
 			r.farSays(run, "sign_in", run.asksSignIn())
 			r.tell("agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
 		case at == "/begins" && req.Method == http.MethodPost:
@@ -777,6 +790,9 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 				_ = r.saveLocked(run.agent)
 			}
 			r.mu.Unlock()
+			if run.place.Apart {
+				r.noteThere(run.SignIn, true)
+			}
 			r.farSays(run, "runs", "")
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)

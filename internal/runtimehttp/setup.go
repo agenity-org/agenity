@@ -93,6 +93,8 @@ type setupView struct {
 	Places struct {
 		Done bool         `json:"done"`
 		All  []setupPlace `json:"all"`
+		// SignIns are the accounts that need a sign-in in the cluster too.
+		SignIns []runtime.SignInThere `json:"sign_ins,omitempty"`
 	} `json:"places"`
 	Voice struct {
 		Listen runtime.VoiceNow `json:"listen"`
@@ -150,7 +152,7 @@ func (s *Server) setupNow() (v setupView, err error) {
 		v.Places.All = append(v.Places.All, setupPlace{
 			brought{p.Brought}, p.ID, p.Name, p.About, p.Trust, p.PerHour, p.Ready, p.Account == "" || len(p.Accounts) > 0, p.Ready && chosen.MayRunIn(p.Place)})
 	}
-	v.Places.Done = len(can.Places) > 0
+	v.Places.Done, v.Places.SignIns = len(can.Places) > 0, s.rt.SignInsThere()
 
 	for half, now := range map[string]*runtime.VoiceNow{speech.Listens: &v.Voice.Listen, speech.Speaks: &v.Voice.Speak} {
 		voice, _, done := s.rt.Speech(half)

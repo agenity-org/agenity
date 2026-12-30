@@ -69,6 +69,7 @@
   // ---- data state ----
   let sessions = $state([]);
   let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
+  let asksThere = $state([]); // the accounts of agents that nobody has signed in to in the cluster
   let teams = $state([]);
   let memberships = $state([]);
   let events = $state([]);
@@ -210,6 +211,7 @@
       setItself(s.itself);
       sessions = s.sessions || [];
       memoryLow = s.memory_is_low || '';
+      asksThere = (s.sign_ins_there || []).filter((a) => a.agents?.length);
       if (opensOn) {
         // The Chat is where a person goes on when there is nothing in the view of last time.
         const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
@@ -1493,7 +1495,7 @@
     {/snippet}
     {#if !tight}{@render rail()}{/if}
     <div class="page">
-    <WsTopLine {silent} {sessions} {memoryLow} onchanged={refresh} />
+    <WsTopLine {silent} {sessions} {memoryLow} {asksThere} onchanged={refresh} />
     <WsPlan {sessions} onchanged={refresh} />
     <WsProjects {sessions} {teams} bind:open={showProjects} onstarted={onLeadStarted} />
 

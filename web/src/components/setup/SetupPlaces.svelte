@@ -8,6 +8,7 @@
 -->
 <script>
   import Entry from './Entry.svelte';
+  import SignInsThere from '../ws/SignInsThere.svelte';
   import { EMPTY, loadRegister } from '../../lib/register.js';
   import { ask } from '../../lib/setup.js';
   import './setup.css';
@@ -15,6 +16,7 @@
   let { onchange = () => {} } = $props();
 
   let places = $state(null);
+  let asks = $state([]); // the accounts that need a sign-in in the cluster too
   let register = $state(EMPTY); // the accounts of the places
   let vault = $state([]);
   let error = $state('');
@@ -23,6 +25,7 @@
     try {
       const [s, r, v] = await Promise.all([ask('/setup'), loadRegister(), ask('/vault').catch(() => [])]);
       places = s.places.all;
+      asks = s.places.sign_ins || [];
       register = r;
       vault = Array.isArray(v) ? v : v.creds || [];
     } catch (e) {
@@ -34,7 +37,9 @@
   async function allow(id, on) {
     error = '';
     try {
-      places = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places.all;
+      const now = (await ask('/setup', 'PUT', { places: places.filter((p) => (p.id === id ? on : p.chosen)).map((p) => p.id) })).places;
+      places = now.all;
+      asks = now.sign_ins || [];
       onchange();
     } catch (e) {
       error = e?.message || String(e);
@@ -90,6 +95,7 @@
             {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
             {#if !p.ready}<p class="needs">No agent runs there yet. {entry?.missing ?? ''}</p>{/if}
           </div>
+          <SignInsThere asks={asks.filter((a) => a.place === p.id)} onchanged={() => { load(); onchange(); }} />
           {#if entry?.account}
             {#each vault.filter((v) => v.provider === entry.account) as v (v.id)}
               <ul class="entries"><Entry name={v.label || p.name} says="Connected" remove={remove(v)} /></ul>

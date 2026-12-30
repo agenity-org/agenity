@@ -10,6 +10,7 @@
   Props:
     kind            whose subscription, a key of SIGN_INS
     account         the account that gets a new sign-in, '' for a new one
+    there           it is signed in to in the cluster of this installation, in a small container
     oncomplete(id)  somebody is signed in to it
     oncancel()      the person closed the window
 -->
@@ -18,7 +19,7 @@
   import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
   import { signInOf } from '../../lib/signIn.js';
 
-  let { kind = 'claude-oauth', account = '', oncomplete, oncancel } = $props();
+  let { kind = 'claude-oauth', account = '', there = false, oncomplete, oncancel } = $props();
   const by = $derived(signInOf(kind));
 
   const API = '/api/v1';
@@ -57,7 +58,7 @@
   async function begin() {
     left = over = false; wrong = ''; login = null;
     try {
-      const it = await ask('/claude-logins', 'POST', { kind, account });
+      const it = await ask('/claude-logins', 'POST', { kind, account, ...(there && { there }) });
       if (left) { end(it.id); return; }
       running = it.id;
       login = it;
@@ -119,13 +120,14 @@
   onclick={(e) => e.stopPropagation()}
 >
   <header>
-    <h4 id="claude-connect-title">Sign in to {by.maker}{account ? ' again' : ''}</h4>
+    <h4 id="claude-connect-title">Sign in to {by.maker}{there ? ' in your cluster' : account ? ' again' : ''}</h4>
     <button type="button" class="link" onclick={() => dialog.close()}>{over || wrong ? 'Close' : 'Cancel'}</button>
   </header>
   {#if whose}<p class="whose">Sign in to the same account: {whose}</p>{/if}
   <p class="helper">
     This is {by.program} itself. {by.how} Agenity keeps no copy of your sign-in.
     {#if by.first}{by.first}{/if}
+    {#if there}This window runs in a small container of your cluster and opens in a moment. The first time that can take some minutes.{/if}
   </p>
   <div class="window">
     {#if login}
