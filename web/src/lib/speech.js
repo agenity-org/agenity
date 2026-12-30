@@ -98,11 +98,12 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
 /**
  * Finds the sentences in the pieces of a microphone. What is loud is measured against the
  * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
- * begins to speak, onSentence with the samples after a pause. whole: a pause ends nothing, only
+ * begins to speak, with the pieces of that so far, onPiece with each further one, and onSentence
+ * with all samples after a pause, or null when it was too short. whole: a pause ends nothing, only
  * finish() does, a function of what is returned. pause is how long that is. While over() is true
  * something is read out: only who speaks clearly louder and longer than what is left of it counts.
  */
-export function sentences({ onStart, onSentence, whole = false, pause = PAUSE, over = () => false }) {
+export function sentences({ onStart, onPiece = () => {}, onSentence, whole = false, pause = PAUSE, over = () => false }) {
   let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
   const seconds = (n) => Math.round(n / PIECE);
   function ends(said) {
@@ -118,9 +119,10 @@ export function sentences({ onStart, onSentence, whole = false, pause = PAUSE, o
     if (isLoud) { loud++; quiet = 0; } else quiet++;
     if (!speaks) {
       if (quiet > 1) loud = 0;
-      if (loud >= (over() ? 4 : 2)) { speaks = true; onStart(); } else kept = kept.slice(-seconds(BEFORE));
+      if (loud >= (over() ? 4 : 2)) { speaks = true; onStart(kept); } else kept = kept.slice(-seconds(BEFORE));
       return;
     }
+    onPiece(piece);
     if ((whole || quiet < seconds(pause)) && kept.length < seconds(LONGEST)) return;
     ends(kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE))));
   };
@@ -144,6 +146,14 @@ async function ask(path, init, signal) {
   }
 }
 
+/** Who writes down what is said: the service behind the daemon, which gets each sentence as a whole. */
+function serviceFor(language, signal) {
+  const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
+  let line = Promise.resolve();
+  const write = async (samples) => (await (await ask("/listen" + l, { headers: { "content-type": "audio/wav" }, body: wav(samples) }, signal)).json()).text;
+  return { sentence: () => ({ add() {}, drop() {}, end: (samples) => (line = line.then(() => write(samples))) }) };
+}
+
 /**
  * Listens until the returned function is called. onState says "listens", "hears" or "writes",
  * onSaid gets each sentence, onQuiet comes when nobody has spoken for a minute, onTrouble says
@@ -151,30 +161,33 @@ async function ask(path, init, signal) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
- * live: a shorter pause ends a sentence. over is that of sentences().
+ * live: a shorter pause ends a sentence. over is that of sentences(). writer is who writes it down,
+ * else the service; one that can (earFor) tells onWords what it has understood so far.
  */
-export function listenHere({ language, whole = false, live = false, over: reads, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
+export function listenHere({ language, whole = false, live = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
   const over = new AbortController();
+  writer ??= serviceFor(language, over.signal);
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
+  let now = null; // the sentence that somebody speaks
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
   const state = () => { if (!over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
     if (over.signal.aborted) return;
     over.abort(); clearTimeout(quiet);
+    now?.drop(); writer.rest?.();
     if (ear) ear.port.onmessage = null;
     from?.disconnect(); ear?.disconnect();
     stream?.getTracks().forEach((t) => t.stop());
     why?.(...words);
   }
-  async function write(samples) {
+  async function writes(it) {
     try {
-      const l = language ? "?language=" + encodeURIComponent(language.split("-")[0].toLowerCase()) : "";
-      const r = await ask("/listen" + l, { headers: { "content-type": "audio/wav" }, body: wav(samples) }, over.signal);
-      const { text } = await r.json();
+      const text = await it;
       waiting--; state();
       if (text && !over.signal.aborted) onSaid(text);
     } catch (e) { if (!over.signal.aborted) end(onGone, e); }
   }
+  writer.ready?.catch((e) => end(onGone, e));
   (async () => {
     try {
       stream = await microphone();
@@ -185,10 +198,21 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       ear = new AudioWorkletNode(c, "ear", { numberOfOutputs: 0 });
       take = sentences({
         whole, over: reads, pause: live ? SOON : PAUSE,
-        onStart: () => { speaks = true; still(); state(); },
+        onStart: (pieces) => {
+          speaks = true;
+          const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); });
+          pieces.forEach(mine.add);
+          still(); state();
+        },
+        onPiece: (piece) => now.add(piece),
         onSentence: (samples) => {
-          speaks = false;
-          if (samples) { waiting++; line = line.then(() => (over.signal.aborted ? undefined : write(samples))); }
+          const mine = now;
+          speaks = false; now = null;
+          if (samples) {
+            const it = mine.end(samples);
+            it.catch(() => {}); // it is looked at in its turn
+            waiting++; line = line.then(() => writes(it));
+          } else mine.drop();
           still(); state();
         },
       });
