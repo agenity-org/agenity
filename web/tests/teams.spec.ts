@@ -59,17 +59,17 @@ test('a team is deleted with its agents, after one question that says so', async
   await row('empty').getByLabel('More for team empty').click();
   await picks(page, 'Delete team');
   await expect(question).toContainText('No agent is in it');
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete team' }).click();
   await expect(row('empty')).toHaveCount(0);
 
   await row('solo').locator('.team-label').click({ button: 'right' });
   await picks(page, 'Delete team');
   await expect(question).toContainText('This ends its 2 agents: ann, bob.');
-  await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   expect(await a.names()).toEqual(['ann', 'bob', 'mine']);
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
-  await page.locator('.modal').getByRole('button', { name: 'Delete team' }).click();
-  await expect(page.locator('.modal')).toHaveCount(0, soon);
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete the team' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete team' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, soon);
   await expect(row('solo')).toHaveCount(0);
   expect(await a.names()).toEqual(['mine']);
   await show(page, 'Team room');

@@ -28,7 +28,7 @@ question) or on the sun says so with `data-on`, and all names inside it mean the
 One file with all weights is smaller than one for each of the three that we use (45 KB). No other server is asked. Until it is there, the letters of the
 device take the same room, so no line jumps.
 
-**4. The parts are in `web/src/parts/`, each one once:** Button, Rows and Row, Card, Sheet, Menu, Switch, Bar, Badge, Empty, Waiting, Trouble, SayBox. They
+**4. The parts are in `web/src/parts/`, each one once:** Button, Rows and Row, Card, Sheet, Menu, Switch, Bar, Badge, Empty, Waiting, Trouble, SayBox, Fold (one of several things to set) and Field (what one writes or chooses, with its name). They
 are built on what the browser has (`<dialog>`, radio buttons, `role=meter`), so the keyboard and a reader of the screen work without code of ours.
 `/parts/` shows all of them in all states. `tests/look.spec.ts` measures them there: contrast, 44 pixels for a finger, three widths, light and dark, right
 to left, less motion, the keyboard alone.

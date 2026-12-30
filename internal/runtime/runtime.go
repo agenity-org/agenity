@@ -2498,6 +2498,9 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	return nil
 }
 
+// NoLimit in what patches a sheet takes its limit of money away. 0 there says nothing about it.
+const NoLimit = -1
+
 // with is the sheet with what patch sets.
 func (cur AgentStatSheet) with(patch AgentStatSheet) AgentStatSheet {
 	if patch.ContextBudget != 0 {
@@ -2513,7 +2516,7 @@ func (cur AgentStatSheet) with(patch AgentStatSheet) AgentStatSheet {
 		cur.VelocityExpect = patch.VelocityExpect
 	}
 	if patch.TokenBudgetUSD != 0 {
-		cur.TokenBudgetUSD = patch.TokenBudgetUSD
+		cur.TokenBudgetUSD = max(patch.TokenBudgetUSD, 0)
 	}
 	if patch.ToolAllowlist != nil {
 		cur.ToolAllowlist = patch.ToolAllowlist

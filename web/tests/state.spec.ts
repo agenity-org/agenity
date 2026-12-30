@@ -208,7 +208,7 @@ test.describe('Settings, Accounts', () => {
     const settings = async (name: string) => {
       await page.getByLabel(`More for ${name}`).click();
       await page.getByRole('menuitem', { name: 'Agent settings' }).click();
-      await page.getByRole('button', { name: '🎮 Skills' }).click();
+      await page.getByRole('button', { name: 'Its model and its limits' }).click();
     };
     const model = page.locator('label', { hasText: /^Model/ }).locator('select');
     await settings('three');
@@ -219,7 +219,7 @@ test.describe('Settings, Accounts', () => {
     await page.getByRole('button', { name: 'Save and restart' }).click();
     expect((await saved).postDataJSON().model_tier).toBe('deepseek/deepseek-flash');
     await again;
-    await page.locator('.modal').getByRole('button', { name: '×' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
     await settings('one'); // Claude Code has other ones
     await model.selectOption('claude-sonnet-5-6');

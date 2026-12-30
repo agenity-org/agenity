@@ -2,7 +2,7 @@
 // settings. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, settings, show } from './page';
+import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, more, openSettings, place, restsAt, settings, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ticket } from './tickets';
 
@@ -272,24 +272,60 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await expect(page).toHaveURL(/#\/agent\/ben1$/);
 });
 
-for (const theme of ['light', 'dark']) test(`what one presses in the settings of an agent and of a team can be read, ${theme}`, async ({ page }, info) => {
-  api.sessions = [agent('ann', { team: 'shop' }), agent('ben', { team: 'shop' })];
-  await open(page, { theme, to: '#/team' });
-  const over = page.locator('.modal'), main = over.locator('button.primary');
-  const all = async (says: string, sections: string[]) => {
+for (const [theme, phone] of [['light', true], ['dark', false]] as const) test(`the settings of an agent and of a team: each row says how it is, opens alone, and can be read, ${theme}, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
+  api.sessions = [agent('ann', { team: 'shop', role: 'orchestrator', roles: ['backend-developer'], model_name: 'Opus 5.6', system_prompt: 'You build the shop.' }), agent('ben', { team: 'shop' })];
+  api.vault = [{ id: 'k1', label: 'mine', provider: 'deepseek-api' }];
+  await open(page, { theme, phone, to: '#/team' });
+  const over = page.getByRole('dialog'), heads = over.getByRole('heading', { level: 3 }).getByRole('button');
+  const all = async (says: string, rows: RegExp[]) => {
     await page.getByRole('menuitem', { name: says }).click();
-    for (const name of sections) {
-      await over.locator('nav').getByRole('button', { name }).click();
-      if (await main.count()) await main.first().evaluate((e: HTMLButtonElement) => { e.disabled = false; }); // what may be pressed has to be read
-      expect(await paleTexts(page, '.modal'), name).toEqual([]);
+    await restsAt(over);
+    await expect(heads).toHaveText(rows);
+    for (let i = 0; i < rows.length; i++) {
+      if (await heads.nth(i).getAttribute('aria-expanded') !== 'true') await heads.nth(i).click();
+      await expect(over.getByRole('heading', { level: 3 }).getByRole('button', { expanded: true })).toHaveCount(1);
+      for (const b of await over.locator('button:disabled').all()) await b.evaluate((e: HTMLButtonElement) => { e.disabled = false; }); // what may be pressed has to be read
+      await over.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+      expect(await paleTexts(page, 'dialog'), String(rows[i])).toEqual([]);
+      if (phone) expect(await over.locator('button:visible, select:visible, input:visible, textarea:visible').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).filter((b) => b.height < 44 || b.width < 44 || b.right > innerWidth).length), String(rows[i])).toBe(0);
+      await page.screenshot({ path: info.outputPath(`${says.replace(' ', '-')}-${i}-${theme}.png`) });
     }
-    await page.screenshot({ path: info.outputPath(`${says.replace(' ', '-')}-${theme}.png`) });
   };
   await page.getByRole('button', { name: 'More for ann' }).click();
-  await all('Agent settings', ['Prompt', 'Skills', 'Canon', 'Membership', 'Rename', 'Accounts']);
-  await over.getByRole('button', { name: '×' }).click();
+  await all('Agent settings', [/^\s*Its model and its limits\s+Opus 5.6/, /^\s*What it was told\s+You build the shop\./, /^\s*What it answers for\s+Backend developer/, /^\s*The rules of its team/, /^\s*Its teams/, /^\s*Its name\s+ann/, /^\s*Keys of this installation\s+1 key, for all agents/]);
+  await over.getByRole('button', { name: 'Close' }).click();
+  await expect(over).toHaveCount(0);
   await page.getByRole('button', { name: 'More for team shop' }).click();
-  await all('Team settings', ['Members', 'Canon', 'Settings']);
+  await all('Team settings', [/^\s*Its agents/, /^\s*Its rules/, /^\s*Its name and how its agents talk\s+Through the one who leads/, /^\s*Delete the team/]);
+});
+
+test('what is refused in the settings of an agent is said where it was asked', async ({ page }) => {
+  api.sessions = [agent('ann', { team: 'shop' })];
+  await open(page, { to: '#/team' });
+  await page.getByRole('button', { name: 'More for ann' }).click();
+  await page.getByRole('menuitem', { name: 'Agent settings' }).click();
+  await page.route('**/api/v1/sessions/ann/stat-sheet', (r) => r.fulfill({ status: 400, json: { error: 'the model is not known here' } }));
+  await page.getByRole('button', { name: 'Its model and its limits' }).click();
+  await page.getByLabel('What one session may cost, in US dollars').fill('5');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('The model is not known here.');
+  // What was written stays, and goes once it is taken.
+  await expect(page.getByLabel('What one session may cost, in US dollars')).toHaveValue('5');
+  await page.unroute('**/api/v1/sessions/ann/stat-sheet');
+  const goes = page.waitForRequest((r) => r.url().endsWith('/sessions/ann/stat-sheet'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await goes).postDataJSON()).toEqual({ token_budget_usd: 5 });
+  // A limit that is emptied is taken away, and what nothing goes by is not asked.
+  api.sessions[0].stat_sheet = { model_tier: 'opus', token_budget_usd: 5, context_budget: 200000, velocity_expect: 'high' };
+  await page.reload();
+  await page.getByRole('button', { name: 'More for ann' }).click();
+  await page.getByRole('menuitem', { name: 'Agent settings' }).click();
+  await page.getByRole('button', { name: 'Its model and its limits' }).click();
+  await expect(page.getByRole('dialog').locator('input:visible, select:visible')).toHaveCount(2);
+  await page.getByLabel('What one session may cost, in US dollars').fill('');
+  const gone = page.waitForRequest((r) => r.url().endsWith('/sessions/ann/stat-sheet'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await gone).postDataJSON()).toEqual({ model_tier: 'opus', token_budget_usd: 0 });
 });
 
 test('who goes back finds a long page as far down as they left it', async ({ page }) => {
