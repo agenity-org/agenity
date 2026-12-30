@@ -14,15 +14,16 @@ import (
 //
 // Such a date is a claim, so the same is asked for the hours that are over, for all that was left then
 // and for parts of it, and compared with what happened. As late as those dates came true, the safe one
-// is moved. How this was chosen, and how often it holds, stands in docs/adr/0037.
+// is moved; and where too few of the safe ones held, there is none. How this was chosen, and how often it
+// holds, stands in docs/adr/0037.
 type When struct {
 	At     time.Time `json:"at,omitzero"`     // the full hour at which it was said
 	Likely time.Time `json:"likely,omitzero"` // half of all possible courses end by then
 	Safe   time.Time `json:"safe,omitzero"`
 	Ends   []int     `json:"ends,omitempty"`  // of all courses, in hours after the full hour, the earliest first
 	Late   float64   `json:"late,omitempty"`  // as late as this the dates before came true, 1 for in time; Safe is moved by it
-	Held   int       `json:"held,omitempty"`  // so many of the last dates that have come due held
-	Of     int       `json:"of,omitempty"`    // Untested: so many have come due
+	Held   int       `json:"held,omitempty"`  // so many of the last safe dates that have come due held
+	Of     int       `json:"of,omitempty"`    // of so many. Untested: so many have come due. Uneven: 0 when that is not the reason
 	No     string    `json:"no,omitempty"`    // why there is no date: Early, Quiet, Untested or Uneven
 	Hours  int       `json:"hours,omitempty"` // Early: so long the project is there
 	Day    int       `json:"day,omitempty"`   // Early: and so long it has to be, 0 when that is not what is missing
@@ -36,7 +37,7 @@ const (
 	Early    = "early"    // too little has happened
 	Quiet    = "quiet"    // nothing is being proven
 	Untested = "untested" // too few dates could be compared with what happened
-	Uneven   = "uneven"   // too many of them were wrong
+	Uneven   = "uneven"   // too many of them were wrong, or it would be further away than anybody can see
 )
 
 // What a date needs.
@@ -56,7 +57,12 @@ const (
 	courses   = 200
 	lastDates = 20
 	lateness  = 95 // of 100 earlier dates came true after as much of their time
+	fewDates  = 5  // say nothing yet of how good they are
+	heldOf    = 80 // of 100 have to have held
 )
+
+// holds says whether enough of the last safe dates held, or whether there are too few to say that.
+func holds(held, of int) bool { return of < fewDates || held*100 >= heldOf*of }
 
 // parts of what is left: an eighth, a quarter, a half and all of it. A part comes due while there is still
 // something left to foretell.
@@ -242,7 +248,10 @@ func (c Course) When(now time.Time) (w When) {
 			}
 		}
 	}
-	if no {
+	if no || !holds(w.Held, w.Of) {
+		if holds(w.Held, w.Of) {
+			w.Held, w.Of = 0, 0
+		}
 		w.No = Uneven
 		return w
 	}
