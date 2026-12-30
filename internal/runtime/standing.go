@@ -218,6 +218,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 				c.Rests = d.rests
 			}
 			c.Continues, c.Chosen = r.continuesLocked(d), d.chosen != nil
+			c.ModelName = modelName(d.spec.AgentSlug, cmp.Or(d.spec.StatSheet.ModelTier, d.runsOn))
 		}
 	}
 	return c

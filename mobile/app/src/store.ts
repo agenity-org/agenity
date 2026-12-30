@@ -16,7 +16,7 @@ export type Message = {
   id: string; by_person?: boolean; body: string; at: string; kind?: string; missed?: boolean; repo?: string;
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
 };
-export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
+export type Raci = { team: string; lead?: string; goal?: string; who: { name: string; program?: string; model?: string; model_name?: string; leads?: boolean }[]; rows: { role: string; name: string; what?: string; parts: Record<string, string> }[] };
 export type Ticket = { number: number; title: string; url?: string; points?: number; column: string; created: string; closed_at?: string; dropped?: boolean };
 export type Progress = { repo?: string; server?: string; tickets: Ticket[]; more?: boolean; error?: string; agents: { name: string; usd_used?: number; worth_usd?: number; tokens?: number }[] };
 export type Said = { id: string; author: string; recipients?: string[]; body: string; created_at: string; kind?: string };

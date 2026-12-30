@@ -13,6 +13,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
+- **You read the name of a model, whichever it is.** The head of a chat said `kimi-plan/k3.1-pro`, and the list of the agents and the details said nothing for a model that is not one of Claude's. Now all three say "Kimi K3.1 Pro", and the phone app says it too.
 - **The message box is the only place for a conversation aloud.** The blue bar at the bottom is gone. The sound wave begins and ends the live conversation, the microphone beside it turns off and on, and while Agenity speaks the button that sends is a stop button, as is Escape. The empty box says what happens: "Listening", "Agenity is thinking", "Agenity speaks". In the other views the two buttons stand alone at the lower right.
 - **You read what you say while you say it.** Your words appear in the chat as you speak, in a paler bubble that becomes your message when you have finished. If a sentence could not be sent, its bubble says why, and you can send it again there.
 - **You speak on one device at a time.** When you begin a conversation aloud on your phone, the one on your computer ends by itself. Before, both read each answer, and each took the voice of the other one for yours.

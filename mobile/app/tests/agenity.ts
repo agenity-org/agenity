@@ -39,7 +39,7 @@ export function usual() {
     raci: {
       bookshop: {
         team: 'bookshop', lead: 'ada', goal: 'A small shop for used books, in which everybody finds a book in under ten seconds.',
-        who: [{ name: 'person' }, { name: 'ada', model: 'claude-opus-5-6', leads: true }, { name: 'kim', model: 'moonshotai/kimi-k2.5' }],
+        who: [{ name: 'person' }, { name: 'ada', model: 'claude-opus-5-6', leads: true }, { name: 'kim', model: 'moonshotai/kimi-k2.5', model_name: 'Kimi K2.5' }],
         rows: [
           { role: 'tech-lead', name: 'Tech Lead', parts: { person: 'I', ada: 'RA' } },
           { role: 'developer', name: 'Developer', parts: { ada: 'A', kim: 'R' } },

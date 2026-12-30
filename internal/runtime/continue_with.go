@@ -139,6 +139,14 @@ func (c Choice) shown() string {
 	return cmp.Or(c.Model, p.Name, c.Program)
 }
 
+// modelName is what a person reads for the model of an agent, "" when nobody knows which one it is.
+func modelName(program, model string) string {
+	if model == "" {
+		return ""
+	}
+	return Choice{program, model}.shown()
+}
+
 // ─── what there is to choose from ────────────────────────────────
 
 // ContinueOptions are the models that an agent can go on with: those of each subscription, and those

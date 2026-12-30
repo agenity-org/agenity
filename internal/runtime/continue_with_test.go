@@ -181,6 +181,12 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 			if d := h.one("helper"); !d.took.Worked || d.took.Back != nil {
 				t.Errorf("after a minute: %+v", d.took)
 			}
+			if got := h.shows("helper").ModelName; got != name {
+				t.Errorf("the list of the agents calls its model %q, not %q", got, name)
+			}
+			if all := h.r.Raci(h.shows("helper").Team).Who; !slices.ContainsFunc(all, func(a RaciAgent) bool { return a.Name == "helper" && a.ModelName == name }) {
+				t.Errorf("the matrix has %+v", all)
+			}
 			if o := h.optionOf("helper", one.to); !o.Now || !o.Chosen {
 				t.Errorf("the list has %+v", o)
 			}

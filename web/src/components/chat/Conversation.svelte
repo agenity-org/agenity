@@ -19,7 +19,7 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, modelOf, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
   import { stepOf } from '../../lib/continue.svelte.js';
@@ -128,7 +128,7 @@
   let starts = $state('');
   async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); loadChats(); }
 
-  const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
+  const model = $derived(modelOf(session));
   const speaks = $derived(aloud.agent === name && !aloud.live);
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
   // Agenity is heard: then the button that sends makes it silent, unless something is written.

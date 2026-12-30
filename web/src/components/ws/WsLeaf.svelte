@@ -21,7 +21,7 @@
   import WsAgentWork from './WsAgentWork.svelte';
   import WsItselfDetails from './WsItselfDetails.svelte';
   import { isItself, seenItself } from '../../lib/itself.svelte.js';
-  import { chatOf } from '../../lib/chats.svelte.js';
+  import { chatOf, modelOf } from '../../lib/chats.svelte.js';
   import { stepOf } from '../../lib/continue.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
@@ -154,7 +154,7 @@
   // menuAt opens the menu of the right click under a "⋯" button.
   // An agent as Face wants it, and what stands under its name.
   const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead, itself: isItself(s.name) });
-  const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, s.model].filter(Boolean).join(' · ') || 'agent';
+  const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, modelOf(s)].filter(Boolean).join(' · ') || 'agent';
   function menuAt(e, open, name) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();

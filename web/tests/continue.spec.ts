@@ -179,12 +179,17 @@ test.describe('with a stand-in for the daemon', () => {
     api.messages.push(
       { id: 'm2', author: 'tara', kind: 'alert:shift', body: 'Goes on as Kimi K3.1 Pro now, with OpenCode, on "Kimi plan".', created_at: at(20) },
       { id: 'm3', author: 'tara', body: 'The cart is there and tested. Next is the payment page.', created_at: at(30) });
-    changes('tara', { id: 'tara-2', continues: undefined, model: kimi.model, agent_slug: 'opencode' });
+    changes('tara', { id: 'tara-2', continues: undefined, agent: 'opencode', model: undefined, stat_sheet: { model_tier: kimi.model }, model_name: 'Kimi K3.1 Pro' });
     await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as Kimi K3.1 Pro now, with OpenCode, on "Kimi plan".');
     await expect(talk).toContainText('Next is the payment page.');
     await expect(talk).not.toContainText('Writes its note');
-    await expect(talk, 'its head too').not.toContainText('claude-sonnet-5-6');
+    await expect(talk.locator('header')).toContainText('shop · Kimi K3.1 Pro');
     await page.screenshot({ path: info.outputPath('continue-chat.png') });
+    await page.getByRole('tab', { name: 'Agents' }).click();
+    await row(page, 'tara').click();
+    await expect(row(page, 'tara')).toContainText('Kimi K3.1 Pro');
+    await expect(page.locator('.fact', { hasText: 'Model' })).toHaveText('ModelKimi K3.1 Pro');
+    await page.screenshot({ path: info.outputPath('continue-after.png') });
   });
 
   for (const theme of ['dark', 'light']) for (const [size, width, height] of [['wide', 1400, 900], ['phone', 390, 844]] as const) {

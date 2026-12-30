@@ -5,7 +5,7 @@
 -->
 <script>
   import Face from '../chat/Face.svelte';
-  import { chatOf } from '../../lib/chats.svelte.js';
+  import { chatOf, modelOf } from '../../lib/chats.svelte.js';
   import { comingBack } from '../../lib/comingBack.js';
   import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
@@ -183,7 +183,7 @@
     {/if}
 
     <div class="facts">
-      {#if s.model}<div class="fact"><span>Model</span><b>{s.model}</b></div>{/if}
+      {#if modelOf(s)}<div class="fact"><span>Model</span><b>{modelOf(s)}</b></div>{/if}
       {#if s.agent}<div class="fact"><span>Program</span><b>{s.agent}</b></div>{/if}
       <div class="fact"><span>Runs on</span><b>{s.where ? s.far?.place ?? s.where : 'This installation'}</b></div>
       <div class="fact"><span>Last active</span><b>{s.idle_seconds == null || s.idle_seconds < 0 ? 'not yet' : s.idle_seconds < 6 ? 'now' : `${fmtIdle(s.idle_seconds)} ago`}</b></div>
