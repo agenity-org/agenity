@@ -18,6 +18,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **A microphone that you turn off while something is read is off.** It stayed open until the end, in case you interrupted.
 - When only the voice that reads out does not answer, the one that listens goes on.
 - **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.
+- **Agenity itself has its tools before it hears your first question.** Right after its start, or after it had begun anew on another subscription, a question could reach its model before the tools with which it looks at your projects. Then it answered without looking. It waits for them now, 20 seconds at most.
 - **Agenity itself comes back when its program ends by itself**, and answers what you had said last. Until now it stayed away until the next start of Agenity, and the chat showed three dots.
 - **Agenity itself does nothing twice.** When its model broke off after it had given your words to a lead or begun a project, it heard the same message once more and could do all of that again. Now it does not, and you read what was done and that the answer did not come.
 - **What a lead answers you is not lost when Agenity itself gets stuck.** Agenity gave up after a while and said nothing. Now you read that the answer stands in the chat with that lead.

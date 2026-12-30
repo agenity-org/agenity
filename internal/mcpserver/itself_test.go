@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -114,5 +115,20 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	}
 	if a, err := ann("send_to_session", map[string]any{"name": runtime.Itself, "body": "what does bob do?"}); err != nil || a.IsError {
 		t.Errorf("an agent cannot write to Agenity: %+v %v", a, err)
+	}
+
+	// Claude Code calls the same tool before a message is heard and at the end of the turn. Only the
+	// second one is an answer.
+	hears := func() bool { by, _, ok := rt.PassesOn(); return ok && by.From == "ann" }
+	for end := time.Now().Add(20 * time.Second); !hears(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("Agenity does not hear the agent")
+		}
+	}
+	if a, err := itself("said", map[string]any{"turn": "begins"}); err != nil || a.IsError || !hears() {
+		t.Errorf("the turn is over before it has begun: %+v %v", a, err)
+	}
+	if a, err := itself("said", map[string]any{"text": "He sleeps."}); err != nil || a.IsError || hears() {
+		t.Errorf("the turn is not over after its last words: %+v %v", a, err)
 	}
 }
