@@ -70,6 +70,17 @@ starting, a question asked meanwhile is asked again by the page itself, and an a
 no link for a person, because nobody but Agenity and its agents gets there. A project that was never read is read when somebody looks at it for the first time. A server that
 fails is named with its reason, and "Try again" asks it now (`POST .../memory/read`, for the page only: a phone reads, and has nothing asked).
 
+The projects at the built-in Git server are private, and no account of a person is for them. So the memory reads
+every repository the way the daemon reads it for its rounds and tickets (`withAccount` in `internal/runtime`): with
+the account that the project has, with the other connected accounts of that server where it has none, and at the
+built-in server with the login that Agenity made there. That login goes to its own server alone. It is in no settings
+of the copy, and `RepositoryAccess`, whose account goes into a clone and so to agents, never gives it. Which
+repository an agent asks about is what a person started its folder with. What the agent writes into the settings of
+its clone counts only for a server whose login its clone has anyway.
+
+A project that comes while Agenity runs is read when somebody looks at it for the first time, the repository and the
+tickets, and a question that waits is asked again each time when more of it is read.
+
 **9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
 (`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library: one asks, sees the places that say it with
 the words marked, and opens a source at its place. The map shows one thing with what it names above it and what speaks of it below it, at most three each, and all others in a list.

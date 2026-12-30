@@ -259,18 +259,25 @@ func cloneRefusal(address string, err error) error {
 	return gitRefusal(address, err.Error(), err, false)
 }
 
-// RepositoryAccess says with which stored account a repository can be had. It is
-// none when everybody may read the repository and no account of its server does.
+// RepositoryAccess says with which connected account a repository can be had whose address a person
+// gave. It is none when everybody may read the repository and no account of its server does. The
+// account goes into the clone, and so to the agents there. So this is never the login of the built-in
+// Git server; what the daemon itself does there goes with withAccount.
 func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
-	look := func(user, password string) error {
-		return gitFrom(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD")
-	}
-	providers, err := r.Accounts(address)
+	accounts, err := r.Accounts(address)
 	if err != nil {
 		return nil, err
 	}
+	return r.whoMay(accounts, address, func(user, password string) error {
+		return gitFrom(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD")
+	})
+}
+
+// whoMay does something at the Git server of a repository with one account after the other, until one
+// may do it, and returns that one. The last try is without any. An account goes only to its own server.
+func (r *Runtime) whoMay(accounts []*GitProvider, address string, do func(user, password string) error) (*GitProvider, error) {
 	var refused error
-	for _, p := range providers {
+	for _, p := range accounts {
 		if p.Token == "" || GitServer(p.RepoURL) != GitServer(address) {
 			continue
 		}
@@ -278,7 +285,7 @@ func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
 			refused = cmp.Or(refused, err)
 			continue // another account may do
 		}
-		err := look(p.User, p.Token)
+		err := do(p.User, p.Token)
 		var refusal *GitRefusal
 		if err == nil {
 			return p, nil
@@ -287,7 +294,8 @@ func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
 		}
 		refused = cmp.Or(refused, err)
 	}
-	if err = look("", ""); err != nil && refused != nil {
+	err := do("", "")
+	if err != nil && refused != nil {
 		err = refused
 	}
 	return nil, err
