@@ -37,7 +37,8 @@ export function costOf(usd) {
   return `about $${usd < 0.01 ? usd.toPrecision(1) : usd.toFixed(2)} an answer`;
 }
 
-async function asks(method, path, body) {
+/** One call: { got } or { trouble }, in words for the person. */
+export async function asks(method, path, body) {
   try {
     const r = await fetch(path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const got = await r.json().catch(() => ({}));

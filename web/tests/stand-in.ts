@@ -88,6 +88,9 @@ export async function standIn() {
     itselfSteps: [] as any[], // what it did on one that is paid by use
     itselfChosen: [] as any[], // bodies of the calls that choose one
     itselfNo: '', // why it cannot answer on the chosen one
+    onto: {} as Record<string, any>, // what an agent can go on with, by its name; else only what it runs on
+    continued: [] as any[], // [name, body] of the calls that choose something there
+    continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -247,6 +250,13 @@ export async function standIn() {
       if (!found) return json({ error: 'the agent is not running', live: false }, 410);
       const answer = file ? (query.get('whole') ? found.whole : found.files)?.[file] : found.list;
       return answer ? json(answer) : json({ error: 'no such file' }, 404);
+    }
+    const [, goesOn] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/continue$/) ?? [];
+    if (goesOn) {
+      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+      if (method !== 'POST') return json(s.onto[goesOn] ?? { now: runs, options: [runs] });
+      s.continued.push([goesOn, body]);
+      return s.continueNo ? json({ error: s.continueNo }, 422) : json({ ok: true, name: goesOn });
     }
     const [, from] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/files$/) ?? [];
     if (from) {

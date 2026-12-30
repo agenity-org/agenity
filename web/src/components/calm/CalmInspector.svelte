@@ -9,6 +9,7 @@
   import { comingBack } from '../../lib/comingBack.js';
   import { agentHalt, haltAdvice } from '../../lib/agentHalt.js';
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
+  import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
 
   let { boundSession = null, sessions = [] } = $props();
@@ -160,7 +161,8 @@
       </span>
     </div>
 
-    {#if s.coming_back}<div class="note" role="status">{comingBack(s)}</div>
+    {#if s.continues}<div class="note" role="status">{stepOf(s)}.</div>
+    {:else if s.coming_back}<div class="note" role="status">{comingBack(s)}</div>
     {:else if agentHalt(s)}<div class="note" role="status">{haltAdvice(s)}</div>
     {:else if s.far?.says && !s.exited}<div class="note" role="status">{s.far.says}</div>
     {:else if s.note}<div class="note">{s.note}</div>{/if}
@@ -202,6 +204,7 @@
     {/if}
 
     <div class="actions">
+      <button class="act whole" disabled={!!busy || !canContinue(s)} onclick={() => askOnto(s.name)}>Continue with …</button>
       {#each lifecycle(s) as it (it.kind)}
         <button class="act" class:danger={it.danger} disabled={!!busy || it.disabled} onclick={() => pick(it.kind)}>{busy === it.kind ? '…' : it.label}</button>
       {/each}
@@ -260,6 +263,7 @@
   .verdict-msg { margin-top: 0.2rem; font-size: 0.86rem; }
 
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .act.whole { grid-column: 1 / -1; }
   .act { min-height: 36px; padding: 0 0.6rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.86rem; font-weight: 500; cursor: pointer; }
   .act:hover:not(:disabled) { background: var(--calm-chip-hover); }
   .act:disabled { opacity: 0.45; cursor: not-allowed; }

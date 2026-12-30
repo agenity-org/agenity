@@ -43,6 +43,9 @@ func (h *shiftHouse) goesOn(name string, to Onto) (steps []string) {
 	notes := func() {
 		if c := h.shows(name).Continues; c != nil && !slices.Contains(steps, c.Step+" "+c.With) {
 			steps = append(steps, c.Step+" "+c.With)
+			if c.Step == stepReads {
+				h.continues(name, to) // a second press, when no other one can be chosen any more
+			}
 		}
 	}
 	until(h.t, fmt.Sprintf("%s goes on with %+v", name, to), func() bool {

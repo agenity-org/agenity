@@ -20,6 +20,8 @@
   import WsAloud from './WsAloud.svelte';
   import WsItself from './WsItself.svelte';
   import WsItselfModel from './WsItselfModel.svelte';
+  import ContinueWith from './ContinueWith.svelte';
+  import { askOnto, asksOnto, canContinue } from '../../lib/continue.svelte.js';
   import { ITSELF, askModel, asksModel, isItself, seenItself, setItself } from '../../lib/itself.svelte.js';
   import Begin from '../setup/Begin.svelte';
   import { stepOfAddress } from '../../lib/setup.js';
@@ -1059,6 +1061,7 @@
     ctxMenu = {
       x, y,
       items: [
+        { label: 'Continue with …', disabled: !canContinue(s), onpick: () => askOnto(name) },
         ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
         { label: 'Agent settings', onpick: () => openAgentSettings(name) },
         ...(s?.team ? [{ label: 'Team settings', onpick: () => openTeamSettings(s.team) }] : []),
@@ -1563,6 +1566,9 @@
     {/if}
 
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
+    {#if asksOnto() && sessions.some((s) => s.name === asksOnto())}
+      <ContinueWith session={sessions.find((s) => s.name === asksOnto())} onclose={(words) => { askOnto(); if (words) { flash(words); refresh(); } }} />
+    {/if}
     {#if asksModel()}<WsItselfModel onclose={(words) => { askModel(false); if (words) { flash(words); refresh(); loadChats(); } }} />{/if}
 
     {#if refused || notice}

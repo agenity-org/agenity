@@ -22,6 +22,7 @@
   import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import { stepOf } from '../../lib/continue.svelte.js';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
   import Words from './Words.svelte';
@@ -191,6 +192,7 @@
   <footer>
     {#if chat.state === 'starts'}<p class="note" role="status">Agenity is starting. You can write already.</p>
     {:else if chat.state === 'off'}<p class="note" role="status">Agenity cannot answer now: {chat.why}</p>
+    {:else if session?.continues}<p class="note" role="status">{stepOf(session)}.</p>
     {:else if chat.why}
       <p class="note" role="status">{chat.why} <button type="button" onclick={start}>Start it again</button> {starts}</p>
     {:else if off}

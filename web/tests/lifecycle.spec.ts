@@ -48,7 +48,7 @@ test.describe('with a stand-in for the daemon', () => {
     await open(page);
     await expect(row(page, 'one')).not.toContainText('Stopped');
     await row(page, 'one').click({ button: 'right' });
-    expect(await entries(page)).toEqual(['Restart', 'Start fresh', 'Stop', 'Delete', 'Agent settings', 'Team settings']);
+    expect(await entries(page)).toEqual(['Continue with …', 'Restart', 'Start fresh', 'Stop', 'Delete', 'Agent settings', 'Team settings']);
     await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
     await expect(page.getByText('one is stopped.')).toBeVisible();
     await expect(row(page, 'one')).toContainText('Stopped');
@@ -57,7 +57,7 @@ test.describe('with a stand-in for the daemon', () => {
     expect(calls()).toEqual(['POST /api/v1/sessions/one/stop']);
 
     await row(page, 'one').click({ button: 'right' });
-    expect(await entries(page)).toEqual(['Start', 'Start fresh', 'Delete', 'Agent settings', 'Team settings']);
+    expect(await entries(page)).toEqual(['Continue with …', 'Start', 'Start fresh', 'Delete', 'Agent settings', 'Team settings']);
     await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
     await expect(pane(page, 'one')).toContainText('I am one');
     await expect(row(page, 'one')).not.toContainText('Stopped');
@@ -159,13 +159,13 @@ test.describe('with a stand-in for the daemon', () => {
     api.sessions = [agent('one', { exited: true }), agent('three')];
     await open(page);
     await row(page, 'one').click({ button: 'right' });
-    expect(await entries(page)).toEqual(['Start', 'Start fresh', 'Delete', 'Agent settings', 'Team settings']);
+    expect(await entries(page)).toEqual(['Continue with …', 'Start', 'Start fresh', 'Delete', 'Agent settings', 'Team settings']);
     for (const name of ['Start fresh', 'Delete']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeEnabled();
     await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
     await expect(pane(page, 'one')).toContainText('I am one');
     expect(calls()).toEqual(['POST /api/v1/sessions/one/start']);
     await row(page, 'one').click({ button: 'right' });
-    expect((await entries(page)).slice(0, 3)).toEqual(['Restart', 'Start fresh', 'Stop']);
+    expect((await entries(page)).slice(1, 4)).toEqual(['Restart', 'Start fresh', 'Stop']);
   });
 
   test('what the daemon refuses is said', async ({ page }) => {
