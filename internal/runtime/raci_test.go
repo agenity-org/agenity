@@ -84,6 +84,52 @@ func TestTheMatrixFollowsTheRoles(t *testing.T) {
 	}
 }
 
+// A project whose agents are stopped keeps its goal, who did what, and the repository in which its tickets are.
+func TestAStoppedProjectIsStillThere(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: "back", Team: "x", AgentSlug: "coder", Carries: []string{"backend-developer"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
+		t.Fatal(err)
+	}
+	repo := "https://git.example/x/shop"
+	r.mu.Lock()
+	r.desired[lead.ID].repo = &repo
+	r.mu.Unlock()
+	stop := func(name string) {
+		t.Helper()
+		if err := r.StopAndKeep("operator", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stop("lead")
+	m := r.Raci("x")
+	if got := m.row(t, "backend-developer"); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "A" {
+		t.Errorf("only the lead is stopped: %+v", m)
+	}
+	stop("back")
+	m = r.Raci("x")
+	if got := m.row(t, "backend-developer"); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "A" {
+		t.Errorf("all are stopped: %+v", m)
+	}
+	is, _ := r.Standing("lead")
+	if got := r.TicketRepo(is); got != repo {
+		t.Errorf("its tickets are looked for in %q", got)
+	}
+	for _, info := range r.Waiting() {
+		if info.Name == "lead" && info.RepoURL != repo {
+			t.Errorf("its board is looked for in %q", info.RepoURL)
+		}
+	}
+
+	if _, err := r.Start("lead"); err != nil {
+		t.Fatal(err)
+	}
+	if m = r.Raci("x"); len(m.Who) != 2 || m.row(t, "backend-developer")["lead"] != "AR" {
+		t.Errorf("the lead works again, and its helper does not: %+v", m)
+	}
+}
+
 // Whom to ask and whom to tell is in the briefing too, so the matrix is not only a picture.
 func TestAHelperKnowsWhomToAskAndToTell(t *testing.T) {
 	spec := SpawnSpec{Name: "eyes", roles: []roles.Role{}}

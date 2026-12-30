@@ -46,7 +46,9 @@ type RaciRow struct {
 	Parts map[string]string `json:"parts"`
 }
 
-// Raci is the matrix of a team: of the agents that work in it now, or come back by themselves.
+// Raci is the matrix of a team: of the agents that work in it now, or come back by themselves. A stopped
+// lead stays in it until another one leads, and when all are stopped, all of them do: a project does not
+// lose its goal, its tickets and its costs because nobody works on it at the moment.
 func (r *Runtime) Raci(team string) Raci {
 	library := r.roleLibrary()
 	var all []string
@@ -56,13 +58,25 @@ func (r *Runtime) Raci(team string) Raci {
 	m := Raci{Team: team, Who: []RaciAgent{{Name: personInRaci}}, Rows: []RaciRow{}}
 	carries := map[string][]string{}
 	r.mu.Lock()
-	var in []*desired
+	var in, stopped []*desired
 	for _, d := range r.desired {
 		is, _ := r.standingLocked(d.spec.Name)
-		if is.Team == team && d.state != stateOff && !d.stopped && d.led == "" && KindOf(is.Role) != RoleMemberShepherd {
+		switch {
+		case is.Team != team || d.led != "" || KindOf(is.Role) == RoleMemberShepherd:
+		case d.state == stateOff || d.stopped:
+			stopped = append(stopped, d)
+		default:
 			in = append(in, d)
-			carries[d.spec.Name] = r.carriedLocked(d, all)
 		}
+	}
+	leads := func(d *desired) bool { return d.plan != nil }
+	if len(in) == 0 {
+		in = stopped
+	} else if !slices.ContainsFunc(in, leads) {
+		in = append(in, slices.DeleteFunc(stopped, func(d *desired) bool { return !leads(d) })...)
+	}
+	for _, d := range in {
+		carries[d.spec.Name] = r.carriedLocked(d, all)
 	}
 	slices.SortFunc(in, func(a, b *desired) int {
 		return cmp.Or(before(a.plan != nil, b.plan != nil), a.created.Compare(b.created), strings.Compare(a.spec.Name, b.spec.Name))
