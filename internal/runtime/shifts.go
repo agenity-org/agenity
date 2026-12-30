@@ -221,6 +221,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	}
 	under.Wait()
 	r.tidiesReady()
+	r.keepsOnly(now)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -943,7 +944,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	}
 	session, release, ok := r.holds(d)
 	if !ok {
-		along.drops()
+		r.drops(along)
 		return
 	}
 	r.mu.Lock()
@@ -951,7 +952,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) {
 		r.mu.Unlock()
 		release()
-		along.drops()
+		r.drops(along)
 		return
 	}
 	n := r.successorLocked(d, now, account, all, lead)
@@ -992,7 +993,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	}
 	release()
 	if err != nil {
-		along.drops()
+		r.drops(along)
 		return // nothing changed, and it is tried again
 	}
 	body := fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account))

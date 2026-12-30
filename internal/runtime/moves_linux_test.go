@@ -346,7 +346,7 @@ func TestTheAgentsThatRunMoveAndKnowWhatTheyKnew(t *testing.T) {
 	if n := len(m.there.runs()); n != 3 {
 		t.Errorf("%d containers run", n)
 	}
-	if got := m.container("ada", "cat README.md src/new.go; git branch --show-current; git status --porcelain; ls -a"); !strings.HasPrefix(got, "demo, and more\npackage new\nagenity/ada\n.\n..\n") || strings.Contains(got, ".env") {
+	if got := m.container("ada", "cat README.md src/new.go; git branch --show-current; git status --porcelain; ls -a"); !strings.HasPrefix(got, "demo, and more\npackage new\nagenity/ada\n M README.md\n?? src/\n.\n..\n") || strings.Contains(got, ".env") {
 		t.Errorf("in its container is %s", got)
 	}
 	if got := m.container("ada", `cat "$HOME/.claude/CLAUDE.md"`); !strings.Contains(got, "## You have moved") || !strings.Contains(got, "- `.env`") || strings.Contains(got, "of-somebody") {
@@ -355,8 +355,8 @@ func TestTheAgentsThatRunMoveAndKnowWhatTheyKnew(t *testing.T) {
 	if now := m.git1(own, "status", "--porcelain=v1", "--branch"); now != before {
 		t.Errorf("its folder was %s and is %s", before, now)
 	}
-	if all := m.git1(m.bare, "log", "--all", "--format=%s", "-p"); strings.Contains(all, "of-somebody") {
-		t.Error("a key went to the Git server")
+	if all := m.git1(m.bare, "log", "--all", "--format=%s", "-p"); strings.Contains(all, "of-somebody") || strings.Contains(all, "package new") {
+		t.Errorf("what is in no commit went to the Git server: %s", all)
 	}
 	if got := m.one("ada"); !slices.Equal(got.tickets, []Ticket{ticket}) {
 		t.Errorf("its tickets are %+v", got.tickets)
@@ -721,7 +721,7 @@ func TestAPersonMovesOneBack(t *testing.T) {
 	m.looks("it is back", m.settled("ada", ""))
 	m.says("ada", "what do you know", "ada knows [pear plum]")
 	info := infoOf(m.r, "ada")
-	if b, err := os.ReadFile(filepath.Join(info.Cwd, "late.go")); err != nil || string(b) != "package late\n" || m.git1(info.Cwd, "branch", "--show-current") != "agenity/ada-2" || m.git1(info.Cwd, "log", "-1", "--format=%s", "HEAD^") != "of ada" {
+	if b, err := os.ReadFile(filepath.Join(info.Cwd, "late.go")); err != nil || string(b) != "package late\n" || m.git1(info.Cwd, "branch", "--show-current") != "agenity/ada-2" || m.git1(info.Cwd, "log", "-1", "--format=%s") != "of ada" || m.git1(info.Cwd, "status", "--porcelain") != "?? late.go" {
 		t.Errorf("in its folder %s: %s %v", info.Cwd, b, err)
 	}
 	if m.chat("ada runs in this installation again.") != 1 {
@@ -869,13 +869,13 @@ func TestAnotherSubscriptionThatIsNotSignedInInTheCluster(t *testing.T) {
 	}
 }
 
-// What is saved is all that lies in the folder, but for what looks like a key, on a branch where nobody
-// else is. The folder itself stays as it is.
+// Only what the agent has committed goes to the Git server, on a branch where nobody else is. What is in no
+// commit is packed for its next folder, but for what looks like a key. The folder itself stays as it is.
 func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	m := newMovers(t)
 	own := m.clones("ada")
 	write(t, filepath.Join(own, "old.go"), "package old\n")
-	write(t, filepath.Join(own, ".gitignore"), "build/\n")
+	write(t, filepath.Join(own, ".gitignore"), "build/\nnode_modules/\n.agenity/\n")
 	m.git1(own, "add", ".")
 	m.git1(own, "commit", "-qm", "of the agent")
 	last := m.git1(own, "rev-parse", "HEAD")
@@ -886,15 +886,19 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	write(t, filepath.Join(own, "deploy", "server.pem"), "a key")
 	write(t, filepath.Join(own, ".env.example"), "KEY=\n")
 	write(t, filepath.Join(own, "build", "out"), "x")
+	write(t, filepath.Join(own, "node_modules", "one.js"), "x")
+	write(t, filepath.Join(own, ".agenity", "state.md"), "what is open\n")
 	if err := os.Remove(filepath.Join(own, "old.go")); err != nil {
 		t.Fatal(err)
 	}
 	// Whatever the agent wrote into the settings of its repository, none of it runs.
 	m.git1(own, "config", "filter.evil.clean", "touch "+m.bin+"/ran")
 	write(t, filepath.Join(own, ".git", "info", "attributes"), "* filter=evil\n")
-	write(t, filepath.Join(own, ".git", "hooks", "pre-push"), "#!/bin/sh\ntouch "+m.bin+"/ran\nexit 1\n")
-	if err := os.Chmod(filepath.Join(own, ".git", "hooks", "pre-push"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, hook := range []string{"pre-push", "post-checkout", "reference-transaction"} {
+		write(t, filepath.Join(own, ".git", "hooks", hook), "#!/bin/sh\ntouch "+m.bin+"/ran\nexit 1\n")
+		if err := os.Chmod(filepath.Join(own, ".git", "hooks", hook), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	before, index := m.git1(own, "status", "--porcelain=v1", "--branch"), m.git1(own, "ls-files", "--stage")
 	_ = os.Remove(filepath.Join(m.bin, "ran")) // by this git, which has the settings
@@ -905,20 +909,37 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	}
 
 	saved, err := save(saveOrder{Own: true, Branches: []string{"agenity/ada", "agenity/ada-2"}})
+	if err != nil || saved.branch != "agenity/ada" || saved.head != last || m.git1(m.bare, "rev-parse", "agenity/ada") != last {
+		t.Fatalf("saved is %+v, %v, and the last commit %s", saved, err, last)
+	}
+	p, err := m.r.packs(info, packOrder{alone: true, most: mostLuggage})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.branch != "agenity/ada" || !slices.Contains(saved.left, "deploy/server.pem") || !slices.Contains(saved.left, "build/") || len(saved.left) != 2 {
-		t.Errorf("saved is %+v", saved)
+	if p.head != last || !p.unfinished || p.kept == nil || !slices.Equal(p.left, []string{"deploy/server.pem", "build/"}) || !slices.Equal(p.made, []string{"node_modules/"}) {
+		t.Errorf("packed is %+v", p)
 	}
-	if got := m.git1(m.bare, "ls-tree", "-r", "--name-only", "agenity/ada"); got != ".env.example\n.gitignore\nREADME.md\n\"a name with\\nall in it\"\nstaged.go" {
-		t.Errorf("at the server is %s", got)
+	if is, err := os.Stat(m.r.luggageAt(p.kept)); err != nil || is.Mode().Perm() != 0o600 {
+		t.Errorf("the luggage: %v %v", is, err)
 	}
-	if got := m.git1(m.bare, "show", "agenity/ada:staged.go"); got != "package staged // and more" {
-		t.Errorf("staged.go is %s", got)
+	next := m.clones("next")
+	m.git1(next, "switch", "-qc", "agenity/ada", "origin/agenity/ada")
+	if err := m.r.laysHere(next, p.kept); err != nil {
+		t.Fatal(err)
 	}
-	if got := m.git1(m.bare, "rev-parse", "agenity/ada^"); got != last {
-		t.Errorf("it lies on %s, and the last commit is %s", got, last)
+	if got := m.git1(next, "status", "--porcelain=v1"); got != "D old.go\nAM staged.go\n?? .env.example\n?? \"a name with\\nall in it\"" {
+		t.Errorf("in its next folder is %s", got)
+	}
+	for name, want := range map[string]string{"staged.go": "package staged // and more\n", ".agenity/state.md": "what is open\n"} {
+		if b, err := os.ReadFile(filepath.Join(next, name)); err != nil || string(b) != want {
+			t.Errorf("%s is %q %v", name, b, err)
+		}
+	}
+	if got := m.git1(next, "show", ":staged.go"); got != "package staged" {
+		t.Errorf("staged is %s", got)
+	}
+	if got := m.git1(next, "for-each-ref", "refs/agenity", "refs/stash"); got != "" {
+		t.Errorf("there is left %s", got)
 	}
 	if isThere(filepath.Join(m.bin, "ran")) {
 		t.Error("a program of the settings ran")
@@ -927,11 +948,17 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 		t.Errorf("the folder was %s and is %s", before, now)
 	}
 
-	// Once more is the same commit, and no second branch.
-	kept := m.git1(m.bare, "rev-parse", "agenity/ada")
-	time.Sleep(1100 * time.Millisecond)
-	if saved, err = save(saveOrder{Own: true, Branches: []string{"agenity/ada", "agenity/ada-2"}}); err != nil || saved.branch != "agenity/ada" || m.git1(m.bare, "rev-parse", "agenity/ada") != kept {
-		t.Errorf("saved once more it is %+v, %v", saved, err)
+	// Where the branch has moved on, nothing is laid over the newer work.
+	later := m.clones("later")
+	m.git1(later, "switch", "-qc", "agenity/ada", "origin/agenity/ada")
+	write(t, filepath.Join(later, "staged.go"), "package staged // and done\n")
+	m.git1(later, "add", "staged.go")
+	m.git1(later, "commit", "-qm", "newer")
+	if err := m.r.laysHere(later, p.kept); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.git1(later, "status", "--porcelain=v1"); got != "" || m.git1(later, "show", "stash@{0}:staged.go") != "package staged // and more" {
+		t.Errorf("over newer work it lays %s", got)
 	}
 
 	// Somebody else's work is on that branch: nothing is forced, and the next name is taken.
@@ -943,6 +970,9 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 		t.Errorf("beside the work of somebody else: %+v %v", saved, err)
 	}
 	// Its own branch is that in the folder, but never the one of all, nor one that another agent has.
+	if err := os.RemoveAll(filepath.Join(own, ".git", "hooks")); err != nil {
+		t.Fatal(err)
+	}
 	m.git1(own, "switch", "-q", "-c", "topic")
 	if saved, err = save(saveOrder{Own: true, Branches: []string{"agenity/ada-3"}}); err != nil || saved.branch != "topic" {
 		t.Errorf("on a branch of its own: %+v %v", saved, err)
@@ -958,6 +988,9 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	info.folder = folder{at: info.Cwd, real: info.Cwd}
 	if _, err = save(saveOrder{Branches: []string{"agenity/ada-5"}}); err == nil || !strings.Contains(err.Error(), "repository") {
 		t.Errorf("without a repository it says %v", err)
+	}
+	if _, err = m.r.packs(info, packOrder{alone: true, most: mostLuggage}); err == nil || !strings.Contains(err.Error(), "repository") {
+		t.Errorf("without a repository nothing can be packed, and it says %v", err)
 	}
 }
 

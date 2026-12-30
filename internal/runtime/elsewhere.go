@@ -118,6 +118,7 @@ type farRun struct {
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
 	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
 
+	brings     *luggage  // what is laid into its folder at the start, see luggage.go
 	since      time.Time // then: when this Agenity began to wait for it,
 	signed     bool      // and that somebody is signed in there
 	place      FarPlace
@@ -452,7 +453,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	if run.Repo != "" && run.Branch == "" {
 		run.Branch = cmp.Or(d.moves.Branch, r.farBranchLocked(run, d.place))
 	}
-	d.far, r.far.runs[run.ID], d.moves.Branch = run, run, run.Branch
+	d.far, r.far.runs[run.ID], d.moves.Branch, run.brings = run, run, run.Branch, d.moves.Kept
 	delete(r.far.ready, run.ID)
 	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program))
 	d.runsOn = spec.runsOn
@@ -688,6 +689,9 @@ if [ -n "$AGENITY_REPOSITORY" ]; then
   git clone --progress "$AGENITY_REPOSITORY" "$work" || fail "The repository could not be fetched."
   cd "$work" || exit 1
   git switch -q "$AGENITY_BRANCH" 2>/dev/null || git switch -q -c "$AGENITY_BRANCH" || fail "The branch $AGENITY_BRANCH could not be made."
+  curl -fsS --retry 3 "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
+  [ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar || fail "What the agent had in no commit is kept in Agenity."
+  rm -f ~/.local/luggage.tar
 else
   mkdir -p "$work" && cd "$work" || exit 1
 fi
@@ -767,7 +771,7 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 		}
 		files[name] = string(b)
 	}
-	files[".gitconfig"] = r.farGitConfig(run)
+	files[".gitconfig"], files[".local/lay.sh"] = r.farGitConfig(run), layScript
 
 	var b bytes.Buffer
 	out := tar.NewWriter(&b)
@@ -789,7 +793,15 @@ func farBriefing(place string, run *farRun) string {
 		return text + "You were started without a repository, so send what you find to whoever asked you, early and in parts.\n"
 	}
 	return text + fmt.Sprintf("Your copy of %s is in `%s`, on the branch `%s`. **Commit often and push each commit**: only what is pushed stays, and the others see your work there. "+
-		"You can fetch everything and push to this branch only. When it has commits already, somebody with your name began this work: read them and go on from there.\n", run.Repo, farFolder, run.Branch)
+		"You can fetch everything and push to this branch only. When it has commits already, somebody with your name began this work: read them and go on from there.%s\n", run.Repo, farFolder, run.Branch, run.briefing())
+}
+
+// briefing says what lies in the folder at the start.
+func (run *farRun) briefing() string {
+	if run.brings == nil {
+		return ""
+	}
+	return " What was in no commit when this work left its last place lies in your folder, in no commit as before. When your branch had moved on by then, it is in `git stash list`."
 }
 
 // Home answers what the containers ask over their lines. tools is the tool server, which knows
@@ -812,6 +824,8 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(run.files)
 			r.sendsTalk(w, run) // a second archive behind the first one
+		case at == "/luggage" && req.Method == http.MethodGet:
+			r.sendsLuggage(w, run)
 		case at == "/sign-in" && (req.Method == http.MethodPost || req.Method == http.MethodDelete):
 			r.mu.Lock()
 			run.signIn = req.Method == http.MethodPost

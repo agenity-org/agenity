@@ -15,10 +15,13 @@
 # $2 is the folder that Agenity made for the agent, "" when it works in another one. A repository
 # above that is not the agent's. When there is none in it either, the answer is what lies there.
 #
-# "save" alone sends something: all that is in no commit yet, as a commit on top of the last one, to a
-# branch at the Git server (moves.go). Also then nothing changes here. In come, each in a line, the
-# address, the user, the password, whether nobody else works in this folder, the branches that others
-# have, and then the names of the branches to try.
+# "pack" and "save" are for an agent that goes on in another place (luggage.go), and change nothing here
+# either. "pack" gives out what no server has: the files that are in no commit, and what else is nowhere
+# but here. In come, each in a line, "ends" when this place is gone after that, "alone" when nobody else
+# works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
+# when it is the agent's alone. "save" sends the last commit of the agent, and nothing else, to a branch
+# at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
+# the branches that others have, and then the names of the branches to try.
 
 set -u
 umask 077
@@ -130,68 +133,143 @@ done
 hides=$([ -z "$plain" ] && theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
 
+if [ "$1" = pack ]; then
+	[ -z "$plain" ] || { say none && give facts 9 && exit 0; }
+	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
+	# stays ends it with a reason that does not go away by itself.
+	stays() {
+		printf '%s' "$1" >"$own/stays"
+		give stays 2000
+		exit 0
+	}
+	[ ! -e "$dir/index.lock" ] || { echo "git is at work in its folder" >"$own/error" && fail; }
+	for one in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+		[ ! -e "$dir/$one" ] || stays "a merge or a rebase is open in its folder, and only the agent can finish it"
+	done
+	[ -z "$(ours ls-files --unmerged | head -c 1)" ] || stays "files in its folder have conflicts that nobody has solved"
+	mkdir "$own/pack"
+	: >"$own/pack/what"
+	: >"$own/left"
+	: >"$own/made"
+	: >"$own/extra"
+	: >"$own/unstage"
+	: >"$own/tracked"
+	: >"$own/loose"
+
+	# A folder that stays keeps what looks like a key, and what is large. Of one that goes away all goes along.
+	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
+	differs --name-only -z --diff-filter=A "$base" -- >"$own/staged" 2>"$own/error" || fail
+	ours ls-files --others --exclude-standard -z >"$own/others" 2>"$own/error" || fail
+	sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
+		for f do
+			into=$to
+			case $f in
+			*/) into=extra; [ "$ends" = ends ] || into=left ;;
+			*)
+				if [ -f "$f" ] && [ ! -L "$f" ]; then
+					if [ ! -r "$f" ]; then
+						into=closed
+						[ "$ends" = ends ] || into=left
+					elif [ "$ends" = ends ]; then
+						:
+					elif [ "$(($(wc -c <"$f")))" -gt 50000000 ]; then
+						into=left
+					elif [ "$of" != changed ]; then
+						case ${f##*/} in
+						.env.example | .env.sample | .env.template | .env.dist) ;;
+						.env | .env.* | *.env | .envrc | .netrc | .npmrc | .pypirc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
+							*.pem | *.key | *.p8 | *.p12 | *.pfx | *.ppk | *.jks | *.keystore | *.kdbx | *.ovpn | *.tfstate | *.tfstate.* | *.tfvars | *.kubeconfig | kubeconfig | \
+							credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) into=left ;;
+						esac
+						! head -c 200 "$f" | grep -q "PRIVATE KEY-----" || into=left
+					fi
+				fi ;;
+			esac
+			printf "%s\0" "$f" >>"$own/$into"
+			[ "$of $into" != "staged left" ] || printf "%s\0" "$f" >>"$own/unstage"
+		done'
+	xargs -0 sh -c "$sort_out" sh "$own" "$ends" changed tracked <"$own/changed" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" "$ends" staged tracked <"$own/staged" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" "$ends" others loose <"$own/others" 2>"$own/error" || fail
+	[ ! -s "$own/closed" ] || stays "nobody may read this file in its folder: $(tr '\000' '\n' <"$own/closed" | head -n 1)"
+
+	# What git leaves out: the notes of Agenity always go along, and what programs make again never does.
+	ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>"$own/error" || fail
+	xargs -0 sh -c 'own=$1 ends=$2 && shift 2
+		for f do
+			into=left
+			name=${f%/} && name=${name##*/}
+			case $name in
+			.agenity) into=extra ;;
+			graphify-out) continue ;;
+			node_modules | bower_components | .venv | venv | __pycache__ | .*_cache | .cache | .tox | .gradle | .next | .nuxt | .svelte-kit | .turbo | .parcel-cache | .terraform) into=made ;;
+			.mcp.json) [ ! -L "$f" ] || continue ;;
+			esac
+			[ ! -f "$f/CACHEDIR.TAG" ] || into=made
+			[ "$ends $into" != "ends left" ] || into=extra
+			printf "%s\0" "$f" >>"$own/$into"
+		done' sh "$own" "$ends" <"$own/ignored" 2>"$own/error" || fail
+
+	# Without a commit there is nothing to lay a difference on. Then the files go as they are.
+	commit() { ours -c user.name=Agenity -c user.email=agenity@localhost commit-tree "$@" 2>"$own/error" </dev/null; }
+	unfinished=
+	[ ! -s "$own/tracked" ] && [ ! -s "$own/loose" ] || unfinished=yes
+	if [ -z "$head" ]; then
+		cat "$own/tracked" "$own/loose" >>"$own/extra"
+	elif [ -n "$unfinished" ]; then
+		# As "git stash" writes it: what was staged, what lies in the folder, and the files that git does not know.
+		ours update-index --force-remove -z --stdin <"$own/unstage" 2>"$own/error" || fail
+		tree=$(ours write-tree 2>"$own/error") && index=$(commit "$tree" -p "$head" -m "index") || fail
+		ours update-index --add --remove --replace -z --stdin <"$own/tracked" 2>"$own/error" || fail
+		tree=$(ours write-tree 2>"$own/error") || fail
+		loose=
+		if [ -s "$own/loose" ]; then
+			loose=$(
+				GIT_INDEX_FILE=$own/git/loose
+				export GIT_INDEX_FILE
+				ours update-index --add --replace -z --stdin <"$own/loose" 2>"$own/error" && ours write-tree 2>"$own/error"
+			) && loose=$(commit "$loose" -m "untracked files") || fail
+		fi
+		id=$(commit "$tree" -p "$head" -p "$index" ${loose:+-p "$loose"} -m "What was in no commit yet") || fail
+		echo "unfinished $id $head" >>"$own/pack/what"
+	fi
+
+	n=0
+	while read -r kind id rest; do
+		n=$((n + 1))
+		ours update-ref "refs/agenity/$n" "$id" 2>"$own/error" || fail
+	done <"$own/pack/what"
+	if [ "$n" != 0 ]; then
+		ours bundle create "$own/pack/bundle" --all ${head:+"^$head"} >/dev/null 2>"$own/error" || fail
+	fi
+	if [ -s "$own/extra" ]; then
+		: >"$own/there"
+		xargs -0 sh -c 'for f do if [ -e "$f" ] || [ -L "$f" ]; then printf "./%s\0" "$f"; fi; done' sh <"$own/extra" >"$own/there" 2>"$own/error" || fail
+		COPYFILE_DISABLE=1 tar --null -cf "$own/pack/files.tar" -T "$own/there" 2>"$own/error" || fail
+	fi
+
+	say "head $head"
+	[ -z "$unfinished" ] || say "unfinished"
+	give facts 9000
+	give left 20000
+	give made 20000
+	if [ "$n" != 0 ] || [ -s "$own/extra" ]; then
+		echo "tar 0 0"
+		tar -cf - -C "$own/pack" .
+	fi
+	exit
+fi
+
 if [ "$1" = save ]; then
 	[ -z "$plain" ] || { say none && give facts 9 && exit 0; }
 	IFS= read -r address && IFS= read -r user && IFS= read -r password && IFS= read -r alone && IFS= read -r taken || exit 1
 	cat >"$own/branches"
-	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
-	differs --name-only -z --diff-filter=A "$base" -- >"$own/new" 2>"$own/error" || fail
-	ours ls-files --others --exclude-standard -z >>"$own/new" 2>"$own/error" || fail
-	# What the repository does not have yet and looks like a key stays here, and so does what a Git server
-	# would refuse, a repository in this one, and a file that nobody may read.
-	sort_out='own=$1 new=$2 && shift 2
-		for f do
-			to=goes
-			if [ "$new" = new ]; then
-				case ${f##*/} in
-				.env.example | .env.sample | .env.template | .env.dist) ;;
-				"" | .env | .env.* | .netrc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
-					*.pem | *.key | *.p12 | *.pfx | *.jks | *.keystore | *.kdbx | *.tfstate | *.tfstate.* | *.kubeconfig | kubeconfig | \
-					credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) to=left ;;
-				esac
-			fi
-			if [ -f "$f" ] && [ ! -L "$f" ]; then
-				[ -r "$f" ] && [ "$(($(wc -c <"$f")))" -le 50000000 ] || to=left
-			fi
-			printf "%s\0" "$f" >>"$own/$to"
-		done'
-	: >"$own/goes"
-	: >"$own/left"
-	xargs -0 sh -c "$sort_out" sh "$own" changed <"$own/changed" 2>"$own/error" || fail
-	xargs -0 sh -c "$sort_out" sh "$own" new <"$own/new" 2>"$own/error" || fail
-	# A filter (Git LFS) keeps something else in the repository than what lies here, and none runs here.
-	if ours check-attr -z --stdin filter <"$own/goes" 2>/dev/null | tr '\000' '\n' | grep -qx lfs; then
-		ours check-attr -z --stdin filter <"$own/goes" >"$own/filters" 2>"$own/error" || fail
-		: >"$own/goes"
-		xargs -0 -x -n 300 sh -c 'own=$1 && shift
-			while [ $# -ge 3 ]; do
-				case $3 in unspecified | unset) to=goes ;; *) to=left ;; esac
-				printf "%s\0" "$1" >>"$own/$to"
-				shift 3
-			done' sh "$own" <"$own/filters" 2>"$own/error" || fail
-	fi
-	ours read-tree "$base" 2>"$own/error" || fail
-	ours update-index --add --remove --replace -z --stdin <"$own/goes" 2>"$own/error" || fail
-	tree=$(ours write-tree 2>"$own/error") || fail
-	commit=$head
-	if [ -z "$head" ] && [ ! -s "$own/goes" ]; then
-		echo "there is nothing in it yet" >"$own/error" && fail
-	elif [ -z "$head" ] || [ "$tree" != "$(ours rev-parse "$head^{tree}" 2>/dev/null)" ]; then
-		name=$(theirs config --get user.name 2>/dev/null) || name=Agenity
-		email=$(theirs config --get user.email 2>/dev/null) || email=agenity@localhost
-		# With the time of the commit below it: when Agenity ends right after this and does it once more, it is the
-		# same commit, on the same branch.
-		if at=$(ours log -1 --format=%ct "$head" -- 2>/dev/null) && [ -n "$at" ]; then
-			export GIT_AUTHOR_DATE="$at +0000" GIT_COMMITTER_DATE="$at +0000"
-		fi
-		commit=$(ours -c user.name="$name" -c user.email="$email" commit-tree "$tree" ${head:+-p "$head"} \
-			-m "Keep what was in no commit yet" -m "Agenity made this commit when the agent moved to another place." 2>"$own/error" </dev/null) || fail
-	fi
+	say "head $head"
 	push() (
 		AGENITY_SAVE_USER=$user AGENITY_SAVE_PASSWORD=$password
 		export AGENITY_SAVE_USER AGENITY_SAVE_PASSWORD GIT_ALLOW_PROTOCOL=https:http
 		ours -c credential.helper= -c credential.helper='!f() { test "$1" = get && test -n "$AGENITY_SAVE_PASSWORD" && printf "username=%s\npassword=%s\n" "$AGENITY_SAVE_USER" "$AGENITY_SAVE_PASSWORD"; }; f' \
-			push --porcelain --no-progress --no-verify "$address" "$commit:refs/heads/$1"
+			push --porcelain --no-progress --no-verify "$address" "$head:refs/heads/$1"
 	)
 	# The branch in the folder is the agent's when nobody else works there and it is not the one of all.
 	main=$(theirs symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) main=${main#origin/}
@@ -200,13 +278,11 @@ if [ "$1" = save ]; then
 		[ "$alone" != true ] || [ -z "$branch" ] || printf '%s\n' "$branch"
 		cat "$own/branches"
 	} >"$own/tries"
+	: >"$own/said"
 	while IFS= read -r to; do
-		if push "$to" >"$own/said" 2>"$own/words" </dev/null; then
+		if [ -z "$head" ] || push "$to" >"$own/said" 2>"$own/words" </dev/null; then
 			say "sent $to"
-			ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>/dev/null
 			give facts 9000
-			give left 20000
-			give ignored 20000
 			exit 0
 		fi
 		# Other work is on a branch of that name. Nothing is ever forced.

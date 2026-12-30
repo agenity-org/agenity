@@ -32,7 +32,8 @@ import (
 //	the computer  is ordered while the agent goes on (shift.Run). Only when it has called home, and
 //	              Claude Code finds a sign-in there, anything else happens.
 //	the note      is asked only of a program whose conversation cannot go along.
-//	the work      is saved and sent to the Git server, on a branch of the agent (changes.sh, "save").
+//	the work      goes along. What the agent has committed goes to the Git server, on a branch of its
+//	              own, and what is in no commit over Agenity's own line (luggage.go).
 //	the change    is one change of the table (nextHelper). Before it the old one is the agent, after
 //	              it the new one, whatever ends Agenity.
 //	it works      or the one before goes on where it was (worksOrGoesBack, goesBack).
@@ -48,7 +49,8 @@ type moves struct {
 	Stays  bool      `json:"stays,omitempty"`  // a person wants it in this installation
 	Failed int       `json:"failed,omitempty"` // so often it did not work by itself, since it worked last
 	Later  time.Time `json:"later,omitzero"`   // it does not move by itself before that
-	Branch string    `json:"branch,omitempty"` // where its work was sent. Elsewhere it goes on there
+	Branch string    `json:"branch,omitempty"` // where its commits were sent. Elsewhere it goes on there
+	Kept   *luggage  `json:"kept,omitempty"`   // what it had beside them when it left its last place
 }
 
 // moved stands in took: the agent has come from another place.
@@ -58,6 +60,7 @@ type moved struct {
 	Talk     *earlier `json:"talk,omitempty"`   // the record of its conversation here, for the first start there
 	Knows    bool     `json:"knows,omitempty"`  // it has its conversation
 	Left     []string `json:"left,omitempty"`   // files that stayed behind
+	Made     []string `json:"made,omitempty"`   // the same, but programs make them again
 	Orders   string   `json:"orders,omitempty"` // the last ones, for one that does not know them
 	Back     bool     `json:"back,omitempty"`   // it did not work there, and this is the one before
 }
@@ -107,8 +110,8 @@ type PlaceOption struct {
 }
 
 const (
-	staysHere  = "What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository stay in this installation."
-	staysThere = "What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository are gone with its container."
+	staysHere  = "What it has changed goes along, also what is in no commit. A program that it has started ends, and files outside of its repository stay in this installation."
+	staysThere = "What it has changed comes along, also what is in no commit. A program that it has started ends, and files outside of its repository are gone with its container."
 )
 
 // placesFor are the places in which the agent called name can go on: this installation and a container
@@ -266,7 +269,7 @@ func (r *Runtime) MoveTo(name, place string) error {
 		}
 	}
 	if err == nil {
-		d.moves = moves{Stays: place == here, Branch: d.moves.Branch}
+		d.moves = moves{Stays: place == here, Branch: d.moves.Branch, Kept: d.moves.Kept}
 		if err = r.saveLocked(d); err != nil {
 			d.shift, d.moves, d.rests, told = wasShift, wasMoves, wasRests, false
 		}
@@ -773,8 +776,9 @@ type carried struct {
 	spec SpawnSpec // as it is there
 	made string    // a clone that was made for it here
 	mv   moved
-	sent string // the branch
-	talk string // the ID of its conversation
+	sent string   // the branch
+	kept *luggage // what no server has
+	talk string   // the ID of its conversation
 
 	began  time.Time
 	record string // the file of it here, and how long it was
@@ -824,14 +828,20 @@ func (r *Runtime) recordAt(e earlier) (path string, size int64) {
 
 // carries saves the work of an agent and gets all that goes along. Nothing of the agent changes: when
 // this fails it goes on as if nobody had asked.
-func (r *Runtime) carries(d *desired, now time.Time) (*carried, error) {
+func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
+	defer func() {
+		if err != nil {
+			r.drops(c)
+			c = nil
+		}
+	}()
 	r.mu.Lock()
 	sh := d.shift
 	if sh == nil || !sh.To.moves() {
 		r.mu.Unlock()
 		return nil, notNowError{errors.New("somebody else has it")}
 	}
-	c := &carried{to: *sh.To, run: sh.Run, spec: d.spec, began: now}
+	c = &carried{to: *sh.To, run: sh.Run, spec: d.spec, began: now}
 	was, name, before := d.spec, d.spec.Name, d.moves.Branch
 	from := earlier{d.home, d.claudeHome, d.conversation, was.Cwd, was.folder.at, was.folder.real}
 	info := &SessionInfo{Name: name, Cwd: was.Cwd, folder: was.folder, Where: was.Where}
@@ -849,22 +859,28 @@ func (r *Runtime) carries(d *desired, now time.Time) (*carried, error) {
 		repo := c.run.Repo
 		c.spec = r.specThere(was, name, c.to.Where)
 		if normalizeRepoURL(withoutPassword(c.spec.RepoURL)) != repo {
-			return nil, notNowError{errors.New("its repository is another one now")}
+			return c, notNowError{errors.New("its repository is another one now")}
 		}
 		c.spec.RepoURL = repo
 		login, has := r.farLogin(c.run)
 		if !has {
-			return nil, errors.New("the Git account of its repository is not connected any more")
+			return c, errors.New("the Git account of its repository is not connected any more")
 		}
 		if err := login.fresh(r.stateDir); err != nil {
-			return nil, notNowError{err}
+			return c, notNowError{err}
 		}
 		user, password := login.pair()
+		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage})
+		if c.kept = p.kept; err != nil {
+			return c, err
+		}
 		saved, err := r.saves(info, saveOrder{Address: dotGit(repo), User: user, Password: password, Own: alone, Taken: slices.Sorted(maps.Keys(taken)), Branches: branches("agenity/"+farWord(word), before, taken)})
 		if err != nil {
-			return nil, err
+			return c, err
+		} else if saved.head != p.head {
+			return c, errHasGoneOn
 		}
-		c.sent, c.mv.Left = saved.branch, saved.left
+		c.sent, c.mv.Left, c.mv.Made = saved.branch, p.left, p.made
 		if path, knows := r.recordOf(d); knows {
 			r.mu.Lock()
 			from.Talk = d.conversation
@@ -876,35 +892,36 @@ func (r *Runtime) carries(d *desired, now time.Time) (*carried, error) {
 		}
 	} else {
 		if no := r.noRoomHere(name); no != "" {
-			return nil, notNowError{errors.New(no)}
+			return c, notNowError{errors.New(no)}
 		}
 		c.mv.Folder = farFolder
 		repo, branch, account := was.RepoURL, cmp.Or(before, "agenity/"+farWord(word)), r.farAccount(was)
 		if repo == "" {
-			return nil, errors.New("it has no repository, so nothing of its work can come along")
+			return c, errors.New("it has no repository, so nothing of its work can come along")
 		}
 		if far != nil {
-			saved, err := r.savesThere(d, far, info)
-			if err != nil {
-				return nil, err
+			saved, p, err := r.savesThere(d, far, info)
+			if c.kept = p.kept; err != nil {
+				return c, err
 			}
-			repo, branch, account, c.mv.Left = far.Repo, saved.branch, far.Account, saved.left
+			repo, branch, account, c.mv.Left, c.mv.Made = far.Repo, saved.branch, far.Account, p.left, p.made
 		}
 		c.run, c.sent = nil, branch
 		c.spec.Where, c.spec.RepoURL = "", repo
 		c.made = r.ownClone(repo, word)
 		f, err := r.cloneFor(c.made, repo, branch, account)
+		if err == nil {
+			err = r.laysHere(f.at, c.kept)
+		}
 		if err != nil {
-			c.drops()
-			return nil, err
+			return c, err
 		}
 		c.spec.folder, c.spec.Cwd = f, f.at
 		if far != nil && register.IsClaude(was.AgentSlug) {
 			from.ClaudeHome = cmp.Or(from.ClaudeHome, filepath.Join("agents", from.Home, "home"))
 			from.Cwd, from.At, from.Real = f.at, f.at, f.real
 			if from.Talk, err = r.fetchesRecord(far, talkDirs(r.claudeHome(&desired{claudeHome: from.ClaudeHome}, ""), f.at, f)[0]); err != nil {
-				c.drops()
-				return nil, err
+				return c, err
 			}
 			if from.Talk != "" {
 				c.mv.Talk, c.mv.Knows, c.talk = &from, true, from.Talk
@@ -917,9 +934,16 @@ func (r *Runtime) carries(d *desired, now time.Time) (*carried, error) {
 	return c, nil
 }
 
+// errHasGoneOn: a commit came between two looks into the folder.
+var errHasGoneOn = notNowError{errors.New("it is at work in its folder")}
+
 // drops takes back what was made for a move that does not happen now. Nobody has worked in it.
-func (c *carried) drops() {
-	if c != nil && c.made != "" {
+func (r *Runtime) drops(c *carried) {
+	if c == nil {
+		return
+	}
+	r.dropsLuggage(c.kept)
+	if c.made != "" {
 		_ = os.RemoveAll(c.made)
 	}
 }
@@ -971,7 +995,7 @@ func (r *Runtime) othersBranchesLocked(d *desired) map[string]bool {
 	return taken
 }
 
-// saveOrder is what changes.sh gets to save the work of an agent.
+// saveOrder is what changes.sh gets to send the commits of an agent.
 type saveOrder struct {
 	Address, User, Password string
 	Own                     bool     // nobody else works in this folder, so the branch in it is the agent's
@@ -981,12 +1005,11 @@ type saveOrder struct {
 
 type savedWork struct {
 	branch string
-	left   []string
+	head   string // the last commit
 }
 
-// saves makes a commit of all that lies in the folder of an agent and is not in one yet, on top of its
-// last one, and sends that to a branch. The folder, its index and its branches stay as they are. Files
-// that look like a key are not sent; they are returned, with those that are too big.
+// saves sends the last commit of an agent to a branch at the Git server, with all below it. What is in
+// no commit is not the server's, see luggage.go. The folder, its index and its branches stay as they are.
 func (r *Runtime) saves(info *SessionInfo, o saveOrder) (savedWork, error) {
 	for _, one := range append([]string{o.Address, o.User, o.Password}, o.Branches...) {
 		if strings.ContainsAny(one, "\n\r") {
@@ -1008,24 +1031,17 @@ func (r *Runtime) saves(info *SessionInfo, o saveOrder) (savedWork, error) {
 	}
 	w := savedWork{}
 	for line := range strings.Lines(string(answer["facts"].bytes)) {
-		if word, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); word == "sent" {
+		switch word, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); word {
+		case "sent":
 			w.branch = value
-		} else if word == "none" {
+		case "head":
+			w.head = value
+		case "none":
 			return w, errors.New("it does not work in a repository")
 		}
 	}
 	if w.branch == "" {
 		return w, errOddAnswer
-	}
-	for _, name := range append(answer["left"].pieces(), answer["ignored"].pieces()...) {
-		if strings.HasPrefix(name, "graphify-out/") || strings.HasPrefix(name, ".agenity/") || filepath.Base(name) == ".mcp.json" {
-			continue // Agenity puts them there
-		}
-		if len(w.left) == mostLeft {
-			w.left = append(w.left, "and more")
-			break
-		}
-		w.left = append(w.left, visible(name))
 	}
 	return w, nil
 }
@@ -1136,7 +1152,7 @@ func (n *desired) movesLocked(d *desired, c *carried) {
 	n.spec.Where, n.spec.Cwd, n.spec.folder = c.spec.Where, c.spec.Cwd, c.spec.folder
 	n.spec.RepoURL, n.spec.GitProvider, n.spec.noAccount = c.spec.RepoURL, c.spec.GitProvider, c.spec.noAccount
 	n.moves = d.moves
-	n.moves.Branch = c.sent
+	n.moves.Branch, n.moves.Kept = c.sent, c.kept
 	if n.far = c.run; n.far != nil {
 		n.far.agent, n.far.Branch = n, c.sent
 	}
@@ -1187,13 +1203,13 @@ func (n *desired) moveText() string {
 	} else {
 		fmt.Fprintf(&b, "You worked in `%s` until now, in one container with others. Now you have a container of your own, and your repository is in `%s`, on the branch `%s`. ", m.Folder, farFolder, n.moves.Branch)
 	}
-	b.WriteString("All that you had changed is there: what was in no commit yet is the last commit of that branch. Paths that you remember begin with the new folder now. A program that you had started has ended, and files outside of the repository did not come along.\n\n")
+	b.WriteString("What you had changed is there, and what was in no commit is in no commit there either. Paths that you remember begin with the new folder now. A program that you had started has ended, and files outside of the repository did not come along.\n\n")
 	if len(m.Left) > 0 {
 		b.WriteString("These files of the folder did not come along either, because git leaves them out, they look like a key, or they are too big. Make them again when you need them, and ask the person for a key:\n\n")
-		for _, name := range m.Left {
-			fmt.Fprintf(&b, "- `%s`\n", strings.ReplaceAll(name, "`", "'"))
-		}
-		b.WriteString("\n")
+		b.WriteString(asList(m.Left))
+	}
+	if len(m.Made) > 0 {
+		b.WriteString("These are made by programs and did not come along. Make them again before you build or test:\n\n" + asList(m.Made))
 	}
 	if !m.Knows {
 		b.WriteString("Your conversation could not come along, so you know nothing of what you did before. ")
@@ -1204,6 +1220,15 @@ func (n *desired) moveText() string {
 		b.WriteString("Do not do again what is done. When nothing of it is open, wait.\n\n")
 	}
 	return b.String()
+}
+
+// asList is a list of files for an agent.
+func asList(files []string) string {
+	var b strings.Builder
+	for _, name := range files {
+		fmt.Fprintf(&b, "- `%s`\n", strings.ReplaceAll(name, "`", "'"))
+	}
+	return b.String() + "\n"
 }
 
 // movedLine is what the person reads who let an agent move.
@@ -1249,6 +1274,9 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 			d.took.Says = d.movedLine()
 		}
 		d.took.Worked, d.took.Told, d.took.Back, d.took.Moved.Talk, d.moves.Failed, d.moves.Later = true, true, nil, nil, 0, time.Time{}
+		if d.spec.Where == "" { // it lies in its folder here
+			d.moves.Kept = nil
+		}
 		_ = r.saveLocked(d)
 	}
 	r.mu.Unlock()
@@ -1273,7 +1301,7 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 	}
 	d.took.Begin, d.took.Text = false, ""
 	d.took.Moved = &moved{Back: true, ByItself: mv.ByItself}
-	d.moves.Branch = b.Branch
+	d.moves.Branch, d.moves.Kept = b.Branch, nil
 	if c := d.work.Cut; c != nil { // what ended there took nothing of its work along: that is here
 		back := *c
 		back.Why, back.Memory = "", false
@@ -1281,7 +1309,7 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 	}
 	if b.Where != "" { // its container is gone, but its work and its conversation are here
 		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Knows, mv.Folder
-		d.moves.Branch = was.moves.Branch
+		d.moves.Branch, d.moves.Kept = was.moves.Branch, was.moves.Kept
 		if mv.Talk != nil {
 			d.conversation = mv.Talk.Talk
 		}
@@ -1353,10 +1381,13 @@ func (r *Runtime) sendsTalk(w io.Writer, run *farRun) {
 	}
 }
 
-// savesThere sends the work of an agent in the cluster to its branch, the only one that it can push to.
-// When it has changed what it had sent already (git commit --amend), nothing is forced: its work goes to
-// the next free one, and that is its branch from then on.
-func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved savedWork, err error) {
+// savesThere packs what an agent in the cluster has in no commit, and sends its commits to its branch, the
+// only one that it can push to. When it has changed what it had sent already (git commit --amend), nothing
+// is forced: they go to the next free one, and that is its branch from then on.
+func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved savedWork, p packed, err error) {
+	if p, err = r.packs(info, packOrder{ends: true, alone: true, most: mostLuggage}); err != nil {
+		return saved, p, err
+	}
 	r.mu.Lock()
 	first, before := "agenity/"+farWord(cmp.Or(d.place, d.home, d.spec.Name)), run.Branch
 	all := branches(first, before, r.othersBranchesLocked(d))
@@ -1369,6 +1400,9 @@ func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved 
 			break
 		}
 	}
+	if err == nil && saved.head != p.head {
+		err = errHasGoneOn
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	run.saves = ""
@@ -1376,7 +1410,7 @@ func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved 
 		run.Branch, d.moves.Branch = saved.branch, saved.branch
 		err = r.saveLocked(d)
 	}
-	return saved, err
+	return saved, p, err
 }
 
 func (r *Runtime) pushesTo(run *farRun) string {
@@ -1398,10 +1432,21 @@ func (r *Runtime) savesFar(d *desired, now time.Time) bool {
 	info = copyOf(info)
 	asked := d.shift.Asked
 	r.mu.Unlock()
-	_, err := r.savesThere(d, run, info)
+	_, p, err := r.savesThere(d, run, info)
 	if err == nil {
-		return true
+		r.mu.Lock()
+		was := d.moves.Kept
+		d.moves.Kept = p.kept
+		if err = r.saveLocked(d); err != nil {
+			d.moves.Kept = was
+		}
+		r.mu.Unlock()
+		if err == nil {
+			r.dropsLuggage(was)
+			return true
+		}
 	}
+	r.dropsLuggage(p.kept)
 	if now.Sub(asked) < waitsToSave {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
 		return false

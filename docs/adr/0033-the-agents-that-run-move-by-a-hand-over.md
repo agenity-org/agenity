@@ -23,7 +23,7 @@ goes back. A second mechanism beside it would have to learn all of that once mor
 |---|---|---|
 | The Pod is ordered, the agent goes on working | the run beside the old one (`shift.run`) | Agenity finds the Pod by its key. One that never called home is stopped, its token is lost, and another one is ordered |
 | The Pod has called home, Claude Code finds its sign-in there, the agent has nothing in work | nothing new | The step is done once more |
-| All that lies in its folder is on the Git server | the branch | The step is done once more and makes the same commit (it has the time of the commit below it), so the branch is the same |
+| Its commits are on the Git server, and what is in none lies in the state folder of Agenity | nothing new | The step is done once more. The branch is the same, and an archive that no row names goes away |
 | The row of the agent says the other place | one change of one row | The new one is started, the old one is not |
 | The new one works for a minute | that it has worked | The minute begins once more |
 
@@ -36,10 +36,18 @@ say less than the conversation. OpenCode keeps the conversations of all agents o
 its own last words, as after a restart. Codex runs only in this installation. A sign-in is never sent: Agenity asks `claude auth status` in the new container, and the
 answer is yes or no ([0005](0005-one-container-per-claude-sign-in.md), 0027).
 
-**4. What is in no commit is saved by the script that shows the changes** (`changes.sh`, mode `save`). It writes a commit on top of the last one with an index of its own, so the folder, the index and
-the branch there stay as they are, runs no program that the repository names, and never forces a push. It goes to the branch that the agent is on when nobody else works in that folder and it is not the
-one of all; else to `agenity/<name>`, or the next free number. An agent that shares its folder with others therefore takes the state of the whole folder along, on a branch of its own. What the
-repository does not have yet and looks like a key, is larger than 50 MB, or belongs to Git LFS or to another repository stays, and so does what `.gitignore` names. The agent reads these names in its briefing.
+**4. Only what the agent has committed goes to the Git server. What is in no commit goes over Agenity's own line.** The first try made a commit of all that lay in the folder and pushed it, without
+the files that look like a key by their names. But no list of names is ever whole: of 21 files with a private key in them it knew two. And what was on a Git server once counts as read by all who can read there, also after it is
+deleted. So the rule is the other way round. A commit is the word of the agent that others may have this; a file that is in none has no such word, and it goes only to the one place that needs it, over the line that carries the
+terminal and the conversation of the agent too ([0007](0007-agents-call-home.md), 0027). Then a name that nobody thought of costs nothing. How it goes:
+
+- `changes.sh`, mode `save`, pushes the last commit to a branch, never by force. It is the branch in the folder when nobody else works there and it is not the one of all; else `agenity/<name>`, or the next free number.
+- Mode `pack` writes the rest as `git stash` does, so what was staged, changed, removed and new stays what it was, with an index of its own: the folder, the index and the branch there stay as they are, and no program
+  that the repository names runs. Agenity keeps the archive in its state folder (`luggage/`, only for its own user), and the row of the agent names it before the old place goes away.
+- The new place lays it into its fresh clone (`lay.sh`) before the program of the agent begins. When that does not work the program does not begin, and the agent goes back. When its container is lost later it gets the
+  archive once more. Where the branch has moved on by then, it lies in the stash, not over the newer work.
+- What looks like a key by its name (`.env`, `*.pem`, `.npmrc` and so on) or begins as one, is larger than 50 MB, or is a repository in this one stays in the old folder, and so does what `.gitignore` names. The agent reads these
+  names in its briefing, and asks the person for a key that it needs. This list guards nothing any more. It only says what is better left where it is.
 
 **5. Who moves by itself, and when.** Every agent that the cluster takes ([0027](0027-a-pod-gets-the-folder-of-its-account.md)), one after the other, helpers before their lead, when it is in no turn, has read
 all that came for it, its screen is quiet, and no program runs that it has started. One stays:
@@ -74,7 +82,7 @@ installation. Who was moved back by a person stays.
 ## What it does not do
 
 - A program that has left the process tree of its agent (a daemon that it started) is not seen, and ends with the move.
-- After a move that failed, the saved work stays on its branch. When the agent changes something after that, the next try takes the next number.
+- After a move that failed, its commits stay on their branch. When the agent changes what it had committed, the next try takes the next number.
 - The old folder here is not removed. It is the way back, and other agents can work in it.
 - It says nothing about an agent on a computer of somebody else ([0008](0008-programs-run-in-places.md)): nobody is sent there by itself.
 
@@ -82,6 +90,7 @@ installation. Who was moved back by a person stays.
 
 - Stop the agent and start a new one there with the note only: a note costs a turn, and says less than the conversation it was made from.
 - Order the computer after the agent has ended: with a full cluster it would run nowhere.
-- Copy the folder over the line, without the Git server: then what it has made is only on a disk that ends with the Pod.
+- Copy the whole folder over the line, without the Git server: the history of a large repository goes over it at each move, and the commits of the agent are only on a disk that ends with the Pod.
+- A commit of all that lies in the folder, pushed for the agent: see point 4.
 - Move all of them at the start of the new version: eight Pods at once, each in the middle of something.
 - Send the sign-in of this installation along: two containers would renew one sign-in, and the maker's program ends one of them (0005, 0027).
