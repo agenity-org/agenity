@@ -51,6 +51,7 @@ You can talk instead of typing. The microphone in the message box speaks with th
 | Voice | What it is good for | Where it runs |
 |---|---|---|
 | Your browser's voice | It is free and ready at once. Some browsers cannot listen, and some send what you say to their maker | In your browser |
+| This device | Nobody else hears you, and it needs no container and no graphics card. It understands 25 languages and only listens: who reads out stays as it was | In your browser. Agenity fetches the model of your language once, about 35 MB |
 | Private voice | Nobody else hears you. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
 | Natural voice | It sounds like a person. It understands 14 languages and speaks English | At ioGrid, for credit that you have there. You connect your account with a click, as soon as ioGrid offers that. When no computer there has the voice, the choice says so |
 | Natural voice on a rented card | The same, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
@@ -59,6 +60,8 @@ You can talk instead of typing. The microphone in the message box speaks with th
 When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in the Chat like a message that you type.
 
 The private voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
+
+What listens on this device is [TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0). We counted about 9 wrong words in 100, in English and in Turkish. [How it works, and what we measured](docs/adr/0025-an-ear-in-the-page.md).
 
 Where Agenity runs without containers it cannot start the private voice. Start such a service beside it yourself, and say where it is, for example in `/etc/agenity/register/voice.yaml`:
 

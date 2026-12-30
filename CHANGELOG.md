@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Added
+
+- **Your own device can listen now.** Choose "This device" under "Settings", "Voice". What you say is turned into words in your browser, on the normal processor: no graphics card, no container, and the sound goes nowhere. The words stand there while you speak. It knows 25 languages. We tried it in Chromium only. Agenity fetches about 35 MB for your language, once ([ADR 0025](docs/adr/0025-an-ear-in-the-page.md)). Nothing changes for whoever does not choose it.
+
 ## [0.35.0] — 2026-12-30
 
 **What to do:** nothing for the program, unless you come from 0.33.0 and want to use ChatGPT: see 0.34.0. On an Android phone put the new app over the old one; it stays connected.
