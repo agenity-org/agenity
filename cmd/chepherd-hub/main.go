@@ -303,7 +303,7 @@ func (s *server) mux() http.Handler {
 	// Nobody sees everybody any more: the Agenities of a project meet in its room.
 	mux.Handle("/v2/rooms/", s.rooms)
 	mux.HandleFunc("GET /join", join)
-	mux.HandleFunc("GET /phone", phone)
+	mux.HandleFunc("GET /phone", rooms.PhonePage)
 	s.oldWays(mux)
 	return mux
 }

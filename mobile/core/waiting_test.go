@@ -72,7 +72,10 @@ func listens(t *testing.T, connection, before string) (*Waiting, board) {
 
 func TestAClosedPhoneHearsTheBell(t *testing.T) {
 	rests = []time.Duration{50 * time.Millisecond, 200 * time.Millisecond}
-	h := newHome(t)
+	ways(t, hearsTheBell)
+}
+
+func hearsTheBell(t *testing.T, h *home) {
 	connection, err := Connect(h.code(t), "a")
 	if err != nil {
 		t.Fatal(err)

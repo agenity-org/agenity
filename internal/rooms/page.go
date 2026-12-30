@@ -1,4 +1,4 @@
-package main
+package rooms
 
 import (
 	"crypto/sha256"
@@ -6,10 +6,10 @@ import (
 	"net/http"
 )
 
-// phone is what somebody sees whose phone has scanned the code of an Agenity with its own camera
+// PhonePage is what somebody sees whose phone has scanned the code of an Agenity with its own camera
 // (docs/adr/0020). What stands behind the # opens the Agenity, and no browser sends that to the
 // hub: only the one line of the page's script reads it, and gives it to the app.
-func phone(w http.ResponseWriter, _ *http.Request) {
+func PhonePage(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"+phoneScriptSum+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.Header().Set("Referrer-Policy", "no-referrer")

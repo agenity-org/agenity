@@ -11,6 +11,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Added
 
 - **The phone app for Android tells you when an agent writes, also while it is closed.** It asks once whether it should. You can answer right in the note, and a question with Yes or No. No push service of Google or anybody else hears of it: the phone waits at the hub for a bell that says nothing, and then asks your Agenity itself ([ADR 0022](docs/adr/0022-a-closed-phone-waits-for-a-bell.md)). When the app is locked, a note says who has written and not what.
+- **Phones come straight to an Agenity that has an address of its own**, such as a workspace on a platform. No hub and no relay is in between, and everything goes over HTTPS. Start it with `--phones-listen` and `--phones-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)).
 - When you have asked a lead through Agenity, the phone rings once, for the short word of Agenity, and not for the answer of the lead too.
 
 ### Changed
@@ -18,8 +19,13 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **Every skill is measured now.** There were exercises for reviews, safety and finding a cause; now there are also some for tests, plans, writing down what is wanted, interfaces and trying a page as a user. Agenity measures by itself only what the agents on a new model work with, one skill after the other, for at most ten cents each.
 - The lead sees for DeepSeek how well it did at analysis, architecture and planning.
 
+### Repaired
+
+- The page with the skills could show the last skill of a measurement as not measured, until it was opened again.
+
 ### Not yet
 
+- The hub `signal.openova.io` lets in only whom its operator knows at present. At home, phones need a hub of your own.
 - An iPhone tells you nothing while the app is closed. Apple wakes an app only through its own service, and that needs the app in Apple's store.
 
 ## [0.34.0] — 2026-12-30

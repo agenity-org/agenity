@@ -25,11 +25,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// home is an Agenity that phones reach over a hub, both on this machine.
+// home is an Agenity that phones reach over a hub, both on this machine, or by its own address.
 type home struct {
 	*phones.Phones
 	o      phones.Options
 	hub    atomic.Pointer[rooms.Hub]
+	door   atomic.Pointer[http.Handler] // its own, nil when there is only the hub
 	url    string
 	breaks func()
 	news   chan string // is sent on the stream of the events
@@ -38,14 +39,31 @@ type home struct {
 	written chan string // what the person has written into a chat
 }
 
-func newHome(t *testing.T) *home {
+func newHome(t *testing.T) *home { return newHomeAt(t, false) }
+
+// ways runs a test over a hub, and by an address of its own.
+func ways(t *testing.T, test func(t *testing.T, h *home)) {
+	t.Run("hub", func(t *testing.T) { test(t, newHomeAt(t, false)) })
+	t.Run("own address", func(t *testing.T) { test(t, newHomeAt(t, true)) })
+}
+
+func newHomeAt(t *testing.T, own bool) *home {
 	t.Helper()
 	h := &home{news: make(chan string, 8), written: make(chan string, 8)}
 	h.hub.Store(rooms.NewHub())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.hub.Load().ServeHTTP(w, r) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if door := h.door.Load(); door != nil {
+			(*door).ServeHTTP(w, r)
+			return
+		}
+		h.hub.Load().ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
 	h.url, h.breaks = srv.URL, srv.CloseClientConnections
 	h.o = phones.Options{Dir: t.TempDir(), Hub: srv.URL, ICE: servers}
+	if own {
+		h.o.Hub, h.o.Address = "", srv.URL
+	}
 	h.starts(t)
 	t.Cleanup(func() { h.Close() })
 	return h
@@ -58,6 +76,9 @@ func (h *home) starts(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Phones = p
+	if door := p.Door(); door != nil {
+		h.door.Store(&door)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		var a struct{ Name string }
@@ -150,7 +171,10 @@ func asks(t *testing.T, p *Phone, method, path, body, want string) {
 }
 
 func TestAPhoneComesInOnceWithTheCodeAndThenWithItsKey(t *testing.T) {
-	h := newHome(t)
+	ways(t, comesInOnce)
+}
+
+func comesInOnce(t *testing.T, h *home) {
 	link := h.code(t)
 	connection, err := Connect(link, "  My\nphone ")
 	if err != nil {

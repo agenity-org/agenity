@@ -133,7 +133,7 @@ func TestAListThatTheHubMissedIsSaidAgain(t *testing.T) {
 	says(t, Room{Hub: hub.URL, Name: name, Key: first, ICE: nowhere}, "hello again") // the owner does not wait longest for it
 	in := Room{Hub: hub.URL, Name: name, Key: second, ICE: nowhere}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := in.ice(t.Context()); err == nil {
+		if _, _, err := in.ice(t.Context()); err == nil {
 			break
 		} else if time.Now().After(end) {
 			t.Fatalf("the hub never hears of the second one: %v", err)

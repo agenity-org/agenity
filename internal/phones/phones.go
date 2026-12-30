@@ -4,7 +4,8 @@
 // of a platform. So neither side opens a port. Agenity keeps a room of its own for phones on a
 // hub, a phone calls there, and the line between the two is SSH: the hub carries bytes that it
 // cannot read. A phone comes in once with a code that the page shows, and from then on with a key
-// that it has made itself. See docs/adr/0020.
+// that it has made itself. See docs/adr/0020. An Agenity that has an address of its own, as on a
+// platform, is that hub itself, for its own phones alone (docs/adr/0023).
 package phones
 
 import (
@@ -46,9 +47,11 @@ const (
 // Options are what New needs.
 type Options struct {
 	Dir  string // where it is kept
-	Hub  string // "" when this Agenity has none: then no phone finds it
+	Hub  string // "" when this Agenity has none: then no phone finds it, or only under Address
 	Home string // how a hub knows this Agenity that lets only some of them in
 	ICE  []webrtc.ICEServer
+	// Address is where phones reach what Door answers. With it the hub is not asked.
+	Address string
 }
 
 // Phone is a phone as the page shows it.
@@ -80,6 +83,7 @@ type Phones struct {
 	ctx  context.Context
 	stop context.CancelFunc
 	host *line.Host
+	door *rooms.Front // nil without an address of its own
 
 	letting sync.Mutex // the newest list goes last
 
@@ -94,20 +98,24 @@ type Phones struct {
 }
 
 // ErrNoHub: no phone can find this Agenity.
-var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one.")
+var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one, or with --phones-address when phones reach it itself.")
 
 // ErrMost: there are too many.
 var ErrMost = fmt.Errorf("There are %d phones, and there can be no more. Remove one that you do not use.", most)
 
 // New reads who is known, and begins to wait for them.
 func New(o Options) (*Phones, error) {
+	p := &Phones{}
+	if o.Address != "" {
+		o.Hub, p.door = o.Address, rooms.NewFront()
+	}
 	o.Hub = strings.TrimRight(o.Hub, "/")
 	if o.Hub != "" {
 		if err := rooms.CheckHub(o.Hub); err != nil {
 			return nil, err
 		}
 	}
-	p := &Phones{o: o}
+	p.o = o
 	b, err := os.ReadFile(filepath.Join(o.Dir, file))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -156,6 +164,17 @@ func (p *Phones) Serve(handler http.Handler) {
 	}))
 }
 
+// Door answers the phones under Options.Address, and nobody else. It is nil without one.
+func (p *Phones) Door() http.Handler {
+	if p.door == nil {
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/v2/rooms/", p.door)
+	mux.HandleFunc("GET /phone", rooms.PhonePage)
+	return mux
+}
+
 // Close ends all lines. The phones look for Agenity until it is back.
 func (p *Phones) Close() { p.stop() }
 
@@ -171,7 +190,7 @@ func (p *Phones) openLocked() {
 	if p.owner != nil || p.o.Hub == "" {
 		return
 	}
-	owner := rooms.NewOwner(rooms.Room{Hub: p.o.Hub, Key: p.key(), Home: p.o.Home, ICE: p.o.ICE}, func(c net.Conn) { _ = p.host.Serve(c) })
+	owner := rooms.NewOwner(rooms.Room{Hub: p.o.Hub, Key: p.key(), Home: p.o.Home, ICE: p.o.ICE, Front: p.door}, func(c net.Conn) { _ = p.host.Serve(c) })
 	p.owner = owner
 	go func() {
 		_ = p.let(p.ctx) // Keep says what is wrong

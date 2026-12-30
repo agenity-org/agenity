@@ -72,6 +72,8 @@ var (
 	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file // #318 (#225 row E1) — iogrid recipe-dispatch endpoint URL
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
+	runFlagPhonesListen             string // where only phones come in
+	runFlagPhonesAddress            string // and the address under which they reach that
 	runFlagItself                   bool   // docs/adr/0019
 	runFlagComeBack                 bool   // #769 — agents that ran come back at the next start
 	runFlagReconnectAfter           string // how long a terminal of the page stays open
@@ -151,6 +153,10 @@ func init() {
 	// outside: both sides ask the hub.
 	runCmd.Flags().StringVar(&runFlagHubURL, "hub-url", hubFromStart(),
 		"The address of the hub over which other Agenities can join your projects, first from $AGENITY_HUB_URL. Nothing goes there before you invite somebody. With an empty address you can still join the projects of others: an invitation names its hub.")
+	runCmd.Flags().StringVar(&runFlagPhonesListen, "phones-listen", os.Getenv("CHEPHERD_PHONES_LISTEN"),
+		"Where the phones of this Agenity come in when it has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --phones-address. First from $AGENITY_PHONES_LISTEN.")
+	runCmd.Flags().StringVar(&runFlagPhonesAddress, "phones-address", os.Getenv("CHEPHERD_PHONES_ADDRESS"),
+		"The address under which phones reach --phones-listen, such as https://agenity.example.org. Without it they find this Agenity over the hub. First from $AGENITY_PHONES_ADDRESS.")
 	runCmd.Flags().StringVar(&runFlagInvitation, "invitation", os.Getenv("CHEPHERD_INVITATION"),
 		"The link of an invitation to a project of somebody else. Once you have a subscription and a Git account connected, the page shows whose project it is, and you say yes or no. First from $AGENITY_INVITATION.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
@@ -497,12 +503,15 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		// disables the federation mint endpoint (returns 503).
 		rs.HubURL = runFlagHubURL // #693 — surfaced in /healthz federation block
 		rs.Projects = projects
-		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID}); err != nil {
+		if known, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagPhonesAddress}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
 			rs.Phones = known
 			defer known.Close()
 			go known.Serve(rs.ForPhones())
+			if err := openForPhones(shepCtx, runFlagPhonesListen, known.Door()); err != nil {
+				return err
+			}
 			go rs.RingPhones(shepCtx)
 		}
 		rs.Invitation = runFlagInvitation

@@ -83,7 +83,8 @@ type Hub struct {
 	// caller keep all others out.
 	From func(r *http.Request) netip.Addr
 
-	most    int // rooms
+	front   *Front // whose hub this is, when it is for the rooms of one Agenity alone
+	most    int    // rooms
 	mu      sync.Mutex
 	rooms   map[string]*room
 	callers map[netip.Addr]*caller
@@ -130,6 +131,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("GET /v2/rooms/{room}/frames", h.as(h.take))
 	mux.HandleFunc("POST /v2/rooms/{room}/frames", h.as(h.post))
 	mux.HandleFunc("GET /v2/rooms/{room}/relay", h.as(h.relay))
+	if h.front != nil {
+		mux.HandleFunc("GET /v2/rooms/{room}/line", h.as(h.front.line))
+	}
 	w.Header().Set(speaks, version)
 	w.Header().Set("Cache-Control", "no-store")
 	mux.ServeHTTP(w, r)
@@ -157,6 +161,10 @@ func (a asker) owns() bool { return a.room == a.key }
 // as finds out who asks, and whether that one may.
 func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if h.front != nil && !h.front.knows(r) {
+			no(w, http.StatusNotFound, notHere)
+			return
+		}
 		from := h.caller(r)
 		if from != nil && !from.asks.Allow() {
 			no(w, http.StatusTooManyRequests, tooMuch)
@@ -433,6 +441,10 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 	}
 	f.From, f.at = a.key, time.Now()
 	if !a.owns() {
+		if h.front != nil { // its guests come straight, and have nothing to offer
+			no(w, http.StatusNotFound, notHere)
+			return
+		}
 		f.To = a.room // guests do not see each other
 	}
 	h.mu.Lock()
@@ -543,6 +555,10 @@ func (h *Hub) doze(a asker, wakes *context.CancelFunc, long bool) (over func()) 
 
 // relay gives what the relay of the hub wants from somebody who is in a room.
 func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, a asker) {
+	if h.front != nil {
+		say(w, http.StatusOK, way{Straight: true})
+		return
+	}
 	if h.Relay == nil {
 		no(w, http.StatusServiceUnavailable, "This hub has no relay.")
 		return
