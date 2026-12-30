@@ -114,7 +114,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, missed: !!m.undelivered?.includes(name), repo: m.team_github_url }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
     },
     /** Says to every open page that there is something new. */
     news: () => ticks.forEach((r) => r.write('event: tick\ndata: {}\n\nevent: chats\ndata: {}\n\n')),
@@ -249,7 +249,7 @@ export async function standIn() {
       return void res.end(saved);
     }
     const [, one, call] = path.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/(start|start-fresh|restart|stop))?$/) ?? [];
-    const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, ...state } : x)); };
+    const now = (state: object) => { s.sessions = s.sessions.map((x) => (x.name === one ? { ...x, coming_back: undefined, note: undefined, exited: false, chat: undefined, ...state } : x)); };
     if (one && s.refuses) return json({ error: s.refuses.error }, s.refuses.code);
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }
     if (call) {
@@ -315,7 +315,7 @@ export async function standIn() {
     if (path === '/api/v1/chats') {
       return json({ chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
-        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : {}), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
+        return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
       }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')) });
     }
     const [, talker, asked] = path.match(/^\/api\/v1\/chats\/([^/]+)\/(messages|read)$/) ?? [];

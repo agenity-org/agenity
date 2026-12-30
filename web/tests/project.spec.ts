@@ -54,6 +54,13 @@ async function open(page: Page, theme = 'light') {
 const project = (page: Page) => page.getByTestId('project-page');
 const part = (page: Page, name: string) => project(page).getByRole('tab', { name });
 
+test('a project whose lead has ended is still there', async ({ page }) => {
+  team();
+  api.sessions = [agent('lead', { team: 'shop', plan: { goal: 'A shop' }, exited: true })];
+  await open(page);
+  await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
+});
+
 test('what is left and the speed follow from the tickets', () => {
   const p = progress(TICKETS, +new Date(NOW));
   expect(p).toMatchObject({ unit: 'points', all: 32, done: 24, open: 8, tickets: 7, ready: 5, without: 1, parked: 1, each: 'day' });

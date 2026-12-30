@@ -6,6 +6,7 @@
   Props:
     chat      of GET /api/v1/chats
     session   the agent as GET /api/v1/sessions has it, or undefined
+    helpers   the chats of those who work in its project while it is the lead
     back      shows the way back to the list (a phone)
     onback, onwork   the person goes there
 -->
@@ -25,7 +26,7 @@
   import Face from './Face.svelte';
   import Words from './Words.svelte';
 
-  let { chat, session, back = false, onback = () => {}, onwork = () => {} } = $props();
+  let { chat, session, helpers = [], back = false, onback = () => {}, onwork = () => {} } = $props();
   const name = untrack(() => chat.name); // another agent is another Conversation
   const title = $derived(titleOf(chat));
   const at = (what) => chatAddress(name, what);
@@ -100,7 +101,7 @@
   // The news can bring a message before its own answer is here. Then it is in the rows already.
   const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before.has(r.id)));
   const all = $derived([...(rows || []), ...mine.filter((m) => !arrived(m))]);
-  $effect(() => { all; works; if (untrack(() => below)) toEnd(); });
+  $effect(() => { all; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
   // One heading for each day, and the time under the last of what one wrote at once.
   const AT_ONCE = 5 * 60 * 1000;
@@ -119,7 +120,7 @@
   const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
   const off = $derived(!!session && isStopped(session));
   let starts = $state('');
-  async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); }
+  async function start() { starts = 'Starting it …'; starts = await callAgent(name, 'start'); loadChats(); }
 
   const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
   const speaks = $derived(aloud.agent === name && !aloud.live);
@@ -170,6 +171,7 @@
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} />{/if}
             {#if m.unsent}
               <p class="wrong">Not sent. {m.unsent} <button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button></p>
+            {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
           </article>
@@ -179,6 +181,8 @@
         <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="unseen">Agenity writes</span></p>
       {:else if works}
         <button class="works" type="button" title="See what it does" onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> Working on it</button>
+      {:else if helpers.length}
+        <button class="works" type="button" title="See what it does" onclick={() => onwork(helpers[0].name)} data-testid="helpers-at-work"><i></i><i></i><i></i> {helpers.length > 1 ? `${helpers.length} helpers are working on it.` : 'A helper is working on it.'}</button>
       {/if}
     </div>
   </div>
@@ -187,6 +191,8 @@
   <footer>
     {#if chat.state === 'starts'}<p class="note" role="status">Agenity is starting. You can write already.</p>
     {:else if chat.state === 'off'}<p class="note" role="status">Agenity cannot answer now: {chat.why}</p>
+    {:else if chat.why}
+      <p class="note" role="status">{chat.why} <button type="button" onclick={start}>Start it again</button> {starts}</p>
     {:else if off}
       <p class="note">{title} is stopped and gets no messages. <button type="button" onclick={start}>Start it</button> {starts}</p>
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
@@ -242,6 +248,7 @@
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
   .kind.failure { color: var(--calm-danger-text); }
   .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }
+  .later { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
   .wrong button, .note button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
   .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

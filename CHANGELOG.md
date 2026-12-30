@@ -10,6 +10,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **A lead whose program ends at once is no dead end.** The chat only said "It did not get this message.", Project said that there is no project, and Restart, Start fresh, Stop and Delete were grey. Now the chat says what happened, in the words of the program where it had any, and offers "Start it again". What you wrote goes out by itself then, once. And while a helper works and the lead waits, the chat with the lead says so.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.

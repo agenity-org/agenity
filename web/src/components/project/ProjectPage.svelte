@@ -27,7 +27,7 @@
   // The projects are the teams in which somebody works, the ones with a lead first.
   const all = $derived.by(() => {
     const by = new Map();
-    for (const s of sessions) if (s.team && s.team !== 'skill-check' && s.role !== 'shepherd' && !s.exited) by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
+    for (const s of sessions) if (s.team && s.team !== 'skill-check' && s.role !== 'shepherd') by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
     return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
   });
   const team = $derived(all.includes(chosen) ? chosen : all[0] || '');

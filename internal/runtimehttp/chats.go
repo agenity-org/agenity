@@ -37,8 +37,8 @@ type chat struct {
 
 	Itself  bool   `json:"itself,omitempty"`  // it is that with Agenity itself, see itself.go
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
-	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped"; and of Agenity itself also "starts" and "off"
-	Why     string `json:"why,omitempty"`     // why it is off
+	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped", "ended" when its program ended by itself; and of Agenity itself also "starts" and "off"
+	Why     string `json:"why,omitempty"`     // why it is off or has ended
 	Program string `json:"program,omitempty"` // these three of Agenity itself: on what it runs
 	Model   string `json:"model,omitempty"`
 	Account string `json:"account,omitempty"`
@@ -59,7 +59,8 @@ type chatRow struct {
 	At       time.Time `json:"at"`
 	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" is a line of Agenity
 	Missed   bool      `json:"missed,omitempty"`
-	Repo     string    `json:"repo,omitempty"` // where #12 leads to
+	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
+	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 }
 
 func (s *Server) chatRoutes(mux *http.ServeMux) {
@@ -112,8 +113,10 @@ func (s *Server) chatList(ctx context.Context) []chat {
 			case !up:
 				c.State, c.Why = "off", plain(errors.New(why))
 			}
-		} else if s.rt.IsStopped(name) {
+		} else if c.Why, _ = s.rt.Ended(name); s.rt.IsStopped(name) {
 			c.State = "stopped"
+		} else if c.Why != "" {
+			c.State = "ended"
 		} else if atWork(runs[name]) {
 			c.State = "works"
 		}
@@ -157,7 +160,13 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 // chatRows are the messages between the person and one agent.
 func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
 	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, s.readSent(ctx))
-	return chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
+	all := chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
+	if _, since := s.rt.Ended(name); !since.IsZero() {
+		for i := range all {
+			all[i].Later = all[i].Missed && !all[i].At.Before(since)
+		}
+	}
+	return all
 }
 
 // chatPartner is what an agent is with which the person can talk. Agenity itself is there also when

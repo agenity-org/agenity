@@ -198,6 +198,63 @@ test('whoever had the older page gets the Chat once, and Talk is the Team room',
   await expect(names).toHaveText(['Team room', 'Work']);
 });
 
+test('the chat with a lead whose program ended says why, and starts it again', async ({ page }, info) => {
+  const why = 'Its program ended soon after it was started. It said: “No room is left on this disk”', talk = page.getByTestId('conversation');
+  api.sessions = [agent('shop-lead', { team: 'shop', plan: { goal: 'x' }, exited: true, chat: { state: 'ended', why } })];
+  api.messages = [from('operator', 'Make a page that says good morning.', 1, { undelivered: ['shop-lead'], later: true })];
+  // Agenity gives it what it has missed before it answers.
+  await page.route('**/api/v1/sessions/shop-lead/start', (r) => { api.messages = [{ ...api.messages[0], undelivered: undefined, later: undefined, delivered: ['shop-lead'] }]; return r.continue(); });
+  await open(page);
+  await expect(row(page, 'Tech Lead')).toContainText('cannot answer now');
+  await expect(talk.getByRole('status')).toContainText(why);
+  await expect(messages(page)).toContainText('It gets this message as soon as it runs again.');
+  await page.screenshot({ path: info.outputPath('lead-ended.png') });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(talk.getByRole('button', { name: 'Start it again' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(390);
+  await page.screenshot({ path: info.outputPath('lead-ended-phone.png') });
+  await talk.getByRole('button', { name: 'Start it again' }).click();
+  await expect(talk).not.toContainText('Its program ended');
+  await expect(messages(page)).toHaveCount(1);
+  await expect(messages(page)).not.toContainText('It gets this message');
+  await page.screenshot({ path: info.outputPath('lead-started-phone.png') });
+  expect(api.calls.filter((c) => c.startsWith('POST') && !c.endsWith('/read'))).toEqual(['POST /api/v1/sessions/shop-lead/start']);
+
+  api.sessions = [agent('shop-lead', { team: 'shop', live: false, coming_back: { state: 'stopped' }, chat: { state: 'stopped', why: 'Its program has ended.' } })];
+  api.news();
+  await expect(talk.getByRole('status')).toContainText('Its program has ended. Start it again');
+});
+
+test('while helpers work and the lead waits, its chat says so', async ({ page }, info) => {
+  const works = { team: 'shop', idle_seconds: 1, bytes_5m: 400 }, line = page.getByTestId('helpers-at-work');
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'shop-lead'));
+  await open(page);
+  await expect(messages(page).last()).toBeVisible();
+  await expect(line).toHaveCount(0); // the lead of another project works, and nobody here
+  api.sessions[1] = agent('tester', works);
+  api.news();
+  await expect(line).toHaveText('A helper is working on it.');
+  await expect(line).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('lead-helper.png') });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await row(page, 'Shall I put it online?').click();
+  await expect(line).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('lead-helper-phone.png') });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  api.sessions[2] = agent('writer', works);
+  api.news();
+  await expect(line).toHaveText('2 helpers are working on it.');
+  api.sessions[0] = agent('shop-lead', { ...works, plan: { goal: 'x' } });
+  api.news();
+  await expect(page.getByTestId('at-work')).toHaveText('Working on it');
+  await expect(line).toHaveCount(0);
+  api.sessions[0] = agent('shop-lead', { team: 'shop', plan: { goal: 'x' } });
+  api.news();
+  await line.click();
+  await expect(tab(page, 'Agents')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.term-pane[data-agent="tester"]')).toBeVisible();
+});
+
 test('a phone shows the list or one conversation', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await open(page);

@@ -44,6 +44,7 @@ func (h *talkers) stores() {
 	h.deliverer.SetTaskStore(h.store.Tasks(), "daemon")
 	h.deliverer.OnMessage(RememberMembers(h.rt, h.store.Channels()))
 	h.rt.OnAnswer(KeepAnswers(h.rt, h.store.Channels()))
+	h.rt.OnStartedAgain(h.deliverer.SendMissed)
 	h.person.ChannelStore, h.person.TaskStore, h.person.Deliverer = h.store.Channels(), h.store.Tasks(), h.deliverer
 }
 

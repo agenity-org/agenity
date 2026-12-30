@@ -460,6 +460,35 @@ func (d *A2ADeliverer) SentSince(name string, since time.Time) (all []SentMessag
 	return all
 }
 
+// SendMissed gives an agent what the person wrote to it since a time and it never got, the
+// oldest first; see Runtime.OnStartedAgain. Each stays the message that it was, so it stands
+// in the chat once, and one that was sent is not sent again.
+func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
+	if d.taskStore == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := d.taskStore.List(ctx, persistence.TaskListOpts{RunnerSID: d.runnerSID, State: string(a2a.TaskStateFailed), Newest: true, Limit: 200})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[a2a] what %s has missed cannot be read: %v\n", name, err)
+	}
+	for _, row := range slices.Backward(rows) {
+		var saved a2a.SavedMessage
+		var was a2a.Task
+		if row.CreatedAt.Before(since) || json.Unmarshal(row.InputBlob, &saved) != nil || saved.ContextID != name || !IsPerson(saved.From) ||
+			json.Unmarshal(row.OutputBlob, &was) != nil || was.Status.State != a2a.TaskStateFailed { // else it got there, and the work on it failed
+			continue
+		}
+		msg := saved.Message
+		msg.TaskID, msg.Talk = row.ID, saved.Talk
+		if _, err := d.Deliver(ctx, msg); err != nil {
+			fmt.Fprintf(os.Stderr, "[a2a] %s has missed a message again: %v\n", name, err)
+			return
+		}
+	}
+}
+
 // submitSequenceFor returns the flavor's submit byte sequence; falls
 // back to the default CR when the catalog lookup fails (e.g. an agent
 // slug introduced after the catalog was loaded).

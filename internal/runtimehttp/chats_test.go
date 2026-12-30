@@ -168,6 +168,48 @@ func TestTheListOfTheChats(t *testing.T) {
 	}
 }
 
+// An agent whose program ended is no dead end: its chat says why it does not answer, it can be
+// started there, and it hears by itself, once, what the person wrote meanwhile.
+func TestTheChatWithAnAgentWhoseProgramEnded(t *testing.T) {
+	h := lasting(t)
+	h.adds("ann", "one")
+	h.fails("ann")
+	is := func(ended bool, line string, later bool) {
+		t.Helper()
+		_, by := h.list()
+		if a := by["ann"]; ended && (a.State != "ended" || a.Why != "Its program ended soon after it was started.") || !ended && (a.State == "ended" || a.Why != "") {
+			t.Errorf("it has ended: %v, and the list says %q and %q", ended, a.State, a.Why)
+		}
+		var got struct {
+			Messages []struct{ Later bool }
+		}
+		h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
+		if len(got.Messages) != 1 || got.Messages[0].Later != later {
+			t.Errorf("the message waits for the next start: %+v, want %v", got.Messages, later)
+		}
+		h.chats(map[string][]string{"ann": {line}})
+	}
+	call := func(what string, code int) {
+		t.Helper()
+		if rec := h.ask(h.person.sessionByName, http.MethodPost, "/api/v1/sessions/ann/"+what, nil); rec.Code != code {
+			t.Fatalf("%s: %d %s", what, rec.Code, rec.Body)
+		}
+	}
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Make a page"}, 201, nil)
+	is(true, "I (missed): Make a page", true)
+	call("start", 200)
+	is(false, "I: Make a page", false)
+	h.fails("ann")
+	is(true, "I: Make a page", false)
+	call("start-fresh", 200)
+	call("start", 400) // it runs
+
+	call("stop", 200)
+	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "And now?"}, 201, nil)
+	call("start", 200)
+	h.chats(map[string][]string{"ann": {"I: Make a page", "I (missed): And now?"}}) // whoever stops one knows that it hears nothing
+}
+
 // The page hears of them on the stream that it has open anyway.
 func TestTheNewsOfTheChatsComeWithTheEvents(t *testing.T) {
 	h := newTalkers(t)
