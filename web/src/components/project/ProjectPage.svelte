@@ -14,6 +14,7 @@
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
   import { atWork } from '../../lib/lifecycle.js';
+  import { calledBy, several } from '../../lib/people.svelte.js';
   import { costs, progress } from '../../lib/progress.js';
 
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
@@ -90,6 +91,7 @@
       {#if part === 'overview'}
         {#if who}
           {#if who.goal}<p class="goal">{who.goal}</p>{/if}
+          {#if several() && lead?.plan?.state === 'approved'}<p class="yes" data-testid="whose-yes">{calledBy(lead.plan.by)} said yes to the plan{lead.plan.at ? ` on ${new Date(lead.plan.at).toLocaleString([], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}` : ''}.</p>{/if}
           <dl>
             <div><dt>{p?.unit === 'points' ? `Points done, ${p.ready} of ${p.tickets} tickets` : 'Tickets done'}</dt><dd>{p ? `${p.done} of ${p.all}` : '…'}</dd></div>
             <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
@@ -138,6 +140,7 @@
   dt { font-size: 0.82rem; color: var(--calm-fg-muted); }
   dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
   .undone { margin: 0.8rem 0 0; }
+  .yes { margin: 0 0 1rem; font-size: 0.86rem; color: var(--calm-fg-muted); }
   .works { margin: 0; padding: 0; list-style: none; }
   .works li { padding: 0.35rem 0; border-bottom: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   .works a { color: inherit; }

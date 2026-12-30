@@ -27,6 +27,7 @@
   let claude = $state([]); // the subscriptions, also the plans of other makers: those have a maker
   let handOver = $state(true); // agents hand over to the next subscription by themselves
   let known = $state(false);
+  let owners = $state({}); // the names of the others who have connected one, by its ID
   let error = $state('');
   let news = $state('');
 
@@ -43,7 +44,7 @@
     }
   }
   $effect(() => { load(); });
-  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; }
+  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; owners = c.owners || {}; }
   // How full a subscription is changes while agents work.
   const look = () => ask('/claude-accounts').then(take).catch(() => {});
   $effect(() => { const every = setInterval(look, 30000); return () => clearInterval(every); });
@@ -96,7 +97,8 @@
         },
       })),
       ...ofInstallation(register).filter((a) => !known.has(a.id)).map((a) => ({ id: a.id, name: a.provider_label, installation: true })),
-    ].map((row) => (row.about === row.name ? { ...row, about: '' } : row));
+    ].map((row) => (row.about === row.name ? { ...row, about: '' } : row))
+      .map((row) => { const of = owners[row.id] || vault.find((v) => v.id === row.id)?.owner; return of ? { ...row, about: [row.about, `connected by ${of}`].filter(Boolean).join(', ') } : row; });
   });
 
   const sources = $derived(register.providers

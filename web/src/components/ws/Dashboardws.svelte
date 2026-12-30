@@ -17,6 +17,8 @@
   import PhoneTabs from './PhoneTabs.svelte';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
+  import WsComeIn from './WsComeIn.svelte';
+  import { clearLink, forgetPeople, linkHere, loadPeople, people } from '../../lib/people.svelte.js';
   import WsAloud from './WsAloud.svelte';
   import WsItself from './WsItself.svelte';
   import WsItselfModel from './WsItselfModel.svelte';
@@ -35,7 +37,7 @@
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { choose, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { choose, forgetChats, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
   import { theseAreHere, want } from '../../lib/work.svelte.js';
 
   let version = $state(''); // of the daemon
@@ -107,6 +109,8 @@
   let takesToken = $state(null);
   let waits = $state('');      // why the page has not begun yet
   let needLogin = $state(false);
+  let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
+  let leaves = $state(false); // the menu asks whether they really want to sign out
   let refused = $state('');    // what to do when a gate in front refuses, in the middle
   let rebuilds = $state(0);    // of the panes, after that
   let notice = $state('');
@@ -312,6 +316,7 @@
     refresh();
     startEventStream();
     endChats = watchChats();
+    loadPeople().catch(() => {}); // the settings say why
     pollIv = setInterval(refresh, 2500);
   }
   function stopLiveLoop() {
@@ -955,6 +960,8 @@
     version = (h.version || '').replace(/^(?=\d)/, 'v');
     return auth;
   }
+  // With "none" it asks nobody, and with "oidc" the gate in front brings what it asks for.
+  const takes = (auth) => auth !== 'none' && auth !== 'oidc';
   // Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
   async function keepIfTaken(limit, t) {
     let headers;
@@ -970,7 +977,7 @@
     const t = loginInput.trim();
     if (!t) { loginError = 'paste the sign-in token'; return; }
     try {
-      takesToken = (await askAuth(30_000)) !== 'none'; // it can run in the other mode by now
+      takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
       loginError = takesToken ? await keepIfTaken(30_000, t) : '';
     } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return; }
     if (loginError || !takesToken) keepToken('');
@@ -986,12 +993,29 @@
       else applyServerDefaultForNewUser();
     }
   }
+  // Who came in with a link has a session, which ends here. They need another link to come back.
+  const hasSession = () => people().how === 'link' && !people().token;
   function signOut() {
-    menuOpen = false;
+    menuOpen = leaves = false;
+    if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
     keepToken('');
     stopLiveLoop();
+    forgetPeople(); forgetChats(); events = []; // the next one who signs in here can be somebody else
     needLogin = true;
   }
+  /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
+  function cameIn(token) {
+    keepToken(token);
+    if (getToken() !== token) return 'This browser keeps no data for this page, so you cannot sign in.';
+    clearLink();
+    location.reload();
+    return '';
+  }
+  function stays() {
+    clearLink(); comesIn = null;
+    if (signedIn()) startLiveLoop(); else needLogin = true;
+  }
+  const onHash = () => { if (linkHere() && takesToken) location.reload(); }; // a link that is opened where the page is already
 
   // ---------------- context menus (#6) ----------------
   function openWsMenu(w, x, y) {
@@ -1301,12 +1325,12 @@
     let again;
     let limit = 5000;
     async function ask() {
-      let takes;
+      let asks;
       let wrong = '';
       try {
-        takes = (await askAuth(limit)) !== 'none';
+        asks = takes(await askAuth(limit));
         const t = new URL(location.href).searchParams.get('token');
-        if (takes && t) wrong = await keepIfTaken(limit, t);
+        if (asks && t) wrong = await keepIfTaken(limit, t);
       } catch (e) {
         if (left) return;
         waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
@@ -1314,7 +1338,7 @@
         again = setTimeout(ask, 2500);
         return;
       }
-      if (!left) begin(takes, wrong);
+      if (!left) begin(asks, wrong);
     }
     ask();
 
@@ -1326,14 +1350,15 @@
       window.visualViewport?.removeEventListener('scroll', fitPhone);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('click', onGlobalClick);
+      window.removeEventListener('hashchange', onHash);
       stopLiveLoop();
     };
   });
 
   // Runs once, when the daemon has said whether it takes a token. Nothing else is asked
   // of it before that. `wrong` is what is wrong with the token of the address.
-  function begin(takes, wrong) {
-    takesToken = takes;
+  function begin(asks, wrong) {
+    takesToken = asks;
     // Where none is taken none is kept, also not an old one: what is stored goes into the
     // addresses of the streams and terminals.
     if (!takesToken) keepToken('');
@@ -1381,9 +1406,12 @@
     window.visualViewport?.addEventListener('scroll', fitPhone);
     window.addEventListener('keydown', onKey);
     window.addEventListener('click', onGlobalClick);
+    window.addEventListener('hashchange', onHash);
 
     // Start polling + EventSource, or show the login screen; doLogin() starts the
     // live loop on success.
+    if (takesToken) comesIn = linkHere(); else clearLink();
+    if (comesIn) return;
     if (signedIn()) startLiveLoop();
     else { needLogin = true; loginError = wrong; }
   }
@@ -1417,12 +1445,14 @@
       <span class="first-mark"><i><Icon name="wave" size={18} /></i>Agenity</span>
       {#if waits}<p role="status">{waits}</p><button class="again" onclick={() => location.reload()}>Load again</button>{/if}
     </div>
+  {:else if comesIn}
+    <WsComeIn link={comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
   {:else if needLogin}
     <div class="login">
       <div class="login-card">
         <div class="first-mark"><i><Icon name="wave" size={18} /></i>Agenity</div>
         <h1>Welcome back</h1>
-        <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is.</p>
+        <p>Paste the sign-in token. It is in the file <code>auth.printed</code>; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.</p>
         <textarea bind:value={loginInput} rows="3" placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
         {#if loginError}<div class="login-err">{loginError}</div>{/if}
         <button class="login-btn" onclick={doLogin}>Enter</button>
@@ -1430,7 +1460,7 @@
     </div>
   {:else}
     {#snippet menu(others)}
-      <div class="user-menu" role="menu" tabindex="-1" onclick={(e) => { if (savingView) e.stopPropagation(); }} onkeydown={() => {}}>
+      <div class="user-menu" role="menu" tabindex="-1" onclick={(e) => { if (savingView || leaves) e.stopPropagation(); }} onkeydown={() => {}}>
         {#each others as w (w.id)}<button class="um-item" class:now={w.id === activeId} role="menuitem" onclick={() => selectWorkspace(w.id)}><Icon name={T.kindOf(w)} />{w.name}</button>{/each}
         {#if tight}
           <div class="um-sep"></div>
@@ -1464,7 +1494,12 @@
           <button class="um-item" role="menuitem" onclick={(e) => { e.stopPropagation(); beginSaveView(); }}><Icon name="plus" />Save this one</button>
         {/if}
         <button class="um-item" role="menuitem" onclick={usualViews}><Icon name="reload" />The usual views</button>
-        {#if takesToken}<div class="um-sep"></div><button class="um-item danger" role="menuitem" onclick={signOut}><Icon name="out" />Sign out</button>{/if}
+        {#if takesToken}<div class="um-sep"></div>
+          {#if leaves}<p class="um-says">You need a new link to come in again.</p>
+            <button class="um-item danger" role="menuitem" onclick={signOut}><Icon name="out" />Sign out all the same</button>
+            <button class="um-item" role="menuitem" onclick={() => (leaves = false)}><Icon name="back" />Stay</button>
+          {:else}<button class="um-item danger" role="menuitem" onclick={(e) => { if (hasSession()) { e.stopPropagation(); leaves = true; } else signOut(); }}><Icon name="out" />Sign out</button>{/if}
+        {/if}
         {#if version}<div class="um-foot">Agenity {version}</div>{/if}
       </div>
     {/snippet}
@@ -1672,6 +1707,7 @@
   .um-item.now { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
   .um-item :global(.icon) { color: var(--calm-fg-muted); }
   .um-item.danger :global(.icon) { color: inherit; }
+  .um-says { margin: 0; padding: 0.35rem 0.6rem 0.2rem; font-size: 0.8rem; color: var(--calm-fg-muted); }
   .um-foot { padding: 0.45rem 0.6rem 0.25rem; font-size: 0.72rem; color: var(--calm-fg-muted); }
   .view-save-row { display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.3rem 0.4rem; }
   .view-save-input { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; background: var(--calm-input); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 6px; font: inherit; font-size: 0.8rem; }

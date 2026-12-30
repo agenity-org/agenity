@@ -8,6 +8,9 @@
     onchanged() an agent has more money
 -->
 <script>
+  import { ask } from '../../lib/setup.js';
+  import { loadPeople, people } from '../../lib/people.svelte.js';
+
   let { sessions = [], onchanged } = $props();
 
   let waiting = $derived(sessions.filter((s) => s.plan?.state === 'waits'));
@@ -38,6 +41,9 @@
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
   }
 
+  // The daemon says it until they have read it, on whatever device.
+  async function hasReadIt() { try { await ask('/people/me', 'PATCH', { read: true }); } finally { await loadPeople().catch(() => {}); } }
+
   function open(s) {
     lead = s.name;
     shown = $state.snapshot(s.plan);
@@ -52,6 +58,13 @@
     else if (now.plan.at !== shown.at) shown = $state.snapshot(now.plan);
   });
 </script>
+
+{#if people().found}
+  <div class="plan-line" role="status" data-testid="found-line">
+    <span>You are the first who signed in here, so all from before is yours: the conversation with Agenity, the phones and the subscriptions. If that is wrong, tell whoever runs this Agenity before you go on.</span>
+    <button type="button" onclick={hasReadIt}>I have read it</button>
+  </div>
+{/if}
 
 {#each waiting as s (s.name)}
   <div class="plan-line" role="status" data-testid="plan-line">

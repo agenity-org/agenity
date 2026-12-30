@@ -45,6 +45,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
+| People: who they are, the links that let somebody in, their sessions; the check of a company's sign-in; who may call which route | `internal/people/`, `internal/auth/oidc.go`, `internal/runtimehttp/who_asks.go` | Built, tried with a stand-in for the sign-in of a company, not with a real one ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) |
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
@@ -314,10 +315,11 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
-| Until when the person has read each chat | `chats-read.json` | Yes |
+| Until when each person has read each chat | `chats-read.json` for the first person, `chats-read-<id>.json` for the others | Yes |
+| The people, whose each phone and subscription is, and the sums of their sessions and links | `people.json` | Yes, but for the sessions and links: of those only the sums |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | When Agenity ran last | `last-alive` | Yes |
-| The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
+| The sign-in token of the first person | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
@@ -376,16 +378,22 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 | Who | Shows | Reaches |
 |---|---|---|
-| A person, and their own programs | The sign-in token | The API with all terminals, and the tools |
+| The first person, and their own programs | The sign-in token | The API with all terminals, and the tools |
+| Another person | A session, which a link gave their browser once. Where a company signs people in: what its service has signed | The API with all terminals, but for what is only the first person's: to let people in and take them out, and the subscriptions of others. Not the tools |
+| A phone | The key that it got when it was connected | What the app shows, as the person who has connected it |
 | An agent | Its own credential | The tools that its role has, in its own name. The API does not take it |
 | A page of another website in the person's browser | | It does not have the token. In front of the dashboard's port a check also looks at which page asks (below) |
 | A member of a project from another Agenity | The key that it had when it joined | The project: see who is in it, write, ask for a ticket, hand in, leave. No API, no tools, no files. Its messages reach only the agent that leads the team of the project |
 | Anybody else on the hub | | Nothing, and no answer that says whether there is something |
 
-- **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. There is one for all people, without users or
-  roles, and it does not expire. To replace it, delete `auth.printed` and restart. The API (`/api/v1/`) asks for it. The dashboard's files,
-  `/healthz`, the agent cards under `/a2a/` and the public signing keys need none, and the address to which a Git server sends a person back
+- **The sign-in token** (`internal/auth/auth.go`, `cmd/run.go`). The first start makes it. It is the first person's, and it does not
+  expire. To replace it, delete `auth.printed` and restart.
+- **Who may call a route** stands in one table (`whoMay` in `internal/runtimehttp/who_asks.go`): everybody, a person, or only the first
+  person. A route without a line answers nobody, and a test walks all of them. Everybody may read the dashboard's files, `/healthz`, the agent
+  cards under `/a2a/` and the public signing keys, and use a link that lets them in. The address to which a Git server sends a person back
   checks the browser that began.
+- **Each person has their own conversation with Agenity itself** ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)). No route gives it to
+  anybody else. Everything else is common: whoever is let in reaches all projects, terminals and files here. There are no rights for each project.
 - **The credential of an agent** (`internal/runtime/credentials.go`). Every start makes a new one, and it ends with the agent. The agent
   gets it as `CHEPHERD_TOKEN`; the daemon keeps only its hash, in memory.
 - **What it opens follows from the role** that the agent has at the moment of the call (`internal/runtime/standing.go`). One table,
@@ -420,13 +428,14 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 | `CHEPHERD_AUTH_MODE` | What happens |
 |---|---|
-| `local` (default) | The API asks for the sign-in token |
+| `local` (default) | The API asks for the sign-in token, or for the session that somebody got with a link |
 | `none` | The API asks nobody. Only behind a sign-in gate of your own |
-| `oidc` (also the preset `enterprise`), or an unknown word | The daemon does not start and says what to do. `oidc` is not built |
+| `oidc` (also the preset `enterprise`) | The API asks for the ID token of the company's sign-in service, in `Authorization`, as a gate in front passes it on, and checks it itself. It needs `AGENITY_OIDC_ISSUER` and `AGENITY_OIDC_AUDIENCE`; `AGENITY_OIDC_KEYS_URL` is for a service that is reached at another address from here, and `AGENITY_FIRST_PERSON` names to whom everything from before belongs |
+| An unknown word | The daemon does not start and says what to do |
 
 With `none`, whoever reaches the dashboard's port can do all that a person can, an agent too. So the port must be reachable only through the
 gate. The tools still ask for an agent's credential. The [README](../README.md) says at which addresses the dashboard works then. Two rules
-hold only with `none`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
+hold only with `none` and `oidc`: at an https address a terminal opens only with a sign that the connection itself came over https, which can be the
 cookie `__Host-agenity-https` that the dashboard gets; and what asks a git host with a stored key, or reads many files, is open to
 programs ten times a minute.
 
@@ -596,7 +605,7 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | Vault file, not OpenBao | It works without a platform | Whoever reads the state folder reads the secrets |
 | Model calls go straight to the vendor | Claude Code signs in with a person's own plan | Every agent holds a sign-in or a key; nobody counts the use |
 | Agents in one Pod are not separated | It needs nothing of the cluster | **All agents of a workspace share one trust level**, also with the daemon. With `elsewhere.kubernetes.enabled` each has a Pod of its own |
-| The daemon has no company sign-in | `oidc` was started and not finished | One token, or a gate in front |
+| With a company, the daemon does not sign people in itself | A gate in front does it, and nobody has to sign in twice ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) | It checks the token of the sign-in service itself, on each request |
 | Python: `graphify`, `scripts/lean-coder.py`, `scripts/tool-coder.py` | They are older than the rule | The rule is about new code |
 | Logs are plain text; no metrics, no traces | Not done yet. `internal/ptyhost/server/metrics.go` exists and is not called | A prefix in brackets in the logs. `/healthz`: the version, the number of sessions, how the daemon is set up |
 

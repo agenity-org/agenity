@@ -29,7 +29,7 @@ Agenity: a token for another program is refused.
 **3. On a PC there is a list.** The one who has the sign-in token is the first person, and the token goes on working. They let somebody in with a link: a
 random code, good once and for a day, of which the file has only the sum. The browser that uses it gets a session of its own, which ends after 90 days without
 use, when the person signs out, and when they are taken out. The code stands behind the `#` of the address, which browsers send to nobody. There are no
-passwords.
+passwords. One more device of a person, and somebody who has signed out or was let back in, get a link of the same kind that is for this person.
 
 **4. All from before belongs to the first person.** On a PC that is whoever has the token. With a company it is whom `AGENITY_FIRST_PERSON` names, by the
 name that the issuer has for them (`sub`) or by an address that the issuer has checked. Without that setting it is the first one who signs in, and the page tells
@@ -44,14 +44,15 @@ place in that table some day; nothing of it is built.
 
 | | |
 |---|---|
-| A message, a yes or a no | who said it: in the message, in the plan, in the events |
+| A message, a yes or a no | who said it: in the message, in the plan, in the events. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
 | A phone | whose it is; it acts as this person and as nobody else |
 | A subscription | who connected it. All agents use it; only they and the first person change it or take it away |
 | The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route |
 
 **7. Agenity itself is one program, and talks to one person at a time.** It has one conversation and one memory of it. When somebody else writes, it finishes
 its answer and begins a new conversation, with what this person and it have said lately, and with nothing of anybody else's. So one person cannot ask it for
-the words of another one. The price is some seconds when two people talk to it in turns. A program for each person would cost the memory of one for each, all
+the words of another one. What agents write to Agenity while several people are here stands in a conversation of nobody, and what Agenity makes of it goes
+to the person for whom the agent works on it. The price is some seconds when two people talk to it in turns. A program for each person would cost the memory of one for each, all
 the time, and that is what small machines do not have ([0019](0019-agenity-is-an-agent-with-four-tools.md)).
 
 **8. Agents and phones keep their own ways in.** An agent has a credential of its own, for its tools. It is no person there, and cannot become one.

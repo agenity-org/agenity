@@ -105,7 +105,7 @@
     if (below) fresh = false;
   }
   // The news can bring a message before its own answer is here. Then it is in the rows already.
-  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && r.body === m.body && !m.before?.has(r.id)));
+  const arrived = (m) => rows?.some((r) => r.id === m.id || (m.waits && r.by_person && !r.by && r.body === m.body && !m.before?.has(r.id)));
   const all = $derived([...(rows || []), ...[...mine, ...said].filter((m) => !arrived(m)).sort((a, b) => (a.at < b.at ? -1 : 1))]);
   $effect(() => { shown; works; helpers.length; if (untrack(() => below)) toEnd(); });
 
@@ -113,7 +113,7 @@
   const AT_ONCE = 5 * 60 * 1000;
   const shown = $derived(all.map((m, i) => {
     const t = new Date(m.at), p = all[i - 1], q = all[i + 1];
-    const same = (o) => o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && Math.abs(new Date(o.at) - t) < AT_ONCE;
+    const same = (o) => o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && o.by === m.by && Math.abs(new Date(o.at) - t) < AT_ONCE;
     return { ...m, day: !p || new Date(p.at).toDateString() !== t.toDateString() ? dayOf(t) : '', first: !same(p), last: !same(q), time: t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
   }));
   function dayOf(t) {
@@ -166,8 +166,8 @@
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
-          <article class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
-            <span class="unseen">{m.by_person ? 'You' : title}:</span>
+          <article class:person={m.by_person} class:other={m.by} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
+            {#if m.by && m.first}<p class="by">{m.by}</p>{:else}<span class="unseen">{m.by_person ? m.by || 'You' : title}:</span>{/if}
             {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
             {#if m.unsent}
@@ -250,6 +250,8 @@
   .bubble { max-width: min(85%, 36rem); box-sizing: border-box; padding: 0.6rem 1rem; border-radius: 20px; background: color-mix(in srgb, var(--calm-accent) 17%, var(--calm-surface)); white-space: pre-wrap; overflow-wrap: anywhere; }
   .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
+  .other .bubble { background: var(--calm-surface-2); box-shadow: inset 0 0 0 1px var(--calm-border-strong); }
+  .by { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-fg-muted); }
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
   .kind.failure { color: var(--calm-danger-text); }
   .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }

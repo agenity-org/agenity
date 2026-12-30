@@ -13,6 +13,8 @@
   import WsSkills from './WsSkills.svelte';
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
   import WsPhones from './WsPhones.svelte';
+  import WsPeople from './WsPeople.svelte';
+  import { people, tellsApart } from '../../lib/people.svelte.js';
   import WsRoles from './WsRoles.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
@@ -80,6 +82,7 @@
     { title: 'What you have', items: [
       { id: 'accounts', label: 'Accounts', icon: 'person' },
       { id: 'phones', label: 'Phones', icon: 'phone' },
+      { id: 'people', label: 'People', icon: 'agents' },
       { id: 'costs', label: 'Costs and limits', icon: 'costs' },
     ] },
     { title: 'Your agents', items: [
@@ -99,13 +102,14 @@
       <nav class="nav-scroll" aria-label="Settings">
         {#each GROUPS as grp (grp.title)}
           <div class="nav-group">{grp.title}</div>
-          {#each grp.items as s (s.id)}
+          {#each grp.items.filter((s) => s.id !== 'people' || tellsApart()) as s (s.id)}
             <button class="nav-item {section === s.id ? 'active' : ''}" aria-current={section === s.id ? 'page' : undefined} onclick={() => { section = s.id; inside = true; }}>
               <Icon name={s.icon} />{s.label}<span class="go-in"><Icon name="next" size={16} /></span>
             </button>
           {/each}
         {/each}
       </nav>
+      {#if tellsApart() && people().me?.name}<p class="me" data-testid="me">Signed in as {people().me.shown}</p>{/if}
     </aside>
 
     <main class="settings-body">
@@ -195,6 +199,8 @@
         {/each}
       {:else if section === 'phones'}
         <WsPhones />
+      {:else if section === 'people'}
+        <WsPeople />
 
       {:else if section === 'costs'}
         <WsCosts />
@@ -212,6 +218,7 @@
 <style>
   .settings-overlay { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 2.5rem; background: color-mix(in srgb, #0b1220 42%, transparent); }
   .settings-card { width: 100%; max-width: 1040px; height: 100%; max-height: 800px; display: flex; overflow: hidden; border: 1px solid var(--calm-border); border-radius: 18px; background: var(--calm-surface); color: var(--calm-fg); box-shadow: var(--calm-shadow-lg); }
+  .me { margin: 0.8rem 0.6rem 0; font-size: 0.8rem; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
   .settings-nav { flex: 0 0 auto; width: 15rem; box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; padding: 1.3rem 0.8rem 1rem; background: var(--calm-surface-2); border-right: 1px solid var(--calm-border); }
   h1 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0 0.7rem 0.6rem; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
   h1 .x { display: none; }

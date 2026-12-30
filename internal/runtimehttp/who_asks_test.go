@@ -249,7 +249,7 @@ func TestWhatIsOpenEndsWithThePerson(t *testing.T) {
 	s, _, _ := bareServer(t)
 	comesIn := onAPC(t, s)
 	server := httptest.NewServer(s.Handler())
-	defer server.Close()
+	t.Cleanup(server.Close) // after what is open there is closed
 	token, id := comesIn("Grace")
 	stays, _ := comesIn("Alan")
 	stream := func(token string) *bufio.Reader {

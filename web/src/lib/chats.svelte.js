@@ -32,6 +32,9 @@ export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
+/** The person has signed out: the next one in this browser can be somebody else. */
+export const forgetChats = () => { all = null; git = ''; talks = 0; };
+
 const heard = new Set(), hasty = new Set();
 /** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
 export function onNews(call, { soon = false } = {}) {
