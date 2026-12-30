@@ -112,6 +112,12 @@ export async function standIn() {
     forYouNo: '', // why an answer does not go out
     shown: {} as Record<string, Record<string, string | Buffer>>, // the files of what there is to look at, by its ID
     kept: [] as any[], // for the person themselves
+    mine: [] as any[], // what they have said (docs/adr/0042), the newest first
+    minePlace: 'folder', // where the key of it lies
+    mineOff: false, // they speak off the record
+    mineNo: null as null | [number, string], // why nothing of it can be read or changed now
+    mineFinds: {} as Record<string, any>, // what a search in it answers, by the question
+    mineTakes: 0, // milliseconds until it answers
     roundLogs: {} as Record<string, string>, // of the checks after each push
     course: {} as Record<string, any>, // how it stood at each moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -146,7 +152,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url, noted: m.author === 'operator' && s.mine.some((x) => x.message === m.id) ? s.mine.filter((x) => x.message === m.id) : undefined }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {
@@ -439,12 +445,33 @@ export async function standIn() {
       if (s.forYouNo) return json({ error: s.forYouNo }, 422);
       if (item.ended) return json({ error: 'You have kept this already.', item }, 409);
       s.sent.push(body);
-      Object.assign(item, { ended: new Date().toISOString() }, { project: { how: 'kept', where: 'docs/kept/order.html', link: 'https://git.example.org/ada/shop/blob/main/docs/kept/order.html' }, me: { how: 'kept for me', where: 'in the folder /state/kept-for-me/1, on the computer where Agenity runs' }, nobody: { how: 'not kept' } }[body.for as string]);
-      if (body.for === 'me') s.kept.unshift({ ...item, kept: item.ended });
+      Object.assign(item, { ended: new Date().toISOString() }, { project: { how: 'kept', where: 'docs/kept/order.html', link: 'https://git.example.org/ada/shop/blob/main/docs/kept/order.html' }, me: { how: 'kept for me', where: '' }, nobody: { how: 'not kept' } }[body.for as string]);
+      if (body.for === 'me') s.kept.unshift({ ...item, kind: 'kept', noted: item.ended });
       s.news();
       return json({ item });
     }
-    if (path === '/api/v1/kept') return json({ kept: s.kept, folder: '/state/kept-for-me' });
+    if (path === '/api/v1/kept') return json({ kept: s.kept });
+    if (/^\/api\/v1\/mine(\/|$)/.test(path)) {
+      if (s.mineTakes) await new Promise((r) => setTimeout(r, s.mineTakes));
+      if (s.mineNo) return json({ error: s.mineNo[1] }, s.mineNo[0]);
+      const which = decodeURIComponent(path.split('/')[4] ?? ''), all = [...s.mine, ...s.kept], it = all.find((x) => x.id === which);
+      const repo = s.sessions.find((x) => x.team === body?.team && (x.repo_url || x.github_url));
+      const nowhere = { error: 'This project has no repository at a Git server, so nothing can hold only there. Say it for all your projects, or give the project a repository first.' };
+      const holds = body?.team ? { project: repo?.repo_url || repo?.github_url, team: body.team } : { project: undefined, team: undefined };
+      const receipt = (of: any[], copies: string) => ({ things: of.length, files: of.reduce((n, x) => n + (x.files?.length ?? 0), 0), stays: [...(of.some((x) => x.message) ? ['conversation'] : []), 'maker', copies] });
+      if (method !== 'GET') s.sent.push([method, path.replace('/api/v1/mine', ''), body]);
+      if (which === 'search') return json(s.mineFinds[query.get('q')!] ?? { results: [], near: [] });
+      if (which === 'along') { res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="agenity-mine-2027-01-06.zip"' }); return res.end('PK'); }
+      if (which === 'off-the-record') { s.mineOff = body.off; s.news(); return json({ off: s.mineOff }); }
+      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', off: s.mineOff });
+      if (body?.team && !repo) return json(nowhere, 422);
+      if (!which && method === 'POST') { s.mine.unshift({ id: `own-${s.mine.length + 1}`, kind: 'said', text: body.text, ...holds, at: new Date().toISOString(), noted: new Date().toISOString() }); return json(s.mine[0], 201); }
+      if (!which) { const r = receipt(all, 'sealed'); s.mine = []; s.kept = []; s.news(); return json(r); }
+      if (!it) return json({ error: 'There is nothing at this place that you can read.' }, 404);
+      if (method === 'DELETE') { s.mine = s.mine.filter((x) => x !== it); s.kept = s.kept.filter((x) => x !== it); s.news(); return json(receipt([it], 'copies')); }
+      Object.assign(it, body.team === undefined ? {} : holds, body.text ? { text: body.text } : {}, { changed: new Date().toISOString() });
+      return json(it);
+    }
     if (path.startsWith('/api/v1/kept/') && method === 'DELETE') { s.kept = s.kept.filter((k) => k.id !== path.split('/').at(-1)); s.news(); return json({ ok: true }); }
     const [, thing, does] = path.match(/^\/api\/v1\/for-you\/([^/]+)\/(answer|take-back)$/) ?? [];
     if (thing) {

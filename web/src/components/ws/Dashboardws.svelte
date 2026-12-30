@@ -145,7 +145,7 @@
         {:else if here.under.place === 'team'}<Team {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
         {:else if here.under.place === 'agent'}<Later is="agent" />
         {:else if here.under.place === 'watch'}<Later is="watch" {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
-        {:else if here.under.place === 'library'}<Library />
+        {:else if ['library', 'mine'].includes(here.under.place)}<Library />
         {:else if here.under.place === 'projects'}<Projects />
         {:else}<Later is="settings" section={here.under.place === 'settings' ? here.under.what : ''} />{/if}
       </main>

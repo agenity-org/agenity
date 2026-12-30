@@ -34,6 +34,7 @@
   import Look from '../home/Look.svelte';
   import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
+  import Noted from './Noted.svelte';
   import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
@@ -239,6 +240,7 @@
             {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
+            {#if m.by_person && !m.says && !m.waits}<Noted all={m.noted} body={m.body} onchanged={load} />{/if}
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">

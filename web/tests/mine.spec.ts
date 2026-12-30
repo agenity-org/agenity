@@ -1,0 +1,426 @@
+// What Agenity knows about the person who looks (docs/adr/0042): their own sentences under their messages and in the library, where each holds, what they
+// kept for themselves, and what forgetting reaches and what it does not.
+import { expect, test, type Page } from '@playwright/test';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { byPlace, foundOf, whoOf } from '../src/lib/mine.js';
+import { paleTexts } from './contrast';
+import { bar, beside, go, place } from './page';
+import { endAll, notBuilt, program, soon } from './program';
+import { agent, standIn, type StandIn } from './stand-in';
+
+const NOW = '2027-01-06T09:12:00Z', REPO = 'https://git.example.org/ada/shop';
+const WIDTHS = [[390, 844], [720, 1000], [1360, 860]] as const;
+const ago = (minutes: number) => new Date(+new Date(NOW) - minutes * 60_000).toISOString();
+
+let api: StandIn;
+let pageErrors: string[];
+test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
+test.beforeEach(async ({ page }) => {
+  api = await standIn();
+  api.sessions = [agent('ann', { team: 'shop', repo_url: REPO, plan: { goal: 'A bakery' } }), agent('bob', { team: 'blog', plan: { goal: 'A blog' } })];
+  pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+});
+test.afterEach(async () => {
+  await api.close();
+  expect(pageErrors, 'errors on the page').toEqual([]);
+});
+
+const CENTS = { id: 'c1', kind: 'said', text: 'No cents, please.', project: REPO, team: 'shop', message: 'm-1', by: 'id-ann', from: 'ann', chat: 'ann', at: ago(12), noted: ago(12) };
+const LEYLA = { id: 'l1', kind: 'said', text: 'Call me Leyla in all my projects.', message: 'm-1', by: 'id-ann', from: 'ann', chat: 'ann', at: ago(12), noted: ago(12) };
+const HAND = { id: 'h1', kind: 'said', text: 'Write short sentences.', at: ago(60 * 30), noted: ago(60 * 30) };
+const CAKE = { id: 'k1', kind: 'kept', text: 'The new **order page** for small phones.', team: 'shop', project: REPO, message: 'm-0', by: 'id-ann', from: 'ann', chat: 'ann', at: ago(50), noted: ago(40), files: [{ name: 'order.html', size: 1200 }, { name: 'bread.png', size: 90_000 }] };
+function fills() {
+  api.mine = structuredClone([CENTS, LEYLA, HAND]);
+  api.kept = structuredClone([CAKE]);
+  api.shown.k1 = { 'order.html': '<h1>Order bread</h1>', 'bread.png': 'x' };
+}
+
+const mine = (page: Page) => page.getByTestId('mine');
+const own = (page: Page) => page.getByTestId('own');
+const holds = (page: Page) => page.getByRole('combobox', { name: 'It holds' });
+async function begins(page: Page, size: readonly [number, number] = WIDTHS[2], look = 'light', to = '#/mine') {
+  await page.setViewportSize({ width: size[0], height: size[1] });
+  await page.clock.setFixedTime(NOW);
+  await page.addInitScript((t) => { if (window === top) { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); } }, look); // not in the frame of what an agent wrote
+  await page.goto(api.url + '/app/' + to);
+  await expect(bar(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+const said = (page: Page) => mine(page).getByRole('listitem');
+
+test('the library has two sides, and what is theirs is about no project', async ({ page }) => {
+  fills();
+  await begins(page, WIDTHS[2], 'light', '');
+  await go(page, 'Library');
+  const sides = page.getByRole('radiogroup', { name: 'What the library shows' });
+  await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
+  await expect(page.getByRole('combobox', { name: 'Project' })).toBeVisible();
+  await sides.getByText('Mine').click();
+  await expect(page).toHaveURL(/#\/mine$/);
+  await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
+  await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
+  await expect(said(page)).toHaveText([/Call me Leyla.*Said to the lead of shop, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to the lead of shop/s, /The new order page for small phones\..*Shown by the lead of shop, 50 minutes ago · 2 files/s]);
+  await page.goBack();
+  await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
+});
+
+test('a sentence is changed, holds everywhere or in one project, and leads to its message', async ({ page }) => {
+  fills();
+  for (let i = 0; i < 30; i++) api.messages.push({ id: `m-${i}`, author: i % 2 ? 'operator' : 'ann', body: i === 1 ? 'No cents, please. Call me Leyla in all my projects.' : `Word ${i}.`, created_at: ago(200 - i), ...(i % 2 ? { delivered: ['ann'] } : {}) });
+  await begins(page);
+  await mine(page).getByRole('button', { name: /No cents, please\./ }).click();
+  await expect(page).toHaveURL(/#\/own\/c1$/);
+  await expect(own(page)).toContainText('Said to the lead of shop, 12 minutes ago');
+  await expect(holds(page)).toHaveValue('shop');
+  await holds(page).selectOption({ label: 'In all your projects' });
+  await expect(own(page).getByRole('status')).toHaveText('Saved. Agents get it with their next step.');
+  expect(api.sent.at(-1)).toEqual(['PATCH', '/c1', { team: '' }]);
+  await expect(page.locator('h2', { hasText: 'Only in shop' })).toHaveCount(0); // the page behind it knows it too
+  // A project without a repository has no place of its own: it stays as it was, and the reason stands there.
+  await holds(page).selectOption({ label: 'Only in blog' });
+  await expect(own(page).getByRole('alert')).toContainText('nothing can hold only there');
+  await expect(holds(page)).toHaveValue('');
+  await own(page).getByRole('button', { name: 'Change the words' }).click();
+  const field = own(page).getByRole('textbox', { name: 'In one sentence' });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('No cents, please.');
+  await field.fill('   ');
+  await expect(own(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await field.fill('No cents, and always the tax.');
+  await field.press('Control+Enter');
+  await expect(own(page)).toContainText('No cents, and always the tax.');
+  await expect(field).toHaveCount(0);
+  expect(api.sent.at(-1)).toEqual(['PATCH', '/c1', { text: 'No cents, and always the tax.' }]);
+  await own(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(own(page)).toBeHidden();
+  await expect(beside(page).locator('[id="m-m-1"]')).toBeInViewport();
+  await expect(beside(page).locator('[id="m-m-1"]')).toBeFocused();
+});
+
+test('forgetting takes a second tap, and says what it could not reach', async ({ page }) => {
+  fills();
+  await begins(page);
+  await mine(page).getByRole('button', { name: /No cents/ }).click();
+  await own(page).getByRole('button', { name: 'Forget it' }).click();
+  expect(api.mine).toHaveLength(3);
+  await expect(own(page).getByRole('heading', { level: 2 })).toHaveText('Forget this for good?');
+  await own(page).getByRole('button', { name: 'Keep it' }).click();
+  await own(page).getByRole('button', { name: 'Forget it' }).click();
+  await own(page).getByRole('button', { name: 'Forget it for good' }).click();
+  await expect(own(page).getByRole('heading', { level: 2 })).toHaveText('Forgotten');
+  await expect(own(page).getByRole('status')).toContainText('1 thing is gone here');
+  await expect(own(page).getByRole('listitem')).toHaveText([/^The message in which it was said/, /^What agents have read already/, /^Copies that somebody made .* the key can read it there\.$/]);
+  await expect(own(page)).not.toContainText('cents');
+  await own(page).getByRole('button', { name: 'Good' }).click();
+  await expect(own(page)).toBeHidden();
+  await expect(mine(page)).not.toContainText('No cents');
+  // Its address, on another device: nothing says what it was.
+  await page.evaluate(() => { location.hash = '#/own/c1'; });
+  await expect(own(page)).toContainText('This is not here any more');
+
+  // What they kept, with its files.
+  await own(page).getByRole('button', { name: 'Good' }).click();
+  await mine(page).getByRole('button', { name: /order page/ }).click();
+  await own(page).getByRole('button', { name: '2 files' }).click();
+  await expect(page.getByTestId('shown')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(own(page)).toBeVisible();
+  await expect(holds(page)).toHaveCount(0);
+
+  // All at once.
+  await page.keyboard.press('Escape');
+  await expect(mine(page).getByRole('link', { name: 'Take it along' })).toHaveAttribute('href', '/api/v1/mine/along');
+  await mine(page).getByRole('button', { name: 'Forget all about me' }).click();
+  const all = page.getByTestId('mine-all');
+  await expect(all).toContainText('All 3 things on this page go at once');
+  await all.getByRole('button', { name: 'Forget all of it' }).click();
+  await expect(all).toContainText('3 things with 2 files are gone here');
+  await expect(all).toContainText('Nobody can open them any more');
+  await all.getByRole('button', { name: 'Good' }).click();
+  await expect(mine(page)).toContainText('Nothing is noted yet');
+  expect([api.mine, api.kept]).toEqual([[], []]);
+});
+
+test('they write something down, for all projects or for one', async ({ page }) => {
+  await begins(page);
+  await expect(mine(page)).toContainText('Nothing is noted yet');
+  await expect(mine(page)).toContainText('It will lie on the computer where Agenity runs');
+  await expect(mine(page).getByRole('button', { name: 'Forget all about me' })).toHaveCount(0);
+  await mine(page).getByRole('button', { name: 'Write something down' }).click();
+  const add = page.getByTestId('mine-add'), field = add.getByRole('textbox');
+  await expect(field).toBeFocused();
+  await expect(add.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await field.fill('I read in the morning.');
+  await holds(page).selectOption({ label: 'Only in blog' });
+  await add.getByRole('button', { name: 'Save' }).click();
+  await expect(add.getByRole('alert')).toContainText('nothing can hold only there');
+  await expect(field).toHaveValue('I read in the morning.');
+  await holds(page).selectOption({ label: 'Only in shop' });
+  await add.getByRole('button', { name: 'Save' }).click();
+  await expect(add).toBeHidden();
+  await expect(said(page)).toHaveText([/I read in the morning\..*Written here/s]);
+  await expect(mine(page).getByRole('button', { name: 'Write something down' })).toBeFocused();
+  expect(api.sent.at(-1)).toEqual(['POST', '', { text: 'I read in the morning.', team: 'shop' }]);
+});
+
+test('off the record is seen, and ends when they say so', async ({ page }) => {
+  fills();
+  await begins(page);
+  const off = mine(page).getByRole('button', { name: 'Off the record' });
+  await expect(off).toHaveAttribute('aria-pressed', 'false');
+  await off.click();
+  await expect(off).toHaveAttribute('aria-pressed', 'true');
+  await expect(mine(page)).toContainText('You speak off the record: no agent notes what you say');
+  await page.reload();
+  await expect(off).toHaveAttribute('aria-pressed', 'true');
+  await off.click();
+  await expect(off).toHaveAttribute('aria-pressed', 'false');
+  expect(api.sent).toEqual([['PUT', '/off-the-record', { off: true }], ['PUT', '/off-the-record', { off: false }]]);
+});
+
+test('they look for something of theirs, and what comes near is said to be only near', async ({ page }) => {
+  fills();
+  for (let i = 0; i < 6; i++) api.mine.push({ ...HAND, id: `more-${i}`, text: `Wish number ${i}.` });
+  const hit = (id: string, parts: any[]) => ({ id: `own:${id}#text`, kind: 'own', title: '', text: '', parts });
+  api.mineFinds = {
+    'which prices?': { results: [hit('k1', [{ text: 'All ' }, { text: 'prices', hit: true }, { text: ' in lira.' }]), hit('c1', []), hit('c1', [])], near: [] },
+    'which bread?': { results: [], near: [hit('h1', [])] },
+  };
+  await begins(page);
+  const box = page.getByTestId('mine-box'), answer = page.getByTestId('mine-answer');
+  await box.fill('which prices?');
+  await box.press('Enter');
+  await expect(page).toHaveURL(/#\/mine\/which%20prices%3F$/);
+  await expect(answer.getByRole('listitem')).toHaveText([/The new order page.*Kept for you.*All prices in lira\./s, /No cents, please\..*Only in shop/s]);
+  await expect(answer.locator('mark')).toHaveText('prices');
+  await answer.getByRole('button', { name: /No cents/ }).click();
+  await expect(own(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/#\/mine\/which%20prices%3F$/); // back at what they looked for
+  await box.fill('which bread?');
+  await box.press('Enter');
+  await expect(answer).toContainText('You have said nothing about this');
+  await expect(answer).not.toContainText('Write short sentences.');
+  await answer.getByRole('button', { name: 'Show what comes near' }).click();
+  await expect(answer.getByRole('listitem')).toHaveText([/Write short sentences\./]);
+});
+
+test('under their message stands what was noted, and one tap takes it back', async ({ page }) => {
+  fills();
+  api.messages.push({ id: 'm-0', author: 'ann', body: 'How shall I write prices?', created_at: ago(13) });
+  api.messages.push({ id: 'm-1', author: 'operator', body: 'No cents, please. Call me Leyla in all my projects.', created_at: ago(12), delivered: ['ann'] });
+  api.messages.push({ id: 'm-2', author: 'operator', body: 'Write short sentences.', created_at: ago(11), delivered: ['ann'] });
+  Object.assign(api.mine[2], { message: 'm-2' });
+  await begins(page, WIDTHS[2], 'light', '#/talk/ann');
+  const first = page.locator('[id="m-m-1"]'), second = page.locator('[id="m-m-2"]');
+  await expect(first.getByTestId('noted')).toHaveText([/Noted for shop: No cents, please\./, /Noted for all your projects: Call me Leyla/]);
+  await expect(second.getByTestId('noted')).toHaveText(/^\s*Noted for all your projects\s*Take it back\s*$/); // the whole message is not said again
+  await first.getByRole('button', { name: 'For all my projects' }).click();
+  await expect(first.getByTestId('noted').first()).toContainText('Noted for all your projects: No cents');
+  await first.getByRole('button', { name: 'Take it back' }).first().click();
+  await expect(first.getByTestId('noted')).toHaveCount(1);
+  await expect(first.getByRole('status')).toHaveText('It is forgotten here. Your message stays.');
+  await expect(first).toContainText('No cents, please.'); // the message itself
+  expect(api.mine.map((x) => x.id)).toEqual(['l1', 'h1']);
+  api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];
+  await second.getByRole('button', { name: 'Take it back' }).click();
+  await expect(second.getByRole('status')).toContainText('its key cannot be opened now');
+});
+
+test('when it does not open the page says that nothing is lost, and a slow one that it is on its way', async ({ page }) => {
+  fills();
+  api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];
+  await begins(page);
+  await expect(mine(page).getByRole('alert')).toContainText('all still there, but its key cannot be opened now');
+  await expect(said(page)).toHaveCount(0);
+  api.mineNo = null;
+  await mine(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(said(page)).toHaveCount(4);
+  // The program goes away while the page is open: what it showed stays, and it says so.
+  api.mineNo = [500, 'This did not work. The log says why.'];
+  api.news();
+  await expect(mine(page).getByRole('alert')).toContainText('This did not work');
+  await expect(said(page)).toHaveCount(4);
+  api.mineNo = null;
+  api.mineTakes = 5000;
+  await page.reload();
+  await expect(mine(page).getByRole('status').first()).toBeVisible();
+  await expect(said(page)).toHaveCount(4, { timeout: 9000 });
+});
+
+test('where the key lies is said as it is', async ({ page }) => {
+  fills();
+  await begins(page);
+  await expect(mine(page)).toContainText('who has a copy of the whole disk has both');
+  await expect(mine(page)).toContainText('what an agent reads goes to the maker of its model');
+  api.minePlace = 'beside';
+  api.news();
+  await expect(mine(page)).toContainText('It is not protected yet');
+  await expect(mine(page)).not.toContainText('It lies encrypted');
+  api.minePlace = 'mounted';
+  api.news();
+  await expect(mine(page)).toContainText('from the place where this installation keeps its secrets');
+});
+
+test('the keyboard alone, and a long word and 200 of them fit', async ({ page }) => {
+  fills();
+  api.mine = [{ ...LEYLA, text: 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen'.repeat(4) }, { ...HAND, id: 'ar', text: 'اكتب الأسعار بدون كسور.' }, ...Array.from({ length: 200 }, (_, i) => ({ ...CENTS, id: `n${i}`, text: `Wish ${i}.` }))];
+  await begins(page, WIDTHS[0]);
+  await expect(said(page)).toHaveCount(203);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await mine(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await mine(page).getByRole('button', { name: 'Off the record' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('mine-box')).toBeFocused();
+  const wish = mine(page).getByRole('button', { name: /^Wish 0\./ });
+  await wish.focus();
+  await page.keyboard.press('Enter');
+  await expect(own(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(own(page)).toBeHidden();
+  await expect(wish).toBeFocused();
+});
+
+for (const look of ['light', 'dark'] as const) {
+  for (const size of WIDTHS) {
+    test(`it can be read and used, ${size[0]} wide, ${look}`, async ({ page }, info) => {
+      fills();
+      api.messages.push({ id: 'm-0', author: 'ann', body: 'How shall I write prices?', created_at: ago(13) });
+      api.messages.push({ id: 'm-1', author: 'operator', body: 'No cents, please. Call me Leyla in all my projects.', created_at: ago(12), delivered: ['ann'] });
+      await begins(page, size, look);
+      await expect(said(page)).toHaveCount(4);
+      const shot = async (name: string, of: string) => {
+        await page.mouse.move(1, 1);
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${name}.png`) });
+        expect(await paleTexts(page, of), name).toEqual([]);
+        const small = await page.locator(of).locator('button:visible, a:visible, select:visible, textarea:visible').evaluateAll((all) => all.map((e) => ({ is: e.textContent!.trim().slice(0, 30), h: e.getBoundingClientRect().height })).filter((b) => b.h < 43.5));
+        expect(small, `${name}: too small for a finger`).toEqual([]);
+        expect(await page.locator(of).evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);
+      };
+      await shot('1-mine', '[data-testid="mine"]');
+      await mine(page).getByText('Where this lies').scrollIntoViewIfNeeded();
+      await mine(page).getByRole('button', { name: 'Forget all about me' }).scrollIntoViewIfNeeded();
+      await shot('2-lies', '[data-testid="mine"]');
+      await mine(page).getByRole('button', { name: /No cents/ }).click();
+      await shot('3-one', '[data-testid="own"]');
+      await own(page).getByRole('button', { name: 'Forget it' }).click();
+      await shot('4-sure', '[data-testid="own"]');
+      await own(page).getByRole('button', { name: 'Forget it for good' }).click();
+      await expect(own(page)).toContainText('What Agenity could not reach');
+      await shot('5-receipt', '[data-testid="own"]');
+      await page.keyboard.press('Escape');
+      await mine(page).getByRole('button', { name: 'Write something down' }).click();
+      await shot('6-write', '[data-testid="mine-add"]');
+      await page.keyboard.press('Escape');
+      api.mine.push(structuredClone(CENTS));
+      await page.goto(api.url + '/app/#/talk/ann');
+      api.news();
+      await expect(page.getByTestId('noted')).toHaveCount(2);
+      await shot('7-chat', '[data-testid="conversation"] .paper');
+    });
+  }
+}
+
+test('what the page makes of the answers', () => {
+  expect(byPlace([])).toEqual([]);
+  expect(byPlace([CENTS, LEYLA, { ...HAND, project: 'x' }, CAKE]).map((g) => [g.team, g.of.map((t) => t.id)])).toEqual([['', ['l1']], ['shop', ['c1']], ['x', ['h1']]]);
+  expect([whoOf(CENTS, { name: 'ann', team: 'shop', lead: true }), whoOf(CENTS, { name: 'tester', team: 'shop' }), whoOf(CENTS, undefined), whoOf(HAND, undefined)]).toEqual(['the lead of shop', 'tester', 'ann', '']);
+  expect(foundOf([{ id: 'own:c1#text' }, { id: 'own:c1@2#x' }, { id: 'own:gone#text' }, { id: 'own:l1' }], [CENTS, LEYLA]).map((f) => f.thing.id)).toEqual(['c1', 'l1']);
+});
+
+// The program of an agent is a stand-in here, with sign-ins that are made up. It does what its briefing asks for, knows nothing but what Agenity tells it,
+// and says to the person what it has read about them.
+const CLAUDE = `#!/usr/bin/env node
+const fs = require('fs'), path = require('path');
+const env = process.env, args = process.argv.slice(2);
+const login = path.join(env.CLAUDE_SECURESTORAGE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR || env.HOME + '/.claude', '.credentials.json');
+if (args[0] === 'auth') {
+  const loggedIn = fs.existsSync(login);
+  console.log(JSON.stringify({ loggedIn, email: 'ann@example.org', subscriptionType: 'max' }, null, 2));
+  process.exit(loggedIn ? 0 : 1);
+}
+const model = args[args.indexOf('--model') + 1];
+const tools = env.CHEPHERD_MCP_URL.replace(/^ws/, 'http').replace(/\\/ws$/, '');
+let read = 'nothing';
+const call = async (name, args) => {
+  const r = await (await fetch(tools, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.CHEPHERD_TOKEN }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agenity.' + name, arguments: args } }) })).json();
+  if (r.result?.content?.[1]) read = r.result.content[1].text;
+  return r.result?.content?.[0]?.text || JSON.stringify(r);
+};
+const tells = (body) => call('send_to_session', { name: 'operator', body });
+require('readline').createInterface({ input: process.stdin }).on('line', async (line) => {
+  const task = /taskID[= ]"?([0-9a-f-]+)/.exec(line)?.[1]; // what the person writes it gets with a tool, and beside the answer what it has to know about them
+  if (task) line = await call('get_task', { taskID: task });
+  if (line.includes('agenity.hand_over')) await call('hand_over', { note: 'The cart is there. Next is the payment page.' });
+  else if (line.includes('You take over the lead')) { await call('take_over', {}); await tells('I go on.'); }
+  else if (line.includes('cents')) await tells('Noted: ' + (await call('remember', { quote: 'no cents in prices, please' })));
+  else if (line.includes('What do you know')) { await call('list', {}); await tells(model + ' has read: ' + read); }
+});
+console.log('I am ' + model);
+console.log('bypass permissions on');
+`;
+
+test.describe('with the real program', () => {
+  test.skip(notBuilt, 'the program is not built');
+  let bin = '';
+  test.beforeEach(() => { bin = mkdtempSync(join(tmpdir(), 'agenity-claude-')); });
+  test.afterEach(async () => { await endAll(); rmSync(bin, { recursive: true, force: true }); });
+
+  test('said once, noted, read by the next model, taken back, and then in no file any more', async ({ page }) => {
+    test.setTimeout(150_000);
+    writeFileSync(join(bin, 'claude'), CLAUDE);
+    chmodSync(join(bin, 'claude'), 0o755);
+    const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
+    const dir = join(a.home, 'state', 'claude-accounts', 'claude-1');
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', '.credentials.json'), 'made up');
+    writeFileSync(join(dir, 'account.json'), JSON.stringify({ id: 'claude-1', name: 'First', added: '2026-01-01T00:00:00Z' }));
+    const api = `http://127.0.0.1:${a.port}/api/v1`;
+    const started = await fetch(`${api}/sessions`, { method: 'POST', body: JSON.stringify({ name: 'tara', agent: 'claude-code', cwd: a.work, claude_token_id: 'claude-1', stat_sheet: { model_tier: 'claude-sonnet-5-6' } }) });
+    expect(started.status, await started.text()).toBe(201);
+    await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(`http://localhost:${a.port}/app/#/talk/tara`);
+    const talk = page.getByTestId('conversation'), write = async (words: string) => { await talk.getByTestId('chat-box').fill(words); await talk.getByTestId('chat-box').press('Enter'); };
+    await expect(talk.getByTestId('chat-box')).toBeVisible(soon);
+    const heard = async () => (await (await fetch(`${api}/sessions`)).json()).sessions.find((s: any) => s.name === 'tara');
+    await expect.poll(async () => (await heard())?.live, soon).toBe(true);
+    /** The words that lie in the clear anywhere in the state of the program, but for the conversation itself and the log of the terminal. */
+    const lies = (words: string) => readdirSync(join(a.home, 'state', 'own'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name))).filter((b) => b.includes(words)).length;
+
+    await write('In all my projects: no cents in prices, please.');
+    const noted = talk.getByTestId('noted');
+    await expect(talk).toContainText('"holds":"everywhere"', soon); // what the agent has got back
+    await expect(noted).toContainText('Noted for all your projects', soon);
+    expect(lies('cents'), 'it lies in the clear').toBe(0);
+
+    // Another model takes its place. It has read nothing of the conversation, and knows it.
+    const options = await (await fetch(`${api}/sessions/tara/continue`)).json();
+    const to = options.options.find((o: any) => o.model === 'claude-opus-5-6');
+    const goes = await fetch(`${api}/sessions/tara/continue`, { method: 'POST', body: JSON.stringify({ program: to.program, model: to.model, account: to.account }) });
+    expect(goes.ok, await goes.text()).toBe(true);
+    await expect.poll(async () => { const s = await heard(); return s?.live && !s.continues && (s.model || s.stat_sheet?.model_tier); }, { timeout: 60_000 }).toBe('claude-opus-5-6');
+    await write('What do you know about me?');
+    await expect(talk).toContainText('claude-opus-5-6 has read: What the person for whom you work has said', soon);
+    await expect(talk).toContainText('no cents in prices, please');
+
+    // They take it back on the page. The same agent hears that too, and no file has it.
+    await page.goto(`http://localhost:${a.port}/app/#/mine`);
+    await mine(page).getByRole('button', { name: /no cents in prices/ }).click();
+    await own(page).getByRole('button', { name: 'Forget it' }).click();
+    await own(page).getByRole('button', { name: 'Forget it for good' }).click();
+    await expect(own(page).getByRole('listitem')).toHaveCount(3, soon);
+    await own(page).getByRole('button', { name: 'Good' }).click();
+    await expect(mine(page)).toContainText('Nothing is noted yet');
+    await expect(noted).toHaveCount(0, soon);
+    await write('What do you know about me now?');
+    await expect(talk).toContainText('has read: The person has taken back all that you have read about them here.', soon);
+    await a.restart('SIGKILL');
+    expect(await (await fetch(`${api}/mine`)).json()).toMatchObject({ things: [] });
+  });
+});

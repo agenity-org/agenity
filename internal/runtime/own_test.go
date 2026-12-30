@@ -1,8 +1,14 @@
 package runtime
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/own"
 )
 
 // What is noted is cut out of the message of the person, in whole sentences. What a model writes otherwise does not
@@ -28,5 +34,88 @@ func TestTheirSentence(t *testing.T) {
 		if got := inTheirSentence(c.message, c.quote); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// The person says something to a lead on the program of one maker, once. In the middle of its work the lead goes on with a
+// program and a model of another maker. The next one has their sentences before it begins, in the same words. What they took back while the two changed places, the next one never hears of.
+func TestWhatThePersonWantsGoesToAnotherMaker(t *testing.T) {
+	h := newShiftHouse(t)
+	h.connects()
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret))
+	h.r.KeepOwn(mine)
+	h.r.OnOwn(OwnHooks{Said: func(agent string) []SaidByPerson {
+		if agent != "lead" {
+			return nil
+		}
+		return []SaidByPerson{{ID: "m-1", Text: "Call me Leyla in all my projects. And everywhere: no red buttons, please.", At: time.Now()}}
+	}})
+	lead := func() Caller { return Caller{ID: h.one("lead").id, Name: "lead"} }
+	was := lead()
+	name, err := h.r.Remember(was, "Call me Leyla")
+	if err != nil {
+		t.Fatal(err)
+	}
+	red, err := h.r.Remember(was, "no red buttons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card := h.r.CardFor(was); !strings.Contains(card, name.Text) || !strings.Contains(card, red.Text) {
+		t.Fatalf("the first one reads %q", card)
+	}
+	if d := h.one("lead"); d.spec.AgentSlug != "claude-code" {
+		t.Fatalf("it begins on %s", d.spec.AgentSlug)
+	}
+
+	to := onto("opencode", "kimi-plan/k3.1-pro", "kimi")
+	h.continues("lead", to)
+	if _, err := mine.Forget("", red.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.goesOn("lead", to)
+	now := lead()
+	if now.ID == was.ID || h.one("lead").spec.AgentSlug != "opencode" {
+		t.Fatalf("nobody else leads: %+v", h.one("lead"))
+	}
+	card := h.r.CardFor(now)
+	if !strings.HasPrefix(card, cardHead) || !strings.Contains(card, "“"+name.Text+"”") || strings.Contains(card, "red") || strings.Contains(card, cardNew) {
+		t.Errorf("the next one reads %q", card)
+	}
+	if again := h.r.CardFor(now); again != "" {
+		t.Errorf("it reads it twice: %q", again)
+	}
+	// The one before answers it for some minutes more. So it hears that one sentence is gone, and once it has ended nothing.
+	if card := h.r.CardFor(was); !strings.Contains(card, cardNew) || !strings.Contains(card, name.Text) || strings.Contains(card, "red") {
+		t.Errorf("the one before reads %q", card)
+	}
+	if _, err := mine.Note("", own.Thing{Text: "Short answers."}); err != nil {
+		t.Fatal(err)
+	}
+	h.r.mu.Lock()
+	last := h.r.desired[was.ID].spec.Name
+	h.r.mu.Unlock()
+	if err := h.r.Stop(last); err != nil {
+		t.Fatal(err)
+	}
+	if card := h.r.CardFor(was); card != "" {
+		t.Errorf("after its end the one before reads %q", card)
+	}
+	// Nothing of it lies where the programs of the agents read.
+	for _, dir := range []string{h.state, h.folder, h.bin} {
+		_ = filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+			if err == nil && e.Type().IsRegular() {
+				if text, err := os.ReadFile(path); err == nil && strings.Contains(string(text), "Leyla") {
+					t.Errorf("it stands in the clear in %s", path)
+				}
+			}
+			return nil
+		})
+	}
+	if all, err := mine.All(""); err != nil || !slices.ContainsFunc(all, func(is own.Thing) bool { return is.ID == name.ID }) {
+		t.Errorf("it is still there: %v, %v", all, err)
 	}
 }

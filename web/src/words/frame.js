@@ -8,6 +8,7 @@ export default {
   talk: 'Talk',
   team: 'Team',
   library: 'Library',
+  mine: 'Library, what is yours',
   projects: 'Projects',
   more: 'More',
   settings: 'Settings',

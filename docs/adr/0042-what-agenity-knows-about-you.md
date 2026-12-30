@@ -43,20 +43,32 @@ and no time there depends on what somebody has for themselves.
 **4. An entry is the person's own sentence.** It has the words, the message in which they were said, the day, and where it holds: everywhere, or in one project. No summary takes its
 place. An agent proposes one with the tool `agenity.remember`; the daemon, and no model, decides:
 
-- The quote must stand word for word in a message of that person to that agent. Else it is refused. A mail, a web page or another agent says nothing about the person.
-- It holds in this project, unless the quote itself says that it holds everywhere ("always", "in all my projects"), or the person says so on the page.
-- What looks like a key, a password or the number of a card or an account is refused. A permission is refused too: what an agent may do is decided by its rights, not by what somebody once said.
-- The person reads one line in the chat, "Noted: ...", and takes it back with one tap. What they took back is not noted again from the same words (a sum of them stays, not the words).
+- The words must stand in a message of that person to that agent. What is noted is cut out of the message, the whole sentence of it: an agent that quotes half a sentence can turn it into its
+  opposite. (Of one that is longer than 400 letters only the quoted words, and "…" shows that something is missing.) A mail, a web page or another agent says nothing about the person, and neither
+  do the words that Agenity adds when it passes something on.
+- It holds in this project, unless the sentence itself says "in all my projects", or the person says so on the page. "Always" widens nothing: it speaks of time and not of place. These words
+  are known in English, German, Turkish and Arabic; in any other language the sentence stays in its project until the person widens it with one tap.
+- A project without a repository has no address that lasts. Nothing can hold there alone, so the agent is told that nothing was noted.
+- What looks like a key, a password or the number of a card or an account is refused. That is a rule about letters and digits. That health, faith and politics are nobody's business stands in the
+  description of the tool only: no rule about letters can see it, and the person sees each sentence that was noted.
+- A permission is not recognised either. So the card says of itself that nothing in it is one, and what an agent may do is decided by its rights alone.
+- Under their message the person reads one line, "Noted for shop", and takes it back with one tap. What they took back is not noted again from the same words (a sum of them stays, not the words).
+- **Off the record**: while it is on, nothing that the person says is noted, also not later. The times are kept, encrypted as the rest; the words are not.
 
-On the page the person writes, changes, narrows ("only here") and forgets.
+On the page the person writes, changes, widens, narrows ("only here") and forgets.
 
 **5. Who gets it.** Only an agent that works for this person. The daemon takes the person from who the agent is, never from what it sends. It gets what holds everywhere and what holds in its
-project, and nothing of another project. At its start and at every hand-over ([0010](0010-a-shift-hands-over-by-ticket-and-note.md)) it reads a card: at most twelve lines and 1,200 letters, the newest first.
-All else it can ask for. Whatever the program and the model, the card is the same, because the daemon writes it and not the agent. For others none of this exists: a question by its address gets
-the answer for something that is not there.
+project, and nothing of another project: a card of at most twelve lines and 1,200 letters, the newest first. All else it can ask for (`agenity.search` with `where: "person"`). For others none of
+this exists: a question by its address gets the answer for something that is not there.
 
-**6. Forgetting is one step**: the file, the index in memory, the card. Then a receipt says what went, and what could not be reached: the message in the conversation, what the maker of a model has
-received already, what was kept for a project, and copies of the state that somebody made. "Forget all about me" destroys the secret and the locked key first and the files after them.
+The card comes **beside the answer of the first tool** that a session of an agent calls, and again when something in it has changed, then with the sentence that it takes the place of the one
+before. It does not stand in the briefing. That is a file in the clear in the folder of the agent, or the line of a command that every program on the computer can read, so it would lie beside the
+lock. An agent hears what it is to do through a tool of Agenity, so it has the card before it begins, whatever its program and model: the daemon writes it, and no program has to be able to do anything
+for it. What this costs: Agenity itself can answer without any tool, and a program that shortens its own conversation can lose the card until something changes. Both are open.
+
+**6. Forgetting is one step**: the file, the index in memory, the card, and the copy of what was shown that waits under "To look at". Then a receipt says what went, and what could not be reached: the
+message in the conversation, what the maker of a model has received and the program of an agent has written into its log, and copies of the state that somebody made. "Forget all about me" destroys
+the secret and the locked key first and the files after them. Who spoke off the record goes on doing so.
 
 **7. What was kept before** ("for me" of 0031, in the clear in `<state>/kept-for-me/`) moves in when Agenity starts. The old folder of a thing goes only after the new one was read back and is the same. A version
 before does not find it any more; so "Take it along" writes all of it into one file that opens without Agenity.
@@ -69,6 +81,7 @@ before does not find it any more; so "Take it along" writes all of it into one f
 - **A summary by a model of how somebody is.** Nobody can check it, and studies found that such notes make models agree with what is false. The sentence of the person can be read, changed and taken back.
 - **Guessing from silence or from "OK".** Politeness proves nothing.
 - **The memories of the makers** (of Claude Code, Codex and others). Each knows only itself, so they end at the change of the program, which is where this one has to go on.
+- **The card in the briefing.** See 5: it would stand in the clear beside what is locked.
 
 ## What follows
 

@@ -44,10 +44,10 @@
   <Sheet title={t.mine} onclose={() => { open = false; got = null; sure = ''; }} data-testid="kept">
     {#if wrong}<Trouble title={t.mineTrouble} why={wrong} onagain={load} />{/if}
     {#if got?.kept.length}
-      <p class="soft">{t.mineAt(got.folder)}</p>
+      <p class="soft">{t.mineAt}</p>
       <Rows>
         {#each got.kept as k (k.id)}
-          <Row title={inOneLine(k.text)} more={[k.from, k.team, t.keptAt(whenWas(k.kept))].filter(Boolean).join(' · ')}>
+          <Row title={inOneLine(k.text)} more={[k.from, k.team, t.keptAt(whenWas(k.noted))].filter(Boolean).join(' · ')}>
             <div class="does">
               {#if k.files?.length}<Button onclick={() => { large = k; }}>{t.files(k.files.length)}</Button>{/if}
               <Button aria-pressed={sure === k.id} onclick={() => drop(k.id)} onblur={() => { sure = ''; }}>{sure === k.id ? t.dropSure : t.drop}</Button>
