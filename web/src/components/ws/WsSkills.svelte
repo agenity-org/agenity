@@ -107,7 +107,7 @@
     </ul>
   {/if}
 
-  <label class="check"><input type="checkbox" value="" checked={f.checks} disabled={busy} onchange={(e) => act('/skill-fit', 'PUT', { checks: e.currentTarget.checked })} /> Measure a new model by itself, when that costs less than 25 cents or a subscription has room</label>
+  <label class="check"><input type="checkbox" value="" checked={f.checks} disabled={busy} onchange={(e) => act('/skill-fit', 'PUT', { checks: e.currentTarget.checked })} /> Measure a new model by itself, one skill after the other, when that costs less than ten cents each or a subscription has room</label>
 {:else if !error}
   <p role="status">Loading…</p>
 {/if}
