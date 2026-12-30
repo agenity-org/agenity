@@ -56,7 +56,7 @@ function together(results) {
 function listenBrowser({ language, whole = false, live = false, onWords, onSaid, onQuiet, onTrouble, onMicrophone, onLevel }) {
   let over = false, ear, pause, before = "", now = "", early = 0;
   let closing = null; // what comes after the last words, once finish() was called
-  let left = false; // by leave(true): only onSaid still comes
+  let left = ""; // by leave(true) or leave("aside"): only onSaid still comes
   let track = null, blind = null; // blind lets go of the microphone that the page itself has opened
   const sees = canRecord() && canHearChosen();
   const silent = () => { const all = whole ? words() : ""; end(); if (all) onSaid(all); onQuiet(); };
@@ -112,7 +112,7 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
       const all = words();
       before = now = ""; closing = () => {};
       end();
-      if (all) onSaid(all, left);
+      if (all) onSaid(all, !!left, left);
       done();
     };
     if (!ear) return closing();
@@ -121,7 +121,7 @@ function listenBrowser({ language, whole = false, live = false, onWords, onSaid,
   });
   return Object.assign(() => end(), { finish, leave(says) {
     if (!says) return end();
-    left = true;
+    left = says;
     const done = finish();
     blind?.(); // they come from what it has heard
     return done;

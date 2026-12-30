@@ -14,6 +14,7 @@ const ENOUGH = 10; // a sound of so many seconds is understood by itself, and is
 const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
 const SHORTEST = 0.2; // less is a click or a cough
+const ENDED = 0.5; // who was silent for most of so many seconds before they turned the microphone off had finished
 const LONGEST = 120; // the service takes no longer sound at once
 const QUIET = 60000;
 const LOUD = 0.006; // while this page reads out, and before the room is known, nothing below this is a person
@@ -126,6 +127,7 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
   let kept = [], speaks = false, loud = 0, quiet = 0;
   let last = [LOUD], levels = [], person = 0; // the last seconds, the pieces that are kept, and the loudest of who speaks
   let floor = LOUD, echo = 0; // for what is read out
+  let newest = []; // whether somebody spoke in each of the last pieces
   const seconds = (n) => Math.round(n / PIECE);
   const above = (times, least) => Math.max(least, Math.min(...last) * times);
   // Against the room as it is by now: a fan that began was loud only against the silence before it.
@@ -150,6 +152,7 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
   const take = (piece) => {
     kept.push(piece);
     if (hears(piece)) { loud++; quiet = 0; } else quiet++;
+    newest = [...newest, !quiet].slice(-seconds(ENDED));
     if (!speaks) {
       if (quiet > 1) loud = 0;
       if (loud >= (over() ? 4 : 2)) { speaks = true; return onStart(kept); }
@@ -164,6 +167,8 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     ends(soFar());
   };
   take.finish = () => { if (speaks) ends(whole ? kept : soFar()); };
+  /** Whether somebody is in the middle of a sentence. The click with which they turn the microphone off is none. */
+  take.goesOn = () => speaks && newest.filter(Boolean).length > 2;
   return take;
 }
 
@@ -225,7 +230,8 @@ function serviceFor(language, signal) {
  * the microphone, and what it returns ends when everything that was said has been written down.
  * leave() is another: it lets go of the microphone too, and what somebody is still saying is dropped,
  * with leave(true) it ends there instead, but what they had finished is still written down. Then only
- * onSaid comes, with true, or onGone. What it returns ends as that of finish().
+ * onSaid comes, with true, or onGone. With leave("aside") it ends there too, and who was in the middle of
+ * it has not said it yet: onSaid gets "aside" as well. What it returns ends as that of finish().
  * live: the answer has to come soon. The service writes down what there is after a short pause, and
  * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
  * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
@@ -236,7 +242,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   writer ??= serviceFor(language, over.signal);
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   let now = null; // the sentence that somebody speaks
-  let left = false; // see leave()
+  let left = false, aside = ""; // see leave()
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting && !reads?.()) end(onQuiet); else still(); }, QUIET); };
   const state = () => { if (!left && !over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
@@ -248,11 +254,11 @@ export function listenHere({ language, whole = false, live = false, over: reads,
     stream?.getTracks().forEach((t) => t.stop());
     why?.(...words);
   }
-  async function writes(it) {
+  async function writes(it, how) {
     try {
       const text = await it;
       waiting--;
-      if (text && !over.signal.aborted) onSaid(text, left);
+      if (text && !over.signal.aborted) onSaid(text, left, how);
       state();
     } catch (e) { if (!over.signal.aborted) end(onGone, e); }
   }
@@ -286,12 +292,12 @@ export function listenHere({ language, whole = false, live = false, over: reads,
         onPiece: (piece) => now.add(piece),
         onSoFar: early ? (samples) => now.soFar(samples) : undefined,
         onSentence: (samples) => {
-          const mine = now;
+          const mine = now, how = aside;
           speaks = false; now = null;
           if (samples) {
             const it = mine.end(samples);
             it.catch(() => {}); // it is looked at in its turn
-            waiting++; line = line.then(() => writes(it));
+            waiting++; line = line.then(() => writes(it, how));
           } else mine.drop();
           still(); state();
         },
@@ -307,7 +313,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   })();
   return Object.assign(() => end(), {
     finish: () => letsGo(() => take?.finish()),
-    leave: (says) => letsGo(() => { left = true; if (says) take?.finish(); now?.drop(); now = null; speaks = false; }),
+    leave: (says) => letsGo(() => { left = true; aside = says === "aside" && take?.goesOn() ? says : ""; if (says) take?.finish(); now?.drop(); now = null; speaks = false; }),
   });
 }
 

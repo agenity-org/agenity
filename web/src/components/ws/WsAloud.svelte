@@ -8,8 +8,8 @@
   sends, the person can speak into what is read, and when Agenity connects them with somebody
   else it goes on there. Muted, the microphone is off, and the answers are still read out.
   Three rules hold everywhere. A sentence that somebody finished is sent to whom it was said, whatever
-  happens to the microphone afterwards, and Stop finishes it too: only Mute drops what is still being
-  said. What was not sent the person reads, also when that conversation is over: see lost. And a
+  happens to the microphone afterwards, and Stop finishes it too. Who presses Mute in the middle of one
+  reads it, and can send it. What was not sent the person reads, also when that conversation is over: see lost. And a
   browser never listens while something is heard: see settle().
 
   Props:
@@ -47,7 +47,7 @@
   let thinks = $state(false); // Agenity has what the person said, and has not answered yet
   let writes = $state(0); // how many of them are still being written down
   let sent = Promise.resolve(); // what is said goes out in its order: this ends when all before it is written down
-  let lost = $state.raw([]); // what did not arrive from a conversation that is over: { to, why, said }
+  let lost = $state.raw([]); // what did not go out and has no place in the line, see misses(): { to, why, said, first }
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
@@ -124,14 +124,13 @@
   }
   function back() { choose(above); start(above, null, above, { live: true, goesOn: true }); }
 
-  /** What was half said when the microphone goes off is not sent, and the person reads that. */
+  /** What was half said when the microphone goes off is not sent: the person reads it, and can send it. */
   function mute() {
     if (!aloud.agent) return;
     aloud.muted = !aloud.muted;
     trouble = note = "";
     if (!aloud.muted) return attend();
-    if (talks) note = "What you were just saying was not sent.";
-    held = null; deaf(); hearing = ""; level = 0;
+    held = null; deaf("aside"); hearing = ""; level = 0;
     readOut(); // what waited until the person had finished
   }
 
@@ -147,7 +146,8 @@
       over: () => sounds,
       onWords: (w) => { talks = true; interrupted(); if (held === mine) words = [...(mine?.parts ?? []), w].join(" "); },
       // left: the microphone went off after that, and another one may be open now.
-      onSaid: (w, left) => {
+      onSaid: (w, left, how) => {
+        if (how === "aside") return misses(to, "You turned the microphone off while you spoke.", [...(mine?.parts ?? []), w].join(" "), true);
         if (!left) { talks = hearing === "hears"; note = ""; } // they may be in the middle of the next one
         if (mine) return mine.parts.push(w);
         if (before) { writes++; before.then(() => { writes--; send(w, to, now); }); } else send(w, to, now);
@@ -212,7 +212,7 @@
   function onkeyup(e) { if (mySpace(e) || (held && e.code === "Space")) { e.preventDefault(); release(); } }
   // Enter, or a program that presses buttons for the person, cannot hold it: once begins, once more ends.
   function onclick(e) { if (e.detail === 0) { if (held) release(); else press(); } }
-  /** Turns the microphone off. says: what the person is saying ends there, else it is dropped. */
+  /** Turns the microphone off. says: what the person is saying ends there, see leave() of listenHere; else it is dropped. */
   function deaf(says) {
     if (stopEar) sent = Promise.all([sent, stopEar.leave(says)]);
     stopNotices?.(); stopEar = stopNotices = null; talks = false;
@@ -229,8 +229,8 @@
     thinks = aloud.live && aloud.agent === above;
     if (answer?.stopped) note = `${aloud.agent} is stopped. Start it, then speak again.`;
   }
-  /** That conversation is over, and its line is gone. */
-  function misses(to, why, said = "") { lost = [...lost, { to, why, said }]; }
+  /** What does not belong into the line: that conversation is over, or the person decides. */
+  function misses(to, why, said = "", first = false) { lost = [...lost, { to, why, said, first }]; }
   const forget = (it) => { lost = lost.filter((l) => l !== it); };
 
   let loads = false, again = false;
@@ -326,7 +326,7 @@
     <span role="alert">What you said to {fullTitle(chatOf(it.to) ?? { name: it.to })} was not {it.said ? "sent" : "written down"}. {it.why}</span>
     {#if it.said}
       <q>{it.said}</q>
-      <button type="button" onclick={() => { forget(it); send(it.said, it.to, null); }}>Send it again</button>
+      <button type="button" onclick={() => { forget(it); send(it.said, it.to, null); }}>{it.first ? "Send it" : "Send it again"}</button>
     {/if}
     <button type="button" onclick={() => forget(it)}>Close</button>
   </section>
