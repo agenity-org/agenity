@@ -73,7 +73,7 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 	for _, i := range is.Issues {
 		if ticket := known.now(i); ticket.Column() != "" {
 			tickets = append(tickets, ticket)
-			t.Cards = append(t.Cards, i.card(ticket, holders[i.Number]))
+			t.Cards = append(t.Cards, i.card(ticket, holders[i.Number].Agent))
 		}
 	}
 	t.Columns = ledger.Sums(tickets)

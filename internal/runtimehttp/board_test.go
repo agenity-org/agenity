@@ -40,7 +40,7 @@ func aBoard(t *testing.T, kind string) (*Server, *boardtest.Host) {
 	t.Setenv("GITHUB_TOKEN", "")
 	h := boardtest.New(t, kind)
 	h.Token, h.Clock = leak, func() time.Time { return time.Now().Add(2 * time.Second) }
-	s.Scribe = board.NewScribe(state, someLog(t), func(string) map[int]string { return nil })
+	s.Scribe = board.NewScribe(state, someLog(t), func(string) map[int]ledger.By { return nil })
 	return s, h
 }
 

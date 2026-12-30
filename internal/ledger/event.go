@@ -55,7 +55,7 @@ const (
 	TicketReady    Kind = "ticket.ready"    // its text says when it is proven. Back when it does not any more
 
 	WorkStarted    Kind = "work.started"
-	WorkHandedOver Kind = "work.handed_over" // To, ToModel, Why. A lead can have no ticket
+	WorkHandedOver Kind = "work.handed_over" // To, ToID, ToModel, Why. A lead can have no ticket, and nobody can have had it
 	WorkLaidDown   Kind = "work.laid_down"   // How: which label it has lost, or Back
 	WorkSubmitted  Kind = "work.submitted"   // Pull; or How: Uat or Completed, the label that it got
 	WorkBuilt      Kind = "work.built"       // Pull. It is merged
@@ -108,6 +108,7 @@ type Data struct {
 	Why    string `json:"why,omitempty"`
 
 	To      string `json:"to,omitempty"` // the name of an agent
+	ToID    string `json:"to_id,omitempty"`
 	ToModel string `json:"to_model,omitempty"`
 	Pull    int    `json:"pull,omitempty"` // the number of a pull request
 	Tickets []int  `json:"tickets,omitempty"`
