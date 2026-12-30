@@ -2,10 +2,12 @@ package runtime
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -295,4 +297,45 @@ func TestAMoveSendsNothingToTheBranchOfOthers(t *testing.T) {
 	if got := m.container("ada", "git log -1 --format=%s; cat half.go"); got != "half of it\npackage half // it does not compile yet\n" {
 		t.Errorf("in its container is %s", got)
 	}
+}
+
+// While its computer is ordered an agent gets something to do, starts a program for it, and ends its turn. The
+// program goes on, as a command in the background does. By itself it is not moved away from under it.
+func TestAProgramThatBeginsMeanwhileGoesOn(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	root, was := t.TempDir(), processes
+	processes = root
+	t.Cleanup(func() { processes = was })
+	runs := func(id, above, began int) {
+		write(t, filepath.Join(root, "proc", strconv.Itoa(id), "stat"), fmt.Sprintf("%d (x) S %d 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0 0\n", id, above, began))
+	}
+	pid := infoOf(m.r, "ada").PID
+	runs(pid, 1, 1000)
+	if err := m.r.MoveByThemselves(false); err != nil {
+		t.Fatal(err)
+	}
+	m.signsIn(m.r, "work", "max")
+	room := make(chan struct{})
+	m.there.waits = room
+	if err := m.r.MoveByThemselves(true); err != nil {
+		t.Fatal(err)
+	}
+	m.look()
+	if d := m.one("ada"); d.shift == nil || d.shift.Run == nil {
+		t.Fatalf("nothing is ordered: %+v", d.shift)
+	}
+	runs(pid+1, pid, 100_000)
+	close(room)
+	for limit := time.Now().Add(3 * time.Second); time.Now().Before(limit); time.Sleep(50 * time.Millisecond) {
+		m.look()
+		if d := m.one("ada"); d.spec.Where != "" || d.shift == nil || !d.shift.Asked.IsZero() {
+			t.Fatalf("it went away from under its program: in %q, %+v", d.spec.Where, d.shift)
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(root, "proc", strconv.Itoa(pid+1))); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it moves when the program has ended", m.settled("ada", "kubernetes"))
 }

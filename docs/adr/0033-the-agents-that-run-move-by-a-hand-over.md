@@ -90,7 +90,8 @@ installation. Who was moved back by a person stays.
 
 ## What it does not do
 
-- A program that has left the process tree of its agent (a daemon that it started) is not seen, and ends with the move.
+- A program that has left the process tree of its agent (a daemon that it started) is not seen, and ends with the move. The same holds for one that an agent starts in the first minute after its own start: what begins
+  then counts as its tools. All others are looked for twice, before the computer is ordered and right before the move.
 - After a move that failed, its commits stay on their branch. When the agent changes what it had committed, the next try takes the next number.
 - The old folder here is not removed. It is the way back, and other agents can work in it.
 - It says nothing about an agent on a computer of somebody else ([0008](0008-programs-run-in-places.md)): nobody is sent there by itself.

@@ -372,7 +372,7 @@ func (r *Runtime) movesByItself(now time.Time) {
 		if cluster == "" || why != "" {
 			continue
 		}
-		if waits || !free || runsSomething("/", pid) {
+		if waits || !free || runsSomething(processes, pid) {
 			left = append(left, d.id)
 			continue
 		}
@@ -420,6 +420,8 @@ func (r *Runtime) idleLocked(d *desired, now time.Time) bool {
 	cut := d.work.Cut != nil && r.workHooks.Tell != nil // a restart cut it off, and it is still to hear so
 	return d.work.Turn.IsZero() && len(d.work.Unread) == 0 && !cut && r.quietLocked(d, now) > r.shifts.quiet
 }
+
+var processes = "/" // where proc is
 
 // runsSomething says whether something still runs that the program with this process ID has started for
 // its work: a process below it that began some time after it. What it starts together with itself, as
@@ -484,7 +486,10 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 		r.mu.Unlock()
 		return false
 	}
-	to, idle := *sh.To, d.stands() || r.idleLocked(d, now)
+	to, idle, pid := *sh.To, d.stands() || r.idleLocked(d, now), 0
+	if info := r.info[r.byName[d.spec.Name]]; info != nil && sh.givesWay() {
+		pid = info.PID
+	}
 	runs, failed := r.info[r.byName[d.spec.Name]] != nil, d.state == stateFailed
 	r.mu.Unlock()
 	if !runs && !d.stands() { // it comes back after a restart, and until then nobody knows where its work is
@@ -492,6 +497,9 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 			r.doesNotMove(d, notNowError{errors.New("it does not run")}, now)
 		}
 		return false
+	}
+	if idle && pid != 0 && runsSomething(processes, pid) { // it began that while it waited for its computer
+		idle = false
 	}
 	if to.Where != here {
 		ready, err := r.computerFor(d, sh, now)
