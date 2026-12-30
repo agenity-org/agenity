@@ -5,10 +5,11 @@ import chat from './chat.js';
 import frame from './frame.js';
 import home from './home.js';
 import parts from './parts.js';
+import state from './state.js';
 
 export const lang = 'en';
 export const dir = 'ltr';
-export const w = { chat, frame, home, parts };
+export const w = { chat, frame, home, parts, state };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

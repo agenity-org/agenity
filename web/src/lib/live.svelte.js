@@ -125,7 +125,7 @@ function startEventStream() {
   const q = tok ? '?token=' + encodeURIComponent(tok) : '';
   try {
     evStream = new EventSource(`${API}/events/stream${q}`);
-    evStream.onopen = () => { evRetries = 0; loadChats(); }; // what came while it was not there
+    evStream.onopen = () => { evRetries = 0; loadChats(); courseNews(); }; // what came while it was not there
     evStream.addEventListener('chats', loadChats);
     evStream.addEventListener('connect', (e) => connects(e));
     evStream.addEventListener('course', () => { courseNews(); ticketNews(); });

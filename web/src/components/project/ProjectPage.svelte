@@ -20,9 +20,10 @@
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { linesAt, momentAt, sinceWhen, ticketsAt } from '../../lib/course.js';
   import { isPast, seen } from '../../lib/moment.svelte.js';
-  import w from '../../words/state.js';
+  import { w as words } from '../../words/index.js';
 
   let { team, sessions = [], onpickagent = () => {}, onticket = () => {} } = $props();
+  const w = words.state;
 
   // What an agent left undone after Agenity told it so.
   const UNDONE = { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' };

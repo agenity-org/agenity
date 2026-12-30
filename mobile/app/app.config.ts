@@ -47,7 +47,7 @@ const config: ExpoConfig = {
   },
   web: { bundler: 'metro', output: 'single' }, // for the tests of the screens only
   plugins: [
-    'expo-router',
+    ['expo-router', { asyncRoutes: false }],
     ['expo-splash-screen', { image: './assets/icon-front.png', imageWidth: 132, backgroundColor: light.sun, dark: { image: './assets/splash-dark.png', backgroundColor: dark.ground } }],
     ['expo-font', { fonts: ['Regular', 'SemiBold', 'ExtraBold'].map((weight) => `./assets/fonts/Archivo-${weight}.ttf`) }],
     // With false here the text of the next line goes too, and iOS ends an app that opens the microphone without one.

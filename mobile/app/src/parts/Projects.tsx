@@ -1,22 +1,23 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
-import { Bar } from '../../../parts/Bar';
-import { Card } from '../../../parts/Card';
-import { Empty } from '../../../parts/Empty';
-import { Face } from '../../../parts/Face';
-import { LineNote } from '../../../parts/LineNote';
-import { Text } from '../../../parts/Text';
-import { Waiting } from '../../../parts/Waiting';
-import { loadChats, loadProjects, projectsOf, useApp } from '../../../store';
-import { SIZE, SPACE, styles } from '../../../theme';
-import { w } from '../../../words';
-import { isIn, worked } from '../../../work';
+import { Bar } from './Bar';
+import { Card } from './Card';
+import { Empty } from './Empty';
+import { Face } from './Face';
+import { LineNote } from './LineNote';
+import { Text } from './Text';
+import { Waiting } from './Waiting';
+import { loadChats, loadProjects, projectsOf, useApp } from '../store';
+import { SIZE, SPACE, styles } from '../theme';
+import { w } from '../words';
+import { isIn, worked } from '../work';
 
 const useStyles = styles(() => ({ one: { marginHorizontal: SIZE.side, marginTop: SPACE[3] }, faces: { flexDirection: 'row', gap: SPACE[1], marginTop: SPACE[1] }, none: { padding: SIZE.side } }));
 const MOST = 5;
 
-export default function Projects() {
+/** The projects of an Agenity from before there was Home. */
+export function Projects() {
   const s = useStyles();
   const chats = useApp((a) => a.chats);
   const names = useMemo(() => projectsOf(chats), [chats]);
