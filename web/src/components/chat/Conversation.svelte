@@ -153,6 +153,8 @@
   }
 
   const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
+  // Agenity writes when somebody has said something. Before the first word nothing moves here.
+  const writes = $derived(works && !!chat.itself && all.some((m) => m.by_person));
   const off = $derived(!!session && isStopped(session));
   let starts = $state('');
   let asking = $state(null); // a question that stands open, as AskFirst wants it
@@ -236,9 +238,9 @@
           </article>
         {/if}
       {/each}
-      {#if works && chat.itself}
+      {#if writes}
         <p class="works" data-testid="at-work"><i></i><i></i><i></i><span class="unseen">Agenity writes</span></p>
-      {:else if works}
+      {:else if works && !chat.itself}
         <button class="works" type="button" title="See what it does" onclick={() => onwork(name)} data-testid="at-work"><i></i><i></i><i></i> Working on it</button>
       {:else if helpers.length}
         <button class="works" type="button" title="See what it does" onclick={() => onwork(helpers[0].name)} data-testid="helpers-at-work"><i></i><i></i><i></i> {helpers.length > 1 ? `${helpers.length} helpers are working on it.` : 'A helper is working on it.'}</button>

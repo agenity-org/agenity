@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { inPane, show } from './page';
+import { inPane, restsAt, show } from './page';
 
 let api: StandIn;
 let typed: string[]; // what arrived in its terminal
@@ -192,7 +192,7 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   await expect(question(page).getByRole('radio')).toHaveCount(8);
   await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
   await page.setViewportSize({ width: 390, height: 844 });
-  const box = (await question(page).boundingBox())!;
+  const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
   await page.screenshot({ path: info.outputPath('itself-programs-phone.png') });
 });
@@ -258,7 +258,7 @@ test.describe('on a phone', () => {
     await page.screenshot({ path: info.outputPath('itself-terminal-phone.png') });
     await work(page).getByRole('button', { name: 'Change the model' }).tap();
     await expect(question(page).getByRole('radio')).toHaveCount(5);
-    const box = (await question(page).boundingBox())!;
+    const box = await restsAt(question(page));
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.y + box.height).toBeLessThanOrEqual(844);

@@ -70,6 +70,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     await page.getByRole('button', { name: 'Open a sheet' }).click();
     const sheet = page.getByRole('dialog', { name: 'Order bread and choose a time' });
     await expect(sheet).toBeVisible();
+    expect(await sheet.evaluate((e) => getComputedStyle(e).animationName), 'from below on a phone, where it stands on a wide page').toMatch(size[0] < 760 ? /up$/ : /come$/);
     await page.waitForTimeout(350);
     expect(await paleTexts(page, 'dialog')).toEqual([]);
     const box = (await sheet.boundingBox())!;
