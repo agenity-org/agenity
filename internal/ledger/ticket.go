@@ -60,6 +60,7 @@ type Ticket struct {
 	Asked                  string // who was asked to look whether it works: an agent, or Person
 	Back                   int    // how often it came back: from a review, a proof, or opened again
 	Lies                   string // whose label it has at the Git server: InWork, Uat, Completed or ""
+	Who, Model             string // the agent that has it, or had it last
 	Estimated              bool
 	Tokens                 *Tokens // nil when nobody knows, and never 0 for that
 
@@ -232,6 +233,9 @@ func (t *Ticket) hears(e *Event) {
 	case WorkStarted: // what lay aside is taken up, and what was in is repaired
 		t.Started, t.Parked, t.Lies, t.taken = true, false, InWork, true
 		t.said, t.merged, t.Handed = "", false, false
+		t.has(e.By.Agent, e.By.Model)
+	case WorkHandedOver:
+		t.has(d.To, d.ToModel)
 	case WorkLaidDown:
 		switch {
 		case d.How == Back:
@@ -242,6 +246,7 @@ func (t *Ticket) hears(e *Event) {
 		t.Lies, t.said, t.taken, t.Handed = "", "", false, false
 	case WorkSubmitted:
 		t.Started, t.Handed, t.Again, t.taken = true, true, true, true
+		t.has(e.By.Agent, e.By.Model)
 		if d.Pull != 0 {
 			t.offer = d.Pull
 		}
@@ -280,6 +285,17 @@ func (t *Ticket) hears(e *Event) {
 			t.Tokens = &Tokens{}
 		}
 		t.Tokens = &Tokens{t.Tokens.Calls + d.Calls, t.Tokens.In + d.In, t.Tokens.Cached + d.Cached, t.Tokens.Out + d.Out}
+	}
+}
+
+// has notes which agent the ticket is with, when the log knows it.
+func (t *Ticket) has(agent, model string) {
+	switch {
+	case agent == "":
+	case agent != t.Who:
+		t.Who, t.Model = agent, model
+	default:
+		t.Model = cmp.Or(model, t.Model)
 	}
 }
 

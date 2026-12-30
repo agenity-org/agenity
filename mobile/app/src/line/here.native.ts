@@ -17,6 +17,7 @@ export const line: Line = {
     core.open(connection);
   },
   ask: (method, path, body) => core.ask(method, path, body),
+  sound: (path, kind, body, most, before = '') => core.sound(path, kind, before, body, Math.round(most)),
   sleep: (newest) => core.sleep(newest),
   wake: () => core.wake(),
   close() { quiet(); core.close(); },

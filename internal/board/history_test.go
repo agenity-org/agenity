@@ -1,8 +1,11 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -264,6 +267,21 @@ func TestATicketThatIsGone(t *testing.T) {
 	})
 }
 
+// A project begins with tickets and without a commit. That is no trouble at the server.
+func TestAProjectWithoutACommit(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		h.Bare = true
+		b := open(t, h, h.Token)
+		if works, err := b.issues.(history).works(context.Background(), time.Time{}); err != nil || len(works) != 0 {
+			t.Errorf("its pull requests: %+v, %v", works, err)
+		}
+		h.Fail(500)
+		if _, err := b.issues.(history).works(context.Background(), time.Time{}); err == nil {
+			t.Error("trouble at the server is no reason any more")
+		}
+	})
+}
+
 // A server that does not answer leaves the log as it is, and all of it comes later.
 func TestTheLogWaitsForItsServer(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
@@ -362,5 +380,80 @@ func TestTheLogAtARealGitea(t *testing.T) {
 	if address == "" {
 		t.Skip("AGENITY_TEST_GITEA names no Gitea")
 	}
-	aStory(t, connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: address, Token: os.Getenv("AGENITY_TEST_GITEA_TOKEN")}), address+"/ada/app")
+	token := os.Getenv("AGENITY_TEST_GITEA_TOKEN")
+	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: address, Token: token})
+	aStory(t, state, address+"/ada/app")
+
+	// A project with commits, which is read after each thing that happens there.
+	repo, ctx := address+"/ada/log", context.Background()
+	api := func(method, path, body string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, address+"/api/v1/repos/ada/log"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "token "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if said, _ := io.ReadAll(resp.Body); resp.StatusCode >= 300 {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, said)
+		}
+	}
+	b, err := Open(state, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := newLog(t)
+	s := NewScribe(state, log, func(string) map[int]string { return map[int]string{1: "ada"} })
+	var before []ledger.Event
+	then := func(what string, err error, want ...string) {
+		t.Helper()
+		if err == nil {
+			err = s.Read(ctx, repo)
+		}
+		all, wrong := log.Read(ctx, runtime.RepoAddress(repo), time.Time{})
+		if err = cmp.Or(err, wrong); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		var got []string
+		for _, e := range all {
+			if !slices.ContainsFunc(before, func(b ledger.Event) bool { return b.ID == e.ID }) {
+				n, rest, _ := strings.Cut(inWords(e), " ")
+				got = append(got, n+rest[len("02 15:04"):])
+			}
+		}
+		before = all
+		same(t, what, got, want)
+		time.Sleep(1100 * time.Millisecond) // the server counts in seconds
+	}
+
+	_, err = b.Create(ctx, "The door opens", "Now it does not.")
+	then("a ticket", err, "#1 ticket.created by a person")
+	_, err = b.Create(ctx, "A window", "It is dark.")
+	then("another one", err, "#2 ticket.created by a person")
+	var last time.Time
+	moved := func() { // else the list of what is new does not have the ticket, and nobody looks at its labels
+		t.Helper()
+		i, err := b.read(ctx, 1)
+		if err != nil || !i.Updated.After(last) {
+			t.Errorf("a label does not count as a change of the ticket: %v, and before %v; %v", i.Updated, last, err)
+		}
+		last = i.Updated
+	}
+	moved()
+	then("its size", b.Estimate(ctx, 1, 3), "#1 ticket.sized 3")
+	moved()
+	then("no size", b.Estimate(ctx, 1, 0), "#1 ticket.sized was 3")
+	moved()
+	then("another size", b.Estimate(ctx, 1, 5), "#1 ticket.sized 5")
+	then("a comment is nothing", alone(b.Comment(ctx, 1, "1")))
+	api(http.MethodPost, "/contents/hinge", `{"new_branch":"ticket-1-door","content":"b2ls","message":"A hinge"}`)
+	pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: repo, owner: "ada", id: 1}, "ticket-1-door", "A hinge", "It turns. Closes #1, and #99 is another one.")
+	then("a pull request", err, "#1 work.submitted by a pull request by ada")
+	then("it is merged, which closes the ticket", b.Merge(ctx, pull.Number, pull.Commit), "#1 work.built by a pull request", "#1 proof.passed closed")
+	then("and nothing more", nil)
+	api(http.MethodDelete, "/issues/2", "")
+	s.of(runtime.RepoAddress(repo)).whole = time.Time{}
+	then("a ticket that is gone", nil, "#2 ticket.dropped because gone estimated")
 }

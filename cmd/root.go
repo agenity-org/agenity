@@ -24,6 +24,8 @@ var rootCmd = &cobra.Command{
 It stays in the foreground and prints the address of the dashboard, where you
 start agents and steer them. 'agenity doctor' checks what it needs.`,
 	SilenceUsage: true,
+	// One wrong letter. With the usual two, "live" would propose mise.
+	SuggestionsMinimumDistance: 1,
 	// No Run: without a subcommand cobra prints the help and ends with 0.
 }
 

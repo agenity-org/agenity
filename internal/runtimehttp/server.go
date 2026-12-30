@@ -111,6 +111,11 @@ type Server struct {
 	// review catch).
 	HubURL string
 
+	// Rounds are the checks after each push, nil when they are off.
+	Rounds Rounds
+	// NewProject is told the address of each repository that Agenity has made, before an agent
+	// works there: it gets its first ticket (internal/delivery). Nil for none.
+	NewProject func(ctx context.Context, address string)
 	// Projects are those on which other Agenities work too (projects.go). Nil turns them off.
 	Projects *project.Projects
 	// Phones are those of the person, nil when they are off.
@@ -239,6 +244,7 @@ type Server struct {
 
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
+	courses     *transcriptBroadcaster // by the address of the repository, see course.go
 	talksSince  atomic.Int64           // when the person began the last conversation aloud, see speechBegins
 	read        readMarks              // see chats.go
 	points      points                 // see points.go
@@ -252,6 +258,7 @@ func New(rt *runtime.Runtime) *Server {
 		rt:          rt,
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
+		courses:     newTranscriptBroadcaster(),
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -314,6 +321,7 @@ func (s *Server) Handler() http.Handler {
 	// row carries its team tag so the UI can render cross-team feeds.
 	mux.HandleFunc("/api/v1/transcript", s.transcriptMultiTeamHandler)
 	s.chatRoutes(mux)
+	s.followCourses()
 	s.itselfRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)
@@ -341,6 +349,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
+	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
+	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
@@ -1159,6 +1169,9 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	if err != nil {
 		return fallbackCwd, err
 	}
+	if info.Made {
+		s.newProject(ctx, info.CloneURLForRepo(repoName))
+	}
 	dir := sandboxDir(s.rt.StateDir(), repoName)
 	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
 }
@@ -1173,6 +1186,9 @@ func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, 
 	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
 	if err != nil {
 		return "", err
+	}
+	if info.Made {
+		s.newProject(context.Background(), info.CloneURLForRepo(name))
 	}
 	return info.CloneURLForRepo(name), nil
 }
@@ -2183,6 +2199,10 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.rt.Raci(name))
 		return
 	}
+	if sub == "course" && r.Method == http.MethodGet {
+		s.teamCourse(w, r, name)
+		return
+	}
 	if sub == "progress" && r.Method == http.MethodGet {
 		s.teamProgress(w, r, name)
 		return
@@ -2861,6 +2881,8 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	defer over.Stop()
 	chats, quiet := s.transcripts.subscribe(allTeams)
 	defer quiet()
+	courses, still := s.courses.subscribe(allTeams)
+	defer still()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -2885,6 +2907,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-chats: // something is new in one of them, the page reads it
 			fmt.Fprint(w, "event: chats\ndata: {}\n\n")
+			flusher.Flush()
+		case <-courses: // the same for the course of a project
+			_, _ = fmt.Fprint(w, "event: course\ndata: {}\n\n")
 			flusher.Flush()
 		case e, ok := <-ch:
 			if !ok {

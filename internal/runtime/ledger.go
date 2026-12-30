@@ -203,6 +203,16 @@ func (r *Runtime) givenLocked(t Ticket, was []*desired, now *desired) (events []
 	return events
 }
 
+// Checked notes how the round of a push ended (docs/adr/0030). step is the one that failed, empty
+// when it is green. ticket is 0 when the push belongs to none.
+func (r *Runtime) Checked(name, repo string, ticket int, step string) {
+	e := ledger.Event{Project: repo, Ticket: ticket, By: r.By(name), Kind: ledger.RoundGreen}
+	if step != "" {
+		e.Kind, e.Data.How = ledger.RoundRed, step
+	}
+	_ = r.logs(e)
+}
+
 // limit notes that agents wait for their subscription, or go on after that.
 func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 	if !r.keepsLog() {
