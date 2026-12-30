@@ -264,6 +264,15 @@ test.describe("without a browser", () => {
     }
   });
 
+  // Whether somebody else is heard can turn out in the middle of a sentence, also while a call is on its way.
+  for (const takes of [0.9, 1.5, 2]) test(`no word is lost where somebody makes a noise each second, whenever the person begins, with a service that needs ${takes} s`, async () => {
+    for (const beside of [-10, -14]) for (const pause of [1, 1.5]) for (let begins = 3.5; begins < 3.98; begins += 0.05) {
+      const first = spoken("Please ask the lead", begins), words = [...first, ...spoken("whether the shop is ready", ending(first) + pause)];
+      const one = await talks(words, ending(words) + 9, { takes, beside });
+      expect(one.said.map((s) => s.text).join(" "), `${beside} dB, a pause of ${pause} s, begun at ${begins.toFixed(2)}`).toBe("Please ask the lead whether the shop is ready");
+    }
+  });
+
   test("who alone goes on more quietly loses no word", async () => {
     const one = await speaks({ shows: true, onWords() {} }), quiet = voice(1, 0.3 / 5), sound = () => one.calls.at(-1)!.sound;
     await one.hears(silence(1), voice(2), quiet, quiet, quiet);

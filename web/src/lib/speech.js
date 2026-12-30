@@ -336,7 +336,8 @@ function serviceFor(language, signal) {
     const has = () => !!newest && !newest.part && newest.to >= person.voice + CLEAR * RATE;
     /** The text of all these samples. Nobody waits for a call that does not have the last word in it. */
     function end(samples) {
-      if (newest && (newest.to === samples.length || has())) return newest.meanwhile ? newest.text.catch(() => call(samples)) : newest.text;
+      const it = newest;
+      if (it && (it.to === samples.length || has())) return it.meanwhile ? it.text.catch((e) => { if (it.stop.signal.aborted) throw e; return call(samples); }) : it.text; // who stopped it has a newer sound
       if (newest?.meanwhile) newest.stop.abort();
       return call(samples);
     }
