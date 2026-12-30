@@ -187,6 +187,10 @@ func TestTheChatWithAnAgentWhoseProgramEnded(t *testing.T) {
 		if a := by["ann"]; ended && (a.State != "ended" || a.Why != "Its program ended soon after it was started.") || !ended && (a.State == "ended" || a.Why != "") {
 			t.Errorf("it has ended: %v, and the list says %q and %q", ended, a.State, a.Why)
 		}
+		all, _ := above{h.person}.Projects(context.Background())
+		if told := all.(map[string]any)["projects"].([]itsProject)[0].Agents[0].State; strings.HasPrefix(told, "does not run: its program has ended") != ended {
+			t.Errorf("it has ended: %v, and Agenity itself is told %q", ended, told)
+		}
 		var got struct {
 			Messages []struct{ Later bool }
 		}
