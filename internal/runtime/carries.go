@@ -89,7 +89,8 @@ func RightsByPerson(carries []string) Role {
 	return RightsOf(carries)
 }
 
-// carriedLocked are the roles of an agent now. A lead has all that none of its helpers has.
+// carriedLocked are the roles of an agent now. A lead has all that none of its helpers has. A stopped
+// helper has given its roles back, unless the lead is stopped too.
 // The caller holds mu, and all is the library.
 func (r *Runtime) carriedLocked(d *desired, all []string) []string {
 	if d.plan == nil {
@@ -97,7 +98,7 @@ func (r *Runtime) carriedLocked(d *desired, all []string) []string {
 	}
 	given := map[string]bool{}
 	for _, h := range r.desired {
-		if h.state != stateOff && !h.stopped && slices.Contains(h.above(), d.id) {
+		if off := h.state == stateOff || h.stopped; (!off || d.state == stateOff || d.stopped) && slices.Contains(h.above(), d.id) {
 			for _, id := range h.spec.Carries {
 				given[id] = id != TechLead
 			}

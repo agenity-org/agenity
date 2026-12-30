@@ -31,7 +31,7 @@ func builtinSet() []Role {
 	return withOthers([]Role{
 		mk("product-owner", "Product Owner", "Target", "leadership",
 			"What is built, why, and in which order.",
-			"You answer for what is built and why. You write each piece as a ticket: what somebody can do afterwards, and the check that shows it. You keep the tickets in the order of their worth and say what is not done now. You accept a piece only when its check has passed, not when somebody says so. What only the person can decide you ask them, with what you suggest.",
+			"You answer for what is built and why. You write each piece as a ticket: what somebody can do afterwards, and the check that shows it. You keep the tickets in the order of their worth and say what is not done now. You accept a piece only when its check has passed, not when somebody says so. What the person left open you decide as is usual for such a thing, and tell them. You ask them only for what nobody else can give.",
 			"spec-driven"),
 		mk("architect", "Architect", "Compass", "leadership",
 			"The shape: the parts, and the interfaces between them.",

@@ -43,7 +43,7 @@ func giteaDir(stateDir string) string {
 
 const (
 	giteaOwner     = "agenity" // of the projects: people read it in their addresses
-	giteaFirstPort = 23480 // below those that the system gives to outgoing calls
+	giteaFirstPort = 23480     // below those that the system gives to outgoing calls
 	giteaPorts     = 100
 	giteaStarts    = 2 * time.Minute // on half a processor, with a new version of its tables
 	giteaEnds      = 10 * time.Second
@@ -165,8 +165,8 @@ func giteaCommand(program, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// ensureGiteaProgram is EnsureEmbeddedGitea with the program. giteaMu is held.
-func ensureGiteaProgram(stateDir, program, repoName string) (*EmbeddedGiteaInfo, error) {
+// ensureGiteaProgram is ensureGitea with the program. giteaMu is held.
+func ensureGiteaProgram(stateDir, program string) (*EmbeddedGiteaInfo, error) {
 	dir := giteaDir(stateDir)
 	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o700); err != nil {
 		return nil, err
@@ -186,9 +186,6 @@ func ensureGiteaProgram(stateDir, program, repoName string) (*EmbeddedGiteaInfo,
 		if err := startGitea(stateDir, program, dir, info); err != nil {
 			return nil, err
 		}
-	}
-	if err := ensureGiteaRepo(info, repoName); err != nil {
-		return nil, err
 	}
 	return info, nil
 }
@@ -265,9 +262,9 @@ func startGitea(stateDir, program, dir string, info *EmbeddedGiteaInfo) error {
 		select {
 		case <-run.ended:
 			b, _ := os.ReadFile(said.Name())
-			return fmt.Errorf("the built-in Git server does not start: %s", cmp.Or(lastLine(string(b)), "it says nothing"))
+			return fmt.Errorf("it does not start: %s", cmp.Or(lastLine(string(b)), "it says nothing"))
 		case <-over:
-			return errors.New("the built-in Git server starts and does not answer")
+			return errors.New("it starts and does not answer")
 		case <-time.After(500 * time.Millisecond):
 			if info.answers() {
 				giteaPause = giteaFirstPause
@@ -296,7 +293,8 @@ func (c *giteaChild) watch() {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "[agenity-git] the built-in Git server has ended and is started again")
-	if _, err := ensureGiteaProgram(c.stateDir, c.cmd.Path, ""); err != nil {
+	_, err := ensureGiteaProgram(c.stateDir, c.cmd.Path)
+	if err = noteGitea(c.stateDir, err); err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-git] %v\n", err) // the watch of that start tries again
 	}
 }
@@ -327,15 +325,23 @@ func (r *Runtime) endBuiltInGit() {
 	}
 }
 
-// StartBuiltInGit starts the program in the background when somebody has used it before, and
-// else only where it is wanted: its first start takes a while, and an agent asks for it at once.
+// StartBuiltInGit starts the built-in Git server in the background when somebody has used it before,
+// and else only where it is wanted: its first start takes a while, and an agent asks for it at once.
 func (r *Runtime) StartBuiltInGit(wanted bool) {
-	if !r.sharedHome() || giteaProgram() == "" || !wanted && giteaLogin(r.stateDir).password == "" {
+	if !r.ReachesEmbeddedGitea() || !wanted && giteaLogin(r.stateDir).password == "" {
 		return
 	}
 	go func() {
-		if _, err := EnsureEmbeddedGitea(r.stateDir, ""); err != nil {
+		for pause := giteaFirstPause; ; pause = min(2*pause, 5*time.Minute) {
+			_, err := EnsureEmbeddedGitea(r.stateDir, "")
+			if err == nil {
+				return
+			}
 			fmt.Fprintf(os.Stderr, "[agenity-git] %v\n", err)
+			if giteaProgram() != "" {
+				return // its watch tries again
+			}
+			time.Sleep(pause) // a computer that has just started can be without internet
 		}
 	}()
 }

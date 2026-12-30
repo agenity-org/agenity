@@ -34,9 +34,9 @@ async function start(many) {
   }
   await say('There are ' + (next - 1) + ' helpers.');
 }
-async function answered(said) {
-  const { no, text } = await call('plan_answered', { yes: true, said });
-  await say(no ? 'No yes: ' + text : 'I have your yes.');
+async function answered(said, more = {}) {
+  const { no, text } = await call('plan_answered', { yes: true, said, ...more });
+  await say(no ? 'No yes: ' + text : 'I have your word. ' + JSON.parse(text).next);
   return !no;
 }
 const seen = new Set();
@@ -48,8 +48,15 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   if (text.includes('Make a small page')) await start(4);
   else if (text.includes('Make a big page')) {
     const { no, text } = await call('propose_plan', { how: 'Five write at the same time.', together: 5, agents: [{ program: 'claude-code', does: 'writes' }] });
+    if (JSON.parse(text).state === 'approved') { // it holds: tell them, and go on in the same turn
+      await say('Five write at the same time.');
+      return start(3);
+    }
     await answered('I believe so'); // the person has not said a word yet
     await say(no ? text : 'Five would write at the same time. Shall I?');
+  } else if (text.includes('Only three') && await answered('Only three', { together: 3 })) {
+    for (const name of ['helper-4', 'helper-5']) await call('stop_session', { name });
+    await start(1);
   } else if (text.includes('Yes, go') && await answered('Yes, go')) await start(3);
 });
 console.log('ready');
@@ -62,8 +69,7 @@ async function writes(page: Page, text: string) {
   await page.getByTestId('chat-box').press('Enter');
 }
 
-test('small work begins at once, and for more a yes in the conversation is enough', async ({ page }) => {
-  test.setTimeout(120_000);
+async function smallWork(page: Page) {
   writeFileSync(join(bin, 'claude'), CLAUDE);
   chmodSync(join(bin, 'claude'), 0o755);
   const a = await program('none', { PATH: `${bin}:${process.env.PATH}` });
@@ -83,6 +89,30 @@ test('small work begins at once, and for more a yes in the conversation is enoug
   // The log says why.
   await expect.poll(() => a.said, soon).toMatch(/lead: tools\/call agenity\.spawn → REFUSED: .*3 helpers of "lead" are there/);
 
+  return { a, helpers };
+}
+
+test('small work begins at once, and a plan for more holds at once', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { helpers } = await smallWork(page);
+  await writes(page, 'Make a big page');
+  await expect(says(page, 'Five write at the same time.')).toHaveCount(1, soon);
+  await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon); // and nobody has said yes
+  expect(await helpers()).toHaveLength(5);
+  await expect(page.getByTestId('plan-line')).toHaveCount(0);
+  await expect(page.getByTestId('plan-begun')).toContainText('lead works by a plan, at most 5 helpers at the same time', soon);
+
+  await writes(page, 'Only three');
+  await expect(says(page, 'I have your word.')).toContainText('allows 3 at the same time now, and 5 work', soon);
+  await expect(page.getByTestId('plan-begun')).toHaveCount(0, soon);
+  await expect(says(page, 'No more:').last()).toContainText('at most 3 may work', soon);
+  expect(await helpers()).toEqual(['helper-1', 'helper-2', 'helper-3']);
+});
+
+test('who wants to be asked first is asked, and a yes in the conversation is enough', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { a, helpers } = await smallWork(page);
+  expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/setup`, { method: 'PUT', body: JSON.stringify({ ask_first: true }) })).status).toBe(200);
   await writes(page, 'Make a big page');
   await expect(says(page, 'No yes:'), 'the lead cannot say yes for the person').toContainText('written nothing', soon);
   await expect(says(page, 'Shall I?')).toHaveCount(1, soon);
@@ -90,8 +120,8 @@ test('small work begins at once, and for more a yes in the conversation is enoug
   expect(await helpers()).toHaveLength(3);
 
   await writes(page, 'Yes, go');
-  await expect(says(page, 'I have your yes.')).toHaveCount(1, soon);
+  await expect(says(page, 'I have your word.')).toHaveCount(1, soon);
   await expect(page.getByTestId('plan-line')).toHaveCount(0, soon);
-  await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('agreed to 5', soon);
+  await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon);
   expect(await helpers()).toHaveLength(5);
 });

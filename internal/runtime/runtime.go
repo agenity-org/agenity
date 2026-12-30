@@ -168,6 +168,7 @@ type SessionInfo struct {
 	// scan the last ~50 lines of one file). Zero values when not applicable
 	// (non-claude-code agents) or when no JSONL has been written yet.
 	Model         string `json:"model,omitempty"`          // e.g. "claude-opus-4-7"
+	ModelName     string `json:"model_name,omitempty"`     // the same for a person, of every program: "Kimi K2.5"
 	ContextSize   int    `json:"context_size,omitempty"`   // model context window (e.g. 200_000 or 1_000_000)
 	ContextTokens int    `json:"context_tokens,omitempty"` // tokens currently held in the window (last usage block)
 	ClaudeUUID    string `json:"claude_uuid,omitempty"`    // sessionId of the JSONL Claude is appending to
@@ -198,6 +199,10 @@ type SessionInfo struct {
 	// ("before"), and Rests until when it pauses; see shifts.go.
 	Shift string     `json:"shift,omitempty"`
 	Rests *time.Time `json:"rests,omitempty"`
+	// Continues is set while a person's choice of another model for it is on its way, and Chosen
+	// when a person chose on what it runs; see continue_with.go.
+	Continues *Continues `json:"continues,omitempty"`
+	Chosen    bool       `json:"chosen,omitempty"`
 
 	container string // the name it was started with; a rename does not reach its container
 	goesOn    bool   // as in SpawnSpec
@@ -381,14 +386,21 @@ type Runtime struct {
 	// vault has the keys of the person, see SetVault. nil: there are none.
 	vault VaultProvider
 
-	claude claudeAccounts // see claude_accounts.go
-	hooks  claudeHooks    // see last_words.go
+	claude   claudeAccounts  // see claude_accounts.go
+	hooks    claudeHooks     // see last_words.go
+	versions programVersions // see itself_programs.go
 
 	itself      itself                             // see itself.go
 	itselfWakes chan struct{}                      // KeepItself looks again
 	itselfOff   string                             // the subscription that a person wants Agenity itself to leave
 	shifts      shifts                             // see shifts.go
 	sendMissed  func(name string, since time.Time) // see OnStartedAgain
+
+	// How work goes on after a restart, see goes_on.go.
+	workHooks  WorkHooks
+	loaded     time.Time  // when this Agenity read its agents
+	saidAlive  time.Time  // when it said last that it runs
+	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
 	accountsEvery, loginLimit time.Duration
@@ -421,6 +433,7 @@ type Runtime struct {
 	humanInbox []HumanInboxEntry
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
+	covers     Covers                     // see HoldMethod
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -1053,9 +1066,11 @@ type SpawnSpec struct {
 	use        useNote // where Claude Code of this start notes how full its subscription is
 	tookOver   string  // the part of its briefing about the work that it goes on with, see shift_text.go
 
-	// Goal makes the agent a lead: it proposes a plan, and starts others only as a person
-	// approved it. See plan.go.
-	Goal string
+	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
+	// allows. See plan.go.
+	Goal      string
+	asksFirst bool    // it waits for a yes before bigger work, see Setup.AskFirst
+	named     float64 // the money that the person has named for the goal, see Named
 
 	// Where is the place in which it runs, by its ID in the register. "" is this installation.
 	Where     string
@@ -1116,8 +1131,9 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if spec.ByPerson && spec.desired == nil {
 		spec.Skills = r.skillsThatFit(spec)
 	}
-	if spec.Goal != "" && spec.StatSheet.TokenBudgetUSD == 0 {
-		spec.StatSheet.TokenBudgetUSD = firstUSD
+	if spec.Goal != "" {
+		spec.named = spec.StatSheet.TokenBudgetUSD
+		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, firstUSD)
 	}
 	if spec.Where == "here" {
 		spec.Where = "" // one word for it from here on, also in what is saved
@@ -1222,7 +1238,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfArgs()...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1293,16 +1309,19 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		// gets the question.
 		envWithMCP = append(envWithMCP, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
-	if spec.itself { // a person waits for each answer: rather soon the reason why there is none
-		envWithMCP = append(envWithMCP, "CLAUDE_CODE_MAX_RETRIES=2")
+	if spec.itself {
+		envWithMCP = append(envWithMCP, r.itselfEnv(spec)...)
 	}
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
 	if spec.itself {
-		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll })
+		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll || a == mayAllOfCodex })
 	}
 	env = r.inherited(env, set)
+	if spec.itself {
+		env = onlyOurs(env, set)
+	}
 	if register.IsClaude(spec.AgentSlug) {
 		var says string
 		if env, spec.key, says = r.keepSignIn(env, set, r.sharedHome() && spec.claudeHome == agentHomeDir); says != "" {
@@ -1345,6 +1364,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// untouched here. Done after agentHomeDir + the HTTP MCP URL are
 	// resolved so the HTTP transport stanza points at the real endpoint.
 	r.writeFlavorMCPConfig(spec, agentHomeDir)
+	if spec.itself {
+		if err := r.isHeld(spec, agentHomeDir); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+		}
+	}
 	// #172 — mint the Agent UUID BEFORE the spawner runs so its PVC
 	// handle can be threaded into the container env. The container
 	// runtime sees CHEPHERD_PVC_HANDLE and provisions /workspace from
@@ -1398,7 +1422,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
 		source, _ := sourceOf(program, r.modelOf(program, spec))
-		answering.Store(s, &underWay{gateway: spec.key.use, words: readyWords(program, source), asks: program.Asks})
+		words := readyWords(program, source)
+		if spec.itself { // OpenCode shows there which of its agents hears
+			words = strings.Replace(words, "Build ", "Itself ", 1)
+		}
+		answering.Store(s, &underWay{gateway: spec.key.use, words: words, asks: program.Asks})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -1955,7 +1983,14 @@ func (r *Runtime) HumanInbox(from, body string) {
 	id := fmt.Sprintf("msg-%d", now.UnixNano())
 	is, _ := r.standingLocked(from)
 	if d := r.desired[is.id]; d != nil {
-		d.owes = false
+		if !strings.HasPrefix(body, "[shift] ") { // Agenity itself says that in its name
+			w := d.wish
+			w.Owes, w.Told = false, now
+			r.wishLocked(d, w)
+		}
+		if isQuestion(body) {
+			d.asked = now
+		}
 	}
 	e := HumanInboxEntry{ID: id, From: from, Body: body, At: now, Read: false, Team: is.Team, By: is.id}
 	if from == Itself && e.By == "" { // a model that is paid by use answers, and no program of it has ever run
@@ -2146,7 +2181,7 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.Halt = r.codexHalt(c.ClaudeAccount)
 		}
 		if extras.Model != "" {
-			c.Model = extras.Model
+			c.Model, c.ModelName = extras.Model, modelName(c.AgentSlug, extras.Model)
 		}
 		if extras.ContextSize != 0 {
 			c.ContextSize = extras.ContextSize
@@ -2386,6 +2421,10 @@ func (r *Runtime) UpdateStatSheet(name string, patch AgentStatSheet) error {
 	}
 	info.StatSheet = info.StatSheet.with(patch)
 	if d := r.desired[info.AgentID]; d != nil {
+		if usd := patch.TokenBudgetUSD; d.plan != nil && usd > 0 && usd != d.spec.StatSheet.TokenBudgetUSD {
+			p := *d.plan
+			p.Named.USD, d.plan = usd, &p // the person has named it
+		}
 		d.spec.StatSheet = d.spec.StatSheet.with(patch)
 		r.saveLocked(d)
 	}
@@ -3136,6 +3175,7 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 	if !goesOn {
 		r.mu.Lock()
 		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
+		spec.desired.work.Cut, spec.desired.work.Turn = nil, time.Time{}
 		r.mu.Unlock()
 	}
 	newInfo, _, err := r.Spawn(spec)
@@ -3558,7 +3598,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	headers := map[string]any{"X-Chepherd-Agent": spec.Name, "Authorization": "Bearer " + own}
 	stdioEnv := map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}
 
-	rel := program.Settings
+	rel, plugin := program.Settings, "" // of OpenCode, beside its settings
 	var cfg map[string]any
 	switch flavor {
 	case "gemini-cli", "qwen-code":
@@ -3633,16 +3673,35 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			gate = r.gateURL()
 		}
 		cfg = openCodeSettings(spec.Name, model, source, gate, chepEntry)
+		if spec.itself {
+			says, err := r.givesOpenCodeSays(spec, agentHomeDir)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
+			}
+			openCodeItself(cfg, r.itself.hooks.Briefing(), says)
+			break
+		}
 		if !source.lowLimit() {
 			withExtraServers(cfg, "mcp", flavor)
 		}
 		if own := r.ownFile(program, spec.place, program.Briefing); own != "" {
 			cfg["instructions"] = []string{own}
 		}
+		if !r.sharedHome() || r.ownFile(program, spec.place, rel) != "" {
+			withLastWords(cfg, r.atTools("/mcp"), spec.Name)
+			plugin = openCodePlugin
+		}
 	case codexSigns.program:
 		one := map[string]any{"command": chepBin, "args": stdioArgs, "env": map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}}
 		if httpURL != "" {
 			one = map[string]any{"url": httpURL, "headers": headers}
+		}
+		if spec.itself {
+			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
+				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
+				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing() + codexNotes,
+			})
+			return
 		}
 		servers := map[string]any{"agenity": codexServer(one)}
 		withExtraServers(map[string]any{"mcp_servers": servers}, "mcp_servers", flavor)
@@ -3656,6 +3715,11 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 
 	if own := r.ownFile(program, spec.place, rel); own != "" {
 		b, err := json.MarshalIndent(cfg, "", "  ")
+		if at := filepath.Join(filepath.Dir(own), openCodePluginAt); err == nil && plugin != "" {
+			if err = os.MkdirAll(filepath.Dir(at), 0o700); err == nil {
+				err = os.WriteFile(at, []byte(plugin), 0o600)
+			}
+		}
 		if err == nil {
 			err = os.WriteFile(own, b, 0o600)
 		}
@@ -3676,7 +3740,11 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: marshal %s config: %v\n", spec.Name, flavor, err)
 		return
 	}
-	r.giveFiles("chepherd-mcp-flavor", spec.Name, agentHomeDir, map[string]string{rel: string(b)})
+	files := map[string]string{rel: string(b)}
+	if plugin != "" {
+		files[filepath.Join(filepath.Dir(rel), openCodePluginAt)] = plugin
+	}
+	r.giveFiles("chepherd-mcp-flavor", spec.Name, agentHomeDir, files)
 }
 
 // opencodeMeshTools is the allow-list of chepherd MCP tools an opencode

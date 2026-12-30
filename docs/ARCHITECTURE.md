@@ -48,6 +48,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
+| "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
@@ -138,9 +139,14 @@ was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-
 is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
-`agenity.choices`, and starts up to three helpers without asking. For more it notes a plan with `agenity.propose_plan` and tells the person about
-it; `agenity.plan_answered` notes their yes, which counts only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)).
-`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
+`agenity.choices`, decides what the person left open, and starts up to three helpers. For more it notes a plan with `agenity.propose_plan`, which holds
+at once as far as it stays inside what the person has set: helpers at the same time (settings, All agents), the money of a day of each source
+(`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
+their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
+smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
+`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes.
+`reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
+"Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
 **How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
@@ -150,6 +156,11 @@ agents do the exercises, and `skillsOf` looks the version up at each start of an
 **Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
 of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`), and the page
 draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
+
+**Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
+and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
+missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
+is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
@@ -268,8 +279,9 @@ More about messages:
   `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
   message there goes to this agent alone. The stream of the events says when something is new.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
-  projects. The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
-  so the daemon knows on whose word it passes something on. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
+  projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
+  so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
+  what was heard (`internal/runtime/itself_quoted.go`). When it begins a project it says where the code lies, from the account that was used (`whereCodeLies`), and the person can name another Git server. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
@@ -322,6 +334,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when the person has read each chat | `chats-read.json` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
+| When Agenity ran last | `last-alive` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
@@ -334,6 +347,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
 | The built-in git server, with its password | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
+| The same as an earlier version of the server left it | `embedded-gitea-<version>/` | Only to go back to that version |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
@@ -341,8 +355,26 @@ start until somebody deletes it. The table `desired_agents` holds its name, fold
 teams, roles, the ID of its Claude conversation, what its model has cost, and for a lead the goal and the plan; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
 killed. The next one starts the wanted agents one after another; a further one waits while there is no memory for it (next paragraph).
 Which agent started another one is kept too, because it may stop that one (section 6).
-Claude Code goes on with its conversation, other programs begin a new one. What an agent was working on stops, and Agenity sends it no
-message before somebody writes to it. Only a schedule inside Claude Code, as with `/loop`, goes on by itself.
+Claude Code goes on with its conversation, other programs begin a new one. A schedule inside Claude Code, as with `/loop`, goes on by itself.
+
+**Work that a restart cut off goes on by itself** (`internal/runtime/goes_on.go`). The row of an agent also says whether its turn runs and
+which messages it has not read (`work`). Claude Code says when a turn begins and ends, Codex when it ends, and of all others the screen shows
+it. Agenity tells an agent that came back to go on when its turn was cut off, when its last order has no answer, or when something lies there
+unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
+branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
+open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+
+| What could go wrong | What holds |
+|---|---|
+| An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
+| Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
+| Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
+| Many conversations are loaded in one moment | One agent after the other, five seconds apart |
+| It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
+| Agenity was killed | It writes twice a minute that it runs (`last-alive`), so the next one can say since when it was away |
+
+Not kept is what a person typed straight into a terminal: Claude Code has it in its conversation, another program does not.
 
 | An agent is not started again when | Then |
 |---|---|
@@ -558,10 +590,17 @@ When a subscription is nearly used up, other agents on the person's next one go 
   and helpers go to it. The one before is `<name>-before` for ten minutes and may only read and answer (`notTheLead` in
   `internal/mcpserver/shifts.go`). It is not started again after a restart.
 - **A message to the lead** goes to whoever has the name after the message is stored. Those that came during the hand-over are named to the next lead.
-- **Where it stands** is saved with the agents (`shift`, `took`, `before`, `led` and `rests` in `desired_agents`). After a restart it goes on from there.
+- **Where it stands** is saved with the agents (`shift`, `took`, `before`, `led`, `rests` and `chosen` in `desired_agents`). After a restart it goes on from there.
 - **When the next one does not start,** that account is left out for half an hour and another one is tried, three times in all. When no account has
   room, or the person switched the hand-over off, the agents pause, the person is told once, and at the reset Agenity types that they go on.
 - `POST /api/v1/claude-accounts/<id>/hand-over` begins it by hand.
+- **A person can choose where one agent goes on** (`continue_with.go`): another model, another subscription, a model that costs per use, another program.
+  `GET /api/v1/sessions/<name>/continue` lists what there is, with the reason where something cannot be used now, and `POST` there with
+  `{program, model, account}`, or `{as_role: true}` for what its role says, begins it. It is the same course with a target (`shift.to`), also for an agent that is stopped.
+  The list of the agents says in `continues` which step it is at: `waits`, `note`, `starts`, `reads`. The choice stays in `chosen`, and a later shift begins from it.
+- **When what a person chose does not start,** no other one is tried. The row of the new agent keeps on what the one before ran (`took.back`), its
+  conversation too, until its model has answered, or until it has run for a minute where the program has a sign-in of its own. When it ends before that, or the source refuses it
+  (`RefusedModel`), one change of the row puts that back, the one before goes on in its conversation, and the person reads why. The old lead leads until the next one has taken over.
 
 ## 7. Ports, outside connections, settings
 

@@ -4,7 +4,6 @@
   collapse, maximize, close), which also opens with a right click on the head.
 -->
 <script>
-  import WidgetTerminal from '../v08/widgets/WidgetTerminal.svelte';
   import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
@@ -19,9 +18,11 @@
   import Face from '../chat/Face.svelte';
   import WsItself from './WsItself.svelte';
   import WsItselfWork from './WsItselfWork.svelte';
+  import WsAgentWork from './WsAgentWork.svelte';
   import WsItselfDetails from './WsItselfDetails.svelte';
   import { isItself, seenItself } from '../../lib/itself.svelte.js';
-  import { chatOf } from '../../lib/chats.svelte.js';
+  import { chatOf, modelOf } from '../../lib/chats.svelte.js';
+  import { stepOf } from '../../lib/continue.svelte.js';
   import { PANE_TYPES, paneMeta } from './layoutWs.js';
 
   let {
@@ -153,7 +154,7 @@
   // menuAt opens the menu of the right click under a "⋯" button.
   // An agent as Face wants it, and what stands under its name.
   const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead, itself: isItself(s.name) });
-  const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, s.model].filter(Boolean).join(' · ') || 'agent';
+  const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, modelOf(s)].filter(Boolean).join(' · ') || 'agent';
   function menuAt(e, open, name) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
@@ -293,12 +294,12 @@
                   onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
                   onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onpickagent(s.name); } }}
                   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}
-                  title={`${s.name} — ${s.role || 'agent'}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
+                  title={`${s.name} — ${s.role || 'agent'}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${stepOf(s) || s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
                 >
                   <span class="srow-face"><Face chat={faceOf(s)} size={32} /><span class="srow-dot {st}" title={agentHalt(s) || st}></span></span>
                   <span class="srow-text">
                     <span class="srow-name">{s.name}</span>
-                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt">Sign in to Claude</span>{:else}<span class="srow-role">{st === 'stopped' ? 'Stopped' : isWhat(s)}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
+                    {#if st === 'halted'}<span class="srow-halt">{agentHalt(s)}</span>{:else if s.far?.state === 'sign_in' && !s.exited}<span class="srow-halt">Sign in to Claude</span>{:else}<span class="srow-role">{stepOf(s) || (st === 'stopped' ? 'Stopped' : isWhat(s))}{#if placeOf(s)}<span class="srow-place"> · {placeOf(s)}</span>{/if}</span>{/if}
                   </span>
                   <!-- Lifecycle (Restart, Stop, Start …) lives in the right-click
                        menu + the Agent Details panel; the row stays
@@ -316,7 +317,7 @@
       </div>
     {:else if node.widget === 'terminal'}
       {#key node.id + '|' + (boundName || '')}
-        {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WidgetTerminal selectedAgent={boundName} {sessions} {node} {refused} />{/if}
+        {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WsAgentWork name={boundName} session={boundSession} {sessions} {node} {refused} />{/if}
       {/key}
     {:else if node.widget === 'project'}
       <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>

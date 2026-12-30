@@ -41,6 +41,7 @@ type computers struct {
 	changed chan struct{}
 
 	usd   float64
+	fresh bool                 // each order gets an empty computer; without it, the one of before
 	says  error                // to an order
 	none  bool                 // it takes orders, and no container ever comes
 	full  atomic.Bool          // it takes no order now
@@ -69,6 +70,11 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 	}
 	if c.full.Load() {
 		return places.Status{}, &places.Refusal{Code: places.NoRoom, Later: true, Message: "The cluster is full. There is room again when an agent ends."}
+	}
+	if c.fresh {
+		if err := errors.Join(os.RemoveAll(farHome), os.Mkdir(farHome, 0o700)); err != nil {
+			c.t.Error(err)
+		}
 	}
 	if o.SignIn != "" {
 		c.sees(o.SignIn)
@@ -550,7 +556,10 @@ func TestTheModelOfAnAgentOnAnotherComputer(t *testing.T) {
 	a.shows(s, "I am ada")
 	run := r.farOf(info.ID)
 	orders, _ := json.Marshal(a.there.orders)
-	all := a.in(run, `cat "$HOME/env-of-the-agent" "$HOME"/.config/opencode/*`) + string(orders)
+	all := a.in(run, `cat "$HOME/env-of-the-agent" "$HOME"/.config/opencode/*.* "$HOME"/.config/opencode/agenity/index.js`) + string(orders)
+	if !strings.Contains(all, `"package": "./agenity"`) || !strings.Contains(all, openCodePlugin) {
+		t.Errorf("it cannot say when its turn is over: %s", all)
+	}
 	if !strings.Contains(all, farAddress+"/model") || !strings.Contains(all, "deepseek-v4-pro") || strings.Contains(all, key) {
 		t.Errorf("it has %s", all)
 	}
@@ -573,7 +582,9 @@ func TestTheModelOfAnAgentOnAnotherComputer(t *testing.T) {
 func TestAgenityEndsAndTheAgentGoesOn(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
-	_, s := a.begin(r, SpawnSpec{RepoURL: a.git})
+	run, s := a.begin(r, SpawnSpec{RepoURL: a.git})
+	ada := Caller{ID: run.agent.id, Name: "ada"}
+	r.TurnBegins(ada)
 	pid := func(s *session.Session) string {
 		_, rest, _ := strings.Cut(string(s.RingSnapshot()), "I am ada (")
 		pid, _, _ := strings.Cut(rest, ")")
@@ -586,9 +597,21 @@ func TestAgenityEndsAndTheAgentGoesOn(t *testing.T) {
 	}
 
 	r = a.daemon()
+	var told atomic.Int32
+	r.KeepWork(WorkHooks{Tell: func(string, string) error { told.Add(1); return nil }})
 	comeBack(t, r, 1)
 	s, info := r.Get("ada")
 	a.shows(s, "I am ada")
+	until(t, "it is known that nothing of her was cut off", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.desired[ada.ID].work.Cut == nil && !r.desired[ada.ID].work.Turn.IsZero()
+	})
+	r.mu.Lock()
+	if says := r.goesOnLocked(r.desired[ada.ID], info); says != "It is at work" || told.Load() != 0 {
+		t.Errorf("her lead reads %q, and she was told %d times to go on", says, told.Load())
+	}
+	r.mu.Unlock()
 	if now := pid(s); now != was || was == "" || len(a.there.orders) != 1 {
 		t.Errorf("it was %q and is %q after %d orders", was, now, len(a.there.orders))
 	}

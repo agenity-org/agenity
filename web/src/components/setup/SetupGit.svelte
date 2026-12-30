@@ -93,7 +93,7 @@
   {#if git?.accounts.length}
     <ul class="entries" aria-label="Connected Git accounts">
       {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : `${named(a.kind)}${a.name.includes(hostOf(a.address)) ? '' : ` at ${hostOf(a.address)}`}`} says={a.ended ? 'Sign-in ended' : ''} wrong={a.ended} installation={a.installation} remove={remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : `${named(a.kind)}${a.name.includes(hostOf(a.address)) ? '' : ` at ${hostOf(a.address)}`}`} says={a.trouble ? 'Does not run' : a.ended ? 'Sign-in ended' : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={`New projects on ${a.name}`} /> for new projects</label>
           {/if}

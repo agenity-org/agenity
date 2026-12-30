@@ -7,7 +7,8 @@
 # done with a git folder of its own, which reads the same commits and has a copy of the index.
 #
 # $1 is "all"; "one" for what changed in the file whose name comes in, or "whole" for all of
-# its lines; "take" for that file itself, or for all files when no name comes in. For each
+# its lines; "take" for that file itself, or for all files when no name comes in; "work" for
+# what was done since the time that comes in, as "touch -t" wants it, in UTC. For each
 # answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
 # "tar 0 0" an archive follows, as long as it is.
 
@@ -142,10 +143,28 @@ say "branch $branch"
 
 differs --name-status -z "$base" -- >"$own/changed" 2>"$own/error" || fail
 ours ls-files --others --exclude-standard -z >"$own/new" 2>"$own/error" || fail
-ours ls-files --cached --others --exclude-standard -z >"$own/lying" 2>"$own/error" || fail
 say "changed $(($(count changed) / 2))"
 say "new $(count new)"
-say "lying $(count lying)"
+if [ "$1" = work ]; then
+	TZ=UTC0 touch -t "$(cat)" "$own/since" 2>"$own/error" || fail
+	differs --name-only -z "$base" -- >"$own/names" 2>"$own/error" || fail
+	# For a file that is gone its folder says when. The notes of Agenity are no work.
+	cat "$own/names" "$own/new" | xargs -0 sh -c 'since=$1 && shift
+		for f do
+			case /$f in */.agenity/*) continue ;; esac
+			echo left
+			while [ ! -e "$f" ] && [ ! -L "$f" ]; do f=$(dirname "./$f"); done
+			if [ "$f" -nt "$since" ]; then echo touched; fi
+		done' sh "$own/since" >"$own/there" 2>"$own/error" || fail
+	say "left $(grep -c left "$own/there")"
+	say "touched $(grep -c touched "$own/there")"
+	case $dir in */worktrees/*) say copy ;; esac
+	# Git notes each move of the branch here, and when: what was committed and what only fetched.
+	tail -n 200 "$dir/logs/HEAD" 2>/dev/null | cut -c 1-400 >"$own/moves"
+else
+	ours ls-files --cached --others --exclude-standard -z >"$own/lying" 2>"$own/error" || fail
+	say "lying $(count lying)"
+fi
 
 if [ -n "$(theirs remote 2>/dev/null)" ]; then
 	say "remote"
@@ -165,4 +184,4 @@ fi
 give facts 9000
 give changed 1000000
 give new 1000000
-give lying 1000000
+if [ "$1" = work ]; then give moves 100000; else give lying 1000000; fi

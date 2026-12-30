@@ -19,9 +19,10 @@
   import { agentHalt, haltAdvice, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
+  import { asMessage, chatAddress, chatOf, choose, fullTitle, loadChats, modelOf, onNews, runsOn, titleOf } from '../../lib/chats.svelte.js';
   import { seenItself } from '../../lib/itself.svelte.js';
   import { callAgent, isStopped } from '../../lib/lifecycle.js';
+  import { stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import Face from './Face.svelte';
@@ -133,7 +134,7 @@
     loadChats();
   }
 
-  const model = $derived(session?.model || session?.stat_sheet?.model_tier || '');
+  const model = $derived(modelOf(session));
   const speaks = $derived(aloud.agent === name && !aloud.live);
   const talk = () => (speaks ? aloud.stop() : aloud.start(name, rows, fullTitle(chat)));
   // Agenity is heard: then the button that sends makes it silent, unless something is written.
@@ -197,6 +198,7 @@
   <footer>
     {#if chat.state === 'starts'}<p class="note" role="status">Agenity is starting. You can write already.</p>
     {:else if chat.state === 'off'}<p class="note" role="status">Agenity cannot answer now: {chat.why}</p>
+    {:else if session?.continues}<p class="note" role="status">{stepOf(session)}.</p>
     {:else if chat.why}
       <p class="note" role="status">{chat.why} <button type="button" onclick={start}>Start it again</button> {starts}</p>
     {:else if off}

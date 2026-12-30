@@ -64,6 +64,7 @@ export async function standIn() {
     isNew: false,
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
+    builtinTrouble: undefined as string | undefined, // why that one does not run
     gitServers: [] as any[], // that it knows, without an account
     signInAs: 'ada', // who signs in at one of them, '' when that does not work there
     signInNo: '', // why nobody can begin to
@@ -88,6 +89,9 @@ export async function standIn() {
     itselfSteps: [] as any[], // what it did on one that is paid by use
     itselfChosen: [] as any[], // bodies of the calls that choose one
     itselfNo: '', // why it cannot answer on the chosen one
+    onto: {} as Record<string, any>, // what an agent can go on with, by its name; else only what it runs on
+    continued: [] as any[], // [name, body] of the calls that choose something there
+    continueNo: '', // why it cannot go on with that
     raci: {} as Record<string, any>, // who does what, by project
     progress: {} as Record<string, any>, // its tickets and costs
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
@@ -148,13 +152,13 @@ export async function standIn() {
       ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
     ];
     const accounts = [
-      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
+      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true, trouble: s.builtinTrouble }] : []),
       ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, about: (s.chosen as any).about ?? '', ...s.place, missing,
+      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places },
@@ -251,6 +255,13 @@ export async function standIn() {
       const answer = file ? (query.get('whole') ? found.whole : found.files)?.[file] : found.list;
       return answer ? json(answer) : json({ error: 'no such file' }, 404);
     }
+    const [, goesOn] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/continue$/) ?? [];
+    if (goesOn) {
+      const runs = { program: 'claude-code', model: 'claude-sonnet-5-6', account: 'work', name: 'claude-sonnet-5-6', runs: 'Claude Code', from: 'ann@example.org', now: true };
+      if (method !== 'POST') return json(s.onto[goesOn] ?? { now: runs, options: [runs] });
+      s.continued.push([goesOn, body]);
+      return s.continueNo ? json({ error: s.continueNo }, 422) : json({ ok: true, name: goesOn });
+    }
     const [, from] = path.match(/^\/api\/v1\/sessions\/([^/]+)\/files$/) ?? [];
     if (from) {
       const saved = s.changes[decodeURIComponent(from)]?.saved?.[query.get('file') ?? 'all'];
@@ -273,7 +284,7 @@ export async function standIn() {
       if (s.itselfNo) return json({ error: s.itselfNo }, 422);
       const now = s.itselfOptions.find((o) => o.program === body.program && o.model === body.model);
       s.itselfOptions = s.itselfOptions.map((o) => ({ ...o, chosen: o === now || undefined }));
-      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from }) };
+      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.name, account: now.account ?? 'my plan' } : { paid: true, model: now.name, account: now.from }) };
       return json({ itself: seen() });
     }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }

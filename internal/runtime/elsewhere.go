@@ -708,7 +708,9 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 		}
 	} else if register.Adapter(spec.AgentSlug) == "opencode" {
 		tools["type"], tools["enabled"] = "remote", true
-		settings[p.Settings] = openCodeSettings(spec.Name, spec.runsOn, source, farAddress+"/model", tools)
+		cfg := openCodeSettings(spec.Name, spec.runsOn, source, farAddress+"/model", tools)
+		withLastWords(cfg, farAddress+"/mcp", spec.Name)
+		settings[p.Settings], files[path.Join(path.Dir(p.Settings), openCodePluginAt)] = cfg, openCodePlugin
 	}
 	for name, s := range settings {
 		b, err := json.MarshalIndent(s, "", "  ")

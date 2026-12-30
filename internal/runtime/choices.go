@@ -20,7 +20,8 @@ type Choices struct {
 	Skills    []SkillChoice    `json:"skills"`
 	Problems  []string         `json:"problems,omitempty"`
 
-	setup Setup // where the person lets agents run
+	setup  Setup // where the person lets agents run
+	marked bool  // a model that is paid by use is marked for Agenity itself, and can be asked
 }
 
 // ProgramChoice is a program, and over which interface it can use which provider.
@@ -28,6 +29,8 @@ type ProgramChoice struct {
 	register.Program
 	Installed bool              `json:"installed"`
 	Providers map[string]string `json:"providers"`
+
+	held bool // beside Claude Code: Agenity itself can run on it, see itself_programs.go
 }
 
 // ProviderChoice is a source of models with the accounts that are stored for it.
@@ -64,9 +67,9 @@ type SkillChoice struct {
 // Choices reads the registers and the library.
 func (r *Runtime) Choices() Choices {
 	set := register.Current()
-	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: r.Setup()}
+	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: r.Setup(), marked: r.asksItself() && len(r.paidSpeakers(isMarked)) > 0}
 	for _, p := range set.Programs {
-		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}}
+		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
 		for _, s := range set.Providers {
 			if via := register.Fits(p, s); via != "" {
 				one.Providers[s.ID] = via

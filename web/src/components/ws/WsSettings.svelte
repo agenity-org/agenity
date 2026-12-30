@@ -49,6 +49,16 @@
       togetherSays = 'Saved. It holds from the next start of a helper on.';
     } catch (e) { togetherSays = e?.message || String(e); }
   }
+  let asks = $state(false); // a lead waits for a yes before bigger work
+  let asksSays = $state('');
+  async function saveAsks(e) {
+    const box = e.currentTarget;
+    asksSays = '';
+    try {
+      asks = (await ask('/setup', 'PUT', { ask_first: box.checked })).ask_first;
+      asksSays = asks ? 'Saved. A lead asks you before its next plan.' : 'Saved. The next plan of a lead holds at once.';
+    } catch (e) { box.checked = asks; asksSays = e?.message || String(e); }
+  }
   let house = $state(null); // what every agent hears about this place: { about, installation, tools }
   let aboutSays = $state('');
   async function saveAbout(e) {
@@ -66,6 +76,7 @@
       globalMd = (r.ok && (await r.json()).body) || '';
       house = await ask('/setup');
       together = house.together;
+      asks = !!house.ask_first;
       runtimeLoaded = true;
     } catch (e) { runtimeErr = String(e); }
   }
@@ -161,6 +172,10 @@
             <input id="together" type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} />
             <p class="says" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
           </div>
+          <div class="field">
+            <label class="tick"><input type="checkbox" checked={asks} onchange={saveAsks} aria-describedby="asks-about" /> Ask me before bigger work</label>
+            <p class="says" id="asks-about" role="status">{asksSays || 'Without it a lead begins at once and tells you its plan and what it has decided. You change that at any time with a word. It asks only when it wants more than you have set: helpers, the money of a day of a source of models, or a sum that you have named. With it, a lead waits for your yes when it needs more than three helpers or more money than it has.'}</p>
+          </div>
         {/if}
         {#if house}
           <div class="field">
@@ -253,6 +268,7 @@
 
   #together, #about-here { box-sizing: border-box; padding: 0.6rem 0.8rem; border: 1px solid var(--calm-border-strong); border-radius: 10px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.92rem; }
   #together { width: 5.5rem; }
+  .tick { display: flex; align-items: center; gap: 0.6rem; font-size: 0.92rem; font-weight: 600; }
   #about-here { display: block; width: 100%; resize: vertical; line-height: 1.5; }
   :is(#together, #about-here):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   #about-here::placeholder { color: var(--calm-fg-muted); opacity: 1; }

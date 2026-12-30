@@ -14,9 +14,11 @@ import (
 )
 
 // A lead is an agent that got a goal in place of a task. It decides who works on it, with
-// which model and for how much money. Small work it begins at once. For bigger work it tells the
-// person its plan in the conversation, and their yes there is enough. Agenity holds it to how
-// many work at the same time and how much money it may cost.
+// which model and for how much money, and waits for nobody (docs/adr/0028). For bigger work it
+// notes a plan, which holds at once as far as it stays inside what the person has set. Only what
+// goes beyond that waits for their yes in the conversation. Who wants to be asked before all bigger
+// work says so in the settings. Agenity holds a lead to how many work at the same time and how much
+// money it may cost.
 
 // ErrPlan is why a lead, or an agent below it, cannot start another one.
 var ErrPlan = errors.New("the plan does not allow it")
@@ -24,8 +26,9 @@ var ErrPlan = errors.New("the plan does not allow it")
 // The states of a plan.
 const (
 	PlanNone     = ""         // the lead is still thinking, or a person wants another one
-	PlanWaits    = "waits"    // for a person
-	PlanApproved = "approved" //
+	PlanWaits    = "waits"    // for a person. What holds until then is Before
+	PlanApproved = "approved" // it holds: by the word of a person, or because it stays inside what they have set
+	PlanStopped  = "stopped"  // it held, and the person said no: nobody new starts before there is another one
 )
 
 // Plan belongs to its lead.
@@ -39,18 +42,50 @@ type Plan struct {
 	// Uncounted are the programs of the plan that call their maker themselves. Nobody here
 	// sees what they cost, so USD does not hold for them.
 	Uncounted []string  `json:"uncounted,omitempty"`
-	At        time.Time `json:"at,omitzero"`      // the last change of State
-	Before    *Plan     `json:"before,omitempty"` // what a person approved holds until they approve another one
+	At        time.Time `json:"at,omitzero"` // the last change of State
+	// Before holds while the plan waits: the one that the person approved before, or of this one as
+	// much as is inside what they have set. Then it is of the same moment, see partly.
+	Before *Plan `json:"before,omitempty"`
 	// Heard is when the person wrote to the lead first since it proposed this plan. Before that
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
+	Named Named     `json:"named,omitzero"`
 	// Term is the number of its lead. It only grows: each one that takes over gets the next.
 	Term int `json:"term,omitempty"`
 
 	needsMoney bool // something in it is counted
 }
 
-// holds is what a person approved, nil when there is nothing.
+// Named is what the person has said about the limits of this work. It stays when the plan changes,
+// and no lead gets over it without their yes.
+type Named struct {
+	Together int     `json:"together,omitempty"` // 0: nothing
+	USD      float64 `json:"usd,omitempty"`      // for all of it, 0: nothing
+	// Known is so much of the money as the person knows of: what was used when they wrote to the
+	// lead last, or the sum to which they said yes.
+	Known float64 `json:"known,omitempty"`
+}
+
+// partly says whether the plan waits for more than what the person has set, and a part of it holds.
+func (p *Plan) partly() bool {
+	return p.State == PlanWaits && p.Before != nil && p.Before.At.Equal(p.At)
+}
+
+// limits says in words how many helpers and how much money a plan allows.
+func (p *Plan) limits() string {
+	helpers := "no helper"
+	if p.Together == 1 {
+		helpers = "1 helper at a time"
+	} else if p.Together > 1 {
+		helpers = fmt.Sprintf("%d helpers at the same time at most", p.Together)
+	}
+	if p.USD > 0 {
+		helpers += fmt.Sprintf(" and $%.2f in all", p.USD)
+	}
+	return helpers
+}
+
+// holds is the plan that counts now, nil when there is none.
 func (p *Plan) holds() *Plan {
 	if p != nil && p.State != PlanApproved {
 		return p.Before
@@ -70,36 +105,135 @@ type PlannedAgent struct {
 const (
 	mostTogether  = 50 // nobody can set more
 	usualTogether = 5  // for one lead, until a person sets another number
-	withoutPlan   = 3  // so many helpers are small work, for which nobody has to be asked
+	withoutPlan   = 3  // so many helpers are small work, which needs no plan
 )
 
 // MostTogether is how many helpers one lead may have at the same time.
 func (s Setup) MostTogether() int { return cmp.Or(s.Together, usualTogether) }
 
-// firstUSD is what a lead may use to look around and to propose a plan, where the cost of its
-// model is counted.
+// firstUSD is what a lead has for looking around and noting a plan, where the cost of its model is
+// counted. Without a plan by then it goes on, see planGoesOnLocked, unless it has to wait for a yes.
 const firstUSD = 2
 
-// ProposePlan puts what a lead wants to do before a person. Whoever has no goal of a person
-// has nothing to propose.
-func (r *Runtime) ProposePlan(by Caller, p Plan) error {
-	p.Agents = slices.Clone(p.Agents) // checkPlan writes the names of the models as their programs call them
+// unseenUSD is how much a plan to which nobody said yes may cost beyond what the person knows of,
+// where they have set no limit for a day at a source that takes money.
+const unseenUSD = 20
+
+// ProposePlan notes what a lead wants to do, and returns the plan as it stands then: it holds, or it
+// waits for the person. Whoever has no goal of a person has nothing to propose.
+func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
+	// Only this is the lead's to say.
+	p := Plan{Goal: says.Goal, How: says.How, Agents: slices.Clone(says.Agents), Together: says.Together, USD: says.USD}
 	if err := r.checkPlan(p); err != nil {
-		return err
+		return Plan{}, err
 	}
+	asks := r.Setup().AskFirst
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
 	d := r.desired[me.id]
 	if d == nil || d.plan == nil {
-		return fmt.Errorf("%w: only an agent that a person gave a goal proposes a plan", ErrPlan)
+		return Plan{}, fmt.Errorf("%w: only an agent that a person gave a goal proposes a plan", ErrPlan)
 	}
 	if d.count(&p); !d.enough(p) {
-		return d.moreThan()
+		return Plan{}, d.moreThan()
 	}
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
-	p.State, p.At, p.Before, p.Term = PlanWaits, time.Now().UTC(), d.plan.holds(), d.plan.Term
-	return r.planLocked(d, &p)
+	p.At, p.Term, p.Named = time.Now().UTC(), d.plan.Term, d.plan.Named
+	if asks {
+		p.State, p.Before = PlanWaits, d.plan.holds()
+		return p, r.planLocked(d, &p)
+	}
+	p = d.inside(p)
+	return p, r.withMoneyLocked(d, &p, d.moneyOf(p))
+}
+
+// inside is a plan as it holds without a word of the person: all of it while it stays inside what
+// they have set. Else it waits for their yes, and holds until then as far as that goes.
+func (d *desired) inside(p Plan) Plan {
+	part := p
+	part.State, part.Before = PlanApproved, nil
+	if most := p.Named.Together; most > 0 {
+		part.Together = min(p.Together, most)
+	}
+	part.USD = min(p.USD, max(d.unseen(p), d.spec.StatSheet.TokenBudgetUSD))
+	if part.Together == p.Together && part.USD == p.USD {
+		return part
+	}
+	p.State, p.Before = PlanWaits, &part
+	return p
+}
+
+// unseen is how much money a lead and all below it may use for a plan without a yes to it: what the
+// person has named for this work, else what they have set for a day at the sources that the plan
+// uses, on top of what is used.
+func (d *desired) unseen(p Plan) float64 {
+	if p.Named.USD > 0 {
+		return p.Named.USD
+	}
+	days := map[string]float64{}
+	for _, a := range d.withLead(p) {
+		if source, takes := takesMoney(a); takes && source.PerDay == 0 {
+			return p.Named.Known + unseenUSD
+		} else if takes {
+			days[source.ID] = source.PerDay
+		}
+	}
+	if len(days) == 0 {
+		return p.Named.Known + unseenUSD
+	}
+	most := d.used()
+	for _, day := range days {
+		most += day
+	}
+	return max(most, p.Named.Known)
+}
+
+// moneyOf is the limit of a lead and all below it under a plan. When nothing of the plan takes money
+// there is still one: the lead can take a model later that does.
+func (d *desired) moneyOf(p Plan) float64 {
+	if p.State == PlanWaits {
+		p = *p.Before
+	}
+	if p.USD > 0 {
+		return p.USD
+	}
+	most := max(d.spec.StatSheet.TokenBudgetUSD, min(d.used()+firstUSD, d.unseen(p)))
+	if p.Named.USD > 0 {
+		most = min(most, p.Named.USD)
+	}
+	return most
+}
+
+// planGoesOnLocked gives a lead that has used its first money and noted no plan so much as needs no yes:
+// it could have had that with a word, and without money it cannot say one. The caller holds mu.
+func (r *Runtime) planGoesOnLocked(d *desired) {
+	for _, id := range append([]string{d.id}, d.above()...) {
+		a := r.desired[id]
+		if a == nil || a.plan == nil || a.plan.State != PlanNone || a.plan.Named.USD > 0 {
+			continue
+		}
+		if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && a.unseen(*a.plan) > most && !r.Setup().AskFirst {
+			_ = r.withMoneyLocked(a, a.plan, a.unseen(*a.plan)) // what is not saved is given again
+		}
+	}
+}
+
+// used is what a lead and all below it have used.
+func (d *desired) used() float64 { return d.spent.USD + d.below.USD }
+
+// withLead are the agents of a plan, the lead first.
+func (d *desired) withLead(p Plan) []PlannedAgent {
+	return append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: d.runsOn}}, p.Agents...)
+}
+
+// takesMoney is the source of the model of an agent, and whether each call there costs something
+// that is counted here. Not so with a program that calls its maker itself, and on a subscription.
+func takesMoney(a PlannedAgent) (register.Provider, bool) {
+	program, _ := register.Current().Program(a.Program)
+	id, _, named := strings.Cut(a.Model, "/")
+	source, _ := register.Current().Provider(id)
+	return source, program.AnySource && named && source.Plan == nil
 }
 
 // count notes which programs of a plan nobody here can count. When that is all of them, a sum
@@ -107,9 +241,9 @@ func (r *Runtime) ProposePlan(by Caller, p Plan) error {
 func (d *desired) count(p *Plan) {
 	p.Uncounted = nil
 	counted := false
-	for _, a := range append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: d.runsOn}}, p.Agents...) {
+	for _, a := range d.withLead(*p) {
 		program, _ := register.Current().Program(a.Program)
-		if program.AnySource && strings.Contains(a.Model, "/") {
+		if _, takes := takesMoney(a); takes {
 			counted = true
 		} else if name := cmp.Or(program.Name, a.Program); !slices.Contains(p.Uncounted, name) {
 			p.Uncounted = append(p.Uncounted, name)
@@ -122,10 +256,10 @@ func (d *desired) count(p *Plan) {
 }
 
 // enough says whether the money of a plan is more than what is used already.
-func (d *desired) enough(p Plan) bool { return !p.needsMoney || p.USD > d.spent.USD+d.below.USD }
+func (d *desired) enough(p Plan) bool { return !p.needsMoney || p.USD > d.used() }
 
 func (d *desired) moreThan() error {
-	return fmt.Errorf("usd: how much money may it cost in all, for the lead and all its helpers together? $%.2f are used already", d.spent.USD+d.below.USD)
+	return fmt.Errorf("usd: how much money may it cost in all, for the lead and all its helpers together? $%.2f are used already", d.used())
 }
 
 // checkPlan says what in a plan cannot work, so that its lead can repair it before a person
@@ -138,7 +272,7 @@ func (r *Runtime) checkPlan(p Plan) error {
 	case p.Together < 0 || p.Together > mostTogether:
 		return fmt.Errorf("together: between 0 and %d", mostTogether)
 	case p.Together > most:
-		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under All agents", most)
+		return fmt.Errorf("together: the person has set at most %d helpers at the same time, in the settings under All agents. Propose no more than that, and go on", most)
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
@@ -209,11 +343,16 @@ func (r *Runtime) PersonSaid(agent string) {
 		d.through = false // they speak with it directly again
 		_ = r.saveLocked(d)
 	}
-	if d == nil || d.plan == nil || d.plan.State != PlanWaits || !d.plan.Heard.IsZero() {
+	if d == nil || d.plan == nil {
 		return
 	}
 	p := *d.plan
-	p.Heard = time.Now().UTC()
+	if p.Heard.IsZero() && (p.State == PlanWaits || p.State == PlanApproved) {
+		p.Heard = time.Now().UTC()
+	}
+	if p.Named.Known = max(p.Named.Known, d.used()); p.Heard.Equal(d.plan.Heard) && p.Named == d.plan.Named {
+		return
+	}
 	if err := r.planLocked(d, &p); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: the answer to the plan of %q cannot be noted: %v\n", d.spec.Name, err)
 	}
@@ -222,33 +361,41 @@ func (r *Runtime) PersonSaid(agent string) {
 // AnswerPlan is what the person said to the plan of a lead, as the lead understood it: yes,
 // also with other numbers (0 leaves the one of the plan, and more money is another plan), or no. Whether it was a yes is the
 // judgement of the lead. That the person said something at all since they could know the plan is
-// not: Agenity has seen it.
+// not: Agenity has seen it. Only what makes a plan smaller counts at once.
 func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd float64) (Plan, error) {
 	most := r.Setup().MostTogether()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	me, _ := r.standingLocked(r.nowLocked(by))
 	d := r.desired[me.id]
-	if d == nil || d.plan == nil || d.plan.State != PlanWaits {
+	if d == nil || d.plan == nil || d.plan.State != PlanWaits && d.plan.State != PlanApproved {
 		return Plan{}, fmt.Errorf("%w: no plan of yours waits for an answer", ErrPlan)
 	}
-	if d.plan.Heard.IsZero() {
+	p, holds := *d.plan, d.plan.State == PlanApproved
+	fewer, less := together > 0 && together < p.Together, usd > 0 && usd < p.USD
+	switch {
+	case !yes || holds && (fewer || less) && together <= p.Together && usd <= p.USD: // it only takes something back
+	case p.Heard.IsZero() && holds:
+		return Plan{}, fmt.Errorf("%w: this plan holds already, and the person has written nothing to you since you proposed it. Go on with the work", ErrPlan)
+	case p.Heard.IsZero() && p.partly():
+		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them with agenity.send_to_session what waits for their yes, and go on with the work inside what you have", ErrPlan)
+	case p.Heard.IsZero():
 		return Plan{}, fmt.Errorf("%w: the person has written nothing to you since you proposed this plan. Tell them about it with agenity.send_to_session, end your turn and wait for their answer", ErrPlan)
 	}
 	if strings.TrimSpace(said) == "" {
 		return Plan{}, errors.New("said: what did the person say, in their own words?")
 	}
-	p := *d.plan
-	if p.At = time.Now().UTC(); !yes {
-		if p.State = PlanNone; p.Before != nil {
-			term := p.Term
-			p = *p.Before
-			p.Term = term
-		}
-		return p, r.planLocked(d, &p)
+	if !yes {
+		return r.noLocked(d)
 	}
-	if usd > p.USD {
+	if usd > p.USD && p.USD > 0 {
 		return Plan{}, fmt.Errorf("usd: the plan names $%.2f. Propose it again with more, so that the person knows the sum before they agree", p.USD)
+	}
+	if less && usd <= d.used() {
+		return Plan{}, fmt.Errorf("usd: $%.2f are used already. Note it as a no, and tell the person how much it is", d.used())
+	}
+	if !holds {
+		p.At = time.Now().UTC()
 	}
 	p.State, p.Together, p.USD, p.Before = PlanApproved, cmp.Or(together, p.Together), cmp.Or(usd, p.USD), nil
 	if p.Together < 0 || p.Together > most {
@@ -257,16 +404,93 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	if d.count(&p); !d.enough(p) {
 		return Plan{}, d.moreThan()
 	}
+	// What they named holds for the next plan too, and a yes to more takes the place of it.
+	if fewer || p.Named.Together > 0 && p.Together > p.Named.Together {
+		p.Named.Together = p.Together
+	}
+	if less || p.USD == 0 && usd > 0 || p.Named.USD > 0 && p.USD > p.Named.USD {
+		p.Named.USD = cmp.Or(usd, p.USD)
+	}
+	if !holds {
+		p.Named.Known = max(p.Named.Known, p.USD)
+	}
+	return p, r.withMoneyLocked(d, &p, d.moneyOf(p))
+}
+
+// noLocked is a no of the person. A plan that only waited is gone, and what holds stays. One that
+// held is over: nobody new starts, and there is money left to put away what was begun.
+func (r *Runtime) noLocked(d *desired) (Plan, error) {
+	p := *d.plan
+	if p.State == PlanWaits && !p.partly() {
+		term, named := p.Term, p.Named
+		if p.State = PlanNone; p.Before != nil {
+			p = *p.Before
+		}
+		p.At, p.Term, p.Named = time.Now().UTC(), term, named
+		return p, r.planLocked(d, &p)
+	}
+	p.State, p.At, p.Before = PlanStopped, time.Now().UTC(), nil
+	left := d.used() + firstUSD
+	if has := d.spec.StatSheet.TokenBudgetUSD; has > 0 {
+		left = min(left, has)
+	}
+	return p, r.withMoneyLocked(d, &p, left)
+}
+
+// withMoneyLocked stores a plan together with the money that goes with it. The caller holds mu.
+func (r *Runtime) withMoneyLocked(d *desired, p *Plan, usd float64) error {
 	before := d.spec.StatSheet.TokenBudgetUSD
-	d.spec.StatSheet.TokenBudgetUSD = p.USD
-	if err := r.planLocked(d, &p); err != nil {
+	d.spec.StatSheet.TokenBudgetUSD = usd
+	if err := r.planLocked(d, p); err != nil {
 		d.spec.StatSheet.TokenBudgetUSD = before
-		return Plan{}, err
+		return err
 	}
 	if info := r.info[r.byName[d.spec.Name]]; info != nil {
-		info.StatSheet.TokenBudgetUSD = p.USD
+		info.StatSheet.TokenBudgetUSD = usd
 	}
-	return p, nil
+	return nil
+}
+
+// Next is what a lead does after it has proposed the plan.
+func (p Plan) Next() string {
+	switch {
+	case p.partly():
+		return "This much of it holds at once: " + p.Before.limits() + ". The rest waits for the yes of the person, because it is more than they have set. Tell them the plan with agenity.send_to_session in two or three sentences, and what of it waits. Then go on in the same turn inside what holds. When they answer, note it with agenity.plan_answered."
+	case p.State == PlanWaits:
+		return "Tell the person about it now with agenity.send_to_session, in two or three sentences, and end your turn. Their answer comes as a message. Note it with agenity.plan_answered."
+	}
+	return "The plan holds, and nobody has to say yes to it. Tell the person about it with agenity.send_to_session in two or three sentences, and go on in the same turn."
+}
+
+// NextAfter is what a lead does after it has noted the answer to its plan.
+func (r *Runtime) NextAfter(by Caller, p Plan) string {
+	r.mu.Lock()
+	me, _ := r.standingLocked(r.nowLocked(by))
+	there := r.helpersLocked(me.id)
+	r.mu.Unlock()
+	const keep = " Let them commit and send what they have, then stop them with agenity.stop_session. What they made is kept."
+	switch {
+	case p.State == PlanStopped && len(there) > 0:
+		return "Nobody new starts now. These still work by the plan: " + strings.Join(there, ", ") + "." + keep + " Then do what the person wants instead, and note another plan when that is bigger work."
+	case p.State == PlanStopped:
+		return "Nobody new starts now. Do what the person wants instead, and note another plan when that is bigger work."
+	case p.State == PlanNone:
+		return "Ask the person what they want instead, or propose it."
+	case p.Together > 0 && len(there) > p.Together:
+		return fmt.Sprintf("The plan allows %d at the same time now, and %d work: %s. Choose the %d whose work is needed least.", p.Together, len(there), strings.Join(there, ", "), len(there)-p.Together) + keep + " Then go on."
+	}
+	return "Go on with the work."
+}
+
+// helpersLocked are the agents below a lead that are not stopped, by their names. The caller holds mu.
+func (r *Runtime) helpersLocked(lead string) (names []string) {
+	for _, d := range r.desired {
+		if d.state != stateOff && slices.Contains(d.above(), lead) {
+			names = append(names, d.spec.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
@@ -278,23 +502,25 @@ func (r *Runtime) GiveMoney(name string, usd float64) error {
 	if d == nil {
 		return fmt.Errorf("there is no agent %q", name)
 	}
-	if used := d.spent.USD + d.below.USD; usd <= used {
+	if used := d.used(); usd <= used {
 		return fmt.Errorf("$%.2f are used already. Say more than that", used)
 	}
-	d.spec.StatSheet.TokenBudgetUSD = usd
-	if info := r.info[r.byName[name]]; info != nil {
-		info.StatSheet.TokenBudgetUSD = usd
-	}
 	p := d.plan
-	if holds := p.holds(); holds != nil {
-		now := *holds
-		now.USD = usd
-		if p = &now; d.plan.State != PlanApproved {
-			whole := *d.plan
-			whole.Before, p = &now, &whole
+	if p != nil {
+		now := *p
+		now.Named.USD = usd
+		if holds := p.holds(); holds != nil {
+			part := *holds
+			part.USD, part.Named = usd, now.Named
+			if p.State == PlanApproved {
+				now = part
+			} else if now.Before = &part; p.partly() && p.USD <= usd && part.Together == p.Together {
+				now.State, now.Before = PlanApproved, nil // no more is wanted
+			}
 		}
+		p = &now
 	}
-	return r.planLocked(d, p)
+	return r.withMoneyLocked(d, p, usd)
 }
 
 func (r *Runtime) planLocked(d *desired, p *Plan) error {
@@ -349,7 +575,8 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 	} else if by != nil && (by.led != "" || by.took != nil && by.took.From != "") {
 		return fmt.Errorf("%w: only the lead starts others, and you are not it", ErrPlan) // see shifts.go
 	}
-	set := r.Setup().MostTogether()
+	setup := r.Setup()
+	set, asks := setup.MostTogether(), setup.AskFirst
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {
 		lead := r.desired[id]
 		if lead == nil || lead.plan == nil {
@@ -359,43 +586,60 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		if p != nil && len(p.Agents) > 0 {
 			most = p.Together
 		}
-		runs := 0
-		for _, d := range r.desired {
-			if d.state != stateOff && slices.Contains(d.above(), lead.id) {
-				runs++
-			}
+		if named := lead.plan.Named.Together; named > 0 {
+			most = min(most, named)
 		}
+		runs := len(r.helpersLocked(lead.id))
 		switch {
+		case lead.plan.State == PlanStopped:
+			return fmt.Errorf("%w: the person said no to the plan of %q. Nobody new starts before the lead has noted another one with agenity.propose_plan", ErrPlan, lead.spec.Name)
 		case runs >= set:
 			return fmt.Errorf("%w: %d helpers of %q are there, and the person has set at most %d at the same time, in the settings under All agents. Stop one whose work is done", ErrPlan, runs, lead.spec.Name, set)
-		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0):
+		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0) && asks:
 			return fmt.Errorf("%w: %d helpers of %q are there. More are bigger work, and for that the person says yes first: the lead proposes a plan with agenity.propose_plan and tells them about it in the conversation", ErrPlan, runs, lead.spec.Name)
+		case runs >= most && most == withoutPlan && (p == nil || len(p.Agents) == 0):
+			return fmt.Errorf("%w: %d helpers of %q are there. For more the lead notes a plan with agenity.propose_plan. It holds at once: then start them", ErrPlan, runs, lead.spec.Name)
 		case runs >= most:
-			return fmt.Errorf("%w: %d helpers of %q are there, and the person agreed to %d at the same time. Stop one whose work is done, or propose another plan", ErrPlan, runs, lead.spec.Name, most)
+			return fmt.Errorf("%w: %d helpers of %q are there, and at most %d may work at the same time. Stop one whose work is done, or propose another plan", ErrPlan, runs, lead.spec.Name, most)
 		}
 	}
 	return nil
 }
 
-// leadsText is the part of a lead's briefing that says how to lead, "" for all others.
-func leadsText(goal string) string {
+// How a lead begins, and what it does before bigger work: see docs/adr/0028.
+var (
+	leadDecides = `2. **Decide what is open, and go on.** What the person left open you decide as is usual for such a work. Write each decision that changes the result as one line, "Decided: ...", into the ticket that it belongs to, and tell the person in the same message what you do and what you decided. They can change it at any time with a word, so never end your turn to wait for an answer. Ask only for what nobody but they can give: a right, a sign-in, a payment, a fact that only they know. Do everything else meanwhile, and say in the message what goes on.
+`
+	leadBegins = `4. **Begin in the same turn**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers. Before you start more helpers, or need more money than you have, call ` + "`agenity.propose_plan`" + ` with the goal as you see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money. The plan holds at once: tell the person the same in two or three sentences, and go on. The tool says when a part of it is more than the person has set. Only that part waits for their yes: tell them, and work on inside what you have. When they answer to a plan, in whatever words, note it with ` + "`agenity.plan_answered`" + `. After a "no" or "smaller" do that first, then stop the helpers that are too many; what they made is kept. Never send the person to a button or a form: their word to you is enough.
+`
+	leadAsks = `2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions in one message, each with what you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
+`
+	leadWaits = `4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
+`
+)
+
+// leadsText is the part of a lead's briefing that says how to lead, "" for all others. asks is
+// whether the person wants to be asked before bigger work.
+func leadsText(goal string, asks bool) string {
 	if goal == "" {
 		return ""
 	}
+	whose, open, begins, until := "What they want they say, and you decide the rest: what they left open, how it is reached and who does what.", leadDecides, leadBegins, "propose another plan before they are used up."
+	if asks {
+		whose, open, begins, until = "You decide with them what the goal is, and alone how it is reached and who does what.", leadAsks, leadWaits, "propose another plan before they are used up; the one that you have holds until the person agrees."
+	}
 	return `## You lead this work
 
-A person talks to you about this work. You decide with them what the goal is, and alone how it is reached and who does what. They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
+A person talks to you about this work. ` + whose + ` They see what you send to ` + "`operator`" + ` with ` + "`agenity.send_to_session`" + `, not your terminal. Write to them as in a conversation: the answer first, short, in plain words, in their language. This is how it began, in the person's words:
 
 > ` + strings.ReplaceAll(strings.TrimSpace(goal), "\n", "\n> ") + `
 
 1. **Look first.** Read the repository and its tickets (` + "`agenity.tickets`" + `, and one of them with ` + "`agenity.ticket`" + `), and call ` + "`agenity.choices`" + `: the programs, the models with their price and how well they did, and the places that you have.
-2. **Talk about what is open.** Ask only what changes the result or its cost and what nobody but the person can know: at most three questions in one message, each with what you suggest. Then end your turn; the answer comes as a message. When nothing of that kind is open, or the person says "you decide", go on.
-3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one.
+` + open + `3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one.
    **How many agents** follows from the size, not from the roles: all roles are carried in every work. A piece or two you do alone, with all of them. When pieces can go on side by side, or a second pair of eyes is worth its price, give some of the roles away: one helper can carry several, and whoever wrote a change is not the one who checks it. Who checks runs on a model of another maker when there is one, else on another model: the same model overlooks its own mistakes. A big work has several teams: each gets a helper with the role ` + "`tech-lead`" + ` for its part, which starts its own helpers, and with many tickets one with ` + "`scrum-master`" + `. When the work gets smaller, stop helpers, and their roles are yours again.
-4. **Begin small work at once**, alone or with up to ` + strconv.Itoa(withoutPlan) + ` helpers: say in one sentence what you do, and ask nothing. Work that needs more helpers, or more money than you have, is bigger and needs the person's yes. For that call ` + "`agenity.propose_plan`" + ` with the goal as you both see it now, how you go about it, the kinds of helpers with their roles, how many at the same time and how much money, and tell the person the same in the conversation, in two or three sentences. Then end your turn. When their answer comes, in whatever words, note it with ` + "`agenity.plan_answered`" + `, and after a yes begin. Never send them to a button or a form: their word to you is enough. What is not clearly a yes is none; then ask, or propose what they want instead.
-   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. Each helper gets the skills of its roles by itself, in the version that its model needs: name others, at most three, only when they fit the piece better.
+` + begins + `   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. Each helper gets the skills of its roles by itself, in the version that its model needs: name others, at most three, only when they fit the piece better.
 5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the ` + "`roles`" + ` that it answers for, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, what to hand in, and the number of its ticket. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
-6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.economy`" + ` says what each one has cost, and how full the subscriptions are. When the money or the helpers will not do, propose another plan before they are used up; the one that you have holds until the person agrees.
+6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.economy`" + ` says what each one has cost, and how full the subscriptions are. When the money or the helpers will not do, ` + until + `
 7. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.
 8. **Keep the state outside your head**, in the tickets of the repository. When it is clear what to do, make one ticket for each piece with ` + "`agenity.write_ticket`" + `: what, where, the check, and its ` + "`points`" + `: how big it is beside the others, 1, 2, 3, 5, 8 or 13; what is bigger is cut into several. The person sees from them how much is left and how fast it goes, so give points to every ticket and do not change them afterwards to look better. Give it to its helper, move it to the next column after each step, and close it only when its check has passed and the piece is in: closed means done. Where ` + "`agenity.tickets`" + ` says that there are none, keep the state in the file ` + "`.agenity/state.md`" + ` in your folder. You can be restarted at any time and have to go on from there, so read it first. Names such as ben@shop in ` + "`agenity.list`" + ` are people of other Agenities in a project that you share: the lead of the project makes a ticket free to take with ` + "`agenity.write_ticket`" + `, the others take it, and both do the rest with ` + "`agenity.project_ticket`" + `.
 9. **Say when it is finished**, or when you cannot get further: what is there now, how to see it, what is missing, and what it cost.

@@ -10,14 +10,16 @@
 // sidecar (podman is unavailable in CI): provider_id "embedded" must
 // route to the embedded ensure+clone path, NOT the "not registered"
 // dead-end. The embedded path will still error in CI (no podman), but
-// the error must be an "embedded gitea" error — proving the request
+// the error must be that of the embedded Gitea — proving the request
 // reached the right branch.
 //
 // Refs #682.
 package runtimehttp
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,6 +84,42 @@ func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testin
 	// And the repo name must come from the cwd basename, not a default.
 	if gotRepo != "uat-walk-demo" {
 		t.Fatalf("embedded repo name = %q, want %q (derived from cwd basename)", gotRepo, "uat-walk-demo")
+	}
+}
+
+// The page says why the built-in Git server does not run: among the accounts, in the list of
+// repositories, and when a lead cannot begin there.
+func TestThePageSaysWhyTheBuiltInGitDoesNotRun(t *testing.T) {
+	s, _, state := bareServer(t)
+	besideGitea(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\necho 'Error: no route to host'\nexit 125\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
+	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://127.0.0.1:1","admin_pass":"made-up"}`)
+	account := func() setupGit {
+		t.Helper()
+		var v setupView
+		if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/setup", "").Body.Bytes(), &v); err != nil || len(v.Git.Accounts) != 1 {
+			t.Fatalf("%v %+v", err, v.Git)
+		}
+		return v.Git.Accounts[0]
+	}
+	if a := account(); a.Trouble != "" {
+		t.Errorf("nobody has needed it, and the page says %q", a.Trouble)
+	}
+	const want = "The built-in Git server does not run: Gitea "
+	rec := call(t, s, http.MethodGet, "/api/v1/discovery/embedded", "")
+	if words := said(t, rec); rec.Code != http.StatusUnprocessableEntity || !strings.HasPrefix(words, want) || !strings.HasSuffix(words, "Error: no route to host.") {
+		t.Errorf("the list of repositories: %d %s", rec.Code, words)
+	}
+	if a := account(); !strings.HasPrefix(a.Trouble, want) || !strings.HasSuffix(a.Trouble, "Error: no route to host.") {
+		t.Errorf("among the accounts: %q", a.Trouble)
+	}
+	if _, err := s.resolveProviderCwd(t.Context(), "embedded", "/home/chepherd/repos/chepherd-admin/shop", ""); err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("a lead that begins there: %v", err)
 	}
 }
 

@@ -30,12 +30,15 @@ const codexHomeEnv = "CODEX_HOME"
 // ChatGPT and never a key, and nothing of the apps and plugins that a person has connected to
 // ChatGPT. An agent gets tools from Agenity only: a skill in a repository could name a tool server, and
 // Codex would start its command without a question.
-const codexAlways = `cli_auth_credentials_store = "file"
+const (
+	codexSignsIn = `cli_auth_credentials_store = "file"
 forced_login_method = "chatgpt"
 check_for_update_on_startup = false
 analytics = { enabled = false }
-features = { apps = false, plugins = false, remote_plugin = false, recommended_plugins = false, plugin_discovery_prefetch = false, skill_mcp_dependency_install = false }
 `
+	codexNoApps = `apps = false, plugins = false, remote_plugin = false, recommended_plugins = false, plugin_discovery_prefetch = false, skill_mcp_dependency_install = false`
+	codexAlways = codexSignsIn + "features = { " + codexNoApps + " }\n"
+)
 
 // settleCodex gives an agent its folder for Codex, and returns what leads it there and to its
 // account.
@@ -64,6 +67,11 @@ func (r *Runtime) settleCodex(d *desired, spec *SpawnSpec, home string) (env []s
 }
 
 // codexSettings are those of an agent. servers are its tool servers as Claude Code writes them.
+func codexSettings(cwd string, servers map[string]any) string {
+	return codexFile("features = { "+codexNoApps+" }\napproval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n", cwd, servers)
+}
+
+// codexFile is such a file. may is what the agent may do.
 //
 // What the daemon types is as fast as a paste, and Codex would take the Enter after it for a new
 // line of the text; so it does not look for that.
@@ -71,10 +79,9 @@ func (r *Runtime) settleCodex(d *desired, spec *SpawnSpec, home string) (env []s
 // The folder counts as one that nobody trusts. Codex then leaves out what a repository brings
 // for it, which could run commands, so no person has to be asked about that. It says so at the
 // start and waits for Enter (asks in the register). It looks for the entry under the real path.
-func codexSettings(cwd string, servers map[string]any) string {
+func codexFile(may, cwd string, servers map[string]any) string {
 	var b strings.Builder
-	b.WriteString("# Agenity writes this at every start.\n" + codexAlways)
-	b.WriteString("approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\ntui = { show_tooltips = false, disable_paste_burst = true }\n")
+	b.WriteString("# Agenity writes this at every start.\n" + codexSignsIn + may + "tui = { show_tooltips = false, disable_paste_burst = true }\n")
 	folders := []string{filepath.Clean(cwd)}
 	if real, err := filepath.EvalSymlinks(cwd); err == nil && real != folders[0] {
 		folders = append(folders, real)

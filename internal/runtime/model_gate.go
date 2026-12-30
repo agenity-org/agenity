@@ -60,6 +60,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 		r.mu.Unlock()
 		return ModelCall{}, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
+	r.planGoesOnLocked(d)
 	program, choice, picked, above, err := d.spec.AgentSlug, d.runsOn, d.spec.ClaudeTokenID, d.above(), r.spentLocked(d)
 	r.mu.Unlock()
 	if err != nil {
@@ -136,7 +137,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	defer r.mu.Unlock()
 	var rows []*desired
 	if d := r.desired[c.agent]; d != nil {
-		d.spent = d.spent.plus(used)
+		d.spent, d.answered = d.spent.plus(used), true
 		rows = append(rows, d)
 	}
 	for _, id := range c.above {
@@ -175,12 +176,15 @@ func (r *Runtime) KeyRefused(c ModelCall, status int) {
 }
 
 // gateURL is where an agent reaches the way to its model: beside the tools of Agenity.
-func (r *Runtime) gateURL() string {
+func (r *Runtime) gateURL() string { return r.atTools("/model") }
+
+// atTools is an address at the tool server, as an agent reaches it.
+func (r *Runtime) atTools(where string) string {
 	tools := cmp.Or(os.Getenv("CHEPHERD_AGENT_MCP_URL"), os.Getenv("CHEPHERD_MCP_URL"), r.deriveAgentMCPURL())
 	u, err := url.Parse(tools)
 	if err != nil {
 		return ""
 	}
 	u.Scheme = strings.Replace(u.Scheme, "ws", "http", 1)
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/model"}).String()
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: where}).String()
 }

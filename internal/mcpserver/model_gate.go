@@ -118,7 +118,7 @@ func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 			if a.StatusCode == http.StatusTooManyRequests {
 				s.rt.PlanIsFull(by.ID)
 			}
-			if a.StatusCode == http.StatusUnauthorized || a.StatusCode == http.StatusForbidden {
+			if goesBack := s.rt.RefusedModel(by.ID, a.StatusCode); !goesBack && (a.StatusCode == http.StatusUnauthorized || a.StatusCode == http.StatusForbidden) {
 				s.rt.KeyRefused(call, a.StatusCode)
 			}
 			why, _ := io.ReadAll(io.LimitReader(a.Body, 1<<20)) // some repeat the key that they do not take

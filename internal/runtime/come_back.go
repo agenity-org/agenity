@@ -64,6 +64,11 @@ type pace struct {
 	memory time.Duration   // before the memory is looked at again
 	grows  time.Duration   // so long after its start an agent may not have taken its memory yet
 	grace  time.Duration   // see markExited
+
+	// How agents are told to go on, see goes_on.go.
+	apart time.Duration // between two of them, so that not all load their conversation together
+	team  time.Duration // the longest that a lead waits for its agents
+	again time.Duration // in this time one is told twice at most
 }
 
 var usualPace = pace{
@@ -74,6 +79,9 @@ var usualPace = pace{
 	memory: 30 * time.Second,
 	grows:  30 * time.Second,
 	grace:  time.Second,
+	apart:  5 * time.Second,
+	team:   3 * time.Minute,
+	again:  10 * time.Minute,
 }
 
 // LoadAgents reads which agents should run. With comeBack they are queued for
@@ -97,6 +105,11 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		r.desiredRepo = nil
 		return err
 	}
+	r.loaded = time.Now()
+	var ended time.Time // when the one before ended without a word
+	if alive, err := os.Stat(r.lastAlive()); err == nil && r.stateDir != "" {
+		ended = alive.ModTime()
+	}
 	var over changed
 	for _, row := range rows {
 		d, err := desiredOf(row)
@@ -119,6 +132,9 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 			d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity was told to stop soon after", d.stops)
 		default:
 			d.state, d.lastError = stateQueued, ""
+		}
+		if d.state == stateQueued || d.state == stateFailed {
+			r.cutOffLocked(d, ended)
 		}
 		if r.desired[d.id] = d; d.led != "" || leftOfItself(d) { // the next lead has all that it wrote down
 			over.gone = append(over.gone, d)
@@ -189,9 +205,13 @@ func (d *desired) infoLocked() *SessionInfo {
 	if d.state == stateStopped {
 		halt = nil // it is stopped, and that is why it does not answer
 	}
+	repo := normalizeRepoURL(withoutPassword(d.spec.RepoURL))
+	if repo == "" && d.repo != nil { // of an agent that was started in a folder: without it a stopped project has no board
+		repo = *d.repo
+	}
 	return &SessionInfo{
 		ID: d.id, AgentID: d.id, Name: d.spec.Name, AgentSlug: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role,
-		Cwd: d.spec.Cwd, RepoURL: normalizeRepoURL(withoutPassword(d.spec.RepoURL)), CreatedAt: d.created, AgentCreatedAt: d.created,
+		Cwd: d.spec.Cwd, RepoURL: repo, CreatedAt: d.created, AgentCreatedAt: d.created,
 		Icon: d.icon, Paused: d.paused, SystemPrompt: d.spec.SystemPrompt, StatSheet: d.spec.StatSheet,
 		ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		ComingBack: why, Halt: halt, Where: d.spec.Where,
@@ -200,6 +220,9 @@ func (d *desired) infoLocked() *SessionInfo {
 
 // BringBack starts the agents that should run and do not, until ctx ends.
 func (r *Runtime) BringBack(ctx context.Context) {
+	var beside sync.WaitGroup
+	beside.Go(func() { r.goesOn(ctx) })
+	defer beside.Wait()
 	for ctx.Err() == nil {
 		d, pause := r.nextBack()
 		if d == nil {
@@ -288,6 +311,9 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 		r.mu.Unlock()
 		return nil, no
 	}
+	if d.stopped || !goesOn { // the person tells it what comes now
+		d.work.Cut, d.work.Turn = nil, time.Time{}
+	}
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
 	if !goesOn {
 		d.conversation, d.start = "", "" // else a next try goes on with it
@@ -302,6 +328,11 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *session.Session, error) {
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
+	d.wasOn = spec.storedAccount()
+	if !asked && d.work.Cut == nil && !d.work.Turn.IsZero() { // its program ended in the middle of a turn
+		d.work.cutOff(time.Now()).Own = true
+	}
+	hears := d.work.Cut != nil && r.workHooks.Tell != nil // see goes_on.go
 	r.mu.Unlock()
 	spec.desired, spec.goesOn, spec.cameBack, spec.asked = d, goesOn, true, asked
 	var info *SessionInfo
@@ -319,7 +350,9 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 		Body: strings.TrimSpace(fmt.Sprintf("agent %q is back. %s", spec.Name, info.Note)),
 		Meta: map[string]any{"name": spec.Name, "resumed": info.Resumed},
 	})
-	r.tellWhatIsOpen(info, spec.storedAccount())
+	if !hears {
+		r.tellWhatIsOpen(info, spec.storedAccount())
+	}
 	r.tellToBegin(d, info)
 	r.giveMissed(d)
 	r.mu.Lock()
@@ -329,8 +362,8 @@ func (r *Runtime) startAgain(d *desired, goesOn, asked bool) (*SessionInfo, *ses
 	}
 	r.mu.Unlock()
 	if spec.Role == RoleShepherd && loop != nil {
-		// Nothing is typed into a returned agent. claude-code itself asks its model
-		// one word at every start, "quota", for an answer of one token.
+		// It is told nothing, see cutOffLocked. claude-code itself asks its model one word
+		// at every start, "quota", for an answer of one token.
 		go func() {
 			select {
 			case <-s.Told():
@@ -446,10 +479,14 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	r.stopping = true
 	var all sync.WaitGroup
 	var c changed
+	now := time.Now()
 	for id, info := range r.info {
-		if d := r.desired[info.AgentID]; d != nil && !info.Exited && d.attempts != 0 {
-			d.attempts = 0 // it did not end the daemon
-			d.stops++
+		if d := r.desired[info.AgentID]; d != nil && !info.Exited {
+			if d.attempts != 0 {
+				d.attempts = 0 // it did not end the daemon
+				d.stops++
+			}
+			d.work.cutOff(now)
 			c.agents = append(c.agents, d)
 		}
 		name := info.Name
