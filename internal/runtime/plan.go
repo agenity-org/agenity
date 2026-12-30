@@ -219,6 +219,31 @@ func (r *Runtime) planGoesOnLocked(d *desired) {
 	}
 }
 
+// limitsOfBefore gives a lead out of a row the limits that this version holds it to. An Agenity
+// before noted no word of the person on the money (Named), and after a yes to a plan in which nothing
+// was counted it stored 0, which is no limit at all: a helper on a model paid by use had none.
+func (d *desired) limitsOfBefore() {
+	if d.plan == nil {
+		return
+	}
+	p, most := *d.plan, &d.spec.StatSheet.TokenBudgetUSD
+	now := Plan{} // the plan that counts
+	if holds := p.holds(); holds != nil {
+		now = *holds
+	}
+	if d.older {
+		p.Named.Known = d.used() // it let nobody use money without a word of the person
+		if *most != 0 && *most != firstUSD && *most != now.USD {
+			p.Named.USD = *most // neither what each lead begins with nor that of a plan: the person has set it
+		}
+	}
+	if *most == 0 {
+		now.Named = p.Named
+		*most = d.moneyOf(now)
+	}
+	d.plan = &p
+}
+
 // used is what a lead and all below it have used.
 func (d *desired) used() float64 { return d.spent.USD + d.below.USD }
 
