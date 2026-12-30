@@ -274,3 +274,25 @@ func TestAFolderInTheMiddleOfSomethingStays(t *testing.T) {
 		t.Errorf("while git works it says %v", err)
 	}
 }
+
+// A branch that is at the server already can be the one of several people. By itself nothing is sent to it.
+func TestAMoveSendsNothingToTheBranchOfOthers(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	m.git1(own, "switch", "-qc", "develop")
+	m.git1(own, "push", "-q", "file://"+m.bare, "HEAD:refs/heads/develop")
+	m.git1(own, "fetch", "-q", "file://"+m.bare, "+refs/heads/*:refs/remotes/origin/*")
+	write(t, filepath.Join(own, "half.go"), "package half // it does not compile yet\n")
+	m.git1(own, "add", "half.go")
+	m.git1(own, "commit", "-qm", "half of it")
+	m.works("ada", own)
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	if on, got := m.one("ada").moves.Branch, m.git1(m.bare, "log", "-1", "--format=%s", "develop"); on != "agenity/ada" || got != "first" {
+		t.Errorf("its branch is %s, and at the server the last commit of develop is %s", on, got)
+	}
+	if got := m.container("ada", "git log -1 --format=%s; cat half.go"); got != "half of it\npackage half // it does not compile yet\n" {
+		t.Errorf("in its container is %s", got)
+	}
+}

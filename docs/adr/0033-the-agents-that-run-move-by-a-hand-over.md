@@ -41,7 +41,8 @@ the files that look like a key by their names. But no list of names is ever whol
 deleted. So the rule is the other way round. A commit is the word of the agent that others may have this; a file that is in none has no such word, and it goes only to the one place that needs it, over the line that carries the
 terminal and the conversation of the agent too ([0007](0007-agents-call-home.md), 0027). Then a name that nobody thought of costs nothing. How it goes:
 
-- `changes.sh`, mode `save`, pushes the last commit to a branch, never by force. It is the branch in the folder when nobody else works there and it is not the one of all; else `agenity/<name>`, or the next free number.
+- `changes.sh`, mode `save`, pushes the last commit to a branch, never by force. It is the branch in the folder when nobody else works there, it is not the one of all, and it is not at the server already. Else
+  it is `agenity/<name>`, or the next free number: a branch that is there can be one on which people work together (`develop`), and nobody has said that this work belongs on it yet.
 - Mode `pack` writes the rest as `git stash` does, so what was staged, changed, removed and new stays what it was, with an index of its own: the folder, the index and the branch there stay as they are, and no program
   that the repository names runs. Agenity keeps the archive in its state folder (`luggage/`, only for its own user), and the row of the agent names it before the old place goes away.
 - The new place lays it into its fresh clone (`lay.sh`) before the program of the agent begins. When that does not work the program does not begin, and the agent goes back. When its container is lost later it gets the

@@ -337,9 +337,11 @@ if [ "$1" = save ]; then
 		ours -c credential.helper= -c credential.helper='!f() { test "$1" = get && test -n "$AGENITY_SAVE_PASSWORD" && printf "username=%s\npassword=%s\n" "$AGENITY_SAVE_USER" "$AGENITY_SAVE_PASSWORD"; }; f' \
 			push --porcelain --no-progress --no-verify "$address" "$head:refs/heads/$1"
 	)
-	# The branch in the folder is the agent's when nobody else works there and it is not the one of all.
+	# The branch in the folder is the agent's when nobody else works there, it is not the one of all, and it
+	# is not at the server already: from there others may have it too. Those of Agenity have one agent each.
 	main=$(theirs symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) main=${main#origin/}
 	case " main master ${main:-main} $taken " in *" $branch "*) alone=false ;; esac
+	case $branch in agenity/*) ;; *) [ -z "$(theirs rev-parse -q --verify "refs/remotes/origin/$branch" 2>/dev/null)" ] || alone=false ;; esac
 	{
 		[ "$alone" != true ] || [ -z "$branch" ] || printf '%s\n' "$branch"
 		cat "$own/branches"
