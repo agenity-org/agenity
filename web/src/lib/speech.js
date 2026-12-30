@@ -12,10 +12,18 @@ const THOUGHT = 2; // and after so long it was all: who thinks aloud pauses for 
 const ENOUGH = 10; // a sound of so many seconds is understood by itself, and is not heard again when somebody goes on
 const JUST = 200; // so many letters of what was said before it go with the next sound
 const BEFORE = 0.4; // so much from before the first loud piece belongs to the sentence
-const SHORTEST = 0.25; // less is a click or a cough
+const SHORTEST = 0.2; // less is a click or a cough
 const LONGEST = 120; // the service takes no longer sound at once
 const QUIET = 60000;
-export const LOUD = 0.006; // nobody speaks more quietly than this into a microphone
+const LOUD = 0.006; // while this page reads out, and before the room is known, nothing below this is a person
+// Without that what counts is measured against the room. Tried on 30 December 2026 with 60 recordings of people with accents
+// and 6 of a made voice, from -20 to -55 dB, quiet, beside a fan and beside a keyboard, and with these sounds alone.
+export const HEARD = 0.0012; // -58 dB: what is below this is the microphone itself
+const ROOM = 4; // the quietest of so many seconds is the room: who speaks stops for a moment in that time, a fan does not
+const BEGINS = 2.5; // so many times louder than the room is somebody who begins to speak
+const GOES_ON = 1.7; // and who goes on: the end of a sentence is quieter than its beginning
+const FADES = 0.04; // but what is so much quieter than the person has just been is not them
+const ECHO = 0.5; // so many seconds after the page has read something out its sound may still be in the room
 
 /**
  * Who listens and who speaks now, or null when the daemon does not say: { name, languages, state,
@@ -34,6 +42,8 @@ let sound; // one for the page: a browser lets it play only after a click
 const context = () => (sound ??= new AudioContext());
 
 const loudness = (piece) => Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / piece.length);
+/** The same for what lasts: of eight parts of 8 ms the third quietest counts. A key or a click is over before that. */
+const lasting = (piece) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => loudness(piece.subarray(i * piece.length / 8, (i + 1) * piece.length / 8))).sort((a, b) => a - b)[2];
 
 /** Why there is no microphone, for a person. */
 const noMicrophone = (e) => e?.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it in the address bar, then try again."
@@ -102,33 +112,49 @@ export function wav(samples) {
 const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of pieces) { all.set(p, at); at += p.length; } return all; };
 
 /**
- * Finds the sentences in the pieces of a microphone. What is loud is measured against the
- * quietest of the last seconds, so a fan or a street is no speech. onStart comes when somebody
- * begins to speak, with the pieces of that so far, onPiece with each further one, and onSentence
- * with all samples after a pause, or null when it was too short. whole: a pause ends nothing, only
- * finish() does, a function of what is returned. pause is how long that is. onSoFar gets all samples
- * already after the shorter pause soon, each time. While over() is true something is read out:
- * only who speaks clearly louder and longer than what is left of it counts.
+ * Finds the sentences in the pieces of a microphone. What is loud is measured against the room, the
+ * quietest of the last seconds, so a fan or a street is no speech, and a quiet voice in a quiet room
+ * is. Who has begun may become quieter. onStart comes when somebody begins to speak, with the pieces
+ * of that so far, onPiece with each further one, and onSentence with all samples after a pause, or
+ * null when it was too short. whole: a pause ends nothing, only finish() does, a function of what is
+ * returned. pause is how long that is. onSoFar gets all samples already after the shorter pause soon,
+ * each time. While over() is true something is read out: only who speaks clearly louder and longer
+ * than what is left of it counts.
  */
 export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false }) {
-  let floor = LOUD, kept = [], speaks = false, loud = 0, quiet = 0;
+  let kept = [], speaks = false, loud = 0, quiet = 0;
+  let last = [LOUD], levels = [], person = 0; // the last seconds, the pieces that are kept, and the loudest of who speaks
+  let floor = LOUD, echo = 0; // for what is read out
   const seconds = (n) => Math.round(n / PIECE);
-  const enough = () => loud >= seconds(SHORTEST);
+  const above = (times, least) => Math.max(least, Math.min(...last) * times);
+  // Against the room as it is by now: a fan that began was loud only against the silence before it.
+  const enough = () => levels.filter((l) => l > above(GOES_ON, HEARD)).length >= seconds(SHORTEST);
   const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
   function ends(said) {
     const all = enough() ? joined(said) : null;
-    kept = []; speaks = false; loud = quiet = 0;
+    kept = []; levels = []; speaks = false; loud = quiet = person = 0;
     onSentence(all);
   }
-  const take = (piece) => {
-    const level = loudness(piece);
+  /** Whether somebody speaks in this piece. */
+  function hears(piece) {
+    const level = loudness(piece), voice = lasting(piece), reads = over();
     floor = Math.min(level, floor * 1.01 + 1e-6);
-    const isLoud = level > Math.max(LOUD, floor * 3) * (!speaks && over() ? 3 : 1);
+    last = [...last, voice].slice(-seconds(ROOM));
+    levels.push(voice);
+    person = Math.max(voice, speaks ? person * 0.99 : 0);
+    echo = reads ? seconds(ECHO) : echo - 1;
+    if (echo > 0) return level > Math.max(LOUD, floor * 3) * (!speaks && reads ? 3 : 1);
+    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), Math.min(LOUD, person * FADES)) : above(BEGINS, HEARD));
+  }
+  const take = (piece) => {
     kept.push(piece);
-    if (isLoud) { loud++; quiet = 0; } else quiet++;
+    if (hears(piece)) { loud++; quiet = 0; } else quiet++;
     if (!speaks) {
       if (quiet > 1) loud = 0;
-      if (loud >= (over() ? 4 : 2)) { speaks = true; onStart(kept); } else kept = kept.slice(-seconds(BEFORE));
+      if (loud >= (over() ? 4 : 2)) { speaks = true; return onStart(kept); }
+      // Who speaks at once is louder than the room only after their first short stop.
+      const before = last.length > seconds(1) ? seconds(BEFORE) : seconds(1);
+      kept = kept.slice(-before); levels = levels.slice(-before);
       return;
     }
     onPiece(piece);

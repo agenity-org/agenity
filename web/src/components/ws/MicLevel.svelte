@@ -8,12 +8,12 @@
     rests   nobody listens at the moment; it still knows whether it has heard something
 -->
 <script>
-  import { LOUD } from "../../lib/speech.js";
+  import { HEARD } from "../../lib/speech.js";
 
   let { level = 0, name = "", rests = false } = $props();
   const WAIT = 5000;
   let heard = $state(false), late = $state(false);
-  $effect(() => { if (level > LOUD) heard = true; });
+  $effect(() => { if (level > HEARD) heard = true; });
   $effect(() => {
     if (rests) return;
     const t = setTimeout(() => { late = true; }, WAIT);

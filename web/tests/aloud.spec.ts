@@ -460,7 +460,7 @@ test("what is a sentence", () => {
   expect(said(silence(1), voice(2), silence(2), voice(1), silence(2)).length).toBe(2);
   expect(said(silence(1), voice(2, 0.02), silence(2)).length, "a quiet voice").toBe(1);
   expect(said(silence(3)), "nobody speaks").toEqual([]);
-  expect(said(silence(1), voice(0.1), silence(2)), "a click").toEqual([null]);
+  expect(said(silence(1), voice(0.1), silence(2)), "a click does not even begin one").toEqual([]);
   expect(said(silence(1), voice(0.3), silence(2)).filter(Boolean).length, "a short yes").toBe(1);
   const street = said(over(Float32Array.from([...silence(4), ...voice(2), ...silence(3)]), fan(9, 0.02)));
   expect(street.filter(Boolean).length, "beside a fan").toBe(1);
@@ -471,6 +471,71 @@ test("what is a sentence", () => {
   expect(held, "who holds the button may think").toEqual([]);
   all.finish();
   expect(held.length).toBe(1); expect(held[0]).toBeGreaterThan(4.5);
+});
+
+test.describe("who speaks is measured against the room", () => {
+  const noise = (seconds: number, loud: number) => Float32Array.from({ length: seconds * 16000 }, (_, i) => loud * Math.sin(i * i * 0.37) * Math.SQRT2);
+  const over = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + (b[i] ?? 0));
+  const joined = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((p) => [...p]));
+  /** The seconds of each message, null for what was too short; reads says when something is read out. */
+  const heard = (all: Float32Array, reads = (_: number) => false) => {
+    const found: (number | null)[] = []; let at = 0, began = 0;
+    const take = sentences({ pause: 2, over: () => reads(at), onStart: () => began++, onSentence: (s: Float32Array | null) => found.push(s && s.length / 16000) });
+    for (let i = 0; i + 1024 <= all.length; i += 1024) { at = i / 16000; take(all.slice(i, i + 1024)); }
+    return { found, began, messages: found.filter((s) => s !== null) as number[] };
+  };
+  const ROOM = 0.0002; // the hiss of a microphone in a quiet room
+
+  test("a quiet voice is one message, with its first and its last word", () => {
+    const { messages } = heard(over(joined(silence(5), voice(2, 0.004), silence(1), voice(2, 0.003), silence(3)), noise(13, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(5); expect(messages[0]).toBeLessThan(6);
+  });
+
+  test("who becomes quieter is heard to the end", () => {
+    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(4);
+    // A bang before the first word is not the person.
+    const bang = heard(over(joined(silence(5), noise(0.06, 0.9), silence(1), voice(3, 0.003), silence(3)), noise(13, ROOM))).messages;
+    expect(bang.length).toBe(1);
+    expect(bang[0]).toBeGreaterThan(3);
+  });
+
+  test("who speaks in the moment in which the microphone opens loses no word", () => {
+    const { messages } = heard(over(joined(voice(2, 0.004), silence(3)), noise(5, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(1.9);
+  });
+
+  test("who speaks without a pause does not become the room", () => {
+    const flow = voice(30, 0.004).map((_, i) => 0.004 * Math.sin(i * 0.06) * (0.6 + 0.4 * Math.sin(i * 0.0012)));
+    const { messages } = heard(over(joined(silence(5), flow, silence(3)), noise(38, ROOM)));
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toBeGreaterThan(30);
+  });
+
+  test("a quiet short yes counts, a click and a keyboard do not", () => {
+    expect(heard(over(joined(silence(5), voice(0.3, 0.004), silence(3)), noise(8, ROOM))).messages.length).toBe(1);
+    const click = noise(0.02, 0.2), typing = joined(...Array.from({ length: 80 }, (_, i) => joined(click, silence(0.08 + 0.01 * (i % 7)))));
+    expect(heard(over(joined(silence(5), click, silence(3)), noise(8, ROOM))).messages, "a click").toEqual([]);
+    expect(heard(over(joined(silence(5), typing, silence(3)), noise(17, ROOM))).messages, "a keyboard").toEqual([]);
+  });
+
+  test("a fan that starts is no message, and who speaks beside it is one", () => {
+    const fan = noise(30, 0.01).map((v, i) => v * Math.min(1, Math.max(0, i / 16000 - 5) / 3));
+    expect(heard(fan).messages, "nobody speaks").toEqual([]);
+    const { messages } = heard(over(joined(silence(20), voice(2, 0.06), silence(5)), fan));
+    expect(messages.length, "who speaks beside it").toBe(1);
+    expect(messages[0]).toBeLessThan(3);
+  });
+
+  test("the page does not hear itself, and hears a quiet person soon after", () => {
+    const own = joined(silence(5), voice(2, 0.012), silence(1), voice(0.4, 0.004), silence(4)), reads = (at: number) => at < 8;
+    expect(heard(over(own, noise(12, ROOM)), reads).began, "neither while it reads nor by the sound that is left").toBe(0);
+    expect(heard(over(joined(own, voice(1, 0.004), silence(3)), noise(16, ROOM)), reads).messages.length, "a quiet person").toBe(1);
+    expect(heard(over(joined(silence(5), voice(2, 0.1), silence(3)), noise(10, ROOM)), () => true).messages.length, "a loud one interrupts").toBe(1);
+  });
 });
 
 test("the sound of the microphone is made smaller without tones that nobody made", () => {
