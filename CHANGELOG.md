@@ -17,6 +17,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Added
 
 - **Mute.** In a conversation aloud you can turn your microphone off and on, beside the sound wave and in the line below. The answers are still read out.
+- **Your browser can listen while the voice you chose goes on speaking.** When a voice writes down your words wrongly, choose "This browser" under Settings, Voice, "Listening". It counts at once, also in a conversation that is open. In Chrome and Edge on a computer you interrupt the voice by speaking, elsewhere with "Stop reading"; its own sound does not interrupt it, and nothing does while your microphone is off.
 - **You see which agent answers you.** The chat with Agenity names its program, its model and the subscription, and Agenity itself stands above the others under "Agents", with its state.
 
 ## [0.35.1] — 2026-12-30

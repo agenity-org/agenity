@@ -44,7 +44,7 @@
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
-  let stopEar = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
+  let stopEar = null, stopNotices = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
   let talks = false; // the person is in the middle of a sentence: nobody speaks into it
   let next = "", goes; // with whom it goes on after the last words of Agenity
   const above = $derived(itself()?.name);
@@ -111,7 +111,7 @@
     if (!aloud.agent) return;
     aloud.muted = !aloud.muted;
     trouble = note = "";
-    if (!aloud.muted) return voice ? undefined : hear();
+    if (!aloud.muted) return voice ? notice() : hear();
     held = null; deaf(); hearing = ""; level = 0;
     readOut(); // what waited until the person had finished
   }
@@ -172,7 +172,10 @@
   function onkeyup(e) { if (mySpace(e) || (held && e.code === "Space")) { e.preventDefault(); release(); } }
   // Enter, or a program that presses buttons for the person, cannot hold it: once begins, once more ends.
   function onclick(e) { if (e.detail === 0) { if (held) release(); else press(); } }
-  function deaf() { stopEar?.(); stopEar = null; talks = false; }
+  function deaf() { stopEar?.(); stopNotices?.(); stopEar = stopNotices = null; talks = false; }
+  const quick = () => aloud.live && !hold && can.listen && !aloud.muted;
+  /** While something is read: a browser that listens would write it down, so it only notices that somebody speaks. */
+  function notice() { if (quick() && !stopEar) stopNotices ??= ways.notices(quiet); }
 
   async function send(said) {
     const mine = run;
@@ -211,18 +214,17 @@
 
   async function readOut() {
     if (voice || !line.length || held || talks) return;
-    const mine = run, live = aloud.live && !hold && can.listen && !aloud.muted;
-    let deafAgain = () => {};
-    if (live && ways.hears(language)) hear(); // it listens on, and nothing of the first word is lost
-    else { deaf(); if (live) deafAgain = ways.notices(() => { if (mine === run) quiet(); }); }
+    const mine = run;
+    if (quick() && ways.hears(language)) hear(); // it listens on, and nothing of the first word is lost
+    else { deaf(); notice(); }
     while (line.length) {
       const m = line.shift();
       reads = aloud.title;
       const now = voice = ways.read(m.body, language, (w) => { note = w; }, above && aloud.agent !== above ? aloud.agent : "");
       await now.done;
-      if (mine !== run || voice !== now) return deafAgain();
+      if (mine !== run || voice !== now) return;
     }
-    deafAgain();
+    stopNotices?.(); stopNotices = null;
     voice = null; reads = "";
     if (next) return goOn();
     if (!trouble) hear();
@@ -234,7 +236,7 @@
     language = spokenLanguage().now;
     hold = holds(); held = null;
     microphone = trouble = note = "";
-    if (aloud.agent && !voice) { deaf(); hear(); }
+    if (aloud.agent) { deaf(); if (voice) notice(); else hear(); }
   }
 </script>
 
