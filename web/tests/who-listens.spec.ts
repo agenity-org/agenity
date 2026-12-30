@@ -307,9 +307,10 @@ test("who mutes it while it speaks is not heard, and it speaks to its end", asyn
   expect([await browserEars(page), await microphones(page)], "nobody listens").toEqual([0, 0]);
   await page.waitForTimeout(1200);
   expect(sent, "what was half said is not sent").toEqual([]);
-  await expect(page.getByTestId("talk-line")).toContainText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
-  await expect(page.getByTestId("talk-line").locator("q")).toHaveText("Half a sen");
-  await page.getByTestId("talk-line").getByRole("button", { name: "Close" }).click();
+  const half = page.getByTestId("message").filter({ hasText: "Half a sen" });
+  await expect(half).toContainText("Not sent. You turned the microphone off while you spoke.");
+  await half.getByRole("button", { name: "Delete" }).click();
+  await expect(half).toHaveCount(0);
   await mute(page).click();
   await expect.poll(() => browserEars(page)).toBe(1);
 
