@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+### Repaired
+
+- **A project or an agent that is called Eternity keeps its name when you speak.** Agenity took that word for its own name, which the model that listens often writes that way.
+
 ## [0.35.2] — 2026-12-30
 
 **What to do:** nothing for the program.

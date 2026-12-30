@@ -39,3 +39,21 @@ func TestANameThatWasHeardNearlyRight(t *testing.T) {
 		t.Errorf("without names: %q", is)
 	}
 }
+
+// A word that is written for "Agenity" can be the name of a project or an agent of this person.
+func TestANameThatExistsStays(t *testing.T) {
+	for _, c := range []struct {
+		said, is string
+		names    []string
+	}{
+		{"Tell Eternity to stop.", "Tell Eternity to stop.", []string{"Agenity", "Eternity"}},
+		{"Eternity, go on. Ask eternity, please.", "Eternity, go on. Ask eternity, please.", []string{"Agenity", "ETERNITY"}},
+		{"Ask the Janet to stop.", "Ask the Janet to stop.", []string{"Agenity", "janet"}},
+		{"Virginity, tell eternity to stop.", "Agenity, tell eternity to stop.", []string{"Agenity", "eternity"}},
+		{"Tell Eternity to stop.", "Tell Agenity to stop.", []string{"Agenity", "eternity-shop"}},
+	} {
+		if is := named(c.said, c.names); is != c.is {
+			t.Errorf("with %q, %q becomes %q and not %q", c.names, c.said, is, c.is)
+		}
+	}
+}
