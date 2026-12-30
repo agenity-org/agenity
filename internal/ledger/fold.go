@@ -60,7 +60,7 @@ type Move struct {
 // always counted in the order in which it happened, so late news end in the same state as timely ones.
 func Fold(events []Event, until time.Time) State {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := fold{tickets: map[int]*known{}}
+	f := fold{tickets: map[int]*known{}, proofs: proofsBegan(all)}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -102,6 +102,7 @@ func Fold(events []Event, until time.Time) State {
 type fold struct {
 	State
 	tickets map[int]*known
+	proofs  time.Time // as in Ticket
 	today   Day
 	date    time.Time   // of today, zero before the first ticket
 	moves   map[why]int // where they stand in today
@@ -126,7 +127,7 @@ type known struct {
 func (f *fold) add(e *Event, on time.Time) {
 	k := f.tickets[e.Ticket]
 	if k == nil {
-		k = &known{Ticket: Ticket{Number: e.Ticket}}
+		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}}
 		f.tickets[e.Ticket] = k
 	}
 	if e.Kind == TokensUsed { // a sum has no order
@@ -143,7 +144,7 @@ func (f *fold) add(e *Event, on time.Time) {
 	} else {
 		i, _ := slices.BinarySearchFunc(k.events, e, before)
 		k.events = slices.Insert(k.events, i, e)
-		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens}
+		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens, proofs: f.proofs}
 		for _, each := range k.events {
 			k.apply(each)
 		}

@@ -1,0 +1,187 @@
+package ledger
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// What proves a ticket, and who may not (docs/adr/0035).
+
+// Rule is how a type of ticket is proven.
+type Rule struct {
+	Says  string        // what has to be true
+	Shows bool          // something that others can look at: a picture, an address or what was printed
+	Holds bool          // the name of the check that holds it from now on
+	After time.Duration // so long it has to be in before
+}
+
+// RuleOf is that of a type. A ticket without a type is a story.
+func RuleOf(kind string) Rule {
+	switch kind {
+	case "bug":
+		return Rule{Says: "The case that failed works now where people use it, and a check holds it.", Shows: true, Holds: true}
+	case "task":
+		return Rule{Says: "What the ticket names is there and in use.", Shows: true}
+	case "chore":
+		return Rule{Says: "Everything still works one day after it is in.", After: 24 * time.Hour}
+	case "spike":
+		return Rule{Says: "The question is answered in writing, and somebody else has accepted the answer."}
+	case "test":
+		return Rule{Says: "It fails with a planted fault, and passes without it."}
+	case "document":
+		return Rule{Says: "Somebody who did not write it has done the thing with it."}
+	case "review":
+		return Rule{Says: "Each finding is a ticket, a repair or a stated reason."}
+	case "pipeline":
+		return Rule{Says: "The next real change has gone through it without a hand."}
+	case "deployment":
+		return Rule{Says: "Somebody has used what was installed, where it is installed.", Shows: true}
+	case "incident":
+		return Rule{Says: "It works again, and a check watches it.", Holds: true}
+	case "debt":
+		return Rule{Says: "The number that was named at the start has moved, and all checks are green."}
+	}
+	return Rule{Says: "Somebody has used it as the one it is made for, and it worked.", Shows: true}
+}
+
+// Types are all types of tickets, in the order in which a person reads them.
+var Types = []string{"story", "bug", "task", "chore", "spike", "test", "document", "review", "pipeline", "deployment", "incident", "debt"}
+
+// Builders are those who built a ticket, the first one first: who began it, handed it in, had it
+// or used tokens to build it. Nobody of them proves it. A person who built it stands there too.
+func Builders(events []Event, ticket int) (who []By) {
+	all := once(events)
+	slices.SortFunc(all, before)
+	add := func(b By) {
+		if b.Agent == "" && !b.Person {
+			return
+		}
+		at := slices.IndexFunc(who, func(w By) bool {
+			return w.Person == b.Person && (w.Agent == b.Agent && (w.ID == b.ID || w.ID == "" || b.ID == "") || w.ID != "" && w.ID == b.ID)
+		})
+		if at < 0 {
+			who = append(who, b)
+			return
+		}
+		who[at].ID, who[at].Model = cmp.Or(who[at].ID, b.ID), cmp.Or(who[at].Model, b.Model)
+	}
+	for _, e := range all {
+		if e.Ticket != ticket {
+			continue
+		}
+		switch e.Kind {
+		case WorkStarted, WorkSubmitted:
+			add(e.By)
+		case WorkHandedOver:
+			add(e.By)
+			add(By{Agent: e.Data.To, Model: e.Data.ToModel})
+		case TokensUsed:
+			if e.Data.Activity == Build || e.Data.Activity == Rework {
+				add(e.By)
+			}
+		}
+	}
+	return who
+}
+
+// Built says whether one of them is this agent, whatever its name is now.
+func Built(who []By, agent By) bool {
+	return slices.ContainsFunc(who, func(w By) bool {
+		return w.Agent != "" && w.Agent == agent.Agent || w.ID != "" && w.ID == agent.ID
+	})
+}
+
+// Step is when a ticket has reached a part of its way, and by whom.
+type Step struct {
+	Step string    `json:"step"`
+	At   time.Time `json:"at"`
+	By   By        `json:"by"`
+	How  string    `json:"how,omitempty"`
+}
+
+// The steps of a way that are no column.
+const (
+	Submitted = "submitted" // handed in: somebody has to look at it
+	Read      = "read"      // somebody else has read the change
+	Merged    = "merged"
+	RolledOut = "rolled_out"
+	Returned  = "returned" // it did not hold, and went back into work
+)
+
+// Way is what happened to a ticket, the oldest first: each step at the time of it, and each time
+// again when it came back. What nobody has seen happen is not there.
+func Way(events []Event, ticket int) (way []Step) {
+	all := slices.DeleteFunc(once(events), func(e *Event) bool {
+		return e.Ticket != ticket && e.Kind != ProofsBegan && !(e.Kind == DeployDone && slices.Contains(e.Data.Tickets, ticket))
+	})
+	slices.SortFunc(all, before)
+	t := Ticket{Number: ticket, proofs: proofsBegan(all)}
+	stood := ""
+	add := func(step string, e *Event, how string) {
+		if n := len(way); n > 0 && way[n-1].Step == step {
+			return
+		}
+		way = append(way, Step{step, e.At, e.By, how})
+	}
+	for _, e := range all {
+		was := t
+		t.apply(e)
+		if t.Come && !was.Come {
+			add(Wishes, e, t.Cause)
+		}
+		switch now := t.Stands(); {
+		case e.Kind == DeployDone:
+			add(RolledOut, e, "")
+			continue
+		case e.Kind == ReviewPassed:
+			add(Read, e, "")
+			continue
+		case t.Returned > was.Returned:
+			add(Returned, e, string(e.Kind))
+			stood = now
+			continue
+		case e.Kind == WorkBuilt && t.merged:
+			add(Merged, e, "")
+		case e.Kind == WorkSubmitted && now == InWork:
+			add(Submitted, e, "")
+			stood = now
+			continue
+		}
+		if now := t.Stands(); now != stood && t.Come {
+			if stood = now; now != Wishes && now != "" {
+				add(now, e, e.Data.How)
+			}
+		}
+	}
+	return way
+}
+
+// Sum is a column of the board: how many tickets stand there, and how many points they count.
+type Sum struct {
+	ID      string `json:"id"`
+	Tickets int    `json:"tickets"`
+	Points  int    `json:"points"`
+}
+
+// Columns are those of the board, from the left.
+var Columns = []string{Wishes, Ready, InWork, Waits, Proven, Parked}
+
+// Size is how many points a ticket counts, and whether nobody has said so.
+func (t Ticket) Size() (points int, guessed bool) { return cmp.Or(t.Points, t.Guess, 2), t.Points == 0 }
+
+// Sums adds up the columns.
+func Sums(tickets []Ticket) []Sum {
+	sums := make([]Sum, len(Columns))
+	for i, id := range Columns {
+		sums[i].ID = id
+	}
+	for _, t := range tickets {
+		if at := slices.Index(Columns, t.Stands()); at >= 0 {
+			size, _ := t.Size()
+			sums[at].Tickets++
+			sums[at].Points += size
+		}
+	}
+	return sums
+}

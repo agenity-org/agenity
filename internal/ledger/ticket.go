@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Where a ticket comes from.
@@ -48,16 +49,61 @@ type Ticket struct {
 	Label  int    // the size that stands at the Git server; it can be one that does not count, see apply
 	Guess  int    // how big it counts until then
 
-	Come                   bool // the log knows that it was made; before that it counts nothing
-	Shut                   bool // it is closed at its Git server
-	Started, Built, Proven bool
-	Parked, Gone           bool // Gone: it was dropped or cut into others
-	Again                  bool // it was handed in or closed before
-	Proof                  string
+	Come                   bool   // the log knows that it was made; before that it counts nothing
+	Shut                   bool   // it is closed at its Git server
+	Named                  bool   // its text says when it is proven
+	Started, Built, Proven bool   // Built: it is in. As long as it is not Proven, nobody has seen it work
+	Parked, Gone           bool   // Gone: it was dropped or cut into others
+	Again                  bool   // it was handed in or closed before
+	Proof                  string // How it was proven
+	Asked                  string // who was asked to look whether it works: an agent, or Person
+	Returned               int    // so often it came back
+	Lies                   string // whose label it has at the Git server: InWork, Uat, Completed or ""
 	Estimated              bool
 	Tokens                 *Tokens // nil when nobody knows, and never 0 for that
 
-	person bool // who made it
+	person bool      // who made it
+	taken  bool      // somebody works at it now
+	handed string    // Uat or Completed, since whoever built it said so
+	offer  int       // the pull request that is open for it
+	merged bool      // it is in by a pull request
+	proofs time.Time // since then closing does not prove, zero while it does
+}
+
+// in says whether it is built: merged, closed or called done; or handed in where no pull request
+// of it is open, because then nobody else will say so.
+func (t *Ticket) in() bool {
+	return !t.Gone && (t.Proven || t.merged || t.Shut || t.handed == Completed || t.handed == Uat && t.offer == 0)
+}
+
+// again puts it back to where nobody has built it.
+func (t *Ticket) again() { t.handed, t.merged, t.offer = "", false, 0 }
+
+// Where a ticket stands: its column on the board. Proven and Parked are the other two.
+const (
+	Wishes = "wishes" // nobody has said how it is proven, or how big it is
+	Ready  = "ready"
+	InWork = "work"
+	Waits  = "proof" // for somebody who did not build it and sees it work
+)
+
+// Stands is the column in which a ticket stands, "" when it is on no board (docs/adr/0035).
+func (t Ticket) Stands() string {
+	switch {
+	case !t.Come || t.Gone:
+		return ""
+	case t.Parked:
+		return Parked
+	case t.Proven:
+		return Proven
+	case t.Built:
+		return Waits
+	case t.taken:
+		return InWork
+	case t.Named && t.Points > 0:
+		return Ready
+	}
+	return Wishes
 }
 
 // Tokens is what was used.
@@ -98,10 +144,11 @@ func once(events []Event) []*Event {
 func Tickets(events []Event) map[int]Ticket {
 	all, tickets := once(events), map[int]Ticket{}
 	slices.SortFunc(all, before)
+	proofs := proofsBegan(all)
 	for _, e := range all {
 		if e.Ticket > 0 {
 			t := tickets[e.Ticket]
-			t.Number = e.Ticket
+			t.Number, t.proofs = e.Ticket, proofs
 			t.apply(e)
 			tickets[e.Ticket] = t
 		}
@@ -109,8 +156,32 @@ func Tickets(events []Event) map[int]Ticket {
 	return tickets
 }
 
+// proofsBegan is since when closing a ticket does not prove it, zero while it does. It is the time
+// at which this was learned: until then a closed ticket was drawn as proven, and it stays that.
+func proofsBegan(all []*Event) (since time.Time) {
+	for _, e := range all {
+		if e.Kind == ProofsBegan && (since.IsZero() || e.Learned.Before(since)) {
+			since = e.Learned
+		}
+	}
+	return since
+}
+
+// After is the ticket when these happen after all that is known of it.
+func (t Ticket) After(events ...Event) Ticket {
+	for i := range events {
+		t.apply(&events[i])
+	}
+	return t
+}
+
 // apply is what an event does to its ticket. They come in the order in which they happened.
 func (t *Ticket) apply(e *Event) {
+	t.hears(e)
+	t.Built = t.in()
+}
+
+func (t *Ticket) hears(e *Event) {
 	d := &e.Data
 	t.Estimated = t.Estimated || d.Estimated
 	switch e.Kind {
@@ -134,23 +205,64 @@ func (t *Ticket) apply(e *Event) {
 		if t.Points == 0 || !t.Started || e.By.Agent == "" || d.Why == Asked {
 			t.Points = d.Points
 		}
+	case TicketReady:
+		t.Named = !d.Back
 	case TicketParked:
 		t.Parked = !d.Back
 	case TicketDropped, TicketSplit:
-		t.Gone, t.Proven, t.Built, t.Shut = true, false, false, e.Kind == TicketDropped
+		t.Gone, t.Proven, t.Shut, t.Asked = true, false, e.Kind == TicketDropped, ""
 	case TicketReopened:
-		t.Gone, t.Proven, t.Built, t.Shut, t.Proof, t.Again = false, false, false, false, "", true
-	case WorkStarted: // what lay aside is taken up
-		t.Started, t.Parked = true, false
+		if t.Proven {
+			t.Returned++
+		}
+		t.Gone, t.Proven, t.Shut, t.Proof, t.Again = false, false, false, "", true
+		t.taken = t.Lies == InWork
+		t.again()
+	case WorkStarted: // what lay aside is taken up, and what was in is repaired
+		t.Started, t.Parked, t.Lies, t.taken = true, false, InWork, true
+		t.handed, t.merged = "", false
+	case WorkLaidDown:
+		switch {
+		case d.How == Back:
+			t.again()
+		case d.How != t.Lies: // another label has taken its place already
+			return
+		}
+		t.Lies, t.handed, t.taken = "", "", false
 	case WorkSubmitted:
-		t.Started, t.Again = true, true
+		t.Started, t.Again, t.taken = true, true, true
+		if d.Pull != 0 {
+			t.offer = d.Pull
+		}
+		if d.How != "" {
+			t.Lies, t.handed = d.How, d.How
+		}
 	case WorkBuilt:
-		t.Started, t.Built, t.Again = true, true, true
+		t.Started, t.merged, t.Again = true, true, true
+		if d.Pull == t.offer {
+			t.offer = 0
+		}
+	case ReviewReturned:
+		t.Returned++
+	case ProofAsked:
+		if t.Asked = d.To; d.How == Person {
+			t.Asked = Person
+		}
 	case ProofPassed:
-		t.Started, t.Built, t.Proven, t.Gone, t.Again, t.Proof = true, true, true, false, true, d.How
-		t.Shut, t.Parked = t.Shut || d.How == Closed, false
+		if d.How == Closed && !t.proofs.IsZero() && !e.At.Before(t.proofs) { // whoever closes it has not seen it work
+			if t.Shut = true; !t.Gone {
+				t.Started, t.Again, t.Parked = true, true, false
+			}
+			return
+		}
+		t.Started, t.Proven, t.Gone, t.Again, t.Proof = true, true, false, true, d.How
+		t.Shut, t.Parked, t.Asked = t.Shut || d.How == Closed, false, ""
 	case ProofFailed: // one that was proven comes back when it is opened again
-		t.Built, t.Again = t.Proven, true
+		if t.Again, t.Asked = true, ""; !t.Proven {
+			t.Lies, t.taken, t.Shut = InWork, true, false
+			t.again()
+			t.Returned++
+		}
 	case TokensUsed:
 		if t.Tokens == nil {
 			t.Tokens = &Tokens{}
