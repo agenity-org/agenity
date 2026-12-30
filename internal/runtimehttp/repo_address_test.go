@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -157,6 +159,34 @@ exec env -i "${vars[@]}" "$@"
 		t.Fatalf("container runtime %q, want podman", n)
 	}
 	return New(rt), state, calls
+}
+
+// The page asks for the repositories while the built-in Git server is still starting.
+func TestTheBuiltInGitServerIsAskedOnceItRuns(t *testing.T) {
+	s, _, state := bareServer(t)
+	var runs atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !runs.Load() {
+			t.Error("asked before it runs: " + r.URL.Path)
+		}
+		answer := map[string]string{"/api/v1/user": `{"id":1,"login":"chepherd-admin"}`, "/api/v1/user/orgs": "[]"}[r.URL.Path]
+		_, _ = w.Write([]byte(cmp.Or(answer, "{}")))
+	}))
+	t.Cleanup(srv.Close)
+	embeddedGitea(t, &gitHost{url: srv.URL}, state, "secret")
+	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
+		runs.Store(true)
+		return &runtime.EmbeddedGiteaInfo{}, nil
+	}
+	if rec := call(t, s, http.MethodGet, "/api/v1/discovery/repos?token-id=embedded", ""); rec.Code != http.StatusOK {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
+		return nil, errors.New("no room on the disk")
+	}
+	if rec := call(t, s, http.MethodGet, "/api/v1/discovery/repos?token-id=embedded", ""); !strings.Contains(rec.Body.String(), "no room on the disk") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
 }
 
 // embeddedGitea says that the host is the embedded Gitea of the daemon.

@@ -185,6 +185,10 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 	if tokenID == string(runtime.GitProviderEmbedded) && reachesEmbeddedGiteaFn(s.rt) {
 		address, login := s.rt.EmbeddedGitea()
 		if address != "" {
+			// At its first start its account is there some seconds before it answers.
+			if _, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), ""); err != nil {
+				return "", "", &runtime.GitRefusal{Words: "The built-in Git server does not run: " + strings.TrimPrefix(err.Error(), "the built-in Git server: ")}
+			}
 			s.discovery.RegisterFor(tokenID, &discovery.GiteaProvider{BaseURL: address, Client: discovery.NewClient()})
 		}
 		return discovery.KindGitea, login, nil
