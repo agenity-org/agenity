@@ -189,7 +189,10 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
+  an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
+  the processor when nobody else wants it. The health check waits for no lock (`Runtime.Count`). Against a CPU limit of the container that only helps in part: when the
+  agents have used its share up, the kernel holds the daemon too until the next tenth of a second. The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
@@ -228,11 +231,10 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
-  With `elsewhere.kubernetes.signIns.enabled=true` a Claude agent there works on the subscription that is signed in in Agenity; without it a
-  person signs in in the terminal of each new Pod. See *Claude accounts* below.
+  With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
   - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
     OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
     names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
@@ -524,7 +526,10 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
-- **In a Pod of its own an agent gets the same folder** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). `claude-accounts/` is then a volume
+- **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
+  claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`). Somebody signs in once, in the terminal of the first agent of the account (`farStart` in
+  `internal/runtime/elsewhere.go`), all its Pods run on one node, and Agenity has nothing of it: an agent on that account beside Agenity needs a sign-in of its own.
+- **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
   of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
   nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
   (`accessMode: ReadWriteOnce`) keeps these Pods on the node of Agenity. The computer of a stranger never gets such a folder.

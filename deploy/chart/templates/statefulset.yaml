@@ -79,7 +79,10 @@ spec:
               value: /var/run/agenity/pods/token
             - name: AGENITY_LINE_URL
               value: ws://{{ include "chepherd.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.mcpPort }}/line
-            {{- if include "chepherd.signIns" . }}
+            {{- if include "chepherd.accountClaims" . }}
+            - name: AGENITY_PODS_SIGN_INS
+              value: account
+            {{- else if include "chepherd.signIns" . }}
             - name: AGENITY_PODS_SIGN_INS
               value: "yes"
             {{- end }}
