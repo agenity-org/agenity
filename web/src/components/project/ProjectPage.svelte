@@ -13,6 +13,7 @@
   import TeamTranscript from '../TeamTranscript.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
+  import { atWork } from '../../lib/lifecycle.js';
   import { costs, progress } from '../../lib/progress.js';
 
   let { sessions = [], teams = [], onpickagent = () => {} } = $props();
@@ -55,6 +56,7 @@
   const p = $derived(data ? progress(data.tickets) : null);
   const c = $derived(data ? costs(data.agents, p.done) : null);
   const works = $derived(data?.tickets.filter((t) => t.column === 'in-progress' && !t.closed_at) || []);
+  const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
   const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
 
@@ -86,8 +88,8 @@
         {#if who}
           {#if who.goal}<p class="goal">{who.goal}</p>{/if}
           <dl>
-            <div><dt>{p?.unit === 'points' ? 'Points' : 'Tickets'} done</dt><dd>{p ? `${p.done} of ${p.all}` : '…'}</dd></div>
-            <div><dt>Agents at work</dt><dd>{who.who.length - 1}</dd></div>
+            <div><dt>{p?.unit === 'points' ? `Points done, ${p.ready} of ${p.tickets} tickets` : 'Tickets done'}</dt><dd>{p ? `${p.done} of ${p.all}` : '…'}</dd></div>
+            <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
             <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
           </dl>
           {#if works.length}
@@ -98,7 +100,7 @@
           {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
         {:else if !error}<p role="status">Loading…</p>{/if}
       {:else if part === 'board'}
-        {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} />{:else}<p class="hint pad">This project has no repository at a Git server, so it has no board.</p>{/if}
+        {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} titled={false} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
       {:else if part === 'charts'}
         {#if data}<Charts {data} />{:else if !error}<p role="status">Loading…</p>{/if}
       {:else if part === 'room'}
@@ -126,7 +128,6 @@
   .goal { margin: 0 0 1rem; font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
   h3 { margin: 1.4rem 0 0.6rem; font-size: 1rem; }
-  h3 span { font-weight: 400; font-size: 0.85rem; color: var(--calm-fg-muted); }
   .to { font: inherit; font-size: 0.85rem; cursor: pointer; min-height: 2.2rem; padding: 0 0.8rem; color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong); border-radius: 8px; }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.7rem; margin: 0; }
   dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.7rem 0.9rem; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); }
@@ -138,4 +139,5 @@
   .hint { color: var(--calm-fg-muted); }
   .pad { padding: 1.5rem; margin: 0; }
   .bad { color: var(--calm-danger-text); }
+  h3 span { font-weight: 400; font-size: 0.85rem; color: var(--calm-fg-muted); }
 </style>

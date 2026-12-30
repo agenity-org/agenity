@@ -71,7 +71,7 @@
 </script>
 
 <form class="by-address" onsubmit={look}>
-  <label for="repo-address">Address of the repository</label>
+  <label for="repo-address">Address of the project</label>
   <input
     id="repo-address"
     type="text"
@@ -83,7 +83,7 @@
     autocapitalize="off"
     spellcheck="false"
   />
-  <p class="hint">Copy it from the address line of your browser. A public repository needs no account.</p>
+  <p class="hint">Copy it from the address line of your browser. A public project needs no account.</p>
   {#if error}
     <p class="connect-error" role="alert">⚠ {error}</p>
   {/if}

@@ -90,6 +90,50 @@ test('on a phone the views are below, and the menu holds the others', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('a phone opens on the Chat when the view of last time has nothing to show', async ({ page }, info) => {
+  const last = async (name: string) => { // opened, and then the page is loaded again
+    if (await view(page, name).count()) await view(page, name).click(); else await menu(page, name);
+    await expect(page.getByTestId('chat')).toHaveCount(0);
+    await page.reload();
+    await bar(page).waitFor();
+  };
+  await open(page, 'light', true);
+  // There is something to see: the page stays where the person was.
+  await last('Terminal');
+  await expect(page.locator('.leaf .agent-pill')).toContainText('ann');
+  await last('Board');
+  await expect(page.getByText('The first issue')).toBeVisible();
+
+  // The agents have stopped, and a terminal has nobody to show.
+  api.sessions = api.sessions.map((s) => ({ ...s, live: false, coming_back: { state: 'stopped' } }));
+  for (const name of ['Terminal', 'Changes']) {
+    await last(name);
+    await expect(page.getByTestId('chat'), name).toBeVisible();
+  }
+  await expect(view(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await page.screenshot({ path: info.outputPath('phone-opens.png') });
+  await last('Agents'); // it lists them, and there they are started again
+  await expect(page.locator('.srow')).toHaveCount(2);
+
+  // Nobody is there any more but Agenity itself.
+  api.sessions = [];
+  api.itself = {};
+  for (const name of ['Agents', 'Project', 'Board', 'Team room']) {
+    await last(name);
+    await expect(page.getByTestId('chat'), name).toBeVisible();
+  }
+  // Who asks for a view by its address or in the bar gets it.
+  await page.goto(api.url + '/favicon.svg');
+  await page.goto(api.url + '/app/#project');
+  await expect(page.getByTestId('project-page')).toBeVisible();
+  // A wide page stays where it was.
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.reload();
+  await expect(page.getByTestId('project-page')).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(page.getByTestId('project-page')).toBeVisible();
+});
+
 test('on a phone the settings are a list, and each section has the whole screen', async ({ page }) => {
   await open(page, 'dark', true);
   await openSettings(page);

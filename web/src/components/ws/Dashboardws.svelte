@@ -202,6 +202,12 @@
       const renamed = T.newNames(sessions, s.sessions);
       const first = noneSince === null;
       sessions = s.sessions || [];
+      if (opensOn) {
+        // The Chat is where a person goes on when there is nothing in the view of last time.
+        const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
+        opensOn = '';
+        if (chat) selectWorkspace(chat.id);
+      }
       if (sessions.length) noneSince = 0;
       else if (!noneSince) noneSince = first ? 1 : Date.now();
       none = noneSince > 0 && Date.now() - noneSince > 15000;
@@ -1164,6 +1170,18 @@
     && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
+  let opensOn = ''; // the view with which a phone opens, until it is known which agents there are
+  // nothingIn says that a pane would be empty, for want of the agents that it needs.
+  function nothingIn(pane) {
+    const here = sessions.filter((s) => !s.exited);
+    switch (pane?.widget) {
+      case 'terminal': case 'changes': return !T.paneAgents(sessions).length;
+      case 'project': return !here.some((s) => s.team && s.team !== 'skill-check' && s.role !== 'shepherd');
+      case 'kanban': return !here.some((s) => s.repo_url || s.github_url);
+      case 'sessions': case 'inspector': case 'transcript': return !sessions.length;
+    }
+    return false;
+  }
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };
     showPane(id);
@@ -1298,6 +1316,7 @@
     }
 
     applyResponsive();
+    if (tight && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
     window.addEventListener('resize', applyResponsive);
     window.visualViewport?.addEventListener('resize', fitPhone);
     window.visualViewport?.addEventListener('scroll', fitPhone);

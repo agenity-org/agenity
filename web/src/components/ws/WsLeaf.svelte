@@ -318,7 +318,7 @@
       {#if hasRepo(kanbanAgent)}
         <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
       {:else}
-        <div class="hollow">No agent works in a repository on GitHub, GitLab or Gitea yet. Start one there to see its issues here.</div>
+        <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}
     {:else if node.widget === 'events'}
       <div class="events">

@@ -61,7 +61,7 @@
   {#if p.parked}<p class="hint">{many(p.parked, 'tickets')} {p.parked === 1 ? 'is' : 'are'} parked and not in the charts.</p>{/if}
   {#if data.more}<p class="hint">Older tickets than the newest 500 are not in the charts.</p>{/if}
 {:else}
-  <p class="empty">{data.error || (data.repo ? 'There are no tickets yet. The Tech Lead makes them when the work begins, and the charts follow from them.' : 'This project has no repository at a Git server, so it has no tickets to draw.')}</p>
+  <p class="empty">{data.error || (data.repo ? 'There are no tickets yet. The Tech Lead makes them when the work begins, and the charts follow from them.' : 'This project is not on GitHub, GitLab or another Git server, so it has no tickets to draw.')}</p>
 {/if}
 
 <style>
