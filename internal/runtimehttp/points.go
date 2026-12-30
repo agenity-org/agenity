@@ -77,6 +77,20 @@ func (p *points) take(dir, to string) []point {
 	return all
 }
 
+// newest is when the last point of each agent came.
+func (p *points) newest(dir string) map[string]time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loadLocked(dir)
+	at := map[string]time.Time{}
+	for name, all := range p.kept {
+		if len(all) > 0 {
+			at[name] = all[len(all)-1].At
+		}
+	}
+	return at
+}
+
 // waiting is since when the first point of each agent waits, and what they say in short.
 func (p *points) waiting(dir string) (since map[string]time.Time, short map[string][]string) {
 	p.mu.Lock()

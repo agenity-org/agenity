@@ -124,6 +124,9 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 	default:
 		b.WriteString("- You run in a container of your own. Your folder stays; what you install outside of it is gone when you are started anew.\n")
 	}
+	if spec.folderSays != "" {
+		b.WriteString("- " + spec.folderSays + "\n")
+	}
 	if spec.RepoURL != "" {
 		fmt.Fprintf(&b, "- Your folder is a copy of the repository %s.", withoutPassword(spec.RepoURL))
 		if spec.GitAccess {

@@ -204,6 +204,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 	if c != nil {
 		is, _ := r.standingLocked(c.Name)
 		c.Team, c.Role = is.Team, is.Role
+		_, c.OwnFolder = r.ownFolder(c.Cwd)
 		if d := r.desired[c.AgentID]; d != nil {
 			if c.Roles, c.Skills = d.spec.Carries, d.spec.Skills; d.loaded != nil {
 				c.Skills = d.loaded
@@ -235,7 +236,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal
 			}
-			spec.startedBy = d.spec.startedBy
+			spec.startedBy, spec.folderSays = d.spec.startedBy, d.folderChange.forAgent(d.spec.Cwd)
 			if d.took != nil {
 				spec.tookOver = d.took.Text
 				if lead := r.desired[d.took.From]; lead != nil && lead.plan != nil {

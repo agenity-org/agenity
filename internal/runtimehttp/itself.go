@@ -41,6 +41,7 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 				fmt.Fprintf(os.Stderr, "[agenity-itself] an answer did not reach %s: %v\n", agent, err)
 			}
 		},
+		CutOff: func() []runtime.Heard { return s.cutOff(ctx, s.began) },
 	}
 	if s.AnswersInstead != nil {
 		hooks.Instead = func(ctx context.Context, heard string) (string, error) {
@@ -118,6 +119,50 @@ func ago(at time.Time) string {
 	default:
 		return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 	}
+}
+
+// stillWaits is how long after its message a person may still wait for the answer. "Stop them" of
+// yesterday is not for today.
+const stillWaits = time.Hour
+
+// cutOff is what the person said to Agenity before the program began, and nobody has answered: it
+// is heard now. But when something was passed on after the first of it, a second hearing could pass it
+// on once more. Then the person reads that instead, and says themselves what is still open.
+func (s *Server) cutOff(ctx context.Context, began time.Time) (open []runtime.Heard) {
+	if s.ChannelStore == nil {
+		return nil
+	}
+	tasks, zone := s.readSent(ctx), s.rt.PersonsClock().Location()
+	for _, m := range slices.Backward(s.chatRowsOf(ctx, runtime.Itself, runtime.Itself, tasks)) {
+		if !m.ByPerson && (m.Kind == "shift" || strings.Contains(m.Body, runtime.ForNow)) {
+			continue // no answer, only on what it runs
+		}
+		if !m.ByPerson || began.Sub(m.At) > stillWaits {
+			break
+		}
+		if m.At.Before(began) {
+			open = append(open, runtime.Heard{Text: m.Body, At: m.At.In(zone)})
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	slices.Reverse(open)
+	got, first := []string{}, open[0].At
+	waits := s.points.newest(s.rt.StateDir()) // an older one may wait there too
+	for _, name := range s.allAgents() {
+		is, known := s.rt.Standing(name)
+		if at := waits[name]; known && (at.After(first) || slices.ContainsFunc(s.chatRowsOf(ctx, name, is.Team, tasks), func(m chatRow) bool {
+			return m.ByPerson && m.At.After(first) && strings.Contains(m.Body, passedOn)
+		})) {
+			got = append(got, name)
+		}
+	}
+	if len(got) == 0 {
+		return open
+	}
+	s.rt.HumanInbox(runtime.Itself, fmt.Sprintf("[failure] I was started again before I could answer you. Before that I had given something to %s. Please say once more what is still open.", strings.Join(got, " and ")))
+	return nil
 }
 
 // ─── its tools ───────────────────────────────────────────────────
@@ -346,11 +391,12 @@ func ticketsIn(ctx context.Context, rt *runtime.Runtime, repo string, when func(
 const (
 	answerRule = " Answer the person as always, it reaches them."
 	viaRule    = " Where the two differ, the person's own words count." + answerRule
+	passedOn   = "(Agenity passed this on, in short: "
 )
 
 // inTheirWords is what the person said about a matter, with what Agenity made of it.
 func inTheirWords(words []string, short string) string {
-	body := fmt.Sprintf("(Agenity passed this on, in short: %s)", short)
+	body := passedOn + short + ")"
 	if len(words) == 0 {
 		return body + answerRule
 	}
@@ -502,6 +548,9 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 	case builtIn: // it is made there when the lead starts
 		made = free(asName(name), used)
 	default:
+		if half, ok := s.begun.find(s.rt.StateDir(), account, asName(name), used); ok {
+			made, begin.CloneURL = half.FullName, half.CloneURL
+		}
 		for n := 1; made == ""; n++ {
 			try := free(asName(name), used)
 			if n > 1 {
@@ -513,6 +562,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 			} else if err == nil {
 				made, begin.CloneURL = repo.FullName, repo.CloneURL
 				stays = []string{"made the repository " + made} // also when no lead starts in it
+				s.begun.keep(s.rt.StateDir(), halfBegun{account, asName(name), made, begin.CloneURL, time.Now()})
 			}
 		}
 	}

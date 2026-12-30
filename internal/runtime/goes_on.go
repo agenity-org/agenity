@@ -31,6 +31,7 @@ type work struct {
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
 	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
+	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
 	Again  string      `json:"again,omitempty"`  // the order that it was told once more. That one alone is no reason to tell it again
 	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, after it was told to go on
 	Stands bool        `json:"stands,omitempty"` // it is told no more, see stands_still.go
@@ -42,11 +43,16 @@ type cut struct {
 	At     time.Time `json:"at,omitzero"` // zero when nobody knows
 	Mid    bool      `json:"mid,omitempty"`
 	Unread []string  `json:"unread,omitempty"`
-	Own    bool      `json:"own,omitempty"`   // only its own program had ended
-	Older  bool      `json:"older,omitempty"` // an Agenity that ran before did not note what it did
-	Stays  bool      `json:"stays,omitempty"` // it was to be replaced, and is not
-	Holds  bool      `json:"holds,omitempty"` // its plan waited for a yes until then, see holdsNow
+	Own    bool      `json:"own,omitempty"`    // only its own program had ended
+	Older  bool      `json:"older,omitempty"`  // an Agenity that ran before did not note what it did
+	Stays  bool      `json:"stays,omitempty"`  // it was to be replaced, and is not
+	Holds  bool      `json:"holds,omitempty"`  // its plan waited for a yes until then, see holdsNow
+	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
+	Memory bool      `json:"memory,omitempty"` // that was its memory
 }
+
+// ofItsContainer is whether nothing but the container of that agent had ended.
+func (c *cut) ofItsContainer() bool { return c.Own && c.Why != "" }
 
 const (
 	mostTold   = 2   // so often within pace.again. The next time waits until that is over: a program that ends again and again may cost nothing
@@ -329,6 +335,8 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 		return strings.TrimPrefix(err.Error(), ErrSpent.Error()+": ")
 	}
 	switch {
+	case d.work.Stands && d.work.Cut != nil && d.work.Cut.Own:
+		return "it ended again and again in the middle of its work. It goes on when the person writes. " + d.work.Cut.Why
 	case d.work.Stands:
 		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
 	case d.paused:
@@ -426,6 +434,8 @@ type open struct {
 	unread       []SentMessage
 	changes      *Changes
 	noChanges    error
+	folderIs     string // see own_folder.go
+	cwd          string
 
 	agents []agentNow // of a lead
 	board  []TicketNow
@@ -448,12 +458,16 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		return
 	}
 	hooks, again := r.workHooks, d.work.Again
-	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed, tickets: slices.Clone(d.tickets)}
+	// In a new container it began anew and has not heard why, also when Agenity was started again
+	// before it could tell it that.
+	anew := d.work.Cut.Why != ""
+	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
+	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
-	if info.Far != nil && info.Resumed {
+	if info.Far != nil && info.Resumed && !anew {
 		r.wentOn(d)
 		r.tellWhatIsOpen(info, before)
 		return
@@ -481,7 +495,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	o.unanswered = o.unanswered && o.order.ID != again
 	tell := o.cut.Mid || o.cut.Holds || o.unanswered || len(o.unread) > 0
 
-	if sees := o.leads && !o.cut.Own; sees || o.cut.Older && !tell {
+	if sees := o.sees(); sees || o.cut.Older && !tell {
 		board, err := r.ticketsNow(ctx, hooks, is)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-goes-on] the tickets of %s cannot be read now: %v\n", info.Name, err)
@@ -503,11 +517,19 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	}
 	if !tell {
 		r.mu.Lock()
+		speaker := r.speaksForLocked(d)
+		lost, _ := r.newFoldersLocked(speaker)
+		names := theirNames(lost)
+		r.saidFolder = append(r.saidFolder, lost...)
 		d.older = o.cut.Older
+		d.folderIsTold()
 		if d.work.Cut = nil; r.desired[d.id] == d {
 			_ = r.saveLocked(d)
 		}
 		r.mu.Unlock()
+		if len(names) > 0 {
+			r.tellPerson(speaker, "Since Agenity was started again "+haveNewFolders(names))
+		}
 		r.tellWhatIsOpen(info, before)
 		return
 	}
@@ -649,6 +671,9 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []ag
 			case info.Resumed:
 				one.is = "came back with its conversation"
 			}
+			if d.folderIs() == folderNew || slices.Contains(r.saidFolder, d) {
+				one.is += ". Its folder is a new one, and what was in the old one is gone"
+			}
 			one.is += ". " + r.goesOnLocked(d, info)
 		}
 		all = append(all, one)
@@ -658,6 +683,8 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage) (all []ag
 
 func (r *Runtime) goesOnLocked(d *desired, info *SessionInfo) string {
 	switch why := cmp.Or(r.quietLockedWhy(d), d.quiet); {
+	case d.work.Cut != nil && d.work.Stands:
+		return "It stays quiet: " + strings.TrimSuffix(why, ".")
 	case r.toldNowLocked(d) && info.Resumed:
 		return "Agenity has told it to go on"
 	case r.toldNowLocked(d):
@@ -684,25 +711,35 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		r.mu.Unlock()
 		return
 	}
-	before := d.work
-	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Again: before.Again, Word: before.Word}
+	before, folder := d.work, d.folderChange
+	speaker := r.speaksForLocked(d)
+	lost, whole := r.newFoldersLocked(speaker)
+	names := theirNames(lost)
+	d.folderIsTold()
+	d.work = work{Turn: now, Unread: before.Unread, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	if o.cut.ofItsContainer() {
+		d.work.Lost = newest(append(slices.Clone(before.Lost), now), mostInAnHour)
+	}
 	if o.order != nil {
 		d.work.Again = o.order.ID
 	}
 	if err := r.saveLocked(d); err != nil { // the next Agenity would tell it once more
-		d.work, d.tellAt = before, now.Add(time.Minute)
+		d.work, d.folderChange, d.tellAt = before, folder, now.Add(time.Minute)
 		r.mu.Unlock()
 		return
 	}
-	speaker := r.speaksForLocked(d)
+	r.saidFolder = append(r.saidFolder, lost...)
 	first := !o.cut.Own && !slices.Contains(r.saidGoesOn, speaker)
 	if first {
 		r.saidGoesOn = append(r.saidGoesOn, speaker)
 	}
 	r.mu.Unlock()
 
-	if first {
-		r.tellPerson(speaker, o.line())
+	switch {
+	case first:
+		r.tellPerson(speaker, o.line(names, whole))
+	case len(names) > 0:
+		r.tellPerson(speaker, "Since Agenity was started again "+haveNewFolders(names))
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
@@ -712,7 +749,8 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	if err := hooks.Tell(info.Name, o.text()); err != nil { // it never got there
 		fmt.Fprintf(os.Stderr, "[agenity-goes-on] %s could not be told to go on: %v\n", info.Name, err)
 		r.mu.Lock()
-		d.work.Turn, d.work.Cut, d.work.Told, d.work.Again, d.tellAt = time.Time{}, before.Cut, before.Told, before.Again, now.Add(6*r.pace.apart)
+		d.work.Turn, d.work.Cut, d.work.Told, d.work.Lost, d.work.Again, d.tellAt = time.Time{}, before.Cut, before.Told, before.Lost, before.Again, now.Add(6*r.pace.apart)
+		d.folderChange = folder
 		if r.desired[d.id] == d {
 			_ = r.saveLocked(d)
 		}
@@ -741,12 +779,45 @@ func (r *Runtime) speaksForLocked(d *desired) *desired {
 	return speaker
 }
 
-// line is what the person reads in the chat of the project, once after a restart.
-func (o open) line() string {
-	if o.cut.At.IsZero() {
-		return "Agenity was started again " + timeFor(o.again) + ". The work goes on where it was."
+// newFoldersLocked are the agents for whom speaker speaks and whose folder is a new one, without
+// those of whom the person has read it while this Agenity runs. whole says that there was none.
+func (r *Runtime) newFoldersLocked(speaker *desired) (lost []*desired, whole bool) {
+	whole = true
+	for _, d := range r.desired {
+		said := slices.Contains(r.saidFolder, d)
+		if !said && d.folderIs() != folderNew || r.speaksForLocked(d) != speaker {
+			continue
+		}
+		if whole = false; !said {
+			lost = append(lost, d)
+		}
 	}
-	return "Agenity was interrupted " + timeFor(o.cut.At) + " and came back " + timeFor(o.again) + ". The work goes on where it was."
+	return lost, whole
+}
+
+// haveNewFolders is the end of a sentence about them.
+func haveNewFolders(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " has a new folder, and nothing lies in it: what was in the old one is gone. The new one is kept at a restart."
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] +
+		" have new folders, and nothing lies in them: what was in the old ones is gone. The new ones are kept at a restart."
+}
+
+// line is what the person reads in the chat of the project, once after a restart. lost and whole
+// are from newFoldersLocked.
+func (o open) line(lost []string, whole bool) string {
+	text := "Agenity was interrupted " + timeFor(o.cut.At) + " and came back " + timeFor(o.again) + ". "
+	if o.cut.At.IsZero() {
+		text = "Agenity was started again " + timeFor(o.again) + ". "
+	}
+	switch {
+	case whole:
+		return text + "The work goes on where it was."
+	case len(lost) == 0: // they have read it
+		return text + "The work goes on."
+	}
+	return text + "The work goes on, but " + haveNewFolders(lost)
 }
 
 // clock is a time for an agent, which has no other clock.
@@ -755,14 +826,26 @@ func clock(t time.Time) string { return t.UTC().Format("15:04 UTC on 2 January")
 // text is the message. The agent reads it with agenity.get_task, so it can have many lines.
 func (o open) text() string {
 	var b strings.Builder
-	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. The person has read that Agenity was started again: tell them nothing about it.\n\n")
+	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. ")
+	if !o.cut.Own || o.cut.Why == "" {
+		b.WriteString("The person has read that Agenity was started again: tell them nothing about it.")
+	}
+	b.WriteString("\n\n")
 	switch {
+	case o.cut.Own && o.cut.Why != "":
+		fmt.Fprintf(&b, "Your container ended at %s. ", clock(o.cut.At))
 	case o.cut.Own:
 		fmt.Fprintf(&b, "Your program ended at %s and was started again. ", clock(o.cut.At))
 	case o.cut.At.IsZero():
 		fmt.Fprintf(&b, "Agenity was started again at %s. ", clock(o.again))
 	default:
 		fmt.Fprintf(&b, "Agenity was interrupted at %s and runs again since %s. ", clock(o.cut.At), clock(o.again))
+	}
+	if o.cut.Why != "" {
+		if !o.cut.Own {
+			b.WriteString("Your container ended meanwhile. ")
+		}
+		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and what you had not pushed is gone. ", o.cut.Why)
 	}
 	switch {
 	case o.cut.Mid:
@@ -780,6 +863,9 @@ func (o open) text() string {
 	}
 	if o.cut.Stays {
 		b.WriteString(" The change to another model does not happen, and you stay.")
+	}
+	if o.cut.Memory {
+		b.WriteString(" But do not run that step again as it was: it would end you once more. Do it in smaller parts, or with less at the same time, such as fewer tests beside each other. If it cannot be done with this much memory, say so.")
 	}
 	b.WriteString("\n\n")
 	if o.cut.Holds && o.plan != nil {
@@ -816,10 +902,14 @@ func (o open) text() string {
 		b.WriteString("\n")
 	}
 	b.WriteString("## Your folder\n\n" + o.folderText() + "\n\n")
-	if o.leads && !o.cut.Own {
+	if o.sees() {
 		o.leadText(&b)
 	}
-	b.WriteString("Do not do again what is done. ")
+	if o.folderIs == folderNew {
+		b.WriteString("Do not do again what is done and still there. ")
+	} else {
+		b.WriteString("Do not do again what is done. ")
+	}
 	switch {
 	case o.waits(), o.leads && o.asks:
 		b.WriteString("When you wait for an answer of the person, go on waiting: end your turn.")
@@ -832,6 +922,10 @@ func (o open) text() string {
 	}
 	return b.String()
 }
+
+// sees is whether it has to know how its project stands: a lead, but one that knows it still,
+// because only its own program had ended.
+func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "") }
 
 // waits says whether the whole plan of a lead waits for a yes.
 func (o open) waits() bool { return o.plan != nil && o.plan.State == PlanWaits && !o.plan.partly() }
@@ -880,11 +974,18 @@ func (m SentMessage) upTo(most int) string {
 // folderText says how the folder of the agent stands.
 func (o open) folderText() string {
 	c := o.changes
+	switch o.folderIs {
+	case folderNew:
+		return "It is a new one, `" + o.cwd + "`, and nothing lies in it: what was in the old one is gone. Make again what your order still needs of it. The new one is kept at a restart."
+	case folderMoved:
+		o.folderIs = ""
+		return "It is `" + o.cwd + "` now, and all that you had made came along. Paths into the old one do not count any more. " + o.folderText()
+	}
 	switch {
 	case o.noChanges != nil:
 		return fmt.Sprintf("Agenity could not look into it (%s). Begin with `git status` and `git log`.", strings.TrimSuffix(o.noChanges.Error(), "."))
 	case c == nil || !c.Repository:
-		return "It has no repository."
+		return c.withoutVersions()
 	}
 	text := ""
 	if c.Branch != "" {

@@ -11,6 +11,9 @@
 # what was done since the time that comes in, as "touch -t" wants it, in UTC. For each
 # answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
 # "tar 0 0" an archive follows, as long as it is.
+#
+# $2 is the folder that Agenity made for the agent, "" when it works in another one. A repository
+# above that is not the agent's. When there is none in it either, the answer is what lies there.
 
 set -u
 umask 077
@@ -61,10 +64,14 @@ differs() {
 }
 
 command -v git >/dev/null || { echo "git is not installed" >"$own/error" && fail; }
-place=$(pwd -P) up=0
+place=$(pwd -P) up=0 plain=
 top=$place
 until [ -e "$top/.git" ] || [ -L "$top/.git" ]; do
-	if [ -z "$top" ] || [ "$top" = / ]; then
+	if [ -n "$top" ] && [ "$top" = "${2:-}" ] && [ "$1" != work ]; then
+		plain=yes
+		break
+	fi
+	if [ -z "$top" ] || [ "$top" = / ] || [ "$top" = "${2:-}" ]; then
 		say none
 		give facts 9
 		exit 0
@@ -74,30 +81,36 @@ done
 top=${top:-/}
 cd "$top" 2>"$own/error" || fail
 
-dir=$(theirs rev-parse --absolute-git-dir 2>"$own/error") || fail
-common=$(theirs rev-parse --git-common-dir 2>"$own/error") || fail
-common=$(cd "$common" 2>"$own/error" && pwd -P) || fail
-branch=$(theirs symbolic-ref -q --short HEAD 2>/dev/null) || branch=
-head=$(theirs rev-parse --verify -q HEAD 2>"$own/error") || head=
-[ -n "$branch$head" ] || fail
+dir='' common='' branch='' head=''
+if [ -z "$plain" ]; then
+	dir=$(theirs rev-parse --absolute-git-dir 2>"$own/error") || fail
+	common=$(theirs rev-parse --git-common-dir 2>"$own/error") || fail
+	common=$(cd "$common" 2>"$own/error" && pwd -P) || fail
+	branch=$(theirs symbolic-ref -q --short HEAD 2>/dev/null) || branch=
+	head=$(theirs rev-parse --verify -q HEAD 2>"$own/error") || head=
+	[ -n "$branch$head" ] || fail
+fi
 
 mkdir -p "$own/git/refs" "$own/git/objects/info" "$own/git/info" || exit 1
-ln -s "$common/objects" "$own/git/theirs"
-echo ../theirs >"$own/git/objects/info/alternates"
+if [ -z "$plain" ]; then
+	ln -s "$common/objects" "$own/git/theirs"
+	echo ../theirs >"$own/git/objects/info/alternates"
+fi
 echo "${head:-ref: refs/heads/none}" >"$own/git/HEAD"
 {
 	printf '[core]\n\trepositoryformatversion = 1\n\tbare = false\n\tbigFileThreshold = 1m\n'
 	# How this machine keeps files, and how lines end here. Without them all could look changed.
 	for name in filemode symlinks ignorecase precomposeunicode autocrlf eol; do
+		[ -z "$plain" ] || break
 		value=$(theirs config --get "core.$name" 2>/dev/null)
 		case $value in true | false | input | lf | crlf | native) printf '\t%s = %s\n' "$name" "$value" ;; esac
 	done
-	[ "$(theirs rev-parse --show-object-format 2>/dev/null)" != sha256 ] || printf '[extensions]\n\tobjectFormat = sha256\n'
+	[ -n "$plain" ] || [ "$(theirs rev-parse --show-object-format 2>/dev/null)" != sha256 ] || printf '[extensions]\n\tobjectFormat = sha256\n'
 } >"$own/git/config"
 # With its time: git looks again into a file that is as new as the index.
-[ ! -f "$dir/index" ] || cp -p "$dir/index" "$own/git/index" 2>"$own/error" || fail
+[ -n "$plain" ] || [ ! -f "$dir/index" ] || cp -p "$dir/index" "$own/git/index" 2>"$own/error" || fail
 for file in "$dir"/sharedindex.*; do
-	[ ! -f "$file" ] || cp -p "$file" "$own/git/" 2>"$own/error" || fail
+	[ -n "$plain" ] || [ ! -f "$file" ] || cp -p "$file" "$own/git/" 2>"$own/error" || fail
 done
 # What Agenity itself puts into the folder of an agent is no change of the agent (notToCommit).
 echo graphify-out/ >"$own/git/info/exclude"
@@ -105,9 +118,9 @@ for at in "$top" "$place"; do
 	[ ! -L "$at/.mcp.json" ] || printf '%s\n' "${at#"$top"}/.mcp.json" | sed 's/[][*?\\]/\\&/g' >>"$own/git/info/exclude"
 done
 for file in shallow info/exclude info/attributes; do
-	[ ! -f "$common/$file" ] || cat "$common/$file" >>"$own/git/$file" 2>"$own/error" || fail
+	[ -n "$plain" ] || [ ! -f "$common/$file" ] || cat "$common/$file" >>"$own/git/$file" 2>"$own/error" || fail
 done
-hides=$(theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
+hides=$([ -z "$plain" ] && theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
 
 if [ "$1" = take ]; then
@@ -134,6 +147,22 @@ if [ "$1" = one ] || [ "$1" = whole ]; then
 	fi
 	differs "$base" -- "$file" >"$own/text" 2>"$own/error" || fail
 	give text 400000
+	exit 0
+fi
+
+if [ -n "$plain" ]; then
+	ours ls-files --others --exclude-standard -z >"$own/lying" 2>"$own/error" || fail
+	# git names a repository in it with a "/" at the end, and does not look into it.
+	xargs -0 sh -c 'for f do case $f in */) printf "%s\0" "$f" ;; esac; done' sh <"$own/lying" >"$own/new" 2>"$own/error" || fail
+	: >"$own/changed"
+	say "own"
+	say "up $up"
+	say "new $(count new)"
+	say "lying $(count lying)"
+	give facts 9000
+	give changed 0
+	give new 1000000
+	give lying 1000000
 	exit 0
 fi
 

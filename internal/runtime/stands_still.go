@@ -27,17 +27,39 @@ import (
 // brings all down each time may do so before. So nobody is told more than mostInAnHour times
 // within an hour, whatever went forward.
 //
-// A program that ends by itself again and again needs none of this: it is not started any more
-// after maxAttempts.
+// The same holds for an agent whose own container ends again and again, as when each try of a build
+// uses up its memory (lost in elsewhere.go). Then the others go on, and the line names that agent.
+// Such ends can lie so far apart that three never fall into one hour, and go on all night. Each
+// costs a turn of the agent, which reads everything again, and one of its lead. So such an agent is
+// not told more than mostInAnHour times within aNight either. Its lead hears it once.
+//
+// A program that ends by itself soon after each start needs none of this: it is not started any
+// more after maxAttempts.
 const (
 	mostInVain   = 3
 	mostInAnHour = 6
+	aNight       = 12 * time.Hour
 )
 
 // told is when an agent was told to go on within the last hour, since the person did something
 // for it last.
-func (w *work) told(now time.Time) []time.Time {
-	return slices.DeleteFunc(slices.Clone(w.Told), func(t time.Time) bool { return now.Sub(t) > time.Hour || !t.After(w.Word) })
+func (w *work) told(now time.Time) []time.Time { return w.since(w.Told, now.Add(-time.Hour)) }
+
+func (w *work) since(all []time.Time, begin time.Time) []time.Time {
+	return slices.DeleteFunc(slices.Clone(all), func(t time.Time) bool { return t.Before(begin) || !t.After(w.Word) })
+}
+
+// allNight is whether its container has ended again now, after so many times within aNight.
+func (w *work) allNight(now time.Time) bool {
+	return w.Cut != nil && w.Cut.ofItsContainer() && len(w.since(w.Lost, now.Add(-aNight))) >= mostInAnHour
+}
+
+// within is in how much time an agent was told so often that it stands still.
+func (w *work) within(now time.Time) string {
+	if len(w.told(now)) < mostInVain && w.allNight(now) {
+		return "12 hours"
+	}
+	return "an hour"
 }
 
 // goesOnForPersonLocked notes that the person did something for d. All that stand still in its
@@ -63,21 +85,27 @@ func (r *Runtime) goesOnForPersonLocked(d *desired) {
 // stands still then.
 func (r *Runtime) leadsNowhere(ctx context.Context, d *desired, info *SessionInfo, is Standing, o open, hooks WorkHooks) bool {
 	r.mu.Lock()
-	told := d.work.told(time.Now())
+	now := time.Now()
+	told, allNight := d.work.told(now), d.work.allNight(now)
 	r.mu.Unlock()
 	n := len(told)
-	if n < mostInVain || n < mostInAnHour && r.wentForward(ctx, d, info, is, o, hooks, told[n-mostInVain]) {
+	if !allNight && (n < mostInVain || n < mostInAnHour && r.wentForward(ctx, d, info, is, o, hooks, told[n-mostInVain])) {
 		return false
 	}
 	r.mu.Lock()
-	stands := r.desired[d.id] == d && !r.stopping && d.work.Cut != nil && len(d.work.told(time.Now())) >= mostInVain // else the person has just written
+	now = time.Now()
+	stands := r.desired[d.id] == d && !r.stopping && d.work.Cut != nil && (len(d.work.told(now)) >= mostInVain || d.work.allNight(now)) // else the person has just written
+	within, own := d.work.within(now), stands && d.work.Cut.ofItsContainer()
 	if stands {
 		d.work.Stands = true
 		_ = r.saveLocked(d)
 	}
 	r.mu.Unlock()
 	if stands {
-		r.RecordEvent(Event{Kind: "work_stands_still", Actor: "runtime", Body: fmt.Sprintf("agent %q was told %d times within an hour to go on, and is told no more", info.Name, n), Meta: map[string]any{"name": info.Name}})
+		r.RecordEvent(Event{Kind: "work_stands_still", Actor: "runtime", Body: fmt.Sprintf("agent %q was told again and again within %s to go on, and is told no more", info.Name, within), Meta: map[string]any{"name": info.Name}})
+	}
+	if name, lead := r.nameAndLead(d); own && lead != "" { // who else waits for it
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q stands still now: its container has ended again and again within %s, each time in the middle of its work. %s Agenity does not tell it to go on any more, and the person has read that. You can give it a smaller or another piece with agenity.send_to_session: it runs in a new container and knows nothing of before. Or take it away with agenity.stop_session.", name, within, o.cut.Why))
 	}
 	return true
 }
@@ -121,6 +149,9 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 	var speaker *desired
 	var stand []*desired
 	others := false // somebody of the team goes on
+	why := r.lastEnd
+	own := "" // what has ended, when it was not Agenity but what one agent has of its own
+	within, does := "an hour", "Write here, and it goes on."
 	for _, d := range r.desired {
 		if speaker != nil || !d.work.Stands || d.work.Said {
 			continue
@@ -139,6 +170,17 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		}
 		if !open {
 			speaker = s
+			if c := d.work.Cut; c != nil && c.Own { // that is of this one alone
+				stand, why, own = []*desired{d}, c.Why, "program"
+				if why != "" {
+					own, within = "container", d.work.within(now)
+				}
+				if c.Memory {
+					does += " Say how it can do that in smaller steps, or it ends the same way."
+				}
+			} else {
+				stand = slices.DeleteFunc(stand, func(o *desired) bool { return o.work.Cut != nil && o.work.Cut.Own })
+			}
 		}
 	}
 	if speaker == nil || r.stopping {
@@ -146,7 +188,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		return
 	}
 	slices.SortFunc(stand, func(a, b *desired) int { return a.created.Compare(b.created) })
-	who, why := "", r.lastEnd
+	who, ended := "", "Agenity has ended"
 	for i, d := range stand {
 		switch d.work.Said = true; {
 		case i > 0 && i == len(stand)-1:
@@ -157,6 +199,8 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 		who += d.spec.Name
 	}
 	switch {
+	case own != "":
+		ended, who = "The "+own+" of "+who+" has ended", who+" stands still"
 	case !others:
 		who = "the work stands still"
 	case len(stand) == 1:
@@ -169,7 +213,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-goes-on] that work stands still is not saved, and is said again after the next restart: %v\n", err)
 	}
-	r.tellPerson(speaker, strings.Join(strings.Fields(fmt.Sprintf("Agenity has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, %s now. %s Write here, and it goes on.", who, why)), " "))
+	r.tellPerson(speaker, strings.Join(strings.Fields(fmt.Sprintf("%s again and again within %s, each time in the middle of this work. So that nothing more is used up in vain, %s now. %s %s", ended, within, who, why, does)), " "))
 }
 
 // ─── how Agenity itself ended ────────────────────────────────────

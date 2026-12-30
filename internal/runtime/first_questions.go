@@ -27,6 +27,9 @@ import (
 type firstQuestion struct {
 	asks string
 	want *regexp.Regexp
+	// closes says that each option changes a setting of the person, and that Escape
+	// closes the question and changes none. want then only tells the question from others.
+	closes bool
 }
 
 func (q *firstQuestion) wants(option string) bool {
@@ -34,20 +37,25 @@ func (q *firstQuestion) wants(option string) bool {
 }
 
 var firstQuestions = []firstQuestion{
-	{"Yes, I trust this", regexp.MustCompile(`^Yes, I trust this (folder|repository)`)},
-	{"Bypass Permissions mode", regexp.MustCompile(`^Yes, I accept`)},
-	{"New MCP server found in this project", regexp.MustCompile(`^Use this and all future`)},
-	{"Do you want to use this API key", regexp.MustCompile(`^No \(recommended\)`)},
-	{"Select login method", regexp.MustCompile(`^Claude account with subscription`)},
-	{"Choose the text style", regexp.MustCompile(`^(Auto|Dark mode)`)}, // the one it has marked itself
-	{"terminal setup?", regexp.MustCompile(`^No, maybe later`)},        // "Yes" changes the settings of the person's editor
+	{asks: "Yes, I trust this", want: regexp.MustCompile(`^Yes, I trust this (folder|repository)`)},
+	{asks: "Bypass Permissions mode", want: regexp.MustCompile(`^Yes, I accept`)},
+	{asks: "New MCP server found in this project", want: regexp.MustCompile(`^Use this and all future`)},
+	{asks: "Do you want to use this API key", want: regexp.MustCompile(`^No \(recommended\)`)},
+	{asks: "Select login method", want: regexp.MustCompile(`^Claude account with subscription`)},
+	{asks: "Choose the text style", want: regexp.MustCompile(`^(Auto|Dark mode)`)}, // the one it has marked itself
+	{asks: "terminal setup?", want: regexp.MustCompile(`^No, maybe later`)},        // "Yes" changes the settings of the person's editor
+	// A person has chosen the model of the agent. This one asks whether to take a newer one.
+	{asks: "session. Continue with", want: regexp.MustCompile(`^Keep `)},
+	// How long a conversation may get before claude-code sums it up. While it is open the
+	// agent does nothing.
+	{asks: "Autocompact now defaults to", want: regexp.MustCompile(`^Keep `), closes: true},
 }
 
 // gatewayKey is the answer when the key is for a keylessGateway: after "No"
 // claude-code sends the person's sign-in there. In all other cases it stays "No":
 // Anthropic takes money for each use of such a key, and a server for which there is
 // a token must not get another key beside it.
-var gatewayKey = firstQuestion{"Do you want to use this API key", regexp.MustCompile(`^Yes`)}
+var gatewayKey = firstQuestion{asks: "Do you want to use this API key", want: regexp.MustCompile(`^Yes`)}
 
 // terminal is what the code here needs of a session.
 type terminal interface {
@@ -276,6 +284,11 @@ func answerFirstQuestions(t terminal, name string, gateway bool) (ready bool) {
 			_, _ = t.Inject([]byte("\r")) // it asks for just that
 			continue
 		}
+		if q.closes {
+			_, _ = t.Inject([]byte("\x1b"))
+			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: %q closed, which changes no setting\n", name, q.asks)
+			continue
+		}
 		if answer, ok := choose(t, q); ok {
 			fmt.Fprintf(os.Stderr, "[agenity-first-questions] %s: %q answered with %q\n", name, q.asks, answer)
 		} else {
@@ -350,13 +363,16 @@ func look(t terminal) (q *firstQuestion, options []string, marked int, ready boo
 	for _, line := range lines[from:to] {
 		options = append(options, optionStart.ReplaceAllString(line, ""))
 	}
+	// The words of another question can stand above it: in the conversation from before, or in
+	// what a tool has printed. The one that is open stands right above its options.
+	q, last := &firstQuestion{asks: strings.Join(options, "\n")}, -1
 	text := strings.Join(lines[:to], " ")
 	for i := range firstQuestions {
-		if q := &firstQuestions[i]; strings.Contains(text, q.asks) && slices.ContainsFunc(options, q.wants) {
-			return q, options, at - from, false
+		if n := strings.LastIndex(text, firstQuestions[i].asks); n > last && slices.ContainsFunc(options, firstQuestions[i].wants) {
+			q, last = &firstQuestions[i], n
 		}
 	}
-	return &firstQuestion{asks: strings.Join(options, "\n")}, options, at - from, false
+	return q, options, at - from, false
 }
 
 // inInput says whether text stands in the input of claude-code, and whether that is
