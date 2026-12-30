@@ -386,6 +386,17 @@ func (s *Scribe) Place(repo string, i Issue) string {
 	return is.Place()
 }
 
+// Looks is who is asked to look whether a ticket works, "" for nobody. It is what is known at this moment: no
+// server is asked, and it can be a moment behind.
+func (s *Scribe) Looks(repo string, number int) string {
+	k := s.of(runtime.RepoAddress(repo))
+	k.book.Lock()
+	issue := k.tickets[number]
+	k.book.Unlock()
+	is := s.standing(repo).now(issue)
+	return is.Looks()
+}
+
 // Unproven are the tickets that are in, and that nobody was asked to look at. It is what is known at
 // this moment: no server is asked.
 func (s *Scribe) Unproven(repo string) (numbers []int) {

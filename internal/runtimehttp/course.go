@@ -97,9 +97,16 @@ func writePacked(w http.ResponseWriter, r *http.Request, v any) {
 	_ = z.Close()
 }
 
-// followCourses wakes the pages that are open when something is new in a project.
+// followCourses wakes the pages that are open when something is new in a project, and whoever looks after
+// the questions of the person, see KeepsForYou.
 func (s *Server) followCourses() {
 	if s.Scribe != nil {
-		s.Scribe.OnNews(func(project string) { s.courses.notify(runtime.RepoAddress(project)) })
+		s.Scribe.OnNews(func(project string) {
+			s.courses.notify(runtime.RepoAddress(project))
+			select {
+			case s.moved <- struct{}{}:
+			default: // it looks soon anyway
+			}
+		})
 	}
 }

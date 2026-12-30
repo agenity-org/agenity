@@ -221,13 +221,19 @@ func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any
 const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
-// ticket is closed, also by somebody at the Git server, or the agent is gone.
+// ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
+// nobody asks any more the moment that it goes back.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	round := time.NewTicker(looksEach)
+	defer round.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(looksEach):
+		case <-s.moved:
+			// What is known here can be a moment behind, so it only says for which ones the Git server is asked.
+			s.endsAbout(ctx, func(q foryou.Item) bool { return q.Proof && s.Scribe.Looks(q.Repo, q.Ticket) != ledger.Person })
+		case <-round.C:
 			s.endsWhatIsOver(ctx)
 		}
 	}
@@ -236,10 +242,15 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
 	s.rt.ForYou().Sweep(time.Now())
+	s.endsAbout(ctx, func(foryou.Item) bool { return true })
+}
+
+// endsAbout asks the Git server about the tickets of these questions, and ends those that are over.
+func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		ticket := fmt.Sprint(q.Repo, "#", q.Ticket)
-		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 {
+		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 || !these(q) {
 			continue
 		}
 		looked[ticket] = true
