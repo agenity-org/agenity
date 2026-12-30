@@ -2,8 +2,8 @@
 import { wav } from '../../../../web/src/lib/arriving.js';
 import type { Ear, Voice } from './talk';
 
-type Test = { heard?: (words: string, final: boolean) => void; said: string[]; played: { text: string; whole: boolean; loud: boolean; seconds: number; rate: number }[]; speaks: boolean; records: boolean; ends?: () => void; allowed: boolean | Promise<boolean> };
-export const test: Test = { said: [], played: [], speaks: false, records: true, allowed: true };
+type Test = { heard?: (words: string, final: boolean) => void; said: string[]; played: { text: string; whole: boolean; loud: boolean; seconds: number; rate: number }[]; speaks: boolean; mute: number; records: boolean; ends?: () => void; allowed: boolean | Promise<boolean> };
+export const test: Test = { said: [], played: [], speaks: false, mute: 0, records: true, allowed: true }; // mute: so many sounds do not begin
 (globalThis as any).phoneTest = test;
 
 const HEARD = 3; // seconds: somebody speaks in the last one and a half of them

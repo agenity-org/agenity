@@ -400,8 +400,48 @@ test.describe('aloud', () => {
     await expect.poll(() => said(page), { timeout: 12_000 }).toEqual(['Two tickets are in work.']);
     await expect(page.getByText('Agenity’s natural voice does not answer, so this phone speaks for now.')).toHaveCount(1);
     await expect(page.getByRole('alert'), 'nothing is wrong').toHaveCount(0);
+    expect(made(agenity), 'it was asked once more').toEqual(['It is at 23 of 40 points.', 'Two tickets are in work.', 'Two tickets are in work.']);
     await ends(page);
     await expect(page.getByTestId('live-does')).toHaveText('Listening');
+  });
+
+  test('the phone reads an answer to its end, and the next one begins with the natural voice again', async ({ app, agenity }) => {
+    agenity.state.speech.speak = NATURAL;
+    const page = await app(), line = page.getByText('so this phone speaks for now.');
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    agenity.state.fails = 'busy';
+    agenity.answers('Agenity', 'It is at 23 of 40 points. Two tickets are in work.');
+    await expect.poll(() => said(page)).toEqual(['It is at 23 of 40 points.']);
+    agenity.state.fails = null;
+    await ends(page);
+    await expect.poll(() => said(page), { message: 'one answer has one voice' }).toEqual(['It is at 23 of 40 points.', 'Two tickets are in work.']);
+    await expect(line).toHaveCount(1);
+    agenity.answers('Agenity', 'The basket is done.');
+    await ends(page);
+    await expect.poll(() => played(page)).toEqual(['The basket is done.']);
+    await expect(line).toHaveCount(0);
+  });
+
+  test('a sound that the phone does not play is played once more, and no line blames the service', async ({ app, agenity }) => {
+    agenity.state.speech.speak = NATURAL;
+    const page = await app(), mute = (sounds: number) => page.evaluate((n) => { (globalThis as any).phoneTest.mute = n; }, sounds);
+    await page.getByRole('button', { name: 'Talk with Agenity live' }).click();
+    await expect(page.getByTestId('live-does')).toHaveText('Listening');
+    await mute(1);
+    agenity.answers('Agenity', 'It is at 23 of 40 points.');
+    await expect.poll(() => played(page)).toEqual(['It is at 23 of 40 points.', 'It is at 23 of 40 points.']);
+    await expect(page.getByTestId('live-does')).toHaveText('Tap to interrupt');
+    await ends(page);
+    expect(await said(page), 'the voice of the phone is not heard').toEqual([]);
+    expect(made(agenity), 'the sound was there').toHaveLength(1);
+    await mute(2);
+    agenity.answers('Agenity', 'Two tickets are in work.');
+    await expect.poll(() => said(page)).toEqual(['Two tickets are in work.']);
+    await expect(page.getByText('so this phone speaks for now.')).toHaveCount(0);
+    await ends(page);
+    agenity.answers('Agenity', 'The basket is done.');
+    await expect.poll(async () => (await played(page)).at(-1)).toBe('The basket is done.');
   });
 
   test('in a language that the natural voice does not speak the phone does', async ({ app, agenity, page }) => {

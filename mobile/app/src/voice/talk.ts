@@ -51,7 +51,7 @@ const LAST_WORDS = 5000; // so long Agenity may take to say that it has connecte
 
 let run = 0; // counts the conversations: what comes late belongs to an old one
 let known: Set<string> | null = null;
-let line: string[] = []; // the pieces that are still to be read
+let line: { text: string; answer: string }[] = []; // the pieces that are still to be read
 let voice: { stop(): void } | null = null;
 let ear: Hearing | null = null;
 let ends: (() => void)[] = [];
@@ -195,7 +195,7 @@ function news(name: string, all: Message[]) {
   if (!known) { known = new Set(all.map((m) => m.id)); return; } // what was there before
   const heard = known, fresh = all.filter((m) => !heard.has(m.id));
   for (const m of fresh) heard.add(m.id);
-  line.push(...fresh.filter((m) => !m.by_person && m.kind !== 'shift').flatMap((m) => pieces(m.body)));
+  line.push(...fresh.filter((m) => !m.by_person && m.kind !== 'shift').flatMap((m) => pieces(m.body).map((text) => ({ text, answer: m.id }))));
   read();
 }
 async function read() {
@@ -203,11 +203,11 @@ async function read() {
   const mine = run, above = itself(app().chats)?.name;
   if (!phoneEar.whileSpeaking) deaf();
   while (line.length) {
-    const piece = line.shift()!;
-    const one = aloud(piece, above && now.agent !== above ? now.agent : '', line[0], {
-      onSound: () => { if (mine === run) change({ does: 'speaks', says: piece }); },
+    const { text, answer } = line.shift()!;
+    const one = aloud(text, above && now.agent !== above ? now.agent : '', line[0]?.text, {
+      onSound: () => { if (mine === run) change({ does: 'speaks', says: text }); },
       onNote: (note) => { if (mine === run) change({ note }); },
-    });
+    }, answer);
     voice = one;
     hear();
     await one.done;
