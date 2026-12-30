@@ -250,6 +250,26 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await expect(page).toHaveURL(/#\/agent\/ben0$/);
 });
 
+for (const theme of ['light', 'dark']) test(`what one presses in the settings of an agent and of a team can be read, ${theme}`, async ({ page }, info) => {
+  api.sessions = [agent('ann', { team: 'shop' }), agent('ben', { team: 'shop' })];
+  await open(page, { theme, to: '#/team' });
+  const over = page.locator('.modal'), main = over.locator('button.primary');
+  const all = async (says: string, sections: string[]) => {
+    await page.getByRole('menuitem', { name: says }).click();
+    for (const name of sections) {
+      await over.locator('nav').getByRole('button', { name }).click();
+      if (await main.count()) await main.first().evaluate((e: HTMLButtonElement) => { e.disabled = false; }); // what may be pressed has to be read
+      expect(await paleTexts(page, '.modal'), name).toEqual([]);
+    }
+    await page.screenshot({ path: info.outputPath(`${says.replace(' ', '-')}-${theme}.png`) });
+  };
+  await page.getByRole('button', { name: 'More for ann' }).click();
+  await all('Agent settings', ['Prompt', 'Skills', 'Canon', 'Membership', 'Rename', 'Accounts']);
+  await over.getByRole('button', { name: '×' }).click();
+  await page.getByRole('button', { name: 'More for team shop' }).click();
+  await all('Team settings', ['Members', 'Canon', 'Settings']);
+});
+
 test('who goes back finds a long page as far down as they left it', async ({ page }) => {
   api.sessions = Array.from({ length: 60 }, (_, i) => agent(`a${String(i).padStart(2, '0')}`, { team: 'shop', repo_url: 'https://github.com/example/app' }));
   await open(page, { to: '#/team' });

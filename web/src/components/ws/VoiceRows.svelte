@@ -174,7 +174,7 @@
   select:hover, button:hover { border-color: var(--calm-border-strong); }
   select:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
   input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 44px; height: 24px; margin: 0 0.5rem 0 0; border-radius: 12px; background: var(--calm-fg-muted); cursor: pointer; transition: background 120ms; }
-  input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 120ms; }
+  input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ground); transition: left 120ms; }
   input[role="switch"]:checked { background: var(--calm-accent); }
   input[role="switch"]:checked::after { left: 23px; }
   @media (prefers-reduced-motion: reduce) { input[role="switch"], input[role="switch"]::after { transition: none; } }
