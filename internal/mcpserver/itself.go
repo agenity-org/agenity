@@ -16,7 +16,7 @@ type Above interface {
 	// Projects are all projects, with who works on them and what each lead told the person last.
 	Projects(ctx context.Context) (any, error)
 	// PassOn gives an agent a message: that of the person, or of the agent that wrote to Agenity.
-	PassOn(ctx context.Context, to, text string) (any, error)
+	PassOn(ctx context.Context, to, text string, now bool) (any, error)
 	// NewProject starts a lead on a new repository, or on the one that is named.
 	NewProject(ctx context.Context, name, goal, repository string) (any, error)
 	// Connect opens the chat with this agent on the page of the person.
@@ -34,13 +34,19 @@ func words(of map[string]string, must ...string) map[string]any {
 	return map[string]any{"type": "object", "required": must, "properties": all}
 }
 
+// withNow adds the one thing that is no text.
+func withNow(schema map[string]any) map[string]any {
+	schema["properties"].(map[string]any)["now"] = map[string]any{"type": "boolean", "description": "true only when the person wants the agent to stop, or to do something else than it does at this moment: then it does not wait for the end of the step"}
+	return schema
+}
+
 func itsTools() []map[string]any {
 	return []map[string]any{
 		{"name": "agenity.projects", "description": "All projects at this moment: the goal, who works on it and for which roles, how far it is, and what the lead told the person last. Look here before you say anything about a project.", "inputSchema": words(nil)},
-		{"name": "agenity.pass_on", "description": "Give an agent a message. The original words of whoever you do it for go along by themselves.", "inputSchema": words(map[string]string{
+		{"name": "agenity.pass_on", "description": "Give an agent a message. The original words of whoever you do it for go along by themselves. An agent in the middle of a step gets it when the step ends.", "inputSchema": withNow(words(map[string]string{
 			"to":   "the name of the agent as agenity.projects gives it; the lead, unless the person named somebody else",
 			"text": "what is wanted, in short and complete sentences, without anything that nobody said",
-		}, "to", "text")},
+		}, "to", "text"))},
 		{"name": "agenity.new_project", "description": "Begin a new project: it gets a repository on the person's Git account and a lead, who starts with the goal at once. Only when the person asked for it.", "inputSchema": words(map[string]string{
 			"name":       "short, in lower case, with hyphens and without spaces",
 			"goal":       "what the person wants, as they said it",
@@ -76,7 +82,10 @@ func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
 	if s.above == nil {
 		return nil, &rpcErr{Code: -32000, Message: "this is not possible here"}
 	}
-	var a struct{ To, Text, Name, Goal, Repository, Agent string }
+	var a struct {
+		To, Text, Name, Goal, Repository, Agent string
+		Now                                     bool
+	}
 	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 	}
@@ -87,7 +96,7 @@ func (s *Server) itselfDoes(tool string, args json.RawMessage) (any, *rpcErr) {
 	case "projects":
 		out, err = s.above.Projects(ctx)
 	case "pass_on":
-		out, err = s.above.PassOn(ctx, strings.TrimPrefix(clean(a.To), "@"), clean(a.Text))
+		out, err = s.above.PassOn(ctx, strings.TrimPrefix(clean(a.To), "@"), clean(a.Text), a.Now)
 	case "new_project":
 		out, err = s.above.NewProject(ctx, clean(a.Name), clean(a.Goal), clean(a.Repository))
 	case "connect":

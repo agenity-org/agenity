@@ -234,6 +234,8 @@ type Server struct {
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
 	read        readMarks // see chats.go
+	points      points    // see points.go
+	steps       func() map[string]bool // for a test: who is in the middle of a step
 }
 
 // New constructs a Server bound to the runtime.
