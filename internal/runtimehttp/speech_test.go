@@ -148,6 +148,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 
 // The person waits for the first word: what the voice has made goes to the page at once, also when it is little.
 func TestTheFirstSoundDoesNotWaitForTheRest(t *testing.T) {
+	log := outputOf(t)
 	const first = "RIFF, and a little sound"
 	arrived := make(chan struct{})
 	voice := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -185,6 +186,10 @@ func TestTheFirstSoundDoesNotWaitForTheRest(t *testing.T) {
 	close(arrived)
 	if rest, err := io.ReadAll(r.Body); err != nil || string(rest) != ", the rest" {
 		t.Errorf("it has waited for the rest: %q %v", rest, err)
+	}
+	door.Close() // waits until the handler has ended
+	if said := log(); strings.Count(said, "speech: read out 6 letters, the first sound after 0.") != 1 || strings.Contains(said, "Hello") {
+		t.Errorf("when the person heard something: %s", said)
 	}
 }
 
