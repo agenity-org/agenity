@@ -113,7 +113,12 @@ jobs:
 
   web:
     # The dashboard was built only by the images workflow, after a merge.
+    name: web (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # each part says all that is red in it
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     defaults:
       run:
         working-directory: web
@@ -142,4 +147,4 @@ jobs:
       # The page and the wizard in a real browser, against a stand-in for the
       # daemon. npx takes the Playwright of the lock file, and it its Chromium.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:page
+      - run: npm run test:page -- --shard=${{ matrix.part }}
