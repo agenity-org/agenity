@@ -20,6 +20,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **You speak on one device at a time.** When you begin a conversation aloud on your phone, the one on your computer ends by itself. Before, both read each answer, and each took the voice of the other one for yours.
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.
 - **Agenity answers sooner when you ask about your projects.** It had to look them up first, and you waited for that. Now it already knows which projects there are, who works on them and what was reported last. Only for the number of tickets and for older or longer reports does it still look.
+- **The built-in Git server is Gitea 28.5.0, the same as in the workspace image.**
 
 ### Repaired
 

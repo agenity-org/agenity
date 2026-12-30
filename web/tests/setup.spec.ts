@@ -282,6 +282,25 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
 });
 
+test('the settings say why the built-in Git server does not run, and where what it had lies', async ({ page }, info) => {
+  api.sessions = [agent('one')];
+  await open(page, 'light');
+  await openSettings(page, 'Accounts');
+  const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'The built-in Git server' });
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Does not run');
+  api.builtinTrouble = 'The built-in Git server does not run: Gitea 28.5.0 does not start: the disk is full. What it had before, as Gitea 1.21 left it, lies in /home/ada/.local/state/chepherd/embedded-gitea-1.21.';
+  await page.reload();
+  await openSettings(page, 'Accounts');
+  await expect(row).toContainText('Does not run');
+  await expect(row).toContainText(api.builtinTrouble);
+  expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
+  await page.setViewportSize({ width: 375, height: 700 }); // the folder is one long word
+  await row.scrollIntoViewIfNeeded();
+  expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('built-in-trouble.png') });
+});
+
 test('where nobody can sign in at the Git server, the token is the only way', async ({ page }) => {
   isNew();
   api.installed = [HOUSE];

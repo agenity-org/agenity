@@ -464,6 +464,37 @@ func TestAServerThatDoesNotAnswer(t *testing.T) {
 	})
 }
 
+// Of the built-in Git server Agenity knows why it does not run.
+func TestTheBuiltInGitThatDoesNotRun(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\necho 'Error: no route to host'\nexit 125\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	state := connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: "http://127.0.0.1:2", Token: "x"})
+	if err := os.MkdirAll(filepath.Join(state, "embedded-gitea"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "embedded-gitea", "credentials.json"), []byte(`{"clone_url_base":"http://127.0.0.1:1","admin_pass":"made-up"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, why := runtime.EnsureEmbeddedGitea(state, "")
+	if why == nil || !strings.Contains(why.Error(), "no route to host") {
+		t.Fatalf("got %v", why)
+	}
+	for address, want := range map[string]string{
+		"http://127.0.0.1:1/chepherd-admin/shop": why.Error(),
+		"http://127.0.0.1:2/ada/app":             "Gitea at 127.0.0.1:2 does not answer. Try again in a few minutes.",
+	} {
+		b, err := Open(state, address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = b.List(context.Background(), "")
+		refused(t, err, http.StatusBadGateway, want)
+	}
+}
+
 // A page of the web in the place of an answer is none either.
 func TestAPageOfTheWebIsNoAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) }))

@@ -64,6 +64,7 @@ export async function standIn() {
     isNew: false,
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
+    builtinTrouble: undefined as string | undefined, // why that one does not run
     gitServers: [] as any[], // that it knows, without an account
     signInAs: 'ada', // who signs in at one of them, '' when that does not work there
     signInNo: '', // why nobody can begin to
@@ -146,7 +147,7 @@ export async function standIn() {
       ...s.installed.map((p) => ({ id: 'installation:' + p.account, name: p.name, label: 'The key of this installation', installation: true })),
     ];
     const accounts = [
-      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true }] : []),
+      ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true, trouble: s.builtinTrouble }] : []),
       ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));

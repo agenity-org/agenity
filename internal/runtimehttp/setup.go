@@ -56,6 +56,7 @@ type setupGit struct {
 	Address string `json:"address,omitempty"`
 	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server, or did
 	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
+	Trouble string `json:"trouble,omitempty"` // why the server does not run, which only the built-in one says
 }
 
 type setupPlace struct {
@@ -128,16 +129,17 @@ func (s *Server) setupNow() (v setupView, err error) {
 	v.Git.Accounts, v.Git.Servers = []setupGit{}, []setupGit{}
 	builtin := reachesEmbeddedGiteaFn(s.rt)
 	if builtin {
-		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{true}, string(runtime.GitProviderEmbedded), string(runtime.GitProviderEmbedded), "The built-in Git server", "", "", false, false})
+		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought: brought{true}, ID: string(runtime.GitProviderEmbedded), Kind: string(runtime.GitProviderEmbedded),
+			Name: "The built-in Git server", Trouble: runtime.BuiltInGitTrouble(s.rt.StateDir(), s.rt.BuiltInGit())})
 	}
 	for _, p := range accounts {
 		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended})
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, ""})
 		}
 	}
 	for _, g := range register.Current().Git {
 		if g.KeyFile == "" {
-			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false})
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, ""})
 		}
 	}
 	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
