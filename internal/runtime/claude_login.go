@@ -119,16 +119,17 @@ func (r *Runtime) finishLogin(l *ClaudeLogin, in claudeFolders, stop, remove fun
 	stop()
 	is := signInState{}
 	if ended && l.Session.ExitCode() == 0 {
+		done := r.claude.turn(l.Account)
 		var err error
 		if in.of == codexSigns {
 			err = in.takeSignIn()
 		}
-		done := r.claude.turn(l.Account)
 		r.claude.mu.Lock()
 		delete(r.claude.said, l.Account) // whoever that was
 		r.claude.mu.Unlock()
 		// In the same folders, because the address of the account is with the settings.
 		is = r.askState(l.Account, in, errors.Join(err, r.signInIsHere(l.Account)))
+		is.signedIn = is.signedIn && err == nil // else that is the one before
 		done()
 	}
 	remove()

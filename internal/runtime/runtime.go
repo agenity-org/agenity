@@ -1165,6 +1165,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		}
 		return nil, nil, fmt.Errorf("runtime.Spawn: agent secrets: %w", err)
 	}
+	had := spec.storedAccount()
 	if err := r.choosePlan(&spec); err != nil {
 		if errors.Is(err, errNoClaudeAccount) {
 			r.waitsForSignIn(d, agentHomeDir, spec)
@@ -1404,8 +1405,8 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 
 	note := talk.note
-	if had := spec.storedAccount(); spec.desired != nil && had != "" && spec.account != "" && spec.account != had {
-		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s is not here any more.", note, r.accountName(spec.account), r.accountName(had)))
+	if has := cmp.Or(spec.account, spec.plan); spec.desired != nil && had != "" && has != "" && has != had && !r.hasSubscription(had) {
+		note = strings.TrimSpace(fmt.Sprintf("%s It runs on %s now, because %s is not here any more.", note, r.accountName(has), r.accountName(had)))
 	}
 
 	note = strings.TrimSpace(note + " " + r.closedFolder(spec.Cwd))

@@ -265,6 +265,7 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	fullest, lead, most := "", false, -1.0
+	var goes *took // what an agent there has of those before it
 	for i := range all {
 		s := &all[i]
 		m := r.shifts.meterOf(s.ID)
@@ -277,21 +278,23 @@ func (r *Runtime) Subscriptions() (all []Subscription, handsOver bool) {
 				}
 			}
 		}
-		leads := false
+		leads, past := false, (*took)(nil)
 		for _, d := range r.desired {
 			if d.spec.ClaudeAccount == s.ID && !d.stopped && d.state != stateOff && d.led == "" {
 				s.Agents = append(s.Agents, d.spec.Name)
 				s.Moves = s.Moves || d.shift != nil
-				leads = leads || r.leadsNowLocked(d)
+				if leads = leads || r.leadsNowLocked(d); past == nil || r.leadsNowLocked(d) {
+					past = d.took
+				}
 			}
 		}
 		slices.Sort(s.Agents)
 		if used, _, _ := m.used(now); len(s.Agents) > 0 && used > most && s.Use != ForItself {
-			fullest, lead, most = s.ID, leads, used
+			fullest, lead, most, goes = s.ID, leads, used, past
 		}
 	}
 	if fullest != "" {
-		next := r.next(rooms, fullest, lead)
+		next := r.next(rooms, fullest, lead, goes)
 		for i := range all {
 			all[i].Next = all[i].ID == next
 		}

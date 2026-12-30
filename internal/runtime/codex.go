@@ -28,12 +28,13 @@ const codexHomeEnv = "CODEX_HOME"
 
 // codexAlways stands in every settings file that Agenity writes for Codex: a sign-in with
 // ChatGPT and never a key, and nothing of the apps and plugins that a person has connected to
-// ChatGPT. An agent gets tools from Agenity only.
+// ChatGPT. An agent gets tools from Agenity only: a skill in a repository could name a tool server, and
+// Codex would start its command without a question.
 const codexAlways = `cli_auth_credentials_store = "file"
 forced_login_method = "chatgpt"
 check_for_update_on_startup = false
 analytics = { enabled = false }
-features = { apps = false, plugins = false, remote_plugin = false, recommended_plugins = false, plugin_discovery_prefetch = false }
+features = { apps = false, plugins = false, remote_plugin = false, recommended_plugins = false, plugin_discovery_prefetch = false, skill_mcp_dependency_install = false }
 `
 
 // settleCodex gives an agent its folder for Codex, and returns what leads it there and to its
@@ -69,12 +70,18 @@ func (r *Runtime) settleCodex(d *desired, spec *SpawnSpec, home string) (env []s
 //
 // The folder counts as one that nobody trusts. Codex then leaves out what a repository brings
 // for it, which could run commands, so no person has to be asked about that. It says so at the
-// start and waits for Enter (asks in the register).
+// start and waits for Enter (asks in the register). It looks for the entry under the real path.
 func codexSettings(cwd string, servers map[string]any) string {
 	var b strings.Builder
 	b.WriteString("# Agenity writes this at every start.\n" + codexAlways)
 	b.WriteString("approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\ntui = { show_tooltips = false, disable_paste_burst = true }\n")
-	fmt.Fprintf(&b, "\n[projects.%s]\ntrust_level = \"untrusted\"\n", inTOML(cwd))
+	folders := []string{filepath.Clean(cwd)}
+	if real, err := filepath.EvalSymlinks(cwd); err == nil && real != folders[0] {
+		folders = append(folders, real)
+	}
+	for _, at := range folders {
+		fmt.Fprintf(&b, "\n[projects.%s]\ntrust_level = \"untrusted\"\n", inTOML(at))
+	}
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		one, _ := servers[name].(map[string]any)
 		fmt.Fprintf(&b, "\n[mcp_servers.%s]\ndefault_tools_approval_mode = \"approve\"\n", inTOML(name))

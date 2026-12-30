@@ -33,11 +33,14 @@ request of ours goes to OpenAI with the person's sign-in.
 **No work goes by itself from one ChatGPT account to another one.** The terms of OpenAI forbid to get
 around a limit. The register says so with `alone: true` at the plan. When a ChatGPT subscription is
 nearly used up, its agents hand over to a subscription of another maker, or they pause until it is fresh
-again. A person can connect a second account and start agents on it.
+again. That holds over a third maker too: work comes back only to the ChatGPT account that it was on, and
+work that was on none goes to the first one, however full that is. An agent whose account was removed waits
+for a person. A person can connect a second account and start agents on it.
 
 **A repository starts nothing.** The folder of an agent is never marked as trusted, so Codex leaves out
 the settings, hooks and tool servers of the repository. The daemon answers its question at the start,
-with the first choice: go on without them. The only hook is Agenity's.
+with the first choice: go on without them. Skills of the repository still load, as text; the tool servers
+that they name are not installed. The only hook is Agenity's.
 
 **The model sees Agenity's tools at once.** For a server with tools Codex would else let its model look for
 them first, at every message (`omit_tools_from = ["deferred"]`).
