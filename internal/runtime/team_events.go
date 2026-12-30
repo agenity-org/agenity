@@ -146,7 +146,8 @@ func (r *Runtime) fanOutTeamEvent(ev teamEvent) {
 		targets = append(targets, target{
 			sessionID:    id,
 			agentHomeDir: r.info[id].AgentHomeDir,
-			spec:         SpawnSpec{Name: a.Name, Team: a.Team, Role: a.Standing.Role, AgentSlug: a.AgentSlug, StatSheet: AgentStatSheet{ModelTier: r.info[id].StatSheet.ModelTier}},
+			spec: SpawnSpec{Name: a.Name, Team: a.Team, Role: a.Standing.Role, AgentSlug: a.AgentSlug, StatSheet: AgentStatSheet{ModelTier: r.info[id].StatSheet.ModelTier},
+				claudeHome: r.info[id].claudeHome},
 		})
 	}
 	r.mu.Unlock()

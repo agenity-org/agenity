@@ -217,6 +217,34 @@ func TestASignInToChatGPTEnds(t *testing.T) {
 	}
 }
 
+// When its team changes, its briefing is written anew in its own folder, and nothing in the one
+// where the daemon was started. That can be the home of the person, with a Codex of their own.
+func TestAnAgentOnChatGPTHearsOfItsTeam(t *testing.T) {
+	r := newDaemon(t)
+	inPlace(r)
+	chatGPT(t, r, standInCodex(t), "", "bob@example.org")
+	t.Chdir(t.TempDir())
+	const own = ".codex/AGENTS.md"
+	write(t, own, "what the person wrote")
+	for name, slug := range map[string]string{"ann": "codex", "zoe": "sovereign-shell"} {
+		if _, _, err := r.Spawn(SpawnSpec{Name: name, AgentSlug: slug, Cwd: t.TempDir(), ByPerson: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"ann", "zoe"} {
+		if _, err := r.JoinTeam(name, "crew", "worker", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until(t, "the briefing names who came", func() bool {
+		b, _ := os.ReadFile(filepath.Join(r.stateDir, "agents", "ann", "home", own))
+		return strings.Contains(string(b), "zoe")
+	})
+	if got := mustRead(t, own); got != "what the person wrote" {
+		t.Errorf("the person's own file was written over: %.200q", got)
+	}
+}
+
 // From Claude to ChatGPT and back, and never from one ChatGPT account to the next.
 func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 	h := newShiftHouse(t)
