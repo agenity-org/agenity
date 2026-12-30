@@ -1,6 +1,8 @@
 package runtimehttp
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -14,6 +16,10 @@ type Rounds interface {
 	Show(repo string) checks.Shown
 	// LogFile is where the log of a round lies, "" when there is no such round.
 	LogFile(id string) string
+	// Set takes the settings of the person: how much a round may use and which hosts it reaches.
+	Set(checks.Settings) error
+	// Again puts a round that is over into the queue once more.
+	Again(id string) error
 }
 
 // mostLog is how much of a log a page gets: the beginning, where the first error is, and the end.
@@ -26,6 +32,44 @@ func (s *Server) rounds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Rounds.Show(r.URL.Query().Get("repo")))
+}
+
+// setRounds answers PUT /api/v1/rounds/settings with what holds from now on.
+func (s *Server) setRounds(w http.ResponseWriter, r *http.Request) {
+	if s.Rounds == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "The checks after each push are switched off in this installation."})
+		return
+	}
+	var want checks.Settings
+	from := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	from.DisallowUnknownFields() // a setting that nobody knows would be gone without a word
+	if err := from.Decode(&want); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "These settings cannot be read: " + err.Error()})
+		return
+	}
+	if err := s.Rounds.Set(want); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	is := s.Rounds.Show("")
+	is.Rounds = []checks.Round{}
+	writeJSON(w, http.StatusOK, is)
+}
+
+// roundAgain answers POST /api/v1/rounds/{id}/again.
+func (s *Server) roundAgain(w http.ResponseWriter, r *http.Request) {
+	err := checks.ErrNoRound
+	if s.Rounds != nil {
+		err = s.Rounds.Again(r.PathValue("id"))
+	}
+	switch {
+	case errors.Is(err, checks.ErrNoRound):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+	case err != nil:
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // roundLog answers GET /api/v1/rounds/{id}/log. The text comes from code of an agent, so it goes

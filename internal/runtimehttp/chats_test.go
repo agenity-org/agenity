@@ -2,9 +2,9 @@ package runtimehttp
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -356,8 +356,8 @@ func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 	for late := time.After(20 * time.Second); ; {
 		select {
 		case one := <-b.heard:
-			if strings.HasPrefix(one, "ann") {
-				if one != "ann: Shall I go on? true" {
+			if isNote(one) {
+				if one != "rings: ann: Shall I go on? [You decide]" {
 					t.Errorf("the phone shows %q", one)
 				}
 				return
@@ -370,10 +370,24 @@ func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
 
 type bells struct{ heard chan string }
 
-func (b bells) Say(chat, _, text string, asks bool) {
-	b.heard <- fmt.Sprint(chat, ": ", text, " ", asks)
+// Say is a note as the phone shows it: from whom, what, and the answers to tap. What comes within a minute joins the
+// note that is there, and that does not ring again.
+func (b bells) Say(n *core.Note) {
+	says := cmp.Or(n.Chat, n.Title) + ": " + n.Text
+	if n.Choices != "" {
+		says += " [" + strings.ReplaceAll(n.Choices, "\n", "|") + "]"
+	}
+	if n.Rings {
+		says = "rings: " + says
+	}
+	b.heard <- says
 }
+
+// isNote says whether that is one of them.
+func isNote(heard string) bool { return heard != "looked" && !strings.HasPrefix(heard, "over ") }
+
 func (b bells) Read(string)     {}
+func (b bells) Counts(int)      {}
 func (b bells) Works(bool)      {}
 func (b bells) Keep(string)     { b.heard <- "looked" }
 func (b bells) Over(why string) { b.heard <- "over " + why }

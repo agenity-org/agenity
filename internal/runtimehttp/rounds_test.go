@@ -1,6 +1,8 @@
 package runtimehttp
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +24,57 @@ func (s someRounds) LogFile(id string) string {
 		return ""
 	}
 	return filepath.Join(s.dir, "r1.log")
+}
+
+func (s someRounds) Set(want checks.Settings) error {
+	if len(want.Hosts) > 0 && want.Hosts[0] == "x/y" {
+		return errors.New("That is no name of a host.")
+	}
+	return os.WriteFile(filepath.Join(s.dir, "set"), fmt.Append(nil, want), 0o600)
+}
+
+func (s someRounds) Again(id string) error {
+	switch id {
+	case "r1":
+		return nil
+	case "r2":
+		return errors.New("There is a newer check of this branch.")
+	}
+	return checks.ErrNoRound
+}
+
+func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
+	s, _, _ := bareServer(t)
+	h := s.Handler()
+	ask := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	if code, text := ask("PUT", "/api/v1/rounds/settings", "{}"); code != 409 || !strings.Contains(text, "switched off") {
+		t.Errorf("without rounds: %d %s", code, text)
+	}
+	if code, _ := ask("POST", "/api/v1/rounds/r1/again", ""); code != 404 {
+		t.Errorf("without rounds: %d", code)
+	}
+	dir := t.TempDir()
+	s.Rounds = someRounds{dir}
+	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"memory_mib":4096,"at_once":2,"hosts":["registry.example.org"]}`); code != 200 || !strings.Contains(text, `"where":`) {
+		t.Errorf("%d %s", code, text)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{{4096 0 2} [registry.example.org]}" {
+		t.Errorf("%s", got)
+	}
+	for body, want := range map[string]string{`{"hosts":["x/y"]}`: "no name of a host", `{"memory":1}`: "unknown field", `[]`: "cannot be read"} {
+		if code, text := ask("PUT", "/api/v1/rounds/settings", body); code != 400 || !strings.Contains(text, want) {
+			t.Errorf("%s: %d %s", body, code, text)
+		}
+	}
+	for id, want := range map[string]int{"r1": 200, "r2": 409, "r3": 404} {
+		if code, text := ask("POST", "/api/v1/rounds/"+id+"/again", ""); code != want {
+			t.Errorf("%s: %d %s", id, code, text)
+		}
+	}
 }
 
 func TestTheRoundsAndTheirLogs(t *testing.T) {

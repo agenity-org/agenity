@@ -1,6 +1,6 @@
 # 0030: Each push is checked in a round
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Where podman is there, [0039](0039-each-round-has-a-box-of-its-own.md) takes the place of "What the code of a round reaches", of one round at a time and of the common cache
 - Patterns: ports and adapters (`internal/delivery` knows neither the runtime nor the Git servers); one consumer of a queue on the disk; a round at least once,
   the message to an agent at most once; a sandbox at the trust boundary, by an allow-list; the smallest blast radius
 

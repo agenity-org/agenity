@@ -152,18 +152,19 @@ func TestAnHourOfATeam(t *testing.T) {
 		for late := time.After(20 * time.Second); ; {
 			select {
 			case one := <-b.heard:
-				if strings.HasPrefix(one, "ann") || strings.HasPrefix(one, "bob") {
+				if isNote(one) {
 					if rung = append(rung, one); !strings.Contains(one, what) {
-						t.Errorf("the phone rings for %q, want %q", one, what)
+						t.Errorf("the phone shows %q, want %q", one, what)
 					}
 					return
 				}
 			case <-late:
-				t.Fatalf("the phone does not ring for %q", what)
+				t.Fatalf("the phone does not show %q", what)
 			}
 		}
 	}
 
+	began := time.Now()
 	h.writes("ann", "bob", "Your piece is ticket #12: the order page.")
 	h.tells("bob", "progress", "Ticket #12: half of the page is there.")
 	h.writes("bob", "ann", "I begin with #12.")
@@ -206,7 +207,7 @@ func TestAnHourOfATeam(t *testing.T) {
 	for {
 		select {
 		case one := <-b.heard:
-			if strings.HasPrefix(one, "ann") || strings.HasPrefix(one, "bob") {
+			if isNote(one) {
 				rung = append(rung, one)
 			}
 			continue
@@ -215,7 +216,10 @@ func TestAnHourOfATeam(t *testing.T) {
 		break
 	}
 	if len(rung) != 3 {
-		t.Errorf("the phone rings %d times, want 3:\n  %s", len(rung), strings.Join(rung, "\n  "))
+		t.Errorf("the phone shows %d notes, want 3:\n  %s", len(rung), strings.Join(rung, "\n  "))
+	}
+	if time.Since(began) < time.Minute && strings.Count(strings.Join(rung, "\n"), "rings: ") != 1 { // this hour takes seconds, and what comes within a minute rings once
+		t.Errorf("the phone does not ring once:\n  %s", strings.Join(rung, "\n  "))
 	}
 
 	// All is there, on its place: progress in the room of the team, and no chat has it.
@@ -656,9 +660,9 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		for late := time.After(20 * time.Second); id == ""; {
 			select {
 			case one := <-b.heard:
-				if one == "ann: Ticket 1, Order page: does it work? false" { // it has answers to tap, so nobody types one into the note
+				if strings.TrimPrefix(one, "rings: ") == "ann: Ticket 1, Order page: does it work? [It works|It does not work|You decide]" { // within a minute it rings once
 					id = "rung"
-				} else if strings.HasPrefix(one, "ann") {
+				} else if isNote(one) {
 					t.Errorf("%s: the phone shows %q", when, one)
 				}
 			case <-late:

@@ -343,6 +343,44 @@ func TestWhetherATicketWorksIsAskedOfOnePerson(t *testing.T) {
 	}
 }
 
+// All of a project is proven, and one of its agents has asked Ada something. To Grace it is not finished either.
+func TestAProjectThatWaitsForSomebodyIsNotFinished(t *testing.T) {
+	h := theTwo(t, "link")
+	h.can.Store(true)
+	git, _ := h.sells()
+	for _, n := range []int{2, 3} {
+		git.Edit(n, func(i *boardtest.Issue) { i.Closed = true })
+	}
+	b, _ := json.Marshal(map[string]any{"name": "cat", "agent": "sovereign-shell", "team": "bakery", "roles": []string{"tech-lead"}, "cwd": filepath.Join(h.repos, "a")})
+	answer(t, h.person, h.grace(), "POST", "/api/v1/sessions", string(b), 201, nil)
+	h.container()
+	h.person.steps = func() map[string]bool { return nil }
+	says := func(token string) string {
+		for _, p := range h.homeOf(token, "").Projects {
+			if p.Name == "shop" {
+				return h.homeOf(token, "").Says + " " + p.Says
+			}
+		}
+		return ""
+	}
+	finished := func(token string) bool { // both projects have the same repository
+		got := says(token)
+		return strings.HasPrefix(got, "Your 2 projects are finished. ") && strings.Contains(got, " Finished: ")
+	}
+	eventually(t, "they are finished for both", func() bool { return finished(h.ada()) && finished(h.grace()) })
+	id := h.agent("ann", "question", "Shall the starfish go online?", "why=It is your name.")
+	if got := says(h.ada()); !strings.HasPrefix(got, "“bakery” is finished. ") || !strings.HasSuffix(got, "nobody is at work: one question waits for you.") {
+		t.Errorf("Ada reads: %s", got)
+	}
+	if got := says(h.grace()); !strings.HasPrefix(got, "“bakery” is finished. ") || !strings.HasSuffix(got, "nobody is at work: it has asked Ada something.") {
+		t.Errorf("Grace reads: %s", got)
+	}
+	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+id+"/answer", `{"text":"Yes"}`, 201, nil)
+	if !finished(h.grace()) {
+		t.Errorf("Grace reads, when it is answered: %s", says(h.grace()))
+	}
+}
+
 func TestADecisionIsTakenBackByItsPerson(t *testing.T) {
 	h := theShop(t, "link")
 	id := h.agent("ann", "decision", "The starfish pays with tax.")

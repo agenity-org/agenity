@@ -139,6 +139,8 @@ var whoMay = map[string]access{
 	"GET /api/v1/economy":                aPerson,
 	"GET /api/v1/rounds":                 aPerson,
 	"GET /api/v1/rounds/{id}/log":        aPerson,
+	"POST /api/v1/rounds/{id}/again":     aPerson,
+	"PUT /api/v1/rounds/settings":        aPerson,
 	"/api/v1/canon":                      aPerson,
 	"/api/v1/canon/history":              aPerson,
 	"/api/v1/canon/rollback":             aPerson,

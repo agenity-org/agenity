@@ -73,6 +73,12 @@ export const settings = (page: Page) => page.getByRole('region', { name: 'Settin
 /** Opens the settings, in a section. */
 export async function openSettings(page: Page, section?: string) { await more(page, section); }
 
+/** Where something stands once it has come to rest: a sheet slides in from below on a phone. */
+export async function restsAt(it: Locator) {
+  await it.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+  return (await it.boundingBox())!;
+}
+
 /** What the menu of a pane does: 'Close pane', 'Split right'. */
 export async function inPane(pane: Locator, name: string) {
   await pane.getByRole('button', { name: /^More for the pane/ }).click();

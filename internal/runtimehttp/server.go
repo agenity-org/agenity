@@ -380,6 +380,8 @@ func (s *Server) routes() *routes {
 	})
 	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
+	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
+	mux.HandleFunc("POST /api/v1/rounds/{id}/again", s.roundAgain)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)

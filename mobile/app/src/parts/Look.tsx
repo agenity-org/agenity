@@ -13,7 +13,8 @@ import { Words } from './Words';
 
 type Whom = 'project' | 'me' | 'nobody';
 const useStyles = styles((c) => ({ all: { gap: SPACE[2] }, wrong: { color: c.red } }));
-export function Look({ l, who, when, past }: { l: Item; who: string; when: string; past?: boolean }) {
+/** Without who it stands in the chat, which shows that and the words already. */
+export function Look({ l, who = '', when = '', past }: { l: Item; who?: string; when?: string; past?: boolean }) {
   const s = useStyles(), [waits, setWaits] = useState<Whom | ''>(''), [done, setDone] = useState<Item | null>(null), [wrong, setWrong] = useState('');
   async function keep(whom: Whom) {
     if (waits) return;
@@ -26,8 +27,7 @@ export function Look({ l, who, when, past }: { l: Item; who: string; when: strin
   return (
     <Card testID="look" actions={past || done ? undefined : <>{choice('project', t.keepProject, true)}{choice('me', t.keepMe)}{choice('nobody', t.keepNo)}</>}>
       <View style={s.all}>
-        <Text of="small" soft>{t.of(who, when)}</Text>
-        <Words text={l.text} repo={l.repo} />
+        {who ? <><Text of="small" soft>{t.of(who, when)}</Text><Words text={l.text} repo={l.repo} /></> : null}
         {l.files?.length ? <Text of="small" soft>{`${l.files.map((f) => f.name).join(', ')}. ${w.places.onlyComputer(l.files.length)}`}</Text> : null}
         {done ? <Text of="strong" role="status">{done.how === 'kept' ? `${t.keptProject} ${done.where || t.inRepo}` : done.how === 'kept for me' ? t.keptMe(done.where ?? '') : t.notKept}</Text> : null}
         {wrong ? <Text of="strong" role="alert" style={s.wrong}>{wrong}</Text> : null}

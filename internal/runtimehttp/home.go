@@ -289,7 +289,13 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		return cmp.Or(b.ForYou-a.ForYou, b.AtWork-a.AtWork, strings.Compare(a.Name, b.Name))
 	})
 	h.ForYou, h.AtWork, h.ToLookAt = len(h.Questions), len(h.Work), len(h.Look)
-	h.Says = howAllStand(len(names), h.AtWork, h.ForYou, past)
+	finished := []string{}
+	for _, p := range projects {
+		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && p.name != "" {
+			finished = append(finished, p.name)
+		}
+	}
+	h.Says = howAllStand(len(names), finished, h.AtWork, h.ForYou, past)
 	return h
 }
 
@@ -482,12 +488,20 @@ func (p aProject) far() string {
 	return fmt.Sprintf("%d of %d %s are proven", proven, of, unit)
 }
 
+// isFinished is a project in which all that was planned is proven, where nobody works any more and
+// nothing waits for a person, whoever that is.
+func (p aProject) isFinished(forYou int, forOthers []string) bool {
+	return p.counted.Scope > 0 && p.counted.Left == 0 && len(p.work) == 0 && forYou == 0 && len(forOthers) == 0
+}
+
 // forOthers are the names of those who were asked something too.
 func howItStands(p aProject, forYou int, forOthers []string, now time.Time) string {
 	far := p.far()
 	waits := someOf(forYou, "question waits", "questions wait") + " for you"
 	busy := len(p.work)
 	switch {
+	case p.isFinished(forYou, forOthers):
+		return "Finished: " + strings.ToLower(far[:1]) + far[1:] + "."
 	case busy > 0 && forYou > 0:
 		return fmt.Sprintf("%s, %s at work, and %s.", far, someOf(busy, "agent is", "agents are"), waits)
 	case busy > 0:
@@ -498,8 +512,6 @@ func howItStands(p aProject, forYou int, forOthers []string, now time.Time) stri
 		return far + ", and its agents are stopped."
 	case len(forOthers) > 0:
 		return fmt.Sprintf("%s, and nobody is at work: it has asked %s something.", far, strings.Join(forOthers, " and "))
-	case p.counted.Scope > 0 && p.counted.Left == 0:
-		return far + "."
 	}
 	if still := now.Sub(p.last); !p.last.IsZero() && still >= aRest {
 		return fmt.Sprintf("%s, and nobody has been at work for %s.", far, howLong(still))
@@ -513,23 +525,49 @@ func howItStood(p aProject, forYou int) string {
 	return fmt.Sprintf("%s, %s in work, and %s for you.", far, someOf(len(p.work), "ticket was", "tickets were"), someOf(forYou, "question waited", "questions waited"))
 }
 
-func howAllStand(projects, busy, forYou int, past bool) string {
+// howAllStand is the sentence above several projects. The finished ones are named, and the rest of it is of the others.
+func howAllStand(projects int, finished []string, busy, forYou int, past bool) string {
 	if past {
 		return fmt.Sprintf("%s in work in your %s, and %s for you.", capital(someOf(busy, "ticket was", "tickets were")), someOf(projects, "project", "projects"), someOf(forYou, "question waited", "questions waited"))
 	}
+	says, others := "", projects-len(finished)
+	switch n := len(finished); {
+	case n > 0 && others == 0 && forYou == 0:
+		if n == 1 {
+			return fmt.Sprintf("“%s” is finished.", finished[0])
+		}
+		return fmt.Sprintf("Your %d projects are finished.", n)
+	case n == 1:
+		says = fmt.Sprintf("“%s” is finished. ", finished[0])
+	case n == 2:
+		says = fmt.Sprintf("“%s” and “%s” are finished. ", finished[0], finished[1])
+	case n > 2:
+		says = fmt.Sprintf("%d of your %d projects are finished. ", n, projects)
+	}
+	says += workIn(others, len(finished) > 0, busy)
+	if forYou == 0 {
+		return says + ", and nothing waits for you."
+	}
+	return says + ", and " + someOf(forYou, "question waits", "questions wait") + " for you."
+}
+
+// workIn is how many work in so many projects. rest: there are others beside these.
+func workIn(projects int, rest bool, busy int) string {
 	says := "Nobody is at work now"
 	if busy == 1 {
 		says = "One agent is at work"
 	} else if busy > 1 {
 		says = fmt.Sprint(busy, " agents are at work")
 	}
-	if projects > 1 {
+	switch {
+	case projects == 1 && rest:
+		says += " in your other project"
+	case projects > 1 && rest:
+		says += fmt.Sprintf(" in your %d other projects", projects)
+	case projects > 1:
 		says += fmt.Sprintf(" in your %d projects", projects)
 	}
-	if forYou == 0 {
-		return says + ", and nothing waits for you."
-	}
-	return says + ", and " + someOf(forYou, "question waits", "questions wait") + " for you."
+	return says
 }
 
 // someOf is a number with what it counts, as somebody writes it.
