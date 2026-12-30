@@ -96,6 +96,20 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
   });
 }
 
+test("what Agenity says at once for somebody at work is read out, and then the answer", async ({ page }) => {
+  await talk(page);
+  await button(page).click();
+  await hears(page, "How far is it?");
+  await expect.poll(() => sent).toEqual(["How far is it?"]);
+  const asked = api.messages.at(-1);
+  asked.at_once = { text: "It is in work.", by: "Agenity", at: new Date().toISOString() };
+  api.news();
+  await expect.poll(() => read(page)).toEqual(["It is in work."]);
+  await ends(page);
+  comes(page, from("lead", "It is done.", { answers: asked.id }));
+  await expect.poll(() => read(page)).toEqual(["It is in work.", "It is done."]);
+});
+
 test("a person can stop the reading, and then speaks at once", async ({ page }) => {
   await talk(page);
   await button(page).click();

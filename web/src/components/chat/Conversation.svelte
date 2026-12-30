@@ -214,6 +214,14 @@
             {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
+            {#if m.at_once}
+              <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
+              <div class="at-once" data-testid="at-once">
+                <p class="kind finished">Agenity, for now</p>
+                <p>{m.at_once.text}</p>
+                {#if m.at_once.by && !all.some((o) => o.answers === m.id)}<p class="soft">{title} answers here when its step is over.</p>{/if}
+              </div>
+            {/if}
           </article>
         {/if}
       {/each}
@@ -300,6 +308,9 @@
   .kind:is(.finished, .look, .decision) { color: var(--calm-fg-muted); }
   .about { display: block; max-width: min(85%, 36rem); margin: 0 0 0.3rem; padding: 0.1rem 0 0.1rem 0.7rem; border: 0; border-left: 3px solid var(--calm-border-strong); background: none; font-size: 0.84rem; text-align: left; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
   .about:hover { color: var(--calm-fg); }
+  .at-once { align-self: flex-start; box-sizing: border-box; max-width: min(92%, 38rem); margin-top: 0.8rem; padding: 0.55rem 0.95rem 0.65rem; border: 1px dashed var(--calm-border-strong); border-radius: 14px; overflow-wrap: anywhere; }
+  .at-once p { margin: 0 0 0.2rem; }
+  .at-once .soft { margin: 0.3rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
   .over { margin: 0.35rem 0 0; font-size: 0.86rem; color: var(--calm-fg-muted); }
   .over button { min-height: 36px; padding: 0 0.95rem; font-size: 0.86rem; font-weight: 600; color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 18px; background: transparent; }
   .over button:hover { background: var(--calm-chip); }

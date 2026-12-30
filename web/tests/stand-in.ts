@@ -131,7 +131,7 @@ export async function standIn() {
     chat(name: string) {
       const it = s.sessions.find((x) => x.name === name), lead = name === leadOf(it?.team);
       return s.messages.filter((m) => (m.author === 'operator' ? (m.recipients ?? m.delivered ?? m.undelivered ?? (lead ? [name] : [])).includes(name) : m.author === name && !(m.delivered ?? m.undelivered)?.length))
-        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
+        .map((m) => ({ id: m.id, by_person: m.author === 'operator', body: m.body.replace(`@${name} `, ''), at: m.created_at, kind: m.kind?.startsWith('alert:') ? m.kind.slice(6) : undefined, answers: m.answers, at_once: m.at_once, item: s.items.find((i) => i.id === m.id), missed: !!m.undelivered?.includes(name), later: m.later, repo: m.team_github_url }));
     },
     /** An agent tells the person something of a kind. */
     tells(from: string, kind: string, text: string, more: object = {}) {

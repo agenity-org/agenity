@@ -62,6 +62,13 @@ component `Home.svelte` gets all of it from outside and asks nobody, so that who
 **9. The page does not wait for the Git server.** It gets what was read last at once, a third of a second later at most, and an event when there is something newer. When the
 server is silent for more than two minutes the page says of when the tickets are.
 
+**10. Who asks an agent at work gets a first answer within ten seconds.** An agent in the middle of a step reads nothing, and that can take a quarter of an hour. The daemon
+puts together what it knows: the ticket, the last thing that the agent said, the tickets of the project, what it told the person before, and how long its steps take, measured at
+the last twenty. Agenity itself makes one or two sentences of that. An answer with a number or a time in it that does not stand there is not shown, because models like to say
+"in ten minutes". Then, and where Agenity has no model or says nothing in time, one sentence of the daemon stands there. It is marked as Agenity's, it is no message of the agent,
+and it is not given when the agent was faster. The answer of the agent comes later and points to the same question. Agenity passes nothing on in such a turn: the agent has the
+question already.
+
 ## What we did not take
 
 - **A model that sorts the messages.** It costs for each one, it can be wrong, and then nobody knows why a question did not come. The agent knows what it wants.
@@ -70,6 +77,8 @@ server is silent for more than two minutes the page says of when the tickets are
 - **A table in the database.** The list has some hundred lines, one process writes it, and the messages themselves are in the database. A file that is written at once, as
   the marks of what was read, is enough, and it needs no migration in two databases.
 - **To collect questions for a minute before the phone rings.** The first one rings at once. What comes within the minute after it goes into the notes of the phone without a sound.
+
+- **To interrupt the agent for each question.** The step is lost, and the work with it. Who wants that says so, and Agenity interrupts.
 
 ## What follows
 

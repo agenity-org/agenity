@@ -202,6 +202,7 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	if d == nil || d.spec.itself || r.stopping || d.work.Turn.IsZero() != runs { // what ends now is cut off
 		return
 	}
+	tookLocked(d)
 	d.work.Turn = time.Time{}
 	if runs {
 		d.work.Turn = time.Now()

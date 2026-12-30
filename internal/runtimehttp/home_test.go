@@ -22,7 +22,13 @@ import (
 // aShop is a project with a repository whose first ticket was closed yesterday, and with a log.
 func aShop(t *testing.T) (*talkers, *boardtest.Host, ledger.Log) {
 	h := newTalkers(t)
-	git := boardtest.New(t, "github")
+	git, log := h.sells()
+	return h, git, log
+}
+
+func (h *talkers) sells() (*boardtest.Host, ledger.Log) {
+	h.t.Helper()
+	git := boardtest.New(h.t, "github")
 	in := filepath.Join(h.repos, "a")
 	h.git(in, "init", "-q")
 	h.git(in, "remote", "add", "origin", git.Repo()+".git")
@@ -39,9 +45,9 @@ func aShop(t *testing.T) (*talkers, *boardtest.Host, ledger.Log) {
 	at = now.Add(-20 * time.Hour)
 	git.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
 	at = now
-	log := someLog(t)
+	log := someLog(h.t)
 	h.person.Scribe = board.NewScribe(h.rt.StateDir(), log, h.rt.TicketHolders)
-	return h, git, log
+	return git, log
 }
 
 // home asks for the first page, on the way of the page or of a phone.

@@ -66,8 +66,9 @@ type chatRow struct {
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
 
-	Answers string       `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
-	Item    *foryou.Item `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
+	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
+	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
+	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
 }
 
 func (s *Server) chatRoutes(mux *http.ServeMux) {
@@ -229,6 +230,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	if a.Answers != nil && over != "" { // else it is only likely, and the agent sees for itself
 		body = over + "\n" + body
 	}
+	busy := s.isBusy(name)
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
@@ -242,6 +244,9 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered})
+	if busy && len(ended) == 0 && runtime.IsQuestion(body) {
+		go s.answersFirst(context.WithoutCancel(r.Context()), name, id, body)
+	}
 }
 
 // chatRead notes up to when the person has seen the messages, for every device of theirs.
@@ -342,6 +347,9 @@ func (s *Server) linked(all []chatRow) []chatRow {
 	for i := range all {
 		id := strings.TrimPrefix(all[i].ID, "alert:")
 		all[i].Answers = list.To(id)
+		if all[i].ByPerson {
+			all[i].First = list.First(id)
+		}
 		if is, known := list.One(id); known {
 			is = s.asItIsNow(is)
 			all[i].Item = &is

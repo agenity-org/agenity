@@ -174,6 +174,40 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await expect(page.getByTestId('home-news')).toContainText(said);
     });
 
+    test('answer: whoever asks somebody at work reads at once what is known, and the answer comes under the same question', async ({ page }, info) => {
+      api.messages = [
+        { id: 'q1', author: 'operator', body: 'How far is the order page?', created_at: ago(3), delivered: ['ann'] },
+        { id: 'q2', author: 'operator', body: 'And who pays?', created_at: ago(2), delivered: ['ann'] },
+      ];
+      await page.addInitScript(() => localStorage.setItem('ws-chat', 'ann'));
+      await open(page, '/app/#chat');
+      if (screen === 'phone') await page.getByTestId('chat-row').first().click();
+      const asked = page.getByTestId('message').filter({ hasText: 'How far is the order page?' }).first();
+      await expect(asked).toBeVisible();
+      await expect(page.getByTestId('at-once')).toHaveCount(0);
+      api.messages[0].at_once = { text: 'The order page, #12, is in work, and its tests run.', by: 'Agenity', at: ago(0) };
+      api.messages[1].at_once = { text: 'Your Tech Lead is in the middle of a step and answers when this step is over.', at: ago(0) };
+      api.news();
+      const first = asked.getByTestId('at-once');
+      await expect(first).toContainText('Agenity, for now');
+      await expect(first).toContainText('The order page, #12, is in work, and its tests run.');
+      await expect(first).toContainText('Tech Lead answers here when its step is over.');
+      await expect(number(page)).toHaveCount(0);
+      const plain = page.getByTestId('at-once').nth(1);
+      await expect(plain.getByText('when its step is over'), 'it says that itself').toHaveCount(0);
+      await fits(page);
+      expect(await paleTexts(page, '[data-testid="conversation"]'), 'texts that are hard to read').toEqual([]);
+      await page.screenshot({ path: info.outputPath(`at-once-${screen}.png`) });
+
+      api.messages.push({ id: 'm3', author: 'ann', body: 'It is done.', created_at: ago(0), answers: 'q1' });
+      api.news();
+      const last = page.getByTestId('message').last();
+      await expect(last).toContainText('It is done.');
+      await expect(last.getByRole('button', { name: 'How far is the order page?' })).toBeVisible();
+      await expect(first).toContainText('Agenity, for now');
+      await expect(first, 'it has answered').not.toContainText('when its step is over');
+    });
+
     test('answer: it raises no number, and stands under what they asked', async ({ page }, info) => {
       api.messages = [
         { id: 'q1', author: 'operator', body: 'When is it ready?', created_at: ago(30), delivered: ['ann'] },

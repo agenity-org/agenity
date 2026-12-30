@@ -55,9 +55,6 @@ func (r *Runtime) itemFrom(from string, kind foryou.Kind, i foryou.Item) foryou.
 	return i
 }
 
-// IsQuestion says whether somebody who writes this asks something.
-func IsQuestion(words string) bool { return isQuestion(words) }
-
 // inFull is a question for somebody who only hears it.
 func inFull(q foryou.Item) string {
 	text := "[question] " + q.Text

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,7 +129,16 @@ type List struct {
 		Late   []string         `json:"late,omitempty"`
 		Steps  map[string]Step  `json:"steps,omitempty"`  // by the ID of the agent
 		Visits map[string]Visit `json:"visits,omitempty"` // by the project, "/" for all
+		Firsts map[string]First `json:"firsts,omitempty"` // by the message of the person, see First
 	}
+}
+
+// First is what the person read at once under a question, because the agent was in the middle of a step. The
+// answer of the agent comes later.
+type First struct {
+	Text string    `json:"text"`
+	By   string    `json:"by,omitempty"` // Agenity itself, "" for the words of the daemon
+	At   time.Time `json:"at"`
 }
 
 // Step is what an agent has said last about its work.
@@ -289,6 +299,30 @@ func (l *List) Belongs(message, to string) {
 		l.kept.Late = l.kept.Late[1:]
 	}
 	l.saveLocked()
+}
+
+// AnsweredFirst keeps a first answer with the message of the person.
+func (l *List) AnsweredFirst(message string, a First) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	if l.kept.Firsts == nil {
+		l.kept.Firsts = map[string]First{}
+	}
+	maps.DeleteFunc(l.kept.Firsts, func(_ string, o First) bool { return a.At.Sub(o.At) > keeps })
+	l.kept.Firsts[message] = a
+	l.saveLocked()
+}
+
+// First is the first answer to a message, nil when there was none.
+func (l *List) First(message string) *First {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	if a, there := l.kept.Firsts[message]; there {
+		return &a
+	}
+	return nil
 }
 
 // To is the message that this one answers, "" when it answers none.

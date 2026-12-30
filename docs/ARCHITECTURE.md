@@ -291,6 +291,8 @@ More about messages:
   done for them, in one file. The red number is the count of its open questions, on the page, the phone and the icon, and only they and an unread answer ring a phone
   (`internal/runtimehttp/for_you.go`). A question ends with its answer on the page, in the chat, by voice or on the phone, when its ticket is closed, and with
   `agenity.close_question`. A message without a kind stands in the chat and raises nothing.
+- A question to an agent in the middle of a step gets a first answer within ten seconds (`internal/runtimehttp/first_answer.go`, `internal/runtime/first_answer.go`), from
+  Agenity itself out of what the daemon knows, or from the daemon. It stands with the message of the person (`at_once`), and the agent answers later.
 - The page opens on Home ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md), `GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`): how
   a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
   (`board.Scribe.At`), which can also say how it was at an earlier moment (`?at=`). `Home.svelte` only shows what it is given; `HomeView.svelte` reads it.

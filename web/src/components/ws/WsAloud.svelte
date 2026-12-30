@@ -350,7 +350,8 @@
   async function loadOnce() {
     const mine = run;
     const r = await fetch(chatAddress(aloud.agent, "messages")).catch(() => null);
-    const all = r?.ok ? (await r.json().catch(() => null))?.messages : null;
+    // What Agenity says at once for somebody who is at work is read out as well, see the Conversation.
+    const all = r?.ok ? (await r.json().catch(() => null))?.messages?.flatMap((m) => (m.at_once ? [m, { id: `${m.id} at once`, body: m.at_once.text, at: m.at_once.at }] : [m])) : null;
     if (mine !== run || !all) return;
     const fresh = all.filter((m) => (known ? !known.has(m.id) : since !== null && Date.parse(m.at) > since));
     known ??= new Set();
