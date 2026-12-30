@@ -24,8 +24,13 @@ export function follow(team) {
   return () => { if (--f.by === 0) clearTimeout(f.timer); }; // what is known stays for the next time
 }
 
-/** There is news in some project. */
-export function courseNews() { for (const [team, f] of followed) if (f.by) soon(team, f, REST); }
+/** There is news in some project. An answer that is on its way can be from before it, so then the page asks once more. */
+export function courseNews() {
+  for (const [team, f] of followed) {
+    if (f.reads) f.again = true;
+    else if (f.by) soon(team, f, REST);
+  }
+}
 export function askAgain(team) { const f = followed.get(team); if (f) { f.tries = 0; return read(team, f); } }
 
 function soon(team, f, ms) { clearTimeout(f.timer); f.timer = setTimeout(() => read(team, f), ms); }

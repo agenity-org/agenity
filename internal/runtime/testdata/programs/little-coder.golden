@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (2307 bytes, c7ad375f75f284be3226f1ed1cc)
+text state/agents/a1/home/.claude/CLAUDE.md (2564 bytes, 42ad5934d5fcbaf3fc28f77ef0f)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -34,7 +34,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (2307 bytes, c7ad375f75f284be3226f1ed1cc)
+text state/agents/a1/home/.claude/CLAUDE.md (2564 bytes, 42ad5934d5fcbaf3fc28f77ef0f)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json

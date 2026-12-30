@@ -27,8 +27,8 @@ const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
 
 test('the views stand on the left, for every day first, and the keys go through them', async ({ page }) => {
   await open(page);
-  await expect(names(page)).toHaveText(['Chat', 'Project', 'Team room', 'Board', 'Agents', 'Terminal', 'Changes']);
-  await expect(view(page, 'Chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(names(page)).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Board', 'Agents', 'Terminal', 'Changes'].map((name) => new RegExp(`^\\s*${name}\\s*$`)));
+  await expect(view(page, 'Home')).toHaveAttribute('aria-selected', 'true');
   await view(page, 'Chat').focus();
   await page.keyboard.press('ArrowDown');
   await expect(view(page, 'Project')).toBeFocused();
@@ -46,7 +46,7 @@ test('the views stand on the left, for every day first, and the keys go through 
 test('a view can be added, named, deleted, and the usual ones come back', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Add a view' }).click();
-  await expect(names(page)).toHaveCount(8);
+  await expect(names(page)).toHaveCount(9);
   await names(page).last().dblclick();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Mine');
@@ -70,7 +70,7 @@ test('what a person had before 0.32 stands in the new order, with what they chan
   ];
   await page.addInitScript((w) => { if (localStorage.getItem('ws-workspaces-v6')) return; for (const k of ['changes', 'project', 'chat']) localStorage.setItem(`ws-${k}-tab`, 'added'); localStorage.setItem('ws-workspaces-v6', w); }, JSON.stringify(old));
   await open(page);
-  await expect(names(page)).toHaveText(['Chat', 'Team room', 'Board', 'Agents', 'My corner']);
+  await expect(names(page)).toHaveText(['Home', 'Chat', 'Team room', 'Board', 'Agents', 'My corner']);
   await view(page, 'Team room').click();
   await expect(page.locator('.leaf')).toHaveCount(1); // nobody had changed it
   await view(page, 'Board').click();
@@ -79,7 +79,7 @@ test('what a person had before 0.32 stands in the new order, with what they chan
 
 test('on a phone the views are below, and the menu holds the others', async ({ page }) => {
   await open(page, 'light', true);
-  await expect(names(page)).toHaveText(['Chat', 'Project', 'Team room', 'Board']);
+  await expect(names(page)).toHaveText(['Home', 'Chat', 'Project', 'Team room', 'Board']);
   const b = (await bar(page).boundingBox())!;
   expect(Math.round(b.y + b.height)).toBe(780);
   for (const t of await names(page).all()) expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);

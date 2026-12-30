@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -48,6 +49,14 @@ type Door struct {
 	Token string `json:"token"`
 	// Key is the fingerprint of Agenity's key.
 	Key string `json:"key"`
+}
+
+// Address is what of Door.To a person knows: the host, and its port.
+func Address(to string) string {
+	if u, err := url.Parse(strings.TrimPrefix(to, "hub+")); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return to
 }
 
 func (d Door) String() string {

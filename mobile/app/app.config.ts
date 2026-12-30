@@ -1,9 +1,10 @@
 import type { ExpoConfig } from 'expo/config';
+import { LOOKS } from '../../web/src/lib/look.js';
 import { withNothingOfThisMachine } from './machine.ts';
 import { version } from './package.json';
 import { withNobodyToReportTo } from './quiet.ts';
 
-const LOOK = { light: '#eef1f6', dark: '#0c0e12' };
+const { light, dark } = LOOKS;
 
 // Each of these is what the phone shows a person when it asks them the first time.
 const CAMERA = 'The camera reads the code that Agenity shows on your computer.';
@@ -24,7 +25,7 @@ const config: ExpoConfig = {
   orientation: 'default',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
-  backgroundColor: LOOK.light,
+  backgroundColor: light.ground,
   ios: {
     bundleIdentifier: 'org.agenity.app',
     buildNumber: process.env.IOS_BUILD_NUMBER || String(NUMBER), // ios-build.sh gives each package its own
@@ -37,7 +38,7 @@ const config: ExpoConfig = {
   android: {
     package: 'org.agenity.app',
     versionCode: NUMBER,
-    adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-front.png', backgroundColor: '#2a63e0' },
+    adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-front.png', backgroundColor: light.sun },
     allowBackup: false, // the key of a phone is for this phone alone
     softwareKeyboardLayoutMode: 'resize',
     permissions: ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'],
@@ -46,8 +47,9 @@ const config: ExpoConfig = {
   },
   web: { bundler: 'metro', output: 'single' }, // for the tests of the screens only
   plugins: [
-    'expo-router',
-    ['expo-splash-screen', { image: './assets/icon-front.png', imageWidth: 132, backgroundColor: '#2a63e0', dark: { backgroundColor: LOOK.dark } }],
+    ['expo-router', { asyncRoutes: false }],
+    ['expo-splash-screen', { image: './assets/icon-front.png', imageWidth: 132, backgroundColor: light.sun, dark: { image: './assets/splash-dark.png', backgroundColor: dark.ground } }],
+    ['expo-font', { fonts: ['Regular', 'SemiBold', 'ExtraBold'].map((weight) => `./assets/fonts/Archivo-${weight}.ttf`) }],
     // With false here the text of the next line goes too, and iOS ends an app that opens the microphone without one.
     ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: MICROPHONE }],
     ['expo-speech-recognition', { microphonePermission: MICROPHONE, speechRecognitionPermission: SPEECH }],

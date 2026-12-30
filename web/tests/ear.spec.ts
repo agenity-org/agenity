@@ -92,7 +92,7 @@ const state = (page: Page) => page.getByTestId("talk-state");
 const note = (page: Page) => page.getByTestId("talk-line");
 async function opens(page: Page, can = {}) {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 /** The device was chosen before. */
 function chosen() {

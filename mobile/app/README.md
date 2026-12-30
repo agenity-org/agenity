@@ -1,21 +1,24 @@
 # The phone app
 
-One app for iPhone and Android: the chats with your agents, how far your projects are, and the live
-conversation. The screens are written once with [Expo](https://docs.expo.dev) (React Native); the
+One app for iPhone and Android: what waits for you, how far your projects are at any moment, the board, what
+the project knows, the chats with your agents, and the live conversation. The screens are written once with [Expo](https://docs.expo.dev) (React Native); the
 line to Agenity is the Go code in [`mobile/core`](../core), the same on both kinds of phones. Why it
 is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
 
 | Folder | What it is |
 |---|---|
 | `src/app/` | The screens; a file is an address |
+| `src/theme.ts`, `src/parts/` | The look, made from the page's (`web/src/lib/look.js`), and the parts, with the names of the page's parts ([ADR 0038](../../docs/adr/0038-the-phone-shows-the-same-agenity.md)) |
+| `src/words/` | Every text of the app |
 | `src/store.ts` | What the phone knows, and every question to Agenity |
+| `src/home.ts`, `course.ts`, `sheet.ts`, `library.ts`, `moment.ts` | What the five places show, and the one moment that all of them show |
 | `src/voice/` | The conversation aloud: the ear and the voice of Agenity, and those of the phone |
 | `src/line/`, `modules/agenity-core/` | The door to `mobile/core` |
 | `modules/agenity-core/android/…/Closed.kt` | Messages on Android while the app is closed ([ADR 0022](../../docs/adr/0022-a-closed-phone-waits-for-a-bell.md)) |
 | `tests/` | The screens in a browser, against a stand-in for Agenity |
 
 What the page and the phone work out alike (the progress of a project, the text that a voice reads)
-stands in `web/src/lib`.
+stands in `web/src/lib`, and what the parts of both say in `web/src/words`.
 
 ## Check it
 

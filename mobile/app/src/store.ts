@@ -6,6 +6,7 @@ import { liked } from './liked';
 import { line, type State } from './line/line';
 import { memory } from './memory';
 import { safe } from './safe';
+import { w } from './words';
 
 export type Chat = {
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
@@ -31,11 +32,12 @@ type Now = {
   progress: Record<string, Progress>;
   raci: Record<string, Raci>;
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
+  forYou: number; // questions that wait for the person, as Agenity counts them
   talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
   trouble: string;
 };
 
-const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, talks: 0, trouble: '' };
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, talks: 0, trouble: '' };
 let now: Now = NOTHING;
 const ears = new Set<() => void>();
 function change(part: Partial<Now>) {
@@ -53,14 +55,17 @@ const CONNECTION = 'connection';
 
 /** Asks Agenity. A no comes as an error in its own words. */
 export async function ask<T = unknown>(method: string, path: string, body?: object): Promise<T> {
-  const a = await line.ask(method, '/api/v1' + path, body ? JSON.stringify(body) : '');
-  let said: any = null;
-  try { said = JSON.parse(a.text); } catch { /* it is not Agenity that answers */ }
-  if (a.status < 200 || a.status > 299) throw new Refusal(said?.error || 'Agenity did not answer as expected.');
-  return said as T;
+  return parsed(await askText(method, path, body)) as T;
 }
-/** Agenity has heard the question and says no. Every other error is one of the line. */
-export class Refusal extends Error {}
+/** The same as it came, for an answer that is long and often the one from before. */
+export async function askText(method: string, path: string, body?: object): Promise<string> {
+  const a = await line.ask(method, '/api/v1' + path, body ? JSON.stringify(body) : '');
+  if (a.status < 200 || a.status > 299) throw new Refusal(parsed(a.text)?.error || 'Agenity did not answer as expected.', a.status);
+  return a.text;
+}
+function parsed(text: string): any { try { return JSON.parse(text); } catch { return null; /* it is not Agenity that answers */ } }
+/** Agenity has heard the question and says no: 404 also when it is older than what the app asks for. Every other error is one of the line. */
+export class Refusal extends Error { constructor(why: string, public status = 0) { super(why); } }
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '');
 
 // ---- The line ----
@@ -83,11 +88,15 @@ function open(connection: string) {
       if (state === 'out') closed.off();
     },
     news(kind, data) {
+      for (const hear of listeners) hear(kind);
       if (kind === 'chats') { loadChats(); for (const name of looked.keys()) loadChat(name); }
       if (kind === 'connect') { try { const to = JSON.parse(data); for (const go of guides) go(to.meta?.agent || to.actor || to.body); } catch { /* another version */ } }
     },
   });
 }
+const listeners = new Set<(kind: string) => void>();
+/** Something is new at Agenity: "chats", "course", "connect". */
+export const onNews = (hear: (kind: string) => void) => { listeners.add(hear); return () => { listeners.delete(hear); }; };
 const guides = new Set<(agent: string) => void>();
 /** Agenity connects the person with somebody. */
 export const onConnect = (go: (agent: string) => void) => { guides.add(go); return () => { guides.delete(go); }; };
@@ -138,7 +147,7 @@ export function lockApp(on: boolean) {
 
 // ---- The chats ----
 
-export const titleOf = (c?: Chat) => (c?.lead ? 'Tech Lead' : c?.name ?? '');
+export const titleOf = (c?: Chat) => (c?.lead ? w.head.lead : c?.name ?? '');
 export const itself = (chats: Chat[] | null) => chats?.find((c) => c.itself && c.state !== 'off');
 export const chatOf = (chats: Chat[] | null, name: string) => chats?.find((c) => c.name === name);
 
@@ -155,7 +164,7 @@ function paced(what: () => Promise<void>) {
   };
 }
 export const loadChats = paced(async () => {
-  try { const got = await ask<{ chats: Chat[]; talks?: number }>('GET', '/chats'); change({ chats: got.chats ?? [], talks: got.talks ?? 0, trouble: '' }); keep(); }
+  try { const got = await ask<{ chats: Chat[]; for_you?: number; talks?: number }>('GET', '/chats'); change({ chats: got.chats ?? [], forYou: got.for_you ?? 0, talks: got.talks ?? 0, trouble: '' }); keep(); }
   catch (e) { change({ trouble: words(e) }); }
 });
 

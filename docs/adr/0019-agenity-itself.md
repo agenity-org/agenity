@@ -48,6 +48,9 @@ Claude Code connects its tool servers beside its start and asks its model whethe
 Agenity runs before each message (`UserPromptSubmit`, `hearsHook` in `internal/runtime/last_words.go`): Claude Code waits until the server is connected and its tools are known, 20 seconds at most, and only then asks.
 Every agent on Claude Code has the same hook, for a lead reads the message of the person with such a tool. A lead also has Claude Code's search for tools, which Agenity itself has not. With it Claude Code
 writes down which servers still connect before the hook runs, so the first request can still say that ours does. The search that it asks for then finds the tools at once.
+Since 31 December 2026 a question that a start of the daemon cut off is not lost: when it is at most an hour old, the new conversation
+hears it once more. When something was passed on after it, it is not heard again, for nobody may get the same thing twice; the person
+reads whom it went to, and says what is still open.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It answers as long as the person has chosen no other one (point 11). It needs a Claude Code that hands over the end of a turn
 ([0018](0018-a-conversation-with-one-agent.md)). Without a Claude subscription and without a marked model, the first model of another subscription answers. Where nothing is connected there is no Agenity itself, and the page begins with a lead, as before.

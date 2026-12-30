@@ -56,6 +56,8 @@ type Host struct {
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
+	// Guarded is a main branch that takes a change only through a pull request, see files.go.
+	Guarded bool
 
 	held   atomic.Value // see Hold
 	mu     sync.Mutex
@@ -69,6 +71,9 @@ type Host struct {
 	forks  map[string]fork // by the name of the owner
 	own    fork            // the branches of the repository itself
 	pushed int             // commits
+
+	files   map[string]string // of the main branch
+	commits []string          // the messages of what was written through the API
 
 	happened []happening
 }
@@ -255,6 +260,9 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
 		a.say(201, map[string]any{"id": 1})
+		return
+	}
+	if h.answerFile(a, r, rest, sent) {
 		return
 	}
 	if h.Off {
