@@ -443,7 +443,7 @@ test.describe("without a browser", () => {
 
   test("who turns the microphone off had finished, or was in the middle of it", async () => {
     const how = async (...parts: Float32Array[]) => {
-      const heard: unknown[] = [], one = await speaks({ onSaid: (...all: unknown[]) => heard.push(all) });
+      const heard: unknown[] = [], one = await speaks({ onSaid: (...all: unknown[]) => heard.push(all.slice(0, 3)) });
       await one.hears(silence(1), ...parts);
       one.leaves("aside");
       await turns();

@@ -23,6 +23,7 @@
   import { asMessage, chatAddress, chatOf, choose, fullTitle, itself, onNews, talksSince } from "../../lib/chats.svelte.js";
   import { holds, spokenLanguage } from "../../lib/talk.js";
   import { HEARD } from "../../lib/speech.js";
+  import { readBetween, withoutOwn } from "../../lib/own-words.js";
   import TalkButtons from "./TalkButtons.svelte";
 
   const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
@@ -55,6 +56,7 @@
   let stopEar = null, stopNotices = null, voice = null, line = [], known = null, since = null, quietNews = () => {}, poll;
   let talks = false; // the person is in the middle of a sentence: nobody speaks into it
   let begun = false; // the person has heard the first of what is read
+  let unread = null; // what was not read because somebody spoke into it: { by, line }
   let next = "", nextSince, goes; // with whom it goes on after the last words of Agenity, and what of them is old
   const above = $derived(itself()?.name);
   /** Who speaks into what is read is heard. */
@@ -154,7 +156,7 @@
   function stop() {
     release();
     run++;
-    aloud.agent = reads = microphone = ""; line = []; sounds = false;
+    aloud.agent = reads = microphone = ""; line = []; unread = null; sounds = false;
     aloud.live = aloud.muted = thinks = false; next = ""; clearTimeout(goes);
     quietNews(); clearInterval(poll);
     deaf(true); sent = Promise.resolve(); voice?.stop(); voice = null;
@@ -207,16 +209,19 @@
       live: aloud.live,
       shows: true,
       over: () => sounds,
-      onWords: (w) => {
+      onWords: (words, when) => {
+        const w = mine ? words : theirs(words, when, true);
+        if (!w) return false; // asked again with the next answer of the service
         spoke = true;
         if (!hearing) { talks = true; interrupted(); } // else onState says whether it is the person
         says().body = [...(mine?.parts ?? []), w].join(" ");
       },
       // left: the microphone went off after that, and another one may be open now.
-      onSaid: (w, left, how) => {
-        spoke = true;
-        const it = mine ? mine.bubble : current;
+      onSaid: (words, left, how, when) => {
+        const w = mine ? words : theirs(words, when), it = mine ? mine.bubble : current;
         current = null;
+        if (!w) { forget(it); if (!left) talks = hearing === "hears"; if (now === run) readsOn(); return; }
+        spoke = true; unread = null;
         if (how === "aside") return misses(to, "You turned the microphone off while you spoke.", [...(mine?.parts ?? []), w].join(" "), it, true);
         if (!left) { talks = hearing === "hears"; note = ""; } // they may be in the middle of the next one
         if (mine) { mine.parts.push(w); says().body = mine.parts.join(" "); return; }
@@ -227,7 +232,7 @@
       // When another one takes over, what the person was saying is lost, and nobody waits for its end.
       onListener: () => { hearing = ""; clear(); if (stopEar) { talks = false; queueMicrotask(settle); } },
       onState: (s, middle) => {
-        if (s === "listens" && !middle) clear(); // in the end there was no word in it
+        if (s === "listens" && !middle) { clear(); unread = null; } // in the end there was no word in it
         hearing = s; talks = s === "hears";
         if (talks) interrupted(); else if (s === "listens") readOut();
       },
@@ -257,12 +262,30 @@
   /** Listens again, also in the middle of what is read. */
   function attend() { hear(); settle(); }
   /** Who speaks before a word was heard gets the answer when they have finished. */
-  function interrupted() { if (voice) { if (begun) quiet(); else voice.stop(); } }
+  function interrupted() {
+    if (!voice) return;
+    if (!begun) return voice.stop();
+    const left = voice.stop();
+    if (unread?.by === voice) return;
+    unread = { by: voice, line: [...(left.length ? [{ body: left.join("\n") }] : []), ...line] };
+    line = [];
+  }
+  /** What the person has said, without what this page read out at that time. sofar: they may still speak. */
+  function theirs(words, when, sofar) {
+    return when ? withoutOwn(words, readBetween(when.from, when.to), when.sound, sofar) : words;
+  }
+  /** It was the page itself that was heard: it goes on with the sentence in which it stopped. */
+  function readsOn() {
+    if (talks) return; // who speaks by now is answered first
+    if (unread) line = [...unread.line, ...line];
+    unread = null;
+    readOut();
+  }
 
   /** The person holds the button. Nobody is read out at the same time. */
   function press() {
     if (!hold || !aloud.agent || !can.listen || held || aloud.muted) return;
-    line = []; voice?.stop(); voice = null; sounds = false; deaf();
+    line = []; unread = null; voice?.stop(); voice = null; sounds = false; deaf();
     reads = trouble = note = "";
     held = { parts: [], at: Date.now() };
     hear();
@@ -365,7 +388,7 @@
     if (next) return goOn();
     if (!trouble) hear();
   }
-  function quiet() { line = []; voice?.stop(); }
+  function quiet() { line = []; unread = null; voice?.stop(); }
 
   /** Another microphone or language, or how to speak, was chosen. */
   function anew() {
