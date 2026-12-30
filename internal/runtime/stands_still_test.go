@@ -89,7 +89,7 @@ func TestOnlyWhatIsInVainCounts(t *testing.T) {
 	h.pace = quick
 	h.round("told to stop")
 	h.round("told to stop")
-	h.says(Itself, "lead", "They ask how it goes.", true) // it passes on what the person said
+	h.says("operator", "lead", "How does it go?", true)
 	for range 3 {
 		h.round("told to stop")
 	}
@@ -105,6 +105,27 @@ func TestOnlyWhatIsInVainCounts(t *testing.T) {
 	h.change("lead", before)
 	h.round("told to stop")
 	h.heardTimes(6, 6)
+}
+
+// Agenity itself passes on what the lead of another project says, and answers the lead. That is no word
+// of the person: they wrote nothing, so the end that comes again and again ends here too.
+func TestAnotherAgentIsNotThePerson(t *testing.T) {
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{})
+	h.says("lead", "ann", "Measure the page.", true)
+	h.pace = quick
+	for range mostInVain + 3 {
+		h.round("told to stop")
+		h.listens("lead") // who stands still may not be back yet
+		h.says(Itself, "lead", "lead-2 of the project shop writes to you through Agenity. It is not the word of the person.\n\nIs the page ready?", true)
+	}
+	if got := len(h.hears("ann")); got > mostInVain {
+		t.Errorf("ann was told to go on %d times", got)
+	}
+	until(t, "the person has read it", func() (said bool) { // in one of the rounds, and that is kept
+		h.change("ann", func(d *desired) { said = d.work.Stands && d.work.Said })
+		return said
+	})
 }
 
 // Work that went forward is not in vain: a commit, or a closed ticket. Whoever got no further

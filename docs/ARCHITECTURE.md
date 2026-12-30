@@ -85,7 +85,8 @@ account, a place. It calculates that from the vault, the Git accounts and the re
 (`PUT`: the places, the account that is offered first, that the setup was finished). So an installation that has all three, by an update or
 from its own files, is done without a question. The page (`Begin.svelte`) shows the setup while something is missing, and else the page of
 the lead. Models at an address of a person's own become an entry of the register, in the state folder. Only sources of models are read from
-there: a program names a command, and an agent without a container could write one.
+there: a program names a command, and an agent without a container could write one. Whether the models of an installation answer is what
+`agenity try-models` says (`cmd/try_models.go`): it asks each through an agent in an Agenity of its own, beside the one that runs.
 
 **A Git account is a person on a server** (`internal/runtime/git_accounts.go`). The daemon asks the server who a token belongs to before it
 keeps it. The same person again gets the new token; another one is one more account beside the first. A project is a repository with the
