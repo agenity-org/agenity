@@ -53,6 +53,14 @@ its name. The server of llama.cpp puts that field in place of its own order to w
 service that refuses the field (400 or 422) is asked again without it. Whisper writes such names down for a noise too, so a text
 made of them is heard once more without them. When less than half as much comes back, or nothing, that counts.
 
+*While it arrives (added on 30 December 2026).* The person hears the first word while the service still makes the rest. For that the daemon
+asks for a WAV first, whose head comes with sizes that nobody knows yet, and for an mp3 only from a service that makes no WAV: what a
+page decodes in one call (`decodeAudioData`) has to be all there. It begins when so much has come that it need not stop later, a quarter
+of a second at least, and more when the service is slower than the voice.
+- *Rejected:* asking for smaller pieces (each is spoken as a sentence of its own, and one hears that); an mp3 through
+  WebCodecs (the page would have to find its frames, and older phones have no such decoder); Media Source Extensions (they take no WAV).
+- *The price of that:* about 90 KB for each second of a voice of 44.1 kHz, several times an mp3. On a slower line the page collects more first.
+
 **8. A graphics card can be rented at ioGrid** (added on 28 December 2026). ioGrid sells voice in two ways: as a service, by the minute of
 sound, and as a computer with a card, by the minute that it is switched on. The second is an entry of the register too (`listens` and
 `speaks` of a place, each with its image and arguments). The program is the same server of llama.cpp, in its image for cards, with the bigger

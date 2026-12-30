@@ -43,7 +43,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 			_, _ = w.Write([]byte(`{"text":" Make a page. "}`))
 		case "/v1/audio/speech":
 			b, _ := io.ReadAll(r.Body)
-			if string(b) != `{"input":"What is its name?","model":"mouth","response_format":"mp3","voice":"`+who+`"}` {
+			if string(b) != `{"input":"What is its name?","model":"mouth","response_format":"wav","voice":"`+who+`"}` {
 				t.Errorf("%s", b)
 			}
 			_, _ = w.Write([]byte("first half"))
@@ -107,7 +107,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	if code, got, _ := call("POST", "/api/v1/speech/listen?language=en", "a sound"); code != 200 || got != `{"text":"Make a page."}` {
 		t.Errorf("it writes down: %d %s", code, got)
 	}
-	if code, got, head := call("POST", "/api/v1/speech/say", `{"text":"What is its name?"}`); code != 200 || got != "first half, second half" || head.Get("Content-Type") != "audio/mpeg" {
+	if code, got, head := call("POST", "/api/v1/speech/say", `{"text":"What is its name?"}`); code != 200 || got != "first half, second half" || head.Get("Content-Type") != "audio/wav" {
 		t.Errorf("it reads out: %d %s %v", code, got, head)
 	}
 	for voice, reads := range map[string]string{"ben": "ben", "somebody else": "anna"} {
@@ -143,6 +143,48 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	}
 	if c := h.rt.Choices().ForAgents(); len(c.Providers) != 0 {
 		t.Errorf("agents hear of it: %+v", c.Providers)
+	}
+}
+
+// The person waits for the first word: what the voice has made goes to the page at once, also when it is little.
+func TestTheFirstSoundDoesNotWaitForTheRest(t *testing.T) {
+	const first = "RIFF, and a little sound"
+	arrived := make(chan struct{})
+	voice := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(first))
+		w.(http.Flusher).Flush()
+		select {
+		case <-arrived:
+			_, _ = w.Write([]byte(", the rest"))
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer voice.Close()
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	for name, body := range map[string]string{"key": "the key of a stand-in\n", "voice.yaml": "version: agenity.org/v1\nkind: provider\nid: voice\nname: Our voice\naccount: voice-key\n" +
+		"offers: {openai-audio: \"" + voice.URL + "\"}\nspeech: {speak: mouth, voices: [anna], languages: [en]}\nkey_file: " + filepath.Join(dir, "key") + "\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHousehold(t)
+	door := httptest.NewServer(h.person.Handler())
+	defer door.Close()
+	req, _ := http.NewRequest("POST", door.URL+"/api/v1/speech/say", strings.NewReader(`{"text":"Hello."}`))
+	req.Header.Set("Authorization", "Bearer "+h.person.AuthToken)
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	b := make([]byte, len(first))
+	if _, err := io.ReadFull(r.Body, b); err != nil || string(b) != first {
+		t.Fatalf("%d %q %v", r.StatusCode, b, err)
+	}
+	close(arrived)
+	if rest, err := io.ReadAll(r.Body); err != nil || string(rest) != ", the rest" {
+		t.Errorf("it has waited for the rest: %q %v", rest, err)
 	}
 }
 

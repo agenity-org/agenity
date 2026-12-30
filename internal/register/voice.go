@@ -23,7 +23,8 @@ type Voice struct {
 	// Listens and Speaks are the two halves. One of them may be missing.
 	Listens *VoiceHalf `yaml:"listens" json:"listens,omitempty"`
 	Speaks  *VoiceHalf `yaml:"speaks" json:"speaks,omitempty"`
-	// Sound is what it answers with, mp3 or wav. Empty: mp3, and wav when it does not know that.
+	// Sound is what it answers with, wav or mp3. Empty: wav, and mp3 when it does not know that. A
+	// person hears the first word of a wav sooner: the page plays it while it arrives.
 	Sound string       `yaml:"sound" json:"-"`
 	At    []VoicePlace `yaml:"at" json:"at"`
 }
