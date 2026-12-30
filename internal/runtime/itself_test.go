@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -71,6 +73,97 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	turn("the person", func(by Heard, ok bool) bool { return ok && by.From == "" })
 	if second, _ := r.Get(Itself); second == nil || second == first {
 		t.Error("the person is heard in the conversation in which the turn hangs")
+	}
+}
+
+// itselfAt is a daemon at p that Agenity itself runs on, once it is there.
+func itselfAt(t *testing.T, p *place) *Runtime {
+	t.Helper()
+	r := p.daemon()
+	loop(t, r)
+	finished := true
+	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "claude-code", "", true }, Briefing: func() string { return "x" }, Answer: func(string, string) {}}
+	t.Cleanup(func() { _ = r.Stop(Itself) })
+	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
+	return r
+}
+
+// itselfOn is the subscription that it runs on, "" while it does not run.
+func itselfOn(r *Runtime) string {
+	if _, runs, _ := r.ItselfState(); !runs {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info := r.info[r.byName[Itself]]; info == nil || info.Exited || info.AgentID != itselfID {
+		return ""
+	}
+	return r.desired[itselfID].spec.ClaudeAccount
+}
+
+func savedAs(t *testing.T, p *place, name string) (n int) {
+	t.Helper()
+	rows, err := p.store.DesiredAgents().List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.Name == name {
+			n++
+		}
+	}
+	return n
+}
+
+// A person lets the agents of a subscription hand over, and Agenity itself is on it. It begins anew
+// on the other one, and is still there after the next start of the daemon.
+func TestAgenityItselfLeavesASubscription(t *testing.T) {
+	p := newPlace(t)
+	r := itselfAt(t, p)
+	was := itselfOn(r)
+	if n, err := r.HandOverNow(was); n != 1 || err != nil {
+		t.Fatalf("%d begin, %v", n, err)
+	}
+	r.lookAtShifts(time.Now())
+	until(t, "it runs on the other subscription", func() bool { r.keepItself(); on := itselfOn(r); return on != "" && on != was })
+	if n := savedAs(t, p, Itself); n != 0 {
+		t.Errorf("it is saved %d times like an agent of a project", n)
+	}
+	r.Shutdown(10 * time.Second)
+	itselfAt(t, p)
+}
+
+// Until 0.35.0 the one that took its place was saved, and kept the name for itself.
+func TestWhatTookThePlaceOfAgenityItselfGoes(t *testing.T) {
+	p := newPlace(t)
+	r := p.daemon()
+	loop(t, r)
+	left := &desired{id: uuid.NewString(), created: time.Now(), state: stateQueued, spec: SpawnSpec{
+		Name: Itself, Team: Itself, AgentSlug: "claude-code", Role: RoleWorker, Cwd: filepath.Join(p.state, "workspaces", itselfFolder)}}
+	own := &desired{id: uuid.NewString(), created: time.Now(), state: stateStopped, stopped: true, spec: SpawnSpec{
+		Name: "agenity", Team: "shop", AgentSlug: "claude-code", Role: RoleWorker, Cwd: p.folder}}
+	r.mu.Lock()
+	r.desired[left.id], r.desired[own.id] = left, own
+	err := r.changeLocked(changed{agents: []*desired{left, own}, teams: []*Team{r.newTeamLocked(Itself, "", "")}})
+	r.mu.Unlock()
+	if n := savedAs(t, p, Itself); n != 1 || err != nil {
+		t.Fatalf("the place is not as 0.35.0 left it: %d, %v", n, err)
+	}
+	r.Shutdown(10 * time.Second)
+	r = itselfAt(t, p)
+	if n := savedAs(t, p, Itself); n != 0 {
+		t.Errorf("%d are left", n)
+	}
+	if n := savedAs(t, p, "agenity"); n != 1 {
+		t.Errorf("an agent of a person is saved %d times", n)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.teams[Itself] != nil {
+		t.Error("its team is shown as a project")
 	}
 }
 

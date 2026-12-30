@@ -123,9 +123,13 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		default:
 			d.state, d.lastError = stateQueued, ""
 		}
-		if r.desired[d.id] = d; d.led != "" { // the next lead has all that it wrote down
+		if r.desired[d.id] = d; d.led != "" || leftOfItself(d) { // the next lead has all that it wrote down
 			over.gone = append(over.gone, d)
 		}
+	}
+	if slices.ContainsFunc(over.gone, leftOfItself) {
+		over.goneTeams = append(over.goneTeams, Itself)
+		teams = slices.DeleteFunc(teams, func(t *persistence.Team) bool { return t.Name == Itself })
 	}
 	_ = r.changeLocked(over)
 	r.loadTeamsLocked(teams) // before the first one starts: the text of its team names the others

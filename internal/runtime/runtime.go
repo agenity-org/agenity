@@ -383,6 +383,7 @@ type Runtime struct {
 
 	itself      itself        // see itself.go
 	itselfWakes chan struct{} // KeepItself looks again
+	itselfOff   string        // the subscription that a person wants Agenity itself to leave
 	shifts      shifts        // see shifts.go
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.

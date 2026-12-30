@@ -729,13 +729,18 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var begin []*desired
-	there, under := 0, 0
+	there, under, itself := 0, 0, 0
 	for _, d := range r.desired {
 		if d.spec.ClaudeAccount != account || d.stopped || d.state == stateOff {
 			continue
 		}
 		there++
-		if d.inShift() != "" {
+		if d.spec.itself { // it has nothing to hand over, and begins anew on another one, see itself.go
+			if !byItself(all, account) && itselfCanLeave(all, account) {
+				r.itselfOff, itself = account, 1
+				r.wakeItself()
+			}
+		} else if d.inShift() != "" {
 			under++
 		} else if r.next(all, account, r.leadsNowLocked(d), d.took) != "" {
 			d.shift, d.rests = &shift{}, nil
@@ -747,9 +752,9 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		return 0, errors.New("no agent works with this subscription")
 	case byItself(all, account):
 		return 0, errors.New("this subscription is only for what you start on it, so its agents stay there")
-	case len(begin) == 0 && under > 0:
+	case len(begin)+itself == 0 && under > 0:
 		return 0, errors.New("its agents hand over already")
-	case len(begin) == 0:
+	case len(begin)+itself == 0:
 		return 0, errors.New("none of your other subscriptions can take them over now: each one is nearly used up, needs a sign-in, or is not for this work")
 	}
 	if err := r.changeLocked(changed{agents: begin}); err != nil {
@@ -758,7 +763,7 @@ func (r *Runtime) HandOverNow(account string) (int, error) {
 		}
 		return 0, err
 	}
-	return len(begin), nil
+	return len(begin) + itself, nil
 }
 
 // UseFor sets what a subscription is for.
