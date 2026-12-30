@@ -87,6 +87,7 @@
           </label>
           <div id={`about-${p.id}`}>
             <p>{p.about} {readers[p.trust] ?? ''} {price(p)}</p>
+            {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
             {#if !p.ready}<p class="needs">No agent runs there yet. {entry?.missing ?? ''}</p>{/if}
           </div>
           {#if entry?.account}

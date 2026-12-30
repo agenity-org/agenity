@@ -85,6 +85,15 @@ func (h *Host) Invite(id string, lasts time.Duration) string {
 	return token
 }
 
+// Prolong lets a container that has not come yet come later: nobody could start it so far.
+func (h *Host) Prolong(id string, lasts time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if g := h.guests[id]; g != nil && !g.until.IsZero() {
+		g.until = time.Now().Add(lasts)
+	}
+}
+
 // NewToken makes a token, and what Expect wants to know of it. Nobody finds the token by that.
 func NewToken() (token string, sum [sha256.Size]byte) {
 	b := make([]byte, 32)

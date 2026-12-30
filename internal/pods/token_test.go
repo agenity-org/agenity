@@ -290,3 +290,44 @@ func TestTheFormOfAPod(t *testing.T) {
 		}
 	}
 }
+
+// An agent sees the folder of one account, and nobody else sees any.
+func TestTheFolderOfASignIn(t *testing.T) {
+	with := &Settings{AgentImage: "example.org/agent:1", Images: []string{"example.org/speech:1"}, SignIns: "sign-ins"}
+	bound := &Settings{AgentImage: "example.org/agent:1", SignIns: "sign-ins", Beside: map[string]string{"app.kubernetes.io/instance": "agents"}}
+	agent := places.Order{ID: "a", CPUs: 1, MemoryMiB: 512, Stays: true, SignIn: "claude-1a2b3c4d"}
+	text := func(s *Settings, o places.Order) string {
+		form, err := s.form(o)
+		must(t, err)
+		b, _ := json.Marshal(form["spec"])
+		return string(b)
+	}
+	const mount, claim = `{"mountPath":"/run/claude-login","name":"sign-in","subPath":"claude-1a2b3c4d/.claude"}`, `{"name":"sign-in","persistentVolumeClaim":{"claimName":"sign-ins"}}`
+	if is := text(with, agent); !strings.Contains(is, mount) || !strings.Contains(is, claim) || strings.Contains(is, "affinity") {
+		t.Errorf("the Pod is %s", is)
+	}
+	if is := text(bound, agent); !strings.Contains(is, `"podAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app.kubernetes.io/instance":"agents"}},"topologyKey":"kubernetes.io/hostname"}]}`) {
+		t.Errorf("where the volume is on one node only, the Pod is %s", is)
+	}
+	without := agent
+	without.SignIn = ""
+	if is := text(bound, without); strings.Contains(is, "persistentVolumeClaim") || strings.Contains(is, "affinity") {
+		t.Errorf("without an account the Pod is %s", is)
+	}
+	speech := agent
+	speech.Image = "example.org/speech:1"
+	for name, c := range map[string]struct {
+		s *Settings
+		o places.Order
+	}{"no volume here": {&Settings{AgentImage: "example.org/agent:1"}, agent}, "a program that is no agent": {with, speech}} {
+		if _, err := c.s.form(c.o); places.CodeOf(err) != places.NotAllowed {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, account := range []string{"..", "../state", "a/b", "A", "a.b", ".run-1"} {
+		o := agent
+		if o.SignIn = account; places.CodeOf(o.Check()) != places.BadOrder {
+			t.Errorf("an order takes the account %q", account)
+		}
+	}
+}

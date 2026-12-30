@@ -184,7 +184,7 @@ without the image no agent starts, and the answer says how to build it.
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
 
-- Agenity sets no limits on CPU, memory or outgoing traffic of agents. The [README](../README.md) says what an agent in a container reaches.
+- Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). The [README](../README.md) says what an agent in a container reaches.
 - Claude Code, Gemini, Qwen, aider and Copilot (for its tools) are started with their permission questions switched off.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
@@ -226,6 +226,16 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
   program creates the Pods, with five rights for Pods in one namespace and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
+  With `elsewhere.kubernetes.signIns.enabled=true` a Claude agent there works on the subscription that is signed in in Agenity; without it a
+  person signs in in the terminal of each new Pod. See *Claude accounts* below.
+  - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
+    OpenCode, and Claude Code only with the sign-ins there. An agent of a lead goes only when the lead has a repository with an account for it and
+    names no other folder, and one of a person only with the address of a repository: what is not pushed goes with the Pod. Agenity itself and Codex stay beside the daemon.
+  - **What a Pod keeps** (`internal/pods/room.go`): a request of 500m and 1024 MiB (`elsewhere.kubernetes.ask`), with a limit of 2 processors and
+    4096 MiB. A quota counts both. A node whose Pods all use their limit at once can run out of memory, and the cluster then ends one of them.
+    The lead reads both numbers in the answer of `agenity.spawn`.
+  - **A full quota** is said in plain words, with its name (`no_room`). A new agent is refused, and its lead reads what to do instead. One that was there
+    waits and is tried again; that does not count as a start that failed. A Pod that no node has room for waits in the cluster as long as it takes.
 - **One Pod for all,** as in the table: `CHEPHERD_MCP_URL=ws://127.0.0.1:9090/mcp/ws` and an image that also holds the agents' programs. The
   daemon's image (`Containerfile`, AlmaLinux 9) has none; they are in `Dockerfile.agent`.
 
@@ -334,7 +344,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its
 start until somebody deletes it. The table `desired_agents` holds its name, folder, briefing, model,
 teams, roles, the ID of its Claude conversation, what its model has cost, and for a lead the goal and the plan; the table `teams` holds the teams. Changes are saved at once, so the daemon may also be
-killed. The next one starts the wanted agents one after another; on Linux a further one waits while less than 350 MiB of memory are free.
+killed. The next one starts the wanted agents one after another; a further one waits while there is no memory for it (next paragraph).
 Which agent started another one is kept too, because it may stop that one (section 6).
 Claude Code goes on with its conversation, other programs begin a new one. A schedule inside Claude Code, as with `/loop`, goes on by itself.
 
@@ -365,6 +375,27 @@ Not kept is what a person typed straight into a terminal: Claude Code has it in 
 | it had arguments that Agenity does not keep, because they may hold a key or a task | It is listed with the reason. Remove it and start it anew |
 | nobody is signed in to its Claude account | It waits until somebody is. It does not change to another account, unless a person removed its own. One that has just taken over work is put on another one |
 | Agenity runs with `--agents-come-back=false` | All are listed, and a person starts them |
+
+**Beside the daemon no agent starts without memory for it** (admission control, `internal/runtime/memory.go`, on Linux). This is a net for
+an installation without a container for each agent; one that runs at another place (section 3) has memory of its own and is not
+counted. Before each start, whoever asks for it, Agenity takes what is free: of the machine and, when agents run beside the daemon, of its container or service, where files that
+were only read count as free. From that go 150 MiB that stay free for what agents run for a moment, and what those that run still come to:
+what the register says of their program (`memory_mib`, else 350 MiB) less what they and all that they started have taken. An agent in a
+container of its own counts in full for its first 30 seconds only, because nobody tells the daemon what it has taken. The rest has to
+suffice for the new one. The look and the entry of the new one are not one step, but the entry and the count of the others are (one lock),
+so of two that ask at once the second one sees the first. The first agent always starts.
+
+| Who asks | Without memory |
+|---|---|
+| A person | reads that this installation is too small and that each agent can have a container of its own, how many run, what is left and what one more needs (409). "Start it anyway" is offered, and taken by the API (`anyway`), only while the rest fits into the swap that the container may use: then all get slower. Without swap the system would end one of them, or all in one container |
+| An agent (`agenity.spawn`) | reads the same, with the names of its helpers that run, to whom it can give the work. It cannot start one anyway |
+| A shift, and an agent that comes back | waits, and is looked at again every 30 seconds |
+| A measurement of a skill | needs memory for its three agents, else it says so |
+
+A restart or hand-over of one that runs is not asked: it gives back what the next one takes. While agents run, the look of every 30 seconds
+at what has ended also looks at the memory. When less than 150 MiB are free, each lead that runs hears it once and the page shows a line,
+until there is enough for one more agent. Agenity ends nobody for it: it cannot know whose work can be lost. What it does not
+see is a large build that starts between two looks; the container still ends all then.
 
 **A restart loses** what is only in memory: the person's inbox, events (also who changed a team or was refused a tool), reviews, scores and
 notes, and connected peers. **The end** ends the agents and the program of a voice too
@@ -486,6 +517,10 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
 - **Each account has one folder,** `claude-accounts/<id>/.claude`, mode 0700. All agents on the account use it, writable, and Claude Code
   renews the sign-in there. In a container it is `/run/claude-login`. The folder is shared and never the file alone, because a program may
   put a new file in the place of the old one.
+- **In a Pod of its own an agent gets the same folder** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). `claude-accounts/` is then a volume
+  of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
+  nothing of the sign-in is in it (`signInThere` in `internal/runtime/elsewhere.go`, `form` in `internal/pods/pod.go`). A volume that one node only can use
+  (`accessMode: ReadWriteOnce`) keeps these Pods on the node of Agenity. The computer of a stranger never gets such a folder.
 - **All else of an agent is its own:** settings, conversations, history. `CLAUDE_SECURESTORAGE_CONFIG_DIR` leads Claude Code to the folder of
   the account. No page of Anthropic names that variable, so the daemon tries it once at its start, with a made-up sign-in in an empty
   folder. When it does not work, the agents work in the whole folder of their account (`CLAUDE_CONFIG_DIR`), and the output says so.

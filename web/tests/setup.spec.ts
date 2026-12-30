@@ -648,13 +648,15 @@ test('a GitHub of a company is connected at its own address', async ({ page }) =
 
 test('a place says who can read what runs there, what it costs, and what it needs', async ({ page }, info) => {
   isNew();
-  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192 }];
+  api.ownPlaces = [{ ...CLUSTER, usd_per_hour: 0.0192, by_itself: 'New agents on OpenCode go there by themselves.' }];
   await open(page, 'light');
   await step(page, 'Where agents run').click();
   const place = (name: string) => part(page, 'Where agents run').locator('.place', { has: page.getByRole('checkbox', { name }) });
   await expect(place('This installation')).toContainText('Nobody else can read what runs there. It costs nothing more.');
   await expect(place('This installation')).not.toContainText('No agent runs there yet');
   await expect(place('Our cluster')).toContainText('About $0.02 for each hour.');
+  await expect(place('Our cluster')).toContainText('New agents on OpenCode go there by themselves.');
+  await expect(place('This installation')).not.toContainText('by themselves');
   await expect(place('Kubernetes')).toContainText('No agent runs there yet. This installation has no way there. Whoever runs it can set one up.');
   await expect(place('Kubernetes').getByRole('checkbox')).toBeDisabled();
   await page.screenshot({ path: info.outputPath('places.png'), fullPage: true });

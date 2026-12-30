@@ -1,10 +1,11 @@
 <!--
-  WsTopLine — one line under the top bar for what stops the whole page: the workspace does
-  not answer, or a sign-in has ended. The window for a new one opens over the page.
+  WsTopLine — one line under the top bar for what stops all agents: the workspace does not
+  answer, a sign-in has ended, or the memory is nearly used up. The window for a new one opens over the page.
 
   Props:
     silent      the workspace does not answer
     sessions    as the workspace told them last
+    memoryLow   what it says while the memory is nearly used up, else empty
     onchanged() a new sign-in is there
 -->
 <script>
@@ -12,7 +13,7 @@
   import { agentHalt } from '../../lib/agentHalt.js';
   import { kindOf, makerOf } from '../../lib/signIn.js';
 
-  let { silent = false, sessions = [], onchanged } = $props();
+  let { silent = false, sessions = [], memoryLow = '', onchanged } = $props();
 
   let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in'));
   let open = $state(''); // the account that gets a new sign-in
@@ -27,6 +28,9 @@
     <span>The {makerOf(ended)} sign-in has ended.</span>
     <button onclick={() => { kind = kindOf(ended); open = ended.claude_account; }}>Sign in again</button>
   </div>
+{/if}
+{#if memoryLow && !silent}
+  <div class="top-line" role="status"><span>{memoryLow}</span></div>
 {/if}
 {#if open}
   <ClaudeAccountConnect {kind} account={open} oncomplete={() => { open = ''; onchanged?.(); }} oncancel={() => (open = '')} />

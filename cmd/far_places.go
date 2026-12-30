@@ -45,6 +45,7 @@ func runElsewhere(rt *runtime.Runtime, stateDir string) (*line.Host, *hubRoom, e
 		case "kubernetes":
 			far.Door = os.Getenv("CHEPHERD_LINE_URL")
 			far.Brought = far.Door != ""
+			far.SignIns = far.Brought && os.Getenv("CHEPHERD_PODS_SIGN_INS") != ""
 			far.Place = &places.Kubernetes{Address: os.Getenv("CHEPHERD_PODS_URL"), TokenFile: os.Getenv("CHEPHERD_PODS_TOKEN_FILE"), Client: client}
 		case "iogrid":
 			levels := make([]places.Level, len(p.Levels))

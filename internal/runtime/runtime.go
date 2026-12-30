@@ -333,7 +333,8 @@ type Runtime struct {
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
 	wake          chan struct{}  // BringBack looks again
 	pace          pace
-	memory        func() (free int64, known bool) // for tests; see freeMemory
+	memory        func() memoryLeft // for tests; see memoryNow
+	memoryLow     bool              // see lookAtMemory
 	shepherdLoops map[string]func(*session.Session)
 
 	// gitAccess looks up what an agent with SpawnSpec.GitAccess gets.
@@ -963,6 +964,7 @@ func (r *Runtime) orphanReaperLoop() {
 	defer ticker.Stop()
 	for range ticker.C {
 		r.reapOnce(context.Background())
+		r.lookAtMemory()
 	}
 }
 
@@ -1075,6 +1077,9 @@ type SpawnSpec struct {
 	runsOn    string   // the choice of its model that counts for this start, see modelOf
 
 	itself bool // it is Agenity itself, see itself.go
+
+	// Anyway starts it also where memory is missing, as far as NoMemory.Anyway allows that.
+	Anyway bool
 
 	desired  *desired // set when an agent is started again
 	goesOn   bool     // then: with its conversation
@@ -3101,15 +3106,24 @@ func (r *Runtime) Rename(oldName, newName string) error {
 // enough). Returns the new SessionInfo on success. When nobody is signed in to its account, the
 // agent is not stopped. When the start fails, it is tried again like one that comes back.
 // While the agent is already being restarted or handed off, the error is ErrBusy.
-func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true) }
+func (r *Runtime) Restart(name string) (*SessionInfo, error) { return r.restart(name, true, false) }
 
-func (r *Runtime) restart(name string, goesOn bool) (*SessionInfo, error) {
+func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error) {
 	agents, release, err := r.claim(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.Restart: %w", err)
 	}
 	defer release()
 	info := agents[0]
+	if info.Exited && info.Where == "" { // else it gives back what the next one takes
+		m := r.memoryNow()
+		r.mu.Lock()
+		no := r.noMemoryLocked(m, info.AgentSlug, 1, r.desired[info.AgentID])
+		r.mu.Unlock()
+		if no != nil && !(anyway && no.Anyway) {
+			return nil, no
+		}
+	}
 	spec, err := r.specAgain(&info)
 	spec.goesOn = goesOn
 	if err == nil {

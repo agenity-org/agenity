@@ -325,7 +325,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names, default this installation; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -710,7 +710,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		s.changed(w, "agent_started", "started %q in the team %q as %s", info.Name, info.Team, info.Role)
-		resp.Result = map[string]any{"id": info.ID, "name": info.Name}
+		resp.Result = started(info)
 	case "assign":
 		var a struct{ Name, Team, Role string }
 		_ = json.Unmarshal(args, &a)
@@ -1441,4 +1441,18 @@ func splitLines(s string) []string {
 		out = append(out, s[start:])
 	}
 	return out
+}
+
+// started is what a lead reads of an agent that it has started.
+func started(info *runtime.SessionInfo) map[string]any {
+	result := map[string]any{"id": info.ID, "name": info.Name}
+	if info.Far == nil {
+		return result
+	}
+	says := strings.TrimSpace(fmt.Sprintf("It has a container of its own on %s. %s", info.Far.Place, info.Far.Keeps))
+	if info.Branch != "" {
+		says += fmt.Sprintf(" It has the repository from the git server, on the branch %s: push what it needs, and it pushes there what is to stay.", info.Branch)
+	}
+	result["place"], result["says"] = info.Where, says
+	return result
 }

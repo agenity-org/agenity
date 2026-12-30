@@ -12,8 +12,28 @@ Agenity itself gets no right in the cluster, only a token that this program unde
 {{- range $k.images }}{{ $images = append $images (include "chepherd.pinned" .) }}{{ end }}
 {{- $secrets := list }}
 {{- range .Values.image.pullSecrets }}{{ $secrets = append $secrets .name }}{{ end }}
+{{- $signIns := include "chepherd.signIns" . }}
 {{- if and $k.admissionPolicy (semverCompare "<1.30-0" .Capabilities.KubeVersion.Version) }}
 {{- fail "elsewhere.kubernetes needs Kubernetes 1.30 or newer: an older one cannot hold the Pods to one form" }}
+{{- end }}
+{{- if and $signIns (not $k.signIns.existingClaim) }}
+# One folder for each Claude account, and nothing else of Agenity.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $signIns }}
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ $k.signIns.accessMode }}
+  {{- with $k.signIns.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $k.signIns.size }}
+---
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount
@@ -104,9 +124,18 @@ spec:
     - message: These Pods have no account and no token of the cluster.
       expression: >-
         object.spec.?serviceAccountName.orValue("default") == "default" && !object.spec.?automountServiceAccountToken.orValue(true)
+    {{- if $signIns }}
+    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the folder of one Claude account.
+      expression: >-
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit)
+        || has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == {{ $signIns | toJson }} && variables.main.image == {{ $agents | toJson }})
+        && variables.main.?volumeMounts.orValue([]).all(m, object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))
+        || m.?subPath.orValue("").matches("^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?/[.]claude$"))
+    {{- else }}
     - message: These Pods have empty folders of a limited size and no other volume.
       expression: >-
         object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit))
+    {{- end }}
     - message: These Pods have one container.
       expression: >-
         size(object.spec.containers) == 1 && size(object.spec.?initContainers.orValue([])) == 0
@@ -215,6 +244,14 @@ spec:
             {{- range $secrets }}
             - --pull-secret={{ . }}
             {{- end }}
+            {{- with $signIns }}
+            - --sign-ins={{ . }}
+            {{- if ne $k.signIns.accessMode "ReadWriteMany" }}
+            - --beside=app.kubernetes.io/name={{ include "chepherd.name" $ }},app.kubernetes.io/instance={{ $.Release.Name }}
+            {{- end }}
+            {{- end }}
+            - --ask-cpu={{ $k.ask.cpu }}
+            - --ask-memory={{ int $k.ask.memoryMiB }}
             - --most-cpus={{ int $k.most.cpus }}
             - --most-memory={{ int $k.most.memoryMiB }}
             - --most-disk={{ $k.most.disk }}
