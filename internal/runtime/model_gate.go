@@ -46,6 +46,7 @@ type ModelCall struct {
 	Via     string // the interface, see register.Fits
 	Key     string
 	Model   register.Model
+	source  string // the ID of its provider
 	agent   string
 	above   []string // the agents above it. They pay for the call, also when the agent is gone at its end
 }
@@ -73,8 +74,11 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 	if key == "" {
 		return ModelCall{}, fmt.Errorf("%w for %s any more. Add one under Accounts", ErrNoKey, s.provider.Name)
 	}
+	if err := r.today.spent(s.provider); err != nil {
+		return ModelCall{}, err
+	}
 	_, address := s.kit()
-	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, agent: by.ID, above: above}, nil
+	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, source: provider, agent: by.ID, above: above}, nil
 }
 
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
@@ -127,6 +131,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	} else {
 		used.NoPrice = 1
 	}
+	r.today.add(c.source, used.USD)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var rows []*desired

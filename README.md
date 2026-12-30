@@ -36,6 +36,7 @@ account: house-api
 key_file: /etc/agenity/keys/house # or each person connects a key of their own
 offers: {openai-chat: "https://models.example.com/v1"}
 env: HOUSE_API_KEY
+usd_per_day: 20 # all agents together; without it only the sum of each agent counts
 models:
   - {id: big-coder, leads: true, context: 128000, price: {in: 0.40, out: 1.20}}
 ```

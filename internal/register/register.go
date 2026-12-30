@@ -119,6 +119,8 @@ type Provider struct {
 	// KeyFile has the key of the installation. It counts for everybody who stored none under
 	// Accounts, so the first person who opens Agenity has nothing to connect.
 	KeyFile string `yaml:"key_file" json:"-"`
+	// PerDay is how much all agents together may use of it in a day, in US dollars. 0 is no limit.
+	PerDay float64 `yaml:"usd_per_day" json:"usd_per_day,omitempty"`
 	// Speech says what it does for a conversation aloud.
 	Speech *Speech `yaml:"speech" json:"speech,omitempty"`
 	// Plan stands with a subscription that comes with a key, or to which a program of its
@@ -662,6 +664,9 @@ func (p Provider) check() error {
 	}
 	if _, own := p.Offers[Own]; p.KeyFile != "" && (own || !filepath.IsAbs(p.KeyFile)) {
 		return fmt.Errorf("%s: key_file %q: want the full path of a file with a key, and a source that takes one", p.ID, p.KeyFile)
+	}
+	if p.PerDay != 0 && (p.PerDay < 0 || slices.ContainsFunc(p.Models, func(m Model) bool { return m.Price == nil })) {
+		return fmt.Errorf("%s: usd_per_day needs a sum above zero, and the price of each model", p.ID)
 	}
 	for i, address := range p.Offers {
 		if !slices.Contains(interfaces, i) {

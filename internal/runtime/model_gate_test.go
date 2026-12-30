@@ -3,8 +3,11 @@ package runtime
 import (
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -68,5 +71,45 @@ func TestTheMoneyOfAnAgentAndItsHelpers(t *testing.T) {
 	again, err := desiredOf(row)
 	if err != nil || math.Abs(again.spent.USD-0.5) > 1e-9 || len(again.above()) != 2 {
 		t.Errorf("after a restart: %+v above it %v, %v", again.spent, again.above(), err)
+	}
+}
+
+// A source of models can have a limit for the day. It holds for all agents together, also after a
+// restart, and is over with the day.
+func TestASourceHasALimitForTheDay(t *testing.T) {
+	r, _ := sharedHomeRuntime(t)
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	entry := "version: agenity.org/v1\nkind: provider\nid: house\nname: Our models\naccount: house\nenv: HOUSE_KEY\noffers: {openai-chat: \"https://models.example.com/v1\"}\nusd_per_day: 3\nmodels: [{id: big, price: {in: 1, out: 1}}]\n"
+	if err := os.WriteFile(filepath.Join(dir, "house.yaml"), []byte(entry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOUSE_KEY", "k")
+	r.mu.Lock()
+	for _, name := range []string{"ada", "ben"} {
+		r.desired[name] = &desired{id: name, runsOn: "house/big", spec: SpawnSpec{Name: name, AgentSlug: "opencode"}}
+	}
+	r.mu.Unlock()
+	may := func(name string) (ModelCall, error) { return r.ModelFor(Caller{ID: name, Name: name}, "house") }
+	for _, name := range []string{"ada", "ben"} {
+		call, err := may(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.CountModel(call, Spent{Out: 1_600_000})
+	}
+	if _, err := may("ada"); !errors.Is(err, ErrSpent) || !strings.Contains(err.Error(), "$3.20 of the $3.00 that Our models may cost in a day") {
+		t.Errorf("after the sum: %v", err)
+	}
+	if e := r.Economy(Everybody()); len(e.Sources) != 1 || e.Sources[0] != (SourceDay{"Our models", 3.2, 3}) {
+		t.Errorf("the finance manager reads %+v", e.Sources)
+	}
+	r.today = newModelDay(r.stateDir) // a restart
+	if _, err := may("ben"); !errors.Is(err, ErrSpent) {
+		t.Errorf("after a restart: %v", err)
+	}
+	r.today.now = func() time.Time { return time.Now().Add(24 * time.Hour) }
+	if _, err := may("ben"); err != nil {
+		t.Errorf("the next day: %v", err)
 	}
 }

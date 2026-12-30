@@ -344,6 +344,7 @@ type Runtime struct {
 
 	// configuration
 	stateDir         string           // ~/.local/state/chepherd, without any link
+	today            *modelDay        // what the models cost today
 	stateName        string           // the same as the person named it
 	stateLinks       []string         // the links on the way from there, as they were at the start
 	containerRuntime ContainerRuntime // podman | docker | bare
@@ -865,6 +866,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		byName:           make(map[string]string),
 		info:             make(map[string]*SessionInfo),
 		stateDir:         stateDir,
+		today:            newModelDay(stateDir),
 		stateName:        name,
 		stateLinks:       links,
 		activity:         make(map[string]*sessionActivity),
