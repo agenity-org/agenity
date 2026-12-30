@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -58,12 +59,23 @@ func TestAContainerThatHasBegunWaitsLong(t *testing.T) {
 	h := newHost(t, 1)
 	w := &wire{}
 	w.to.Store(h)
-	g := &Guest{Door: doorOf(h, "ada"), Dial: w.dial, At: "127.0.0.1:0", Arrive: 300 * time.Millisecond}
+	stands := make(chan struct{}) // Agenity sees the line a moment before the container does
+	var once sync.Once
+	g := &Guest{Door: doorOf(h, "ada"), Dial: w.dial, At: "127.0.0.1:0", Arrive: 300 * time.Millisecond, Say: func(says string, _ ...any) {
+		if says == "The line to Agenity stands." {
+			once.Do(func() { close(stands) })
+		}
+	}}
 	ctx, stop := context.WithCancel(t.Context())
 	end := make(chan error, 1)
 	go func() { end <- g.Run(ctx) }()
 	if _, err := h.Await(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-stands:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it does not say that the line stands")
 	}
 	w.away.Store(true)
 	w.cut()

@@ -8,8 +8,13 @@
 <script>
   import { calledBy } from '../../lib/people.svelte.js';
   import { ask } from '../../lib/setup.js';
+  import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import { w } from '../../words/index.js';
 
   let { team } = $props();
+  const p = w.people;
 
   let all = $state.raw(null); // the answer of GET /claude-accounts
   let error = $state(''), news = $state('');
@@ -37,51 +42,43 @@
   function lend(e) {
     e.preventDefault();
     const a = free.find((x) => x.id === chosen) ?? free[0];
-    if (a) set(a, 'PUT', `${a.label} is lent to ${team}.`);
+    if (a) set(a, 'PUT', p.isLent(a.label, team));
   }
 </script>
 
 {#if all}
-  <section aria-label="Subscriptions of this project" data-testid="lent">
-    <h3>Subscriptions</h3>
-    <p>Each piece of work runs on a subscription of the person who has ordered it{here.length ? ', and on these:' : '.'}</p>
+  <section aria-label={p.subscriptionsOf} data-testid="lent">
+    <h3>{p.subscriptions}</h3>
+    <p>{p.runsOn(here.length)}</p>
     {#if here.length}
-      <ul>
+      <Rows label={p.subscriptionsOf}>
         {#each here as a (a.id)}
-          <li><span><b>{a.label}</b> lent by {isMine(a) ? 'you' : all.owners?.[a.id] || calledBy('')}</span>
-            {#if isMine(a)}<button type="button" disabled={busy} aria-label={`Take ${a.label} back`} onclick={() => set(a, 'DELETE', `${a.label} is not lent to ${team} any more.`)}>Take back</button>{/if}</li>
+          {#snippet back()}<Button label={p.takeThisBack(a.label)} {busy} onclick={() => set(a, 'DELETE', p.notLentAnyMore(a.label, team))}>{p.takeBack}</Button>{/snippet}
+          <Row title={a.label} more={p.lentBy(isMine(a) ? p.you : all.owners?.[a.id] || calledBy(''))} tail={isMine(a) ? back : undefined} />
         {/each}
-      </ul>
+      </Rows>
     {/if}
     {#if choosing}
       <form onsubmit={lend}>
-        <p>All work of {team} may run on it then, whoever has ordered it. You can take it back at any time.</p>
-        {#if free.length > 1}<label>Which one? <select bind:value={chosen}>{#each free as a (a.id)}<option value={a.id}>{a.label}</option>{/each}</select></label>{/if}
-        <div class="acts"><button class="yes" disabled={busy}>Lend {free.length === 1 ? free[0].label : 'it'}</button> <button type="button" onclick={() => (choosing = false)}>Keep it to myself</button></div>
+        <p>{p.lendWhy(team)}</p>
+        {#if free.length > 1}<label>{p.whichOne} <select bind:value={chosen}>{#each free as a (a.id)}<option value={a.id}>{a.label}</option>{/each}</select></label>{/if}
+        <div class="acts"><Button full type="submit" {busy}>{p.lend(free.length === 1 ? free[0].label : '')}</Button><Button onclick={() => (choosing = false)}>{p.keep}</Button></div>
       </form>
     {:else if free.length}
-      <button type="button" onclick={() => { chosen = free[0].id; news = error = ''; choosing = true; }}>Lend one of yours to this project</button>
+      <Button onclick={() => { chosen = free[0].id; news = error = ''; choosing = true; }}>{p.lendOne}</Button>
     {/if}
-    {#if error}<p class="bad" role="alert">{error}</p>{/if}
+    {#if error}<p class="wrong" role="alert">{error}</p>{/if}
     <p role="status" hidden={!news}>{news}</p>
   </section>
 {/if}
 
 <style>
-  section { margin: 1.4rem 0 1.2rem; display: grid; justify-items: start; gap: 0.5rem; }
-  h3 { margin: 0; font-size: 1rem; }
-  p { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--calm-fg-muted); }
-  ul { width: 100%; max-width: 40rem; margin: 0; padding: 0; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; }
-  li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; padding: 0.5rem 0.9rem; font-size: 0.9rem; overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--calm-border); }
-  form { display: grid; gap: 0.6rem; }
-  label { font-size: 0.9rem; }
-  select { min-height: 34px; max-width: 100%; padding: 0 0.6rem; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: var(--calm-input); color: var(--calm-fg); font: inherit; }
-  .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  button { min-height: 34px; padding: 0 0.9rem; border: 1px solid var(--calm-border-strong); border-radius: 8px; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.86rem; cursor: pointer; }
-  button:hover { background: var(--calm-surface-2); }
-  button:disabled { opacity: 0.6; cursor: default; }
-  button.yes { border-color: transparent; background: var(--calm-primary); color: var(--calm-on-primary); }
-  .bad { color: var(--calm-danger-text); }
-  @media (max-width: 700px) { button, select { min-height: 44px; } }
+  section { display: grid; justify-items: start; gap: var(--s2); max-width: 40rem; margin: var(--s5) 0; }
+  section > :global(ul) { width: 100%; }
+  h3 { margin: 0; font-size: var(--name); font-weight: var(--w-head); }
+  p { margin: 0; color: var(--soft); font-size: var(--small); }
+  form { display: grid; gap: var(--s3); }
+  select { min-height: var(--size-tap); max-width: 100%; padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .wrong { color: var(--red); font-weight: var(--w-strong); }
 </style>

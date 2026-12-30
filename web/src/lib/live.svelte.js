@@ -246,11 +246,8 @@ export function cameIn(token) {
   return '';
 }
 /** The link is not used. */
-export function stays() {
-  clearLink(); comesIn = null;
-  if (signedIn()) startLiveLoop(); else needLogin = true;
-}
-const onHash = () => { if (linkHere() && takesToken) location.reload(); }; // a link that is opened where the page is already
+export function stays() { clearLink(); location.reload(); }
+const onHash = () => { if (linkHere()) location.reload(); }; // a link that is opened where the page is already
 
 /** Begins: asks the daemon how it checks who asks, as long as it takes, and then for everything. `begins` is called once,
  *  when that is known and before the first question about an agent. Returns what ends it. */
@@ -279,9 +276,10 @@ export function startLive(begins) {
     const url = new URL(location.href);
     if (url.searchParams.has('token')) { url.searchParams.delete('token'); history.replaceState(history.state, '', url.toString()); }
     takesToken = asks;
+    if (!asks) clearLink(); // nobody has to come in here
     begins();
     window.addEventListener('hashchange', onHash);
-    if (takesToken) comesIn = linkHere(); else clearLink();
+    comesIn = linkHere();
     if (comesIn) return;
     if (signedIn()) startLiveLoop();
     else { needLogin = true; loginError = wrong; }

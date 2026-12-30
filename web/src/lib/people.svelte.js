@@ -1,6 +1,7 @@
 // The people who use this Agenity (GET /api/v1/people), for the whole page: who I am here, who the
 // others are, and how somebody comes in: "alone" when Agenity asks nobody, with a "link", or over the
 // sign-in of a "company". The daemon says all of it; nothing of it is kept in this browser.
+import { LINK, linkIn } from './address.js';
 import { ask } from './setup.js';
 
 const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false };
@@ -23,16 +24,11 @@ export async function loadPeople() {
 }
 export const forgetPeople = () => { all = NOBODY; };
 
-/** The end of the address of a link: whether it is for somebody new, or for one more browser of a person. */
-const NEW = 'come-in', MINE = 'sign-in';
 export const linkFor = (code, isNew) => {
   const host = location.hostname, alone = host === 'localhost' || host === '[::1]' || host.startsWith('127.');
   const from = all.address && alone ? all.address : location.origin;
-  return { link: `${from.replace(/\/+$/, '')}/app/#${isNew ? NEW : MINE}=${code}`, onlyHere: alone && !all.address };
+  return { link: `${from.replace(/\/+$/, '')}/app/#${isNew ? LINK.isNew : LINK.mine}=${code}`, onlyHere: alone && !all.address };
 };
 /** The link with which this page was opened: { code, isNew }, or null. */
-export function linkHere() {
-  const [, what, code] = location.hash.match(/^#(come-in|sign-in)=([\w-]+)$/) ?? [];
-  return code ? { code, isNew: what === NEW } : null;
-}
+export const linkHere = () => linkIn(location.hash);
 export const clearLink = () => { if (linkHere()) history.replaceState(history.state, '', location.pathname + location.search); };

@@ -15,7 +15,9 @@
 
   // known and sessions: the lists the workspace page keeps up to date anyway.
   // Without them Talk asks for the teams itself, once.
-  let { team = '', known = null, sessions = [] } = $props();
+  // team: the one that the address of the page names, onteam: the person chose another one here. titled: its name stands above it already.
+  // only: just the messages that name this ticket, until onall().
+  let { team = '', known = null, sessions = [], titled = true, onteam = () => {}, only = 0, onall = () => {} } = $props();
 
   // The "All" aggregate scope was removed from the picker — it confused more
   // than it helped (team = the current view; recipient lives in the @mention).
@@ -55,6 +57,7 @@
 
   // Ticket-filter state (#665) — set when kanban dispatches chepherd-transcript-filter
   let ticketFilter = $state(null);   // { repo, num } or null
+  $effect(() => { ticketFilter = only ? { repo: '', num: only } : null; });
 
   const API = '/api/v1';
 
@@ -93,7 +96,9 @@
   function choose(name) {
     chosen = name;
     try { localStorage.setItem(LAST_TEAM, name); } catch {}
+    onteam(name);
   }
+  $effect(() => { if (team && team !== 'all') untrack(() => { if (team !== selectedScope) { chosen = team; selectedScope = team; } }); });
 
   async function refresh() {
     try {
@@ -486,6 +491,7 @@
     const onFilter = (ev) => {
       const d = ev.detail || {};
       if (!d.num) return;
+      ev.preventDefault(); // it is taken
       ticketFilter = { repo: d.repo || '', num: d.num };
     };
     window.addEventListener('chepherd-transcript-filter', onFilter);
@@ -514,10 +520,9 @@
 </script>
 
 <section class="transcript" data-testid="team-transcript">
-  {#if !team}<!-- in a project it stands under the name of the project -->
   <header class="header">
     <div class="header-row">
-      <h1>Team room</h1>
+      {#if titled}<h1>Team room</h1>{/if}
       <label>
         <select aria-label="Project"  bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
           {#each teams as t}
@@ -538,12 +543,11 @@
       </div>
     </div>
   </header>
-  {/if}
 
   {#if ticketFilter && ticketFilter.num}
     <div class="filter-chip" data-testid="transcript-filter-chip">
       Only what names <strong>#{ticketFilter.num}</strong>
-      <button class="x" onclick={() => ticketFilter = null} aria-label="Show all messages"><Icon name="close" size={14} /></button>
+      <button class="x" onclick={() => { ticketFilter = null; onall(); }} aria-label="Show all messages"><Icon name="close" size={14} /></button>
     </div>
   {/if}
 

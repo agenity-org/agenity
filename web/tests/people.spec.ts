@@ -2,7 +2,7 @@
 // how somebody goes. The way in and out with the real program (program.ts), the rest with a stand-in for the daemon.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { menu, openSettings } from './page';
+import { go, more, openSettings, settings, show } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
@@ -28,7 +28,7 @@ test.describe('with the real program', () => {
   test('somebody comes in with a link that works once, and is out at once when they are taken out', async ({ browser }) => {
     const a = await agenity('local'), address = `http://127.0.0.1:${a.port}`;
     const ada = await browserOf(browser, a.token);
-    await ada.goto(address + '/app/#agents');
+    await ada.goto(address + '/app/#/watch/agents');
     await openSettings(ada, 'People');
     await ada.getByLabel('Your name, as the others see it').fill('Ada');
     await ada.getByRole('button', { name: 'Save' }).click();
@@ -71,7 +71,7 @@ test.describe('with the real program', () => {
 
     // She looks at a terminal when she is taken out.
     await grace.goto('about:blank'); // else only the end of the address changes
-    await grace.goto(address + '/app/#agents');
+    await grace.goto(address + '/app/#/watch/agents');
     await expect(grace.locator('.xterm-rows')).toBeVisible(soon);
     await expect.poll(() => sockets.some((s) => !s.closed), soon).toBe(true);
     await list(ada).filter({ hasText: 'Grace' }).getByRole('button', { name: 'Take Grace out' }).click();
@@ -97,12 +97,16 @@ test.describe('with the real program', () => {
 
     // Who has a session needs another link after they sign out, and reads that before.
     await grace.goto('about:blank');
-    await grace.goto(address + '/app/#agents');
+    await grace.goto(address + '/app/#/watch/agents');
     await expect(grace.locator('.xterm-rows')).toBeVisible(soon);
     const session = await grace.evaluate(() => localStorage.getItem('chepherd-token'));
-    await menu(grace, 'Sign out');
-    await expect(grace.getByRole('menu')).toContainText('You need a new link to come in again');
-    await grace.getByRole('menuitem', { name: 'Sign out all the same' }).click();
+    await more(grace, 'Sign out');
+    const sure = grace.getByRole('dialog', { name: 'Sign out here?' });
+    await expect(sure).toContainText('You need a new link to come in again');
+    await sure.getByRole('button', { name: 'Cancel' }).click();
+    await expect(grace.getByTestId('me'), 'nothing has ended yet').toHaveText('Signed in as Grace');
+    await more(grace, 'Sign out');
+    await sure.getByRole('button', { name: 'Sign out all the same' }).click();
     await expect(grace.locator('.login')).toBeVisible();
     await expect.poll(() => fetch(address + '/api/v1/sessions', { headers: { Authorization: 'Bearer ' + session } }).then((r) => r.status), soon).toBe(401);
   });
@@ -112,12 +116,12 @@ test.describe('with the real program', () => {
     const asAda = { Authorization: 'Bearer ' + a.token };
     const made = await (await fetch(address + '/api/v1/people/links', { method: 'POST', headers: asAda, body: '{}' })).json();
     const page = await browserOf(browser, a.token);
-    await page.goto(address + '/app/#agents');
+    await page.goto(address + '/app/#/watch/agents');
     await expect(page.locator('.xterm-rows')).toBeVisible(soon);
     await page.goto(`${address}/app/#come-in=${made.code}`); // the page is there already: only the end of the address changes
     await expect(page.getByTestId('come-in')).toContainText('Somebody is signed in here already');
     await page.getByRole('button', { name: 'Stay who is signed in here' }).click();
-    await expect(page.locator('.xterm-rows')).toBeVisible(soon);
+    await expect(page.locator('[data-place="home"]')).toBeVisible(soon);
     expect(page.url()).not.toContain('come-in');
     expect((await (await fetch(address + '/api/v1/people', { headers: asAda })).json()).links, 'nobody has used it').toHaveLength(1);
   });
@@ -126,8 +130,8 @@ test.describe('with the real program', () => {
     const a = await agenity('none'), page = await browserOf(browser);
     await page.goto(`http://127.0.0.1:${a.port}/app/#come-in=${'x'.repeat(43)}`);
     await openSettings(page);
-    await expect(page.getByRole('button', { name: 'Phones', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'People', exact: true })).toHaveCount(0);
+    await expect(settings(page).getByRole('link', { name: 'Phones', exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('link', { name: 'People', exact: true })).toHaveCount(0);
     expect(page.url()).not.toContain('come-in');
   });
 });
@@ -148,20 +152,20 @@ test.describe('what each of them sees', () => {
   test('a message has the name of the other person, and one of mine has none', async ({ page }) => {
     const says = (id: string, body: string, more: object = {}) => ({ id, author: 'operator', body, created_at: at(9), delivered: ['lead'], ...more });
     api.messages = [says('a', 'Sell socks.'), says('b', 'And hats.', { by: 'Grace' }), says('c', 'Not hats.')];
-    await page.goto(api.url + '/app/#chat');
+    await page.goto(api.url + '/app/#/talk');
     const messages = page.getByTestId('message');
     await expect(messages).toHaveText([/^You:\s+Sell socks\./, /^Grace\s+And hats\./, /^You:\s+Not hats\./]);
     await expect(messages.nth(1).locator('.by')).toBeVisible();
     const paper = (n: number) => messages.nth(n).locator('.bubble').evaluate((b) => getComputedStyle(b).backgroundColor);
     expect(await paper(1), 'one look tells hers from mine').not.toBe(await paper(0));
     expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
-    await page.getByRole('tablist').getByText('Team room').click();
+    await show(page, 'Team room');
     await expect(page.getByTestId('transcript-row').locator('.chip.from')).toHaveText(['You', 'Grace', 'You']);
   });
 
   test('the project says who said yes to its plan', async ({ page }) => {
     api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
-    await page.goto(api.url + '/app/#project');
+    await page.goto(api.url + '/app/#/state');
     const yes = page.getByTestId('whose-yes');
     await expect(yes).toContainText('Grace said yes to the plan on');
     api.sessions[0].plan.by = undefined; // it was the first person
@@ -206,7 +210,7 @@ test.describe('what each of them sees', () => {
     api.people = { how: 'alone', people: [ada], me: ada };
     api.claude = [{ id: 'work', label: 'work' }, { id: 'home', label: 'home' }];
     api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
-    await page.goto(api.url + '/app/#project');
+    await page.goto(api.url + '/app/#/state');
     await expect(page.getByTestId('project-page')).toContainText('A shop');
     await expect(page.getByTestId('lent')).toHaveCount(0);
     await openSettings(page, 'Accounts');
@@ -218,7 +222,7 @@ test.describe('what each of them sees', () => {
     api.claude = [{ id: 'work', label: 'work' }, { id: 'hers', label: 'hers' }];
     api.owners = { hers: 'Grace' };
     api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
-    await page.goto(api.url + '/app/#project');
+    await page.goto(api.url + '/app/#/state');
     const lent = page.getByTestId('lent');
     await expect(lent).toContainText('Each piece of work runs on a subscription of the person who has ordered it.');
     await lent.getByRole('button', { name: 'Lend one of yours to this project' }).click();
@@ -227,7 +231,7 @@ test.describe('what each of them sees', () => {
     expect(api.lends).toEqual([]);
     await lent.getByRole('button', { name: 'Lend one of yours to this project' }).click();
     await lent.getByRole('button', { name: 'Lend work' }).click();
-    await expect(lent.getByRole('listitem')).toHaveText(/work lent by you/);
+    await expect(lent.getByRole('listitem')).toHaveText(/^\s*work\s*Lent by you\s+Take back\s*$/);
     await expect(lent.getByRole('status')).toHaveText('work is lent to shop.');
     await expect(lent.getByRole('button', { name: 'Lend one of yours' }), 'there is no other one').toHaveCount(0);
     expect(await paleTexts(page, '[data-testid="lent"]')).toEqual([]);
@@ -237,8 +241,40 @@ test.describe('what each of them sees', () => {
     // Grace lends hers: everybody sees that, and only she takes it back.
     api.lent = { hers: ['shop'] };
     await page.reload();
-    await expect(lent.getByRole('listitem')).toHaveText(/^hers lent by Grace\s*$/);
+    await expect(lent.getByRole('listitem')).toHaveText(/^\s*hers\s*Lent by Grace\s*$/);
     await expect(lent.getByRole('listitem').getByRole('button')).toHaveCount(0);
+  });
+
+  test('Team says what is mine and how full it is, and of the others only whose it is', async ({ page }) => {
+    api.claude = [{ id: 'hers', label: 'hers', week: { used: 91 }, agents: ['ben'] }, { id: 'spare', label: 'spare' }];
+    api.owners = { hers: 'Grace', spare: 'Grace' };
+    api.lent = { hers: ['shop'] };
+    await page.goto(api.url + '/app/#/team');
+    const means = page.getByRole('region', { name: 'Subscriptions', exact: true });
+    await expect(means).toContainText('You have connected none.');
+    const others = means.getByRole('list', { name: 'Subscriptions of the others' }).getByRole('listitem');
+    await expect(others).toHaveText([/^\s*hers\s*Connected by Grace, and lent to shop\s*$/, /^\s*spare\s*Connected by Grace\s*$/]);
+    await expect(means, 'how full hers is, is her matter').not.toContainText(/91|At work|goes over|not known/);
+    api.claude = [...api.claude, { id: 'work', label: 'work', week: { used: 40 } }];
+    await page.reload();
+    await expect(means).toContainText('40%');
+    await expect(means, 'no work of mine goes over to hers').toContainText('its agents pause until it is fresh again');
+    await expect(others).toHaveCount(2);
+    expect(await paleTexts(page, '.means')).toEqual([]);
+  });
+
+  test('who signs out leaves nothing of what they asked for the next one', async ({ page }) => {
+    await page.goto(api.url + '/app/#/library/how%20much%20do%20we%20owe');
+    await more(page, 'Sign out');
+    await expect(page.locator('.login')).toBeVisible();
+    await expect(page.getByText('Did somebody let you in? Then ask them for a new link.')).toBeVisible();
+    expect(page.url()).toBe(api.url + '/app/?project=shop#/');
+    api.people = { ...api.people, people: [{ ...ada, me: false }, { ...grace, me: true }], me: grace };
+    await page.getByRole('textbox', { name: 'Sign-in token' }).fill('x');
+    await page.getByRole('button', { name: 'Enter' }).click();
+    await expect(page.locator('[data-place="home"]')).toBeVisible();
+    await more(page);
+    await expect(page.getByTestId('me')).toHaveText('Signed in as Grace');
   });
 
   test('one more agent runs on mine, or on what was lent to its project', async ({ page }) => {
@@ -246,7 +282,7 @@ test.describe('what each of them sees', () => {
     api.claude = [{ id: 'hers', label: 'hers' }, { id: 'other', label: 'other' }, { id: 'work', label: 'work' }];
     api.owners = { hers: 'Grace', other: 'Grace' };
     api.lent = { hers: ['shop'] };
-    await page.goto(api.url + '/app/#agents');
+    await page.goto(api.url + '/app/#/watch/agents');
     await addAgent(page, 'shop');
     await sheet(page).getByRole('button', { name: 'Change the program and the model' }).click();
     const accounts = sheet(page).getByLabel('Account for this agent').locator('option');
@@ -258,12 +294,12 @@ test.describe('what each of them sees', () => {
   test('a question to somebody else is one line, and a phone of theirs reads no more of it', async ({ page }) => {
     const says = (id: string, body: string, more: object = {}) => ({ id, author: 'lead', body, created_at: at(9), ...more });
     api.messages = [says('a', 'The menu is online.'), says('b', 'A question to Grace. Nobody else reads it.', { kind: 'theirs' })];
-    await page.goto(api.url + '/app/#chat');
+    await page.goto(api.url + '/app/#/talk');
     const line = page.getByTestId('conversation').getByText('A question to Grace. Nobody else reads it.');
     await expect(line).toBeVisible();
     await expect(page.getByTestId('message')).toHaveCount(1);
-    await page.getByRole('tablist').getByText('Team room').click();
-    await expect(page.getByTestId('shift-line')).toHaveText('A question to Grace. Nobody else reads it.');
+    await show(page, 'Team room');
+    await expect(page.getByTestId('team-transcript').getByTestId('shift-line')).toHaveText('A question to Grace. Nobody else reads it.');
   });
 
   test('another browser has come in as me', async ({ page }) => {
@@ -281,18 +317,20 @@ test.describe('what each of them sees', () => {
     await expect(here).toHaveText([/^Chrome on Windows.*with a link that Ada has made\s+Sign out there$/, /^Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
     await here.first().getByRole('button', { name: 'Sign out in Chrome on Windows' }).click();
     await expect(here).toHaveCount(1);
-    await page.keyboard.press('Escape');
     await expect(line).toHaveCount(0);
     api.people.browsers.unshift(b('three', 'Safari on an iPhone', { new: true, since: at(1) }));
     await page.reload();
     await expect(line).not.toContainText('with a link');
+    await go(page, 'Board');
+    await line.getByRole('link', { name: 'under People' }).click();
+    await expect(here).toHaveCount(2);
     await line.getByRole('button', { name: 'It was me' }).click();
     await expect(line).toHaveCount(0);
   });
 
   test('Agenity says to somebody without a subscription what they need', async ({ page }) => {
     api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one in the settings, under Accounts, and I answer what you have written.' };
-    await page.goto(api.url + '/app/#chat');
+    await page.goto(api.url + '/app/#/talk');
     await page.getByRole('button', { name: /Agenity.*cannot answer now/ }).click();
     await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one in the settings, under Accounts');
   });
@@ -302,7 +340,7 @@ test.describe('what each of them sees', () => {
     await page.addInitScript((t) => localStorage.setItem('chepherd-theme', t), theme);
     api.auth = 'oidc';
     api.messages = [{ id: 'a', author: 'operator', body: 'My secret plan.', created_at: at(9), delivered: ['lead'] }];
-    await page.goto(api.url + '/app/#chat');
+    await page.goto(api.url + '/app/#/talk');
     await expect(page.getByTestId('conversation')).toContainText('My secret plan.');
     api.closed = { error: 'You were taken out of this Agenity. The person who runs it can let you in again.', out: true };
     const door = page.getByTestId('closed');
@@ -323,7 +361,7 @@ test.describe('what each of them sees', () => {
   test('where a company signs people in, the page asks for nothing and makes no links', async ({ page }) => {
     api.auth = 'oidc';
     api.people = { ...api.people, how: 'company', found: true, token: false };
-    await page.goto(api.url + '/app/#chat');
+    await page.goto(api.url + '/app/#/talk');
     const found = page.getByTestId('found-line');
     await expect(found).toContainText('all from before is yours');
     expect(api.tokens, 'the page has no token there').toEqual([]);
@@ -332,9 +370,8 @@ test.describe('what each of them sees', () => {
     await expect(page.getByText('sign in with your company')).toBeVisible();
     await expect(page.getByRole('button', { name: /link|Let somebody in|another device/i })).toHaveCount(0);
     await expect(page.getByLabel('Your name')).toHaveCount(0);
-    expect(await paleTexts(page, '.settings-overlay')).toEqual([]);
+    expect(await paleTexts(page, '.settings')).toEqual([]);
     expect(await paleTexts(page, '[data-testid="found-line"]')).toEqual([]);
-    await page.keyboard.press('Escape');
     await found.getByRole('button', { name: 'I have read it' }).click();
     await expect(found).toHaveCount(0);
     await page.reload();
@@ -351,7 +388,7 @@ test.describe('what each of them sees', () => {
       api.owners = { hers: 'Grace' };
       api.lent = { work: ['shop'], hers: ['shop'] };
       api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
-      await page.goto(api.url + '/app/#project');
+      await page.goto(api.url + '/app/#/state');
       const lent = page.getByTestId('lent');
       await expect(lent.getByRole('listitem')).toHaveCount(2);
       expect(await fits()).toBe(true);

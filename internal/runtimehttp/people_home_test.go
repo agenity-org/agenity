@@ -77,7 +77,8 @@ func (h *twoPeople) numberOf(token string) string {
 func (h *twoPeople) finds(token string, words ...string) (where []string) {
 	h.t.Helper()
 	all := []string{"/api/v1/home", "/api/v1/home?project=shop", "/api/v1/home?at=" + url.QueryEscape(time.Now().UTC().Format(time.RFC3339)), "/api/v1/for-you", "/api/v1/kept", "/api/v1/chats", "/api/v1/chats/ann/messages",
-		"/api/v1/chats/dora/messages", "/api/v1/chats/cat/messages", "/api/v1/chats/" + runtime.Itself + "/messages", "/api/v1/teams/shop/messages", "/api/v1/teams/bakery/messages", "/api/v1/transcript?teams=all", "/api/v1/inbox", "/api/v1/events?limit=500"}
+		"/api/v1/chats/dora/messages", "/api/v1/chats/cat/messages", "/api/v1/chats/" + runtime.Itself + "/messages", "/api/v1/teams/shop/messages", "/api/v1/teams/bakery/messages", "/api/v1/transcript?teams=all", "/api/v1/inbox", "/api/v1/events?limit=500",
+		"/api/v1/tasks", "/api/v1/tasks?to=ann", "/api/v1/tasks?to=" + runtime.Itself}
 	var tasks struct{ Tasks []struct{ ID string } }
 	answer(h.t, h.person, token, "GET", "/api/v1/tasks", "", 200, &tasks)
 	for _, one := range tasks.Tasks {

@@ -156,7 +156,7 @@ func (h *twoPeople) askEverything(who func() string, secret string) {
 	paths := []string{
 		"/api/v1/teams/Agenity/messages", "/api/v1/teams/Agenity%2F" + h.graceID + "/messages", "/api/v1/teams/Agenity/ticket-mentions",
 		"/api/v1/transcript?teams=Agenity,Agenity/" + h.graceID, "/api/v1/transcript?teams=all", "/api/v1/chats/Agenity%2F" + h.graceID + "/messages",
-		"/api/v1/sessions/Agenity", "/api/v1/sessions/Agenity/peer-status", "/api/v1/sessions/Agenity/attach", "/api/v1/peers", "/api/v1/tasks",
+		"/api/v1/sessions/Agenity", "/api/v1/sessions/Agenity/peer-status", "/api/v1/sessions/Agenity/attach", "/api/v1/peers", "/api/v1/tasks", "/api/v1/tasks?to=" + runtime.Itself,
 	}
 	for route := range whoMay {
 		r := asIn(route)

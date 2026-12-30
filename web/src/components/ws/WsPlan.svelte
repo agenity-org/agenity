@@ -11,6 +11,7 @@
 -->
 <script>
   import { ask } from '../../lib/setup.js';
+  import { to } from '../../lib/here.svelte.js';
   import { loadPeople, people } from '../../lib/people.svelte.js';
 
   let { sessions = [], onchanged } = $props();
@@ -87,7 +88,7 @@
 
 {#if came.length}
   <div class="plan-line" role="status" data-testid="browser-line">
-    <span>Somebody has signed in here as you: {came.map(cameIn).join('; ')}. If that was not you, sign it out in the settings, under People.</span>
+    <span>Somebody has signed in here as you: {came.map(cameIn).join('; ')}. If that was not you, sign it out <a href={to('settings', 'people')}>under People</a>.</span>
     <button type="button" onclick={itWasMe}>It was me</button>
   </div>
 {/if}
@@ -169,6 +170,7 @@
   li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.3rem 0; border-top: 1px solid var(--calm-border); overflow-wrap: anywhere; }
   li strong { font-weight: 600; }
   li span, .note { color: var(--calm-fg-muted); }
+  .plan-line a { color: inherit; }
   .plan-line input { width: 5rem; margin-left: 0.4rem; }
   input { font: inherit; padding: 0.3rem 0.45rem; border-radius: 6px; color: var(--calm-fg); background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
   .err { color: var(--calm-danger-text); }

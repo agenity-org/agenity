@@ -1,6 +1,7 @@
 // The board of a project and the sheet of a ticket: what they say, moving a ticket by hand, by key and out of the
 // sheet, the addresses, and what they say when something is missing, slow or very much.
 import { test, expect, type Page } from '@playwright/test';
+import { place } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { ticket } from './tickets';
@@ -115,6 +116,7 @@ test('a ticket is moved by hand: it lies there at once, and a refusal brings it 
   bakery();
   let go = () => {};
   await page.route('**/api/v1/kanban/move', async (route) => { await new Promise<void>((r) => { go = r; }); await route.continue(); });
+  await page.setViewportSize({ width: 1800, height: 900 }); // all columns in sight, with the conversation beside them
   await open(page);
   await card(page, 11).dragTo(column(page, 'work'));
   await expect(column(page, 'work').locator('[data-ticket="11"]')).toContainText('Is being moved'); // the daemon has not answered yet
@@ -279,7 +281,7 @@ test('a ticket has an address: it opens there, and the way back leads to where o
   await expect(sheet(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/ticket/);
 
-  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Board' }).click();
+  await place(page, 'Board').click();
   await card(page, 11).click();
   await expect(page).toHaveURL(/\/app\/\?project=bakery#\/ticket\/11$/);
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
@@ -415,9 +417,9 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   await open(page, { where: '#chat' });
-  await expect(page.getByRole('tablist', { name: 'Views' })).toBeVisible();
+  await expect(place(page, 'Board')).toBeVisible();
   const stood = await page.evaluate(async () => {
-    const tab = [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent!.trim() === 'Board') as HTMLElement, from = performance.now();
+    const tab = [...document.querySelectorAll('nav a')].find((t) => t.textContent!.trim() === 'Board') as HTMLElement, from = performance.now();
     tab.click();
     while (document.querySelectorAll('[data-testid=ticket-card]').length < 350) await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => requestAnimationFrame(r));

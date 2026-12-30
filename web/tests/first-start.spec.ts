@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { signsIn } from './claude';
+import { go } from './page';
 import { endAll, listening, notBuilt, program, soon } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -231,7 +232,9 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await page.getByRole('radio', { name: /claude-opus-5-6/ }).check();
   await page.getByRole('button', { name: 'Use this model' }).click();
   await expect(rows).toContainText('I run on claude-opus-5-6', soon);
+  await go(page, 'Team');
   await expect(page.getByTestId('agent-itself')).toContainText('claude-opus-5-6');
+  await page.goBack();
   await screen.getByRole('textbox', { name: 'Write to Agenity' }).fill('Good night');
   await page.keyboard.press('Enter');
   await expect(rows).toContainText(/\[the person,[^\]]*\] Good night/, soon);

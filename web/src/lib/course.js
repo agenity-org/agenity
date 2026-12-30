@@ -21,9 +21,13 @@ export function unpack(answer) {
     }
     return { number, type: c.types[type] || 'story', title: cards.get(number)?.title ?? '', url: cards.get(number)?.url ?? '', steps };
   });
+  const w = answer?.when ?? {}, when = w.likely || w.no ? { ...w, held: w.held ?? 0, of: w.of ?? 0, hours: w.hours ?? 0, done: w.done ?? 0 } : null;
+  if (when) for (const key of ['at', 'likely', 'safe', 'since']) when[key] = w[key] ? +new Date(w[key]) : 0;
   return {
+    /** When it is done, or why nobody can say (internal/ledger/when.go). null when nothing is left. */
+    when,
     many: n, at, lines, tickets, days: answer?.days ?? [], error: answer?.error ?? '', asOf: answer?.as_of ? +new Date(answer.as_of) : 0,
-    server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated, ends: answer?.ends ?? null,
+    server: answer?.server ?? '', repo: answer?.repo ?? '', estimated: !!answer?.estimated,
     byNumber: new Map(tickets.map((t) => [t.number, t])),
     /** What happened at a moment. */
     event: (i) => ({ i, at: at[i], happened: at[i] - (late.get(i) ?? 0), kind: c.kinds[c.kind[i]], ticket: c.ticket[i], byPerson: c.by[i] === 1, ...who(c.by[i]) }),
@@ -43,7 +47,7 @@ export const momentAt = (course, t) => (t ? last(course.at, t) : course.many - 1
 /** What is counted: "ticket" while nobody has sized one, for then each counts as one, else "point". */
 export function unitOf(course) {
   const i = course.many - 1, l = course.lines;
-  return i < 0 || (l.guessed[i] === l.scope[i] && l.scope[i] === l.tickets[i]) ? 'ticket' : 'point';
+  return i < 0 || (l.guessed[i] === l.scope[i] && l.tickets[i] > 0) ? 'ticket' : 'point';
 }
 
 /** How the lines stood at a moment. */
