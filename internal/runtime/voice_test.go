@@ -207,7 +207,7 @@ func TestTheVoicesToChoose(t *testing.T) {
 	for _, v := range st.Voices {
 		ids = append(ids, v.ID)
 	}
-	if !slices.Equal(ids, []string{"better", "browser", "card", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
+	if !slices.Equal(ids, []string{"better", "browser", "card", "device", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
 		t.Errorf("at first: %v %+v", ids, st)
 	}
 	if o, ok := option(t, r, "small", register.Here); !ok || o.Missing != "" {

@@ -351,6 +351,7 @@ type Runtime struct {
 
 	programs map[string]programStarter // by the place, see programs.go
 	voice    voices
+	ear      voiceFiles // see voice_files.go
 
 	// mcpListenAddr is the host:port the chepherd MCP server is bound on.
 	// Set via SetMCPListenAddr from cmd/run.go after the MCP server boots.

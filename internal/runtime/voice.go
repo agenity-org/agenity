@@ -72,6 +72,8 @@ type VoiceNow struct {
 	Voices    []string `json:"voices,omitempty"` // of who speaks, the usual one first
 	State     string   `json:"state"`
 	Reason    string   `json:"reason,omitempty"` // of starting and failed, in words
+	// Files is the model for the page, when the page itself does it (register.OnDevice).
+	Files []register.VoiceFile `json:"files,omitempty"`
 }
 
 // VoiceOption is a voice that a person can choose, with the places where it can run here.
@@ -327,6 +329,10 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 		return now, s, nil
 	}
 	now.Name, now.Languages = v.Name, append(now.Languages, h.Languages...)
+	if at.Place == register.OnDevice {
+		now.Files = at.Files
+		return now, s, nil
+	}
 	s = speech.Service{Name: v.Name, Address: at.Address, Listen: h.Model, Speak: h.Model, Sound: v.Sound}
 	if len(h.Voices) > 0 {
 		now.Voices, s.Voice = h.Voices, h.Voices[0]
@@ -556,7 +562,7 @@ func (r *Runtime) Voice() VoiceState {
 			r.voice.mu.Lock()
 			is, s, p := r.who(c, half)
 			r.voice.mu.Unlock()
-			if is.State == VoiceReady && is.Name != "" && p == nil {
+			if is.State == VoiceReady && is.Name != "" && is.Place != register.OnDevice && p == nil {
 				if a := r.voiceAnswers(s, half); a.why != "" {
 					is.State, is.Reason = VoiceFailed, a.why
 				} else if is.Place == register.OnIoGrid {

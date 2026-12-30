@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -39,13 +40,14 @@ type VoiceHalf struct {
 // The places where a voice can run.
 const (
 	InBrowser    = "browser"
+	OnDevice     = "device" // in the page too, with a model that Agenity brings
 	Here         = "here"
 	OnKubernetes = "kubernetes"
 	OnIoGrid     = "iogrid"
 	AtService    = "service" // of the person or of the installation, by its address
 )
 
-var voicePlaces = []string{InBrowser, Here, OnKubernetes, OnIoGrid, AtService}
+var voicePlaces = []string{InBrowser, OnDevice, Here, OnKubernetes, OnIoGrid, AtService}
 
 // VoicePlace is a place with what is there: a service that runs already, by its address, or a
 // program that Agenity starts.
@@ -66,6 +68,20 @@ type VoicePlace struct {
 	// rents. Address is then where it is ordered, and Account who pays.
 	Listens *ProgramOrder `yaml:"listens" json:"-"`
 	Speaks  *ProgramOrder `yaml:"speaks" json:"-"`
+	// From and Files, only OnDevice: the folder on the web with the model, and its files. The
+	// program for them is in the page (web/src/lib/ear).
+	From  string      `yaml:"from" json:"-"`
+	Files []VoiceFile `yaml:"files" json:"files,omitempty"`
+}
+
+// VoiceFile is a file of a model that listens in the page. The daemon fetches it once and hands
+// it on only when it is the one with this sum.
+type VoiceFile struct {
+	Name   string `yaml:"name" json:"-"`
+	SHA256 string `yaml:"sha256" json:"sha256"`
+	Bytes  int64  `yaml:"bytes" json:"bytes"`
+	// Languages it is for. Empty: every language needs it.
+	Languages []string `yaml:"languages" json:"languages,omitempty"`
 }
 
 // Rents says that a person rents a computer for each half there.
@@ -136,6 +152,11 @@ func (v Voice) check() error {
 		if p.Rents() && ((p.Listens == nil) != (v.Listens == nil) || (p.Speaks == nil) != (v.Speaks == nil)) {
 			return fmt.Errorf("%s: %s: want a program for each half that it does, and for no other", v.ID, p.Place)
 		}
+		if p.Place == OnDevice {
+			if err := v.checkFiles(p); err != nil {
+				return fmt.Errorf("%s: %w", v.ID, err)
+			}
+		}
 		named = named && p.Address == "" && p.Program == nil
 	}
 	for _, h := range []*VoiceHalf{v.Listens, v.Speaks} {
@@ -150,6 +171,32 @@ func (v Voice) check() error {
 		}
 		if i := slices.IndexFunc(h.Languages, func(l string) bool { return !isLanguage.MatchString(l) }); i >= 0 {
 			return fmt.Errorf("%s: languages: %q, want two or three small letters, such as en", v.ID, h.Languages[i])
+		}
+	}
+	return nil
+}
+
+// mostOfFile is how big a file of a model for the page may be. A browser holds it in its memory.
+const mostOfFile = 256 << 20
+
+var isSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// checkFiles says what is wrong with the model of a voice that listens in the page.
+func (v Voice) checkFiles(p VoicePlace) error {
+	if v.Listens == nil || v.Speaks != nil || len(v.Listens.Languages) == 0 {
+		return errors.New("on the device: it listens only, and it names its languages")
+	}
+	if err := AudioAddress(p.From); err != nil || !strings.HasSuffix(p.From, "/") {
+		return fmt.Errorf("from %q, want the address of a folder, such as https://models.example.com/ear/", p.From)
+	}
+	for _, f := range p.Files {
+		if f.Name == "" || strings.ContainsAny(f.Name, "/?#% ") || !isSum.MatchString(f.SHA256) || f.Bytes <= 0 || f.Bytes > mostOfFile {
+			return fmt.Errorf("the file %q: want its name, its sha256 and its bytes", f.Name)
+		}
+	}
+	for _, l := range v.Listens.Languages {
+		if !slices.ContainsFunc(p.Files, func(f VoiceFile) bool { return slices.Contains(f.Languages, l) }) {
+			return fmt.Errorf("no file is for the language %s", l)
 		}
 	}
 	return nil
@@ -183,8 +230,10 @@ func (p VoicePlace) check() error {
 		return errors.New("want an address or a program, not both")
 	case p.Program == nil && p.Address == "" && (starts || p.Place == OnIoGrid):
 		return errors.New("an address is missing")
-	case p.Place == InBrowser && p.Address != "":
+	case (p.Place == InBrowser || p.Place == OnDevice) && p.Address != "":
 		return errors.New("the browser has no address")
+	case p.Place != OnDevice && (p.From != "" || len(p.Files) > 0):
+		return errors.New("from and files: only on the device")
 	case p.Program != nil:
 		return p.Program.check()
 	}
