@@ -24,10 +24,10 @@ stands in `web/src/lib`, and what the parts of both say in `web/src/words`.
 ## Check it
 
 ```sh
-npm ci
-npm run check   # the types
-npm run web && npm test   # the screens in a browser: needs Playwright's Chromium
+bash scripts/check.sh   # the types, the build for a browser and all tests of the screens: needs Playwright's Chromium
 ```
+
+It reads the words and the numbers of the page (`web/src/words`, `web/src/lib`), so it is run after a change there too.
 
 ## Build it
 

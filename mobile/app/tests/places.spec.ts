@@ -1,7 +1,8 @@
 // The five places: Home, State, Talk, Board, Library. Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
+import words from '../../../web/src/words/state.js';
 import { expect, test } from './agenity';
-import { courseOf, homes, long, memoryOf, sheetOf } from './projects';
+import { countedAt, courseOf, homes, long, memoryOf, sheetOf } from './projects';
 
 const place = (page: Page, name: string) => page.getByRole('tab', { name });
 const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} points proven` : `All ${l.scope} points proven`);
@@ -53,7 +54,7 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
 });
 
 test('the point of the burn-down takes the numbers, the board and Home back, as the daemon has counted them', async ({ app, agenity }) => {
-  const page = await app('/'), { moments } = courseOf('shop'), now = moments.at(-1)!;
+  const page = await app('/'), shop = courseOf('shop'), now = shop.moments.at(-1)!, stands = () => page.evaluate(() => (globalThis as any).momentTest as number);
   await page.getByTestId('project-row').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByTestId('hero').getByRole('heading')).toHaveText(far(now.lines));
   const picture = (await page.getByTestId('burn').boundingBox())!;
@@ -61,6 +62,8 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
   await page.mouse.down();
   const seen = new Set<string>();
   for (let x = 190; x >= 90; x -= 10) { await page.mouse.move(picture.x + x, picture.y + 90); seen.add(await page.getByTestId('hero').getByRole('heading').innerText()); }
+  // On to a point for which the daemon has counted: that is what every place has to show.
+  for (let x = 89; x > 40 && !countedAt(shop, await stands()); x--) await page.mouse.move(picture.x + x, picture.y + 90);
   const asks = () => agenity.state.asked.filter((a) => a.startsWith('GET /api/v1/home?') && a.includes('at=')).length;
   expect(seen.size, 'the numbers go with the finger').toBeGreaterThan(3);
   await expect(page.getByTestId('past-bar'), 'nothing comes above the finger').toHaveCount(0);
@@ -72,18 +75,17 @@ test('the point of the burn-down takes the numbers, the board and Home back, as 
   await expect(page.getByRole('heading', { name: 'Waited for you then' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Before' }), 'nothing can be answered in the past').toHaveCount(0);
 
-  // The daemon has counted 200 moments. The one before the point is what every place has to show.
-  const at = await page.evaluate(() => (globalThis as any).momentTest as number), then = moments.findLast((m) => m.at <= at)!;
+  const at = await stands(), then = countedAt(shop, at)!;
   expect(at).toBeLessThan(now.at);
   await place(page, 'State').click();
   await expect(page.getByTestId('hero').last().getByRole('heading')).toHaveText(far(then.lines));
   await place(page, 'Board').click();
   const open = (name: string) => page.getByRole('region', { name });
-  const places = { Backlog: ['ready'], 'In progress': ['work'], 'In review': ['review', 'built'], Done: ['proven'], Parked: ['parked'] };
+  const places = Object.fromEntries(words.columns as [string, string[]][]); // each column of the page, by its name
   for (const [name, all] of Object.entries(places)) await expect(open(name).getByRole('heading', { name }).locator('xpath=following-sibling::*'), name).toHaveText(String(all.reduce((n, p) => n + (then.where[p]?.[0] ?? 0), 0)));
   await page.getByRole('button', { name: 'Back to now' }).last().click();
   await expect(page.getByTestId('past-bar')).toHaveCount(0);
-  await expect(open('Done').getByRole('heading', { name: 'Done' }).locator('xpath=following-sibling::*')).toHaveText(String(now.where.proven[0]));
+  await expect(open('Proven').getByRole('heading', { name: 'Proven' }).locator('xpath=following-sibling::*')).toHaveText(String(now.where.proven[0]));
 });
 
 test('the slider goes from one moment to the next for whoever cannot drag, and the film can be stopped', async ({ app, page }) => {
@@ -111,6 +113,21 @@ test('the board: what waits for the person is red, and a ticket tells its way', 
   await expect(sheet.getByRole('button', { name: 'Open it at the Git server' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toHaveCount(0);
+});
+
+test('the board opens at what is in work, and has the columns and the words of the page', async ({ app, agenity, page }) => {
+  const column = page.getByRole('region', { name: 'In work' });
+  agenity.state.courses.bookshop = long(9, 5); // one is ready, four are in work
+  await app('/board');
+  await expect(page.getByRole('region', { name: 'Ready' }).getByTestId('ticket')).toHaveCount(1);
+  await expect(column.getByTestId('ticket')).toHaveCount(4);
+  await expect(column, 'the whole of it is in sight').toBeInViewport({ ratio: 0.99 });
+  agenity.state.courses.bookshop = long(10, 4); // two are in work, and two are handed in
+  await app('/board');
+  await expect(column.getByTestId('ticket').filter({ hasText: words.handedIn })).toHaveCount(2);
+  expect(await page.getByRole('region').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(words.columns.map(([name]) => name));
+  await column.getByTestId('ticket').filter({ hasText: words.handedIn }).first().click();
+  await expect(page.getByRole('dialog')).toContainText(`In work, ${words.handedIn}`);
 });
 
 test('a ticket has its words, who has looked and what was said, as they were at the moment that is shown', async ({ app, agenity, page }) => {
