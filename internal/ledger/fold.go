@@ -25,6 +25,8 @@ type State struct {
 	FromBefore int            `json:"from_before"`     // the points that count as proven because their ticket was closed
 	Tickets    map[int]Ticket `json:"-"`
 	Course     Course         `json:"course"` // the same, for each moment
+	Checks     Tally          `json:"checks"` // how the checks of the pushes ended, see Pushes
+	Cost       Tally          `json:"cost"`   // in tokens, see OnProven
 }
 
 // Lines is how much stands where. All are points but Tickets, Done and First.
@@ -44,6 +46,8 @@ type Lines struct {
 	Tickets int `json:"tickets"` // how many are in Scope
 	Done    int `json:"done"`    // and how many of them are proven
 	First   int `json:"first"`   // and of these, how many never came back
+	Half    int `json:"half"`    // half of them were proven so many seconds after they were begun, 0 while that is known of fewer than NeedDone
+	Usual   int `json:"usual"`   // and 85 of 100 after so many
 }
 
 // Day is how things stood when it ended, and what moved in it.
@@ -71,9 +75,24 @@ type Move struct {
 // learned and none before: the past stays as it was drawn. Only what the log learns when it opens
 // stands on the day on which it happened, for nothing had been drawn by then. What is known now is
 // always counted in the order in which it happened, so late news end in the same state as timely ones.
-func Fold(events []Event, until time.Time) State {
-	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, proofs: proofsBegan(all)}
+func Fold(events []Event, until time.Time) State { return count(events, until, false) }
+
+// Show is Fold as a person is to see it. While nobody has sized a ticket that counts, "898 points" would be
+// points that nobody gave: then each ticket counts 1, and all lines are tickets.
+func Show(events []Event, until time.Time) State {
+	is := Fold(events, until)
+	if n := len(is.Days); n > 0 && is.Days[n-1].InTickets() {
+		return count(events, until, true)
+	}
+	return is
+}
+
+// InTickets says that nobody has sized any of the tickets that count.
+func (l Lines) InTickets() bool { return l.Tickets > 0 && l.Guessed == l.Scope }
+
+func count(events []Event, until time.Time, tickets bool) State {
+	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) || tickets && e.Kind == TicketSized })
+	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets, red: map[try]bool{}, proofs: proofsBegan(all)}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -95,8 +114,12 @@ func Fold(events []Event, until time.Time) State {
 	}
 	slices.SortFunc(entries, func(a, b dated) int { return cmp.Or(a.on.Compare(b.on), before(a.Event, b.Event)) })
 	for _, e := range entries {
-		if e.Ticket > 0 {
+		if e.Kind == RoundGreen || e.Kind == RoundRed {
+			f.check(e.Event, e.on)
+		} else if e.Ticket > 0 {
 			f.add(e.Event, e.on.In(until.Location()))
+		} else if e.Kind == TokensUsed {
+			f.cost(e.on, nil, map[string]int64{OnNone: spent(&e.Data)}, e.Event)
 		} else if !f.date.IsZero() && told[e.Kind] {
 			f.tell(e.Event, e.on)
 		}
@@ -106,7 +129,13 @@ func Fold(events []Event, until time.Time) State {
 	for n, w := range f.ways {
 		w.Type = f.tickets[n].Type
 	}
+	f.Course.Begun = -1
 	f.Course.Ways = slices.SortedFunc(maps.Values(f.ways), func(a, b *Way) int { return a.Number - b.Number })
+	for _, w := range f.Course.Ways {
+		if w.Begun >= 0 && (f.Course.Begun < 0 || w.Begun < f.Course.Begun) {
+			f.Course.Begun = w.Begun
+		}
+	}
 	f.State.Tickets = make(map[int]Ticket, len(f.tickets))
 	for n, k := range f.tickets {
 		f.State.Tickets[n] = k.Ticket
@@ -129,6 +158,9 @@ type fold struct {
 	moves   map[why]int // where they stand in today
 	begun   bool        // somebody works
 	sizes   [MostPoints + 1]int
+	each    bool         // is 1, see Show
+	took    []int        // seconds from the beginning to the proof, of each proven ticket of which that is known, in order
+	red     map[try]bool // the last push was, see check
 }
 
 type why struct {
@@ -142,17 +174,24 @@ type known struct {
 	events []*Event
 	came   time.Time // the day on which it came
 	wish   bool
+	begun  time.Time        // when the work at it began, as Moment.At
+	unseen bool             // nobody saw it begin
+	took   int              // in fold.took, -1 when it is not there
+	used   map[string]int64 // tokens by model, see Cost
 }
 
 // add takes in one event on the day on which it counts.
 func (f *fold) add(e *Event, on time.Time) {
 	k := f.tickets[e.Ticket]
 	if k == nil {
-		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}}
+		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}, took: -1}
 		f.tickets[e.Ticket] = k
 	}
+	cost := k.costs()
 	if e.Kind == TokensUsed { // a sum has no order
 		k.apply(e)
+		k.uses(e)
+		f.cost(on, cost, k.costs(), e)
 		return
 	}
 	if e.Kind == TicketCreated || !f.date.IsZero() {
@@ -176,8 +215,42 @@ func (f *fold) add(e *Event, on time.Time) {
 	f.begun = f.begun || k.Started
 	f.count(was.counts(), -1)
 	f.count(k.counts(), 1)
+	f.time(k, was.Place(), on)
 	f.move(e, k, was, on)
 	f.step(e, k, was, on)
+	if k.used != nil {
+		f.cost(on, cost, k.costs(), nil)
+	}
+}
+
+// time notes when the work at a ticket began, and how long it took when it is proven. That is from the
+// first beginning to the last proof, also when it lay aside or came back. When nobody saw it begin, nobody
+// knows how long it took.
+func (f *fold) time(k *known, was string, on time.Time) {
+	is := k.Place()
+	if was == is {
+		return
+	}
+	switch is {
+	case InWork, InReview, Unproven:
+		if k.begun.IsZero() && !k.unseen {
+			k.begun = on
+		}
+	case Proven:
+		if k.unseen = k.begun.IsZero(); !k.unseen {
+			k.took = int(on.Sub(k.begun) / time.Second)
+			i, _ := slices.BinarySearch(f.took, k.took)
+			f.took = slices.Insert(f.took, i, k.took)
+		}
+	}
+	if was == Proven && k.took >= 0 {
+		i, _ := slices.BinarySearch(f.took, k.took)
+		f.took, k.took = slices.Delete(f.took, i, i+1), -1
+	}
+	f.now.Half, f.now.Usual = 0, 0
+	if n := len(f.took); n >= NeedDone {
+		f.now.Half, f.now.Usual = f.took[(n+1)/2-1], f.took[(n*85+99)/100-1]
+	}
 }
 
 // counted is what a ticket adds to the lines.
@@ -327,6 +400,9 @@ func (f *fold) end() {
 // middle is how big a ticket counts that nobody has sized: as the middle one of those that are
 // proven, the higher of two, and as 2 at the beginning.
 func (f *fold) middle() int {
+	if f.each {
+		return 1
+	}
 	all, seen := 0, 0
 	for _, many := range f.sizes {
 		all += many

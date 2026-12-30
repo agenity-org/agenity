@@ -47,6 +47,7 @@ as `series`, beside what it gave before; `zone` says where a day ends. Until the
 - A size that an agent changes after the work has begun counts only with a reason (`why` of `agenity.write_ticket`): something else is asked for now. That it was more
   work than somebody thought is none. A person needs no reason.
 - A ticket without a size counts as the middle one of those that are proven, 2 at the beginning, and `guessed` says how much of the scope that is.
+- While nobody has sized any of the tickets that count, a person reads of tickets and not of points: `ledger.Show` counts each as 1.
 - A round of checks, green or red, moves no line: green is not proven.
 - What is opened again comes back on that day. What is dropped or parked leaves on that day.
 - Each day names its movements with their cause, and they add up to the change of the lines. The tests hold every project to that.

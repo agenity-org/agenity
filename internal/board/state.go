@@ -22,6 +22,7 @@ type Known struct {
 	Issues []Issue   // its tickets, the newest first, without their text
 	AsOf   time.Time // when its Git server showed them last, zero when it has not since Agenity began
 	Said   string    // why it could not be read the last time
+	events int       // it was counted from so many
 }
 
 // Known says what is known of a project, at once: nobody waits for its Git server, unless nothing is
@@ -64,9 +65,25 @@ func (s *Scribe) Known(ctx context.Context, repo string, tickets bool, now time.
 	}
 	k.book.Lock()
 	defer k.book.Unlock()
-	is := Known{State: k.fold(events, now), Issues: slices.Collect(maps.Values(k.tickets)), AsOf: k.asOf, Said: k.said}
+	is := Known{State: k.fold(events, now), events: len(events), Issues: slices.Collect(maps.Values(k.tickets)), AsOf: k.asOf, Said: k.said}
 	slices.SortFunc(is.Issues, func(a, b Issue) int { return b.Number - a.Number })
 	return is, nil
+}
+
+// End foretells when a project is done. That takes some 30 ms in a long one, so it is done once in each
+// hour and after each news, and holds up nobody who writes into the log.
+func (s *Scribe) End(repo string, is Known, now time.Time) ledger.When {
+	if s == nil {
+		return ledger.When{}
+	}
+	k := s.of(runtime.RepoAddress(repo))
+	k.foretells.Lock()
+	defer k.foretells.Unlock()
+	if of := [2]int64{now.Unix() / 3600, int64(is.events)}; k.end == nil || k.endOf != of {
+		end := is.Course.When(now)
+		k.end, k.endOf = &end, of
+	}
+	return *k.end
 }
 
 // fold counts the events, unless that was done for this day already. Whoever calls it holds book.
@@ -77,7 +94,7 @@ func (k *kept) fold(events []ledger.Event, now time.Time) ledger.State {
 	day := fmt.Sprint(now.Format(time.DateOnly), now.Location())
 	is, there := k.folded[day]
 	if !there {
-		is = ledger.Fold(events, now)
+		is = ledger.Show(events, now)
 		k.folded[day] = is
 	}
 	return is
