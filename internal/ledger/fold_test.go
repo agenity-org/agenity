@@ -123,7 +123,7 @@ func addsUp(s State) (found []string) {
 		}
 	}
 	all := slices.Collect(maps.Values(s.Tickets))
-	if on := Sums(all); on[3].Points != before.Built || on[4].Points != before.Proven || on[0].Points+on[1].Points+on[2].Points+on[3].Points != before.Left {
+	if on := asCharted(Sums(all)); on[3] != before.Built || on[4] != before.Proven || on[0]+on[1]+on[2]+on[3] != before.Left {
 		found = append(found, fmt.Sprintf("the board has %+v, and the last day is %+v", on, before))
 	}
 	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
@@ -503,6 +503,14 @@ func aBigProject() []Event {
 		events = append(events, e)
 	}
 	return events
+}
+
+// asCharted are the columns as the charts count them.
+func asCharted(sums []Sum) (all []int) {
+	for _, s := range sums {
+		all = append(all, s.Points+s.Guessed)
+	}
+	return all
 }
 
 // While nobody has sized a ticket a project is counted in tickets, and nobody reads of points that nobody gave.

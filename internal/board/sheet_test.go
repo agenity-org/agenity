@@ -129,3 +129,18 @@ func TestTheSheetOfATicket(t *testing.T) {
 		refused(t, err, http.StatusNotFound, "There is no issue #7")
 	})
 }
+
+// What the person answers is a proof only when it says so. "It works, but" is not.
+func TestOnlySoManyWordsAreAProof(t *testing.T) {
+	for answer, want := range map[string]string{
+		"It works": "true true ", " it works. ": "true true ", "It works!": "true true ",
+		"It does not work": "true false It does not work", "it does not work yet": "true false it does not work yet",
+		"It does not work: the hour is wrong.": "true false the hour is wrong.", "It does not work, the hour is wrong": "true false the hour is wrong", "It does not work\nنعم، الوقت خطأ": "true false نعم، الوقت خطأ",
+		"It works, but the colour is wrong": "false false ", "Does it work?": "false false ", "You decide": "false false ", "": "false false ", "It works on my phone": "false false ", "İt does not wor": "false false ",
+	} {
+		is, passed, seen := Verdict(answer)
+		if got := fmt.Sprint(is, " ", passed, " ", seen); got != want {
+			t.Errorf("%q is %q and not %q", answer, got, want)
+		}
+	}
+}

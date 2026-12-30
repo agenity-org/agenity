@@ -1,7 +1,8 @@
 <!--
   Question: what only the person can answer (docs/adr/0031). It says why, and what goes on until the answer
   is there, and it has answers to tap. "You decide" is always one of them. It stands on Home, and in the chat
-  under the words of the question.
+  under the words of the question. Whether a ticket works (q.proof) is asked with what they saw when it does not, and
+  their answer is the proof.
 
   Props:
     q       of GET /api/v1/home, or the item of a message in the chat
@@ -18,18 +19,22 @@
   import SayBox from '../../parts/SayBox.svelte';
   import { w } from '../../words/index.js';
   import Words from '../chat/Words.svelte';
+  import { plain } from '../../lib/here.svelte.js';
+  import { openTicket, to } from '../../lib/ticket.svelte.js';
 
   let { q, who = '', when = '', past = false, onsent = () => {} } = $props();
   const t = w.home, YOURS = t.youDecide;
   const choices = $derived((q.choices || []).filter((c) => c.toLowerCase() !== YOURS.toLowerCase()));
 
   let sent = $state(''), wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
-  async function answer(text) {
+  const which = $derived({ project: q.team || 'default', number: q.ticket, agent: q.team ? '' : q.from });
+  const saw = (text) => answer(`${choices[1]}: ${text.trim()}`, text); // what does not work
+  async function answer(text, typed = text) {
     if (sent) return;
     sent = text.trim(); wrong = '';
     wrong = await answerIt(q.id, sent);
     if (!wrong) { onsent(); return; }
-    if (writes) own = sent;
+    if (writes) own = typed;
     sent = '';
   }
   async function write() { writes = !writes; await tick(); field?.focus(); }
@@ -44,6 +49,14 @@
   {#if q.meanwhile}<p><b>{t.untilThen}</b> {q.meanwhile}</p>{/if}
   {#if past}<!-- nothing can be answered there -->
   {:else if sent}<p class="sent" role="status">{t.answered(sent)}</p>
+  {:else if q.proof && choices.length === 2}
+    <div class="answers">
+      <Button full sun onclick={() => answer(choices[0])}>{choices[0]}</Button>
+      <Button aria-expanded={writes} onclick={write}>{choices[1]}</Button>
+      <Button href={to(which)} onclick={(e) => { if (!plain(e)) return; e.preventDefault(); openTicket(which); }}>{w.board.openIt}</Button>
+      <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
+    </div>
+    {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={w.board.whatNot} placeholder={w.board.whatNot} onsend={saw} testid="own" /></div>{/if}
   {:else}
     <div class="answers">
       {#each choices as c, i (c)}<Button full={i === 0} sun={i === 0} onclick={() => answer(c)}>{c}</Button>{/each}
