@@ -51,6 +51,7 @@ type moves struct {
 	Later  time.Time `json:"later,omitzero"`   // it does not move by itself before that
 	Branch string    `json:"branch,omitempty"` // where its commits were sent. Elsewhere it goes on there
 	Kept   *luggage  `json:"kept,omitempty"`   // what it had beside them when it left its last place
+	Said   string    `json:"said,omitempty"`   // why it does not leave its place, as the person has read it
 }
 
 // moved stands in took: the agent has come from another place.
@@ -73,7 +74,8 @@ const (
 	keepsReady   = 10 * time.Minute // a computer for an agent that got something to do meanwhile
 	mostAlong    = 64 << 20         // of a conversation: in the container it lies in memory
 	saveTime     = 3 * time.Minute
-	waitsToSave  = 10 * time.Minute // for the Git server, before a hand-over in the cluster goes on without
+	savesAgain   = time.Minute      // when the work of a container could not be saved
+	waitsToSave  = 10 * time.Minute // then the person reads that its container stays, and why
 	mostLeft     = 20               // files that are named
 )
 
@@ -870,7 +872,7 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 			return c, notNowError{err}
 		}
 		user, password := login.pair()
-		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage})
+		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage, notes: r.notesOf(from)})
 		if c.kept = p.kept; err != nil {
 			return c, err
 		}
@@ -899,28 +901,33 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		if repo == "" {
 			return c, errors.New("it has no repository, so nothing of its work can come along")
 		}
+		depth := "--depth=50"
 		if far != nil {
 			saved, p, err := r.savesThere(d, far, info)
 			if c.kept = p.kept; err != nil {
 				return c, err
 			}
 			repo, branch, account, c.mv.Left, c.mv.Made = far.Repo, saved.branch, far.Account, p.left, p.made
+			if p.refs {
+				depth = "" // what they stand on can be old
+			}
 		}
 		c.run, c.sent = nil, branch
 		c.spec.Where, c.spec.RepoURL = "", repo
 		c.made = r.ownClone(repo, word)
-		f, err := r.cloneFor(c.made, repo, branch, account)
-		if err == nil {
-			err = r.laysHere(f.at, c.kept)
-		}
+		f, err := r.cloneDeep(c.made, repo, branch, account, depth)
 		if err != nil {
+			return c, err
+		}
+		from.ClaudeHome = cmp.Or(from.ClaudeHome, filepath.Join("agents", from.Home, "home"))
+		from.Cwd, from.At, from.Real = f.at, f.at, f.real
+		talks := talkDirs(r.claudeHome(&desired{claudeHome: from.ClaudeHome}, ""), f.at, f)[0]
+		if err := r.laysHere(f.at, filepath.Join(talks, "memory"), c.kept); err != nil {
 			return c, err
 		}
 		c.spec.folder, c.spec.Cwd = f, f.at
 		if far != nil && register.IsClaude(was.AgentSlug) {
-			from.ClaudeHome = cmp.Or(from.ClaudeHome, filepath.Join("agents", from.Home, "home"))
-			from.Cwd, from.At, from.Real = f.at, f.at, f.real
-			if from.Talk, err = r.fetchesRecord(far, talkDirs(r.claudeHome(&desired{claudeHome: from.ClaudeHome}, ""), f.at, f)[0]); err != nil {
+			if from.Talk, err = r.fetchesRecord(far, talks); err != nil {
 				return c, err
 			}
 			if from.Talk != "" {
@@ -932,6 +939,21 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		c.mv.Orders = r.lastOrders(d)
 	}
 	return c, nil
+}
+
+// notesOf is the folder in which Claude Code keeps what it noted for itself in the folder of an agent of
+// here, "" when it noted nothing.
+func (r *Runtime) notesOf(e earlier) string {
+	home := agentHome(e.Home, r.stateDir)
+	if r.sharedHome() {
+		home = ""
+	}
+	for _, dir := range talkDirs(r.claudeHome(&desired{claudeHome: e.ClaudeHome}, home), e.Cwd, folder{at: e.At, real: e.Real}) {
+		if _, err := r.ReadDir(filepath.Join(dir, "memory")); err == nil {
+			return filepath.Join(dir, "memory")
+		}
+	}
+	return ""
 }
 
 // errHasGoneOn: a commit came between two looks into the folder.
@@ -1203,7 +1225,13 @@ func (n *desired) moveText() string {
 	} else {
 		fmt.Fprintf(&b, "You worked in `%s` until now, in one container with others. Now you have a container of your own, and your repository is in `%s`, on the branch `%s`. ", m.Folder, farFolder, n.moves.Branch)
 	}
-	b.WriteString("What you had changed is there, and what was in no commit is in no commit there either. Paths that you remember begin with the new folder now. A program that you had started has ended, and files outside of the repository did not come along.\n\n")
+	b.WriteString("What you had changed is there, and what was in no commit is in no commit there either. A branch or a stash that no server had is there too, as `kept/...` where its name was taken. " +
+		"Paths that you remember begin with the new folder now. A program that you had started has ended, and ")
+	if n.spec.Where == "" {
+		b.WriteString("what lay beside the repository in your home is in `" + besideHere + "` now. Only settings of programs and `/tmp` did not come along.\n\n")
+	} else {
+		b.WriteString("files outside of the repository did not come along.\n\n")
+	}
 	if len(m.Left) > 0 {
 		b.WriteString("These files of the folder did not come along either, because git leaves them out, they look like a key, or they are too big. Make them again when you need them, and ask the person for a key:\n\n")
 		b.WriteString(asList(m.Left))
@@ -1420,39 +1448,84 @@ func (r *Runtime) pushesTo(run *farRun) string {
 }
 
 // savesFar keeps the work of an agent in the cluster before its container goes away: whoever goes on
-// with it begins in a new one, with what is on the branch. It returns false while it is worth to try
-// that again: no answer of the Git server for a moment may not cost the work.
-func (r *Runtime) savesFar(d *desired, now time.Time) bool {
+// with it begins in a new one, with its branch and its luggage. As long as something lies only in the old
+// one it returns false, and the container stays, however long that takes. began is when it looked: whoever
+// has worked since then is asked again.
+func (r *Runtime) savesFar(d *desired, now time.Time) (began time.Time, saved bool) {
+	began = time.Now()
 	r.mu.Lock()
-	run, info, name := d.far, r.info[r.byName[d.spec.Name]], d.spec.Name
-	if run == nil || !run.Begun || run.Repo == "" || info == nil || info.Exited || d.shift == nil {
+	run, info, sh := d.far, r.info[r.byName[d.spec.Name]], d.shift
+	if run == nil || !run.Begun || run.Repo == "" || info == nil || info.Exited || sh == nil {
 		r.mu.Unlock()
-		return true
+		return time.Time{}, true
+	} else if now.Before(sh.again) {
+		r.mu.Unlock()
+		return began, false
 	}
 	info = copyOf(info)
-	asked := d.shift.Asked
 	r.mu.Unlock()
 	_, p, err := r.savesThere(d, run, info)
+	r.mu.Lock()
+	if err == nil && r.quietLocked(d, time.Now()) < time.Since(began) {
+		err = errHasGoneOn
+	}
 	if err == nil {
-		r.mu.Lock()
-		was := d.moves.Kept
-		d.moves.Kept = p.kept
-		if err = r.saveLocked(d); err != nil {
-			d.moves.Kept = was
-		}
-		r.mu.Unlock()
-		if err == nil {
+		was, said := d.moves.Kept, d.moves.Said
+		d.moves.Kept, d.moves.Said = p.kept, ""
+		if err = r.saveLocked(d); err == nil {
+			r.mu.Unlock()
 			r.dropsLuggage(was)
-			return true
+			return began, true
 		}
+		d.moves.Kept, d.moves.Said = was, said
 	}
+	sh.again = now.Add(savesAgain)
+	r.mu.Unlock()
 	r.dropsLuggage(p.kept)
-	if now.Sub(asked) < waitsToSave {
-		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
-		return false
+	r.containerStays(d, sh, err, now)
+	return began, false
+}
+
+const staysThereText = "Nobody can go on with your work in another container now, because it could not be saved: %s. When you can make that right, do it."
+
+// containerStays is after a try to save the work of a container that did not work. What nobody but the
+// agent or a person can change is said at once, and all else when it has been so for a while.
+func (r *Runtime) containerStays(d *desired, sh *shift, err error, now time.Time) {
+	why := strings.TrimSuffix(err.Error(), ".")
+	r.mu.Lock()
+	name := d.spec.Name
+	if definite := (staysError{}); !errors.As(err, &definite) && (now.Sub(sh.Asked) < waitsToSave || err == error(errHasGoneOn)) || r.desired[d.id] != d || d.shift != sh {
+		r.mu.Unlock()
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %s\n", name, why)
+		return
 	}
-	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("what %q had in no commit is gone with its container: %v", name, err), Meta: map[string]any{"name": name}})
-	return true
+	if sh.To != nil { // a person chose it, and can choose again
+		r.mu.Unlock()
+		r.staysAsItIs(d, fmt.Sprintf("%s cannot leave its container now, because its work could not be saved: %s.", name, why))
+		return
+	}
+	used, reset, _ := r.shifts.meterOf(d.spec.ClaudeAccount).used(now)
+	said, rests := d.moves.Said == why, used >= r.shifts.rules.From && reset.After(now)
+	if d.moves.Said = why; rests && d.rests == nil {
+		d.rests = &reset
+	} else if !rests { // it has room on its subscription, so it can go on, and make right what is wrong
+		d.shift = nil
+	}
+	_ = r.saveLocked(d)
+	r.mu.Unlock()
+	if !rests {
+		r.sayTo(d, fmt.Sprintf(staysThereText, why)+" Go on with your work.")
+	} else if !said {
+		r.sayTo(d, fmt.Sprintf(staysThereText, why))
+	}
+	if said {
+		return
+	}
+	then := "It goes on there."
+	if rests {
+		then = "This is tried again and again, and else it goes on there " + timeFor(reset) + "."
+	}
+	r.tellPerson(d, fmt.Sprintf("%s stays in its container, because its work could not be saved: %s. Nothing of it is lost. %s", name, why, then))
 }
 
 // ─── another subscription, for one in the cluster ────────────────

@@ -1,9 +1,13 @@
 package runtime
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const someKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nof-somebody\n"
@@ -47,5 +51,160 @@ func TestNoKeyGoesToTheGitServer(t *testing.T) {
 	}
 	if !strings.Contains(there, "of-somebody") || !strings.Contains(there, "package half\n") {
 		t.Errorf("in its container is %s", there)
+	}
+}
+
+// The container of an agent that comes back is gone after that. So all comes along that lies only in it: the
+// branches, tags and stashes that no server has, the files that git leaves out, and what lies beside the
+// repository. What programs make again is named to the agent.
+func TestNothingOfAContainerIsLost(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	m.container("ada", `git config user.name x; git config user.email x@example.org
+git switch -qc idea; echo 'package idea' > idea.go; git add idea.go; git commit -qm 'an hour of work'; git tag -a -m one v1
+git switch -q -; echo 'an hour, put aside' >> README.md; git stash -q
+printf 'data/\nnode_modules/\n.env\n' > .gitignore; git add .gitignore
+mkdir -p data node_modules/one tools; echo rows > data/rows; echo x > node_modules/one/x; echo 'A=b' > .env
+git init -q tools; echo own > tools/own; echo 'package late' > late.go; chmod +x late.go
+mkdir "$HOME/notes"; echo 'what I found' > "$HOME/notes/found.md"
+notes=$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/memory; mkdir -p "$notes"; echo 'he likes tea' > "$notes/MEMORY.md"`)
+	if err := m.r.MoveTo("ada", "here"); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("it is back", m.settled("ada", ""))
+	until(t, "its container is gone", func() bool { return len(m.there.runs()) == 0 })
+	own := infoOf(m.r, "ada").Cwd
+	if got := m.git1(own, "status", "--porcelain=v1"); got != "A  .gitignore\n?? late.go\n?? tools/" {
+		t.Errorf("its folder is %s", got)
+	}
+	for name, want := range map[string]string{
+		"data/rows": "rows\n", ".env": "A=b\n", "tools/own": "own\n", "late.go": "package late\n", ".agenity/from-its-container/notes/found.md": "what I found\n",
+	} {
+		if b, err := os.ReadFile(filepath.Join(own, name)); err != nil || string(b) != want {
+			t.Errorf("%s is %q %v", name, b, err)
+		}
+	}
+	if is, err := os.Stat(filepath.Join(own, "late.go")); err != nil || is.Mode()&0o100 == 0 {
+		t.Errorf("late.go: %v %v", is, err)
+	}
+	if got := m.git1(own, "log", "-1", "--format=%s", "idea") + m.git1(own, "tag") + m.git1(own, "show", "stash@{0}:README.md"); got != "an hour of workv1demo\nan hour, put aside" {
+		t.Errorf("its branches and stashes are %s", got)
+	}
+	if got := m.git1(m.bare, "log", "--all", "--format=%s"); got != "first" {
+		t.Errorf("at the Git server is %s", got)
+	}
+	text := m.one("ada").took.Text
+	if !strings.Contains(text, "- `node_modules/`") || isThere(filepath.Join(own, "node_modules")) {
+		t.Errorf("what programs make: %s", text)
+	}
+	home, _ := os.UserHomeDir()
+	if all, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", "memory", "MEMORY.md")); len(all) != 1 {
+		all, _ = filepath.Glob(filepath.Join(m.state, "agents", "*", "home", ".claude", "projects", "*", "memory", "MEMORY.md"))
+		if len(all) != 1 {
+			t.Errorf("what it noted for itself is %q", all)
+		}
+	}
+}
+
+// Before another subscription goes on in a new container, the work has to be out of the old one, however long
+// that takes. Until then that one stays, and the person reads once why.
+func TestAContainerStaysUntilItsWorkIsSaved(t *testing.T) {
+	m := newMovers(t)
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.signsIn(m.r, "work", "max")
+	m.looks("it has moved", m.settled("ada", "kubernetes"))
+	m.signsIn(m.r, "newest", "max")
+	m.container("ada", "echo 'package late' > late.go")
+	if err := os.Rename(m.bare, m.bare+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	was, now := m.one("ada"), time.Now()
+	m.r.mu.Lock()
+	m.r.shifts.meterOf("work").Five.add(now, 97, now.Add(4*time.Hour), 1, usualShiftRules.Look)
+	m.r.mu.Unlock()
+	if _, err := m.r.HandOverNow("work"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.r.HandOver(Caller{ID: was.id, Name: "ada"}, "The file late.go is new. Next: test it."); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []time.Duration{2, 5, 11, 13, 40, 90} {
+		m.ahead = after * time.Minute
+		m.look()
+		if d := m.one("ada"); d.id != was.id || d.far == nil || m.container("ada", "cat late.go") != "package late\n" {
+			t.Fatalf("after %d minutes its container is gone: %+v", after, d)
+		}
+		if said := m.chat("stays in its container"); said != 0 && after < 10 || said != 1 && after > 10 {
+			t.Errorf("after %d minutes the person has read %q", after, m.heard())
+		}
+	}
+	if err := os.Rename(m.bare+"-away", m.bare); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("the next one works there", func() bool {
+		m.ahead += savesAgain // it is not tried at every look
+		now := m.one("ada")
+		return now.id != was.id && now.far != nil && now.far.Begun && now.spec.ClaudeAccount == "newest"
+	})
+	if got := m.container("ada", "cat late.go"); got != "package late\n" {
+		t.Errorf("the next one finds %s", got)
+	}
+}
+
+// What cannot go along at all says so, and what is in the new place already is not written over.
+func TestWhatGoesAlongAndWhatDoesNot(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	info := &SessionInfo{Name: "ada", Cwd: own, folder: folder{at: own, real: own}}
+	write(t, filepath.Join(own, "film", "one.bin"), strings.Repeat("x", 3<<20))
+	_, err := m.r.packs(info, packOrder{ends: true, alone: true, most: 2 << 10})
+	if stays := (staysError{}); !errors.As(err, &stays) || !strings.Contains(err.Error(), "3 MB") || !strings.Contains(err.Error(), "film/one.bin") {
+		t.Errorf("of 3 MB with 2 allowed it says %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(own, "film")); err != nil {
+		t.Fatal(err)
+	}
+	inner := m.clones("inner")
+	if err := os.Rename(inner, filepath.Join(own, "inner")); err != nil {
+		t.Fatal(err)
+	}
+	m.git1(own, "-c", "advice.addEmbeddedRepo=false", "add", "inner")
+	m.git1(own, "commit", "-qm", "with one in it")
+	m.git1(own, "branch", "taken", "HEAD~1")
+	m.git1(own, "commit", "-q", "--allow-empty", "-m", "beside")
+	m.git1(own, "branch", "other")
+	m.git1(own, "tag", "other")
+	m.git1(own, "reset", "-q", "--hard", "HEAD~1")
+	p, err := m.r.packs(info, packOrder{ends: true, alone: true, most: mostLuggage})
+	if err != nil || !p.refs || p.unfinished {
+		t.Fatalf("packed is %+v %v", p, err)
+	}
+	write(t, filepath.Join(own, "inner", "late.go"), "package late\n")
+	if _, err = m.r.packs(info, packOrder{ends: true, alone: true, most: mostLuggage}); err == nil || !strings.Contains(err.Error(), "inner is a repository of its own") {
+		t.Errorf("of work in a repository in it, it says %v", err)
+	}
+	if on, err := m.r.packs(info, packOrder{alone: true, most: mostLuggage}); err != nil || !slices.Equal(on.left, []string{"inner/"}) {
+		t.Errorf("where the folder stays it says %+v %v", on, err)
+	}
+	if others, err := m.r.packs(info, packOrder{most: mostLuggage}); err != nil || others.refs || others.kept != nil {
+		t.Errorf("of a folder that others use too goes along %+v %v", others, err)
+	}
+
+	next := m.clones("next")
+	m.git1(own, "push", "-q", "file://"+m.bare, "HEAD:refs/heads/agenity/ada")
+	m.git1(next, "fetch", "-q", "file://"+m.bare, "agenity/ada")
+	m.git1(next, "branch", "other", "HEAD")
+	for range 2 { // also when its container is lost, and gets it once more
+		if err := m.r.laysHere(next, t.TempDir(), p.kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := m.git1(own, "rev-parse", "refs/heads/other")
+	if got := m.git1(next, "log", "-1", "--format=%s", "refs/heads/other") + ", " + m.git1(next, "log", "-1", "--format=%s", "kept/"+id[:8]) + ", " + m.git1(next, "log", "-1", "--format=%s", "refs/tags/other"); got != "first, beside, beside" {
+		t.Errorf("the branches there are %s", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // A clone in this installation for one agent alone: for one that comes back from another computer,
@@ -25,6 +26,11 @@ func (r *Runtime) ownClone(repo, place string) string {
 // cloneFor makes the clone in dir, with the account that an agent elsewhere has for the repository,
 // on a branch: as it is at the server, or a new one.
 func (r *Runtime) cloneFor(dir, repo, branch string, account boundAccount) (folder, error) {
+	return r.cloneDeep(dir, repo, branch, account, "--depth=50")
+}
+
+// cloneDeep is the same with a depth, "" for all that the server has.
+func (r *Runtime) cloneDeep(dir, repo, branch string, account boundAccount, depth string) (folder, error) {
 	repo = WithoutUser(repo)
 	login, has := r.farLogin(&farRun{Repo: repo, Account: account})
 	if err := login.fresh(r.stateDir); err != nil {
@@ -36,7 +42,8 @@ func (r *Runtime) cloneFor(dir, repo, branch string, account boundAccount) (fold
 	}
 	address := dotGit(repo)
 	err := cloneInto(dir, 0o755, func(fresh string) error {
-		if err := gitFrom(address, user, password, fresh, 0, "clone", "--progress", "--depth=50", "--no-single-branch", "--", address, fresh); err != nil || branch == "" {
+		args := slices.DeleteFunc([]string{"clone", "--progress", depth, "--no-single-branch", "--", address, fresh}, func(arg string) bool { return arg == "" })
+		if err := gitFrom(address, user, password, fresh, 0, args...); err != nil || branch == "" {
 			return err
 		}
 		there := "origin/" + branch

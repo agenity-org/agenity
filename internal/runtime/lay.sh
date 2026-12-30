@@ -1,7 +1,9 @@
 # What an agent had in no commit, or in one that no server has, is laid into this folder, a fresh clone
-# in the place where the agent goes on. $1 is the archive that "pack" of changes.sh gave out.
+# in the place where the agent goes on. $1 is the archive that "pack" of changes.sh gave out, $2 the folder
+# for what lay in its home, and $3 that of the notes of Claude Code.
 #
-# When the branch has moved on since then, nothing is laid over the newer work: it goes to the stash.
+# When the branch has moved on since then, nothing is laid over the newer work: it goes to the stash. No
+# branch and no file that is there already is changed.
 
 set -u
 umask 077
@@ -29,6 +31,11 @@ fi
 head=$(g rev-parse -q --verify HEAD) || head=
 while read -r kind id rest; do
 	case $kind in
+	ref)
+		g update-ref "$rest" "$id" "" 2>/dev/null || [ "$(g rev-parse -q --verify "$rest")" = "$id" ] ||
+			g update-ref "refs/heads/kept/$(printf %.8s "$id")" "$id" || fail "git does not take $rest" ;;
+	stash)
+		g stash store -q -m "${rest:-from another place}" "$id" || fail "git does not keep a stash" ;;
 	unfinished)
 		if [ "$head" = "$rest" ] && g stash apply -q --index "$id"; then
 			continue
@@ -40,5 +47,8 @@ while read -r kind id rest; do
 	esac
 done <"$own/what"
 g for-each-ref --format='delete %(refname)' refs/agenity | g update-ref --stdin || fail "git does not end it"
-[ ! -f "$own/files.tar" ] || tar -xpf "$own/files.tar" --skip-old-files || fail "its files do not fit"
+lay() { [ ! -f "$own/$1" ] || { mkdir -p "$2" && tar -xpf "$own/$1" -C "$2" --skip-old-files; } || fail "its files do not fit"; }
+lay files.tar .
+lay home.tar "$2"
+lay notes.tar "$3"
 exit 0

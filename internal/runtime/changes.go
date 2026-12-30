@@ -228,7 +228,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 
 	run := []string{"/bin/sh", "-c", changesScript, "sh", what, r.ownPlace(info)}
 	if far != nil {
-		return r.inFarPlace(ctx, far, run, file, length, out)
+		return r.inFarPlace(ctx, far, append(run, farHome), file, length, out)
 	}
 	if contained {
 		seconds := strconv.FormatFloat(length.Seconds(), 'f', -1, 64)

@@ -48,6 +48,13 @@ terminal and the conversation of the agent too ([0007](0007-agents-call-home.md)
   archive once more. Where the branch has moved on by then, it lies in the stash, not over the newer work.
 - What looks like a key by its name (`.env`, `*.pem`, `.npmrc` and so on) or begins as one, is larger than 50 MB, or is a repository in this one stays in the old folder, and so does what `.gitignore` names. The agent reads these
   names in its briefing, and asks the person for a key that it needs. This list guards nothing any more. It only says what is better left where it is.
+- Branches, tags and stashes that no server has go along too, from a repository that the agent has alone. No branch that is there already is changed: then the other one is `kept/<commit>`.
+
+**A container that ends takes nothing with it.** That is so on the way back, and when another subscription goes on with the work of an agent in the cluster. There nothing is left behind, so nothing is chosen: also what
+`.gitignore` names, keys, repositories in the repository, what Claude Code noted for itself, and what lies beside the repository in the home come along, here in `.agenity/from-its-container`, because this home belongs to all.
+Only three things end with it: programs, `/tmp` and what begins with a dot in the home (settings and caches of programs), and folders that programs make again (`node_modules`, `.venv` and so on), which the agent reads by name.
+When it is more than 256 MB, or a submodule has work that no server has, or the Git server does not answer, the container stays, however long that is. It is tried again each minute. The person reads why once: at once when only
+the agent can change it, else after ten minutes. What a person chose is off then, and they can choose again.
 
 **5. Who moves by itself, and when.** Every agent that the cluster takes ([0027](0027-a-pod-gets-the-folder-of-its-account.md)), one after the other, helpers before their lead, when it is in no turn, has read
 all that came for it, its screen is quiet, and no program runs that it has started. One stays:
@@ -74,7 +81,7 @@ the count begins anew, and each time they read what became of it.
 An agent whose container ends gets a new one by itself, up to three times within an hour (`stands_still.go`). That holds for one that has moved too, but only from the moment its move has worked. In the
 minute before, its old place stands ready with all that it had, so it goes back there: a new container would begin from the branch. Its lead is told nothing then, because there is nothing to do.
 
-**8. The way back is the same way.** From the cluster the work goes to the Git server, the conversation is fetched over the line, and the agent goes on in a clone of its own. It needs room in the memory of this
+**8. The way back is the same way.** From the cluster the commits go to the Git server, all else and the conversation are fetched over the line (point 4), and the agent goes on in a clone of its own. It needs room in the memory of this
 installation. Who was moved back by a person stays.
 
 **9. The memory is counted where it is used.** An agent in the cluster is in no count of this installation (`noMemoryLocked`), and the settings say how many still share the one container.

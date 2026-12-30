@@ -924,7 +924,7 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	}
 	next := m.clones("next")
 	m.git1(next, "switch", "-qc", "agenity/ada", "origin/agenity/ada")
-	if err := m.r.laysHere(next, p.kept); err != nil {
+	if err := m.r.laysHere(next, t.TempDir(), p.kept); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.git1(next, "status", "--porcelain=v1"); got != "D old.go\nAM staged.go\n?? .env.example\n?? \"a name with\\nall in it\"" {
@@ -954,7 +954,7 @@ func TestTheWorkOfAnAgentIsSaved(t *testing.T) {
 	write(t, filepath.Join(later, "staged.go"), "package staged // and done\n")
 	m.git1(later, "add", "staged.go")
 	m.git1(later, "commit", "-qm", "newer")
-	if err := m.r.laysHere(later, p.kept); err != nil {
+	if err := m.r.laysHere(later, t.TempDir(), p.kept); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.git1(later, "status", "--porcelain=v1"); got != "" || m.git1(later, "show", "stash@{0}:staged.go") != "package staged // and more" {

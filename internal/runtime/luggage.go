@@ -65,6 +65,7 @@ type packed struct {
 	kept       *luggage // nil when there is nothing
 	head       string
 	unfinished bool     // something is in no commit
+	refs       bool     // branches, tags or stashes go along
 	left       []string // files that stay
 	made       []string // that programs make again
 }
@@ -112,6 +113,8 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 			p.head = value
 		case "unfinished":
 			p.unfinished = true
+		case "refs":
+			p.refs = true
 		}
 	}
 	p.left, p.made = namesIn(answer["left"]), namesIn(answer["made"])
@@ -204,8 +207,12 @@ func (r *Runtime) keepsOnly(now time.Time) {
 	}
 }
 
-// laysHere lays it into a clone of this installation, in which nobody works yet.
-func (r *Runtime) laysHere(dir string, k *luggage) error {
+// besideHere is for what an agent had in its home, in a container of its own: the home here belongs to all.
+const besideHere = ".agenity/from-its-container"
+
+// laysHere lays it into a clone of this installation, in which nobody works yet. notes is the folder of
+// Claude Code for what it notes there.
+func (r *Runtime) laysHere(dir, notes string, k *luggage) error {
 	if k == nil {
 		return nil
 	}
@@ -215,7 +222,7 @@ func (r *Runtime) laysHere(dir string, k *luggage) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", layScript, "sh", at)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", layScript, "sh", at, filepath.Join(dir, besideHere), notes)
 	words := &firstBytes{most: 2000}
 	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, io.Discard, words, 2*time.Second
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {

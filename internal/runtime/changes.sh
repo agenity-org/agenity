@@ -160,6 +160,15 @@ if [ "$1" = pack ]; then
 	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
 	differs --name-only -z --diff-filter=A "$base" -- >"$own/staged" 2>"$own/error" || fail
 	ours ls-files --others --exclude-standard -z >"$own/others" 2>"$own/error" || fail
+	[ "$ends" != ends ] || home=${3:-}
+	home=${home:-}
+	again='again() {
+		case ${1##*/} in
+		node_modules | bower_components | .venv | venv | __pycache__ | .*_cache | .cache | .tox | .gradle | .next | .nuxt | .svelte-kit | .turbo | .parcel-cache | .terraform) return 0 ;;
+		esac
+		[ -f "$1/CACHEDIR.TAG" ]
+	}
+	'
 	sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
 		for f do
 			into=$to
@@ -195,20 +204,74 @@ if [ "$1" = pack ]; then
 
 	# What git leaves out: the notes of Agenity always go along, and what programs make again never does.
 	ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>"$own/error" || fail
-	xargs -0 sh -c 'own=$1 ends=$2 && shift 2
+	xargs -0 sh -c "$again"'own=$1 ends=$2 && shift 2
 		for f do
 			into=left
-			name=${f%/} && name=${name##*/}
-			case $name in
-			.agenity) into=extra ;;
-			graphify-out) continue ;;
-			node_modules | bower_components | .venv | venv | __pycache__ | .*_cache | .cache | .tox | .gradle | .next | .nuxt | .svelte-kit | .turbo | .parcel-cache | .terraform) into=made ;;
-			.mcp.json) [ ! -L "$f" ] || continue ;;
+			[ "$ends" != ends ] || into=extra
+			case ${f%/} in
+			.agenity | */.agenity) into=extra ;;
+			graphify-out | */graphify-out) continue ;;
+			.mcp.json | */.mcp.json) [ ! -L "$f" ] || continue ;;
 			esac
-			[ ! -f "$f/CACHEDIR.TAG" ] || into=made
-			[ "$ends $into" != "ends left" ] || into=extra
+			! again "${f%/}" || into=made
 			printf "%s\0" "$f" >>"$own/$into"
 		done' sh "$own" "$ends" <"$own/ignored" 2>"$own/error" || fail
+
+	# Of a repository in this one git knows here only at which commit it is.
+	ours ls-files --stage 2>"$own/error" >"$own/stage" || fail
+	sed -n 's/^160000 [^	]*	//p' "$own/stage" >"$own/modules"
+	while IFS= read -r one; do
+		if [ ! -e "$one/.git" ]; then
+			continue
+		elif [ "$ends" != ends ]; then
+			printf '%s\0' "$one/" >>"$own/left" # nobody looks into it: its settings can name programs
+			continue
+		fi
+		{
+			git -C "$one" --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain || echo unknown
+			git -C "$one" --no-pager rev-list --max-count=1 HEAD --branches --tags --glob=refs/stash --not --remotes || echo unknown
+		} >"$own/in-it" 2>/dev/null </dev/null
+		[ ! -s "$own/in-it" ] || stays "$one is a repository of its own there, with work that no server has. The agent has to commit and push it first"
+	done <"$own/modules"
+
+	# What lies beside the repository in the home of an agent that is alone there. What begins with a dot is
+	# of its programs, but for the .env files.
+	: >"$own/home"
+	if [ -n "$home" ]; then
+		home=$(cd "$home" 2>"$own/error" && pwd -P) || fail
+		(
+			cd "$home" && eval "$again" && for one in * .env .env.*; do
+				[ -e "$one" ] || [ -L "$one" ] || continue
+				case $home/$one in "$top" | "$home/go" | "$home/*") continue ;; esac
+				if again "$one"; then printf '%s\0' "~/$one/" >>"$own/made"; else printf './%s\0' "$one"; fi
+			done
+		) >"$own/home" 2>"$own/error" || fail
+		[ -n "$notes" ] || notes=$home/.claude/projects/$(printf %s "$place" | sed 's/[^A-Za-z0-9]/-/g')/memory
+	fi
+
+	# The other branches, the tags and the stashes of a repository that is the agent's alone.
+	refs=
+	if [ "$alone" = alone ] && [ "$(cd "$dir" && pwd -P)" = "$common" ]; then
+		theirs rev-list --branches --tags --not --remotes ${head:+"$head"} >"$own/only" 2>"$own/error" || fail
+		theirs for-each-ref --format='%(objectname) %(refname) %(*objectname)' refs/heads refs/tags >"$own/refs" 2>"$own/error" || fail
+		theirs stash list --format='%H %gs' >"$own/stashes" 2>"$own/error" || fail
+		[ ! -s "$own/only" ] || awk 'NR == FNR { only[$1] = 1; next } ($1 in only) || ($3 in only) { print "ref", $1, $2 }' "$own/only" "$own/refs" >>"$own/pack/what"
+		awk '{ all[NR] = $0 } END { for (n = NR; n; n--) print "stash " all[n] }' "$own/stashes" >>"$own/pack/what"
+		[ ! -s "$own/pack/what" ] || refs=yes
+	fi
+
+	# So much may go along. A folder that stays only gives what git knows, and its notes.
+	size() { xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh 2>/dev/null; }
+	{
+		size <"$own/extra"
+		size <"$own/loose"
+		[ -z "$home" ] || (cd "$home" && size <"$own/home")
+	} | sort -rn >"$own/sizes"
+	too_much() {
+		stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.$2 The agent has to commit and push it, or delete what nobody needs"
+	}
+	kb=$(awk '{ s += $1 } END { printf "%d", s }' "$own/sizes")
+	[ "$kb" -le "$most" ] || too_much "$kb" " The most is in $(head -n 1 "$own/sizes" | cut -f 2- | sed 's/^\.\///')."
 
 	# Without a commit there is nothing to lay a difference on. Then the files go as they are.
 	commit() { ours -c user.name=Agenity -c user.email=agenity@localhost commit-tree "$@" 2>"$own/error" </dev/null; }
@@ -234,13 +297,12 @@ if [ "$1" = pack ]; then
 		echo "unfinished $id $head" >>"$own/pack/what"
 	fi
 
-	n=0
-	while read -r kind id rest; do
-		n=$((n + 1))
-		ours update-ref "refs/agenity/$n" "$id" 2>"$own/error" || fail
-	done <"$own/pack/what"
-	if [ "$n" != 0 ]; then
+	if [ -s "$own/pack/what" ]; then
+		awk '{ print "create refs/agenity/" NR, $2 }' "$own/pack/what" >"$own/create"
+		ours update-ref --stdin <"$own/create" 2>"$own/error" || fail
 		ours bundle create "$own/pack/bundle" --all ${head:+"^$head"} >/dev/null 2>"$own/error" || fail
+		kb=$(($(wc -c <"$own/pack/bundle") / 1024))
+		[ "$kb" -le "$most" ] || too_much "$kb" ""
 	fi
 	if [ -s "$own/extra" ]; then
 		: >"$own/there"
@@ -248,12 +310,16 @@ if [ "$1" = pack ]; then
 		COPYFILE_DISABLE=1 tar --null -cf "$own/pack/files.tar" -T "$own/there" 2>"$own/error" || fail
 	fi
 
+	[ ! -s "$own/home" ] || (cd "$home" && COPYFILE_DISABLE=1 tar --null -cf "$own/pack/home.tar" -T "$own/home") 2>"$own/error" || fail
+	[ -z "$notes" ] || [ ! -d "$notes" ] || (cd "$notes" && COPYFILE_DISABLE=1 tar -cf "$own/pack/notes.tar" .) 2>"$own/error" || fail
+
 	say "head $head"
 	[ -z "$unfinished" ] || say "unfinished"
+	[ -z "$refs" ] || say "refs"
 	give facts 9000
 	give left 20000
 	give made 20000
-	if [ "$n" != 0 ] || [ -s "$own/extra" ]; then
+	if [ -s "$own/pack/what" ] || [ -s "$own/extra" ] || [ -f "$own/pack/home.tar" ] || [ -f "$own/pack/notes.tar" ]; then
 		echo "tar 0 0"
 		tar -cf - -C "$own/pack" .
 	fi

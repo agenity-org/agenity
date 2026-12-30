@@ -83,7 +83,8 @@ type shift struct {
 	To    *wanted   `json:"to,omitempty"`  // a person chose this one, else it is the next with room; see continue_with.go
 	Run   *farRun   `json:"run,omitempty"` // the computer that was ordered for the next one, see moves.go
 
-	in string // the session in which it was told
+	in    string    // the session in which it was told
+	again time.Time // before that nobody tries again to save the work in its container, see savesFar
 }
 
 // took stands with an agent that goes on with the work of another one.
@@ -939,8 +940,12 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		r.mu.Unlock()
 		return // the next look takes another one
 	}
-	if along == nil && !r.savesFar(d, now) {
-		return
+	var saved time.Time // when the work in its container was, zero when there is none
+	if along == nil {
+		var ok bool
+		if saved, ok = r.savesFar(d, now); !ok {
+			return
+		}
 	}
 	session, release, ok := r.holds(d)
 	if !ok {
@@ -949,7 +954,8 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	}
 	r.mu.Lock()
 	name := d.spec.Name
-	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) {
+	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) ||
+		!saved.IsZero() && r.quietLocked(d, time.Now()) < time.Since(saved) {
 		r.mu.Unlock()
 		release()
 		r.drops(along)

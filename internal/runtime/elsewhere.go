@@ -690,7 +690,7 @@ if [ -n "$AGENITY_REPOSITORY" ]; then
   cd "$work" || exit 1
   git switch -q "$AGENITY_BRANCH" 2>/dev/null || git switch -q -c "$AGENITY_BRANCH" || fail "The branch $AGENITY_BRANCH could not be made."
   curl -fsS --retry 3 "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
-  [ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar || fail "What the agent had in no commit is kept in Agenity."
+  [ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar ~ ~/.claude/projects/"$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"/memory || fail "What the agent had in no commit is kept in Agenity."
   rm -f ~/.local/luggage.tar
 else
   mkdir -p "$work" && cd "$work" || exit 1
@@ -801,7 +801,8 @@ func (run *farRun) briefing() string {
 	if run.brings == nil {
 		return ""
 	}
-	return " What was in no commit when this work left its last place lies in your folder, in no commit as before. When your branch had moved on by then, it is in `git stash list`."
+	return " What was in no commit when this work left its last place lies in your folder, in no commit as before. When your branch had moved on by then, it is in `git stash list`. " +
+		"A branch that was only there is here too, as `kept/...` where its name was taken."
 }
 
 // Home answers what the containers ask over their lines. tools is the tool server, which knows
