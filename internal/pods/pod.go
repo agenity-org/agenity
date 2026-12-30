@@ -25,6 +25,7 @@ type (
 			Labels            map[string]string `json:"labels"`
 			Annotations       map[string]string `json:"annotations"`
 			DeletionTimestamp *time.Time        `json:"deletionTimestamp"`
+			Grace             int64             `json:"deletionGracePeriodSeconds"`
 		} `json:"metadata"`
 		Spec struct {
 			Containers []struct {
@@ -238,6 +239,8 @@ var why = map[string]string{
 	"RunContainerError":          "The cluster cannot start the container.",
 }
 
+const wentAway = "The computer of the cluster went away with it."
+
 // status is what a Pod says about its program.
 func (p *pod) status() places.Status {
 	s := places.Status{ID: p.Metadata.Labels[labelOrder], Name: p.Metadata.Annotations[noteName], State: places.Waiting, Runs: 1}
@@ -268,7 +271,7 @@ func (p *pod) status() places.Status {
 	case p.Status.Phase == "Failed":
 		switch {
 		case moved:
-			s.State, s.Reason = places.Gone, "The computer of the cluster went away with it."
+			s.State, s.Reason = places.Gone, wentAway
 		case p.Status.Reason == "DeadlineExceeded":
 			s.State, s.Reason = places.Stopped, "Its time was up."
 		case in.Terminated != nil && in.Terminated.Reason == "OOMKilled":

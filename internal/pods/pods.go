@@ -48,6 +48,7 @@ type Settings struct {
 	AccountClass string // the storage class, "" for that of the cluster
 	AccountSize  string
 	Keep         time.Duration // how long a Pod that ended is still there, for whoever asks why
+	Late         time.Duration // how long after its time a Pod that has to go may still be there
 	Say          func(format string, args ...any)
 }
 
@@ -71,11 +72,12 @@ type entry struct {
 	last   string    // that it wrote, see pod.last
 	pod    string    // its name, "" when it is not there any more
 	over   time.Time // when it was seen to be over
+	goes   bool      // it has to go, and somebody looks whether it does
 }
 
 // New makes one that knows nothing yet. Run fills it.
 func New(c *Cluster, s Settings) *Pods {
-	s.Keep = cmp.Or(s.Keep, 10*time.Minute)
+	s.Keep, s.Late = cmp.Or(s.Keep, 10*time.Minute), cmp.Or(s.Late, 15*time.Second)
 	if s.Say == nil {
 		s.Say = func(string, ...any) {}
 	}
@@ -202,7 +204,28 @@ func (p *Pods) takeLocked(one *pod) (id string) {
 	if e.status = s; s.State.Over() {
 		e.over = time.Now()
 	}
+	if s.State == places.Stopping && !e.goes {
+		e.goes = true
+		time.AfterFunc(time.Duration(one.Metadata.Grace)*time.Second+p.Late, func() { p.late(s.ID, e) })
+	}
 	return s.ID
+}
+
+// late: the time that a Pod had to end is over, and it is still there. Only its computer can say that
+// it has ended, and that one does not answer. The cluster keeps such a Pod until the computer is back
+// or somebody takes it out of the cluster, which can be never, so here it is over. Should its program
+// still run there, nobody listens to it any more: Agenity lets in only the container of its last order.
+func (p *Pods) late(id string, e *entry) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.known[id] != e || e.status.State != places.Stopping {
+		return
+	}
+	e.status.State, e.status.Reason, e.over = places.Gone, wentAway, time.Now()
+	if p.stopped[id] {
+		e.status.State, e.status.Reason = places.Stopped, ""
+	}
+	p.changedLocked()
 }
 
 // awayLocked: the Pod is not there any more.

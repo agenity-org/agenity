@@ -235,8 +235,10 @@ In the installation's own cluster nobody has to do that. When the container of a
 node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
 reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
 memory was used up (`OOMKilled`), the person and the agent read that with the size of the container, and the agent reads not to run that step
-again as it was. At a program that a signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered
-by itself; when a person starts the agent there again, it reads the same.
+again as it was. When a computer dies, only that computer could say that its Pods have ended, so the cluster keeps them as `Terminating`. The
+program that creates Pods counts one as gone 15 seconds after its time to end is over (`late` in `internal/pods/pods.go`). At a program that a
+signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
+agent there again, it reads the same.
 
 A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
 last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is
