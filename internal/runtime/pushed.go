@@ -17,7 +17,7 @@ import (
 // ReposInWork are the repositories in which agents work now.
 func (r *Runtime) ReposInWork() (all []string) {
 	for _, one := range r.runningAgents() {
-		if repo := r.repoOf(one.Name); repo != "" && !slices.Contains(all, repo) {
+		if repo := r.repoNamed(one.Name); repo != "" && !slices.Contains(all, repo) {
 			all = append(all, repo)
 		}
 	}
@@ -37,7 +37,7 @@ func (r *Runtime) runningAgents() (all []*SessionInfo) {
 	return all
 }
 
-func (r *Runtime) repoOf(name string) string {
+func (r *Runtime) repoNamed(name string) string {
 	is, known := r.Standing(name)
 	if !known {
 		return ""

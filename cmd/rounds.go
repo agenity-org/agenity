@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -85,7 +86,8 @@ func (g roundGit) Fetch(ctx context.Context, repo, into string, branches ...stri
 	return g.rt.FetchBranches(ctx, repo, into, branches...)
 }
 
-// roundLog writes what happened to a ticket to the events of the runtime.
+// roundLog writes how a round ended to the events of the runtime, with its words, and to the one
+// log of the project, without them. A round that Agenity could not run says nothing about the work.
 type roundLog struct{ rt *runtime.Runtime }
 
 func (l roundLog) Event(e delivery.Event) {
@@ -97,4 +99,11 @@ func (l roundLog) Event(e delivery.Event) {
 		meta["ticket"] = e.Ticket
 	}
 	l.rt.RecordEvent(runtime.Event{Kind: e.Kind, Actor: e.Agent, Body: e.Words, Meta: meta})
+	switch e.Kind {
+	case "round." + delivery.Green:
+		l.rt.Checked(e.Agent, e.Repo, e.Ticket, "")
+	case "round." + delivery.Red:
+		step, _ := e.Facts["step"].(string)
+		l.rt.Checked(e.Agent, e.Repo, e.Ticket, cmp.Or(step, "check"))
+	}
 }
