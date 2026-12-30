@@ -16,8 +16,10 @@ export const setItself = (now) => { is = now || null; };
 /** What it does, in words for the person. */
 export const stateOf = (s) => (s.state === 'off' ? `It cannot answer now: ${s.why}`
   : { works: 'It answers at the moment', starts: 'It is starting' }[s.state] ?? 'Ready');
+/** The word for a model that nobody has put to the questions of docs/adr/0019 yet. */
+export const UNTRIED = 'not tried yet for this';
 /** On what it runs: its program, its model, and the subscription or the source of the model. */
-export const onWhat = (s) => runsOn(s) || 'Above all your projects';
+export const onWhat = (s) => [runsOn(s) || 'Above all your projects', s.untried && UNTRIED].filter(Boolean).join(' · ');
 /** How much of its subscription is used, '' when nobody knows. */
 export const usedOf = (s) => (s.used == null ? '' : `${Math.round(s.used)}% used`);
 /** The same, with when it is fresh again. */

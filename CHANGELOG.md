@@ -8,6 +8,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 - **You see Agenity itself among your agents, and choose its model.** It stands first under "Agents", with what it runs on and how much of that subscription is used. A click shows its terminal, and what you type there reaches it as your message. "Change the model" offers the models of your Claude subscription and those that cost per use, with about what an answer costs. Your choice counts from your next message on, and the conversation goes on.
 
+- **Agenity itself is there with any model that you connect.** Until now it needed a Claude subscription or a model that its source had marked for it. Now, without a subscription, the first model that you have connected answers, and you can choose another one. Beside a model that we have not tested with Agenity you read "not tried yet for this".
+
 ### Changed
 
 - **You hear the first word of an answer about a second sooner.** The page waited until a whole piece of the sound had arrived. Now it plays a natural voice while the service still makes the rest, as long as you hear it at its own speed.

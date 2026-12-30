@@ -57,8 +57,8 @@ func TestThePersonChoosesTheModelOfAgenityItself(t *testing.T) {
 	p, me := newPlace(t), Caller{ID: itselfID, Name: Itself}
 	r, begun := choosing(t, p, nil)
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
-	if got := p.lastStart(); got != usualModel {
-		t.Fatalf("without a choice it runs on %q, want %q", got, usualModel)
+	if got := p.lastStart(); got != usualModel || r.ItselfUntried() {
+		t.Fatalf("without a choice it runs on %q, want %q, untried: %v", got, usualModel, r.ItselfUntried())
 	}
 	marked := func() (all []string) {
 		for _, o := range r.ItselfOptions() {
@@ -202,6 +202,9 @@ func TestThePersonChoosesAModelPaidByUse(t *testing.T) {
 	if program, model, on := r.ItselfOn(); program != "" || model != "Quick" || on != "House" {
 		t.Errorf("the page says that it runs on %q %q %q", program, model, on)
 	}
+	if !r.ItselfUntried() {
+		t.Error("the page does not say that nobody has tried this model")
+	}
 
 	// It fails. The subscription answers the same, and the person reads which one does.
 	r.HearsItself(Heard{Text: "three"})
@@ -257,9 +260,6 @@ func TestAChosenModelFailsAndNothingElseIsThere(t *testing.T) {
 	fails := errors.New("it answered 500")
 	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
 		Instead: func(context.Context, string) (string, error) { return "Hello.", fails }}
-	if r.HasItself() {
-		t.Error("it is here before a model is chosen, and none is marked")
-	}
 	chooses(t, r, "", "house/quick")
 	if !r.HasItself() {
 		t.Error("a model is chosen, and it is not here")

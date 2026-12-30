@@ -62,7 +62,7 @@
       <p><b>{onWhat(is)}</b> <span class:off={is.state === 'off'}>{nowOf(is)}</span></p>
       <button type="button" onclick={() => askModel()}>Change the model</button>
     {:else}
-      <p><span>Agenity itself is not here now. It needs a subscription that it can run on.</span></p>
+      <p><span>Agenity itself is not here now. It needs a subscription or a source of models that it can run on.</span></p>
     {/if}
   </div>
   {#if is?.paid}

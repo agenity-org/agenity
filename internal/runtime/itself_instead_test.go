@@ -200,18 +200,24 @@ func TestTheOtherModelAnswersWhenTheNextStartFails(t *testing.T) {
 	}
 }
 
-// Without a subscription at all Agenity itself is here on the other model, but only on one that is
-// marked for it. When the installation brings that model, nobody has to go through the setup first: a
-// Git account can be missing for long, and the person has somebody to ask all the same.
+// Without a subscription at all Agenity itself is here on the other model: on one that is marked for
+// it, else on the first one, and then the person reads that nobody has tried it. When the installation
+// brings that model, nobody has to go through the setup first: a Git account can be missing for long,
+// and the person has somebody to ask all the same.
 func TestAgenityItselfWithoutASubscription(t *testing.T) {
+	const quick, big = "Quick, which is paid by use.", "big, which is paid by use. Nobody has tried it for this yet."
 	for name, c := range map[string]struct {
-		speaks         string
-		finished, here bool
-	}{"a model is marked": {", speaks: true", true, true}, "none is": {"", true, false},
-		"a model is marked and the setup is open": {", speaks: true", false, true}, "none is and the setup is open": {"", false, false}} {
+		speaks, on string
+		finished   bool
+	}{"a model is marked": {", speaks: true", quick, true}, "none is": {"", big, true},
+		"a model is marked and the setup is open": {", speaks: true", quick, false}, "none is and the setup is open": {"", big, false}} {
 		t.Run(name, func(t *testing.T) {
 			openModels(t, c.speaks)
-			r := newPlace(t).daemon()
+			p := newPlace(t)
+			if err := os.RemoveAll(filepath.Join(p.state, accountsFolder)); err != nil {
+				t.Fatal(err)
+			}
+			r := p.daemon()
 			loop(t, r)
 			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
 				t.Fatal(err)
@@ -219,22 +225,79 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
 				Instead: func(context.Context, string) (string, error) { return "Hello.", nil }}
 			r.keepItself()
-			if r.HasItself() != c.here {
-				t.Fatalf("Agenity itself is here: %v", !c.here)
+			if !r.HasItself() {
+				t.Fatal("Agenity itself is not here")
 			}
 			r.HearsItself(Heard{Text: "Hello?"})
-			if !c.here {
-				if got := inbox(r); len(got) != 0 {
-					t.Errorf("a model that nobody marked says %q", got)
-				}
-				return
-			}
 			until(t, "it answers", func() bool {
-				return slices.Equal(inbox(r), []string{"[note] No subscription is connected that I can run on. For now I answer on Quick, which is paid by use.", "Hello."})
+				return slices.Equal(inbox(r), []string{"[note] No subscription is connected that I can run on. For now I answer on " + c.on, "Hello."})
 			})
+			if chosen := slices.DeleteFunc(r.ItselfOptions(), func(o ItselfOption) bool { return !o.Chosen || !o.Usual }); len(chosen) != 1 || !strings.HasPrefix(c.on, chosen[0].Name) {
+				t.Errorf("the page shows as chosen %+v", chosen)
+			}
 			if _, runs, why := r.ItselfState(); !runs || why != "" {
 				t.Errorf("the page says that it does not run: %q", why)
 			}
 		})
+	}
+}
+
+// Some models cannot use tools, and their source refuses the call. Then the next one hears the same,
+// and the first one is not asked again. When none is left, the person reads the reason.
+func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
+	openModels(t, "")
+	r := newPlace(t).daemon()
+	loop(t, r)
+	finished := true
+	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	refuse, asked := map[string]bool{"big": true}, make(chan string, 9)
+	r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
+		Instead: func(_ context.Context, heard string) (string, error) {
+			on, err := r.InsteadCall()
+			if err != nil {
+				return "", err
+			}
+			asked <- on.Model.ID + " " + heard
+			if refuse[on.Model.ID] {
+				return "", &Refusal{Status: 400, Said: "tools are not supported"}
+			}
+			return "Hello.", nil
+		}}
+	says := func(n int, want string) {
+		t.Helper()
+		r.HearsItself(Heard{Text: "Hello?"})
+		until(t, "the person reads "+want, func() bool { r.keepItself(); all := inbox(r); return len(all) == n && all[n-1] == want && !r.ItselfWorks() })
+	}
+	says(3, "Hello.") // two notes, for each of them answers for the first time
+	says(4, "Hello.")
+	for _, want := range []string{"big", "quick", "quick"} {
+		if got := <-asked; got != want+" [the person] Hello?" {
+			t.Errorf("asked is %q, want %q", got, want)
+		}
+	}
+	refuse["quick"] = true
+	says(5, "[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: it answered 400: tools are not supported")
+}
+
+// A subscription that is connected and full is no reason to spend money on a model that nobody has
+// chosen or marked.
+func TestAnUnmarkedModelIsNotAskedBesideASubscription(t *testing.T) {
+	openModels(t, "")
+	r := itselfAt(t, newPlace(t))
+	r.itself.mu.Lock()
+	r.itself.hooks.Instead = func(context.Context, string) (string, error) { return "Hello.", nil }
+	r.itself.mu.Unlock()
+	if r.canInstead() {
+		t.Error("a model that nobody has chosen could answer")
+	}
+	for _, o := range r.ItselfOptions() {
+		if o.Usual != (o.Model == usualModel) {
+			t.Errorf("%s is the usual one: %v", o.Model, o.Usual)
+		}
+		if want := !slices.Contains([]string{usualModel, "claude-haiku-5-5"}, o.Model); o.Untried != want {
+			t.Errorf("%s was never tried for this: %v, want %v", o.Model, o.Untried, want)
+		}
 	}
 }

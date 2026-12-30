@@ -49,7 +49,9 @@ writes down which servers still connect before the hook runs, so the first reque
 source marks it (`speaks: true`). No second program runs for that: the daemon asks the model itself, with the same instructions, the same four tools and one message at a time
 (`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
 The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason
-within seconds. An installation can bring such a model with its key. Then Agenity itself is there from the first look on, also while the setup still asks for something else, such as a Git account. We have not yet put the questions below to a model of this kind.
+within seconds. Where no subscription is connected at all and no source marks a model, the first model that can be asked answers, for else the person would have nobody to speak with. The person reads that nobody has tried it for this.
+Some models cannot use tools, and the register does not know which: when a source refuses the call, the next model of the list hears the same. Beside a subscription, also a full one, a model that nobody has marked or chosen
+is never asked. An installation can bring such a model with its key. Then Agenity itself is there from the first look on, also while the setup still asks for something else, such as a Git account. We have not yet put the questions below to a model of this kind.
 
 **10. A person sees its work, and types nothing into its terminal.** It stands first among the agents, with what it runs on, what it does and how much of its subscription is used, and with a menu like theirs:
 terminal, chat, another model, start again (`internal/runtimehttp/itself_seen.go`). It cannot be stopped or deleted there, for the page would have nobody left to speak with and no way back.
@@ -61,7 +63,7 @@ of the person. The program holds to that itself, whatever a page sends (`typeInt
 (9,000 tokens in and 300 out, `internal/runtime/itself_choice.go`). A plan that its maker sells only for some programs is not among them. The choice is stored with the setup, the last one counts. An answer that is on its way ends
 on the model on which it began. The next message begins a new conversation on the new one, with the last messages, as in point 7. A model that is paid by use answers as in point 9, without a program. So there is no terminal, and what it hears,
 uses and says stands in that pane as text: the last 200 steps, stored nowhere. When a chosen one gives no answer, the subscription, or else another model as in point 9, answers for ten minutes, and the person reads which one and why.
-We have put the questions below to two models only. No other one is forbidden.
+We have put the questions below to two models only (`tried: true` in the register). No other one is forbidden, but the page says "not tried yet for this" beside each of them.
 
 ## What we measured
 

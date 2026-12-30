@@ -228,7 +228,7 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await expect(rows).toContainText(/\[the person,[^\]]*\] Good evening/, soon);
   await page.screenshot({ path: info.outputPath('itself-real-screen.png') });
   await screen.getByRole('button', { name: 'Change the model' }).click();
-  await page.getByRole('radio', { name: 'claude-opus-5-6' }).check();
+  await page.getByRole('radio', { name: /claude-opus-5-6/ }).check();
   await page.getByRole('button', { name: 'Use this model' }).click();
   await expect(rows).toContainText('I run on claude-opus-5-6', soon);
   await expect(page.getByTestId('agent-itself')).toContainText('claude-opus-5-6');
@@ -276,5 +276,7 @@ models:
   await expect(page.getByTestId('message').last()).toContainText('I hear you.', soon);
   expect(asked.at(-1)).toMatchObject({ model: 'quick' });
   expect(asked.at(-1)!.messages.at(-1)!.content).toContain('Good morning');
+  const now = (await (await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`)).json()).itself;
+  expect(now).toMatchObject({ model: 'Quick', account: 'Our models', paid: true, untried: true });
   await page.screenshot({ path: info.outputPath('itself-of-the-installation.png') });
 });

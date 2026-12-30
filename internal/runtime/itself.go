@@ -749,23 +749,29 @@ func (r *Runtime) ItselfOn() (program, model, account string) {
 		s, _ := r.insteadModel()
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
 	}
-	r.mu.Lock()
-	d, on := r.desired[itselfID], ""
-	if d != nil {
-		program, model, on = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
-	}
-	r.mu.Unlock()
-	r.itself.mu.Lock()
-	runs, anew := r.itself.hooks.Runs, r.itself.anew
-	r.itself.mu.Unlock()
-	if (d == nil || anew) && runs != nil { // on this it is about to start
-		program, model, _ = runs()
-	}
+	program, model, on := r.itselfRunsOn()
 	if p, ok := register.Current().Program(program); ok {
 		program = cmp.Or(p.Name, program)
 	}
 	if on != "" {
 		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
+	}
+	return program, model, account
+}
+
+// itselfRunsOn is the same as the register has it, for its program: what runs or is about to start.
+func (r *Runtime) itselfRunsOn() (program, model, account string) {
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d != nil {
+		program, model, account = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
+	}
+	r.mu.Unlock()
+	r.itself.mu.Lock()
+	runs, anew := r.itself.hooks.Runs, r.itself.anew
+	r.itself.mu.Unlock()
+	if (d == nil || anew) && runs != nil {
+		program, model, _ = runs()
 	}
 	return program, model, account
 }
