@@ -58,6 +58,8 @@ func (l *someLog) has() (words []string) {
 			said += fmt.Sprintf(" to %s because %s", d.To, d.Why)
 		case ledger.LimitReached:
 			said += fmt.Sprintf(" until then %v", !d.Until.IsZero())
+		case ledger.RoundRed:
+			said += " at " + d.How
 		}
 		words = append(words, said)
 	}
@@ -238,4 +240,9 @@ func TestTheLogOfAHandOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, "it has it already", log.has())
+
+	h.r.Checked("lead", thePageOfAnn, 7, "walk")
+	h.r.Checked("lead", thePageOfAnn, 7, "")
+	h.r.Checked("gone", thePageOfAnn, 0, "")
+	expect(t, "three pushes are checked", log.has(), "#0 round.green by gone", "#7 round.green by lead", "#7 round.red by lead at walk")
 }

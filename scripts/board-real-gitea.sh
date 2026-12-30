@@ -69,6 +69,7 @@ api POST /user/repos '{"name":"no-issues","private":true}'
 api PATCH /repos/ada/no-issues '{"has_issues":false}'
 api POST /user/repos '{"name":"shared","private":true,"auto_init":true,"default_branch":"main"}'
 api PUT /repos/ada/shared/collaborators/ben '{"permission":"read"}'
+api POST /user/repos '{"name":"log","private":true,"auto_init":true,"default_branch":"main"}'
 echo "Gitea says: $(curl -fsS "http://127.0.0.1:$port/api/v1/version")"
 
 AGENITY_TEST_GITEA="http://127.0.0.1:$port" AGENITY_TEST_GITEA_TOKEN="$writes" AGENITY_TEST_GITEA_READS="$reads" AGENITY_TEST_GITEA_PASSWORD="$password" AGENITY_TEST_GITEA_GUEST="$guest" \
