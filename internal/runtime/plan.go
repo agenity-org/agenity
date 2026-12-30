@@ -244,12 +244,40 @@ func (d *desired) limitsOfBefore() {
 	d.plan = &p
 }
 
+// holdsNow lets a plan hold that waits as a whole for a yes, as far as it stays inside what the person
+// has set. An Agenity before asked for each plan, and who is not asked first any more (Setup.AskFirst)
+// has nothing to say yes to: the lead would wait while its briefing says that it never does. most is
+// how many helpers it may have. It is told when it goes on, see goOn. One that is not told keeps its
+// plan as it is: a person starts it and says what comes now, or it reads of the plan in what it
+// takes over. What it proposes then holds at once.
+func (d *desired) holdsNow(most int) {
+	if d.plan == nil || d.plan.State != PlanWaits || d.plan.partly() || d.work.Cut == nil {
+		return
+	}
+	p := *d.plan
+	p.At, p.Heard, p.Before, p.Together = time.Now().UTC(), time.Time{}, nil, min(p.Together, most)
+	p = d.inside(p)
+	d.plan, d.spec.StatSheet.TokenBudgetUSD = &p, d.moneyOf(p)
+	c := *d.work.Cut
+	c.Holds, d.work.Cut = true, &c
+}
+
+// heldNow is what the person reads of that.
+func (p *Plan) heldNow() string {
+	const own = " If something should be different, say so here. If you want to be asked first, tick \"Ask me before bigger work\" in the settings under All agents."
+	if p.partly() {
+		return "The plan that waited for your yes holds now, as far as it stays inside what you have set: " + p.Before.limits() + ". The rest of it waits for your yes." + own
+	}
+	return "The plan that waited for your yes holds now, because it stays inside what you have set: " + p.limits() + "." + own
+}
+
 // used is what a lead and all below it have used.
 func (d *desired) used() float64 { return d.spent.USD + d.below.USD }
 
 // withLead are the agents of a plan, the lead first.
 func (d *desired) withLead(p Plan) []PlannedAgent {
-	return append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: d.runsOn}}, p.Agents...)
+	runsOn := cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier) // before it is started again only the second one is known
+	return append([]PlannedAgent{{Program: d.spec.AgentSlug, Model: runsOn}}, p.Agents...)
 }
 
 // takesMoney is the source of the model of an agent, and whether each call there costs something

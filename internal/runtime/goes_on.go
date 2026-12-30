@@ -41,6 +41,7 @@ type cut struct {
 	Unread []string  `json:"unread,omitempty"`
 	Own    bool      `json:"own,omitempty"`   // only its own program had ended
 	Older  bool      `json:"older,omitempty"` // an Agenity that ran before did not note what it did
+	Holds  bool      `json:"holds,omitempty"` // its plan waited for a yes until then, see holdsNow
 }
 
 const (
@@ -410,6 +411,8 @@ type open struct {
 
 	agents []agentNow // of a lead
 	board  []TicketNow
+	plan   *Plan
+	asks   bool // the person wants to be asked first, see Setup.AskFirst
 }
 
 // agentNow is one of the agents of a lead.
@@ -429,7 +432,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	hooks, again := r.workHooks, d.work.Again
 	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
-	o.leads = is.Leads()
+	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed {
@@ -458,7 +461,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	r.mu.Unlock()
 	o.cut.Mid = o.cut.Mid || halt != nil // what it was asked last was refused, and now it would not be
 	o.unanswered = o.unanswered && o.order.ID != again
-	tell := o.cut.Mid || o.unanswered || len(o.unread) > 0
+	tell := o.cut.Mid || o.cut.Holds || o.unanswered || len(o.unread) > 0
 
 	if sees := o.leads && !o.cut.Own; sees || o.cut.Older && !tell {
 		board, err := r.ticketsNow(ctx, hooks, is)
@@ -680,6 +683,9 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 		r.mu.Unlock()
 		return
 	}
+	if o.cut.Holds && o.plan != nil {
+		r.tellPerson(d, o.plan.heldNow())
+	}
 	r.RecordEvent(Event{Kind: "work_goes_on", Actor: "runtime", Body: fmt.Sprintf("agent %q was told to go on with its work", info.Name), Meta: map[string]any{"name": info.Name}})
 }
 
@@ -729,12 +735,17 @@ func (o open) text() string {
 		b.WriteString("Your last order has no result yet. Go on where you stopped.")
 	case len(o.unread) > 0:
 		b.WriteString("There are messages that you have not read. Read them, and go on where you stopped.")
+	case o.waits():
+		b.WriteString("You were in the middle of nothing, and your plan waits for the answer of the person.")
 	case o.leads:
 		b.WriteString("You were in the middle of nothing, but the work of your project is not done. See to it that it goes on.")
 	default:
 		b.WriteString("Your ticket is open. Go on where you stopped.")
 	}
 	b.WriteString("\n\n")
+	if o.cut.Holds && o.plan != nil {
+		o.planText(&b)
+	}
 	if !o.knows {
 		b.WriteString("Your program could not keep its conversation, so you know nothing of what you did before. Below stands what Agenity knows of it.\n\n")
 	}
@@ -771,14 +782,30 @@ func (o open) text() string {
 	}
 	b.WriteString("Do not do again what is done. ")
 	switch {
-	case o.leads:
+	case o.waits(), o.leads && o.asks:
 		b.WriteString("When you wait for an answer of the person, go on waiting: end your turn.")
+	case o.leads:
+		b.WriteString("What needs an answer of the person waits on. Do all else, and end your turn when nothing else is open.")
 	case o.order != nil && !IsPerson(o.order.From) && o.order.From != Itself:
 		fmt.Fprintf(&b, "When nothing of it is open any more, say so to `%s` in one sentence and end your turn.", o.order.From)
 	default:
 		b.WriteString("When nothing of it is open any more, end your turn.")
 	}
 	return b.String()
+}
+
+// waits says whether the whole plan of a lead waits for a yes.
+func (o open) waits() bool { return o.plan != nil && o.plan.State == PlanWaits && !o.plan.partly() }
+
+// planText is for a lead whose plan waited until now.
+func (o open) planText(b *strings.Builder) {
+	b.WriteString("## Your plan\n\nIt waited for the yes of the person. ")
+	if o.plan.partly() {
+		b.WriteString("So much of it holds now, without one: " + o.plan.Before.limits() + ". The rest is more than they have set and still waits. ")
+	} else {
+		b.WriteString("It needs none any more and holds now: " + o.plan.limits() + ". ")
+	}
+	b.WriteString("The person reads the same. Begin with it in this turn. What they have said to it counts more: a no or a smaller number you note first, with `agenity.plan_answered`.\n\n")
 }
 
 // quoted is a message that an agent got, word for word up to a length.
