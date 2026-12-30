@@ -74,7 +74,7 @@ shows that the rules hold for such questions, not that they hold for every one.
 The message box has two buttons. The **microphone** speaks with the agent of the open chat and waits as long as that one thinks. The **sound wave** speaks with Agenity itself, from every chat. It is the same conversation as the chat with it: what is said stands there, and nothing is decided on another way. Only the page behaves differently:
 
 - **A sentence ends sooner**, after 0.6 to 1 second of silence instead of 1.3.
-- **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it starts only then.
+- **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it listens only until the first word is heard, and again from the interruption on. Who speaks before the first word gets the answer when they have finished.
 - **Nobody is cut off.** An answer that comes while the person speaks is read when they have finished.
 - **It goes on with whom Agenity connects.** After its last words the lead or another agent has the microphone, with a voice of its own, and one button leads back.
 

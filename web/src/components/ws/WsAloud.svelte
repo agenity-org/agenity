@@ -31,6 +31,8 @@
   let words = $state(""); // what the person says, or has said last
   let unsent = $state("");
   let reads = $state(""); // who is read out at the moment
+  let sounds = $state(false); // and is heard: a voice can take a while to begin
+  let instead = $state(""); // why another voice reads than the chosen one
   let trouble = $state("");
   let rests = $state(false); // nobody has spoken for a while
   let microphone = $state(""); // its name, "" while the page does not hear it itself
@@ -44,10 +46,15 @@
   let button = $state();
   const can = $derived({ listen: !!ways?.canListen(language), read: !!ways?.canRead(language) });
   let run = 0; // counts the conversations: what comes late belongs to an old one
-  let stopEar = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
+  let stopEar = null, stopNotices = null, voice = null, line = [], known = null, quietNews = () => {}, poll;
   let talks = false; // the person is in the middle of a sentence: nobody speaks into it
+  let begun = false; // the person has heard the first of what is read
   let next = "", goes; // with whom it goes on after the last words of Agenity
   const above = $derived(itself()?.name);
+  /** Who speaks into what is read is heard. */
+  const canInterrupt = () => aloud.live && !hold && can.listen && !aloud.muted && !trouble && ways.interrupts(language);
+  /** Whether it listens on while something is read. A browser would write it down, so it does only until the chosen voice is heard. */
+  const listensOn = () => canInterrupt() && (!!ways.hears(language) || (!begun && !!ways.reads(language)));
 
   onMount(() => {
     language = spokenLanguage().now;
@@ -90,7 +97,7 @@
   }
   function stop() {
     run++;
-    aloud.agent = reads = microphone = ""; line = []; held = null;
+    aloud.agent = reads = microphone = ""; line = []; held = null; sounds = false;
     aloud.live = aloud.muted = thinks = false; next = ""; clearTimeout(goes);
     quietNews(); clearInterval(poll);
     deaf(); voice?.stop(); voice = null;
@@ -111,39 +118,51 @@
     if (!aloud.agent) return;
     aloud.muted = !aloud.muted;
     trouble = note = "";
-    if (!aloud.muted) return voice ? undefined : hear();
+    if (!aloud.muted) return attend();
     held = null; deaf(); hearing = ""; level = 0;
     readOut(); // what waited until the person had finished
   }
 
   function hear() {
-    if (!aloud.agent || !can.listen || stopEar || voice || aloud.muted || (hold && !held)) return;
+    if (!aloud.agent || !can.listen || stopEar || aloud.muted || (hold && !held) || (voice && !listensOn())) return;
     const mine = held; // null when nothing is held
     rests = false; hearing = "";
     stopEar = ways.listen({
       language,
       whole: hold,
       live: aloud.live,
-      over: () => !!voice,
-      onWords: (w) => { talks = true; if (held === mine) words = [...(mine?.parts ?? []), w].join(" "); },
+      over: () => sounds,
+      onWords: (w) => { talks = true; interrupted(); if (held === mine) words = [...(mine?.parts ?? []), w].join(" "); },
       onSaid: (w) => { talks = false; note = ""; if (mine) mine.parts.push(w); else { send(w); readOut(); } },
-      onListener: (name) => { listener = name; },
+      // When another one takes over, what the person was saying is lost, and nobody waits for its end.
+      onListener: (name) => { listener = name; if (stopEar) { talks = false; queueMicrotask(readOut); } },
       onState: (s) => {
         hearing = s; talks = s === "hears";
-        if (talks && voice) quiet(); else if (s === "listens") readOut();
+        if (talks) interrupted(); else if (s === "listens") readOut();
       },
       onMicrophone: (name) => { microphone = name || "the microphone"; },
       onLevel: (l) => { level = l; },
       onNote: (w) => { hearing = ""; note = w; },
       onQuiet: () => { talks = false; if (mine) release(); else { stopEar = null; rests = true; } },
-      onTrouble: (why) => { talks = false; trouble = why; if (mine) release(); else stopEar = null; },
+      onTrouble: (why) => { talks = false; trouble = why; if (mine) release(); else { stopEar = null; queueMicrotask(readOut); } },
     });
   }
+  /** The first of what is read is heard now, so a browser does not listen any more. It only notices that somebody speaks. */
+  function mind() {
+    if (ways.hears(language)) return;
+    stopEar?.(); stopEar = null;
+    // Not before: it first measures how loud the voice is in the microphone.
+    if (canInterrupt()) stopNotices ??= ways.notices(quiet);
+  }
+  /** Listens again, also in the middle of what is read. */
+  function attend() { hear(); if (voice && begun) mind(); }
+  /** Who speaks before a word was heard gets the answer when they have finished. */
+  function interrupted() { if (voice) { if (begun) quiet(); else voice.stop(); } }
 
   /** The person holds the button. Nobody is read out at the same time. */
   function press() {
     if (!hold || !aloud.agent || !can.listen || held || aloud.muted) return;
-    line = []; voice?.stop(); voice = null;
+    line = []; voice?.stop(); voice = null; sounds = false; deaf();
     reads = trouble = note = words = "";
     held = { parts: [] };
     hear();
@@ -172,7 +191,7 @@
   function onkeyup(e) { if (mySpace(e) || (held && e.code === "Space")) { e.preventDefault(); release(); } }
   // Enter, or a program that presses buttons for the person, cannot hold it: once begins, once more ends.
   function onclick(e) { if (e.detail === 0) { if (held) release(); else press(); } }
-  function deaf() { stopEar?.(); stopEar = null; talks = false; }
+  function deaf() { stopEar?.(); stopNotices?.(); stopEar = stopNotices = null; talks = false; }
 
   async function send(said) {
     const mine = run;
@@ -211,18 +230,26 @@
 
   async function readOut() {
     if (voice || !line.length || held || talks) return;
-    const mine = run, live = aloud.live && !hold && can.listen && !aloud.muted;
-    let deafAgain = () => {};
-    if (live && ways.hears(language)) hear(); // it listens on, and nothing of the first word is lost
-    else { deaf(); if (live) deafAgain = ways.notices(() => { if (mine === run) quiet(); }); }
-    while (line.length) {
-      const m = line.shift();
-      reads = aloud.title;
-      const now = voice = ways.read(m.body, language, (w) => { note = w; }, above && aloud.agent !== above ? aloud.agent : "");
+    const mine = run;
+    begun = false;
+    if (listensOn()) hear(); else deaf(); // nothing of the first word is lost when it listens on
+    // What nobody has heard a word of stays in the line, see interrupted().
+    while (line.length && !talks) {
+      const [m] = line;
+      if (note === instead && ways.reads(language) === ways.who.speak.name) note = ""; // the chosen one reads again
+      reads = aloud.title; instead = ""; begun = false;
+      const now = voice = ways.read(m.body, language, (w) => { note = instead = w; }, above && aloud.agent !== above ? aloud.agent : "", (on) => {
+        sounds = on;
+        if (!on || begun) return;
+        begun = true; line.shift();
+        mind();
+      });
       await now.done;
-      if (mine !== run || voice !== now) return deafAgain();
+      if (mine !== run || voice !== now) return;
+      sounds = false;
+      if (!talks && line[0] === m) line.shift(); // nobody could read it out: it stands in the chat
     }
-    deafAgain();
+    stopNotices?.(); stopNotices = null;
     voice = null; reads = "";
     if (next) return goOn();
     if (!trouble) hear();
@@ -234,7 +261,7 @@
     language = spokenLanguage().now;
     hold = holds(); held = null;
     microphone = trouble = note = "";
-    if (aloud.agent && !voice) { deaf(); hear(); }
+    if (aloud.agent) { deaf(); attend(); }
   }
 </script>
 
@@ -244,7 +271,7 @@
   <section class="aloud" aria-label={`Speaking with ${aloud.title}`} data-testid="talk-aloud-state">
     <span>Speaking with <strong>{aloud.title}</strong></span>
     <span role="status">
-      {#if reads}{aloud.live && !hold ? `${reads} speaks. You can interrupt.` : `Reading what ${reads} wrote.`}{:else if trouble}{trouble}{:else if aloud.muted}{thinks ? `${aloud.title} thinks. ` : ""}Your microphone is off.{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : thinks ? `${aloud.title} thinks.` : "Listening. A short pause sends what you said."}{:else}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
+      {#if reads}{!sounds ? `${reads} has answered. You will hear it in a moment.` : aloud.live && !hold ? `${reads} speaks.${aloud.muted ? " Your microphone is off." : canInterrupt() ? " You can interrupt." : ""}` : `Reading what ${reads} wrote.`}{instead ? ` ${instead}` : ""}{:else if trouble}{trouble}{:else if aloud.muted}{note ? `${note} ` : ""}{thinks ? `${aloud.title} thinks. ` : ""}Your microphone is off.{:else if rests}Not listening any more: nobody has spoken for a minute.{:else if can.listen}{note ? `${note} ` : ""}{held ? "Listening. Let go to send." : writes ? "Writing down what you said." : hold ? "Hold the button or the space bar while you speak." : hearing === "hears" ? "You are speaking." : hearing === "writes" ? "Writing down what you said." : thinks ? `${aloud.title} thinks.` : "Listening. A short pause sends what you said."}{:else}{note ? `${note} ` : ""}{ways?.off.listen ? "" : "This browser cannot turn speech into text. "}It reads the answers to you.{/if}
     </span>
     {#if words && !reads}<q>{words}</q>{/if}
     {#if unsent}<button type="button" onclick={() => { note = ""; send(unsent); }}>Send it again</button>{/if}

@@ -369,7 +369,7 @@ test("hold to record with the service: pressed again at once, and when it fails 
 });
 
 test("the browser helps when the service does not answer", async ({ page }) => {
-  const { heard, said, fails } = await service(page, "", { listen: true, say: "And which colour?" });
+  const { heard, said } = await service(page, "", { listen: true, say: "And which colour?" });
   await talk(page);
   await button(page).click();
   await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + LISTENS);
@@ -379,11 +379,13 @@ test("the browser helps when the service does not answer", async ({ page }) => {
   await expect.poll(() => sent).toEqual(["Make a page"]);
   await expect(state(page)).toHaveText(LISTENS);
   await comes(page, from("lead", "What is its name? And which colour?"));
-  // It is left alone for a minute, so the browser reads all of it.
-  await expect.poll(() => read(page)).toEqual(["What is its name?"]);
+  // Its ear is left alone for a minute, and its voice still reads, until that does not answer either.
+  await expect.poll(() => read(page)).toEqual(["And which colour?"]);
+  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
   await ends(page);
-  await expect.poll(() => read(page)).toEqual(["What is its name?", "And which colour?"]);
-  expect([said, fails.say]).toEqual([[], "And which colour?"]);
+  await comes(page, from("lead", "Tell me."));
+  await expect.poll(() => read(page), "now the browser reads all of it").toEqual(["And which colour?", "Tell me."]);
+  expect([said, heard.length]).toEqual([["What is its name?"], 1]);
 });
 
 test("the browser reads the rest when the service stops in the middle", async ({ page }) => {

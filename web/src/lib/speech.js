@@ -133,14 +133,14 @@ export function sentences({ onStart, onPiece = () => {}, onSentence, whole = fal
 /** Thrown when the service does not do it. */
 export class NoService extends Error {}
 
-/** One call. A service that is busy says when to come again; it is asked once more. */
-async function ask(path, init, signal) {
+/** One call. A service that is busy says when to come again; it is asked once more, if that is within so many seconds. */
+async function ask(path, init, signal, most = 10) {
   for (let again = 1; ; again--) {
     let r;
     try { r = await fetch(API + path, { method: "POST", signal, ...init }); } catch (e) { if (signal.aborted) throw e; throw new NoService(); }
     if (r.ok) return r;
     const wait = Number(r.headers.get("retry-after"));
-    if (!again || !(wait > 0 && wait <= 10)) throw new NoService();
+    if (!again || !(wait > 0 && wait <= most)) throw new NoService();
     await new Promise((done) => setTimeout(done, wait * 1000));
     if (signal.aborted) throw new DOMException("over", "AbortError");
   }
@@ -261,31 +261,76 @@ async function playable(c, bytes, speed) {
   };
 }
 
+// How long nobody is heard before somebody else reads. Measured on 28 and 30 December 2026: the natural voice
+// has a sentence of 57 letters, 3.6 seconds of speech, after 1.7 seconds and one of 129 letters after at most
+// 3.1. A service that does one thing at a time may first write down what the person says, which took up to
+// 3.2. So 5 is the first whole number above all that went well. The call that failed took 30.
+const SILENT = 5000;
+// A voice on the processors of a machine nearby needs its time for each letter: 49 ms on four cores. This is
+// enough for two. It works for one person only, so when it is silent it is mostly still at work.
+const LETTER = 120;
+const ALONE = 30000; // instead of both, where nobody else can read
+const BUSY = 2; // seconds that a service may ask for when it is busy, where somebody else can read
+const EARLY = 80, MOST = 120; // letters of the first piece and of any other
+const PAUSES = /[,;:\u2013\u2014\u060c\u061b](?=\s)|[\uff0c\u3001\uff1b]/g; // also the Arabic and the Chinese ones
+
+/**
+ * Cuts long sentences where one breathes: a piece is heard only when all of it is there. The first one is
+ * short if it can be, because the person waits for it. While it is heard the next one is made.
+ */
+export function breaths(pieces) {
+  const all = [];
+  const pause = (text, most) => [...text.slice(0, most + 1).matchAll(PAUSES)].map((m) => m.index + 1).filter((at) => at > 20 && at <= most).at(-1);
+  for (let text of pieces) {
+    for (;;) {
+      const at = (!all.length && text.length > EARLY && pause(text, EARLY)) || (text.length > MOST && (pause(text, MOST) || text.lastIndexOf(" ", MOST) + 1 || MOST));
+      if (!at) break;
+      all.push(text.slice(0, at).trim());
+      text = text.slice(at).trim();
+    }
+    if (text) all.push(text);
+  }
+  return all;
+}
+
 /**
  * Plays the pieces of a text, one after the other; the next one is made while one is heard.
- * done comes at the end with the pieces that nobody heard because it could not be done.
+ * done comes at the end with the pieces that nobody heard because it could not be done, or not
+ * soon enough. onSound says when a piece begins to be heard, and when it has ended. near: the voice
+ * runs on processors nearby, so a long piece gets more time. alone: nobody else can read, so each does.
  */
-export function playHere(pieces, { voice = "", speed = 1 } = {}) {
-  const over = new AbortController(), c = context();
+export function playHere(pieces, { voice = "", speed = 1, near = false, alone = false, onSound = () => {} } = {}) {
+  const over = new AbortController(), c = context(), texts = breaths(pieces);
   let now = null;
-  const make = async (text) => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, over.signal)).arrayBuffer(), speed);
+  /** Asks for a piece. What is returned waits for its sound, and hangs up when that takes too long: a service may do one thing at a time. */
+  function make(text) {
+    const call = new AbortController(), until = Date.now() + (alone ? ALONE : Math.max(SILENT, near ? text.length * LETTER : 0));
+    over.signal.addEventListener("abort", () => call.abort(), { once: true });
+    const sound = (async () => playable(c, await (await ask("/say", { headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(voice ? { voice } : {}) }) }, call.signal, alone ? undefined : BUSY)).arrayBuffer(), speed))();
+    sound.catch(() => {}); // it is looked at in its turn
+    return async () => {
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new NoService()), Math.max(0, until - Date.now())); });
+      try { return await Promise.race([sound, late]); } catch (e) { call.abort(); throw e; } finally { clearTimeout(timer); }
+    };
+  }
   const done = (async () => {
-    let next = pieces.length ? make(pieces[0]) : null;
-    next?.catch(() => {}); // it is looked at in its turn
+    let next = texts.length ? make(texts[0]) : null;
     await throughSpeaker(c);
-    for (let i = 0; i < pieces.length; i++) {
+    for (let i = 0; i < texts.length; i++) {
       let heard;
-      try { heard = await next; } catch { return over.signal.aborted ? [] : pieces.slice(i); }
+      try { heard = await next(); } catch { return over.signal.aborted ? [] : texts.slice(i); }
       if (over.signal.aborted) return [];
       if (c.state !== "running") await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
-      if (c.state !== "running") return pieces.slice(i); // the browser lets it play nothing
-      next = i + 1 < pieces.length ? make(pieces[i + 1]) : null;
-      next?.catch(() => {}); // it is looked at in its turn
+      if (c.state !== "running") return texts.slice(i); // the browser lets it play nothing
+      next = i + 1 < texts.length ? make(texts[i + 1]) : null;
       now = heard;
       await new Promise((resolve) => {
         over.signal.addEventListener("abort", resolve, { once: true });
         now.begin(resolve);
+        onSound(true);
       });
+      onSound(false);
     }
     return [];
   })();
