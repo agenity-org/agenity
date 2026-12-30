@@ -1,0 +1,147 @@
+package ledger
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"sort"
+	"time"
+)
+
+// Sums are numbers that move no line of the project: how the checks of the pushes ended, and what the work
+// cost. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
+// what one event changed, so they can be looked up at any time (docs/adr/0037).
+type Sums struct {
+	At []time.Time // in order: when it counted, as Moment.At
+	By []map[string]int64
+}
+
+func (s *Sums) add(at time.Time, by map[string]int64) {
+	maps.DeleteFunc(by, func(_ string, n int64) bool { return n == 0 })
+	if len(by) > 0 {
+		s.At, s.By = append(s.At, at), append(s.By, by)
+	}
+}
+
+// Until is each sum as it stood at a time.
+func (s Sums) Until(t time.Time) map[string]int64 {
+	sums := map[string]int64{}
+	for _, by := range s.By[:sort.Search(len(s.At), func(i int) bool { return s.At[i].After(t) })] {
+		for name, n := range by {
+			sums[name] += n
+		}
+	}
+	return sums
+}
+
+// MarshalJSON writes them for web/src/lib/course.js: the names, and for each row the seconds since the one
+// before it, and then in pairs a name by its place and how much it changed.
+func (s Sums) MarshalJSON() ([]byte, error) {
+	names, rows, last := listed[string](), make([][]int64, len(s.At)), int64(0)
+	for i, at := range s.At {
+		row := []int64{seconds(at) - last}
+		last = seconds(at)
+		for _, name := range slices.Sorted(maps.Keys(s.By[i])) {
+			row = append(row, int64(names.of(name)), s.By[i][name])
+		}
+		rows[i] = row
+	}
+	return json.Marshal(struct {
+		Names []string  `json:"names"`
+		Rows  [][]int64 `json:"rows"`
+	}{append([]string{}, names.list...), rows})
+}
+
+// The names of State.Checks. A push is a first try unless the one before it, of the same agent for the same
+// ticket, was red: then it is the next try of that. After Red comes the step that failed.
+const (
+	Pushes = "pushes"
+	Green  = "green"
+	Firsts = "firsts" // tries, and of them:
+	Right  = "right"
+	Red    = "red."
+)
+
+type try struct {
+	ticket int
+	agent  string
+}
+
+// check notes how the checks of a push ended.
+func (f *fold) check(e *Event, on time.Time) {
+	by, of, green := map[string]int64{Pushes: 1}, try{e.Ticket, e.By.Agent}, e.Kind == RoundGreen
+	if green {
+		by[Green] = 1
+	} else {
+		by[Red+e.Data.How] = 1
+	}
+	if !f.red[of] {
+		by[Firsts] = 1
+		by[Right] = by[Green]
+	}
+	f.red[of] = !green
+	f.Checks.add(on, by)
+}
+
+// The names of State.Cost. All are tokens but Points: what was read for the first time and what was written.
+// What a program reads again out of its cache is not in them, for that is nine tenths of all and costs next
+// to nothing. A ticket has its tokens in one of the first three, by how it stands.
+const (
+	OnProven  = "proven"
+	OnOpen    = "open"
+	OnDropped = "dropped"
+	OnNone    = "none"   // of no ticket: planning, and speaking with the person
+	Points    = "points" // that are proven and of which the tokens are known. The others are not known, and never 0
+
+	ByActivity = "activity." // and what they were used for
+	// Of proven tickets, by the model that did all the work at them, without a name when there were several.
+	ByModel       = "model."
+	PointsByModel = "points."
+)
+
+// spent are the tokens that count.
+func spent(d *Data) int64 { return max(0, d.In-d.Cached) + d.Out }
+
+// uses takes in what an agent used for a ticket.
+func (k *known) uses(e *Event) {
+	if k.used == nil {
+		k.used = map[string]int64{}
+	}
+	k.used[e.By.Model] += spent(&e.Data)
+}
+
+// costs is what a ticket adds to the sums of the cost, nil while nobody told of any tokens.
+func (k *known) costs() map[string]int64 {
+	if k.used == nil {
+		return nil
+	}
+	all, model := int64(0), ""
+	for m, n := range k.used {
+		all, model = all+n, m
+	}
+	if len(k.used) > 1 {
+		model = ""
+	}
+	switch c := k.counts(); {
+	case c.place == Proven:
+		return map[string]int64{OnProven: all, Points: int64(c.scope), ByModel + model: all, PointsByModel + model: int64(c.scope)}
+	case k.Gone:
+		return map[string]int64{OnDropped: all}
+	}
+	return map[string]int64{OnOpen: all}
+}
+
+// cost notes what changed the cost of a ticket.
+func (f *fold) cost(on time.Time, was, is map[string]int64, used *Event) {
+	by := maps.Clone(is)
+	if by == nil {
+		by = map[string]int64{}
+	}
+	for name, n := range was {
+		by[name] -= n
+	}
+	if used != nil {
+		by[ByActivity+used.Data.Activity] += spent(&used.Data)
+	}
+	f.Cost.add(on, by)
+}
