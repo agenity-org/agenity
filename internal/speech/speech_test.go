@@ -15,21 +15,21 @@ import (
 
 const secret = "my bank account is empty"
 
-// A service that knows no mp3 is asked for wav, and one that says what it wants is asked once.
+// A service that knows no wav is asked for mp3, and one that says what it wants is asked once.
 func TestTheSoundThatAServiceKnows(t *testing.T) {
 	var asked []string
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		asked = append(asked, body["response_format"])
-		if body["response_format"] != "wav" {
-			http.Error(w, "only wav", http.StatusBadRequest)
+		if body["response_format"] != "mp3" {
+			http.Error(w, "only mp3", http.StatusBadRequest)
 			return
 		}
 		_, _ = w.Write(Silence)
 	}))
 	defer service.Close()
-	for sound, want := range map[string]string{"": "mp3 wav audio/wav", "wav": "wav audio/wav", "mp3": "mp3 it answers 400 Bad Request"} {
+	for sound, want := range map[string]string{"": "wav mp3 audio/mpeg", "mp3": "mp3 audio/mpeg", "wav": "wav it answers 400 Bad Request"} {
 		asked = nil
 		b, kind, err := Service{Address: service.URL, Speak: "mouth", Voice: "anna", Sound: sound}.ReadOut(t.Context(), "Hello.")
 		if err != nil {

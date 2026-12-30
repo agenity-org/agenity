@@ -1950,7 +1950,7 @@ func (r *Runtime) HumanInbox(from, body string) {
 	told := r.told
 	var through *Heard
 	if d := r.desired[is.id]; d != nil && d.through {
-		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body}
+		through = &Heard{From: from, Lead: is.Leads(), Team: is.Team, Told: true, Text: body, At: r.PersonsClock()}
 	}
 	r.mu.Unlock()
 	if told != nil {

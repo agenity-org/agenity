@@ -191,7 +191,9 @@ test('a conversation: who said what, and an answer comes in by itself', async ({
   await expect(page.getByText('**Catalog**')).toHaveCount(0);
   await expect.poll(() => agenity.state.read.ada, { message: 'it is marked as read' }).toBeTruthy();
   await page.getByTestId(box).fill('Show it at once, please.');
+  const goes = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/messages'));
   await page.getByRole('button', { name: 'Send' }).click();
+  expect((await goes).postDataJSON(), 'the clock of the phone goes with it').toEqual({ body: 'Show it at once, please.', zone: 240 });
   await expect(messages.filter({ hasText: 'Show it at once, please.' })).toHaveCount(1);
   await expect(page.getByTestId(box)).toHaveValue('');
   agenity.answers('ada', 'It is shown at once now.');

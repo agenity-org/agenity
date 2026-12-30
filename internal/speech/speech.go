@@ -28,7 +28,7 @@ type Service struct {
 	Listen  string // the model that writes down
 	Speak   string // the model that reads out
 	Voice   string // of Speak
-	Sound   string // mp3 or wav; empty: mp3, and wav when it does not know that
+	Sound   string // wav or mp3; empty: wav, and mp3 when it does not know that
 	Near    string // for Listen: names that can come up, and what was said just before
 }
 
@@ -190,12 +190,13 @@ func spoken(text string) string {
 	return said
 }
 
-// ReadOut returns the sound of a text while it is made, and its content type.
+// ReadOut returns the sound of a text while it is made, and its content type. The page can play a
+// WAV while it arrives, and an mp3 only when it has all of it.
 func (s Service) ReadOut(ctx context.Context, text string) (io.ReadCloser, string, error) {
 	kinds := map[string]string{"mp3": "audio/mpeg", "wav": "audio/wav"}
 	sounds := []string{s.Sound}
 	if s.Sound == "" {
-		sounds = []string{"mp3", "wav"}
+		sounds = []string{"wav", "mp3"}
 	}
 	for i, sound := range sounds {
 		ask, _ := json.Marshal(map[string]string{"model": s.Speak, "voice": s.Voice, "input": text, "response_format": sound})
