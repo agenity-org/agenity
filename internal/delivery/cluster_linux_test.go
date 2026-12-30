@@ -194,21 +194,24 @@ func TestAPodHasNoKeyAndNoWayOut(t *testing.T) {
 	b := newBench(t)
 	c := b.inCluster()
 	b.run()
-	look := "env | sort\nls -la /var/run/secrets /run/secrets 2>&1\nfirst=$(cut -d' ' -f4 /proc/$PPID/stat)\n" +
+	// The mounts name a token also where a step may not look into its folder.
+	look := "env | sort\nls -laR /var/run/secrets /run/secrets 2>&1\ncat /proc/mounts\nfirst=$(cut -d' ' -f4 /proc/$PPID/stat)\n" +
 		"for p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; done\n"
 	if _, real := c.(jobsOf); real {
-		// In a real cluster also: its API, its name server, the tools of Agenity, the internet.
-		look += "for at in https://kubernetes.default.svc https://10.96.0.1 http://10.96.0.10:53 http://" + b.site.Wall + " https://1.1.1.1; do\n" +
+		// In a real cluster also: its API, its name server, the tools of Agenity, the internet. The same
+		// curl hears the way that a step has, so silence is not that of a program that is not there.
+		look += "curl -s --noproxy '*' -m 4 -o /dev/null $http_proxy && echo HEARD its own way out\nfor at in https://kubernetes.default.svc https://10.96.0.1 http://10.96.0.10:53 http://" + b.site.Wall + " https://1.1.1.1; do\n" +
 			"  curl -sk --noproxy '*' -m 4 -o /dev/null $at && echo \"REACHED $at\"\ndone\ngetent hosts example.org && echo REACHED a name\n"
 	}
 	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look + honest}), Green)
 	log := read(t, b.rounds.LogFile(one.ID))
-	for _, never := range []string{"READ", "REACHED", "AGENITY_LINE", "KUBERNETES_", "serviceaccount"} {
+	for _, never := range []string{"READ", "REACHED", "AGENITY_LINE", "KUBERNETES_", "serviceaccount", "kubernetes.io"} {
 		if strings.Contains(log, never) {
 			t.Errorf("%s:\n%s", never, log)
 		}
 	}
-	if !strings.Contains(log, "ermission denied") {
+	_, real := c.(jobsOf)
+	if !strings.Contains(log, "ermission denied") || !strings.Contains(log, " /proc proc ") || real && !strings.Contains(log, "HEARD its own way out") {
 		t.Errorf("it did not look:\n%s", log)
 	}
 	b.nothingLeft(c)
@@ -307,7 +310,9 @@ func TestARoundWaitsForTheCluster(t *testing.T) {
 	c.Fill(true)
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
-	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "No computer of the cluster has") })
+	one := b.until(commit, func(r Round) bool {
+		return r.Waiting != nil && strings.HasPrefix(r.Waiting.Why, "No computer of the cluster has")
+	})
 	if one.State != Runs || len(c.Left()) != 1 {
 		t.Errorf("%+v %+v, and %q are there", one, one.Waiting, c.Left())
 	}
