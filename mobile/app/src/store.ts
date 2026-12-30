@@ -69,9 +69,9 @@ export function begin() {
   if (!connection) return;
   const known = memory.read<{ chats: Chat[]; said: Record<string, Message[]> }>();
   change({ phase: 'ready', chats: known?.chats ?? null, said: known?.said ?? {} });
+  if (closed.can && liked.get().tells) closed.on(connection, liked.get().lock); // the phone may have ended it
   open(connection);
   beat();
-  if (closed.can && liked.get().tells) closed.on(connection, liked.get().lock); // the phone may have ended it
 }
 function open(connection: string) {
   line.open(connection, {

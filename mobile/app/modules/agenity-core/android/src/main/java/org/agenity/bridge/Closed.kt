@@ -1,6 +1,7 @@
 package org.agenity.bridge
 
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -54,7 +55,9 @@ internal object Closed {
   fun connection(c: Context): String? = kept(c).getString("connection", null)?.let { opened(it) }
 
   fun start(c: Context, connection: String, quiet: Boolean) {
+    front = true // only the screens say it
     kept(c).edit().putString("connection", sealed(connection)).putBoolean("quiet", quiet).apply()
+    ClosedService.now?.settle()
     c.startForegroundService(Intent(c, ClosedService::class.java))
   }
 
@@ -223,6 +226,8 @@ class ClosedService : Service(), Notes {
     fun line(what: String, stays: Boolean) = notes.notify(chat, MESSAGE, Notification.Builder(this, MESSAGES).setSmallIcon(R.drawable.agenity_note).setColor(0xff2a63e0.toInt())
       .setContentTitle(title).setContentText(what).setStyle(Notification.BigTextStyle().bigText(what)).setContentIntent(opens(chat)).setAutoCancel(true).setOnlyAlertOnce(true)
       .apply { if (!stays) setTimeoutAfter(4_000) }.build())
+    // Android 12 and later ask for the unlocking themselves.
+    if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return line("Not sent. Unlock the phone, and tap to open the chat.", true)
     line("Sending: $text", true)
     Thread {
       try {

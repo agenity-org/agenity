@@ -346,6 +346,21 @@ func (p *Phones) Name(id, name string) error {
 	return nil
 }
 
+// ring tries it again for some minutes: a hub that starts anew, or a way that is gone for a moment.
+func (p *Phones) ring(owner *rooms.Owner, guest string) {
+	for _, pause := range []time.Duration{0, 5 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute} {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-time.After(pause):
+		}
+		err := owner.Ring(p.ctx, guest)
+		if err == nil || errors.Is(err, rooms.ErrFarewell) {
+			return
+		}
+	}
+}
+
 // Rings says whether a phone waits for the bell while its app is closed.
 func (p *Phones) Rings(id string, on bool) error {
 	p.mu.Lock()
@@ -366,11 +381,7 @@ func (p *Phones) Ring() {
 	defer p.mu.Unlock()
 	for _, one := range p.kept.Phones {
 		if one.Rings && one.Key != "" && p.owner != nil {
-			go func(owner *rooms.Owner, guest string) {
-				ctx, cancel := context.WithTimeout(p.ctx, 20*time.Second)
-				defer cancel()
-				_ = owner.Ring(ctx, guest)
-			}(p.owner, one.room())
+			go p.ring(p.owner, one.room())
 		}
 	}
 }

@@ -56,7 +56,7 @@ class AgenityCoreModule : Module() {
     Function("sleep") { newest: String -> phone?.sleep(); Closed.toBack(context, newest) }
     Function("wake") { Closed.toFront(context); phone?.wake() }
     // Messages while the app is closed, see Closed.kt.
-    Function("tell") { connection: String, quiet: Boolean -> Closed.front = true; Closed.start(context, connection, quiet) }
+    Function("tell") { connection: String, quiet: Boolean -> Closed.start(context, connection, quiet) }
     Function("tellNoMore") { Closed.stop(context) }
     // A phone that lies still for a while lets only these apps reach the internet.
     Function("askToStayAwake") {
