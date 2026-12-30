@@ -2,7 +2,8 @@
 
 - Status: accepted, 31 December 2026. It replaces the look of `docs/DESIGN-SYSTEM.md` for the page; that document holds for the command line only
 - Patterns: design tokens named after their job, with one source for page and phone; a small set of own parts instead of a library; a bridge from the
-  old names, in one place, until the last view is taken in hand; progressive disclosure
+  old names, in one place, until the last view is taken in hand; progressive disclosure; the address as the only state of navigation; list and detail;
+  views that are loaded when they are needed, and before that while the page rests
 
 ## The problem
 
@@ -38,6 +39,35 @@ to left, less motion, the keyboard alone.
 views at the same time, and renaming some 700 lines at once would stand in the way of all of them. A view that is taken in hand uses the new names, and with
 the last one the bridge goes.
 
+**7. There are five places, and each says what it is for:** Home (what waits for you), State (how far it is), Board (which ticket is where), Team (who works),
+Library (what is known). Talk belongs to all of them: from 1,240 pixels on the conversation stands at the right of every place, below that it is a place of its
+own, on a phone in the middle of the bar. State stands on a phone at the head of Home, because five places are what a thumb can tell apart. Projects and
+More come after a line. No place has a second row of tabs.
+
+**8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the
+whole page, the project and the moment (record 0037), behind "#/" the place. Every link is a plain link, so it can be opened beside, sent and gone back to, and a reload stands
+where one was, also as far down. New work, a ticket and a document lie over the place one was at, and closing them leads back there. An address of before 0.38 leads to where
+the same stands now.
+
+| Address | What it shows |
+|---|---|
+| `#/`, `#/state`, `#/board`, `#/team`, `#/library` | the five places |
+| `#/talk`, `#/talk/<agent>`, `#/room` | the conversations, one of them, what the agents of the project write each other |
+| `#/agent/<name>`, `/files`, `/about` | the terminal of an agent, the files it changed, what is known of it and what was asked of it |
+| `#/watch/<name>` | terminals and other panes side by side, in an arrangement of one's own |
+| `#/ticket/<number>`, `#/document/<id>`, `#/new` | over the place one was at |
+| `#/projects`, `#/more`, `#/settings/<section>` | all projects, and what one sets |
+
+**9. A second tap on a place leads to its beginning.** The bar remembers where one was in Talk and in Team: one tap from anywhere shows the last conversation or the terminal
+of the last agent, one more the list. That is how the bars of phones work, and it keeps the promise of one tap without a sixth place.
+
+**10. Side by side is one thing of Team, not the frame of everything.** The panes that can be split, moved and saved stay as they were, at `#/watch`. Until now the whole page was made of them, and
+that is why each view had to carry a head, a menu and a drag. The usual views Chat, Project, Team room and Board are places now and leave the list of arrangements, unless a person has changed them. The panes Mesh and Tasks
+go: who has asked an agent for what, and what it has not answered yet, stands at the agent, in words.
+
+**11. What a place needs is loaded with it.** The terminal, the settings and the way to begin are pieces of their own (dynamic import). While the page rests after the first
+view it fetches them, so a change of place waits for nothing.
+
 ## What we decided against
 
 | Instead | Why not |
@@ -47,6 +77,12 @@ the last one the bridge goes.
 | CSS only as the source of the look | The phone app is React Native and cannot read CSS |
 | Three files, one for each weight | 45 instead of 39 KB, and three questions instead of one |
 | The ring of the keyboard in red | Red is only what needs the person. The ring has the colour of the letters, which is seen on every ground |
+
+| A router from a library | Sixteen addresses are 60 lines. A library brings loading, guards and nested layouts for which there is no use here |
+| Real paths, `/app/board` | The page is one file inside the program, and visitors' pages lie beside it. The server would have to answer each path, and a sign-in gate in front would have to know them |
+| The place in "?" too | A link with another "?" loads the whole page again |
+| Talk as a window over the page, as the bubbles of shops | It covers what one speaks about |
+| Home, State and Library in panes as well, so that all can be combined | Every view would need a head and a way to be too small. The one who wants terminals beside the board has `#/watch` |
 
 ## What follows
 

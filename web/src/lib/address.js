@@ -1,0 +1,54 @@
+// The addresses of the page (docs/adr/0034). Each place, project, ticket, agent and conversation has one that can be opened, sent and gone back to:
+//
+//   /app/?project=shop&at=2026-12-29T06:30:00Z#/agent/tester/changes
+//
+// Behind "?" stands what holds for the whole page, the project and the moment, so it stays when the place changes. Behind "#/" stands the place, for the
+// page is one file and nobody has to serve a path for each ticket. Nothing here needs a browser: the phone app can read the same addresses.
+
+/** bar: which name in the bar is lit. what: it names one thing. parts: what there is of that thing. over: it lies over the place one was at. */
+export const PLACES = {
+  home: { bar: 'home' },
+  state: { bar: 'state' },
+  talk: { bar: 'talk', what: true }, // the conversations, or the one with this agent
+  room: { bar: 'talk' }, // what the agents of a project write each other
+  board: { bar: 'board' },
+  ticket: { bar: 'board', what: 'must', over: 'board' },
+  team: { bar: 'team' },
+  agent: { bar: 'team', what: 'must', parts: ['files', 'about'] }, // its terminal, the files it changed, what is known of it
+  watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name
+  library: { bar: 'library' },
+  document: { bar: 'library', what: 'must', over: 'library' },
+  projects: { bar: 'projects' },
+  more: { bar: 'more' },
+  settings: { bar: 'more', what: 'must' },
+  new: { bar: 'home', over: 'home' }, // new work
+};
+
+const plain = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
+
+/** The place that a hash names: { place, what, part }, or null when it names none. */
+export function read(hash) {
+  if (!hash.startsWith('#/')) return null;
+  const [name = '', what = '', part = '', ...more] = hash.slice(2).split('/').map(plain);
+  const place = name || 'home', is = Object.hasOwn(PLACES, place) && PLACES[place];
+  if (!is || more.length || (is.what === 'must' && !what) || (what && !is.what) || (part && !is.parts?.includes(part))) return null;
+  return { place, what, part };
+}
+
+/** The hash of a place: write('agent', 'tester', 'files') is "#/agent/tester/files". */
+export const write = (place, ...rest) => `#/${place === 'home' ? '' : [place, ...rest.filter(Boolean)].map(encodeURIComponent).join('/')}`;
+
+// The names that views had until 0.38, and where the same stands now. A view that a person has made has the address of its own name.
+const BEFORE = {
+  '': 'home', home: 'home', chat: 'talk', project: 'state', 'team-room': 'room', talk: 'room', board: 'board', work: 'watch/agents', mesh: 'team', tasks: 'team', settings: 'more',
+};
+
+/** Where an address leads that is not one of today's: an old one, one with a mistake, or none at all. */
+export function lead(hash) {
+  if (hash.startsWith('#/')) { // something is wrong in it: as far as it can be read
+    const [place, what] = hash.slice(2).split('/').map(plain);
+    return read(write(place, what)) || read(write(place)) || { place: PLACES[place]?.bar || 'home', what: '', part: '' };
+  }
+  const name = plain(hash.replace(/^#/, '')).toLowerCase();
+  return read(`#/${Object.hasOwn(BEFORE, name) ? BEFORE[name].replace(/^home$/, '') : write('watch', name).slice(2)}`);
+}
