@@ -88,9 +88,14 @@ type desired struct {
 	led    string     // it was the lead, and this one is it now: it only answers that one
 	ends   time.Time  // then: until when
 	rests  *time.Time // it waits until its subscription is fresh again
+	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
 
 	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
+
+	// Whether the source of its model answered it since its last start, or why not; see RefusedModel.
+	answered bool
+	refused  string
 
 	owes bool // it has read a message of the person and has told them nothing since, see last_words.go
 
@@ -149,6 +154,7 @@ type savedSpec struct {
 	Before        []earlier       `json:"before,omitempty"`
 	Led           string          `json:"led,omitempty"`
 	Rests         *time.Time      `json:"rests,omitempty"`
+	Chosen        *chosen         `json:"chosen,omitempty"`
 	Volume        string          `json:"volume,omitempty"`
 	TicketRepo    *string         `json:"ticket_repo,omitempty"`
 	Tickets       []Ticket        `json:"tickets,omitempty"`
@@ -215,7 +221,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Through: d.through, Missing: d.missing, Home: d.home, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets,
 		Where: d.spec.Where, Far: d.far,
-		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Volume: d.volume, WorthSaid: d.worthSaid,
+		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
 	}
 	if d.spent != (Spent{}) {
 		s.Spent = new(d.spent)
@@ -287,7 +293,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.Through, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets,
-		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, volume: s.Volume,
+		shift: s.Shift, took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
@@ -786,7 +792,7 @@ func (r *Runtime) InConversation(id string) bool {
 // startedLocked notes that d runs in the session, and forgets its earlier starts once
 // it has run for a while. The caller holds mu.
 func (r *Runtime) startedLocked(d *desired, info *SessionInfo) {
-	d.state, d.lastError, d.output, d.ended, d.halt, d.instead, d.madeTeam = stateRuns, "", "", "", nil, nil, nil
+	d.state, d.lastError, d.output, d.ended, d.halt, d.instead, d.madeTeam, d.answered, d.refused = stateRuns, "", "", "", nil, nil, nil, false, ""
 	d.spec.ClaudeTokenID, d.spec.ClaudeAccount = info.ClaudeTokenID, info.ClaudeAccount
 	_ = r.saveLocked(d)
 	id := info.ID

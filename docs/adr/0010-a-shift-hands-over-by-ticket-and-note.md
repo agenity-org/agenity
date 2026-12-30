@@ -41,6 +41,12 @@ another program has none, so the nearest one above it that has one counts. On on
 and those that they start. It takes part in no shift, on neither side: its agents pause until it is fresh again. When the person removes it,
 they wait for the person and get no other one by themselves. An agent that the person starts without picking a subscription gets it last.
 
+**8. A person can begin it for one agent, and name the target** (added on 30 December 2026, "Continue with ..."). The target is a model of one
+subscription, or one that costs per use, with the program that it needs. The course is the same: note, new agent in the same place, or a next lead beside the old
+one. Three things differ. The choice stays with the agent, until the person takes it away ("As its role says"). Nothing is tried instead of it: a person is there, who can choose again. And there is a
+way back, because the person did not ask for an agent that is gone: until the new one works, its row keeps what the one before it ran, with
+its conversation, and one change of that row lets it go on where it stopped.
+
 ## What follows
 
 - With the stand-in for Claude Code the next lead reads 4,936 characters for a hand-over, with the rules for a lead, and at most 7,789 with the longest

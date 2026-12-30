@@ -197,6 +197,10 @@ type SessionInfo struct {
 	// ("before"), and Rests until when it pauses; see shifts.go.
 	Shift string     `json:"shift,omitempty"`
 	Rests *time.Time `json:"rests,omitempty"`
+	// Continues is set while a person's choice of another model for it is on its way, and Chosen
+	// when a person chose on what it runs; see continue_with.go.
+	Continues *Continues `json:"continues,omitempty"`
+	Chosen    bool       `json:"chosen,omitempty"`
 
 	container string // the name it was started with; a rename does not reach its container
 	goesOn    bool   // as in SpawnSpec

@@ -368,6 +368,50 @@ func TestTheMakerRefusesTheKey(t *testing.T) {
 	}
 }
 
+// TestTheMakerRefusesAModelThatAPersonHasJustChosen: the agent goes back to what it ran on, and the
+// person reads why, once.
+func TestTheMakerRefusesAModelThatAPersonHasJustChosen(t *testing.T) {
+	m, rt, base, agent := gate(t, "openai-chat")
+	agent("ada", "house/free", 0)
+	_, was := rt.Get("ada")
+	go rt.FollowShifts(t.Context())
+	to := runtime.Onto{Choice: runtime.Choice{Program: "coder", Model: "house/big/model"}}
+	if err := rt.ContinueWith("ada", to, false); err != nil {
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := rt.HandOver(runtime.Caller{ID: was.AgentID, Name: "ada"}, "Go on in page.go."); err == nil {
+			break
+		} else if time.Now().After(limit) {
+			t.Fatal(err)
+		}
+	}
+	runsOn := func(model string, not string) *runtime.SessionInfo {
+		t.Helper()
+		for limit := time.Now().Add(20 * time.Second); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+			if _, info := rt.Get("ada"); info != nil && info.ID != not && !info.Exited && info.StatSheet.ModelTier == model {
+				return info
+			}
+		}
+		t.Fatalf("it does not run on %s", model)
+		return nil
+	}
+	next := runsOn("house/big/model", was.ID)
+	m.answer = func(w http.ResponseWriter) { w.WriteHeader(401) }
+	if code, _ := call(t, base+"/model/house/chat/completions", "Authorization", "Bearer "+strings.TrimSpace(credentialIn(t, next.Cwd)), askBig); code != 401 {
+		t.Errorf("the agent gets %d", code)
+	}
+	runsOn("house/free", next.ID)
+	var said []string
+	for _, e := range rt.Inbox() {
+		said = append(said, e.From+": "+e.Body)
+	}
+	if len(said) != 2 || !strings.HasPrefix(said[0], "ada: [shift] Goes on as big/model now. This model costs per use.") ||
+		said[1] != "ada: [shift] big/model did not start: its source does not let Agenity in any more. It goes on as before, on free." {
+		t.Errorf("the person reads %q", said)
+	}
+}
+
 // TestNoWayAroundTheCall: Paths, hosts, an upgrade, methods: none reaches the maker, or only as the one call.
 func TestNoWayAroundTheCall(t *testing.T) {
 	m, _, base, agent := gate(t, "openai-chat")
