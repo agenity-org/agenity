@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -24,6 +25,7 @@ import (
 const (
 	mostSound = 8 << 20 // of one sentence: four minutes of the WAV that the page makes
 	mostWords = 2000    // letters that are read out at once
+	slowVoice = 3 * time.Second
 )
 
 var spokenLanguage = regexp.MustCompile(`^[a-z]{2,3}$`)
@@ -97,7 +99,8 @@ func (s *Server) speechListen(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"text": said})
 }
 
-// speechSay reads a text out. The sound is passed on while it is made.
+// speechSay reads a text out. The sound is passed on while it is made. The page waits only some
+// seconds for it; then it hangs up, and so does the daemon at the voice, which is free again.
 func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
 	now, v, done, ok := s.speechOf(w, speech.Speaks)
 	if !ok {
@@ -116,6 +119,11 @@ func (s *Server) speechSay(w http.ResponseWriter, r *http.Request) {
 	if slices.Contains(now.Voices, body.Voice) { // the voice can be another one since the page has asked
 		v.Voice = body.Voice
 	}
+	defer func(began time.Time) { // so that a slow voice stands in the log too
+		if took := time.Since(began); r.Context().Err() != nil && took > slowVoice {
+			fmt.Printf("speech: %s: the page hung up after %.1f seconds, before it had the whole sound\n", v.Name, took.Seconds())
+		}
+	}(time.Now())
 	sound, kind, err := v.ReadOut(r.Context(), body.Text)
 	if err != nil {
 		speechFailed(w, r, v, err)

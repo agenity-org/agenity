@@ -110,6 +110,8 @@ agents, and they do not hear of it. The page finds where a sentence ends and sen
 `POST /api/v1/speech/say` gives the sound of a text while it is made. The daemon adds the key (`internal/runtimehttp/speech.go`) and keeps
 neither the sound nor the words. How a person talks stays in their browser (`web/src/components/ws/VoiceRows.svelte`, `web/src/lib/talk.js`
 and `devices.js`): microphone, speakers, language, hold to record, style (one of the voices that `GET /api/v1/speech` names) and speed. When the voice does not answer, the browser does it for a minute, and the page says so once.
+Listening and reading rest apart from each other. A voice that reads has five seconds until something is heard, one beside Agenity more for a
+long piece; then the page hangs up, which frees the voice, and the browser reads what nobody has heard.
 
 **The ear in the page** (`web/src/lib/ear/`, [ADR 0025](adr/0025-an-ear-in-the-page.md)) listens without any service, with the voice "This
 device" of the register. The program is part of the page and runs beside it in a worker. The files of its model come from the daemon,
