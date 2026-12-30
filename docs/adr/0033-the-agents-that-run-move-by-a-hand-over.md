@@ -33,7 +33,11 @@ away, and the move begins later.
 **3. Its conversation goes with it where its program can go on with it.** That is Claude Code: the conversation is one file, `--resume` reads it, and that is the way
 of its maker. The file is sent into the home of the new container behind the briefing, under the name of the folder there, up to 64 MiB. No note is asked for then: it would cost a turn, and
 say less than the conversation. OpenCode keeps the conversations of all agents of a home in one database, so it, and a record that is too long, begin with the note, the last orders of the agent and
-its own last words, as after a restart. Codex runs only in this installation. A sign-in is never sent: Agenity asks `claude auth status` in the new container, and the
+its own last words, as after a restart. Codex runs only in this installation.
+That the record lies in the right folder with all its messages does not say that the program goes on with it. So Claude Code says that itself: its first hook (`SessionStart`) names the source, `resume` or `startup`, and
+sends it over the line (`/conversation`). When it is `startup`, or the record is gone before the start, the agent hears its orders and its last words once, as after the loss of its container, and the person reads that its
+conversation did not come along. It is not sent back for that: a program that never takes it would hold all agents in one container. The record here stays where it is. When the hook does not come, a line in the log
+of Agenity says so. A sign-in is never sent: Agenity asks `claude auth status` in the new container, and the
 answer is yes or no ([0005](0005-one-container-per-claude-sign-in.md), 0027).
 
 **4. Only what the agent has committed goes to the Git server. What is in no commit goes over Agenity's own line.** The first try made a commit of all that lay in the folder and pushed it, without

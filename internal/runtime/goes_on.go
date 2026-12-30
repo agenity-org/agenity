@@ -49,6 +49,7 @@ type cut struct {
 	Holds  bool      `json:"holds,omitempty"`  // its plan waited for a yes until then, see holdsNow
 	Why    string    `json:"why,omitempty"`    // its container ended with it, for this reason, see lost
 	Memory bool      `json:"memory,omitempty"` // that was its memory
+	Empty  bool      `json:"empty,omitempty"`  // it has moved, and its program began without its conversation, see beganEmpty
 }
 
 // ofItsContainer is whether nothing but the container of that agent had ended.
@@ -426,6 +427,7 @@ type open struct {
 	again time.Time // since then Agenity runs again
 
 	leads, knows bool // knows: it has its conversation
+	idle         bool // nothing is open, and it hears only what it does not know any more
 	unanswered   bool // its last order has no answer
 	tickets      []Ticket
 	order        *SentMessage
@@ -460,7 +462,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	hooks, again := r.workHooks, d.work.Again
 	// In a new container it began anew and has not heard why, also when Agenity was started again
 	// before it could tell it that.
-	anew := d.work.Cut.Why != ""
+	anew := d.work.Cut.Why != "" || d.work.Cut.Empty
 	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
@@ -515,6 +517,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		}
 		r.mu.Unlock()
 	}
+	o.idle, tell = !tell, tell || o.cut.Empty
 	if !tell {
 		r.mu.Lock()
 		speaker := r.speaksForLocked(d)
@@ -829,13 +832,18 @@ func clock(t time.Time) string { return t.UTC().Format("15:04 UTC on 2 January")
 func (o open) text() string {
 	var b strings.Builder
 	b.WriteString("This is Agenity, not the person. Nobody waits for an answer to this message. ")
-	if !o.cut.Own || o.cut.Why == "" {
+	switch {
+	case o.cut.Own && o.cut.Empty:
+		b.WriteString("The person reads that you have moved: tell them nothing about it.")
+	case !o.cut.Own || o.cut.Why == "":
 		b.WriteString("The person has read that Agenity was started again: tell them nothing about it.")
 	}
 	b.WriteString("\n\n")
 	switch {
 	case o.cut.Own && o.cut.Why != "":
 		fmt.Fprintf(&b, "Your container ended at %s. ", clock(o.cut.At))
+	case o.cut.Own && o.cut.Empty:
+		b.WriteString("You have moved to another place, as your briefing says. ")
 	case o.cut.Own:
 		fmt.Fprintf(&b, "Your program ended at %s and was started again. ", clock(o.cut.At))
 	case o.cut.At.IsZero():
@@ -850,6 +858,8 @@ func (o open) text() string {
 		fmt.Fprintf(&b, "The reason: “%s” You run in a new one, and what you had not pushed is gone. ", o.cut.Why)
 	}
 	switch {
+	case o.idle:
+		b.WriteString("You were in the middle of nothing, and nothing waits for you.")
 	case o.cut.Mid:
 		b.WriteString("That cut off what you were doing. Go on where you stopped.")
 	case o.unanswered:
@@ -913,6 +923,8 @@ func (o open) text() string {
 		b.WriteString("Do not do again what is done. ")
 	}
 	switch {
+	case o.idle:
+		b.WriteString("End your turn when you have read this.")
 	case o.waits(), o.leads && o.asks:
 		b.WriteString("When you wait for an answer of the person, go on waiting: end your turn.")
 	case o.leads:
@@ -927,7 +939,7 @@ func (o open) text() string {
 
 // sees is whether it has to know how its project stands: a lead, but one that knows it still,
 // because only its own program had ended.
-func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "") }
+func (o open) sees() bool { return o.leads && (!o.cut.Own || o.cut.Why != "" || o.cut.Empty) }
 
 // waits says whether the whole plan of a lead waits for a yes.
 func (o open) waits() bool { return o.plan != nil && o.plan.State == PlanWaits && !o.plan.partly() }

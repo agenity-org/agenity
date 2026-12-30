@@ -124,7 +124,17 @@ func (m *movers) starts(brings bool) {
 	m.r.far.places["kubernetes"] = cluster
 	m.program("claude", strings.ReplaceAll(`#!/bin/sh
 case "$1" in auth | --version) exec BIN/claude-signs "$@" ;; esac
-case $HOME in */container-*) [ ! -f BIN/breaks ] || { echo "it breaks here"; exit 7; } ;; esac
+case $HOME in */container-*)
+	[ ! -f BIN/breaks ] || { echo "it breaks here"; exit 7; }
+	if [ -f BIN/forgets ]; then # it begins a new conversation, whatever it is told
+		skip=
+		for a; do
+			shift
+			case $a in --resume) skip=1 ;; *) if [ -n "$skip" ]; then skip=; else set -- "$@" "$a"; fi ;; esac
+		done
+		set -- --session-id 11111111-1111-4111-8111-111111111111 "$@"
+	fi ;;
+esac
 exec BIN/claude-talks "$@"
 `, "BIN", m.bin))
 	m.r.far.pace.patience = 10 * time.Minute

@@ -122,6 +122,7 @@ type farRun struct {
 	began      time.Time // its program, as far as this Agenity has seen that
 	since      time.Time // then: when this Agenity began to wait for it,
 	signed     bool      // and that somebody is signed in there
+	heard      bool      // its program has said how its conversation began, see beganWith
 	place      FarPlace
 	order      places.Order
 	agent      *desired
@@ -437,7 +438,9 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	}
 	brings := ""
 	if begins {
-		brings = r.bringsTalk(d)
+		if brings = r.bringsTalk(d); brings == "" && r.talkOf(d) != nil {
+			r.beganEmpty(d) // its record went away meanwhile, or is too long by now
+		}
 	}
 	if err := r.willStart(d, talk{id: brings}); err != nil {
 		return fail(err)
@@ -463,7 +466,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 
 	argv, env := r.farCommand(catalog, program, spec, run)
 	if brings != "" {
-		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+		argv, env = append(argv, "--resume", brings, "--settings", saysHowItBegan()), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
 	if run.files, err = r.farFiles(program, spec, run); err != nil {
 		_ = r.endFar(run)
@@ -856,6 +859,9 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 				r.noteThere(run.SignIn, true)
 			}
 			r.farSays(run, "runs", "")
+		case at == "/conversation" && req.Method == http.MethodPost:
+			said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
+			r.beganWith(run, said)
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)
 		case at == req.URL.Path && (at == "/mcp" || strings.HasPrefix(at, "/model/")):

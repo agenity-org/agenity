@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1398,10 +1399,18 @@ func (d *desired) movedLine() string {
 	if d.spec.Where == "" {
 		line = d.spec.Name + " runs in this installation again."
 	}
+	if d.losesTalk() {
+		line += " Its conversation did not come along. It has got its orders and its last words again, and knows nothing else of before."
+	}
 	if left := d.took.Moved.Left; len(left) > 0 {
 		line += fmt.Sprintf(" These files did not go along: %s. They are where they were, in %s.", strings.Join(left, ", "), d.took.Moved.Folder)
 	}
 	return line
+}
+
+// losesTalk is whether an agent that has moved could have taken its conversation along, and did not.
+func (d *desired) losesTalk() bool {
+	return !d.took.Moved.Knows && register.IsClaude(d.spec.AgentSlug)
 }
 
 // onTrial says whether d has moved and has not worked there for long enough. Until then its old place
@@ -1437,8 +1446,11 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 	case begun && now.Sub(began) > time.Minute:
 		if t := d.took.Moved.Talk; t != nil && d.spec.Where != "" { // it can look things up in it when its container goes away
 			d.before = append([]earlier{*t}, d.before[:min(len(d.before), mostBefore-1)]...)
+			if d.took.Moved.Knows && d.far != nil && !d.far.heard {
+				fmt.Fprintf(os.Stderr, "[agenity-moves] the program of %s has not said whether it goes on with its conversation\n", d.spec.Name)
+			}
 		}
-		if !d.took.Told || len(d.took.Moved.Left) > 0 { // a move by itself is no news, but what it left behind is
+		if !d.took.Told || len(d.took.Moved.Left) > 0 || d.losesTalk() { // a move by itself is no news, but what it left behind is
 			d.took.Says = d.movedLine()
 		}
 		d.took.Worked, d.took.Told, d.took.Back, d.took.Moved.Talk, d.moves.Failed, d.moves.Later = true, true, nil, nil, 0, time.Time{}
@@ -1472,11 +1484,11 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 	d.moves.Branch, d.moves.Kept = b.Branch, nil
 	if c := d.work.Cut; c != nil { // what ended there took nothing of its work along: that is here
 		back := *c
-		back.Why, back.Memory = "", false
+		back.Why, back.Memory, back.Empty = "", false, false
 		d.work.Cut = &back
 	}
 	if b.Where != "" { // its container is gone, but its work and its conversation are here
-		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Knows, mv.Folder
+		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Talk != nil, mv.Folder
 		d.moves.Branch, d.moves.Kept = was.moves.Branch, was.moves.Kept
 		if mv.Talk != nil {
 			d.conversation = mv.Talk.Talk
@@ -1523,6 +1535,55 @@ func (r *Runtime) bringsTalk(d *desired) string {
 		return ""
 	}
 	return e.Talk
+}
+
+// saysHowItBegan are the settings with which Claude Code says there whether it goes on with the conversation
+// that came along. That it lies in the right folder with all its messages does not say so.
+func saysHowItBegan() string {
+	return `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","timeout":30,` +
+		`"command":"curl -fsS -m 20 -X POST --data-binary @- ` + farAddress + `/conversation >/dev/null 2>&1; exit 0"}]}]}}`
+}
+
+// beganWith hears that. "startup" is a new conversation. Later the program can begin one because somebody wants
+// it (/clear), and says so.
+func (r *Runtime) beganWith(run *farRun, said []byte) {
+	var began struct{ Source string }
+	if json.Unmarshal(said, &began) != nil || began.Source == "" {
+		return
+	}
+	r.mu.Lock()
+	run.heard = true
+	d := run.agent
+	r.mu.Unlock()
+	if began.Source == "startup" {
+		r.beganEmpty(d)
+	}
+}
+
+// beganEmpty notes that the program of an agent that has moved did not take the conversation that came along
+// with it. The agent hears its orders and its last words, as after the loss of its container (goes_on.go),
+// and the person reads it when the move has worked (movedLine), or at once when it has already.
+func (r *Runtime) beganEmpty(d *desired) {
+	orders := r.lastOrders(d)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.desired[d.id] != d || !d.took.knows() {
+		return // this is known
+	}
+	if d.took.Moved.Knows, d.took.Moved.Orders = false, orders; d.took.Worked {
+		d.took.Says = d.movedLine()
+	}
+	c := cut{At: time.Now(), Own: true}
+	if d.work.Cut != nil {
+		c = *d.work.Cut
+	}
+	c.Empty, d.work.Cut = true, &c
+	if info := r.info[r.byName[d.spec.Name]]; info != nil {
+		info.Resumed = false
+	}
+	_ = r.saveLocked(d)
+	r.wakeShifts()
+	fmt.Fprintf(os.Stderr, "[agenity-moves] the program of %s began in its new place without the conversation that came along\n", d.spec.Name)
 }
 
 // sendsTalk sends that record into the home of the agent there. It is not held in memory.

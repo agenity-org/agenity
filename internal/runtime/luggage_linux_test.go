@@ -537,3 +537,98 @@ func TestAnOlderAgenityFindsNoHandOver(t *testing.T) {
 	close(room)
 	m.looks("it has moved", m.settled("ada", "kubernetes"))
 }
+
+// An agent has moved, and its program begins without its conversation: it does not take the one that came
+// along, or that one is gone. The agent hears its orders and its last words once, and the person reads it.
+func TestAConversationThatBeginsEmpty(t *testing.T) {
+	for _, one := range []struct{ name, knows string }{
+		{"the program begins a new one", "[]"},
+		{"its record is gone", "[]"},
+		{"it goes on with it", "[pear]"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			m := newMovers(t)
+			m.works("ada", m.clones("ada"))
+			m.says("ada", "remember pear", "noted")
+			m.signsIn(m.r, "work", "max")
+			var goOn told
+			hooks := WorkHooks{Tell: goOn.tell, Talked: func() []SentMessage {
+				return []SentMessage{{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: time.Now().Add(-time.Hour)}}
+			}, Told: func(string, string) []SentMessage {
+				return []SentMessage{{From: "ada", To: "operator", Text: "It is blue on the first page.", At: time.Now().Add(-time.Minute)}}
+			}}
+			if one.name == "the program begins a new one" {
+				write(t, filepath.Join(m.bin, "forgets"), "")
+			}
+			if one.name == "its record is gone" { // between the change of the row and the start
+				m.r.Shutdown(5 * time.Second)
+				m.starts(false)
+				if _, err := m.r.StartNow("ada", true, false); err != nil {
+					t.Fatal(err)
+				}
+				s, _ := m.r.Get("ada")
+				m.shows(s, "bypass permissions on")
+				m.looks("the table has it", func() bool { return m.one("ada").spec.Where != "" })
+				path, _ := m.r.recordAt(*m.one("ada").took.Moved.Talk)
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				bring(t, m.r)
+			}
+			m.r.KeepWork(hooks)
+			m.looks("it has moved", m.settled("ada", "kubernetes"))
+			empty := one.knows == "[]"
+			if empty {
+				until(t, "it hears its orders", func() bool { return len(goOn.of("ada")) > 0 })
+			}
+			m.says("ada", "what do you know", "ada knows "+one.knows)
+			time.Sleep(300 * time.Millisecond)
+			got := goOn.of("ada")
+			if !empty {
+				if len(got) != 0 || m.chat("Its conversation") != 0 {
+					t.Errorf("it is told %q, and the person reads %q", got, m.heard())
+				}
+				until(t, "its program says that it goes on", func() bool {
+					m.r.mu.Lock()
+					defer m.r.mu.Unlock()
+					return m.r.wantedLocked("ada").far.heard
+				})
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("it is told %q", got)
+			}
+			for _, part := range []string{"You have moved", "you know nothing of what you did before", "Make the chart blue.", "It is blue on the first page.", "nothing waits for you", "End your turn"} {
+				if !strings.Contains(got[0], part) {
+					t.Errorf("nothing says %q: %s", part, got[0])
+				}
+			}
+			if strings.Contains(got[0], "was started again") || strings.Contains(got[0], "Go on where you stopped") {
+				t.Errorf("it hears of what was not: %s", got[0])
+			}
+			const line = "ada runs in a container of its own now. Its conversation did not come along."
+			m.looks("the person reads it", func() bool { return m.chat(line) > 0 && m.settled("ada", "kubernetes")() })
+			for range 3 {
+				m.look()
+			}
+			if m.chat(line) != 1 {
+				t.Errorf("the person reads %q", m.heard())
+			}
+
+			// On the way back the record of its container can be missing too.
+			m.r.turnEnds(Caller{ID: m.run("ada").agent, Name: "ada"})
+			m.container("ada", `mv "$HOME/.claude/projects" "$HOME/away"`)
+			if err := m.r.MoveTo("ada", "here"); err != nil {
+				t.Fatal(err)
+			}
+			m.looks("it is back", m.settled("ada", ""))
+			if m.chat("ada runs in this installation again. Its conversation did not come along.") != 1 {
+				t.Errorf("the person reads %q", m.heard())
+			}
+			ada := m.one("ada")
+			if text := ada.moveText(); !strings.Contains(text, "Make the chart blue.") {
+				t.Errorf("its briefing says %s", text)
+			}
+		})
+	}
+}
