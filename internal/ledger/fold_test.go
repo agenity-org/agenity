@@ -3,6 +3,7 @@ package ledger
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"reflect"
@@ -121,6 +122,10 @@ func addsUp(s State) (found []string) {
 			now.Built += c.scope
 		}
 	}
+	all := slices.Collect(maps.Values(s.Tickets))
+	if on := Sums(all); on[3].Points != before.Built || on[4].Points != before.Proven || on[0].Points+on[1].Points+on[2].Points+on[3].Points != before.Left {
+		found = append(found, fmt.Sprintf("the board has %+v, and the last day is %+v", on, before))
+	}
 	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))
 	}
@@ -130,7 +135,7 @@ func addsUp(s State) (found []string) {
 // anything is a history of any events in any order, a third of them learned up to three days late.
 func anything(seed uint64, many int) []Event {
 	r := rand.New(rand.NewPCG(seed, 7))
-	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached}
+	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan}
 	pick := func(words ...string) string { return words[r.IntN(len(words))] }
 	var events []Event
 	for i := range many {
@@ -159,7 +164,11 @@ func anything(seed uint64, many int) []Event {
 			e.Data.How = pick("", Closed)
 		case TokensUsed:
 			e.Data.Activity, e.Data.Out = Build, 5
-		case LimitReached:
+		case WorkSubmitted:
+			e.Data.How = pick("", Uat, Completed)
+		case WorkLaidDown:
+			e.Data.How = pick(InWork, Uat, Completed, Back)
+		case LimitReached, ProofsBegan:
 			e.Ticket = 0
 		}
 		events = append(events, e)

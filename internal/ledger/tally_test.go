@@ -132,14 +132,14 @@ func TestTheSumsAreAsTheyWereAndAddUp(t *testing.T) {
 			if a, b := clear(maps.Clone(checks)), clear(then.Checks.Until(at)); !maps.Equal(a, b) {
 				t.Fatalf("seed %d, %s: the checks are %v, and then they were %v", seed, at, a, b)
 			}
-			var used, pushes, points int64
+			var used, cached, pushes, points int64
 			for _, e := range once(events) {
 				if e.Learned.After(at) {
 					continue
 				}
 				switch e.Kind {
 				case TokensUsed:
-					used += e.Data.In - e.Data.Cached + e.Data.Out
+					used, cached = used+e.Data.In+e.Data.Out, cached+e.Data.Cached
 				case RoundGreen, RoundRed:
 					pushes++
 				}
@@ -149,7 +149,7 @@ func TestTheSumsAreAsTheyWereAndAddUp(t *testing.T) {
 					points += int64(k.counts().scope)
 				}
 			}
-			if got := cost[OnProven] + cost[OnOpen] + cost[OnDropped] + cost[OnNone]; got != used || sum(cost, ByActivity) != used {
+			if got := cost[OnProven] + cost[OnOpen] + cost[OnDropped] + cost[OnNone]; got != used || sum(cost, ByActivity) != used || cost[FromCache] != cached {
 				t.Errorf("seed %d, %s: %d tokens were used, and it says %d, by activity %d", seed, at, used, got, sum(cost, ByActivity))
 			}
 			if sum(cost, ByModel) != cost[OnProven] || sum(cost, PointsByModel) != cost[Points] || cost[Points] != points {
@@ -194,11 +194,11 @@ func TestWhatAFirstTryIs(t *testing.T) {
 	}
 }
 
-// Tokens go with their ticket. What a program read again out of its cache does not count.
+// Tokens go with their ticket.
 func TestWhatAPointCosts(t *testing.T) {
 	at := func(hours int) time.Time { return noon.Add(time.Duration(hours) * time.Hour) }
 	uses := func(id string, ticket int, model, what string, hours int) Event {
-		e := event(id, ticket, TokensUsed, at(hours), Data{Activity: what, Calls: 9, In: 90_000, Cached: 81_000, Out: 1_000})
+		e := event(id, ticket, TokensUsed, at(hours), Data{Activity: what, Calls: 9, In: 9_000, Cached: 8_000, Out: 1_000})
 		e.By = By{Agent: "ada", Model: model}
 		return e
 	}
@@ -211,9 +211,9 @@ func TestWhatAPointCosts(t *testing.T) {
 	}
 	s := Fold(events, at(20))
 	for hours, want := range map[int]map[string]int64{
-		5: {OnOpen: 40_000, OnNone: 10_000, ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
+		5: {OnOpen: 40_000, OnNone: 10_000, FromCache: 40_000, ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
 		// The third ticket has no tokens, so nobody says what its points cost.
-		8: {OnProven: 40_000, Points: 8, OnNone: 10_000, ByModel + "one": 20_000, PointsByModel + "one": 5, ByModel: 20_000, PointsByModel: 3,
+		8: {OnProven: 40_000, Points: 8, OnNone: 10_000, FromCache: 40_000, ByModel + "one": 20_000, PointsByModel + "one": 5, ByModel: 20_000, PointsByModel: 3,
 			ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
 	} {
 		got := s.Cost.Until(at(hours))
@@ -245,7 +245,7 @@ func TestWhatAPointCosts(t *testing.T) {
 	if !reflect.DeepEqual(read, s.Cost.Until(at(20))) || from != at(9).Unix() {
 		t.Errorf("the page reads %v until %d, and it is %v", read, from, s.Cost.Until(at(20)))
 	}
-	if text, _ := json.Marshal(Sums{}); string(text) != `{"names":[],"rows":[]}` {
+	if text, _ := json.Marshal(Tally{}); string(text) != `{"names":[],"rows":[]}` {
 		t.Errorf("without any it says %s", text)
 	}
 }

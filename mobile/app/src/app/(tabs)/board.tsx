@@ -22,7 +22,7 @@ import { w } from '../../words';
 import { COLUMNS, isIn, size } from '../../work';
 
 type One = { number: number; title: string; more(): string; needs?: boolean }; // more: written when the card is seen
-type Column = { name: string; cards: One[] };
+type Column = { name: string; work: boolean; cards: One[] }; // work: here lies what is in work
 const useStyles = styles((c) => ({
   all: { paddingHorizontal: SIZE.side, gap: SPACE[3] }, column: { backgroundColor: c.tint, padding: SPACE[3], paddingBottom: 0 }, head: { flexDirection: 'row', justifyContent: 'space-between', gap: SPACE[2], marginBottom: SPACE[2] },
   cards: { gap: SPACE[2], paddingBottom: SPACE[4] }, none: { margin: SIZE.side }, needs: { color: c.red },
@@ -40,12 +40,12 @@ function Now({ team, course }: { team: string; course: Course }) {
   const at = useMoment(), { home, then } = useHome(), place = momentAt(course, at), until = at || Date.now();
   const asked = new Set((then === at ? home?.questions ?? [] : []).filter((q) => q.team === team).map((q) => q.ticket));
   const columns = useMemo(() => {
-    const all = (t.columns as [string, string[]][]).map(([name, places]) => ({ name, places, cards: [] as (One & { from: number })[] }));
+    const all = (t.columns as [string, string[]][]).map(([name, places]) => ({ name, places, work: places.includes('work'), cards: [] as (One & { from: number })[] }));
     for (const x of ticketsAt(course, place) as any[]) {
-      const who = [x.name, x.model].filter(Boolean).join(', '), works = x.place !== 'ready' && x.place !== 'parked';
+      const who = [x.name, x.model].filter(Boolean).join(', '), works = !['wishes', 'ready', 'parked'].includes(x.place);
       all.find((c) => c.places.includes(x.place))?.cards.push({
         number: x.number, title: x.title || `Ticket ${x.number}`, from: x.from, needs: asked.has(x.number),
-        more: () => [[`#${x.number}`, t.size(x), x.place === 'built' && t.notProven, x.back && t.cameBack(x.back)].filter(Boolean).join(' · '), works && t.since(who, until - sinceWhen(course, course.byNumber.get(x.number)!, place))].filter(Boolean).join('\n'),
+        more: () => [[`#${x.number}`, t.size(x), x.place === 'review' && t.handedIn, x.back && t.cameBack(x.back)].filter(Boolean).join(' · '), works && t.since(who, until - sinceWhen(course, course.byNumber.get(x.number)!, place))].filter(Boolean).join('\n'),
       });
     }
     for (const c of all) c.cards.sort((a, b) => Number(!!b.needs) - Number(!!a.needs) || b.from - a.from || b.number - a.number); // what waits for the person stands first
@@ -58,7 +58,7 @@ function Now({ team, course }: { team: string; course: Course }) {
 function Old({ team }: { team: string }) {
   const s = useStyles(), data = useApp((a) => a.progress[team]), up = useApp((a) => a.line.state === 'up');
   useFocusEffect(useCallback(() => { loadProgress(team); }, [team, up]));
-  const columns = useMemo(() => COLUMNS.map(([id, name]) => ({ name, cards: (data?.tickets ?? []).filter((x) => isIn(x, id)).map((x) => ({ number: x.number, title: x.title, more: () => [`#${x.number}`, size(x.points)].filter(Boolean).join(' · ') })) })), [data]);
+  const columns = useMemo(() => COLUMNS.map(([id, name]) => ({ name, work: id === 'in-progress', cards: (data?.tickets ?? []).filter((x) => isIn(x, id)).map((x) => ({ number: x.number, title: x.title, more: () => [`#${x.number}`, size(x.points)].filter(Boolean).join(' · ') })) })), [data]);
   if (data?.tickets?.length) return <Columns team={team} columns={columns} />;
   return <View style={s.none}>{data?.error ? <Trouble title={w.projects.unread} why={data.error} onagain={() => loadProgress(team)} /> : data ? <Empty title={w.projects.noTickets}>{w.project.noTickets}</Empty> : <Waiting what={w.projects.what} />}</View>;
 }
@@ -67,7 +67,7 @@ function Columns({ team, columns }: { team: string; columns: Column[] }) {
   const s = useStyles(), router = useRouter(), screen = useWindowDimensions().width, edge = useSafeAreaInsets(), wide = Math.min(340, Math.round(screen * 0.78));
   const row = useRef<ComponentRef<typeof ScrollView>>(null), first = useRef(true);
   // One comes here to see what is in work, or else where the tickets are. The column before it stays in sight.
-  const some = columns.findIndex((c) => c.cards.length), begin = columns[1].cards.length || some < 0 ? 1 : some;
+  const some = columns.findIndex((c) => c.cards.length), work = columns.findIndex((c) => c.work), begin = columns[work].cards.length || some < 0 ? work : some;
   const shown = useDeferredValue(columns, columns.slice(0, begin + 2)); // those that one sees first stand first
   const begins = () => { if (first.current) { first.current = false; row.current?.scrollTo({ x: Math.max(0, begin * (wide + SPACE[3]) - (screen - wide) / 2 + SIZE.side), animated: false }); } };
   return (

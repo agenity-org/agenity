@@ -25,18 +25,18 @@ type State struct {
 	FromBefore int            `json:"from_before"`     // the points that count as proven because their ticket was closed
 	Tickets    map[int]Ticket `json:"-"`
 	Course     Course         `json:"course"` // the same, for each moment
-	Checks     Sums           `json:"checks"` // how the checks of the pushes ended, see Pushes
-	Cost       Sums           `json:"cost"`   // in tokens, see OnProven
+	Checks     Tally          `json:"checks"` // how the checks of the pushes ended, see Pushes
+	Cost       Tally          `json:"cost"`   // in tokens, see OnProven
 }
 
 // Lines is how much stands where. All are points but Tickets, Done and First.
 type Lines struct {
 	Scope   int `json:"scope"`
 	Left    int `json:"left"`   // Scope without Proven, and the next four together
-	Ready   int `json:"ready"`  //
+	Ready   int `json:"ready"`  // nobody has begun, with the wishes
 	Work    int `json:"work"`   //
 	Review  int `json:"review"` //
-	Built   int `json:"built"`  // merged, and nobody has seen it work
+	Built   int `json:"built"`  // it is in, and nobody has seen it work
 	Proven  int `json:"proven"`
 	New     int `json:"new"` // of what is proven, as Keep, Repair and Learn
 	Keep    int `json:"keep"`
@@ -92,7 +92,7 @@ func (l Lines) InTickets() bool { return l.Tickets > 0 && l.Guessed == l.Scope }
 
 func count(events []Event, until time.Time, tickets bool) State {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) || tickets && e.Kind == TicketSized })
-	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets, red: map[try]bool{}}
+	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets, red: map[try]bool{}, proofs: proofsBegan(all)}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -150,6 +150,7 @@ func count(events []Event, until time.Time, tickets bool) State {
 type fold struct {
 	State
 	tickets map[int]*known
+	proofs  time.Time // as in Ticket
 	ways    map[int]*Way
 	now     Lines
 	today   Day
@@ -183,7 +184,7 @@ type known struct {
 func (f *fold) add(e *Event, on time.Time) {
 	k := f.tickets[e.Ticket]
 	if k == nil {
-		k = &known{Ticket: Ticket{Number: e.Ticket}, took: -1}
+		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}, took: -1}
 		f.tickets[e.Ticket] = k
 	}
 	cost := k.costs()
@@ -203,7 +204,7 @@ func (f *fold) add(e *Event, on time.Time) {
 	} else {
 		i, _ := slices.BinarySearchFunc(k.events, e, before)
 		k.events = slices.Insert(k.events, i, e)
-		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens}
+		k.Ticket = Ticket{Number: was.Number, Guess: was.Guess, Tokens: was.Tokens, proofs: f.proofs}
 		for _, each := range k.events {
 			k.apply(each)
 		}
@@ -284,7 +285,7 @@ func (f *fold) count(c counted, times int) {
 	n.Guessed += times * c.guessed
 	n.Tickets += times
 	switch c.place {
-	case Ready:
+	case Wishes, Ready:
 		n.Ready += points
 	case InWork:
 		n.Work += points
@@ -332,7 +333,7 @@ func (f *fold) move(e *Event, k *known, was Ticket, on time.Time) {
 		cause = Dropped
 	case e.Kind == TicketSplit:
 		cause = Split
-	case e.Kind == TicketReopened:
+	case e.Kind == TicketReopened, e.Kind == ProofFailed:
 		cause = Reopened
 	case e.Kind == ProofPassed:
 		cause = Proven

@@ -48,7 +48,7 @@ const part = (page: Page, name: string) => page.getByTestId('project-page').getB
 const go = (page: Page, t: number) => slider(page).fill(String(t));
 
 /** What a page says of a moment, against what Fold counted. */
-const PLACES = ['ready', 'work', 'review', 'built', 'proven', 'parked'];
+const PLACES = ['wishes', 'ready', 'work', 'review', 'built', 'proven', 'parked'];
 function missteps(moments: Counted[], look: (t: number) => { lines: any; tickets: any[] }) {
   return moments.filter((m) => {
     const { lines, tickets } = look(m.at);
@@ -190,10 +190,11 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await openAt(page, m.at);
     await expect(pastBar(page)).toBeVisible();
     const many = (p: string) => m.where[p]?.[0] ?? 0;
-    await expect(column('Backlog').locator('.many')).toHaveText(String(many('ready')));
-    await expect(column('In progress').getByRole('article')).toHaveCount(many('work'));
-    await expect(column('In review').getByRole('article')).toHaveCount(many('review') + many('built'));
-    await expect(column('Done').getByRole('article')).toHaveCount(many('proven'));
+    await expect(column('Ready').locator('.many')).toHaveText(String(m.where.ready?.[1] ?? 0)); // its points, as on the board of today
+    await expect(column('Wishes').getByRole('article')).toHaveCount(many('wishes'));
+    await expect(column('In work').getByRole('article')).toHaveCount(many('work') + many('review'));
+    await expect(column('Waits for proof').getByRole('article')).toHaveCount(many('built'));
+    await expect(column('Proven').getByRole('article')).toHaveCount(many('proven'));
   }
 });
 
@@ -298,7 +299,7 @@ test('what happened there has a name and leads to its ticket on the board of tha
   await expect(page.getByTestId('past-board')).toContainText('These agents belong to no project');
   await expect(page.locator('.center [draggable=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.getByTestId('board')).toBeVisible();
 });
 
 test('the film of the project runs to now, can be stopped, and has twelve pictures for who wants less motion', async ({ page }) => {

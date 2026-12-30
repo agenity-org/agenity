@@ -25,9 +25,12 @@ var rights = map[string]right{
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
+	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
+
 	"tickets":      {also: inATeam},
 	"ticket":       {also: inATeam},
 	"write_ticket": {also: mayWrite},
+	"prove":        {also: inATeam},
 
 	"project_ticket": {only: arranging},
 
@@ -74,6 +77,8 @@ type asked struct {
 	Free                    *bool
 	Hours                   int
 	Points                  *int
+	Type, Dropped, By       string
+	ProvenWhen              *string `json:"proven_when"`
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a

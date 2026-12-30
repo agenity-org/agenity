@@ -51,6 +51,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
+| Memory: what a project knows, for its agents and for the page Library | `internal/memory/`, `internal/board/librarian.go` (the tickets for it), `internal/runtime/mirror.go` (its copy of the repository), `internal/mcpserver/memory.go`, `internal/runtimehttp/memory.go`, `web/src/components/library/` | Built, tested with repositories and stand-ins for Git servers, on SQLite and PostgreSQL ([ADR 0036](adr/0036-what-a-project-knows.md)). It finds by words and by relations, not yet by meaning |
 | The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
@@ -216,6 +217,10 @@ without the image no agent starts, and the answer says how to build it.
 - A person starts an agent in any folder except where Agenity keeps its own data. Over the tools, an agent starts another one only in its
   own folder, in a repository that Agenity cloned, or in a folder that a person allowed: with `--cwd`, or by starting an agent there
   (`internal/runtime/folders.go`).
+- An agent for which nobody named a repository or a folder gets a folder of its own, `workspaces/<name>.files` in the state folder. A team gets one for all
+  of its agents. No other agent is started in it, and it is no clone: no tickets, no login for git, no code graph. An agent that worked in the home before 0.37 stays
+  there, but where the home ends with the container it moves out at its next start (`internal/runtime/own_folder.go`, `leave_home.go`,
+  [0040](adr/0040-an-agent-without-a-repository-has-a-folder-of-its-own.md)).
 - The settings of a repository do not decide where Claude Code sends a sign-in: Agenity names the server itself, with `--settings`, which
   goes above them for the whole session. Agenity knows the settings that are harmless, such as a model, a text or a colour. With any
   other one, or with settings behind a link that leads out of the repository, a person has to trust the repository once
@@ -331,6 +336,7 @@ More about messages:
   most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once. What it was answering when the daemon ended it hears
   again at the next start (`cutOff`): whether there is an answer, and whether something was passed on, the stored chats say. An answer that was given
   but not stored in the moment of the end is given a second time.
+  A repository that it made for a new project stands in `<state>/half-begun.json`, and the same project goes on in it within the hour when it has no lead yet (`internal/runtimehttp/begun.go`).
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
@@ -393,8 +399,10 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
+| What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
 | The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
+| What agents without a repository made. It stays when the agent is removed, as a clone does | `workspaces/<name>.files/`, with a number when there is one of that name | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
@@ -415,14 +423,14 @@ it. Agenity tells an agent that came back to go on when its turn was cut off, wh
 unread. The message goes the way of every other one (`agenity.get_task`), so it can be long: the ticket, the last order word for word, the
 branch and what is not committed; for one without its conversation also its earlier orders and its own last words. A lead whose project has an
 open ticket always gets one, and last, because it reads how each of its agents came back. The person reads one line in the chat of the project.
-An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing.
+An agent in a Pod or on another computer has worked on meanwhile: nothing of it was cut off, and it is told nothing. One whose container is a new one and that has not heard why (`cut.Why`) is told all the same: it began anew there.
 
 | What could go wrong | What holds |
 |---|---|
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
@@ -546,7 +554,14 @@ An agent of a program that takes any source of models (`any_source` in its regis
 ### Tickets
 
 The Board and the tools `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` show the same issues. `internal/board` has one interface
-and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is, and a closed one stands under Done.
+and an adapter for each kind of server. In which column a ticket stands is counted from the log, in one place (`ledger.Ticket.Place`): Wishes,
+Ready, In work, Waits for proof, Proven, Set aside. The labels at the server (`status/uat` and so on) and closing it there say what somebody did,
+and nobody proves a ticket by them.
+- Whoever built a ticket cannot prove it: `agenity.prove` takes the word of another agent or of the person, with what they saw
+  ([adr/0035](adr/0035-proven-poker-and-sprints.md)).
+- `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
+  with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
+  (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of

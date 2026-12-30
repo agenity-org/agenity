@@ -137,11 +137,11 @@ export default {
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,
   columns: [
-    ['Backlog', ['ready']], ['In progress', ['work']], ['In review', ['review', 'built']], ['Done', ['proven']], ['Parked', ['parked']],
+    ['Wishes', ['wishes']], ['Ready', ['ready']], ['In work', ['work', 'review']], ['Waits for proof', ['built']], ['Proven', ['proven']], ['Set aside', ['parked']],
   ],
-  notProven: 'waits for its proof',
+  handedIn: 'handed in',
   noPast: 'These agents belong to no project, so Agenity does not know an earlier board of them.',
-  nothingHere: 'Nothing here',
+  nothingHere: 'Empty',
   others: (n) => `and ${say(n)} more`,
 
   // Trouble

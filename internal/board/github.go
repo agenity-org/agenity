@@ -46,6 +46,7 @@ type hubLabel struct {
 }
 
 type hubComment struct {
+	ID        int64     `json:"id"`
 	Body      string    `json:"body"`
 	User      hubUser   `json:"user"`
 	CreatedAt time.Time `json:"created_at"`
@@ -60,7 +61,7 @@ func (i hubIssue) issue() Issue {
 	labels := hubLabels(i.Labels)
 	to := Issue{Number: i.Number, Title: i.Title, Text: i.Body, Column: columnOf(labels), Closed: i.State == "closed", Labels: labels,
 		Author: i.User.Login, Assignees: []string{}, URL: link(i.HTMLURL), Comments: i.Comments, Created: i.CreatedAt, Updated: i.UpdatedAt,
-		Points: pointsOf(labels)}
+		Type: typeIn(labels), Proven: ProvenWhen(i.Body), Points: pointsOf(labels)}
 	if to.Closed {
 		to.Ended, to.Dropped, to.Why = i.ClosedAt, dropped(i.Reason), i.Reason
 	}
@@ -173,7 +174,7 @@ func (s *server) commentsAt(ctx context.Context, path string) (comments []Commen
 	var said []hubComment
 	err = s.ask(ctx, http.MethodGet, path, nil, &said)
 	for _, c := range said {
-		comments = append(comments, Comment{c.User.Login, c.CreatedAt, c.Body})
+		comments = append(comments, Comment{c.ID, c.User.Login, c.CreatedAt, c.Body})
 	}
 	return comments, err
 }
@@ -212,6 +213,9 @@ func hubChange(to Change) map[string]any {
 		send["state"] = "open"
 		if *to.Closed {
 			send["state"] = "closed"
+			if to.Dropped {
+				send["state_reason"] = "not_planned" // a Gitea takes no notice of it
+			}
 		}
 	}
 	if to.Assignee != nil && *to.Assignee != "" {
@@ -220,8 +224,10 @@ func hubChange(to Change) map[string]any {
 	return send
 }
 
-func (g github) comment(ctx context.Context, number int, text string) error {
-	return g.ask(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/comments", number), map[string]any{"body": text}, nil)
+func (g github) comment(ctx context.Context, number int, text string) (int64, error) {
+	var said hubComment
+	err := g.ask(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/comments", number), map[string]any{"body": text}, &said)
+	return said.ID, err
 }
 
 func (g github) move(ctx context.Context, number int, to Column) error {
