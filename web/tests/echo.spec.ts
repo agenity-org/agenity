@@ -71,7 +71,7 @@ async function opens(page: Page, { db, ms, way = "while it arrives" }: { db: num
         connect.call(plays, late); connect.call(late, back); connect.call(back, mic); connect.call(person, mic);
         w.room = { c: this, plays, person, mic };
         const piece = new Float32Array(1024), loud = (a: AnalyserNode) => { a.fftSize = 1024; a.getFloatTimeDomainData(piece); return Math.sqrt(piece.reduce((n, v) => n + v * v, 0) / 1024); };
-        setInterval(() => w.log.push({ t: performance.now(), plays: loud(plays), person: loud(person), says: document.querySelector('[data-testid="talk-aloud-state"] [role=status]')?.textContent ?? "" }), 10);
+        setInterval(() => w.log.push({ t: performance.now(), plays: loud(plays), person: loud(person), hears: !!document.querySelector("[data-hears]") }), 10);
       }
     };
     (AudioNode.prototype as any).connect = function (to: any, ...more: any[]) {
@@ -91,15 +91,15 @@ async function opens(page: Page, { db, ms, way = "while it arrives" }: { db: num
   await page.getByTestId("talk-live").click();
   await expect(state(page)).toHaveText(LISTENS);
 }
-const LISTENS = "Listening. A short pause sends what you said.", SPEAKS = "Agenity speaks. You can interrupt.", HEARS = "You are speaking.";
-const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
+const LISTENS = "Listening", SPEAKS = "Agenity speaks";
+const state = (page: Page) => page.getByTestId("talk-state");
 let n = 0;
 const answers = (body: string) => { api.messages.push({ id: `a${++n}`, author: "Agenity", body, created_at: new Date().toISOString() } as any); api.news(); };
-type Log = { t: number; plays: number; person: number; says: string }[];
+type Log = { t: number; plays: number; person: number; hears: boolean }[];
 const log = (page: Page): Promise<Log> => page.evaluate(() => (window as any).log);
 /** So many seconds the page has played something, and so often it took somebody for a person. */
 const played = (l: Log) => l.filter((x) => x.plays > 0.003).length * (l.at(-1)!.t - l[0].t) / l.length / 1000;
-const begins = (l: Log) => l.filter((x, i) => x.says.includes(HEARS) && !l[i - 1]?.says.includes(HEARS)).length;
+const begins = (l: Log) => l.filter((x, i) => x.hears && !l[i - 1]?.hears).length;
 
 /** So many seconds of what a person said are not in the sound that was sent, before and after. */
 function lost(person: Float32Array, sound: Float32Array) {
@@ -150,7 +150,7 @@ test("people in the background do not interrupt it, and who spoke before does", 
   expect(before, "only the first sentence").toBe(1);
   await expect(state(page)).toHaveText(SPEAKS);
   await speaks(PERSON(-14));
-  await expect(state(page)).toHaveText(HEARS, { timeout: 1500 });
+  await expect(page.locator("[data-hears]"), "the person is heard").toHaveCount(1, { timeout: 1500 });
   await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(2);
 });
 
