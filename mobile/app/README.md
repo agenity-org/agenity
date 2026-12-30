@@ -8,6 +8,8 @@ is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
 | Folder | What it is |
 |---|---|
 | `src/app/` | The screens; a file is an address |
+| `src/theme.ts`, `src/parts/` | The look, made from the page's (`web/src/lib/look.js`), and the parts, with the names of the page's parts ([ADR 0038](../../docs/adr/0038-the-phone-shows-the-same-agenity.md)) |
+| `src/words/` | Every text of the app |
 | `src/store.ts` | What the phone knows, and every question to Agenity |
 | `src/voice/` | The conversation aloud: the ear and the voice of Agenity, and those of the phone |
 | `src/line/`, `modules/agenity-core/` | The door to `mobile/core` |
@@ -15,7 +17,7 @@ is so: [ADR 0020](../../docs/adr/0020-a-phone-comes-in-through-a-room.md).
 | `tests/` | The screens in a browser, against a stand-in for Agenity |
 
 What the page and the phone work out alike (the progress of a project, the text that a voice reads)
-stands in `web/src/lib`.
+stands in `web/src/lib`, and what the parts of both say in `web/src/words`.
 
 ## Check it
 
