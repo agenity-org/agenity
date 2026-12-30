@@ -69,6 +69,20 @@ the last twenty. Agenity itself makes one or two sentences of that. An answer wi
 and it is not given when the agent was faster. The answer of the agent comes later and points to the same question. Agenity passes nothing on in such a turn: the agent has the
 question already.
 
+**11. What an agent shows is copied at once, and the person says where it stays.** With the kind `look` the agent names its files (`files`, at most 12, 10 MB each and 30 MB
+together). They come from its place with its rights, the same way as a download, and only from its repository: no path and no link leads out of it, and none into `.git`. An
+agent goes on changing its files, and its folder goes with it, so what the person sees is the copy (`<state>/to-look-at/`, gone with the message). It is foreign: the page
+shows it in the frame that runs nothing, and the daemon gives it out as a download only. Then there are three answers:
+
+- **Keep for the project:** one commit for each file into `docs/kept/` of the repository, over the API of its Git server, with who made it and from which ticket. The same file twice is
+  one, and another file with a name that is there already gets a number. Nothing is written over. When the main branch takes nothing without a pull request, the person reads that, and
+  it still waits.
+- **Keep for me:** a folder of its own for each thing in `<state>/kept-for-me/`, with its files under their names and with `about.json`, which says who made it, when and in which
+  project. Whoever keeps the things of a person later can take the folder over without this program. The page says that it lies there, lists it and deletes it.
+- **No:** it is over, and nothing is kept.
+
+The agent hears nothing of it. That would be one more turn for each of them, and nothing follows from it.
+
 ## What we did not take
 
 - **A model that sorts the messages.** It costs for each one, it can be wrong, and then nobody knows why a question did not come. The agent knows what it wants.
@@ -77,7 +91,7 @@ question already.
 - **A table in the database.** The list has some hundred lines, one process writes it, and the messages themselves are in the database. A file that is written at once, as
   the marks of what was read, is enough, and it needs no migration in two databases.
 - **To collect questions for a minute before the phone rings.** The first one rings at once. What comes within the minute after it goes into the notes of the phone without a sound.
-
+- **To make a pull request for what is kept.** It would wait for a review that only the person can give, and they have just given it. Where the project wants one, the lead makes it.
 - **To interrupt the agent for each question.** The step is lost, and the work with it. Who wants that says so, and Agenity interrupts.
 
 ## What follows

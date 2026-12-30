@@ -2,6 +2,7 @@
 // and what is new. And what the person does there: an answer, and a decision that they take back.
 import { NO_ANSWER } from "./answer.js";
 import { loadChats, onNews } from "./chats.svelte.js";
+import { lang, w } from "../words/index.js";
 
 const API = "/api/v1/home";
 const REST = 3000; // an agent at work is news many times a second
@@ -75,11 +76,11 @@ export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeUR
 /** A time as somebody says it, on the clock of this device. */
 export function whenWas(at, now = Date.now()) {
   const t = new Date(at), minutes = Math.round((now - t) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  if (minutes < 1) return w.home.now;
+  if (minutes < 60) return w.home.minutesAgo(minutes);
   const clock = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? clock : days === 1 ? `yesterday, ${clock}` : `${t.toLocaleDateString([], days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" })}, ${clock}`;
+  return days === 0 ? clock : days === 1 ? w.home.yesterday(clock) : w.home.day(t.toLocaleDateString(lang, days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" }), clock);
 }
 
 /** A text without the signs of Markdown, for a line that has room for little. */

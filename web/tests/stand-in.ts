@@ -390,9 +390,9 @@ export async function standIn() {
         work, at_work: work.length, questions: s.openOnes('question', mine), look: s.openOnes('look', mine), decided: s.openOnes('decision', mine), projects: all ? names.map(line) : [], for_you: s.openOnes('question', mine).length, to_look_at: s.openOnes('look', mine).length, ...(s.home[of]?.past ? s.home[of] : {}),
       });
     }
-    const [, of, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];
-    if (of) {
-      const file = Object.values(s.shown[of] ?? {})[+which];
+    const [, shown, which] = path.match(/^\/api\/v1\/(?:for-you|kept)\/([^/]+)\/files\/(\d+)$/) ?? [];
+    if (shown) {
+      const file = Object.values(s.shown[shown] ?? {})[+which];
       if (file === undefined) return json({ error: 'This file is not there any more.' }, 404);
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'content-length': Buffer.byteLength(file) });
       return res.end(file);

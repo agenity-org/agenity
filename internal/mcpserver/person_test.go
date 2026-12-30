@@ -21,10 +21,28 @@ func TestAFieldInAnotherForm(t *testing.T) {
 		`{"choices": "Blue", "ticket": "the first"}`:                      "[] 0",
 		`{"choices": {"a": 1}, "ticket": {"a": "b"}}`:                     "[] 0",
 		`{"choices": null, "ticket": null}`:                               "[] 0",
+		`{"choices": "[\"Blue\", \"Red\"]"}`:                              "[Blue Red] 0",
 	} {
 		var a toPerson
 		if err := json.Unmarshal([]byte(in), &a); err != nil || fmt.Sprint(a.Choices, a.Ticket) != want {
 			t.Errorf("%s: %v %v %v, want %s", in, a.Choices, a.Ticket, err, want)
+		}
+	}
+}
+
+func TestFilesInAnotherForm(t *testing.T) {
+	for in, want := range map[string]string{
+		`["a.png", " b.png ", "a.png", ""]`: "[a.png b.png]",
+		`"a.png"`:                           "[a.png]",
+		`"a b.png\nc.png\n"`:                "[a b.png c.png]",
+		`"[\"a.png\", \"b.png\"]"`:          "[a.png b.png]",
+		`[{"path": "a.png"}, {"file": "b.png", "size": 3}, 7, null]`: "[a.png b.png]",
+		`{"path": "a.png"}`: "[a.png]",
+		`null`:              "[]",
+	} {
+		var a toPerson
+		if err := json.Unmarshal([]byte(`{"files": `+in+`}`), &a); err != nil || fmt.Sprint(a.Files) != want {
+			t.Errorf("%s: %q %v, want %s", in, a.Files, err, want)
 		}
 	}
 }

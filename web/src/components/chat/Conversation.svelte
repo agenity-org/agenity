@@ -26,6 +26,8 @@
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { inOneLine, takeBack } from '../../lib/home.svelte.js';
+  import { w } from '../../words/index.js';
+  import Button from '../../parts/Button.svelte';
   import Look from '../home/Look.svelte';
   import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
@@ -133,7 +135,6 @@
     return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   const HELLO = ['How far are my projects?', 'Start a new project: ', 'I want to speak with a lead myself'];
-  const KINDS = { question: 'A question for you', decision: 'Decided for you', look: 'To look at', finished: 'Finished', problem: 'A problem, and they are on it', failure: 'A problem', stuck: 'It is stuck' };
   // A message that belongs to an earlier one says to which, unless it stands right under it.
   const isRow = (m, id) => m.id === id || m.id === `alert:${id}`;
   function about(m, i) {
@@ -143,9 +144,8 @@
   const lookAt = (m) => document.getElementById(`m-${m.id}`)?.scrollIntoView({ block: 'center' });
   let undone = $state({}); // the decision that they take back → what came of it
   async function undo(id) {
-    undone = { ...undone, [id]: 'Taking it back …' };
-    const no = await takeBack(id);
-    undone = { ...undone, [id]: no };
+    undone = { ...undone, [id]: { goes: true } };
+    undone = { ...undone, [id]: { no: await takeBack(id) } };
     load();
   }
 
@@ -200,17 +200,21 @@
           {@const to = about(m, i)}
           <article id={`m-${m.id}`} class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             <span class="unseen">{m.by_person ? 'You' : title}:</span>
-            {#if to}<button type="button" class="about" title="Go to it" onclick={() => lookAt(to)}>{inOneLine(to.body, 90)}</button>{/if}
-            {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
+            {#if to}<button type="button" class="about" title={w.chat.goTo} onclick={() => lookAt(to)}>{inOneLine(to.body, 90)}</button>{/if}
+            {#if w.chat.kinds[m.kind]}<p class="kind" data-kind={m.kind}>{w.chat.kinds[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
             {#if m.item?.kind === 'question' && !m.item.ended}
               <Question q={m.item} onsent={load} />
             {:else if m.item?.kind === 'question' && !['answered', 'in the chat'].includes(m.item.how)}
-              <p class="over">{m.item.said || 'It needs no answer any more.'}</p>
+              <p class="over">{m.item.said || w.chat.over}</p>
             {:else if m.item?.kind === 'look'}
-              <Look l={m.item} onkept={load} />
+              <Look l={m.item} shows={!m.item.ended} onkept={load} />
             {:else if m.item?.kind === 'decision'}
-              <p class="over">{#if m.item.ended}You have taken this back.{:else if undone[m.item.id]}{undone[m.item.id]}{:else}<button type="button" onclick={() => undo(m.item.id)}>Take back</button>{/if}</p>
+              {#if m.item.ended}<p class="over">{w.chat.tookBack}</p>
+              {:else}
+                <div class="undo"><Button busy={undone[m.item.id]?.goes} onclick={() => undo(m.item.id)}>{undone[m.item.id]?.goes ? w.home.takesBack : w.home.takeBack}</Button></div>
+                {#if undone[m.item.id]?.no}<p class="over" role="alert">{undone[m.item.id].no}</p>{/if}
+              {/if}
             {/if}
             {#if m.unsent}
               <p class="wrong">Not sent. {m.unsent} {#if m.to}<button type="button" onclick={() => aloud.again(said.find((x) => x.id === m.id))}>{m.untried ? 'Send it' : 'Send it again'}</button> <button type="button" onclick={() => aloud.forget(m)}>Delete</button>{:else}<button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button>{/if}</p>
@@ -220,9 +224,9 @@
             {#if m.at_once}
               <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
               <div class="at-once" data-testid="at-once">
-                <p class="kind finished">Agenity, for now</p>
+                <p class="kind">{w.chat.atOnce}</p>
                 <p>{m.at_once.text}</p>
-                {#if m.at_once.by && !all.some((o) => o.answers === m.id)}<p class="soft">{title} answers here when its step is over.</p>{/if}
+                {#if m.at_once.by && !all.some((o) => o.answers === m.id)}<p class="soft">{w.chat.later(title)}</p>{/if}
               </div>
             {/if}
           </article>
@@ -260,9 +264,9 @@
       <p class="note" role="status" data-testid="talk-line">What you said to {fullTitle(chatOf(to) ?? { name: to })} was not sent. <button type="button" onclick={() => choose(to)}>Look at it</button></p>
     {/each}
     {#if answers}
-      <p class="answers one" data-testid="chat-answers"><span>Answers: {inOneLine(answers.text, 80)}</span> <button type="button" aria-label="It does not answer this" title="It does not answer this" onclick={() => { meant = ''; box?.focus(); }}><Icon name="close" size={16} /></button></p>
+      <p class="answers one" data-testid="chat-answers"><span>{w.chat.answers(inOneLine(answers.text, 80))}</span> <button type="button" aria-label={w.chat.answersNot} title={w.chat.answersNot} onclick={() => { meant = ''; box?.focus(); }}><Icon name="close" size={16} /></button></p>
     {:else if open.length && text.trim()}
-      <p class="answers" data-testid="chat-answers"><span>Does it answer a question?</span> {#each open.slice(0, 3) as q (q.id)}<button type="button" class="which" onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</button>{/each}</p>
+      <p class="answers" data-testid="chat-answers"><span>{w.chat.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<button type="button" class="which" onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</button>{/each}</p>
     {/if}
     <div class="box">
       <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={(aloud.agent === name && aloud.says) || `Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
@@ -307,22 +311,21 @@
   .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
-  .kind.failure { color: var(--calm-danger-text); }
-  .kind:is(.finished, .look, .decision) { color: var(--calm-fg-muted); }
-  .about { display: block; max-width: min(85%, 36rem); margin: 0 0 0.3rem; padding: 0.1rem 0 0.1rem 0.7rem; border: 0; border-left: 3px solid var(--calm-border-strong); background: none; font-size: 0.84rem; text-align: left; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
-  .about:hover { color: var(--calm-fg); }
-  .at-once { align-self: flex-start; box-sizing: border-box; max-width: min(92%, 38rem); margin-top: 0.8rem; padding: 0.55rem 0.95rem 0.65rem; border: 1px dashed var(--calm-border-strong); border-radius: 14px; overflow-wrap: anywhere; }
+  .kind[data-kind=failure] { color: var(--calm-danger-text); }
+  .kind:is([data-kind=finished], [data-kind=look], [data-kind=decision]) { color: var(--calm-fg-muted); }
+  .about { display: block; max-width: min(85%, 36rem); margin: 0; padding: 12px 0; padding-inline-start: 0.7rem; border: 0; border-inline-start: 3px solid var(--edge); background: none; font-size: var(--small); text-align: start; color: var(--soft); overflow-wrap: anywhere; }
+  .about:hover { color: var(--ink); }
+  .at-once { align-self: flex-start; max-width: min(92%, 38rem); margin-top: 0.8rem; padding: var(--s2) var(--s4) var(--s3); border-inline-start: 6px solid var(--sun); background: var(--tint); overflow-wrap: anywhere; }
   .at-once p { margin: 0 0 0.2rem; }
-  .at-once .soft { margin: 0.3rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
-  .over { margin: 0.35rem 0 0; font-size: 0.86rem; color: var(--calm-fg-muted); }
-  .over button { min-height: 36px; padding: 0 0.95rem; font-size: 0.86rem; font-weight: 600; color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 18px; background: transparent; }
-  .over button:hover { background: var(--calm-chip); }
-  .answers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0 0 0.4rem; padding: 0 0.4rem 0 1.1rem; font-size: 0.84rem; color: var(--calm-fg-muted); }
+  .at-once .soft { margin: var(--s1) 0 0; font-size: var(--small); color: var(--soft); }
+  .over { margin: 0.35rem 0 0; font-size: var(--small); color: var(--soft); }
+  .undo, article > :global(:is([data-testid=question], [data-testid=look])) { margin-top: 0.6rem; }
+  .answers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0 0 0.4rem; padding: 0 0.4rem 0 1.1rem; font-size: var(--small); color: var(--soft); }
   .answers.one { flex-wrap: nowrap; }
   .answers span { min-width: 0; overflow-wrap: anywhere; }
-  .answers button { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; }
-  .answers button:hover { background: var(--calm-chip); }
-  .answers .which { width: auto; max-width: 100%; padding: 0 0.8rem; font-weight: 600; color: var(--calm-fg); border: 1px solid var(--calm-border-strong); border-radius: 20px; }
+  .answers button { flex: 0 0 auto; display: inline-grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; }
+  .answers button:hover { background: var(--tint); }
+  .answers .which { width: auto; max-width: 100%; padding: 0 0.8rem; font-weight: var(--w-strong); color: var(--ink); border: var(--size-stroke) solid var(--ink); border-radius: 0; }
   .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }
   .later { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
   .wrong button + button { margin-left: 0.8rem; }

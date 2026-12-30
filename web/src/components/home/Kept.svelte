@@ -7,57 +7,62 @@
     onsent()  one was taken away
 -->
 <script>
-  import { dropKept, keptForMe, whenWas } from '../../lib/home.svelte.js';
-  import Words from '../chat/Words.svelte';
+  import { dropKept, inOneLine, keptForMe, whenWas } from '../../lib/home.svelte.js';
+  import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import { w } from '../../words/index.js';
+  import { lyingOf } from './files.js';
   import Shown from './Shown.svelte';
 
   let { count, onsent = () => {} } = $props();
+  const t = w.home;
 
-  let open = $state(false), got = $state(null), wrong = $state(''), sure = $state('');
+  let open = $state(false), got = $state(null), wrong = $state(''), sure = $state(''), large = $state(null);
   async function load() {
     const r = await keptForMe();
     wrong = r.error || '';
-    if (!r.error) got = r;
+    if (r.ok) got = r;
   }
-  $effect(() => { void count; if (open) load(); });
   async function drop(id) {
     if (sure !== id) { sure = id; return; }
     sure = '';
-    wrong = await dropKept(id);
+    const no = await dropKept(id);
     await load();
+    wrong ||= no;
     onsent();
   }
 </script>
 
-<details bind:open data-testid="kept">
-  <summary>Kept for you: {count}</summary>
-  {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-  {#if got}
-    {#if got.kept.length}<p class="hint">It lies in the folder {got.folder}, on the computer where Agenity runs. Nobody else sees it here.</p>{/if}
-    <ul>
-      {#each got.kept as k (k.id)}
-        <li>
-          <div class="says"><Words text={k.text} repo={k.repo} by={k.from} /></div>
-          <p class="by">{[k.from, k.team].filter(Boolean).join(' · ')} · kept {whenWas(k.kept)}</p>
-          <Shown files={k.files} at={`/api/v1/kept/${encodeURIComponent(k.id)}/files/`} />
-          <button type="button" class:sure={sure === k.id} onclick={() => drop(k.id)} onblur={() => { sure = ''; }}>{sure === k.id ? 'Press again to delete it' : 'Delete'}</button>
-        </li>
-      {/each}
-    </ul>
-  {:else if !wrong}<p class="hint" role="status">Loading …</p>{/if}
-</details>
+<div class="mine"><Button onclick={() => { open = true; load(); }}>{t.mineCount(count)}</Button></div>
+
+{#if open}
+  <Sheet title={t.mine} onclose={() => { open = false; got = null; sure = ''; }} data-testid="kept">
+    {#if wrong}<Trouble title={t.mineTrouble} why={wrong} onagain={load} />{/if}
+    {#if got?.kept.length}
+      <p class="soft">{t.mineAt(got.folder)}</p>
+      <Rows>
+        {#each got.kept as k (k.id)}
+          <Row title={inOneLine(k.text)} more={[k.from, k.team, t.keptAt(whenWas(k.kept))].filter(Boolean).join(' · ')}>
+            <div class="does">
+              {#if k.files?.length}<Button onclick={() => { large = k; }}>{t.files(k.files.length)}</Button>{/if}
+              <Button aria-pressed={sure === k.id} onclick={() => drop(k.id)} onblur={() => { sure = ''; }}>{sure === k.id ? t.dropSure : t.drop}</Button>
+            </div>
+          </Row>
+        {/each}
+      </Rows>
+    {:else if got}<Empty title={t.mineNone} />
+    {:else if !wrong}<Waiting what={t.mineWhat} />{/if}
+  </Sheet>
+{/if}
+{#if large}<Shown title={inOneLine(large.text, 80)} files={large.files} at={`/api/v1/kept/${encodeURIComponent(large.id)}/files/`} first={Math.max(0, lyingOf(large.files).findIndex((f) => f.shows))} onclose={() => { large = null; }} />{/if}
 
 <style>
-  details { margin-top: 1rem; }
-  summary { min-height: 44px; line-height: 44px; font-size: 0.9rem; font-weight: 600; color: var(--calm-fg-muted); cursor: pointer; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li { padding: 0.75rem 0; border-top: 1px solid var(--calm-border); font-size: 0.93rem; line-height: 1.5; overflow-wrap: anywhere; }
-  p { margin: 0; }
-  .by, .hint { font-size: 0.84rem; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
-  .hint { margin-bottom: 0.7rem; }
-  .wrong { font-size: 0.88rem; color: var(--calm-danger-text); }
-  li > button { min-height: 44px; padding: 0; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--calm-fg-muted); background: none; border: 0; cursor: pointer; }
-  li > button:hover { text-decoration: underline; }
-  li > .sure { color: var(--calm-danger-text); }
-  button:focus-visible, summary:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; border-radius: 6px; }
+  .mine { margin-top: var(--s4); }
+  .soft { font-size: var(--small); color: var(--soft); margin-bottom: var(--s2); }
+  .does { display: flex; flex-wrap: wrap; gap: var(--s2); }
 </style>

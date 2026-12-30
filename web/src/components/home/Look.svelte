@@ -1,73 +1,90 @@
 <!--
-  Look: something that an agent shows the person (docs/adr/0031). They look at it, and keep it for the
-  project, for themselves, or not at all; and then it says where it lies.
+  Look: something that an agent shows the person (docs/adr/0031). It stands there small, as it looks on a
+  phone, and a tap makes it large. They keep it for the project, for themselves, or not at all; and then it
+  says where it lies.
 
   Props:
     l         of GET /api/v1/home, or the item of a message in the chat
     who       who shows it, for the person. "" in the chat, which shows that and the words itself
     when      when that was, as somebody says it
     past      it waited at a moment that is over: it can only be looked at
-    opens     the first of its files stands open at once
+    shows     it is loaded without a tap
     onwho()   to talk with that agent
     onkept(l) it is kept, or not
 -->
 <script>
-  import { keepIt } from '../../lib/home.svelte.js';
+  import { inOneLine, keepIt } from '../../lib/home.svelte.js';
+  import Button from '../../parts/Button.svelte';
+  import { w } from '../../words/index.js';
   import Words from '../chat/Words.svelte';
+  import WsPreview from '../ws/WsPreview.svelte';
+  import { lyingOf, smallOf } from './files.js';
   import Shown from './Shown.svelte';
 
-  let { l, who = '', when = '', past = false, opens = false, onwho = () => {}, onkept = () => {} } = $props();
+  let { l, who = '', when = '', past = false, shows = true, onwho = () => {}, onkept = () => {} } = $props();
+  const t = w.home;
+  const at = $derived(`/api/v1/for-you/${encodeURIComponent(l.id)}/files/`);
+  // Read once: a message is read again each time that something is new, and the picture would be loaded again.
+  const names = $derived(JSON.stringify(l.files || []));
+  const all = $derived(lyingOf(JSON.parse(names)));
+  const small = $derived(smallOf(all));
 
-  let done = $state(null), waits = $state(''), wrong = $state('');
+  let done = $state(null), waits = $state(''), wrong = $state(''), large = $state(false);
   const is = $derived(done || l);
   async function keep(whom) {
     if (waits) return;
     waits = whom; wrong = '';
     const got = await keepIt(l.id, whom);
     waits = '';
-    if (got.item) done = got.item; // also when another device was faster: then it says what is so
-    wrong = got.item && !got.ok ? got.error : got.ok ? '' : got.error;
-    if (got.item) onkept(got.item);
+    wrong = got.ok ? '' : got.error;
+    if (!got.item) return;
+    done = got.item; // also when another device was faster: then it says what is so
+    onkept(got.item);
   }
 </script>
 
-<div class="look" data-testid="look">
-  {#if who}
-    <div class="says"><Words text={l.text} repo={l.repo} by={l.from} /></div>
-    <p class="by"><button type="button" onclick={onwho}>{who}</button> · {when}{#if l.ticket}&nbsp;· #{l.ticket}{/if}</p>
-  {/if}
-  <Shown files={l.files || []} at={`/api/v1/for-you/${encodeURIComponent(l.id)}/files/`} {opens} />
-  {#if past}<!-- nothing can be pressed there -->
-  {:else if is.ended}
-    <p class="kept" role="status">
-      {#if is.how === 'kept'}Kept for the project: {#if is.link}<a href={is.link} target="_blank" rel="noopener noreferrer">{is.where}</a>{:else}{is.where}{/if} in its repository.
-      {:else if is.how === 'kept for me'}Kept for you {is.where}.
-      {:else}Not kept.{/if}
-    </p>
-  {:else}
-    <div class="keep">
-      <button type="button" class="first" disabled={!!waits} onclick={() => keep('project')}>{waits === 'project' ? 'Keeping it …' : 'Keep for the project'}</button>
-      <button type="button" disabled={!!waits} onclick={() => keep('me')}>{waits === 'me' ? 'Keeping it …' : 'Keep for me'}</button>
-      <button type="button" disabled={!!waits} onclick={() => keep('nobody')}>No</button>
+{#snippet choice(whom, words, full = false)}<Button {full} busy={waits === whom} disabled={!!waits && waits !== whom} onclick={() => keep(whom)}>{waits === whom ? t.keeping : words}</Button>{/snippet}
+
+<div class="look" class:pictured={small && shows} data-testid="look">
+  {#if small && shows}
+    <div class="small">
+      <div class="screen" inert><WsPreview address={(id) => at + id} file={small} lying={all} bare /></div>
+      <button type="button" aria-label={t.large(small.path)} onclick={() => { large = true; }}></button>
     </div>
   {/if}
-  {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+  <div class="says">
+    {#if who}
+      <div class="text"><Words text={l.text} repo={l.repo} by={l.from} /></div>
+      <p class="by"><button type="button" onclick={onwho}>{who}</button> · {when}{#if l.ticket}&nbsp;· {t.ticket(l.ticket)}{/if}</p>
+    {/if}
+    {#if all.length > (small && shows ? 1 : 0)}<p class="by"><button type="button" class="all" onclick={() => { large = true; }}>{t.files(all.length)}</button></p>{/if}
+    {#if past}<!-- nothing can be pressed there -->
+    {:else if is.ended}
+      <p class="kept" role="status">
+        {#if is.how === 'kept'}{t.keptProject} {#if is.link}<a href={is.link} target="_blank" rel="noopener noreferrer">{is.where}</a>{:else}{is.where}{/if} {t.inRepo}
+        {:else}{is.how === 'kept for me' ? t.keptMe(is.where) : t.notKept}{/if}
+      </p>
+    {:else}<div class="keep">{@render choice('project', t.keepProject, true)}{@render choice('me', t.keepMe)}{@render choice('nobody', t.keepNo)}</div>{/if}
+    {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+  </div>
 </div>
+{#if large}<Shown title={inOneLine(l.text, 80)} files={l.files} {at} first={Math.max(0, all.findIndex((f) => f.shows))} onclose={() => { large = false; }} />{/if}
 
 <style>
-  p { margin: 0; }
-  .says { font-size: 0.97rem; line-height: 1.5; overflow-wrap: anywhere; }
-  .by { margin-top: 0.15rem; font-size: 0.84rem; color: var(--calm-fg-muted); }
-  .by button { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .look + :global(.look) { margin-top: var(--s5); }
+  .pictured { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+  /* What stands in it is as wide as a small phone, and made small. */
+  .small { position: relative; width: 150px; height: 230px; border: 5px solid var(--ink); border-radius: 16px; overflow: hidden; background: var(--tint); }
+  .screen { position: absolute; top: 0; left: 0; width: 390px; height: 613px; transform: scale(0.359); transform-origin: 0 0; overflow: hidden; }
+  .small button { position: absolute; inset: 0; width: 100%; border: 0; border-radius: 11px; background: none; cursor: zoom-in; }
+  .small:has(button:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
+  .text { font-size: var(--name); font-weight: var(--w-strong); line-height: 1.25; overflow-wrap: anywhere; }
+  .by { font-size: var(--small); color: var(--soft); }
+  .by button { padding-block: 12px; margin-block: -12px; border: 0; background: none; color: inherit; cursor: pointer; text-align: start; }
+  .by .all { margin-block: 0 -4px; text-decoration: underline; text-underline-offset: 3px; }
   .by button:hover { text-decoration: underline; }
-  .keep { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
-  .keep button { min-height: 44px; padding: 0.4rem 1.05rem; font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--calm-fg); background: transparent; border: 1px solid var(--calm-border-strong); border-radius: 22px; cursor: pointer; }
-  .keep button:hover { background: var(--calm-chip); }
-  .keep .first { color: var(--calm-on-primary); background: var(--calm-primary); border-color: var(--calm-primary); }
-  .keep .first:hover { filter: brightness(1.07); }
-  .keep button:disabled { color: var(--calm-fg-muted); background: var(--calm-chip); border-color: transparent; cursor: default; }
-  .kept { margin-top: 0.6rem; font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
-  .kept a { color: var(--calm-accent-text); }
-  .wrong { margin-top: 0.6rem; font-size: 0.88rem; color: var(--calm-danger-text); }
-  button:focus-visible, a:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
+  .keep { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+  .kept { margin-top: var(--s2); font-size: var(--small); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+  .kept a { display: inline-block; padding-block: 13px; margin-block: -13px; color: inherit; text-underline-offset: 3px; }
+  .wrong { margin-top: var(--s2); font-size: var(--small); font-weight: var(--w-strong); color: var(--red); overflow-wrap: anywhere; }
 </style>

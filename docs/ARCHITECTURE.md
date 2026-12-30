@@ -297,6 +297,9 @@ More about messages:
 - The page opens on Home ([ADR 0031](adr/0031-each-kind-of-message-has-its-own-way.md), `GET /api/v1/home`, `internal/runtimehttp/home.go`, `web/src/components/home/`): how
   a project stands, what waits for the person, who is at work and what is new, with one such page above all projects. The points come from the log
   (`board.Scribe.At`), which can also say how it was at an earlier moment (`?at=`). `Home.svelte` only shows what it is given; `HomeView.svelte` reads it.
+- What an agent shows the person comes with its files. The daemon copies them from the place of the agent at once (`internal/runtime/shown.go`), and gives them out as downloads
+  only (`internal/runtimehttp/look.go`). The person keeps it for the project, which is a commit into `docs/kept/` over the API of the Git server (`internal/board/keep.go`), or
+  for themselves (`internal/foryou/kept.go`).
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. It runs on Claude Code, or on Codex or OpenCode held to its four tools (`internal/runtime/itself_programs.go`). The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
   so the daemon knows on whose word it passes something on. Of what the person said, only the sentences go along that the model names as belonging to the matter, and that the daemon finds in
@@ -353,6 +356,8 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What a person chose in the setup | `setup.json` | Yes |
 | Until when the person has read each chat | `chats-read.json` | Yes |
 | What waits for the person and what was done for them: questions with their answers, decisions, things to look at; the last step of each agent; when the person was at the first page. What is over goes after 30 days | `for-you.json` | Yes |
+| The files of what there is to look at, as they were when the agent showed them. They go with their message | `to-look-at/<ID of the message>/` | Yes |
+| What the person has kept for themselves, with who made it, when and in which project | `kept-for-me/<ID>/`: `about.json`, `files/` | Yes |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
 | When Agenity ran last | `last-alive` | Yes |
 | The person's sign-in token | `auth.printed`, signed with `auth.secret` | Yes |

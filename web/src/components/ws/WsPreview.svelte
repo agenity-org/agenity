@@ -7,14 +7,14 @@
     file    one of the list of its files: { id, path }
     lying   that list: a web page gets its styles and pictures from there
     address where a file of the list is, by its ID. Of the agent when it is left out
-    low     it stands among other things, and is not the whole of a pane
+    bare    only how it looks, without a word around it: for a small picture
 -->
 <script>
   import { untrack } from 'svelte';
   import Words from '../chat/Words.svelte';
   import { looksLike, pageInFrame, pictureInFrame } from '../../lib/preview.js';
 
-  let { agent = '', file, lying = [], address = (id) => `/api/v1/sessions/${encodeURIComponent(agent)}/files?file=${encodeURIComponent(id)}`, low = false } = $props();
+  let { agent = '', file, lying = [], address = (id) => `/api/v1/sessions/${encodeURIComponent(agent)}/files?file=${encodeURIComponent(id)}`, bare = false } = $props();
 
   const MOST = 10 << 20; // bytes of one file
   const MOST_ALL = 30 << 20, MOST_FILES = 60; // of what one page gets with it
@@ -65,13 +65,14 @@
   });
 </script>
 
-{#if trouble}<p role="alert">{trouble}</p>
+{#if bare && (trouble || !ready)}<!-- the small picture stays empty -->
+{:else if trouble}<p role="alert">{trouble}</p>
 {:else if !ready}<p>Looking…</p>
 {:else if looksLike(file.path) === 'words'}
   <div class="text"><Words text={words} /></div>
 {:else}
-  {#if looksLike(file.path) === 'page'}<p>This is how the page looks. Nothing runs in it here: buttons and links do nothing, and parts can be missing. To try it out, download it.</p>{/if}
-  <iframe class:low title={`How ${file.path} looks`} sandbox="" referrerpolicy="no-referrer" srcdoc={frame}></iframe>
+  {#if looksLike(file.path) === 'page' && !bare}<p>This is how the page looks. Nothing runs in it here: buttons and links do nothing, and parts can be missing. To try it out, download it.</p>{/if}
+  <iframe class:bare title={`How ${file.path} looks`} sandbox="" referrerpolicy="no-referrer" srcdoc={frame}></iframe>
 {/if}
 
 <style>
@@ -79,5 +80,5 @@
   .text { font-size: 0.95rem; line-height: 1.6; padding: 0.3rem 0; }
   /* As in a browser that has no other wish: black on white, also where Agenity is dark. */
   iframe { flex: 1 1 24rem; display: block; box-sizing: border-box; width: 100%; min-height: 24rem; border: 1px solid var(--calm-border); border-radius: 6px; background: #fff; color-scheme: light; }
-  iframe.low { flex: 0 0 auto; height: 18rem; min-height: 0; }
+  iframe.bare { height: 100%; min-height: 0; border: 0; border-radius: 0; }
 </style>

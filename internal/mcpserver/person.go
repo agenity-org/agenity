@@ -48,12 +48,23 @@ func personFields(more map[string]any) map[string]any {
 	return more
 }
 
+// unwrapped is a list that a model has put into a text: "[\"a\", \"b\"]".
+func unwrapped(b []byte) []byte {
+	var text string
+	var list []any
+	if json.Unmarshal(b, &text) == nil && json.Unmarshal([]byte(text), &list) == nil && list != nil {
+		return []byte(text)
+	}
+	return b
+}
+
 // choices are given as a list, and some models write one text.
 type choices []string
 
 var betweenChoices = regexp.MustCompile(`\s*(?:\n|\||;| / )\s*`)
 
 func (c *choices) UnmarshalJSON(b []byte) error {
+	b = unwrapped(b)
 	var list []any
 	var text string
 	if json.Unmarshal(b, &list) == nil {
@@ -92,14 +103,17 @@ func (c *choices) UnmarshalJSON(b []byte) error {
 type paths []string
 
 func (p *paths) UnmarshalJSON(b []byte) error {
+	b = unwrapped(b)
 	var list []any
 	var text string
 	if json.Unmarshal(b, &text) == nil {
 		for _, one := range strings.Split(text, "\n") {
 			list = append(list, one)
 		}
-	} else {
-		_ = json.Unmarshal(b, &list)
+	} else if json.Unmarshal(b, &list) != nil { // one alone
+		var one any
+		_ = json.Unmarshal(b, &one)
+		list = []any{one}
 	}
 	for _, one := range list {
 		if is, folded := one.(map[string]any); folded {
