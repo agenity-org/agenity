@@ -58,5 +58,6 @@ files are: whoever started the others answers for all of them, once they are sti
 - A lead that ends its step with a question to the person is not told anything until the step after their answer. When they never answer, nothing says that something
   is missing.
 - Work in a copy that an agent made for itself elsewhere (`git worktree`) is not seen, only what comes back from there into its folder.
+- What a person changes in the folder during a step of an agent counts as the work of that step.
 - When the Git server does not answer, nobody is told that a ticket is missing.
 - What a program prints decides when its step is over. One that is still for 8 seconds in the middle of its work would hear it too early, once.
