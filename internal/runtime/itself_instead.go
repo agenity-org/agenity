@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -122,10 +123,33 @@ func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
 	t.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[agenity-itself] %s/%s answers for now\n", s.provider.ID, s.model.ID)
 	if !told {
-		r.HumanInbox(Itself, strings.TrimSpace(fmt.Sprintf("[note] %s For now I answer on %s, which is paid by use. %s", what, s.shownModel(), helps)))
+		r.HumanInbox(Itself, paidByUse(what, s, helps))
 	}
 	r.typeToItself()
 	return true
+}
+
+// paidByUse is how the person hears that this model answers.
+func paidByUse(what string, s modelSource, helps string) string {
+	return strings.TrimSpace(fmt.Sprintf("[note] %s For now I answer on %s, which is paid by use. %s", what, s.shownModel(), helps))
+}
+
+// Refusal is what the source of that model says instead of an answer. Said is for the person alone:
+// some repeat in it what they were asked.
+type Refusal struct {
+	Status int
+	Said   string
+}
+
+func (no *Refusal) Error() string { return fmt.Sprintf("it answered %d: %s", no.Status, no.Said) }
+
+// faultForLog is what the log gets of it.
+func faultForLog(err error) string {
+	var no *Refusal
+	if errors.As(err, &no) {
+		return fmt.Sprintf("it answered %d", no.Status)
+	}
+	return err.Error()
 }
 
 // answersInstead gives that model the next message when the turn before is over.
@@ -136,14 +160,22 @@ func (r *Runtime) answersInstead() {
 	if r.itselfRunsLocked() == "" {
 		t.hearsAgainLocked() // whoever was to answer it is gone
 	}
+	what := cmp.Or(t.why, "No subscription is connected that I can run on")
+	if d := r.desired[itselfID]; d != nil {
+		what = "My program does not run: " + cmp.Or(d.lastError, "it is about to start")
+	}
 	r.mu.Unlock()
 	if len(t.now) > 0 || len(t.waits) == 0 {
 		t.mu.Unlock()
 		return
 	}
 	heard, ask := t.nextTurnLocked(), t.hooks.Instead
-	t.instead.answers, t.instead.missed = true, true
+	told := t.instead.told
+	t.instead.answers, t.instead.missed, t.instead.told = true, true, true
 	t.mu.Unlock()
+	if s, ok := r.insteadModel(); ok && !told { // nobody has refused: there is no subscription, or the program does not run
+		r.HumanInbox(Itself, paidByUse(strings.TrimSuffix(what, ".")+".", s, ""))
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), mostTurn)
 		defer cancel()
@@ -152,14 +184,21 @@ func (r *Runtime) answersInstead() {
 			r.itselfSaid(words, true)
 			return
 		}
-		fmt.Fprintf(os.Stderr, "[agenity-itself] the model that is paid by use gave no answer: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agenity-itself] the model that is paid by use gave no answer: %s\n", faultForLog(err))
 		t.mu.Lock()
-		now := t.now
+		now, left := t.now, ""
+		if len(now) > 0 {
+			left = t.leftLocked("")
+		}
 		t.now, t.instead.answers = nil, false
 		t.mu.Unlock()
 		defer r.wakeItself()
-		if len(now) > 0 && (now[0].From == "" || now[0].Told) {
-			r.HumanInbox(Itself, fmt.Sprintf("[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: %v", err))
+		if len(now) > 0 && now[0].forPerson() {
+			says := fmt.Sprintf("[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: %v", err)
+			if left != "" {
+				says = strings.TrimSuffix(says, ".") + ". " + left
+			}
+			r.HumanInbox(Itself, says)
 		}
 	}()
 }

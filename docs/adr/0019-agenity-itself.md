@@ -34,12 +34,14 @@ Once the person writes to the lead directly, the two are among themselves.
 **7. Its conversation is short.** It is never continued after a restart. It begins anew with the last thirty messages, also when it has become long, or when its subscription is full and another
 one has room. What matters stands in the projects, not in its memory. When its program ends by itself the daemon starts it again. What had no answer in the conversation before, it hears once more in the new one,
 and that is put back in the same step in which the new session becomes known: whoever types looks for the session, so a message is never typed twice.
+One message it does not hear again: the one about which it has already set something going, a word to a lead or a new project. The next conversation would do the same a second time. The tool notes that
+before it begins, for the turn that it belongs to, so it also counts when the turn is given up while the tool still works (at most once). The person reads what was done and that the answer did not come.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It needs a Claude Code that hands over the end of a turn
 ([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
 
 **9. When no subscription answers, another model does.** A subscription can end, be unpaid or be full, and then the person sat in front of three dots. Claude Code reports that by a hook of its own
-(`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more. When there is none, a model that is paid by use answers, if one is connected and its
+(`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more, as in point 7. When there is none, a model that is paid by use answers, if one is connected and its
 source marks it (`speaks: true`). No second program runs for that: the daemon asks the model itself, with the same instructions, the same four tools and one message at a time
 (`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
 The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason

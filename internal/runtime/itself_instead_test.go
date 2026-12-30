@@ -228,7 +228,9 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 				}
 				return
 			}
-			until(t, "it answers", func() bool { return slices.Equal(inbox(r), []string{"Hello."}) })
+			until(t, "it answers", func() bool {
+				return slices.Equal(inbox(r), []string{"[note] No subscription is connected that I can run on. For now I answer on Quick, which is paid by use.", "Hello."})
+			})
 			if _, runs, why := r.ItselfState(); !runs || why != "" {
 				t.Errorf("the page says that it does not run: %q", why)
 			}
