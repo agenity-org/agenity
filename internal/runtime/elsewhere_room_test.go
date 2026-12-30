@@ -94,6 +94,13 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 	if got := goes(); got != "kubernetes,kubernetes," || strings.Contains(says(), "stay in this installation: ") {
 		t.Errorf("with the sign-ins they start at %q, and a person reads %q", got, says())
 	}
+	// So it does when the cluster has a folder of its own for each account, and a person reads that
+	// an agent here has another sign-in.
+	a.hasFoldersOfItsOwn(r)
+	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "The first one on Claude asks you to sign in in its terminal, once for each account") ||
+		!strings.Contains(says(), "An agent on the same account in this installation needs a sign-in of its own.") {
+		t.Errorf("with folders of its own there they start at %q, and a person reads %q", got, says())
+	}
 	if err := r.ChangeSetup(&[]string{"here"}, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}

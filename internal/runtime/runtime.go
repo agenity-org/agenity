@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -311,7 +312,8 @@ type Grant struct {
 
 // Runtime is the chepherd state authority.
 type Runtime struct {
-	mu sync.Mutex
+	mu      sync.Mutex
+	counted atomic.Int64 // the agents that run, see Count
 
 	// live process handles (not persisted)
 	sessions map[string]*session.Session // by ID
@@ -397,7 +399,9 @@ type Runtime struct {
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
 	loaded     time.Time  // when this Agenity read its agents
-	saidAlive  time.Time  // when it said last that it runs
+	lastEnd    string     // what is known of the end of the one before, for the person
+	saidAlive  time.Time  // when it said last that it runs, and how
+	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
 	// loginLimit how long a window for one stays open. Tests shorten both.
@@ -1408,6 +1412,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Env:       spawnEnv,
 		Cwd:       dir,
 		RingBytes: spec.RingBytes,
+		After:     r.after(d.id),
 	})
 	if err != nil {
 		made(nil)
@@ -2107,6 +2112,29 @@ func (r *Runtime) UpsertSessionInfoForTest(info *SessionInfo) {
 func (r *Runtime) List() []*SessionInfo {
 	runs, _ := r.Agents()
 	return runs
+}
+
+// Count is how many run, as in List. It waits for nobody: while somebody works with the state, it
+// is the last number. The check of the cluster asks for it, and ends the daemon when no answer
+// comes.
+func (r *Runtime) Count() int {
+	if r.mu.TryLock() {
+		n := 0
+		for _, info := range r.info {
+			if info.AgentID != itselfID {
+				n++
+			}
+		}
+		r.counted.Store(int64(n))
+		r.mu.Unlock()
+	}
+	return int(r.counted.Load())
+}
+
+// HoldForTest works with the state until release is called, so that everybody else waits.
+func (r *Runtime) HoldForTest() (release func()) {
+	r.mu.Lock()
+	return r.mu.Unlock
 }
 
 // Agents are the ones that run, as in List, and the ones that should and do not, as

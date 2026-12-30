@@ -106,10 +106,11 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		return err
 	}
 	r.loaded = time.Now()
-	var ended time.Time // when the one before ended without a word
-	if alive, err := os.Stat(r.lastAlive()); err == nil && r.stateDir != "" {
-		ended = alive.ModTime()
+	var ended time.Time
+	if r.stateDir != "" {
+		ended, r.lastEnd = howItEndedLast(r.lastAlive())
 	}
+	r.saysItRunsLocked(r.loaded, runsWell)
 	var over changed
 	for _, row := range rows {
 		d, err := desiredOf(row)
@@ -262,7 +263,7 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 		return nil, pause
 	}
 	due = slices.DeleteFunc(due, func(d *desired) bool {
-		if d.spec.Where != "" { // it needs none here
+		if !d.spec.needsRoom() {
 			return false
 		}
 		no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d)
@@ -307,7 +308,7 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 		r.mu.Unlock()
 		return nil, fmt.Errorf("runtime.Start: %w", err)
 	}
-	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil && d.spec.Where == "" && !(anyway && no.Anyway) {
+	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil && d.spec.needsRoom() && !(anyway && no.Anyway) {
 		r.mu.Unlock()
 		return nil, no
 	}
@@ -315,6 +316,7 @@ func (r *Runtime) StartNow(name string, goesOn, anyway bool) (*SessionInfo, erro
 		d.work.Cut, d.work.Turn = nil, time.Time{}
 	}
 	d.stopped, d.state, d.attempts, d.stops, d.tries = false, stateStarting, 0, 0, 0
+	r.goesOnForPersonLocked(d)
 	if !goesOn {
 		d.conversation, d.start = "", "" // else a next try goes on with it
 	}
@@ -480,6 +482,7 @@ func (r *Runtime) Shutdown(limit time.Duration) {
 	var all sync.WaitGroup
 	var c changed
 	now := time.Now()
+	r.saysItRunsLocked(now, wasToldStop)
 	for id, info := range r.info {
 		if d := r.desired[info.AgentID]; d != nil && !info.Exited {
 			if d.attempts != 0 {
