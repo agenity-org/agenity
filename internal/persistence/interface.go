@@ -52,6 +52,7 @@ type Store interface {
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
 	Ledger() LedgerRepository
+	Conversations() ConversationRepository
 
 	// Close releases the underlying connection pool.
 	Close() error
@@ -285,6 +286,51 @@ type LedgerRow struct {
 	Kind      string
 	Who, Data []byte // JSON
 	Origin    string // who told it
+}
+
+// ─── 8c. ConversationRepository ───────────────────────────────────
+
+// ConversationRepository keeps what agents and Agenity said to each other (docs/adr/0041).
+// internal/drive owns the shape of what stands in it. Events are only added.
+type ConversationRepository interface {
+	// Begin stores a new conversation. One that is there already stays as it is.
+	Begin(ctx context.Context, c Conversation) error
+	// Get returns nil when there is none.
+	Get(ctx context.Context, id string) (*Conversation, error)
+	// Of are the conversations of an agent, the oldest first.
+	Of(ctx context.Context, agent string) ([]Conversation, error)
+	// Append adds events and notes where the conversation stands then, all in one step or nothing.
+	// It gives each event its number, and returns those that were not there yet.
+	Append(ctx context.Context, id string, state []byte, events []ConversationEvent) ([]ConversationEvent, error)
+	// Read returns what comes after a number, no more than limit.
+	Read(ctx context.Context, id string, after int64, limit int) ([]ConversationEvent, error)
+	// Find returns the event with this ID, nil when there is none.
+	Find(ctx context.Context, id, event string) (*ConversationEvent, error)
+	// Sizes is how much text of these kinds there is about each thing.
+	Sizes(ctx context.Context, id string, kinds ...string) (map[string]int64, error)
+	// Heard notes that all that follows from the events up to n is done. It never goes back.
+	Heard(ctx context.Context, id string, n int64) error
+}
+
+// Conversation is one between Agenity and the program of an agent.
+type Conversation struct {
+	ID, Agent, Program string
+	Began, Changed     time.Time
+	Last, Heard        int64
+	State              []byte // JSON
+}
+
+// ConversationEvent is one thing that happened in it.
+type ConversationEvent struct {
+	Conversation string
+	N            int64 // the log gives it
+	ID           string
+	At           time.Time
+	Kind         string
+	Turn, About  string
+	Who          []byte // JSON
+	Text         string
+	Data         []byte // JSON
 }
 
 // ─── 9. RBACGrantRepository ───────────────────────────────────────
