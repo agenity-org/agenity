@@ -148,6 +148,13 @@ const thePerson = "\x00person"
 // seconds is a time in whole ones, the next one when it is between two: so nothing is there too early.
 func seconds(t time.Time) int64 { return t.Add(time.Second - 1).Unix() }
 
+// The names of Lines as they are written, and what each one is.
+var lineNames = [...]string{"scope", "left", "ready", "work", "review", "built", "proven", "new", "keep", "repair", "learn", "guessed", "tickets", "done", "first", "half", "usual"}
+
+func (l *Lines) each() [len(lineNames)]int {
+	return [...]int{l.Scope, l.Left, l.Ready, l.Work, l.Review, l.Built, l.Proven, l.New, l.Keep, l.Repair, l.Learn, l.Guessed, l.Tickets, l.Done, l.First, l.Half, l.Usual}
+}
+
 // MarshalJSON writes it for the page.
 func (c Course) MarshalJSON() ([]byte, error) {
 	kinds, types := listed[Kind](), listed("")
@@ -157,16 +164,14 @@ func (c Course) MarshalJSON() ([]byte, error) {
 	w := written{
 		At: make([]int64, n), Ticket: make([]int, n), Kind: make([]int, n), By: make([]int, n), Ways: make([][]int, len(c.Ways)),
 		Begun: make([]int, len(c.Ways)), First: c.Begun,
-		Lines: map[string][]int{},
+		Lines: make(map[string][]int, len(lineNames)),
 	}
-	var before Lines
+	var lines [len(lineNames)][]int
+	var before [len(lineNames)]int
 	last := int64(0)
-	lines := func(l *Lines) map[string]int {
-		return map[string]int{"scope": l.Scope, "left": l.Left, "ready": l.Ready, "work": l.Work, "review": l.Review, "built": l.Built, "proven": l.Proven,
-			"new": l.New, "keep": l.Keep, "repair": l.Repair, "learn": l.Learn, "guessed": l.Guessed, "tickets": l.Tickets, "done": l.Done, "first": l.First, "half": l.Half, "usual": l.Usual}
-	}
-	for name := range lines(&before) {
-		w.Lines[name] = make([]int, n)
+	for l, name := range lineNames {
+		lines[l] = make([]int, n)
+		w.Lines[name] = lines[l]
 	}
 	for i := range c.Moments {
 		m := &c.Moments[i]
@@ -184,13 +189,11 @@ func (c Course) MarshalJSON() ([]byte, error) {
 		} else if m.Event.By.Person {
 			w.By[i] = 1
 		}
-		if m.Lines != before {
-			was := lines(&before)
-			for name, is := range lines(&m.Lines) {
-				w.Lines[name][i] = is - was[name]
-			}
-			before = m.Lines
+		is := m.each()
+		for l := range is {
+			lines[l][i] = is[l] - before[l]
 		}
+		before = is
 	}
 	for i, way := range c.Ways {
 		line, from := []int{way.Number, types.of(way.Type)}, 0
