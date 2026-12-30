@@ -214,6 +214,34 @@ test.describe("without a browser", () => {
     expect(await how(voice(1.75), silence(0.2)), "between two words").toEqual([["Ask the lead.", true, "aside"]]);
   });
 
+  // People in the next room, a street, a television: louder and quieter all the time, and far below who speaks here.
+  const room = (seconds: number, loud: number) => voice(seconds, loud).map((v, i) => v * (1 + 0.6 * Math.sin(i / 3000)) + loud * 0.2 * Math.sin(i / 5));
+
+  test("a room that is never even does not hold a sentence open, and no answer waits for it", async () => {
+    const states: string[] = [], one = await speaks({ onState: (s: string) => states.push(s) });
+    await one.hears(room(2, 0.02), joined(voice(2)).map((v, i) => v + room(2, 0.02)[i]));
+    expect(states.at(-1)).toBe("hears");
+    await one.hears(room(2.5, 0.02));
+    for (let i = 0; i < 3; i++) await one.answers("Ask the lead.");
+    expect(one.said, "two seconds after the last word").toEqual(["Ask the lead."]);
+    states.length = 0;
+    await one.hears(room(10, 0.02));
+    expect(states, "nobody here speaks").not.toContain("hears");
+    await one.hears(voice(2));
+    expect(states.at(-1), "and now somebody does").toBe("hears");
+    one.ends();
+  });
+
+  test("who goes on more quietly is still heard", async () => {
+    const one = await speaks();
+    await one.hears(silence(1), voice(2), silence(2.5));
+    await one.answers("Ask the lead.");
+    await one.hears(silence(3), voice(2, 0.3 / 5), silence(2.5));
+    await one.answers("And the shop.");
+    expect(one.said).toEqual(["Ask the lead.", "And the shop."]);
+    one.ends();
+  });
+
   test("a minute without a word ends nothing while something is read", async () => {
     const minutes: (() => void)[] = [], was = globalThis.setTimeout;
     let reads = true, quiet = 0;
