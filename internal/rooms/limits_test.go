@@ -347,3 +347,36 @@ func TestTheRelayHearsWhoAsks(t *testing.T) {
 		t.Errorf("%v", heard)
 	}
 }
+
+// A phone whose app is closed waits for minutes. Each guest has one such wait, and the next one
+// ends it, so nobody can hold many of them open. The short ones beside it stay as they were.
+func TestAGuestHasOneLongWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHub()
+		k, guest := number(2)
+		_, room := number(1)
+		if got := opens(h, 1, here, guest); got != http.StatusOK {
+			t.Fatal(got)
+		}
+		began, ended := time.Now(), make(chan string, 4)
+		waits := func(name string, seconds int) {
+			go func() {
+				got := signed(h, k, here, "GET", room, fmt.Sprintf("/frames?wait=%d", seconds), nil)
+				ended <- fmt.Sprint(name, " ", got, " ", time.Since(began))
+			}()
+			synctest.Wait()
+		}
+		waits("first", 240)
+		waits("short", 20)
+		time.Sleep(time.Second)
+		waits("second", 3600)
+		for _, want := range []string{"first 200 1s", "short 200 20s", "second 200 4m1s"} {
+			if got := <-ended; got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+		}
+		if in := h.rooms[room]; in != nil && len(in.dozing) != 0 {
+			t.Errorf("the hub still counts %d", len(in.dozing))
+		}
+	})
+}

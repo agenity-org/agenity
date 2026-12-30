@@ -163,7 +163,10 @@ func (w *Waiting) keep() {
 				look = false
 			}
 		} else {
-			look, err = w.rung()
+			began := time.Now()
+			if look, err = w.rung(); err == nil && !look && time.Since(began) < 10*time.Second {
+				err = errors.New("the hub does not let this phone wait") // else it would ask again and again
+			}
 		}
 		switch {
 		case w.ctx.Err() != nil:

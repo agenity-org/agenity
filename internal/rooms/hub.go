@@ -97,7 +97,8 @@ type room struct {
 	heard   time.Time // of the owner
 	from    *caller   // who made it, where the hub knows that
 	waiting map[string][]frame
-	bells   map[string]chan struct{} // rings when something comes for a key
+	dozing  map[string]*context.CancelFunc // the one long wait of a guest
+	bells   map[string]chan struct{}       // rings when something comes for a key
 	keys    map[string]*known
 	bytes   int
 }
@@ -225,7 +226,7 @@ func (h *Hub) letIn(a asker, from *caller, this request, makes bool) (int, refus
 		if len(h.rooms) >= h.most {
 			return http.StatusServiceUnavailable, refusal{Error: "This hub is full. Try again later."}
 		}
-		in = &room{heard: time.Now(), from: from, waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, keys: map[string]*known{}}
+		in = &room{heard: time.Now(), from: from, waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, dozing: map[string]*context.CancelFunc{}, keys: map[string]*known{}}
 		h.rooms[a.room] = in
 		if from != nil {
 			from.rooms++
@@ -462,12 +463,15 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 // take gives a key what came for it, and waits a while when that is nothing.
 func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	seconds, _ := strconv.Atoi(r.URL.Query().Get("wait"))
-	most := dozes
+	wait := time.Duration(max(seconds, 0)) * time.Second
 	if a.owns() { // it has to be heard, or its room goes
-		most = longest
+		wait = min(wait, longest)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), min(time.Duration(max(seconds, 0))*time.Second, most))
+	ctx, cancel := context.WithTimeout(r.Context(), min(wait, dozes))
 	defer cancel()
+	if wait > longest {
+		defer h.doze(a, &cancel)()
+	}
 	for {
 		h.mu.Lock()
 		in := h.rooms[a.room]
@@ -500,6 +504,28 @@ func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 			say(w, http.StatusOK, frames{[]frame{}})
 			return
 		case <-bell:
+		}
+	}
+}
+
+// doze lets a guest have one long wait: the next one ends it, for example that of a phone which
+// came into another network. So nobody can hold many of them open.
+func (h *Hub) doze(a asker, wakes *context.CancelFunc) (over func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	in := h.rooms[a.room]
+	if in == nil {
+		return func() {}
+	}
+	if before := in.dozing[a.key]; before != nil {
+		(*before)()
+	}
+	in.dozing[a.key] = wakes
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if in.dozing[a.key] == wakes {
+			delete(in.dozing, a.key)
 		}
 	}
 }
