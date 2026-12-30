@@ -62,7 +62,7 @@ func (i hubIssue) issue() Issue {
 		Author: i.User.Login, Assignees: []string{}, URL: link(i.HTMLURL), Comments: i.Comments, Created: i.CreatedAt, Updated: i.UpdatedAt,
 		Points: pointsOf(labels)}
 	if to.Closed {
-		to.Ended, to.Dropped = i.ClosedAt, i.Reason == "not_planned" || i.Reason == "duplicate"
+		to.Ended, to.Dropped, to.Why = i.ClosedAt, dropped(i.Reason), i.Reason
 	}
 	for _, user := range i.Assignees {
 		to.Assignees = append(to.Assignees, user.Login)

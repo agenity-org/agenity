@@ -37,6 +37,7 @@ type Store struct {
 	accounts    *AccountRepository
 	channels    *ChannelRepository
 	desired     *DesiredAgentRepository
+	ledger      *LedgerRepository
 }
 
 // NewStore opens a SQLite database at path, runs migrations, and
@@ -76,6 +77,7 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		accounts:    NewAccountRepository(db),
 		channels:    NewChannelRepository(db),
 		desired:     NewDesiredAgentRepository(db),
+		ledger:      NewLedgerRepository(db),
 	}
 }
 
@@ -89,8 +91,8 @@ func (s *Store) AuthSecrets() persistence.AuthSecretRepository { return s.authSe
 func (s *Store) Events() persistence.EventRepository           { return s.events }
 func (s *Store) Grants() persistence.RBACGrantRepository       { return s.grants }
 func (s *Store) AuditEvents() persistence.AuditEventRepository { return s.auditEvents }
-func (s *Store) Tasks() persistence.TaskRepository         { return s.tasks }
-func (s *Store) Artifacts() persistence.ArtifactRepository { return s.artifacts }
+func (s *Store) Tasks() persistence.TaskRepository             { return s.tasks }
+func (s *Store) Artifacts() persistence.ArtifactRepository     { return s.artifacts }
 func (s *Store) PushConfigs() persistence.PushNotificationConfigRepository {
 	return s.pushConfigs
 }
@@ -110,3 +112,5 @@ var _ persistence.Store = (*Store)(nil)
 func (s *Store) DesiredAgents() persistence.DesiredAgentRepository {
 	return s.desired
 }
+
+func (s *Store) Ledger() persistence.LedgerRepository { return s.ledger }

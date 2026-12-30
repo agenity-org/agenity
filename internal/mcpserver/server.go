@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
@@ -97,7 +98,10 @@ type Server struct {
 	taskStore persistence.TaskRepository
 
 	projects *project.Projects // with other Agenities, see SetProjects
-	above    Above             // see SetItself
+
+	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
+	Scribe *board.Scribe
+	above  Above // see SetItself
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
