@@ -731,6 +731,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// accounts they need can be read, and the tool server answers them.
 	if above != nil { // before the agents: they write to it
 		mcpSrv.SetItself(above.Above())
+		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
 	if runFlagComeBack {

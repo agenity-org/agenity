@@ -1,0 +1,174 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// openModels is a source that is paid by use, with one model that is marked for Agenity itself.
+func openModels(t *testing.T, speaks string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
+	key := filepath.Join(t.TempDir(), "key") // as the installation brings it
+	if err := os.WriteFile(key, []byte("a-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	text := "version: agenity.org/v1\nkind: provider\nid: house\nname: House\naccount: house-api\nkey_file: " + key + "\nusd_per_day: 1\n" +
+		"offers: {openai-chat: \"http://127.0.0.1:9/v1\"}\nmodels: [{id: big, price: {in: 1, out: 9}}, {id: quick, name: Quick" + speaks + ", price: {in: 1, out: 2}}]\n"
+	if err := os.WriteFile(filepath.Join(dir, "house.yaml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func inbox(r *Runtime) (all []string) {
+	for _, e := range r.Inbox() {
+		all = append(all, e.Body)
+	}
+	return all
+}
+
+// No subscription answers. A model that is paid by use does, on the word of whoever has spoken, and
+// the person knows it. After a while the subscription is asked again.
+func TestAgenityItselfAnswersOnAnotherModel(t *testing.T) {
+	openModels(t, ", speaks: true")
+	p := newPlace(t)
+	r := itselfAt(t, p)
+	me := Caller{ID: itselfID, Name: Itself}
+	type asked struct {
+		heard, from string
+		words       []string
+	}
+	calls, answers := make(chan asked, 9), make(chan string, 9)
+	r.itself.mu.Lock()
+	r.itself.hooks.Instead = func(ctx context.Context, heard string) (string, error) {
+		by, words, _ := r.PassesOn()
+		calls <- asked{heard, by.From, words}
+		select {
+		case a := <-answers:
+			if a == "" {
+				return "", errors.New("it answered 500")
+			}
+			return a, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	r.itself.mu.Unlock()
+	typed := func(text string) {
+		t.Helper()
+		until(t, "it is typed: "+text, func() bool {
+			r.keepItself()
+			_, words, ok := r.PassesOn()
+			return itselfOn(r) != "" && ok && len(words) > 0 && words[len(words)-1] == text
+		})
+	}
+	next := func() asked {
+		t.Helper()
+		until(t, "the other model is asked", func() bool { r.keepItself(); return len(calls) > 0 })
+		return <-calls
+	}
+	reads := func(want ...string) {
+		t.Helper()
+		until(t, "the person reads "+strings.Join(want, " | "), func() bool {
+			return slices.EqualFunc(inbox(r), want, func(got, want string) bool { return strings.HasPrefix(got, want) })
+		})
+	}
+
+	// Both subscriptions refuse, then the other model hears the same.
+	r.HearsItself(Heard{Text: "Can you hear me?"})
+	typed("Can you hear me?")
+	first := itselfOn(r)
+	r.NoAnswer(me, "oauth_org_not_allowed", "your plan has ended")
+	until(t, "it runs on the other subscription", func() bool { r.keepItself(); on := itselfOn(r); return on != "" && on != first })
+	typed("Can you hear me?")
+	r.NoAnswer(me, "oauth_org_not_allowed", "your plan has ended")
+	if a := next(); a.heard != "[the person] Can you hear me?" || a.from != "" || !slices.Equal(a.words, []string{"Can you hear me?"}) {
+		t.Errorf("the other model is asked %+v", a)
+	}
+	const note = "[note] Claude does not let me use "
+	reads(note)
+	if got := inbox(r)[0]; !strings.Contains(got, "For now I answer on Quick, which is paid by use.") || !strings.HasSuffix(got, "Claude says: your plan has ended") {
+		t.Errorf("the person reads %q", got)
+	}
+	if _, model, on := r.ItselfOn(); model != "Quick" || on != "House" {
+		t.Errorf("the page says that it runs on %q, %q", model, on)
+	}
+
+	// What an agent writes has the word of that agent. A late end of the turn that was given up is
+	// no answer, and no reason to begin again.
+	r.HearsItself(Heard{From: "ann", Team: "shop", Lead: true, Told: true, Text: "Done."})
+	r.EndsTurn(me, "late words")
+	r.NoAnswer(me, "server_error", "late")
+	if len(calls) != 0 {
+		t.Error("two messages are under way at once")
+	}
+	answers <- "Yes, I hear you."
+	if a := next(); a.from != "ann" {
+		t.Errorf("the second one is asked on the word of %q", a.from)
+	}
+	answers <- "" // the other model fails too
+	reads(note, "Yes, I hear you.", "[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: it answered 500")
+
+	// The next one goes there at once, without a second note.
+	r.HearsItself(Heard{Text: "And now?"})
+	next()
+	answers <- "Now too."
+	reads(note, "Yes, I hear you.", "[failure]", "Now too.")
+
+	// Later the subscription is asked again, in a new conversation that knows what was said.
+	was, _ := r.Get(Itself)
+	r.itself.mu.Lock()
+	r.itself.instead.until = time.Now()
+	r.itself.mu.Unlock()
+	r.HearsItself(Heard{Text: "Good morning"})
+	typed("Good morning")
+	if now, _ := r.Get(Itself); now == was {
+		t.Error("it goes on in the conversation that has missed the answers")
+	}
+	if !r.EndsTurn(me, "Good morning!") || len(calls) != 0 {
+		t.Error("the subscription answers, and nobody hears it")
+	}
+}
+
+// Without a subscription at all Agenity itself is here on the other model, but only on one that is
+// marked for it.
+func TestAgenityItselfWithoutASubscription(t *testing.T) {
+	for name, c := range map[string]struct {
+		speaks string
+		here   bool
+	}{"a model is marked": {", speaks: true", true}, "none is": {"", false}} {
+		t.Run(name, func(t *testing.T) {
+			openModels(t, c.speaks)
+			r := newPlace(t).daemon()
+			loop(t, r)
+			finished := true
+			if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},
+				Instead: func(context.Context, string) (string, error) { return "Hello.", nil }}
+			r.keepItself()
+			if r.HasItself() != c.here {
+				t.Fatalf("Agenity itself is here: %v", !c.here)
+			}
+			r.HearsItself(Heard{Text: "Hello?"})
+			if !c.here {
+				if got := inbox(r); len(got) != 0 {
+					t.Errorf("a model that nobody marked says %q", got)
+				}
+				return
+			}
+			until(t, "it answers", func() bool { return slices.Equal(inbox(r), []string{"Hello."}) })
+			if _, runs, why := r.ItselfState(); !runs || why != "" {
+				t.Errorf("the page says that it does not run: %q", why)
+			}
+		})
+	}
+}

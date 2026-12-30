@@ -31,7 +31,7 @@ func (s *Server) KeepItself(ctx context.Context) {
 }
 
 func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
-	return runtime.ItselfHooks{
+	hooks := runtime.ItselfHooks{
 		Runs: func() (string, string, bool) {
 			c, ok := s.rt.Choices().WhoSpeaks()
 			return c.Program, c.Model, ok
@@ -43,6 +43,12 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 			}
 		},
 	}
+	if s.AnswersInstead != nil {
+		hooks.Instead = func(ctx context.Context, heard string) (string, error) {
+			return s.AnswersInstead(ctx, whatItIs+s.whatWasSaid(ctx), heard)
+		}
+	}
+	return hooks
 }
 
 const whatItIs = `You are Agenity, the program that runs the AI agents of the person you speak with. You stand above all their projects. In each project a lead, an agent that knows the code, plans and decides, and more agents may work for it. You do no work, and you decide nothing. You know only what the tool projects shows you and what was said to you.

@@ -87,8 +87,9 @@
     write();
   }
 
-  // The box grows with the text, as far as its style lets it.
-  $effect(() => { text; if (box) { box.style.height = 'auto'; box.style.height = `${box.scrollHeight}px`; } });
+  // The box grows with the text, as far as its style lets it. Empty it has one line: measured while
+  // the page is still being laid out, its placeholder would stand in many short ones.
+  $effect(() => { if (box) { box.style.height = 'auto'; if (text) box.style.height = `${box.scrollHeight}px`; } });
 
   function toEnd() { below = true; fresh = false; tick().then(() => { if (paper) paper.scrollTop = paper.scrollHeight; }); }
   function onscroll() {

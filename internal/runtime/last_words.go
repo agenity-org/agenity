@@ -42,7 +42,7 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 	}
 	if d.spec.itself {
 		r.mu.Unlock()
-		return r.itselfSaid(words)
+		return r.itselfSaid(words, false)
 	}
 	d.owes = false
 	name := d.spec.Name

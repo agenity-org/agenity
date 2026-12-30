@@ -254,7 +254,7 @@ func TestAgenityItselfSaysWhyItCannotAnswer(t *testing.T) {
 		t.Errorf("the person reads %q although somebody can answer", got)
 	}
 	r.NoAnswer(me, "authentication_failed", "Login expired\n· Please run /login")
-	if got := said(); len(got) != 1 || !strings.HasPrefix(got[0], "[failure] I cannot answer") || !strings.HasSuffix(got[0], "Claude says: Login expired · Please run /login") {
+	if got := said(); len(got) != 1 || !strings.HasPrefix(got[0], "[failure] Claude does not accept ") || !strings.HasSuffix(got[0], "Claude says: Login expired · Please run /login") {
 		t.Errorf("the person reads %q", got)
 	}
 	if r.ItselfWorks() {

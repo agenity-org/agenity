@@ -60,6 +60,9 @@ type ItselfHooks struct {
 	Briefing func() string
 	// Answer gives an agent of a project the answer to what it wrote to Agenity.
 	Answer func(agent, text string)
+	// Instead lets a model that is paid by use answer what was heard, while no subscription does.
+	// nil where nobody lets it.
+	Instead func(ctx context.Context, heard string) (words string, err error)
 }
 
 // itself is what the daemon knows about that agent. One message after the other is typed: so it is
@@ -78,6 +81,7 @@ type itself struct {
 	why    string   // it does not run, and why
 
 	refused map[string]bool // the subscriptions on which its model gave no answer since the last one
+	instead instead         // it answers on another model for a while
 }
 
 const (
@@ -129,28 +133,30 @@ func (r *Runtime) keepItself() {
 	}
 	if d == nil {
 		r.startItself()
+	}
+	if d == nil || state != stateRuns { // else BringBack starts it
+		r.typeToItself()
 		return
 	}
-	if state != stateRuns {
-		return // BringBack starts it
-	}
+	on := r.onInstead()
 	t := &r.itself
 	t.mu.Lock()
 	idle := len(t.now) == 0 && len(t.waits) == 0
 	var lost []Heard
-	if len(t.now) > 0 && time.Since(t.since) > mostTurn {
+	if len(t.now) > 0 && !t.instead.answers && time.Since(t.since) > mostTurn {
 		// It may still work on that. The next message in the same conversation could then lend it
 		// the word of somebody else, so this one ends.
 		fmt.Fprintf(os.Stderr, "[agenity-itself] no answer came within %s, so it begins anew\n", mostTurn)
 		lost, t.now = t.now, nil
 	}
-	anew := lost != nil || idle && (leaves || t.typed > mostTalk)
+	anew := lost != nil || idle && (leaves || t.typed > mostTalk) || t.instead.missed && !on && len(t.now) == 0
 	t.ends = anew
 	t.mu.Unlock()
 	if anew || r.itselfHasNoRoom(d) {
 		r.beginItselfAnew(d)
-		if len(lost) > 0 && lost[0].From == "" {
-			r.HumanInbox(Itself, fmt.Sprintf("[failure] My model has not answered for %d seconds, and nobody told me why. I have begun anew. Please say it once more.", int(mostTurn.Seconds())))
+		what := fmt.Sprintf("My model has not answered for %d seconds, and nobody told me why.", int(mostTurn.Seconds()))
+		if len(lost) > 0 && !r.goesInstead(lost, what, "") && lost[0].From == "" {
+			r.HumanInbox(Itself, "[failure] "+what+" I have begun anew. Please say it once more.")
 		}
 		return
 	}
@@ -245,6 +251,9 @@ func (r *Runtime) wakeItself() {
 
 // ItselfState says whether Agenity itself runs, and why not. on is false where nobody lets it run.
 func (r *Runtime) ItselfState() (on, runs bool, why string) {
+	if r.onInstead() {
+		return true, true, ""
+	}
 	r.mu.Lock()
 	d := r.desired[itselfID]
 	if d != nil {
@@ -303,7 +312,7 @@ func (r *Runtime) HasItself() bool {
 		return true
 	}
 	_, _, ok := can()
-	return ok
+	return ok || r.canInstead()
 }
 
 // ItselfWorks says whether it is about to answer.
@@ -371,6 +380,10 @@ func (r *Runtime) ToldThroughItself(agent string) bool {
 
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
+	if r.onInstead() {
+		r.answersInstead()
+		return
+	}
 	r.mu.Lock()
 	id := ""
 	if d := r.desired[itselfID]; d != nil {
@@ -383,20 +396,25 @@ func (r *Runtime) typeToItself() {
 	}
 	t := &r.itself
 	t.mu.Lock()
-	if len(t.now) > 0 || len(t.waits) == 0 || t.ends {
+	if len(t.now) > 0 || len(t.waits) == 0 || t.ends || t.instead.missed {
 		t.mu.Unlock()
 		return
 	}
+	text := t.nextTurnLocked()
+	t.typed += len(text)
+	t.mu.Unlock()
+	r.typeTo(id, text)
+}
+
+// nextTurnLocked takes the next message, with those that belong to it. The caller holds mu.
+func (t *itself) nextTurnLocked() string {
 	n := 1
 	for n < len(t.waits) && t.waits[n].sameTurn(t.waits[0]) {
 		n++
 	}
 	t.now, t.waits = slices.Clone(t.waits[:n]), slices.Clone(t.waits[n:])
 	t.since, t.passed = time.Now(), false
-	text := turnText(t.now)
-	t.typed += len(text)
-	t.mu.Unlock()
-	r.typeTo(id, text)
+	return turnText(t.now)
 }
 
 // turnText is what is typed. It always begins with who says it: so it is never a command of the
@@ -445,7 +463,10 @@ var namesNoFile = regexp.MustCompile(`(^|\s)@([/~.\\"'])`)
 func (r *Runtime) beginsItself() {
 	t := &r.itself
 	t.mu.Lock()
-	t.waits, t.now, t.typed, t.why, t.ends = append(t.now, t.waits...), nil, 0, "", false
+	if !t.instead.answers { // else that is answered, and this conversation does not know it
+		t.waits, t.now = append(t.now, t.waits...), nil
+	}
+	t.typed, t.why, t.ends, t.instead.missed = 0, "", false, t.instead.answers
 	t.mu.Unlock()
 	r.typeToItself()
 }
@@ -455,10 +476,19 @@ func (r *Runtime) beginsItself() {
 // nothingToSay is what it answers when a message needs no answer.
 const nothingToSay = "-"
 
-// itselfSaid takes the last words of a turn of Agenity itself.
-func (r *Runtime) itselfSaid(words string) (toPerson bool) {
+// itselfSaid takes the last words of a turn of Agenity itself. instead says that they are those of
+// the model that answers in place of a subscription.
+func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 	t := &r.itself
 	t.mu.Lock()
+	if instead != t.instead.answers { // a turn that was given up. What it says is for nobody
+		t.mu.Unlock()
+		return false
+	}
+	t.instead.answers = false
+	if !instead {
+		t.instead.told = false
+	}
 	now, passed, answer := t.now, t.passed, t.hooks.Answer
 	t.now, t.refused = nil, nil
 	t.typed += len(words)
@@ -492,6 +522,12 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	}
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
+	r.itself.mu.Lock()
+	given := r.itself.instead.answers // a turn that was given up
+	r.itself.mu.Unlock()
+	if given {
+		return
+	}
 	if short := []rune(strings.Join(strings.Fields(shown), " ")); len(short) > 300 {
 		shown = string(short[:300]) + " …"
 	} else {
@@ -523,27 +559,35 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 	t.now, t.refused = nil, nil
 	t.mu.Unlock()
 	defer r.wakeItself()
-	if len(now) > 0 && (now[0].From == "" || now[0].Told) {
-		r.HumanInbox(Itself, "[failure] "+r.whyNoAnswer(on, reason, shown))
+	if len(now) == 0 {
+		return
+	}
+	what, helps, again := r.whyNoAnswer(on, reason)
+	if says := "Claude says: " + shown; !r.goesInstead(now, what, strings.TrimSpace(helps+" "+says)) && (now[0].From == "" || now[0].Told) {
+		r.HumanInbox(Itself, strings.Join(slices.DeleteFunc([]string{"[failure]", what, helps, again, says}, func(s string) bool { return s == "" }), " "))
 	}
 }
 
-// whyNoAnswer says it to a person, with what helps.
-func (r *Runtime) whyNoAnswer(on, reason, shown string) string {
+// whyNoAnswer says it to a person: what has happened, what helps, and whether to say it again.
+func (r *Runtime) whyNoAnswer(on, reason string) (what, helps, again string) {
 	name := r.accountName(on)
 	switch reason {
 	case "authentication_failed":
-		return fmt.Sprintf("I cannot answer: Claude does not accept %s any more. Sign in to it again under Settings, Accounts. Claude says: %s", name, shown)
+		return fmt.Sprintf("Claude does not accept %s any more.", name), "Sign in to it again under Settings, Accounts.", ""
 	case "rate_limit":
-		return fmt.Sprintf("I cannot answer: %s has no room left. Claude says: %s", name, shown)
+		return fmt.Sprintf("On %s there is no room left.", name), "", ""
 	case "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return fmt.Sprintf("I cannot answer: %s cannot be used now. Another one can be connected under Settings, Accounts. Claude says: %s", name, shown)
+		return fmt.Sprintf("Claude does not let me use %s now.", name), "Another one can be connected under Settings, Accounts.", ""
 	}
-	return fmt.Sprintf("I got no answer from my model on %s. Please say it once more. Claude says: %s", name, shown)
+	return fmt.Sprintf("My model on %s gave no answer.", name), "", "Please say it once more."
 }
 
 // ItselfOn is on what Agenity itself runs now: its program, its model and the subscription.
 func (r *Runtime) ItselfOn() (program, model, account string) {
+	if r.onInstead() {
+		s, _ := r.insteadModel()
+		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
+	}
 	r.mu.Lock()
 	d := r.desired[itselfID]
 	if d == nil {

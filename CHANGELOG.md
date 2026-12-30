@@ -10,8 +10,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
-- **Agenity itself says why it does not answer.** When Claude refused the subscription, because it had ended, was not paid or was full, or when a sign-in had ended, the chat showed three dots for minutes and then only asked you to say it again. Now Agenity goes on by itself with another subscription that you have connected, and answers there what you had said. When there is none, you read the reason within seconds, in the words of Claude and with what to do. Agents of a project whose subscription is refused say so too.
+- **Agenity itself says why it does not answer.** When Claude refused the subscription, because it had ended, was not paid or was full, or when a sign-in had ended, the chat showed three dots for minutes and then only asked you to say it again. Now Agenity goes on by itself with another subscription that you have connected, and answers there what you had said. When there is none, a model that is paid by use answers, if you have connected one that is marked for it (`speaks: true` in the register), and you read once why. Without that you read the reason within seconds, in the words of Claude and with what to do. Agents of a project whose subscription is refused say so too.
 - **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.
+- On a phone the empty message box could stand there as high as half the screen.
 - With two or more subscriptions "New work" said "First connect your account" and waited for a choice. It takes the one with the most room now, and you can still change it.
 
 ### Added
