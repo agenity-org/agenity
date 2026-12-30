@@ -14,7 +14,9 @@ export default {
   room: 'Team room',
   roomWhy: 'What your agents write each other',
   conversation: 'Conversation',
-  fresh: (n) => `${n} new`,
+  fresh: 'Something new',
+  allTalks: 'All conversations',
+  allTalksNew: 'All conversations, something new',
   newWork: 'New work',
   project: 'Project',
   noProject: 'Without a project',
@@ -28,7 +30,6 @@ export default {
   enter: 'Enter',
 
   toState: 'How far it is',
-  toBoard: 'The board',
   nobodyToTalk: 'There is nobody to speak with yet.',
 
   // Library

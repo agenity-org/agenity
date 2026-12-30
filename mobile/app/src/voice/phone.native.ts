@@ -3,15 +3,9 @@ import * as Speech from 'expo-speech';
 import { File, Paths } from 'expo-file-system';
 import { ExpoSpeechRecognitionModule as ear } from 'expo-speech-recognition';
 import { Platform } from 'react-native';
+import { net } from '../net';
+import { lackOf } from './lack';
 import type { Ear, Voice } from './talk';
-
-const WHY: Record<string, string> = {
-  'not-allowed': 'The app may not use the microphone. Allow it in the settings of the phone.',
-  'service-not-allowed': 'This phone does not turn speech into text. Switch on dictation in its settings.',
-  'language-not-supported': 'This phone does not understand the chosen language.',
-  'audio-capture': 'The microphone does not answer. Does another app use it?',
-  network: 'This phone needs the internet to turn speech into text.',
-};
 
 // Bells, bubbles, and the robots of the nineties.
 const TOYS = 'com.apple.speech.synthesis.voice.';
@@ -30,19 +24,19 @@ export const phoneEar: Ear = {
     return now.granted || (await ear.requestPermissionsAsync()).granted;
   },
   async languages() { try { const { locales } = await ear.getSupportedLocales({}); return [...new Set(locales)].sort(); } catch { return []; } },
-  listen({ language, records, onWords, onLevel, onEnd, onTrouble }) {
+  listen({ language, records, onBegin, onWords, onLevel, onEnd, onLack }) {
     const file = records ? new File(Paths.cache, `agenity-hears-${Date.now()}-${++count}.wav`) : null;
     // The end of the one before can still be told to this one. It comes before the start of this one, so until then nothing is of this one.
     let over = false, begun = false, since = Date.now(), written = () => {};
     const whole = new Promise<void>((done) => { written = done; });
     const ends = [
-      ear.addListener('start', () => { begun = true; }),
+      ear.addListener('start', () => { if (!over && !begun) { begun = true; onBegin(); } }),
       ear.addListener('result', (e) => { const words = e.results[0]?.transcript?.trim(); if (!over && begun && words) onWords(words, e.isFinal); }),
       ear.addListener('volumechange', (e) => { if (!over && begun) onLevel(Math.min(1, Math.max(0, (e.value + 2) / 12))); }),
-      ear.addListener('error', (e) => { if (over || e.error === 'aborted') return; begun = true; if (WHY[e.error]) { stop(); onTrouble(WHY[e.error]); } }),
+      ear.addListener('error', (e) => { if (over || e.error === 'aborted') return; begun = true; const what = lackOf(e.error, e.message, net.online()); if (what) { stop(); onLack(what); } }),
       ear.addListener('end', () => { if (!over && begun) { end(); onEnd(); } }),
     ];
-    const late = setTimeout(() => { if (!over && !begun) { end(); onEnd(); } }, BEGINS);
+    const late = setTimeout(() => { if (!over && !begun) { stop(); onLack(net.online() ? 'moment' : 'offline'); } }, BEGINS);
     // They hear on until the recording is written: that is after this has ended.
     const files = file ? [
       ear.addListener('audiostart', (e) => { if (e.uri?.endsWith(file.name)) since = e.timestamp; }),
@@ -65,7 +59,7 @@ export const phoneEar: Ear = {
         volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
         ...(file ? { recordingOptions: { persist: true, outputDirectory: Paths.cache.uri, outputFileName: file.name, outputSampleRate: 16000, outputEncoding: 'pcmFormatInt16' as const } } : {}),
       });
-    } catch { stop(); onTrouble('The microphone does not answer.'); }
+    } catch { stop(); setTimeout(() => onLack('microphone'), 0); } // whoever listens has to have it first
     return { stop, finish: () => (kept ??= finish()) };
   },
 };

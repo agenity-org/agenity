@@ -97,7 +97,7 @@ test.describe('a daemon that takes no token', () => {
       'ws-workspaces-v6': JSON.stringify([{ id: 'mine', name: 'Mine', layout: { kind: 'h', id: 'split', ratio: 0.5, a: pane('mesh'), b: pane('tasks') } }]),
     });
     api.instead = (res) => res.destroy();
-    await page.goto(api.url + '/app/#agents');
+    await page.goto(api.url + '/app/#mine');
     await expect(page.getByText('does not answer')).toBeVisible();
     expect(new Set(api.calls)).toEqual(new Set(['GET /healthz']));
     api.instead = null;
@@ -149,7 +149,7 @@ test.describe('a daemon that takes no token', () => {
       await expect.poll(() => asked('/attach')).toHaveLength(1);
       await expect.poll(() => asked('/events/stream')).toHaveLength(1);
       api.instead = answer;
-      const again = page.getByText(SIGN_IN_AGAIN);
+      const again = page.getByText(SIGN_IN_AGAIN, { exact: true }); // a terminal that has ended says it too, in a sentence of its own
       await expect(again).toBeVisible({ timeout: 6000 });
       api.cut(); // the streams end too, and are not asked for while the gate refuses
 

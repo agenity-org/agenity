@@ -117,9 +117,10 @@ test('on a phone the five places are below, and More holds the others', async ({
 
 test('on a phone each of the five is one tap away from anywhere, and shows what it is for', async ({ page }) => {
   api.itself = { state: 'works' };
+  api.tells('ann', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop'], at: new Date().toISOString() });
   await open(page, { phone: true });
   const says: [string, () => Promise<unknown>][] = [
-    ['Home', () => expect(page.getByTestId('hero')).toBeVisible()], // how far it is, and what waits for the person
+    ['Home', async () => { await expect(page.getByTestId('home-says')).toBeInViewport(); await expect(page.getByTestId('question').getByRole('button', { name: 'The one of the shop' })).toBeInViewport(); }], // how far it is, and what waits for the person
     ['Board', () => expect(page.getByText('The first issue')).toBeInViewport()],
     ['Talk', () => expect(page.getByTestId('chat-box')).toBeInViewport()],
     ['Team', () => expect(page.locator('.term-pane')).toBeInViewport()], // the terminal of the agent one looked at last

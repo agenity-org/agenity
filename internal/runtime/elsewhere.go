@@ -41,7 +41,8 @@ import (
 // The run of an agent (farRun) is saved with it. An Agenity that was started anew lets its
 // container in by the key that it had, and the agent has gone on meanwhile. When the computer
 // goes away the agent is gone with it: whoever started it is told, and what it pushed is on
-// its branch.
+// its branch. In the cluster of the installation the agent gets a new container by itself then,
+// see lost.
 
 // In the container. Tests have others.
 var (
@@ -63,6 +64,7 @@ type farPace struct {
 	patience time.Duration // from the order until the container has called home
 	look     time.Duration // between two looks at an agent
 	away     time.Duration // without a line, until the page says so
+	calls    time.Duration // from when the container runs until it has called home, without a word to anybody
 }
 
 // FarPlace is a place that is not this installation.
@@ -70,6 +72,8 @@ type FarPlace struct {
 	places.Place
 	// Door is where a container there calls home, see line.Door. "" when it cannot.
 	Door string
+	// Deaf says why a container would find nobody at Door, "" when it finds Agenity.
+	Deaf string
 	// Image is that of the agents, "" when the place knows it.
 	Image string
 	// Stranger: people that nobody here knows can read what runs there.
@@ -119,7 +123,8 @@ type farRun struct {
 	terminal   *line.Terminal
 	begins     chan struct{}
 	now        places.Status
-	signIn     bool // it waits until somebody signs in
+	signIn     bool   // it waits until somebody signs in
+	turned     string // why Agenity did not let it in
 	end        sync.Once
 	still      error // why it may still run after its end
 }
@@ -142,11 +147,16 @@ func (r *Runtime) farName() string {
 // RunElsewhere lets agents run in other places too. It is called before LoadAgents.
 func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 	r.mu.Lock()
-	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute}}
+	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
 	r.mu.Unlock()
 	host.OnKey = r.farKey
 	host.OnRefused = func(id, why string) {
 		fmt.Fprintf(os.Stderr, "[agenity-elsewhere] a container is not let in as %s: %s\n", id, why)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if run := r.far.runs[id]; run != nil {
+			run.turned = why
+		}
 	}
 }
 
@@ -270,6 +280,9 @@ func (r *Runtime) farPlace(place string) (usd float64, brought bool) {
 
 // offers is Offers of the place, and whether a container there finds this Agenity.
 func (p FarPlace) offers(ctx context.Context, o places.Order) error {
+	if p.Deaf != "" {
+		return &places.Refusal{Code: places.NotPossible, Message: p.Deaf}
+	}
 	if err := p.Offers(ctx, o); err != nil {
 		return err
 	}
@@ -473,7 +486,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
 		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
-		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn,
+		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn, run: run,
 	}
 	info.ClaudeAccount = run.SignIn
 	if !register.IsClaude(spec.AgentSlug) {
@@ -562,7 +575,11 @@ func (r *Runtime) farOfBefore(d *desired, place FarPlace) (*farRun, bool) {
 		return run, true
 	}
 	if run.Key != "" {
-		r.tellGone(d, run, cmp.Or(now.Reason, "Its computer went away while Agenity was not there."))
+		l := lost{why: cmp.Or(now.Reason, "Its computer went away while Agenity was not there."), memory: now.Memory}
+		r.mu.Lock()
+		l.cutsOffLocked(d)
+		r.mu.Unlock()
+		r.tellGone(d, run, l.why, true) // it is being started right now
 	} else if run.At != "" && err == nil && !now.State.Over() { // it never came, and its token is lost
 		_ = place.Stop(ctx, run.At)
 	}
@@ -850,6 +867,8 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 	pace := r.far.pace
 	tick := time.NewTicker(pace.look)
 	defer tick.Stop()
+	var ran time.Time // since when its container runs, and has not come
+	vain := ""        // what somebody has heard about that
 	for began := time.Now(); ; {
 		select {
 		case <-s.Done(): // before it: a cluster without a free computer is no reason to give up
@@ -859,8 +878,13 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 		}
 		up, since := r.far.host.Line(run.ID)
 		r.mu.Lock()
-		came, begun, signIn, state := run.Key != "", run.Begun, run.signIn, run.now.State
+		came, begun, signIn, state, turned := run.Key != "", run.Begun, run.signIn, run.now.State, run.turned
 		r.mu.Unlock()
+		if state != places.Ready {
+			ran = time.Time{}
+		} else if ran.IsZero() {
+			ran = time.Now()
+		}
 		switch {
 		case up && begun:
 			r.farSays(run, "runs", "")
@@ -874,7 +898,12 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 			began = time.Now()
 			r.far.host.Prolong(run.ID, pace.patience)
 		case !came && time.Since(began) > pace.patience:
-			run.terminal.Fail("Its container did not call home in time.")
+			run.terminal.Fail(cmp.Or(vain, "Its container did not call home in time."))
+		case !came && vain == "" && !ran.IsZero() && time.Since(ran) > pace.calls:
+			vain = run.inVain(pace.calls, turned)
+			r.farSays(run, string(places.Starting), vain)
+			run.terminal.Say(vain)
+			r.tellVain(run, vain, began.Add(pace.patience))
 		}
 		if state == places.Starting || state == places.Ready {
 			r.payPlace(run)
@@ -913,12 +942,12 @@ func (r *Runtime) followPlace(ctx context.Context, run *farRun) {
 			case <-time.After(r.far.pace.look):
 			}
 			why := cmp.Or(now.Reason, "Its computer went away.")
-			if now.State == places.Failed || now.State == places.Ended && !came {
-				if log, err := run.place.Log(ctx, run.At); err == nil && lastLine(log) != "" {
-					why += " The last that it wrote: " + lastLine(log)
+			if !came && (now.State == places.Failed || now.State == places.Ended) { // else its terminal has shown it all
+				if log, err := run.place.Log(ctx, run.At); err == nil && !strings.Contains(why, lastLine(log)) {
+					why = sentence(errors.New(why)) + " The last that it wrote: " + lastLine(log)
 				}
 			}
-			r.tellGone(run.agent, run, why)
+			r.tellGone(run.agent, run, why, r.loses(run, why, now.Memory))
 			run.terminal.Fail(why)
 			return
 		}
@@ -933,20 +962,102 @@ func (r *Runtime) followPlace(ctx context.Context, run *farRun) {
 	}
 }
 
-// tellGone tells whoever started the agent that its computer took it along.
-func (r *Runtime) tellGone(d *desired, run *farRun, why string) {
+// inVain says that a container runs and does not get through, and what of that is known here. The
+// container knows more, and says it when it ends (line.Guest).
+func (run *farRun) inVain(length time.Duration, turned string) string {
+	why := "Nothing of it has arrived here: a rule of the network is in the way, or nobody listens at that address."
+	if turned != "" {
+		why = fmt.Sprintf("Agenity did not let it in: %s.", turned)
+	}
+	return fmt.Sprintf("Its container runs, and in %.0f minutes it has not reached Agenity at %s. %s", length.Minutes(), line.Address(run.place.Door), why)
+}
+
+// tellVain tells it to whoever started the agent, who else would wait for it.
+func (r *Runtime) tellVain(run *farRun, why string, until time.Time) {
+	name, lead := r.nameAndLead(run.agent)
+	why += fmt.Sprintf(" It goes on trying until %s UTC, and is taken away then.", until.UTC().Format("15:04"))
+	r.RecordEvent(Event{Kind: "agent_calls_in_vain", Actor: "runtime", Body: fmt.Sprintf("agent %q has not begun. %s", name, why), Meta: map[string]any{"name": name}})
+	if lead != "" {
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has not begun, so do not wait for it. %s", name, why))
+	}
+}
+
+// nameAndLead are the name of an agent and the session of whoever started it, "" when nobody runs.
+func (r *Runtime) nameAndLead(d *desired) (name, lead string) {
 	r.mu.Lock()
-	name, lead := d.spec.Name, ""
+	defer r.mu.Unlock()
 	if by := r.desired[d.spec.startedBy]; by != nil {
 		lead = r.byName[by.spec.Name]
 	}
+	return d.spec.Name, lead
+}
+
+// lost is what is known of a container that ended although its agent had begun.
+type lost struct {
+	why    string // for people
+	memory bool   // it had used up its memory
+	back   bool   // Agenity gives the agent a new one by itself
+}
+
+// loses notes that the container of an agent has ended, and says whether the agent gets a new one.
+func (r *Runtime) loses(run *farRun, why string, memory bool) (back bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info := r.info[run.session]
+	if info == nil || info.Exited || run.Key == "" {
+		return false
+	}
+	info.lost = r.lostLocked(run, why, memory)
+	return info.lost.back
+}
+
+// lostLocked: an agent gets a new container by itself in the cluster of the installation. In a place
+// that costs money for each one a person decides. The caller holds mu.
+func (r *Runtime) lostLocked(run *farRun, why string, memory bool) *lost {
+	d := run.agent
+	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && d.attempts < maxAttempts
+	return &lost{why: why, memory: memory, back: back}
+}
+
+// killedLocked is the same for an agent whose container still runs and whose program did not end by
+// itself: somebody or something in there ended it. nil for every other end. The caller holds mu.
+func (r *Runtime) killedLocked(info *SessionInfo, code int) *lost {
+	if code != -1 || info.run == nil || !info.run.terminal.Killed() {
+		return nil
+	}
+	return r.lostLocked(info.run, "Its program was ended from outside, as the system does when the memory of the container is used up.", true)
+}
+
+// cutsOffLocked notes for the next container of d what the end of this one cut off. The caller holds
+// mu, and saves d.
+func (l *lost) cutsOffLocked(d *desired) {
+	own := d.work.Cut == nil
+	c := d.work.cutOff(time.Now())
+	c.Own, c.Why, c.Memory = c.Own || own, l.why, l.memory
+}
+
+// tellGone tells whoever started the agent that its computer took it along. back says that it gets
+// another one.
+func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
+	name, lead := r.nameAndLead(d)
+	r.mu.Lock()
+	came := run.Key != ""
 	r.mu.Unlock()
+	if !came {
+		r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q did not begin. %s", name, sentence(errors.New(why))), Meta: map[string]any{"name": name}})
+		if lead != "" {
+			r.typeTo(lead, fmt.Sprintf("[agenity] %q did not begin, so nothing of its work is lost: %s Take it away with agenity.stop_session, and start it again when that is repaired.", name, sentence(errors.New(why))))
+		}
+		return
+	}
 	what := "It had no repository, so only what it sent is there."
 	if run.Repo != "" {
 		what = fmt.Sprintf("What it pushed is on the branch %s, and its ticket is as it was.", run.Branch)
 	}
 	r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q ended with its computer. %s %s", name, sentence(errors.New(why)), what), Meta: map[string]any{"name": name}})
-	if lead != "" {
+	if lead != "" && back {
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
+	} else if lead != "" {
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q does not run any more: %s %s If its work is not done, take it away with agenity.stop_session and start another one of the same name. It goes on from the branch.", name, sentence(errors.New(why)), what))
 	}
 }

@@ -3,12 +3,16 @@
 // reads from them.
 const API = "/api/v1/chats";
 export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/${what}`;
-/** What is sent with a message: the words, and how many minutes this clock is ahead of UTC. */
-export const asMessage = (body) => JSON.stringify({ body, zone: -new Date().getTimezoneOffset() });
+/** What is sent with a message: the words, how many minutes this clock is ahead of UTC, and the IDs of the questions that it answers. */
+export const asMessage = (body, answers) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset() });
 
-let all = $state.raw(null), git = $state(''), talks = $state(0);
+let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
+/** How many questions wait for the person. It is the one red number: on the page, the phone and the icon. */
+export const forYou = () => asks4;
+/** How much there is to look at. */
+export const toLookAt = () => looks;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
 /** The address of the built-in Git server, "" where nobody has used it. Only Agenity and its agents reach it. */
@@ -33,8 +37,9 @@ export function byProject(list) {
   for (const c of list || []) if (!c.itself) teams.set(c.team, [...(teams.get(c.team) || []), c]);
   return [...teams].map(([team, of]) => ({ team, of: of.sort((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0)) }));
 }
-/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets both. */
-export const page = { showsChat: (_name) => {}, showsWork: (_work) => {} };
+/** The page opens the chat with this agent, or the work that a link leads to (work.svelte.js), whatever view is in front. The dashboard sets them.
+ *  turnsTo: the conversation that is in front, if one is, becomes the one with this agent. Nobody goes elsewhere for it. */
+export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, turnsTo: (name) => choose(name) };
 /** The same where no project stands beside it. */
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
@@ -62,7 +67,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; }
+      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; asks4 = got.for_you || 0; looks = got.to_look_at || 0; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }
@@ -87,7 +92,7 @@ export const showsOne = () => shows;
 export function choose(name = "") {
   if (name) open = name;
   shows = !!name;
-  try { localStorage.setItem(OPEN, open); sessionStorage.setItem(OPEN, shows ? "1" : ""); } catch {}
+  try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
 }
 /** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
 export function nowTalking() {

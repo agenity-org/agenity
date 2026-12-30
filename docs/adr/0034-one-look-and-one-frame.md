@@ -41,7 +41,7 @@ the last one the bridge goes.
 
 **7. There are five places, and each says what it is for:** Home (what waits for you), State (how far it is), Board (which ticket is where), Team (who works),
 Library (what is known). Talk belongs to all of them: from 1,240 pixels on the conversation stands at the right of every place, below that it is a place of its
-own, on a phone in the middle of the bar. State stands on a phone at the head of Home, because five places are what a thumb can tell apart. Projects and
+own, on a phone in the middle of the bar. On a phone the chart of State is the head of Home and the rest of it one tap below, because five places are what a thumb can tell apart. A project without a ticket has no chart; there Home says in a sentence how it stands (record 0031). Projects and
 More come after a line. No place has a second row of tabs.
 
 **8. The address is where one is** (`web/src/lib/address.js`, `here.svelte.js`). `/app/?project=shop&at=...#/agent/tester/files`: behind "?" what holds for the

@@ -30,7 +30,7 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { itself, unread } from '../../lib/chats.svelte.js';
+  import { forYou, itself, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import { live, refresh, signIn, startLive } from '../../lib/live.svelte.js';
   import { choose, project } from '../../lib/project.svelte.js';
@@ -45,7 +45,7 @@
   // Without agents a place that is about them says how to begin. Agenity itself is there to speak with also then.
   const nobody = $derived(live.none), begins = $derived(nobody && !itself());
   // What was said aloud and did not go out waits in the conversation too.
-  const news = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length));
+  const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
 
   const ofProject = ['state', 'board', 'ticket', 'room', 'library'];
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
@@ -65,7 +65,9 @@
 
   // The name of the page says where one is, and whoever does not see it hears it.
   const where = $derived(here.under.place === 'agent' ? here.under.what : here.under.place === 'watch' ? f.sideBySide : f[here.under.place === 'ticket' ? 'board' : here.under.place]);
-  $effect(() => { document.title = [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
+  $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, ofProject.includes(here.under.place) && project.now, f.agenity].filter(Boolean).join(' · '); });
+  // The icon of an installed page has the number too: how many questions wait for this person.
+  $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
 
   let main = $state(), opened = false;
   // Who came by something that is gone with the place before begins at the top of the new one.
@@ -126,7 +128,7 @@
 {:else}
   <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField} inert={here.place === 'new' || !!does.addTo}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
-    {#if size.rail}<Names talk={!beside()} fresh={news} bare={begins && setsUp} />{/if}
+    {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
       <WsTopLine silent={live.silent} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
@@ -148,7 +150,7 @@
       <WsAloud />
     </div>
     {#if beside()}<Beside />{/if}
-    {#if !size.rail}<Names phone fresh={news} bare={begins && setsUp} />{/if}
+    {#if !size.rail}<Names phone forYou={forYou()} {fresh} bare={begins && setsUp} />{/if}
   </div>
   <p class="heard" aria-live="polite">{where}</p>
 
@@ -172,7 +174,7 @@
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: var(--s2); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
-  .writing :global(:is(.bar, .leaf-head, .head, .strip)) { display: none; }
+  .writing :global(:is(nav.bar, .leaf-head, .of-place, nav.strip)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
   .toast { position: fixed; z-index: 1400; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }

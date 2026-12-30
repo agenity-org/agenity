@@ -6,6 +6,7 @@ import { live, onConnect } from '../lib/live.svelte.js';
 import { size } from '../lib/size.svelte.js';
 import { want } from '../lib/work.svelte.js';
 import { choose as chooseProject } from '../lib/project.svelte.js';
+import { newWork } from './does.svelte.js';
 
 /** The conversation stands beside the place. Not beside the terminals: they need the width. */
 export const beside = () => size.talk && here.under.place !== 'watch';
@@ -21,7 +22,9 @@ export function showTalk(name) {
 
 /** Once, when the page begins. */
 export function leads() {
-  page.showsChat = (name) => { showTalk(name); aloud.opens(name); };
+  // Without a name there is nobody to speak with yet.
+  page.showsChat = (name) => { if (!name) { newWork(); return; } showTalk(name); aloud.opens(name); };
+  page.turnsTo = (name) => { choose(name); if (here.place === 'talk') go(to('talk', name)); };
   page.showsWork = (work) => {
     const team = live.sessions.find((s) => s.name === work.agent)?.team;
     want(work);

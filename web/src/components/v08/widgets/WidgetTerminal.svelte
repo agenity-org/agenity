@@ -255,7 +255,7 @@
       typeIn = giveUp = null;
       waiting = waiting.replace(/\x1b\[[IO]/g, ''); // that the focus changed; nobody typed it
       ended = why + (waiting ? ' What you typed last was not sent.' : '');
-      ws.close();
+      ws?.close();
     };
     const openWS = () => {
       const ask = new URLSearchParams({ run, from: at < 0 ? '' : at });
@@ -323,8 +323,7 @@
         setTimeout(() => { if (mine === turn && giveUp) openWS(); }, delay);
       });
     };
-    openWS();
-    if (refused) signedOut();
+    if (refused) signedOut(); else openWS();
     if (!looks) term.onData((d) => typeIn?.(d));
     // #142 — opt out of clipboard side-effects. Selecting text in the
     // terminal no longer silently writes to the host clipboard; user

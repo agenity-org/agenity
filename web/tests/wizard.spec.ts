@@ -159,6 +159,7 @@ test.describe('terminals', () => {
     // Without agents nobody makes an arrangement: it is one of before, whose terminal nobody was given.
     await page.addInitScript((layout) => localStorage.setItem('ws-workspaces-v6', JSON.stringify([{ id: 'mine', name: 'Mine', layout }])), defaultLayout());
     await open(page);
+    await page.goto(api.url + '/app/#/watch/mine');
     await expect(page.getByTestId('ws-start')).toBeVisible();
     api.sessions = [agent('one')];
     await expect.poll(connections, { timeout: 6000 }).toEqual({ one: 1 });

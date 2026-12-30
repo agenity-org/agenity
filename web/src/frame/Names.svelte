@@ -5,7 +5,7 @@
     phone     it is the bar
     talk      the conversation has a name here: it does not stand beside the page
     forYou    how many things wait for this person; only Home says it
-    fresh     how many new messages there are
+    fresh     there is something to read in a conversation
     bare      Agenity is being set up: there is nowhere to go yet
 -->
 <script>
@@ -18,7 +18,7 @@
   import { lastAgent } from './last.svelte.js';
   import { lastTalk } from './leads.svelte.js';
 
-  let { phone = false, talk = false, forYou = 0, fresh = 0, bare = false } = $props();
+  let { phone = false, talk = false, forYou = 0, fresh = false, bare = false } = $props();
   const f = w.frame, MOST = 5; // names of projects in the list
 
   const again = $derived({ talk: here.lit === 'talk', team: here.lit === 'team' });
@@ -41,7 +41,7 @@
     <i class="sign"><Icon name={p.icon} size={24} /></i>
     <span>{f[p.id]}</span>
     {#if p.id === 'home'}<span class="count"><Badge count={forYou} /></span>{/if}
-    {#if p.id === 'talk' && fresh}<b class="fresh" role="img" aria-label={f.fresh(fresh)}></b>{/if}
+    {#if p.id === 'talk' && fresh}<b class="fresh" role="img" aria-label={f.fresh}></b>{/if}
   </a>
 {/snippet}
 

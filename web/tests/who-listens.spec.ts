@@ -77,7 +77,7 @@ async function opens(page: Page, can = {}) {
       tone.start(); tone.stop(room.currentTime + seconds);
     };
   });
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 const rows = (page: Page) => page.getByTestId("voice-rows");
 const row = (page: Page) => rows(page).getByLabel("Listening", { exact: true });

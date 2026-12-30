@@ -1,5 +1,6 @@
 import Core
 import ExpoModulesCore
+import Network
 
 /// What the Go code says about a no is a sentence for the person already.
 private final class Said: Exception, @unchecked Sendable {
@@ -19,10 +20,17 @@ private final class Ear: NSObject, CoreNewsProtocol {
 public final class AgenityCoreModule: Module {
   private var phone: CorePhone?
   private let questions = DispatchQueue(label: "org.agenity.questions", attributes: .concurrent)
+  private let net = NWPathMonitor()
 
   public func definition() -> ModuleDefinition {
     Name("AgenityCore")
-    Events("state", "news")
+    Events("state", "news", "net")
+
+    OnCreate {
+      self.net.pathUpdateHandler = { [weak self] path in self?.sendEvent("net", ["online": path.status == .satisfied]) }
+      self.net.start(queue: .global(qos: .utility))
+    }
+    Function("online") { () -> Bool in self.net.currentPath.status == .satisfied }
 
     Function("isCode") { (link: String) -> Bool in CoreIsCode(link) }
     // The engine of the screens knows no names of languages.
@@ -67,6 +75,6 @@ public final class AgenityCoreModule: Module {
     Function("sleep") { (_: String) in self.phone?.sleep() }
     Function("wake") { self.phone?.wake() }
     Function("close") { self.phone?.close(); self.phone = nil }
-    OnDestroy { self.phone?.close(); self.phone = nil }
+    OnDestroy { self.phone?.close(); self.phone = nil; self.net.cancel() }
   }
 }

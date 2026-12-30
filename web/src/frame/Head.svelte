@@ -11,17 +11,18 @@
 -->
 <script>
   import Icon from '../components/Icon.svelte';
-  import { here, to } from '../lib/here.svelte.js';
+  import { here } from '../lib/here.svelte.js';
   import { choose, project } from '../lib/project.svelte.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
+  import More from './More.svelte';
 
   let { title, name = undefined, about = false, all = false, back = undefined, sun = false, actions } = $props();
   const now = $derived(all ? here.project : project.now);
   const more = $derived(!size.rail && !['more', 'settings'].includes(here.under.place));
 </script>
 
-<header class="head" class:holds={more} data-on={sun ? 'sun' : undefined}>
+<header class="head of-place" class:holds={more} data-on={sun ? 'sun' : undefined}>
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
   {#if about && project.all.length > 1}
@@ -31,7 +32,7 @@
     </select><Icon name="down" size={18} /></label>
   {:else if about && now}<span class="only">{now}</span>{/if}
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
-  {#if more}<a class="more" href={to('more')} aria-label={w.frame.more} title={w.frame.more}><Icon name="menu" size={24} /></a>{/if}
+  {#if more}<More />{/if}
 </header>
 
 <style>
@@ -47,6 +48,5 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: auto; }
   /* It keeps its corner, also where the actions need a line of their own. */
   .holds { padding-inline-end: calc(var(--side) + 38px); }
-  .more { position: absolute; inset-block-start: var(--s2); inset-inline-end: calc(var(--side) - 10px); display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); color: var(--ink); }
   @media (max-width: 719px) { .actions { margin-inline-start: 0; } .project + .actions, h1 + .actions { margin-inline-start: auto; } }
 </style>

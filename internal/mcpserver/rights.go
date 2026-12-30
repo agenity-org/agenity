@@ -18,7 +18,7 @@ import (
 // (runtime.Standing). It gives nobody more than it has, and nobody but a person makes,
 // changes or stops a shepherd or an orchestrator. A person may do everything.
 var rights = map[string]right{
-	"get_task": {}, "send_to_session": {}, "alert_human": {}, "said": {},
+	"get_task": {}, "send_to_session": {}, "alert_human": {}, "close_question": {}, "said": {},
 	"list": {}, "choices": {}, "economy": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
 	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool

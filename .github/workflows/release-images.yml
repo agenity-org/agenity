@@ -84,7 +84,7 @@ jobs:
           podman manifest add both "docker://$image:$tag-arm64"
           podman manifest push --all --digestfile digest both "docker://$image:$tag"
           cosign sign --yes "$image@$(cat digest)"
-          echo "Image \`$image:$tag\`, $(cat digest), for amd64 and arm64" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image \`$image:$tag\`, $(cat digest), for amd64 and arm64" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The hub over which Agenities find each other, a program of its own.
   hub-image:
@@ -110,7 +110,7 @@ jobs:
           timeout 60 podman run --rm --network none "$image:$tag" --help
           podman push --digestfile digest "$image:$tag"
           cosign sign --yes "$image@$(cat digest)"
-          echo "Image \`$image:$tag\`, $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image \`$image:$tag\`, $(cat digest)" | tee -a "$GITHUB_STEP_SUMMARY"
 
   build-sign-attest:
     runs-on: ubuntu-latest

@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** The names of the places: at the left, on a phone below. */
 export const bar = (page: Page) => page.getByRole('navigation', { name: 'Agenity' });
 /** One of them. Behind its name can stand how much is new there. */
-export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*)?$`) });
+export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new)?$`) });
 /** Which place fills the page, by its address: 'board', 'agent'. */
 export const at = (page: Page) => page.locator('#content').getAttribute('data-place');
 
@@ -53,7 +53,11 @@ export async function newArrangement(page: Page) {
 /** Opens More, or chooses something in it. */
 export async function more(page: Page, name?: string) {
   if (wide(page)) await place(page, 'More').click();
-  else if (!['more', 'settings'].includes((await at(page))!)) await page.getByRole('link', { name: 'More', exact: true }).click();
+  else if (!['more', 'settings'].includes((await at(page))!)) {
+    const sign = page.getByRole('link', { name: 'More', exact: true });
+    if (await at(page) === 'talk' && !(await sign.count())) await place(page, 'Talk').click(); // from a conversation to all of them
+    await sign.click();
+  }
   else if (await at(page) === 'settings') await settings(page).getByRole('link', { name: 'More' }).click();
   await settings(page).waitFor();
   if (name) await settings(page).getByRole('button', { name, exact: true }).or(settings(page).getByRole('link', { name, exact: true })).click();

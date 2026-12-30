@@ -1,15 +1,9 @@
 // The project that the page is about. The address says it (here.svelte.js); where it says none, it is the one this browser had last, else the first one.
 import { chooseProject, here } from './here.svelte.js';
+import { projectsOf } from './home.svelte.js';
 import { live } from './live.svelte.js';
 
 const KEY = 'ws-project';
-
-/** The projects are the teams in which somebody works, the ones with a lead first. */
-export function projectsOf(sessions) {
-  const by = new Map();
-  for (const s of sessions) if (s.team && s.team !== 'skill-check' && s.role !== 'shepherd') by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
-  return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-}
 
 const all = $derived(projectsOf(live.sessions));
 let last = $state((() => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } })());

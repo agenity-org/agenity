@@ -10,6 +10,7 @@
     onopen(name)    the person wants this conversation, '' the list
     onwork(name)    the person wants to see what an agent does
     room            where one reads what the agents write each other
+    corner          a snippet in the corner of the list, or of the only conversation: where a phone goes on to all else
 -->
 <script>
   import { aloud } from '../../lib/aloud.svelte.js';
@@ -20,7 +21,7 @@
   import Conversation from './Conversation.svelte';
   import Face from './Face.svelte';
 
-  let { sessions = [], list: alone = false, one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '' } = $props();
+  let { sessions = [], list: alone = false, one: named = undefined, onopen = (name) => { choose(name); if (name) aloud.opens(name); }, onwork = () => {}, room = '', corner = null } = $props();
   let wide = $state(1000);
   const narrow = $derived(alone || wide < 640);
   const list = $derived(chats());
@@ -46,6 +47,7 @@
   {#if !narrow || !one}
     <nav aria-label="Your conversations" class:alone={narrow}>
       <h1>{w.frame.talk}</h1>
+      {#if !one}{@render corner?.()}{/if}
       {#each groups as p (p.of[0].itself ? 'itself' : `in ${p.team}`)}
         {#if !p.of[0].itself}<h2>{p.team || 'Without a project'}</h2>{/if}
         <ul>
@@ -70,14 +72,14 @@
     </nav>
   {/if}
   {#if one}
-    {#key now.name}<Conversation chat={now} session={by.get(now.name)} {helpers} back={narrow && list.length > 1} onback={() => onopen('')} {onwork} />{/key}
+    {#key now.name}<Conversation chat={now} session={by.get(now.name)} {helpers} back={narrow && list.length > 1} corner={narrow && list.length > 1 ? null : corner} onback={() => onopen('')} {onwork} />{/key}
   {/if}
 </div>
 
 <style>
   .chat { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); height: 100%; min-height: 0; background: var(--calm-surface); color: var(--calm-fg); }
   .chat > :global(.conversation) { grid-column: 2; }
-  nav { box-sizing: border-box; width: 19.5rem; min-height: 0; overflow-y: auto; padding: 0 0 var(--s5); border-inline-end: 1px solid var(--line); }
+  nav { position: relative; box-sizing: border-box; width: 19.5rem; min-height: 0; overflow-y: auto; padding: 0 0 var(--s5); border-inline-end: 1px solid var(--line); }
   nav.alone { width: 100vw; max-width: 100%; grid-column: 1 / -1; border: 0; }
   h1 { display: flex; align-items: center; min-height: 60px; margin: 0; padding: 0 var(--side); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
   h2 { margin: var(--s4) var(--side) 2px; font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -34,6 +34,7 @@ export function nextId(prefix = 'n') {
 // runtime pane. Every entry here is a generic, composable pane the operator
 // can put anywhere in the split-tree.
 export const PANE_TYPES = [
+  { id: 'home',       label: 'Home' },
   { id: 'chat',       label: 'Chat' },
   { id: 'sessions',   label: 'Agents' },
   { id: 'terminal',   label: 'Terminal' },
@@ -514,7 +515,7 @@ export function withNewTabs(list, anyway = false) {
 
 // The usual views of before 0.38 that are places of the page now. One that a person has changed stays an arrangement.
 const shape = (n) => (!n || n.kind === 'leaf' ? n?.widget : `${n.kind}(${shape(n.a)},${shape(n.b)})`);
-const PLACES = { Chat: ['chat'], Project: ['project'], 'Team room': ['transcript', 'h(sessions,transcript)'], Talk: ['transcript', 'h(sessions,transcript)'], Board: ['kanban', 'h(kanban,v(events,mcplog))'] };
+const PLACES = { Home: ['home'], Chat: ['chat'], Project: ['project'], 'Team room': ['transcript', 'h(sessions,transcript)'], Talk: ['transcript', 'h(sessions,transcript)'], Board: ['kanban', 'h(kanban,v(events,mcplog))'] };
 const isPlace = (w) => Object.hasOwn(PLACES, w.name) && PLACES[w.name].includes(shape(w.layout));
 
 // inNewOrder puts those of before 0.32 into the order of the list, once in a browser, and takes the pane with what the

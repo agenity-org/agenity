@@ -12,13 +12,16 @@
   import { size } from '../lib/size.svelte.js';
   import { showAgent } from './does.svelte.js';
   import Later from './Later.svelte';
+  import More from './More.svelte';
 
   let { nobody = false, onstarted = () => {} } = $props();
   $effect(() => { if (here.place === 'talk' && here.what) choose(here.what); });
 </script>
 
+{#snippet corner()}<More />{/snippet}
+
 {#if nobody && !itself()}<Later is="begin" sessions={live.sessions} {onstarted} />{:else}
-<div class="talk"><Chat sessions={live.shown} list={size.talk} one={here.what} onopen={(name) => { go(to('talk', name)); if (name) aloud.opens(name); }} onwork={showAgent} room={to('room')} /></div>
+<div class="talk"><Chat sessions={live.shown} list={size.talk} one={here.what} onopen={(name) => { go(to('talk', name)); if (name) aloud.opens(name); }} onwork={showAgent} room={to('room')} corner={size.rail ? null : corner} /></div>
 {/if}
 
 <style>

@@ -13,7 +13,7 @@
 
 <aside aria-label={w.frame.conversation}>
   {#if chat}
-    {#key chat.name}<Conversation {chat} session={live.shown.find((s) => s.name === chat.name)} helpers={helpersOf(chat, chats(), live.shown)} back={here.place !== 'talk' && chats().length > 1} begins={here.place === 'talk'} onback={() => go(to('talk'))} onwork={showAgent} />{/key}
+    {#key chat.name}<Conversation {chat} session={live.shown.find((s) => s.name === chat.name)} helpers={helpersOf(chat, chats(), live.shown)} back={here.place !== 'talk' && chats().length > 1} elsewhere={chats().some((c) => c.unread && c !== chat)} begins={here.place === 'talk'} onback={() => go(to('talk'))} onwork={showAgent} />{/key}
   {:else if chats()}<p>{w.frame.nobodyToTalk}</p>
   {:else}<div class="pad"><Waiting what={w.frame.the.conversation} /></div>{/if}
 </aside>
