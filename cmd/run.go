@@ -156,7 +156,7 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagPhonesListen, "phones-listen", os.Getenv("CHEPHERD_PHONES_LISTEN"),
 		"Where the phones of this Agenity come in when it has an address of its own, such as :8083. Nothing else is answered there, and nobody else. Goes with --phones-address. First from $AGENITY_PHONES_LISTEN.")
 	runCmd.Flags().StringVar(&runFlagPhonesAddress, "phones-address", os.Getenv("CHEPHERD_PHONES_ADDRESS"),
-		"The address under which phones reach --phones-listen, such as https://agenity.example.org. Without it they find this Agenity over the hub. First from $AGENITY_PHONES_ADDRESS.")
+		"The address under which phones reach --phones-listen, such as https://agents.example.org. Without it they find this Agenity over the hub. First from $AGENITY_PHONES_ADDRESS.")
 	runCmd.Flags().StringVar(&runFlagInvitation, "invitation", os.Getenv("CHEPHERD_INVITATION"),
 		"The link of an invitation to a project of somebody else. Once you have a subscription and a Git account connected, the page shows whose project it is, and you say yes or no. First from $AGENITY_INVITATION.")
 	runCmd.Flags().StringVar(&runFlagOrgID, "org-id", os.Getenv("CHEPHERD_ORG_ID"),
