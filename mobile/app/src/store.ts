@@ -206,7 +206,7 @@ export async function send(name: string, body: string, instead?: Message) {
   const put = (what: (all: Message[]) => Message[]) => change({ mine: { ...now.mine, [name]: what(now.mine[name] ?? []) } });
   put((all) => [...all.filter((x) => x !== instead), m]);
   try {
-    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body });
+    const a = await ask<{ id: string; missed?: boolean; stopped?: boolean }>('POST', at(name, 'messages'), { body, zone: -new Date().getTimezoneOffset() }); // its clock is so many minutes ahead of UTC
     put((all) => all.map((x) => (x.id === m.id ? { ...x, waits: false, id: a.id ?? x.id, missed: a.missed } : x)));
     loadChat(name);
     return a;

@@ -61,7 +61,7 @@ console.log('bypass permissions on (shift+tab to cycle)');
 for await (const line of createInterface({ input: process.stdin })) {
   const [, by, text] = line.match(/^\\[([^\\]]+)\\] (.*)/) ?? [];
   if (!by) continue;
-  let answer = by === 'the person' ? 'I hear you.' : '-';
+  let answer = by.startsWith('the person,') ? 'I hear you.' : '-';
   if (text.includes('new project')) answer = (await call('new_project', { name: 'coffee-shop', goal: 'A website for the coffee shop' })) || 'I have begun the project coffee-shop.';
   if (text.includes('speak with')) answer = (await call('connect', { agent: 'lead' })) || 'Its chat is open.';
   await call('said', { text: answer });

@@ -47,6 +47,7 @@ export async function standIn() {
     voice: structuredClone(VOICES) as any, // what there is to choose, and who listens and speaks
     voices: [] as any[], // bodies of the calls that choose a voice
     voiceWaits: '', // why the chosen one cannot begin yet
+    says: undefined as ((text: string, res: ServerResponse) => unknown) | undefined, // a voice that reads out, and sends its sound as it likes
     /** The person answers on the page of ioGrid. */
     connects(answer: 'yes' | 'no') {
       for (const p of s.voice.voices.flatMap((v: any) => v.at)) if (p.connect?.url) {
@@ -204,6 +205,7 @@ export async function standIn() {
       if (body.goal) s.messages.push({ id: 'm1', author: 'operator', body: `@${body.name} ${body.goal}`, created_at: new Date().toISOString(), delivered: [body.name] });
       return json(agent(body.name), 201);
     }
+    if (path === '/api/v1/speech/say' && s.says) return s.says(body.text, res);
     if (path === '/api/v1/speech') return json({ listen: s.voice.listen, speak: s.voice.speak });
     if (path === '/api/v1/voice/connect') {
       const place = s.voice.voices.find((v: any) => v.id === body.voice).at.find((p: any) => p.place === body.place);

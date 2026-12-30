@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -37,13 +39,39 @@ func newAboveAll(t *testing.T) *aboveAll {
 	return h
 }
 
-// hears waits until this is typed to Agenity.
+// typed is all that was typed to Agenity.
+func (h *aboveAll) typed() string {
+	sess, _ := h.rt.Get(runtime.Itself)
+	if sess == nil {
+		return ""
+	}
+	return strings.ReplaceAll(string(sess.RingSnapshot()), "\r", "")
+}
+
+// whenSaid is the time at the end of who says it.
+var whenSaid = regexp.MustCompile(`, \w+ \d+ \w+ \d{4}, \d\d:\d\d UTC[^\]]*\]`)
+
+// hears waits until this is typed to Agenity, at whatever time.
 func (h *aboveAll) hears(text string) {
 	h.t.Helper()
-	eventually(h.t, "Agenity hears "+text, func() bool {
-		sess, _ := h.rt.Get(runtime.Itself)
-		return sess != nil && strings.Contains(strings.ReplaceAll(string(sess.RingSnapshot()), "\r", ""), text)
-	})
+	eventually(h.t, "Agenity hears "+text, func() bool { return strings.Contains(whenSaid.ReplaceAllString(h.typed(), "]"), text) })
+}
+
+// hearsNow waits until this is typed to Agenity, with the time of now on the clock of this zone.
+func (h *aboveAll) hearsNow(who, text, zone string) (when string) {
+	h.t.Helper()
+	line := regexp.MustCompile(regexp.QuoteMeta("["+who) + `(?:, ([^\]]+))?\] ` + regexp.QuoteMeta(text))
+	var got []string
+	eventually(h.t, "Agenity hears "+text, func() bool { got = line.FindStringSubmatch(h.typed()); return got != nil })
+	layout := "Monday 2 January 2006, 15:04 UTC"
+	if zone != "UTC" {
+		layout += "-07:00"
+	}
+	at, err := time.Parse(layout, got[1])
+	if err != nil || !strings.HasSuffix(got[1], " "+zone) || at.Format(layout) != got[1] || time.Since(at) > 3*time.Minute {
+		h.t.Errorf("%q comes with the time %q, want that of now in %s", text, got[1], zone)
+	}
+	return got[1]
 }
 
 func (h *aboveAll) heard(text string) bool {
@@ -155,6 +183,48 @@ func TestAgenityItselfStandsBetweenThePersonAndTheLeads(t *testing.T) {
 	// What was said is in the briefing of the next start.
 	if text := h.person.itsHooks(t.Context()).Briefing(); !strings.Contains(text, "- the person, just now: good night\n- you, just now: Good night.\n") {
 		t.Errorf("the briefing ends with %q", text[len(text)-200:])
+	}
+}
+
+// Agenity itself has no clock, so each message brings the time at which it was said, on the clock of
+// the person. Nobody else sees that: it is in no chat, and so it is not read out, and nothing of it is
+// stored.
+func TestAgenityItselfKnowsTheTime(t *testing.T) {
+	h := newAboveAll(t)
+	h.can.Store(true)
+	h.asked("ann", "shop", "tech-lead")
+	const theirs = "UTC+04:00"
+	says := func(text string, minutes int) {
+		h.says(http.MethodPost, "/"+runtime.Itself+"/messages", map[string]any{"body": text, "zone": minutes}, 201, nil)
+	}
+	h.writesTo(runtime.Itself, "what time is it?") // as an app of before says it: nobody knows where that is
+	h.hearsNow("the person", "what time is it?", "UTC")
+	h.ends("It is noon, UTC.")
+	says("and here?", 4*60)
+	when := h.hearsNow("the person", "and here?", theirs)
+	_, err := h.above.PassOn(t.Context(), "ann", "Say when it is ready.", false)
+	h.works("the word of the person", err)
+	h.ends("[the person, " + when + "] It is four.\n[you, " + when + "] I have asked.") // a model can repeat what it sees
+	h.rt.HumanInbox("ann", "Done.")
+	h.hearsNow("ann, the lead of the project shop, tells the person", "Done.", theirs)
+	h.ends("The shop is ready.")
+	says("thank you", 100_000) // no clock is that far away
+	h.hearsNow("the person", "thank you", theirs)
+	h.ends("You are welcome.")
+
+	h.chats(map[string][]string{
+		runtime.Itself: {"I: what time is it?", "Agenity: It is noon, UTC.", "I: and here?", "Agenity: It is four.\nI have asked.", "Agenity: The shop is ready.", "I: thank you", "Agenity: You are welcome."},
+		"ann":          {"I: what time is it?\n\nand here?\n\n(Agenity passed this on, in short: Say when it is ready.)", "ann: Done."},
+	})
+	for _, file := range []string{h.path, h.path + "-wal"} {
+		if b, _ := os.ReadFile(file); strings.Contains(string(b), theirs) {
+			t.Errorf("the time that Agenity got is stored in %s", file)
+		}
+	}
+	// What it knows of before says how long ago that was, and a conversation can go on for days.
+	briefing := h.person.itsHooks(t.Context()).Briefing()
+	if _, from, _ := strings.Cut(briefing, "The last messages between the person and you"); !strings.Contains(strings.SplitN(from, "\n", 2)[0], theirs) {
+		t.Errorf("the briefing does not say when it was written: %q", from)
 	}
 }
 
