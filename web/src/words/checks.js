@@ -31,7 +31,7 @@ export default {
   memoryOf: (gb) => `This computer has ${gb} GB. A check waits until so much is free.`,
   disk: 'Disk, in GB',
   diskSays: 'A check that writes more is ended.',
-  atOnce: 'Checks at the same time, at most',
+  atOnce: 'Checks at once, at most',
   atOnceSays: 'The others wait, and the page says for how long.',
   choose: 'Let Agenity choose',
   saved: 'Saved. It holds from the next check on.',

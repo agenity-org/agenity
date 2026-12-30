@@ -140,19 +140,25 @@ for (const theme of ['light', 'dark']) {
     const checks = { rounds: [
       round('5', 'feat/pay', 'waits', { waiting: { before: 1, why: '2 checks run, and no more run at once.', soon: 130 } }),
       round('4', 'feat/basket', 'runs', { step: 'check' }),
-      round('3', 'feat/search', 'red', { step: 'setup', limit: '', first_error: 'setup wanted something from registry.example.org, and a box does not reach that', refused: ['registry.example.org'], where: 'It ran in a box of its own on this computer, because podman is here.' }),
-      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', first_error: 'check needed more than the 4 GB of memory that a box may use', where: 'It ran in a box of its own on this computer, because podman is here.' }),
-    ], where: api.rounds.where, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
+      round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], where: 'It ran in a box of its own on this computer, because podman is here.' }),
+      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', where: 'It ran beside Agenity, because there was no image for a box.' }),
+    ], where: { ...api.rounds.where, ran: 'It ran in a box of its own on this computer, because podman is here.' }, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
     api.progress.shop.checks = checks;
     await open(page, theme);
     const rows = page.getByTestId('checks').getByRole('listitem');
     await expect(project(page)).toContainText('Each check runs in a box of its own on this computer, because podman is here.');
     await expect(rows.nth(0)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
-    await expect(rows.nth(3)).toContainText('check needed more than the 4 GB of memory that a box may use');
+    await expect(rows.nth(3)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
+    await expect(rows.nth(3)).toContainText('It ran beside Agenity'); // elsewhere than now
+    await expect(rows.nth(2)).not.toContainText('It ran');
     await expect(rows.nth(3).getByRole('button')).toHaveCount(0);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.getByTestId('checks').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`project-boxes-${theme}.png`) });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('checks').scrollIntoViewIfNeeded();
+    expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`project-boxes-phone-${theme}.png`) });
     await rows.nth(2).getByRole('button', { name: 'Let checks reach registry.example.org, and check again' }).click();
     await expect.poll(() => api.again).toEqual(['3']);
     expect(api.rounds.settings).toEqual({ memory_mib: 4096, hosts: ['npm.example.org', 'registry.example.org'] });

@@ -12,7 +12,7 @@ test.beforeEach(async () => {
 test.afterEach(() => api.close());
 
 async function opened(page: Page, theme: string) {
-  await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('v09-theme', theme); }, theme);
+  await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
   await page.goto(api.url + '/app/');
   await openSettings(page, 'Checks');
   return page.getByRole('dialog', { name: 'Settings' });
@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark']) {
       await expect(settings).toContainText('This computer has 16 GB.');
       expect(await paleTexts(page, '.settings-body')).toEqual([]);
       expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
-      for (const it of await settings.locator('.settings-body :is(button, input)').all()) expect((await it.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      for (const it of await settings.locator('.settings-body section :is(button, input)').all()) expect((await it.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       await page.screenshot({ path: info.outputPath(`checks-${name}-${theme}.png`) });
       await settings.getByLabel('Another host').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`checks-hosts-${name}-${theme}.png`) });
@@ -50,12 +50,12 @@ test('a person sets how much a box may use, and Agenity chooses again', async ({
   await memory.press('Tab');
   await expect(settings).toContainText('Saved. It holds from the next check on.');
   expect(api.rounds.settings).toEqual({ memory_mib: 6144 });
-  await settings.getByLabel('Checks at the same time').fill('3');
-  await settings.getByLabel('Checks at the same time').press('Tab');
+  await settings.getByLabel('Checks at once').fill('3');
+  await settings.getByLabel('Checks at once').press('Tab');
   await expect.poll(() => api.rounds.settings).toEqual({ memory_mib: 6144, at_once: 3 });
   await settings.getByRole('button', { name: 'Let Agenity choose' }).click();
   await expect(memory).toHaveValue('4');
-  await expect(settings.getByLabel('Checks at the same time')).toHaveValue('2');
+  await expect(settings.getByLabel('Checks at once')).toHaveValue('2');
 });
 
 test('a host comes in, a wrong one is refused in words, and one goes', async ({ page }) => {

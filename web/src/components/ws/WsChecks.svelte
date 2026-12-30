@@ -112,6 +112,7 @@
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--s4); margin: var(--s3) 0; }
   label { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }
   input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
+  input::placeholder { color: var(--soft); opacity: 1; }
   .fields input { width: 7rem; }
   ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
   .usual { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: var(--s2) 0; color: var(--soft); font-size: var(--small); }

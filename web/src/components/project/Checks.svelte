@@ -56,7 +56,7 @@
         {:else if r.state === 'green'}
           <div class="hint">{r.words || t.passed(r.no_walk)}</div>
         {:else}
-          {#if r.state === 'red'}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div class="hint">{r.words}</div>{/if}
+          {#if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
           <div class="acts">
             {#if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
             {:else if r.state === 'broke'}<Button busy={at === r.id} onclick={() => again(r)}>{t.again}</Button>{/if}
@@ -64,7 +64,7 @@
           {#if trouble[r.id]}<p role="alert">{trouble[r.id]}</p>{/if}
         {/if}
         {#if !['waits', 'runs'].includes(r.state)}
-          {#if r.where && r.where !== rows[0].where}<div class="hint">{r.where}</div>{/if}
+          {#if r.where && r.where !== checks.where?.ran}<div class="hint">{r.where}</div>{/if}
           <details ontoggle={(e) => e.currentTarget.open && !logs[r.id] && log(r.id)}><summary>{t.log}</summary><pre>{logs[r.id] ?? t.loading}</pre></details>
         {/if}
       </li>
