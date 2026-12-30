@@ -36,6 +36,8 @@ test.afterEach(async () => {
   expect(pageErrors, "errors on the page").toEqual([]);
 });
 
+const LISTENS = "Listening", OFF = "Your microphone is off";
+const LISTENS_NOW = "Our voice does not answer, so your browser listens now. Please say that again.";
 let n = 0;
 const from = (author: string, body: string, more: object = {}) => ({ id: `t${++n}`, author, body, created_at: new Date(Date.now() + n).toISOString(), ...more });
 
@@ -51,8 +53,11 @@ async function opens(page: Page, { hears = true, speaks = true } = {}) {
   await page.goto(api.url + "/app/");
 }
 const button = (page: Page) => page.getByTestId("talk-aloud");
-const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
-const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
+const state = (page: Page) => page.getByTestId("talk-state");
+const box = (page: Page) => page.getByTestId("chat-box");
+/** What the person has to know, above the message box. */
+const note = (page: Page) => page.getByTestId("talk-line");
+const speaking = (page: Page, more = {}) => expect(page.locator("[data-hears]"), "the person is heard").toHaveCount(1, more);
 const hears = (page: Page, ...parts: string[]) => page.evaluate((p) => (window as any).ears.at(-1).hears(...p), parts);
 const listening = (page: Page) => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length);
 const read = (page: Page) => page.evaluate(() => (window as any).read);
@@ -64,19 +69,19 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await page.setViewportSize(size);
     await talk(page);
     await button(page).click();
-    await expect(state(page)).toHaveText("Listening. A short pause sends what you said.");
+    await expect(state(page)).toHaveText(LISTENS);
+    await expect(box(page), "the empty box says it").toHaveAttribute("placeholder", LISTENS);
     await hears(page, "Make a page");
-    await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page");
     await hears(page, "Make a page", "for my shop");
     expect(sent, "nobody has paused yet").toEqual([]);
     await page.screenshot({ path: info.outputPath("aloud.png") });
-    expect(await paleTexts(page, "[data-testid=\"talk-aloud-state\"]")).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await expect.poll(() => sent, "after a pause").toEqual(["Make a page for my shop"]);
     await expect(page.getByTestId("chat-box")).toHaveValue("");
     expect(await read(page), "neither the old message nor the own one").toEqual([]);
 
     await comes(page, { ...from("lead", "Write the page"), delivered: ["helper"] }, from("lead", "A new lead goes on with this.", { kind: "alert:shift" }), from("lead", "**What** is the name of the shop?\n\n- I suggest `Blue`."));
-    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
+    await expect(state(page)).toHaveText("Your lead speaks");
     expect(await read(page), "only what is for the person").toEqual(["What is the name of the shop?"]);
     expect(await listening(page), "it does not hear itself").toBe(0);
     await ends(page);
@@ -85,9 +90,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(state(page)).toHaveText(/^Listening/);
     expect(await listening(page)).toBe(1);
 
-    await stop(page).click();
+    await button(page).click();
     expect(await listening(page), "it listens only while the person wants it").toBe(0);
-    await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
+    await expect(state(page)).toHaveText("");
   });
 }
 
@@ -95,7 +100,7 @@ test("a person can stop the reading, and then speaks at once", async ({ page }) 
   await talk(page);
   await button(page).click();
   await comes(page, from("lead", "One. Two. Three."), from("lead", "And four."));
-  await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
+  await expect(state(page)).toHaveText("Your lead speaks");
   await page.getByRole("button", { name: "Stop reading" }).click();
   await expect(state(page)).toHaveText(/^Listening/);
   expect(await read(page)).toEqual(["One."]);
@@ -118,7 +123,7 @@ test("the conversation goes on while the person looks at another tab, and at ano
   await talk(page);
   await button(page).click();
   await expect(button(page), "it is pressed while it listens").toHaveAttribute("aria-pressed", "true");
-  await expect(button(page)).toHaveAccessibleName("Stop speaking with your lead");
+  await expect(button(page)).toHaveAccessibleName(/^Stop speaking with/);
   await page.getByRole("tab", { name: "Changes" }).click();
   await expect(page.getByTestId("chat-box")).toHaveCount(0);
   await hears(page, "Make a page");
@@ -130,14 +135,14 @@ test("the conversation goes on while the person looks at another tab, and at ano
   await expect(state(page)).toHaveText(/^Listening/);
   await page.getByTestId("chat-row").filter({ hasText: "No messages yet" }).click();
   await expect(button(page), "it can go on with the other one").toHaveAccessibleName("Speak with your lead");
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of shop");
+  await expect(page.getByTestId("conversation")).toContainText("You are speaking with the lead of shop.");
   expect(await listening(page)).toBe(1);
   await button(page).click();
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Speaking with the lead of blog");
+  await expect(state(page)).toHaveAttribute("data-with", "mia");
   expect(await listening(page), "with one at a time").toBe(1);
   await button(page).click();
   expect(await listening(page), "the microphone ends it too").toBe(0);
-  await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-with", "");
 });
 
 test("what did not arrive can be sent again", async ({ page }) => {
@@ -146,8 +151,8 @@ test("what did not arrive can be sent again", async ({ page }) => {
   let full = true;
   await page.route("**/api/v1/chats/lead/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
   await hears(page, "Make a page");
-  await expect(state(page)).toContainText("That was not sent. The disk is full.");
-  await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page");
+  await expect(note(page)).toContainText("What you said to the lead of shop was not sent. The disk is full.");
+  await expect(note(page).locator("q")).toHaveText("Make a page");
   expect(sent).toEqual([]);
   full = false;
   await page.getByRole("button", { name: "Send it again" }).click();
@@ -178,27 +183,32 @@ test("it does not listen for ever when nobody speaks, and again after an answer"
   await button(page).click();
   await expect(state(page)).toHaveText(/^Listening/);
   await page.clock.runFor(61_000);
-  await expect(state(page)).toHaveText("Not listening any more: nobody has spoken for a minute.");
+  await expect(note(page)).toHaveText("Nobody has spoken for a minute, so your microphone is off.");
+  await expect(state(page)).toHaveText(OFF);
   expect(await listening(page)).toBe(0);
   await comes(page, from("lead", "Done."));
   await expect.poll(() => read(page)).toEqual(["Done."]);
   await ends(page);
   await expect(state(page)).toHaveText(/^Listening/);
   await page.clock.runFor(61_000);
-  await page.getByRole("button", { name: "Listen again" }).click();
+  await expect(button(page)).toHaveAccessibleName("Turn your microphone on");
+  await button(page).click();
   expect(await listening(page)).toBe(1);
+  await expect(note(page)).toHaveCount(0);
 });
 
 test("without the right to the microphone the page says so, and still reads", async ({ page }) => {
   await talk(page);
   await button(page).click();
   await page.evaluate(() => (window as any).ears.at(-1).onerror({ error: "not-allowed" }));
-  await expect(state(page)).toHaveText("The browser may not use the microphone. Allow it in the address bar, then try again.");
+  await expect(note(page)).toHaveText("The browser may not use the microphone. Allow it in the address bar, then try again.");
+  await expect(state(page)).toHaveText(OFF);
   await comes(page, from("lead", "Done."));
   await expect.poll(() => read(page)).toEqual(["Done."]);
   await ends(page);
-  await expect(state(page)).toHaveText(/may not use the microphone/);
-  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(note(page)).toHaveText(/may not use the microphone/);
+  await button(page).click();
+  await expect(note(page)).toHaveCount(0);
   await expect(state(page)).toHaveText(/^Listening/);
 });
 
@@ -206,11 +216,15 @@ test("a browser that cannot listen reads only, and one that can do neither offer
   await talk(page, { hears: false });
   await expect(button(page)).toHaveText("Read answers aloud");
   await button(page).click();
-  await expect(state(page)).toContainText("It reads the answers to you.");
+  await expect(button(page)).toHaveAttribute("aria-pressed", "true");
   const other = await browser.newPage();
   await talk(other, { hears: false, speaks: false });
   await expect(button(other)).toHaveCount(0);
   await other.close();
+  await comes(page, from("lead", "Done."));
+  await expect(box(page)).toHaveAttribute("placeholder", "Your lead speaks");
+  await ends(page);
+  await expect(box(page)).toHaveAttribute("placeholder", "Message your Tech Lead");
 });
 
 
@@ -234,7 +248,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(field, "nothing is sent by itself here").toHaveValue("A website. It is for my shop with a menu");
     expect(api.launched).toEqual([]);
     await start.getByRole("button", { name: "Send" }).click();
-    await expect(stop(page), "the conversation goes on aloud").toBeVisible();
+    await expect(button(page), "the conversation goes on aloud").toHaveAccessibleName(/^Stop speaking with/);
     expect(api.launched[0].goal).toBe("A website. It is for my shop with a menu");
     expect(await listening(page)).toBe(1);
     await comes(page, from("lead", "What is its name?"));
@@ -268,7 +282,6 @@ async function service(page: Page, words: string, fails = { listen: false, say: 
   });
   return { heard, said, fails };
 }
-const LISTENS = "Listening. A short pause sends what you said.";
 
 for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
   test(`the service of the installation listens and reads, in a browser that can do neither, ${size.width} wide`, async ({ page }, info) => {
@@ -277,10 +290,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await talk(page, { hears: false, speaks: false });
     await button(page).click();
     await expect(state(page)).toHaveText(LISTENS);
-    await expect(state(page)).toHaveText("You are speaking.");
+    await speaking(page);
     await page.screenshot({ path: info.outputPath("aloud.png") });
-    expect(await paleTexts(page, "[data-testid=\"talk-aloud-state\"]")).toEqual([]);
-    await expect(page.getByTestId("talk-aloud-state")).toContainText("Our voice turns your speech into text.");
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await expect.poll(() => sent).toEqual(["Make a page for my shop."]);
     expect(heard.length).toBe(1);
     expect(heard[0].language).toBe("en");
@@ -289,13 +301,13 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(seconds, "the sentence with a little silence around it").toBeGreaterThan(1.5);
     expect(seconds).toBeLessThan(2.8);
     await comes(page, from("lead", "What is its name? And which colour?"));
-    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
+    await expect(state(page)).toHaveText("Your lead speaks");
     await expect(state(page)).toHaveText(LISTENS);
     expect(said).toEqual(["What is its name?", "And which colour?"]);
   });
 }
 
-const HOLD = "Hold the button or the space bar while you speak.", LETGO = "Listening. Let go to send.";
+const HOLD = "Hold to talk", LETGO = "Let go to send";
 const holding = (page: Page) => page.addInitScript(() => localStorage.setItem("ws-voice-hold", "1"));
 for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
   test(`hold to record: a pause sends nothing, letting go does, ${size.width} wide`, async ({ page }, info) => {
@@ -308,7 +320,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await page.keyboard.down("Space");
     await expect(state(page)).toHaveText(LETGO);
     await page.screenshot({ path: info.outputPath("hold.png") });
-    expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await hears(page, "Make a page");
     await page.waitForTimeout(1800); // longer than the pause that ends a sentence otherwise
     expect(sent).toEqual([]);
@@ -319,19 +331,24 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await listening(page)).toBe(0);
 
     await comes(page, from("lead", "What is its name? And which colour?"));
-    await expect(state(page)).toHaveText("Reading what the lead of shop wrote.");
+    await expect(state(page)).toHaveText("Your lead speaks");
     const hold = page.getByRole("button", { name: "Hold to talk" });
     await hold.hover(); await page.mouse.down();
     await expect(state(page), "who speaks is not read to").toHaveText(LETGO);
     expect(await listening(page)).toBe(1);
+    await page.waitForTimeout(700);
     await page.mouse.up();
-    await expect(state(page)).toHaveText("Nothing was heard. " + HOLD);
+    await expect(note(page)).toHaveText("Nothing was heard.");
+    await expect(state(page)).toHaveText(HOLD);
     expect(await read(page)).toEqual(["What is its name?"]);
     await hold.focus(); await page.keyboard.press("Enter");
     await expect(state(page), "who cannot hold presses twice").toHaveText(LETGO);
     await hears(page, "Blue");
     await page.keyboard.press("Enter");
     await expect.poll(() => sent).toEqual(["Make a page for my shop.", "Blue"]);
+    await hold.click();
+    await expect(state(page), "a tap ends it").toHaveAttribute("data-with", "");
+    await expect(button(page)).toHaveAccessibleName("Speak with your lead");
   });
 }
 
@@ -358,7 +375,8 @@ test("hold to record with the service: pressed again at once, and when it fails 
   expect(heard.length, "a pause ends nothing").toBe(0);
   fails.listen = true;
   await page.mouse.up();
-  await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + HOLD);
+  await expect(note(page)).toHaveText(LISTENS_NOW);
+  await expect(state(page)).toHaveText(HOLD);
   expect(await listening(page), "nobody holds it").toBe(0);
   expect([heard.length, sent]).toEqual([1, []]);
   await page.mouse.down();
@@ -373,11 +391,12 @@ test("the browser helps when the service does not answer", async ({ page }) => {
   const { heard, said } = await service(page, "", { listen: true, say: "And which colour?" });
   await talk(page);
   await button(page).click();
-  await expect(state(page)).toHaveText("Our voice does not answer, so your browser listens now. Please say that again. " + LISTENS);
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Your browser turns your speech into text.");
+  await expect(note(page)).toHaveText(LISTENS_NOW);
+  await expect(state(page)).toHaveText(LISTENS);
   expect(heard.length).toBe(1);
   await hears(page, "Make a page");
   await expect.poll(() => sent).toEqual(["Make a page"]);
+  await expect(note(page), "it is over").toHaveCount(0);
   await expect(state(page)).toHaveText(LISTENS);
   await comes(page, from("lead", "What is its name? And which colour?"));
   // Its ear is left alone for a minute, and its voice still reads, until that does not answer either.
@@ -402,10 +421,10 @@ test("a browser that cannot listen says that the service does not answer, and tr
   const { fails } = await service(page, "Make a page.", { listen: true, say: "" });
   await talk(page, { hears: false });
   await button(page).click();
-  await expect(state(page)).toHaveText("Our voice does not answer. Try again in a moment.");
+  await expect(note(page)).toHaveText("Our voice does not answer. Try again in a moment.");
   fails.listen = false;
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(state(page), "it is left alone for a minute").toHaveText("Our voice does not answer. Try again in a moment.");
+  await button(page).click();
+  await expect(note(page), "it is left alone for a minute").toHaveText("Our voice does not answer. Try again in a moment.");
 });
 
 test("the browser listens to a language that the service does not know", async ({ page }) => {
@@ -414,7 +433,6 @@ test("the browser listens to a language that the service does not know", async (
   await talk(page);
   await button(page).click();
   await expect.poll(() => listening(page)).toBe(1);
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Your browser turns your speech into text.");
 });
 
 test("without a microphone, or without the right to use it, the page says so", async ({ page }) => {
@@ -422,10 +440,10 @@ test("without a microphone, or without the right to use it, the page says so", a
   await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("no", (window as any).why ?? "NotAllowedError")); });
   await talk(page);
   await button(page).click();
-  await expect(state(page)).toHaveText("The browser may not use the microphone. Allow it in the address bar, then try again.");
+  await expect(note(page)).toHaveText("The browser may not use the microphone. Allow it in the address bar, then try again.");
   await page.evaluate(() => { (window as any).why = "NotFoundError"; });
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(state(page)).toHaveText("There is no microphone.");
+  await button(page).click();
+  await expect(note(page)).toHaveText("There is no microphone.");
 });
 
 test("the first message is spoken to the service", async ({ page }) => {
@@ -440,7 +458,7 @@ test("the first message is spoken to the service", async ({ page }) => {
   await expect(start.getByRole("button", { name: "Send" }), "words are still to come").toBeDisabled();
   await expect(start.getByRole("textbox")).toHaveValue("A website. It is for my shop.");
   await start.getByRole("button", { name: "Send" }).click();
-  await expect(stop(page)).toBeVisible();
+  await expect(button(page)).toHaveAccessibleName(/^Stop speaking with/);
   expect(api.launched[0].goal).toBe("A website. It is for my shop.");
 });
 
@@ -493,9 +511,13 @@ test.describe("who speaks is measured against the room", () => {
   });
 
   test("who becomes quieter is heard to the end", () => {
-    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM)));
+    const { messages } = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.03), silence(3)), noise(12, ROOM)));
     expect(messages.length).toBe(1);
     expect(messages[0]).toBeGreaterThan(4);
+    // A twentieth of it is somebody else, or something else: what was said is sent, and does not wait for that.
+    const far = heard(over(joined(silence(5), voice(1, 0.1), voice(3, 0.005), silence(3)), noise(12, ROOM))).messages;
+    expect(far.length).toBe(1);
+    expect(far[0]).toBeLessThan(2);
     // A bang before the first word is not the person.
     const bang = heard(over(joined(silence(5), noise(0.06, 0.9), silence(1), voice(3, 0.003), silence(3)), noise(13, ROOM))).messages;
     expect(bang.length).toBe(1);
@@ -592,8 +614,7 @@ key_file: ${join(register, "key")}
     await dashboard(page, a, `http://127.0.0.1:${a.port}`);
     await page.getByRole("tab", { name: "Chat" }).click();
     await button(page).click(soon);
-    await expect(state(page)).toHaveText("You are speaking.", soon);
-    await expect(page.getByTestId("talk-aloud-state").locator("q")).toHaveText("Make a page.", soon);
+    await speaking(page, soon);
     await expect(page.getByTestId("message").last()).toContainText("Make a page.", soon);
     const [sound] = asked;
     expect([sound.path, sound.key]).toEqual(["/v1/audio/transcriptions", "Bearer " + KEY]);

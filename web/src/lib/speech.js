@@ -24,7 +24,10 @@ export const HEARD = 0.0012; // -58 dB: what is below this is the microphone its
 const ROOM = 4; // the quietest of so many seconds is the room: who speaks stops for a moment in that time, a fan does not
 const BEGINS = 2.5; // so many times louder than the room is somebody who begins to speak
 const GOES_ON = 1.7; // and who goes on: the end of a sentence is quieter than its beginning
-const FADES = 0.04; // but what is so much quieter than the person has just been is not them
+const FADES = 0.2; // but what is so much quieter than the person has just been is not them: people in the next room, a street, a television
+const KNOWN = 0.15; // nor does it begin a sentence once they have said one
+const SURELY = 0.35; // and what is not at least so loud may be somebody else: it is written down, but no answer waits for its end
+const FORGETS = 0.999; // in each piece: after a minute they may be a third as loud, for they have gone away from the microphone
 const ECHO = 0.5; // so many seconds after the page has read something out its sound may still be in the room
 
 /**
@@ -116,7 +119,8 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
 /**
  * Finds the sentences in the pieces of a microphone. What is loud is measured against the room, the
  * quietest of the last seconds, so a fan or a street is no speech, and a quiet voice in a quiet room
- * is. Who has begun may become quieter. onStart comes when somebody begins to speak, with the pieces
+ * is. Who has begun may become quieter, but the room beside them is never even, so what is far below their
+ * voice is not theirs. onStart comes when somebody begins to speak, with the pieces
  * of that so far, onPiece with each further one, and onSentence with all samples after a pause, or
  * null when it was too short. whole: a pause ends nothing, only finish() does, a function of what is
  * returned. pause is how long that is. onSoFar gets all samples already after the shorter pause soon,
@@ -125,6 +129,7 @@ const joined = (pieces) => { const all = new Float32Array(pieces.reduce((n, p) =
  */
 export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, whole = false, pause = PAUSE, soon = SOON, over = () => false }) {
   let kept = [], speaks = false, loud = 0, quiet = 0;
+  let known = 0; // how loud the person was in the sentences before
   let last = [LOUD], levels = [], person = 0; // the last seconds, the pieces that are kept, and the loudest of who speaks
   let floor = LOUD, echo = 0; // for what is read out
   let newest = []; // whether somebody spoke in each of the last pieces
@@ -135,6 +140,7 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
   const soFar = () => kept.slice(0, kept.length - Math.max(0, quiet - seconds(BEFORE)));
   function ends(said) {
     const all = enough() ? joined(said) : null;
+    if (all) known = Math.max(known, person);
     kept = []; levels = []; speaks = false; loud = quiet = person = 0;
     onSentence(all);
   }
@@ -145,9 +151,10 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     last = [...last, voice].slice(-seconds(ROOM));
     levels.push(voice);
     person = Math.max(voice, speaks ? person * 0.99 : 0);
+    known *= FORGETS;
     echo = reads ? seconds(ECHO) : echo - 1;
     if (echo > 0) return level > Math.max(LOUD, floor * 3) * (!speaks && reads ? 3 : 1);
-    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), Math.min(LOUD, person * FADES)) : above(BEGINS, HEARD));
+    return voice > (speaks ? Math.max(above(GOES_ON, HEARD / 2), person * FADES) : Math.max(above(BEGINS, HEARD), known * KNOWN));
   }
   const take = (piece) => {
     kept.push(piece);
@@ -167,6 +174,8 @@ export function sentences({ onStart, onPiece = () => {}, onSoFar, onSentence, wh
     ends(soFar());
   };
   take.finish = () => { if (speaks) ends(whole ? kept : soFar()); };
+  /** Whether it is surely the person who speaks, and nobody farther away. */
+  take.surely = () => speaks && person >= known * SURELY;
   /** Whether somebody is in the middle of a sentence. The click with which they turn the microphone off is none. */
   take.goesOn = () => speaks && newest.filter(Boolean).length > 2;
   return take;
@@ -240,11 +249,11 @@ function serviceFor(language, signal) {
 export function listenHere({ language, whole = false, live = false, over: reads, writer, onWords = () => {}, onState = () => {}, onMicrophone = () => {}, onLevel = () => {}, onSaid, onQuiet, onTrouble, onGone }) {
   const over = new AbortController(), early = live && !writer;
   writer ??= serviceFor(language, over.signal);
-  let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
+  let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, surely = false, quiet;
   let now = null; // the sentence that somebody speaks
   let left = false, aside = ""; // see leave()
   const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting && !reads?.()) end(onQuiet); else still(); }, QUIET); };
-  const state = () => { if (!left && !over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
+  const state = () => { if (!left && !over.signal.aborted) onState(surely ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
     if (over.signal.aborted) return;
     over.abort(); clearTimeout(quiet);
@@ -284,16 +293,19 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       take = sentences({
         whole, over: reads, pause: early ? THOUGHT : live ? SOON : PAUSE,
         onStart: (pieces) => {
-          speaks = true;
+          speaks = true; surely = take.surely();
           const mine = now = writer.sentence((words) => { if (mine === now) onWords(words); });
           pieces.forEach(mine.add);
           still(); state();
         },
-        onPiece: (piece) => now.add(piece),
+        onPiece: (piece) => {
+          now.add(piece);
+          if (!surely && take.surely()) { surely = true; state(); }
+        },
         onSoFar: early ? (samples) => now.soFar(samples) : undefined,
         onSentence: (samples) => {
           const mine = now, how = aside;
-          speaks = false; now = null;
+          speaks = surely = false; now = null;
           if (samples) {
             const it = mine.end(samples);
             it.catch(() => {}); // it is looked at in its turn
@@ -313,7 +325,7 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   })();
   return Object.assign(() => end(), {
     finish: () => letsGo(() => take?.finish()),
-    leave: (says) => letsGo(() => { left = true; aside = says === "aside" && take?.goesOn() ? says : ""; if (says) take?.finish(); now?.drop(); now = null; speaks = false; }),
+    leave: (says) => letsGo(() => { left = true; aside = says === "aside" && take?.goesOn() ? says : ""; if (says) take?.finish(); now?.drop(); now = null; speaks = surely = false; }),
   });
 }
 

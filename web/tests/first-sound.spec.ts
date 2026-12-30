@@ -91,8 +91,8 @@ async function opens(page: Page) {
   await expect(state(page)).toHaveText(LISTENS);
   await expect.poll(() => page.evaluate(() => (window as any).tapes.some((t: any) => t.parts.length > 3))).toBe(true);
 }
-const LISTENS = "Listening. A short pause sends what you said.", SPEAKS = "Agenity speaks. You can interrupt.", INSTEAD = "Our voice does not answer, so your browser reads now.";
-const state = (page: Page) => page.getByTestId("talk-aloud-state").getByRole("status");
+const LISTENS = "Listening", SPEAKS = "Agenity speaks", INSTEAD = "Our voice does not answer, so your browser reads now.";
+const state = (page: Page) => page.getByTestId("talk-state");
 const read = (page: Page) => page.evaluate(() => (window as any).read);
 /** Agenity answers. Returns when, on the clock. */
 const answers = (body: string) => { api.messages.push({ id: "a" + body, author: "Agenity", body, created_at: new Date().toISOString() } as any); api.news(); return Date.now(); };
@@ -188,7 +188,8 @@ test("where the line breaks in the middle the browser reads the rest, and no wor
   expect(h.seconds, "what has come was heard").toBeGreaterThan(1.2);
   expect(seconds, "nothing twice").toBeGreaterThanOrEqual(h.seconds);
   expect(seconds - h.seconds, "two or three words at most are missing").toBeLessThan(1);
-  await expect(state(page)).toHaveText(`${SPEAKS} ${INSTEAD}`);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(page.getByTestId("talk-line")).toHaveText(INSTEAD);
   await page.evaluate(() => (window as any).speechSynthesis.ends());
   await expect.poll(() => read(page)).toEqual([rest, "Shall I tell the lead?"]);
   expect(calls).toHaveLength(1);
@@ -199,7 +200,7 @@ test("a voice that falls silent in the middle is given up after five seconds, an
   await opens(page);
   answers(`${ANSWER} Shall I tell the lead?`);
   await expect(state(page)).toHaveText(SPEAKS);
-  await expect(state(page)).toHaveText("Agenity has answered. You will hear it in a moment.");
+  await expect(state(page)).toHaveText("Agenity is about to speak");
   const at = Date.now();
   await expect.poll(() => read(page), { timeout: 8000, intervals: [50] }).toHaveLength(1);
   expect(Date.now() - at).toBeGreaterThan(3500);

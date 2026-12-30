@@ -4,6 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
+import { openSettings } from "./page";
 import { louder } from "../src/lib/arriving.js";
 import { breaths, sentences, wav } from "../src/lib/speech.js";
 
@@ -31,13 +32,19 @@ let n = 0;
 const from = (author: string, body: string, more: object = {}) => ({ id: `w${++n}`, author, body, created_at: new Date(Date.now() + n).toISOString(), ...more });
 const comes = (...all: object[]) => { api.messages.push(...all as any[]); api.news(); };
 const wave = (page: Page) => page.getByTestId("talk-live");
-const line = (page: Page) => page.getByTestId("talk-aloud-state");
-const state = (page: Page) => line(page).getByRole("status");
+const state = (page: Page) => page.getByTestId("talk-state");
+const box = (page: Page) => page.getByTestId("chat-box");
+const mute = (page: Page) => page.getByTestId("chat-mute");
+/** What the person has to know, above the message box. */
+const note = (page: Page) => page.getByTestId("talk-line");
+/** With whom the person speaks. */
+const speaksWith = (page: Page, agent: string) => expect(state(page)).toHaveAttribute("data-with", agent);
+const speaking = (page: Page) => expect(page.locator("[data-hears]"), "the person is heard").toHaveCount(1);
 const hears = (page: Page, ...parts: string[]) => page.evaluate((p) => (window as any).ears.at(-1).hears(...p), parts);
 const listening = (page: Page) => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length);
 const read = (page: Page) => page.evaluate(() => (window as any).read);
 const ends = (page: Page) => page.evaluate(() => (window as any).speechSynthesis.ends());
-const LISTENS = "Listening. A short pause sends what you said.";
+const LISTENS = "Listening", THINKS = "Agenity is thinking", OFF = "Your microphone is off";
 
 async function opens(page: Page, can = { hears: true, speaks: true }, chat = "Tech Lead") {
   await withVoice(page, can);
@@ -60,15 +67,17 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
     await expect(wave(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("talk-aloud"), "with Agenity one button is enough").toHaveCount(0);
-    await expect(line(page)).toContainText("Speaking with Agenity");
+    await speaksWith(page, "Agenity");
     await expect(state(page)).toHaveText(LISTENS);
+    await expect(box(page), "the empty box says it").toHaveAttribute("placeholder", LISTENS);
+    await expect(page.getByTestId("talk-pair"), "one place for the buttons").toHaveCount(0);
     const at = Date.now();
     await hears(page, "How far is my shop");
     await expect.poll(() => sent, { intervals: [20] }).toEqual(["Agenity: How far is my shop"]);
     expect(Date.now() - at, "a live conversation does not wait long").toBeLessThan(1350);
-    await expect(state(page)).toHaveText("Agenity thinks.");
+    await expect(box(page)).toHaveAttribute("placeholder", THINKS);
     await page.screenshot({ path: info.outputPath("chat-live.png") });
-    expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
 
     // Who is speaking is not cut off by an answer. It is read when they have finished.
     await hears(page, "And one more");
@@ -77,18 +86,22 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await read(page)).toEqual([]);
     await expect.poll(() => read(page)).toEqual(["The lead says that the shop is half done."]);
     expect(sent.at(-1)).toBe("Agenity: And one more");
-    await expect(state(page)).toHaveText("Agenity speaks. You can interrupt.");
+    await expect(box(page)).toHaveAttribute("placeholder", SPEAKS);
+    await page.screenshot({ path: info.outputPath("speaks.png") });
     await ends(page);
-    await expect(state(page), "the second sentence has no answer yet").toHaveText("Agenity thinks.");
+    await expect(state(page), "the second sentence has no answer yet").toHaveText(THINKS);
 
     // Agenity says its last words, then the lead has the microphone and a voice of its own.
     api.opensChat("lead");
     comes(from("Agenity", "Here is the lead of shop."));
     await expect.poll(() => read(page)).toHaveLength(2);
-    await expect(line(page)).toContainText("Speaking with Agenity");
+    await speaksWith(page, "Agenity");
     await ends(page);
-    await expect(line(page)).toContainText("Speaking with the lead of shop");
+    await speaksWith(page, "lead");
     await expect(page.getByRole("heading", { name: "Tech Lead" })).toBeVisible();
+    await expect(box(page), "its box has the same buttons").toHaveAttribute("placeholder", LISTENS);
+    await expect(mute(page)).toBeVisible();
+    await expect(wave(page)).toHaveAttribute("aria-pressed", "true");
     await hears(page, "Make it blue");
     await expect.poll(() => sent.at(-1)).toBe("lead: Make it blue");
     comes(from("lead", "It is blue."));
@@ -96,12 +109,14 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await page.evaluate(() => (window as any).pitch), "one hears who speaks").toEqual([1, 1, 0.8]);
     await ends(page);
 
-    await page.getByRole("button", { name: "Back to Agenity" }).click();
-    await expect(line(page)).toContainText("Speaking with Agenity");
+    if (size.width < 640) await page.getByRole("button", { name: "All conversations" }).click();
+    await page.getByTestId("chat-row").filter({ hasText: "Agenity" }).first().click();
+    await speaksWith(page, "Agenity");
     await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
     expect(await read(page), "nothing is read twice").toHaveLength(3);
     await wave(page).click();
-    await expect(line(page)).toHaveCount(0);
+    await expect(state(page)).toHaveText("");
+    await expect(box(page)).toHaveAttribute("placeholder", "Message Agenity");
     expect(await listening(page)).toBe(0);
   });
 }
@@ -109,26 +124,26 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
 test("the microphone can be turned off in the middle, and Agenity is still heard", async ({ page }, info) => {
   await nobodySpeaks(page);
   await opens(page);
-  const mute = page.getByTestId("chat-mute"), lineMute = page.getByTestId("talk-mute");
-  await expect(mute, "there is nothing to turn off yet").toHaveCount(0);
+  await expect(mute(page), "there is nothing to turn off yet").toHaveCount(0);
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
-  await mute.click();
-  await expect(state(page)).toHaveText("Your microphone is off.");
+  await mute(page).click();
+  await expect(state(page)).toHaveText(OFF);
+  await expect(box(page)).toHaveAttribute("placeholder", OFF);
   expect(await listening(page), "nobody listens").toBe(0);
-  await expect(lineMute).toHaveText("Unmute");
+  await expect(mute(page)).toHaveAccessibleName("Turn your microphone on");
   await page.screenshot({ path: info.outputPath("muted.png") });
-  expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+  expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
   comes(from("Agenity", "The shop is ready."));
   await expect.poll(() => read(page)).toEqual(["The shop is ready."]);
   await ends(page);
-  await expect(state(page), "it does not listen again by itself").toHaveText("Your microphone is off.");
+  await expect(state(page), "it does not listen again by itself").toHaveText(OFF);
   expect(await listening(page)).toBe(0);
-  await lineMute.click();
+  await mute(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   await hears(page, "Thank you");
   await expect.poll(() => sent).toEqual(["Agenity: Thank you"]);
-  await mute.click();
+  await mute(page).click();
   await wave(page).click();
   await wave(page).click();
   await expect(state(page), "a new conversation listens").toHaveText(LISTENS);
@@ -190,7 +205,7 @@ test("who speaks into it interrupts Agenity", async ({ page }) => {
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "This is the first thing. This is the second. This is the third."));
-  await expect(state(page)).toHaveText("Agenity speaks. You can interrupt.");
+  await expect(state(page)).toHaveText(SPEAKS);
   expect(await listening(page), "the browser does not write down what Agenity says").toBe(0);
   // The microphone hears somebody after a second.
   await expect(state(page)).toHaveText(LISTENS);
@@ -212,21 +227,23 @@ test("with a chosen voice not one word of who interrupts is lost", async ({ page
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "This is long."));
-  await expect(state(page)).toHaveText("Agenity speaks. You can interrupt.");
-  await expect(state(page), "it is quiet at once").toHaveText("You are speaking.");
+  await expect(state(page)).toHaveText(SPEAKS);
+  await speaking(page);
+  expect(await state(page).textContent(), "it is quiet at once").not.toBe(SPEAKS);
   await expect.poll(() => sent).toEqual(["Agenity: No, wait."]);
   expect(seconds, "the whole sentence").toBeGreaterThan(1.5);
   // Somebody else speaks with another voice of the same language.
   expect(said).toEqual([{ text: "This is long." }]);
   api.opensChat("lead");
-  await expect(line(page)).toContainText("Speaking with the lead of shop", { timeout: 12_000 });
+  await expect(state(page)).toHaveAttribute("data-with", "lead", { timeout: 12_000 });
   comes(from("lead", "Hello."));
   await expect.poll(() => said.at(-1)).toEqual({ text: "Hello.", voice: "ef_two" });
 });
 
 // The voice that a person chose can take long, or never answer. Then the browser reads.
-const SPEAKS = "Agenity speaks. You can interrupt.", WAITS = "Agenity has answered. You will hear it in a moment.";
+const SPEAKS = "Agenity speaks", WAITS = "Agenity is about to speak";
 const INSTEAD = "Our voice does not answer, so your browser reads now.";
+const LISTENS_NOW = "Our voice does not answer, so your browser listens now. Please say that again.";
 const OURS = { voice: "provider:voice", place: "service", name: "Our voice", languages: ["en"], state: "ready" };
 /**
  * Our voice reads out, each piece in so many seconds. takes says for each call after how many ms the sound comes,
@@ -262,13 +279,15 @@ test("a voice from which nothing comes is given up soon, the browser reads, and 
   await expect.poll(() => read(page), { timeout: 8000, intervals: [50] }).toEqual(["Your words are reaching me fine."]);
   expect(Date.now() - at, "a slow voice has its time").toBeGreaterThan(4000);
   expect(Date.now() - at).toBeLessThan(6500);
-  await expect(state(page)).toHaveText(`${SPEAKS} ${INSTEAD}`);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(note(page)).toHaveText(INSTEAD);
   await expect.poll(() => calls.left, "nobody waits for that call any more").toBe(1);
-  expect(await paleTexts(page, '[data-testid="talk-aloud-state"]')).toEqual([]);
+  expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
   await ends(page);
   await expect.poll(() => read(page)).toHaveLength(2);
   await ends(page);
-  await expect(state(page)).toHaveText(`${INSTEAD} ${LISTENS}`);
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect(note(page)).toHaveText(INSTEAD);
 
   comes(from("Agenity", "Shall I begin one?"));
   await expect.poll(() => read(page), "it is left alone for a minute").toHaveLength(3);
@@ -278,6 +297,7 @@ test("a voice from which nothing comes is given up soon, the browser reads, and 
   comes(from("Agenity", "Here I am again."));
   await expect.poll(() => calls.asked).toEqual(["Your words are reaching me fine.", "Here I am again."]);
   await expect(state(page)).toHaveText(SPEAKS);
+  await expect(note(page), "it is over").toHaveCount(0);
   expect(await read(page)).toHaveLength(3);
 });
 
@@ -305,7 +325,7 @@ test("who speaks before a word was heard gets the answer when they have finished
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "The shop is ready."));
-  await expect(state(page)).toHaveText("You are speaking.");
+  await speaking(page);
   await expect.poll(() => sent).toEqual(["Agenity: And one more."]);
   await expect(state(page)).toHaveText(SPEAKS);
   expect(calls.asked).toEqual(["The shop is ready.", "The shop is ready."]);
@@ -320,12 +340,12 @@ test("the browser too hears who speaks before the first word of a chosen voice",
   comes(from("Agenity", "The shop is ready."));
   await expect(state(page)).toHaveText(WAITS);
   await hears(page, "And one more");
-  await expect(line(page).locator("q"), "nobody speaks into it").toHaveText("And one more");
+  await expect(state(page), "nobody speaks into it").toHaveText(LISTENS);
   await expect.poll(() => sent).toEqual(["Agenity: And one more"]);
   await expect(state(page)).toHaveText(SPEAKS);
   expect(await listening(page), "the browser does not write down what Agenity says").toBe(0);
   expect(calls.asked).toEqual(["The shop is ready.", "The shop is ready."]);
-  await expect(state(page)).toHaveText("Agenity thinks.");
+  await expect(state(page)).toHaveText(THINKS);
   expect(await listening(page)).toBe(1);
 });
 
@@ -337,15 +357,16 @@ test("an answer that waits for the person is read also when nobody could write d
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "The shop is ready."));
-  await expect(state(page)).toHaveText("You are speaking.");
-  await expect(state(page), "nobody listens any more, so nobody can interrupt").toHaveText("Agenity speaks.");
-  await expect(state(page)).toHaveText("Our voice does not answer. Try again in a moment.");
+  await speaking(page);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(note(page)).toHaveText("Our voice does not answer. Try again in a moment.");
+  await expect(state(page), "nobody listens any more").toHaveText(OFF);
   expect(calls.asked).toEqual(["The shop is ready.", "The shop is ready."]);
   expect(await read(page)).toEqual([]);
 });
 
 // A sentence that somebody finished is sent to whom it was said, whatever happens to the microphone afterwards.
-const SAYS = "You are speaking.", WRITES = "Writing down what you said.";
+const WRITES = "Writing it down";
 /** Our voice listens. What it hears stays unanswered until answers() is called, then it is "Sentence 1." and so on. */
 async function ourEar(page: Page, status = 200) {
   api.voice.listen = { ...OURS };
@@ -358,13 +379,13 @@ async function ourEar(page: Page, status = 200) {
   return ear;
 }
 const wantsToHold = async (page: Page) => {
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await openSettings(page, "Voice");
   await page.getByTestId("voice-rows").getByText("Hold to record").click();
 };
 const afterwards: [string, (page: Page) => Promise<void>][] = [
-  ["turns the microphone off", async (page) => { await page.getByTestId("talk-mute").click(); await expect(state(page)).toHaveText("Your microphone is off."); }],
-  ["ends the conversation", (page) => line(page).getByRole("button", { name: "Stop", exact: true }).click()],
-  ["goes on with the lead", async (page) => { await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click(); await page.getByTestId("talk-aloud").click(); }],
+  ["turns the microphone off", async (page) => { await mute(page).click(); await expect(state(page)).toHaveText(OFF); }],
+  ["ends the conversation", (page) => wave(page).click()],
+  ["goes on with the lead", async (page) => { await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click(); await page.getByRole("button", { name: "Speak here instead" }).click(); }],
   ["chooses another way to speak", wantsToHold],
 ];
 for (const [what, does] of afterwards) {
@@ -384,9 +405,9 @@ for (const when of ["speaks", "waits for the words"]) {
     const ear = await ourEar(page), calls = await ourVoice(page, () => 100);
     await opens(page, { hears: false, speaks: false });
     await page.getByTestId("talk-aloud").click();
-    await expect(state(page)).toHaveText(when === "speaks" ? SAYS : WRITES);
+    await (when === "speaks" ? speaking(page) : expect(state(page)).toHaveText(WRITES));
     comes(from("lead", "The shop is ready."));
-    await expect(state(page)).toHaveText(when === "speaks" ? WRITES : "Reading what the lead of shop wrote.");
+    await expect(state(page)).toHaveText(when === "speaks" ? WRITES : "Your lead speaks");
     ear.answers();
     await expect.poll(() => sent[0]).toBe("lead: Sentence 1.");
     await expect.poll(() => calls.asked).toEqual(["The shop is ready."]);
@@ -398,9 +419,10 @@ test("a sentence that nobody could write down is told also when the microphone i
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await expect(state(page)).toHaveText(WRITES);
-  await page.getByTestId("talk-mute").click();
+  await mute(page).click();
   ear.answers();
-  await expect(state(page)).toHaveText("Our voice does not answer. Please say that again. Your microphone is off.");
+  await expect(note(page)).toHaveText("Our voice does not answer. Please say that again.");
+  await expect(state(page)).toHaveText(OFF);
 });
 
 // Stop ends the conversation, and what somebody said before it still goes out. Who would not hear of a fault any more reads it.
@@ -410,14 +432,14 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     await opens(page, { hears: false, speaks: false });
     await wave(page).click();
     await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
-    await expect(state(page), "the thought could still go on").toHaveText(SAYS);
+    await speaking(page); // the thought could still go on
     await does(page);
     ear.answers();
     await expect.poll(() => sent[0]).toBe("Agenity: Sentence 1.");
   });
 
   test(`who ${what} reads what was not sent, and can send it again`, async ({ page }, info) => {
-    const ear = await ourEar(page), lost = page.getByTestId("talk-lost");
+    const ear = await ourEar(page), lost = note(page).filter({ hasText: "What you said" });
     let full = true;
     await page.route("**/api/v1/chats/Agenity/messages", (route) => (full && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.fallback()));
     await opens(page, { hears: false, speaks: false });
@@ -425,12 +447,12 @@ for (const [what, does] of afterwards.slice(1, 3)) {
     await expect(state(page)).toHaveText(WRITES);
     await does(page);
     ear.answers();
-    await expect(lost.getByRole("alert")).toHaveText("What you said to Agenity was not sent. The disk is full.");
+    await expect(lost).toContainText("What you said to Agenity was not sent. The disk is full.");
     await expect(lost.locator("q")).toHaveText("Sentence 1.");
     await page.screenshot({ path: info.outputPath("lost.png") });
-    expect(await paleTexts(page, '[data-testid="talk-lost"]')).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="talk-line"]')).toEqual([]);
     await lost.getByRole("button", { name: "Send it again" }).click();
-    await expect(lost.getByRole("alert"), "it still does not go").toHaveText("What you said to Agenity was not sent. The disk is full.");
+    await expect(lost, "it still does not go").toContainText("What you said to Agenity was not sent. The disk is full.");
     full = false;
     await lost.getByRole("button", { name: "Send it again" }).click();
     await expect.poll(() => sent).toContain("Agenity: Sentence 1.");
@@ -438,31 +460,31 @@ for (const [what, does] of afterwards.slice(1, 3)) {
   });
 
   test(`who ${what} reads that nobody could write it down`, async ({ page }) => {
-    const ear = await ourEar(page, 502), lost = page.getByTestId("talk-lost");
+    const ear = await ourEar(page, 502), lost = note(page).filter({ hasText: "What you said" });
     await opens(page);
     await wave(page).click();
     await expect(state(page)).toHaveText(WRITES);
     await does(page);
     ear.answers();
     await expect(lost).toHaveCount(1);
-    await expect(lost.getByRole("alert")).toHaveText("What you said to Agenity was not written down. Our voice does not answer. Please say that again.");
+    await expect(lost).toContainText("What you said to Agenity was not written down. Our voice does not answer. Please say that again.");
     await lost.getByRole("button", { name: "Close" }).click();
     await expect(lost).toHaveCount(0);
     expect(sent).toEqual([]);
   });
 }
 
-test("who presses Stop in the middle of a sentence has said what came before", async ({ page }) => {
+test("who ends it in the middle of a sentence has said what came before", async ({ page }) => {
   const ear = await ourEar(page);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await expect(state(page)).toHaveText(SAYS);
+  await speaking(page);
   await page.waitForTimeout(700);
   expect(ear.asked).toBe(0);
-  await line(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await wave(page).click();
   ear.answers();
   await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
-  await expect(line(page)).toHaveCount(0);
+  await speaksWith(page, "");
 });
 
 // The microphone of these tests hears 1.2 seconds of a voice, and then nothing.
@@ -471,26 +493,26 @@ test("who presses Mute right after the last word has said it", async ({ page }) 
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
-  await expect(state(page), "the thought could still go on").toHaveText(SAYS);
-  await page.getByTestId("talk-mute").click();
+  await speaking(page); // the thought could still go on
+  await mute(page).click();
   ear.answers();
   await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
-  await expect(state(page)).toHaveText("Agenity thinks. Your microphone is off.");
-  await expect(page.getByTestId("talk-lost")).toHaveCount(0);
+  await expect(state(page)).toHaveText(THINKS);
+  await expect(note(page)).toHaveCount(0);
 });
 
 test("who presses Mute in the middle of a sentence reads it, and can send it", async ({ page }, info) => {
-  const ear = await ourEar(page), lost = page.getByTestId("talk-lost");
+  const ear = await ourEar(page), lost = note(page);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await expect(state(page)).toHaveText(SAYS);
+  await speaking(page);
   await page.waitForTimeout(700);
   expect(ear.asked).toBe(0);
-  await page.getByTestId("talk-mute").click();
+  await mute(page).click();
   ear.answers();
-  await expect(lost.getByRole("alert")).toHaveText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
+  await expect(lost).toContainText("What you said to Agenity was not sent. You turned the microphone off while you spoke.");
   await expect(lost.locator("q")).toHaveText("Sentence 1.");
-  await expect(state(page)).toHaveText("Your microphone is off.");
+  await expect(state(page)).toHaveText(OFF);
   await page.screenshot({ path: info.outputPath("aside.png") });
   expect(sent).toEqual([]);
   await lost.getByRole("button", { name: "Send it", exact: true }).click();
@@ -516,29 +538,29 @@ test("a browser that listens still gives the last words after Stop, and the micr
   });
   await expect.poll(mics).toBe(1);
   await hears(page, "Make it");
-  await line(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await wave(page).click();
   expect([await mics(), await listening(page)]).toEqual([0, 0]);
   // They are not words to the lead, with whom the person speaks by now.
   await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click();
   await page.getByTestId("talk-aloud").click();
   await expect.poll(() => sent).toEqual(["Agenity: Make it blue"]);
   await expect(state(page)).toHaveText(LISTENS);
-  await expect(line(page).locator("q")).toHaveCount(0);
+  await speaksWith(page, "lead");
   comes(from("lead", "Good morning."));
   await expect.poll(() => read(page)).toEqual(["Good morning."]);
 });
 
-test("who presses Stop while they record has said it", async ({ page }) => {
+test("who ends it while they record has said it", async ({ page }) => {
   await nobodySpeaks(page);
   await page.addInitScript(() => localStorage.setItem("ws-voice-hold", "1"));
   await opens(page);
-  await page.getByTestId("talk-aloud").click();
-  await page.getByRole("button", { name: "Hold to talk" }).focus();
+  await wave(page).click();
+  await expect(page.getByRole("button", { name: "Hold to talk" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(state(page)).toHaveText("Listening. Let go to send.");
+  await expect(state(page)).toHaveText("Let go to send");
   await hears(page, "Make it blue");
-  await line(page).getByRole("button", { name: "Stop", exact: true }).click();
-  await expect.poll(() => sent).toEqual(["lead: Make it blue"]);
+  await wave(page).click();
+  await expect.poll(() => sent).toEqual(["Agenity: Make it blue"]);
   expect(await listening(page)).toBe(0);
 });
 
@@ -546,9 +568,9 @@ test("who chooses another way to speak right after the last word has said it", a
   const ear = await ourEar(page);
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await openSettings(page, "Voice");
   await expect.poll(() => ear.asked, { intervals: [20] }).toBe(1);
-  await expect(line(page)).toContainText(SAYS);
+  await speaking(page);
   await page.getByTestId("voice-rows").getByText("Hold to record").click();
   ear.answers();
   await expect.poll(() => sent).toEqual(["Agenity: Sentence 1."]);
@@ -566,9 +588,8 @@ test("two sentences go out in their order, also when the microphone was off betw
   await opens(page, { hears: false, speaks: false });
   await wave(page).click();
   await expect(state(page)).toHaveText(WRITES);
-  const mute = page.getByTestId("talk-mute");
-  await mute.click();
-  await mute.click();
+  await mute(page).click();
+  await mute(page).click();
   await expect.poll(() => asked, { timeout: 10_000 }).toBe(2);
   await page.waitForTimeout(2500); // the second thought has ended by now
   const says = await state(page).textContent();
@@ -587,11 +608,12 @@ test("when the voice that listens fails while an answer is read, the browser doe
   comes(from("Agenity", "The shop is ready."));
   await expect(state(page)).toHaveText(SPEAKS);
   ear.answers();
-  await expect(line(page)).toContainText("Your browser turns your speech into text.");
+  await expect(note(page)).toHaveText(LISTENS_NOW);
   await expect(state(page)).toHaveText(SPEAKS);
   expect(await listening(page)).toBe(0);
   // The page itself notices who interrupts: its microphone hears somebody after a second.
-  await expect(state(page)).toHaveText(`Our voice does not answer, so your browser listens now. Please say that again. ${LISTENS}`);
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect(note(page)).toHaveText(LISTENS_NOW);
   expect(await listening(page)).toBe(1);
   expect(sent).toEqual([]);
 });
@@ -607,7 +629,7 @@ test("what the lead writes during the last words of Agenity is read when it goes
   comes(from("lead", "It is blue already."));
   await expect(page.getByTestId("chat-row").filter({ hasText: "It is blue already." })).toBeVisible();
   await ends(page);
-  await expect(line(page)).toContainText("Speaking with the lead of shop");
+  await speaksWith(page, "lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of shop.", "It is blue already."]);
 });
 
@@ -624,7 +646,7 @@ test("the first words of a lead who has just begun are read, and nothing of an e
   comes(from("blog-lead", "What is it about?"));
   await expect(page.getByTestId("chat-row").filter({ hasText: "What is it about?" })).toBeVisible();
   await ends(page);
-  await expect(line(page)).toContainText("Speaking with the lead of blog");
+  await speaksWith(page, "blog-lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of blog.", "What is it about?"]);
 });
 
@@ -638,7 +660,7 @@ test("who speaks while Agenity connects them is not cut off", async ({ page }) =
   for (let i = 0; i < 6; i++) { await hears(page, "Tell the lead"); await page.waitForTimeout(200); } // it connects after five seconds
   await hears(page, "Tell the lead that it is urgent");
   await expect.poll(() => sent).toEqual(["Agenity: Tell the lead that it is urgent"]);
-  await expect(line(page)).toContainText("Speaking with the lead of shop");
+  await speaksWith(page, "lead");
 });
 
 test("an answer that waits for the person is read when they choose another way to speak", async ({ page }) => {
@@ -646,7 +668,7 @@ test("an answer that waits for the person is read when they choose another way t
   await opens(page);
   await wave(page).click();
   await expect(state(page)).toHaveText(LISTENS);
-  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await openSettings(page, "Voice");
   const hold = page.getByTestId("voice-rows").getByText("Hold to record");
   await expect(hold).toBeVisible();
   await hears(page, "Half a sen");
@@ -665,7 +687,7 @@ test("while something is read the microphone can be turned off and on", async ({
     navigator.mediaDevices.getUserMedia = async (c) => { const s = await open(c); all.push(...s.getTracks()); return s; };
     (window as any).mics = () => all.filter((t) => t.readyState === "live").length;
   });
-  const mics = () => page.evaluate(() => (window as any).mics()), mute = page.getByTestId("talk-mute");
+  const mics = () => page.evaluate(() => (window as any).mics());
   const calls = await ourVoice(page, (call) => [500, 2000, 0][call - 1], 4);
   await opens(page);
   await wave(page).click();
@@ -673,26 +695,29 @@ test("while something is read the microphone can be turned off and on", async ({
   comes(from("Agenity", "One."));
   await expect(state(page)).toHaveText(SPEAKS);
   await expect.poll(mics, "it hears when somebody interrupts").toBe(1);
-  await mute.click();
-  await expect(state(page)).toHaveText("Agenity speaks. Your microphone is off.");
+  await mute(page).click();
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(mute(page)).toHaveAccessibleName("Turn your microphone on");
   expect(await mics()).toBe(0);
-  await mute.click();
+  await mute(page).click();
   await expect(state(page)).toHaveText(SPEAKS);
   await expect.poll(mics).toBe(1);
   await expect(state(page)).toHaveText(LISTENS);
 
   comes(from("Agenity", "Two."));
   await expect(state(page)).toHaveText(WAITS);
-  await mute.click();
-  await expect(state(page)).toHaveText("Agenity speaks. Your microphone is off.");
+  await mute(page).click();
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(mute(page)).toHaveAccessibleName("Turn your microphone on");
   await page.waitForTimeout(500);
   expect(await mics(), "turned off before the first word it stays off").toBe(0);
-  await expect(state(page)).toHaveText("Your microphone is off.");
+  await expect(state(page)).toHaveText(OFF);
 
   comes(from("Agenity", "Three."));
   await expect.poll(() => read(page)).toEqual(["Three."]);
   await ends(page);
-  await expect(state(page), "who reads, also when nobody listens").toHaveText(`${INSTEAD} Your microphone is off.`);
+  await expect(state(page)).toHaveText(OFF);
+  await expect(note(page), "who reads, also when nobody listens").toHaveText(INSTEAD);
   expect(calls.asked).toEqual(["One.", "Two.", "Three."]);
 });
 
@@ -720,9 +745,9 @@ test("a voice that does not read out still listens", async ({ page }) => {
     comes(from("Agenity", words));
     await expect.poll(() => read(page)).toHaveLength(i + 1);
     await ends(page);
-    await expect(state(page)).toHaveText(`${INSTEAD} ${LISTENS}`);
+    await expect(state(page)).toHaveText(LISTENS);
+    await expect(note(page)).toHaveText(INSTEAD);
   }
-  await expect(line(page)).toContainText("Our voice turns your speech into text.");
 });
 
 test("where the browser has no voice the chosen one gets more time, and the page says when nobody reads", async ({ page }) => {
@@ -736,7 +761,8 @@ test("where the browser has no voice the chosen one gets more time, and the page
   await expect(state(page)).toHaveText(SPEAKS, { timeout: 8000 });
   await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "Two."));
-  await expect(state(page)).toHaveText(`Our voice does not answer, and this browser has no voice. ${LISTENS}`);
+  await expect(note(page)).toHaveText("Our voice does not answer, and this browser has no voice.");
+  await expect(state(page)).toHaveText(LISTENS);
   comes(from("Agenity", "Three."));
   await expect(state(page), "nobody else can, so it is asked each time, and again when it is busy").toHaveText(SPEAKS);
   expect(calls.asked).toEqual(["One.", "Two.", "Three.", "Three."]);
@@ -753,7 +779,8 @@ test("a browser that makes no sound is not said to speak", async ({ page }) => {
   await expect.poll(() => read(page)).toContain("One.");
   await page.waitForTimeout(500);
   await expect(state(page)).toHaveText(WAITS);
-  await expect(state(page)).toHaveText(`Your browser could not read that out. ${LISTENS}`, { timeout: 8000 });
+  await expect(note(page)).toHaveText("Your browser could not read that out.", { timeout: 8000 });
+  await expect(state(page)).toHaveText(LISTENS);
 });
 
 test("a voice that comes too quietly is played louder, and none too loud", () => {
@@ -790,7 +817,7 @@ test.describe("on the clock of the person", () => {
     await expect(state(page)).toHaveText(LISTENS);
     await hears(page, "What time is it");
     await expect.poll(() => zones).toEqual([330]);
-    await line(page).getByRole("button", { name: "Stop", exact: true }).click();
+    await wave(page).click();
     await page.getByTestId("chat-box").fill("And what day?");
     await page.getByTestId("chat-box").press("Enter");
     await expect.poll(() => zones).toEqual([330, 330]);
@@ -798,6 +825,90 @@ test.describe("on the clock of the person", () => {
     await expect(page.getByTestId("message").last()).toContainText("And what day?");
     await expect(page.getByTestId("conversation")).not.toContainText("330");
   });
+});
+
+for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 800 }]) {
+  test(`where no message box is the same two buttons stand alone, and cover nothing, ${size.width} wide`, async ({ page }, info) => {
+    await nobodySpeaks(page);
+    await page.setViewportSize(size);
+    await opens(page);
+    await wave(page).click();
+    await expect(state(page)).toHaveText(LISTENS);
+    const pair = page.getByTestId("talk-pair");
+    for (const view of ["Board", "Team room", "Project"]) {
+      await page.getByRole("tablist", { name: "Views" }).getByRole("tab", { name: view }).click();
+      await expect(pair).toHaveAccessibleName("Speaking with Agenity");
+      await expect(pair.getByRole("button")).toHaveCount(2);
+      expect((await pair.innerText()).trim(), "and nothing else").toBe("");
+      const [mine, body] = [(await pair.boundingBox())!, (await page.locator("main.center").boundingBox())!];
+      expect(mine.y, "below what the view shows").toBeGreaterThanOrEqual(body.y + body.height);
+      expect(size.width - mine.x - mine.width, "at the right").toBeLessThan(30);
+      await page.screenshot({ path: info.outputPath(`pair-${view.toLowerCase().replace(" ", "-")}.png`) });
+    }
+    await mute(page).click();
+    await expect(state(page)).toHaveText(OFF);
+    await page.screenshot({ path: info.outputPath("pair-off.png") });
+    await mute(page).click();
+    await hears(page, "How far is my shop");
+    await expect.poll(() => sent).toEqual(["Agenity: How far is my shop"]);
+    // Agenity connects them while the Chat is not open: the person finds the lead there.
+    api.opensChat("lead");
+    comes(from("Agenity", "Here is the lead of shop."));
+    await expect.poll(() => read(page)).toHaveLength(1);
+    await ends(page);
+    await speaksWith(page, "lead");
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await expect(page.getByRole("heading", { name: "Tech Lead" })).toBeVisible();
+    await expect(pair).toHaveCount(0);
+    await page.getByRole("tablist", { name: "Views" }).getByRole("tab", { name: "Board" }).click();
+    await wave(page).click();
+    await expect(pair, "it is over").toHaveCount(0);
+    expect(await listening(page)).toBe(0);
+  });
+}
+
+test("Escape and the button that sends make Agenity silent, unless something is written", async ({ page }) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  const send = page.getByTestId("chat-send");
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await expect(send).toBeDisabled();
+  comes(from("Agenity", "One. Two."));
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(send).toHaveAccessibleName("Stop reading");
+  await box(page).fill("Wait");
+  await expect(send).toHaveAccessibleName("Send");
+  await box(page).fill("");
+  await send.click();
+  await expect(state(page)).toHaveText(LISTENS);
+  expect(await read(page)).toEqual(["One."]);
+  comes(from("Agenity", "Three. Four."));
+  await expect(state(page)).toHaveText(SPEAKS);
+  await openSettings(page, "Voice");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Settings" }), "what is open goes first").toHaveCount(0);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await page.keyboard.press("Escape");
+  await expect(state(page)).toHaveText(LISTENS);
+  expect(await read(page)).toEqual(["One.", "Three."]);
+  await speaksWith(page, "Agenity");
+});
+
+test("who looks at another chat reads with whom they speak, and can go on there", async ({ page }) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click();
+  await expect(page.getByTestId("conversation")).toContainText("You are speaking with Agenity.");
+  await expect(box(page)).toHaveAttribute("placeholder", "Message your Tech Lead");
+  await speaksWith(page, "Agenity");
+  await page.getByRole("button", { name: "Speak here instead" }).click();
+  await speaksWith(page, "lead");
+  await expect(box(page)).toHaveAttribute("placeholder", LISTENS);
+  await expect(page.getByTestId("conversation")).not.toContainText("You are speaking with");
+  await expect(wave(page)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("without Agenity itself there is only the microphone", async ({ page }) => {

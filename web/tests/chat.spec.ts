@@ -287,5 +287,5 @@ test('Agenity is there without any project, and says why it cannot answer', asyn
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
   await row(page, 'Agenity').click();
-  await expect(page.getByRole('status')).toHaveText('Agenity cannot answer now: The Claude Code of this computer is older than 2.1.118. Update it.');
+  await expect(page.getByTestId('conversation').getByRole('status')).toHaveText('Agenity cannot answer now: The Claude Code of this computer is older than 2.1.118. Update it.');
 });

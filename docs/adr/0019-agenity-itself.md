@@ -80,9 +80,10 @@ shows that the rules hold for such questions, not that they hold for every one.
 
 The message box has two buttons. The **microphone** speaks with the agent of the open chat and waits as long as that one thinks. The **sound wave** speaks with Agenity itself, from every chat. It is the same conversation as the chat with it: what is said stands there, and nothing is decided on another way. Only the page behaves differently:
 
+- **The message box is the only place for it.** The wave begins and ends the live conversation, the microphone turns itself off and on during it, and while Agenity is heard the button that sends makes it silent, as Escape does. The empty box says in few words what happens. What a person has to know, that the microphone may not be used or that a sentence was not sent, stands in a line above the box until it is over. In a view without a message box the two buttons stand alone at the lower right. Who writes the words down is said in Settings.
 - **A thought ends by itself.** The browser's own listener ends it after 0.6 to 1 second of silence instead of 1.3. With a voice service it is two seconds, so that who thinks in the middle of it sends one message, and the text is prepared during the pause.
 - **The person can interrupt.** While Agenity is read out the page listens for a voice that is clearly louder than what the browser leaves of its own sound. Then it is quiet at once. With a voice service it keeps recording all the time, so that the first word is not lost; the browser's own listener would write down what Agenity says, so it listens only until the first word is heard, and again from the interruption on. Who speaks before the first word gets the answer when they have finished.
 - **Nobody is cut off.** An answer that comes while the person speaks is read when they have finished.
-- **It goes on with whom Agenity connects.** After its last words the lead or another agent has the microphone, with a voice of its own, and one button leads back.
+- **It goes on with whom Agenity connects.** After its last words the lead or another agent has the microphone, with a voice of its own, and their chat opens. Who opens the chat with Agenity speaks with it again.
 
 There is no second model for the voice and no shortcut to one: a quick model that answered for a lead would say things that no lead has said.
