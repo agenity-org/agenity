@@ -280,7 +280,7 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 				continue
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
-			m.Body = strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule)
+			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind
