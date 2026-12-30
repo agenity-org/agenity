@@ -4,6 +4,10 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-30
+
+**What to do:** nothing for the program. With containers, build the image of the agents again with `make agent-image`.
+
 ### Added
 
 - **You see how the work looks.** Under "Changes" a web page, a picture and Markdown have a preview now, with the code one click beside it. Until now you could only read the code or download the file. An agent wrote that page, so nothing in it runs here and it loads nothing from the internet: buttons and links do nothing.
