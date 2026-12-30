@@ -20,6 +20,7 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { about, bySource, called, pieces, thing, when } from '../../lib/library.js';
+  import { goToMessage } from '../../lib/chats.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { lang, say, w } from '../../words/index.js';
 
@@ -139,7 +140,7 @@
   {/if}
 </div>
 
-{#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} />{/if}
+{#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} onmessage={(chat, id) => { opened = ''; goToMessage(chat, id); }} />{/if}
 
 <style>
   .library { width: 100%; max-width: 45rem; margin-inline: auto; padding: var(--s4) var(--size-side) var(--s6); color: var(--ink); }

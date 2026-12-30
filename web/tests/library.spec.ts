@@ -133,6 +133,71 @@ test('from a source to what belongs to it', async ({ page }) => {
   await expect(map(page).locator('[data-middle]')).toBeInViewport();
 });
 
+// What an agent has shown and the person has kept for the project (docs/adr/0031): the daemon adds the chat to it.
+const SHOWN = '0190a5c2-7d11-7cc0-8000-aabbccddeeff';
+function keptOne(there = true) {
+  const from = +new Date('2027-01-05T08:00:00Z');
+  for (let i = 0; i < 40; i++) {
+    const at = new Date(from + i * 600_000).toISOString();
+    if (i === 6) api.messages.push({ id: there ? SHOWN : 'another', author: 'lead', body: 'The order page for a **narrow** telephone. Look at the part with the times.', created_at: at, kind: 'alert:look' });
+    else api.messages.push(i % 2 ? { id: `m-${i}`, author: 'lead', body: `Step ${i} is over, and the next one runs.`, created_at: at } : { id: `m-${i}`, author: 'operator', body: `And number ${i}?`, created_at: at, delivered: ['lead'] });
+  }
+  for (const [id, o] of Object.entries<any>(api.library.shop.open)) if (id.startsWith('file:docs/kept/')) o.chat = 'lead';
+}
+const inChat = (page: Page) => page.getByTestId('conversation').locator(`[id="m-${SHOWN}"]`);
+
+test('what was kept for the project is found, and leads back to the message in which it was shown', async ({ page }) => {
+  keptOne();
+  await open(page);
+  await find(page, ASK.kept);
+  await expect(answer(page).locator('.name').first()).toContainText('The order page');
+  await answer(page).locator('.text').first().click();
+  await expect(sheet(page).locator('.place')).toBeInViewport();
+  await expect(sheet(page).locator('.place')).toContainText('The last basket leaves at noon.');
+  await expect(sheet(page)).toContainText('This is the part around the place.');
+  await expect(sheet(page)).not.toContainText('Ask at the counter.');
+  await sheet(page).getByRole('button', { name: 'Show all of it' }).click();
+  await expect(sheet(page)).toContainText('Ask at the counter.');
+  await expect(sheet(page)).not.toContainText('sends all orders to somebody else');
+  await expect(sheet(page)).toContainText('lead has shown this, and the person has kept it for the project');
+  await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(inChat(page)).toBeInViewport();
+  await expect(inChat(page)).toHaveClass(/sought/);
+  await expect(inChat(page)).toBeFocused();
+  // News does not take it out of sight.
+  api.messages.push({ id: 'new', author: 'lead', body: 'Something new.', created_at: NOW });
+  api.news();
+  await expect(page.getByRole('button', { name: 'New message' })).toBeVisible();
+  await expect(inChat(page)).toBeInViewport();
+});
+
+test('a message that is not there any more says so, and without a Chat its agent comes', async ({ page }) => {
+  keptOne(false);
+  await open(page);
+  const go = async () => { await find(page, ASK.kept); await answer(page).locator('.text').first().click(); await sheet(page).getByRole('button', { name: 'Go to the message' }).click(); };
+  await go();
+  await expect(page.getByTestId('conversation')).toContainText('This message does not stand here any more.');
+  // Somebody has closed the Chat in this browser.
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key)!).filter((w: any) => !JSON.stringify(w.layout).includes('"chat"')))), 'ws-workspaces-v6');
+  await page.reload();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Chat' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Project' }).click();
+  await go();
+  await expect(sheet(page)).toBeHidden();
+  await expect(library(page)).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('what somebody kept whose message this browser may not see has its sentence, and no button', async ({ page }) => {
+  await open(page);
+  await find(page, ASK.kept);
+  await answer(page).locator('.text').first().click();
+  await expect(sheet(page)).toContainText('lead has shown this');
+  await expect(sheet(page).getByRole('button', { name: 'Go to the message' })).toHaveCount(0);
+});
+
 test('the lines of the map go through no other box', () => {
   const middle = { x: 200, y: 200, w: 200, h: 60 }, wide = [{ x: 60, y: 50, w: 200, h: 100 }, { x: 340, y: 50, w: 200, h: 100 }, { x: 200, y: 320, w: 200, h: 100 }];
   expect(lines(middle, wide, false)).toEqual(['M160 150C160 175 300 175 300 200', 'M440 150C440 175 300 175 300 200', 'M300 320C300 290 300 290 300 260']);
@@ -252,6 +317,28 @@ for (const look of ['light', 'dark'] as const) {
       await find(page, ASK.nothing);
       await expect(answer(page).getByRole('heading', { name: 'I find nothing about this' })).toBeVisible();
       await shot('6-nothing');
+    });
+  }
+}
+
+for (const look of ['light', 'dark'] as const) {
+  for (const size of WIDTHS) {
+    test(`what was kept, ${size[0]} wide, ${look}`, async ({ page }, info) => {
+      keptOne();
+      await open(page, size, look);
+      const shot = async (name: string) => { await page.mouse.move(1, 1); await page.waitForTimeout(250); await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${name}.png`) }); };
+      await find(page, ASK.kept);
+      await expect(answer(page).getByRole('list', { name: 'Answer' })).toBeVisible();
+      await box(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await shot('1-found');
+      await answer(page).locator('.text').first().click();
+      await expect(sheet(page).locator('.place')).toBeVisible();
+      await shot('2-source');
+      expect(await paleTexts(page, '[data-testid=library-source]')).toEqual([]);
+      await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+      await expect(inChat(page)).toBeInViewport();
+      await shot('3-message');
+      expect(await paleTexts(page, '[data-testid=conversation]')).toEqual([]);
     });
   }
 }

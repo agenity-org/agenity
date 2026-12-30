@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -50,7 +52,7 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	case "search":
 		answer, err = s.Memory.Search(r.Context(), who, memory.Question{Words: asked.Get("q"), Kinds: asked["kind"], About: asked["about"], Limit: limit})
 	case "open":
-		answer, err = s.Memory.Open(r.Context(), who, asked.Get("id"))
+		answer, err = s.opensSource(r.Context(), who, asked.Get("id"))
 	case "related":
 		answer, err = s.Memory.Related(r.Context(), who, asked.Get("id"), asked["how"], min(limit, 50))
 	default:
@@ -68,6 +70,40 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	default:
 		writeJSON(w, http.StatusOK, answer)
 	}
+}
+
+// source is one as the page shows it: with the chat in which its message stands.
+type source struct {
+	*memory.Opened
+	Chat string `json:"chat,omitempty"` // the agent with whom the person has it, as it is called now
+}
+
+// opensSource opens a source of the project, or a message in which an agent has shown something that
+// the person kept for this project. The memory itself knows no messages: they are the person's, and so
+// they are here only for their page and their phone, and no agent opens one.
+func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) (*source, error) {
+	shown := func(address string) (foryou.Item, bool) {
+		a, err := memory.ParseAddress(address)
+		if err != nil || a.Kind != memory.Message {
+			return foryou.Item{}, false
+		}
+		is, there := s.rt.ForYou().One(a.Name)
+		return is, there && is.Kind == foryou.Look && is.How == foryou.Kept && runtime.RepoAddress(is.Repo) == who.Project
+	}
+	if is, there := shown(id); there {
+		return &source{&memory.Opened{Thing: memory.Thing{ID: id, Title: is.From, Kind: memory.Message, When: &is.At, There: true}, Text: is.Text, State: memory.Current}, s.rt.NameNow(is.By)}, nil
+	}
+	o, err := s.Memory.Open(ctx, who, id)
+	if err != nil {
+		return nil, err
+	}
+	out := &source{Opened: o}
+	if o.Shown != nil {
+		if is, there := shown(o.Shown.Message); there {
+			out.Chat = s.rt.NameNow(is.By)
+		}
+	}
+	return out, nil
 }
 
 // reader is who asks in a team, for the memory. All who are signed in see the same projects today.

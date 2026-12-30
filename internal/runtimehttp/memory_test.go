@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -139,5 +141,88 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		if code, said := phone("GET", path); strings.Contains(said, "codeword") || strings.Contains(said, "vault") || strings.Contains(said, "root:") || code == http.StatusOK && !strings.Contains(said, `"results":[]`) && !strings.Contains(said, `"sources":[]`) {
 			t.Errorf("a phone gets past its project: %s: %d %s", path, code, said)
 		}
+	}
+}
+
+// What an agent has shown and the person has kept for the project is found in the library, and leads
+// back to the message: for the person, and for nobody else.
+func TestWhatIsKeptLeadsBackToItsMessage(t *testing.T) {
+	h, git, _ := aShop(t)
+	in := filepath.Join(h.repos, "a")
+	h.looksInto(in)
+	h.lays(map[string]string{filepath.Join(in, "order.html"): "<title>Order page</title><h1>Order</h1><p>Simit with sesame costs two.</p>"})
+	h.tells("ann", "look", "The **page** for narrow telephones.", "ticket=2", "files=order.html")
+	h.tells("ann", "look", "A secret of the person.")
+	waits := h.rt.ForYou().Waiting(foryou.Look)
+	kept, other := waits[0].ID, waits[1].ID
+	h.keeps(kept, "project", http.StatusOK)
+
+	// The copy of the repository, as the daemon has it: the Git server is a stand-in.
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	for name, text := range git.Files() {
+		writeFile(t, filepath.Join(dir, name), text)
+		gitIn(t, dir, "add", name)
+	}
+	message := git.Commits()[0]
+	if !strings.Contains(message, "\n\nann has shown this, and the person has kept it for the project: “The **page** for narrow telephones.”\n") {
+		t.Errorf("the commit says: %s", message)
+	}
+	gitIn(t, dir, "commit", "-q", "-m", message)
+	read := make(chan string, 4)
+	h.person.Memory = memory.New(memory.Options{Store: h.store.Memory(), Mirror: func(_ context.Context, project string) (string, string, error) {
+		read <- project
+		return dir, gitIn(t, dir, "rev-parse", "HEAD"), nil
+	}})
+	project := runtime.RepoAddress(git.Repo())
+	if err := h.person.Memory.Read(t.Context(), project); err != nil {
+		t.Fatal(err)
+	}
+	<-read
+
+	open := func(way http.Handler, id string, code int) (got struct {
+		ID, Kind, Title, Text, Chat string
+		Shown                       *memory.Shows
+	}) {
+		t.Helper()
+		rec := h.ask(way.ServeHTTP, http.MethodGet, "/api/v1/teams/shop/memory/open?id="+url.QueryEscape(id), nil)
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != code {
+			t.Errorf("%s: %d %s, want %d", id, rec.Code, rec.Body, code)
+		}
+		return got
+	}
+	page := http.NewServeMux()
+	page.HandleFunc("GET /api/v1/teams/{name}/memory/open", h.person.teamByName)
+	for name, way := range map[string]http.Handler{"page": page, "phone": h.person.ForPhones()} {
+		is := open(way, "file:docs/kept/order.html", http.StatusOK)
+		if !strings.Contains(is.Text, "Simit with sesame") || is.Chat != "ann" || is.Shown == nil || is.Shown.Message != "message:"+kept {
+			t.Errorf("the file on the %s: %+v", name, is)
+		}
+		if is := open(way, "message:"+kept, http.StatusOK); is.Kind != "message" || is.Title != "ann" || is.Chat != "ann" || is.Text != "The **page** for narrow telephones." {
+			t.Errorf("the message on the %s: %+v", name, is)
+		}
+		open(way, "message:"+other, http.StatusNotFound) // it is not kept
+		open(way, "message:0190a5c2-7d11-7cc0-8000-aabbccddeeff", http.StatusNotFound)
+	}
+	h.keeps(other, "me", http.StatusOK)
+	open(page, "message:"+other, http.StatusNotFound) // it is the person's own, and nothing of the project
+	if _, err := h.person.opensSource(t.Context(), memory.Reader{Project: "https://git.example.org/bob/bank"}, "message:"+kept); err == nil {
+		t.Error("another project opens the message")
+	}
+	if _, err := h.person.Memory.Open(t.Context(), memory.Reader{Project: project}, "message:"+kept); err == nil {
+		t.Error("an agent opens the message of the person")
+	}
+
+	// The next thing that is kept is read at once, and not only after some minutes.
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	go h.person.Memory.Follow(ctx, func() []string { return []string{project} })
+	<-read
+	h.tells("ann", "look", "A cake.")
+	h.keeps(h.rt.ForYou().Waiting(foryou.Look)[0].ID, "project", http.StatusOK)
+	select {
+	case <-read:
+	case <-time.After(20 * time.Second):
+		t.Error("what was kept is not read")
 	}
 }

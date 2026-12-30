@@ -87,3 +87,10 @@ export function choose(name = "") {
   shows = !!name;
   try { localStorage.setItem(OPEN, open); sessionStorage.setItem(OPEN, shows ? "1" : ""); } catch {}
 }
+
+// One message that the person wants to see: with whom it is, and its ID. The frame brings the Chat
+// forward, and the conversation goes to the message and says that it did.
+let sought = $state.raw({ name: "", id: "" });
+export const soughtMessage = () => sought;
+export function goToMessage(name, id) { choose(name); sought = { name, id }; }
+export function messageFound() { sought = { name: "", id: "" }; }

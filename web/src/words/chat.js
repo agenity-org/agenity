@@ -5,6 +5,7 @@ export default {
     failure: 'A problem', stuck: 'It is stuck',
   },
   goTo: 'Go to it',
+  notThere: 'This message does not stand here any more.',
   over: 'It needs no answer any more.',
   tookBack: 'You have taken this back.',
   atOnce: 'Agenity, for now',

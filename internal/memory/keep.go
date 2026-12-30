@@ -38,6 +38,15 @@ type Keeper struct {
 	o     Options
 	mu    sync.Mutex
 	known map[string]*known
+	soon  chan struct{}
+}
+
+// Soon lets the repositories be read again at once, because something new lies there. It does not wait.
+func (k *Keeper) Soon() {
+	select {
+	case k.soon <- struct{}{}:
+	default: // it is said already
+	}
 }
 
 // known is what the Keeper knows of a project without asking the database.
@@ -61,7 +70,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "1"
+const rulesNow = "2"
 
 // Where sources come from.
 const (
@@ -69,7 +78,9 @@ const (
 	Tickets    = "tickets"
 )
 
-func New(o Options) *Keeper { return &Keeper{o: o, known: map[string]*known{}} }
+func New(o Options) *Keeper {
+	return &Keeper{o: o, known: map[string]*known{}, soon: make(chan struct{}, 1)}
+}
 
 func (k *Keeper) project(address string, files []string) Project {
 	p := NewProject(address, files)
@@ -113,6 +124,7 @@ func (k *Keeper) Follow(ctx context.Context, projects func() []string) {
 		case <-ctx.Done():
 			return
 		case <-time.After(eachTime):
+		case <-k.soon:
 		}
 	}
 }
@@ -229,7 +241,7 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	var read []entry
 	for _, f := range files {
 		kind, is := isText(f.name)
-		if !is || f.size > longestText {
+		if !is || f.size > mostOf(f.name) {
 			continue
 		}
 		address := Address{Kind: File, Name: f.name}.Now()
@@ -297,25 +309,55 @@ func file(p Project, name, version string, changed time.Time, text string) (s pe
 	if text = clean(text); !is || strings.TrimSpace(text) == "" {
 		return s, false
 	}
-	title, pieces := markdown(text)
+	title, pieces := apart(name, text)
+	if len(pieces) == 0 { // a page with nothing to read on it
+		return s, false
+	}
+	if isWebpage(name) {
+		text = wholeOf(pieces)
+	}
 	return source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(title, name), "", text, pieces, changed, time.Now(), persistence.Everybody), true
 }
 
+func wholeOf(pieces []piece) string {
+	all := make([]string, len(pieces))
+	for i, p := range pieces {
+		all[i] = p.body
+	}
+	return strings.Join(all, "\n\n")
+}
+
+// ShownIn begins the line of a commit that says in which message an agent has shown what the commit
+// keeps (docs/adr/0031). The person has kept it, so the way back to that message is kept too.
+const ShownIn = "Shown-in: "
+
+var shownIn = regexp.MustCompile(`(?m)^` + ShownIn + `([\w-]{6,64})\s*$`)
+
 // Lines at the end of a message that say who and with what: names and addresses of persons have no
 // place in the index.
-var trailer = regexp.MustCompile(`(?im)^\s*(?:[a-z-]+-by|co-author|claude-session|change-id|session|signature)\s*:.*$|^.*\bGenerated with\b.*$`)
+var trailer = regexp.MustCompile(`(?im)^\s*(?:[a-z-]+-by|co-author|claude-session|change-id|session|signature|shown-in)\s*:.*$|^.*\bGenerated with\b.*$`)
 
 func commitSource(p Project, c commit) persistence.MemorySource {
 	text := strings.TrimSpace(trailer.ReplaceAllString(clean(c.message), ""))
 	title, _, _ := strings.Cut(text, "\n")
 	_, pieces := markdown(text)
 	s := source(p, Address{Kind: Commit, Name: shortHash(c.hash)}, Commit, cmp.Or(title, shortHash(c.hash)), "", text, pieces, c.at, time.Now(), persistence.Everybody)
+	if m := shownIn.FindStringSubmatch(clean(c.message)); m != nil {
+		s.Relations = append(s.Relations, persistence.MemoryRelation{Kind: Shown, Quote: said(text), Target: Address{Kind: Message, Name: m[1]}.Now(), MadeBy: "git", State: Checked})
+	}
 	if len(c.files) <= mostChanged {
 		for _, f := range c.files {
 			s.Relations = append(s.Relations, persistence.MemoryRelation{Kind: Changes, Quote: s.Title, Target: Address{Kind: File, Name: f}.Now(), MadeBy: "git", State: Checked})
 		}
 	}
 	return s
+}
+
+// said is the first paragraph below the title of a commit, or its title.
+func said(text string) string {
+	title, rest, _ := strings.Cut(text, "\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(rest), "\n\n")
+	return short(plain(strings.Join(strings.Fields(cmp.Or(first, title)), " ")), mostQuote)
 }
 
 // Talk is a ticket or a pull request with what was said to it.

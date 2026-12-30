@@ -26,7 +26,9 @@ text for ever, and opens also when it has changed since.
 | A commit | `commit:a7b7d26b9c01` |
 | A ticket, one of its comments | `ticket:57`, `ticket:57#comment-20261230T141502` (its time: a Git server gives the newest without a number) |
 | A pull request | `change:752` |
-| Later: a message, a page or a clause of a document | `message:…`, `document:c-2027-04@v1#page_12`, `document:c-2027-04@v1#art_6__para_2` |
+| A web page in the repository, and paragraphs in it | `file:docs/kept/order.html@a7b7d26b#p_5-p_9` |
+| A message in which an agent has shown something | `message:0190a5c2-…` (only its address is here, see 10) |
+| Later: a page or a clause of a document | `document:c-2027-04@v1#page_12`, `document:c-2027-04@v1#art_6__para_2` |
 
 **3. Three tables: sources, passages, relations.** They are the same in SQLite and PostgreSQL, and the same code asks both; only the index of the words is
 each one's own (FTS5, GIN). No graph database and no other store: a relation, its text and its rights are written in one transaction. That was measured before
@@ -67,6 +69,21 @@ has changed and reads only what has. The tickets come from the reader of the log
 the words marked, and opens a source at its place. The map shows one thing with what it names above it and what speaks of it below it, at most three each, and all others in a list.
 The stand-in of its tests answers with a file that the program itself writes, so the page and the program cannot part.
 
+**10. What was kept for the project** ([0031](0031-each-kind-of-message-has-its-own-way.md), 11) is a source like every other one. It lies in `docs/kept/`, and what an agent shows is
+often a web page. So web pages are read, up to 4 MB, when they lie in a folder of documents (`docs`, `doc`, `documentation`); elsewhere they are a part of a program.
+
+- A page is read as somebody sees it: headings, paragraphs, lists and tables. Programs, styles, comments and all that is hidden stay out, because a sentence that only a machine
+  reads is the way to give an agent orders. What hides a text only through a style sheet is not noticed.
+- It has no lines that one could cite, so its paragraphs are counted: `p_5-p_9`.
+- The commit that keeps a thing holds what the agent said about it, and `Shown-in:` with the ID of the message. That makes the relation "was shown in", so a picture, whose content
+  nobody can read yet, is found by these words, and everything that was kept leads back to its message. No person writes it down, and it survives the index, because it is in Git.
+- The message itself is not in the memory of the project. The page and the phone of the person get its words and its chat from the list of 0031, only when this project kept it.
+  An agent that asks for the address hears that it is not here. After 30 days that list forgets the message, and the sentence in the commit remains.
+- What is kept is read at once and not at the next look at the Git server.
+
+**11. A model that reads** (scans, and later meaning) is not there yet, and two things about it are settled. In an installation it comes with an image or a volume; a running
+Agenity never fetches one. And without it the page says in plain words what it cannot read, by kind and number, so that nobody takes "I find nothing" for "it is not there".
+
 ## What we did not take
 
 - **Giving each agent an overview at its start.** It costs every turn, and studies found no gain. An agent asks when it needs something.
@@ -76,6 +93,8 @@ The stand-in of its tests answers with a file that the program itself writes, so
   sign in as themselves (0029).
 - **Reading the work trees of the agents.** They can write there what they like, also into the settings of Git, and it is not agreed yet. What counts is the main branch.
 - **A dependency for the forms of words.** Three rules of 20 to 120 lines do it, and both stores get the same words from them.
+- **A web page taken apart by rules of our own.** Browsers mend broken pages in a way that a standard describes, and `golang.org/x/net/html` does the same (BSD, by the makers of Go;
+  it is in the program already, through others). Whoever reads a page differently than a browser finds texts that nobody sees, or misses some.
 
 ## What follows
 

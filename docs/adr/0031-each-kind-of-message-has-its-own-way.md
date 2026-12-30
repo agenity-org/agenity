@@ -74,7 +74,8 @@ together). They come from its place with its rights, the same way as a download,
 agent goes on changing its files, and its folder goes with it, so what the person sees is the copy (`<state>/to-look-at/`, gone with the message). It is foreign: the page
 shows it in the frame that runs nothing, and the daemon gives it out as a download only. Then there are three answers:
 
-- **Keep for the project:** one commit for each file into `docs/kept/` of the repository, over the API of its Git server, with who made it and from which ticket. The same file twice is
+- **Keep for the project:** one commit for each file into `docs/kept/` of the repository, over the API of its Git server, with who made it, from which ticket, what the agent said
+  about it and in which message, so that the Library finds it and leads back there ([0036](0036-what-a-project-knows.md), 10). The same file twice is
   one, and another file with a name that is there already gets a number. Nothing is written over. When the main branch takes nothing without a pull request, the person reads that, and
   it still waits.
 - **Keep for me:** a folder of its own for each thing in `<state>/kept-for-me/`, with its files under their names and with `about.json`, which says who made it, when and in which

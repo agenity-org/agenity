@@ -9,7 +9,7 @@
   The page asks the daemon for the agents and hears news over /api/v1/events/stream; the panes get both from here.
 -->
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import '@xterm/xterm/css/xterm.css';
   import WsPane from './WsPane.svelte';
   import WsRail from './WsRail.svelte';
@@ -38,7 +38,7 @@
   import AskFirst from './AskFirst.svelte';
   import { lifecycle, question, callAgent, doing, done, keyboardTo } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
-  import { choose, forYou, itself, loadChats, page, unread } from '../../lib/chats.svelte.js';
+  import { choose, forYou, itself, loadChats, messageFound, page, soughtMessage, unread } from '../../lib/chats.svelte.js';
   import { live, refresh, signIn, signOut, startLive } from '../../lib/live.svelte.js';
   import { appear, appearance, applyFont, applyTheme, toggleTheme } from '../../lib/appearance.svelte.js';
   import { flash, says } from '../../lib/says.svelte.js';
@@ -258,6 +258,8 @@
   // Agenity itself is there to speak with also then.
   let nobody = $derived(live.none && !!activeWs && !(seenItself() && desks.showsItself(activeWs.layout)) && !(itself() && T.leaves(activeWs.layout).every((l) => ['home', 'chat'].includes(l.widget)))
     && T.leaves(activeWs.layout).some((l) => ['home', 'chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
+  // Somebody wants to see a message: the Chat comes forward, or its agent where no arrangement has a Chat.
+  $effect(() => { const { name } = soughtMessage(); if (name) untrack(() => { if (!desks.showChat()) { messageFound(); desks.selectAgent(name); } }); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && !nobody && stepOfAddress()) showStart = true; });
   onMount(() => {
