@@ -268,7 +268,11 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 	says := func(n int, want string) {
 		t.Helper()
 		r.HearsItself(Heard{Text: "Hello?"})
-		until(t, "the person reads "+want, func() bool { r.keepItself(); all := inbox(r); return len(all) == n && all[n-1] == want && !r.ItselfWorks() })
+		until(t, "the person reads "+want, func() bool {
+			r.keepItself()
+			all := inbox(r)
+			return len(all) == n && all[n-1] == want && !r.ItselfWorks()
+		})
 	}
 	says(3, "Hello.") // two notes, for each of them answers for the first time
 	says(4, "Hello.")

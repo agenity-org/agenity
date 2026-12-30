@@ -248,21 +248,23 @@ func (t *itself) says(why string) {
 	t.why = why
 }
 
-// itselfHasNoRoom says whether its subscription is full and another one is not, of the same maker:
+// itselfHasNoRoom says whether its subscription is full or refused and another one is not, of the same maker:
 // its program runs on no other.
 func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	all := r.rooms(time.Now())
 	r.mu.Lock()
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
-	return roomOf(all, on).closed && itselfCanLeave(all, on)
+	is := roomOf(all, on)
+	return (is.closed || is.barred) && itselfCanLeave(all, on)
 }
 
-// itselfCanLeave says whether Agenity itself can run on another subscription than this one.
+// itselfCanLeave says whether Agenity itself can run on another subscription than this one. From one
+// that Claude does not let it use it goes to no other one of that kind.
 func itselfCanLeave(all []room, on string) bool {
-	maker := roomOf(all, on).maker
+	is := roomOf(all, on)
 	return slices.ContainsFunc(all, func(s room) bool {
-		return s.id != on && s.maker == maker && s.works && !s.closed && s.use == ForAll
+		return s.id != on && s.maker == is.maker && s.works && !s.closed && s.use == ForAll && !(is.barred && s.barred)
 	})
 }
 
@@ -650,6 +652,9 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 // ofTheAccount are the reasons of Claude Code for no answer that another subscription does not have.
 var ofTheAccount = []string{"rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found"}
 
+// barsAgenity are those that do not end by themselves, see shiftBook.
+var barsAgenity = []string{"oauth_org_not_allowed", "account_on_hold", "billing_error"}
+
 // NoAnswer takes the reason why the model gave none in a turn of Agenity itself, and what Claude
 // Code shows about it. When that lies in the subscription and there is another one, Agenity begins
 // anew on that and hears the same message once more. Else the person reads the reason at once.
@@ -686,6 +691,11 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
 	})
 	t.mu.Unlock()
+	if slices.Contains(barsAgenity, reason) {
+		r.mu.Lock()
+		r.barLocked(on, time.Now())
+		r.mu.Unlock()
+	}
 	if other && slices.Contains(ofTheAccount, reason) {
 		r.mu.Lock()
 		r.isBadLocked(on, time.Now())

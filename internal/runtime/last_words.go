@@ -41,7 +41,11 @@ func (r *Runtime) EndsTurn(by Caller, words string) bool {
 		return false
 	}
 	if d.spec.itself {
+		on := d.spec.ClaudeAccount
 		r.mu.Unlock()
+		if words != "" {
+			r.isGoodAgain(on)
+		}
 		return r.itselfSaid(words, false)
 	}
 	d.owes = false

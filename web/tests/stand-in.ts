@@ -109,7 +109,7 @@ export async function standIn() {
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
       const before = s.claude.find((a) => a.id === login.account);
-      if (before) delete before.ended;
+      if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
     },
     /** Keeps files whose name contains `text` back until the returned function is called. */

@@ -45,7 +45,8 @@ writes down which servers still connect before the hook runs, so the first reque
 ([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
 
 **9. When no subscription answers, another model does.** A subscription can end, be unpaid or be full, and then the person sat in front of three dots. Claude Code reports that by a hook of its own
-(`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more, as in point 7. When there is none, a model that is paid by use answers, if one is connected and its
+(`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more, as in point 7. What was refused stays closed for half an hour, also over a restart of the daemon. When Claude does not let
+Agenity use it at all (its organisation, a hold, a bill), it goes back there only when no other one works, and the page says it at that account until somebody signs in to it again or it has answered there. When there is none, a model that is paid by use answers, if one is connected and its
 source marks it (`speaks: true`). No second program runs for that: the daemon asks the model itself, with the same instructions, the same four tools and one message at a time
 (`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
 The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason
