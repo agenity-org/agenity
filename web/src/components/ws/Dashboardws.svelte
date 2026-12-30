@@ -568,7 +568,7 @@
   /* A phone: one pane fills the page, everything one taps is 40 px or more,
      and a menu comes up from below. */
   .ws-root.tight { flex-direction: column; }
-  .writing :global(.bar), .writing :global(.leaf-head) { display: none; }
+  .writing :global(nav.bar), .writing :global(.leaf-head) { display: none; }
   .tight .user-menu { left: 8px; right: 8px; width: auto; }
   .tight .um-item, .tight .view-save-input, .tight .view-save-go { min-height: 44px; }
   .tight .view-save-input { font-size: 16px; }

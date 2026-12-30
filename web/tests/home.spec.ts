@@ -610,3 +610,17 @@ test('news of the tickets shows by itself', async ({ page }) => {
   api.courseNews();
   await expect(page.getByTestId('home-old')).toHaveText('The Git server does not answer. The tickets are as Agenity knew them last.');
 });
+
+// The bar with the views makes room for the keyboard. What Home says stays.
+test('while somebody writes on a phone Home stays as it is', async ({ page }) => {
+  asks();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const far = home(page).getByRole('meter', { name: 'Points proven' });
+  await expect(far).toBeVisible();
+  await cards(page).getByRole('button', { name: 'Something else …' }).click();
+  await cards(page).getByLabel('Your answer').fill('That of my wife.');
+  await page.setViewportSize({ width: 390, height: 460 }); // the keyboard is there
+  await expect(page.getByRole('navigation', { name: 'Agenity' })).toBeHidden();
+  await expect(far).toBeVisible();
+});
