@@ -55,7 +55,7 @@ for (const mode of ['none', 'local'] as const) {
 
 test('the streams connect again too, and no event is shown twice', async ({ page }) => {
   const pane = (widget: string) => ({ kind: 'leaf', id: widget, widget, config: {} });
-  await page.addInitScript((w) => { localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-chat-tab', 'added'); localStorage.setItem('ws-bar', 'sorted'); }, JSON.stringify([{ id: 'mine', name: 'Mine', layout:
+  await page.addInitScript((w) => { localStorage.setItem('ws-workspaces-v6', w); localStorage.setItem('ws-chat-tab', 'added'); localStorage.setItem('ws-home-tab', 'added'); localStorage.setItem('ws-bar', 'sorted'); }, JSON.stringify([{ id: 'mine', name: 'Mine', layout:
     { kind: 'h', id: 's', ratio: 0.5, a: pane('terminal'), b: { kind: 'v', id: 't', ratio: 0.5, a: pane('events'), b: pane('transcript') } } }]));
   const { a, gate } = await behindAGate(page, 'none', '1s');
   const events = async () => (await (await fetch(`http://127.0.0.1:${a.port}/api/v1/events?limit=80`)).json()).events.length;

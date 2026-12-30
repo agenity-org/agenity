@@ -215,7 +215,8 @@ func (w *Waiting) rung() (bool, error) {
 // look opens the line, and says what is new.
 func (w *Waiting) look() error {
 	var got struct {
-		Chats []struct {
+		ForYou *int `json:"for_you"` // nil from an Agenity before there were kinds of messages
+		Chats  []struct {
 			Name, Team   string
 			Lead, Itself bool
 			Through      bool // Agenity itself tells the person of it, so it is not said twice
@@ -225,6 +226,12 @@ func (w *Waiting) look() error {
 				Text     string
 				Kind     string
 				At       time.Time
+			}
+			Calls *struct { // an open question or an unread answer: only that is worth a note
+				Text     string
+				At       time.Time
+				Question bool
+				Choices  []string
 			}
 		}
 	}
@@ -243,9 +250,14 @@ func (w *Waiting) look() error {
 	}
 	chats := map[string]time.Time{}
 	for _, c := range got.Chats {
-		switch at := c.Last.At; {
-		case c.Unread == 0 || c.Last.ByPerson:
-			w.notes.Read(c.Name)
+		at, text, asks := c.Last.At, c.Last.Text, c.Last.Kind == "question"
+		if none := got.ForYou != nil && c.Calls == nil; none || got.ForYou == nil && (c.Unread == 0 || c.Last.ByPerson) {
+			w.notes.Read(c.Name) // or it was answered elsewhere
+			continue
+		} else if c.Calls != nil {
+			at, text, asks, c.Through = c.Calls.At, c.Calls.Text, c.Calls.Question && len(c.Calls.Choices) == 0, false
+		}
+		switch {
 		case !c.Through && at.After(w.shown.Since) && at.After(w.shown.Chats[c.Name]):
 			title := c.Name
 			if c.Lead {
@@ -254,7 +266,7 @@ func (w *Waiting) look() error {
 			if !c.Itself && c.Team != "" {
 				title += " · " + c.Team
 			}
-			w.notes.Say(c.Name, title, c.Last.Text, c.Last.Kind == "question")
+			w.notes.Say(c.Name, title, text, asks)
 			fallthrough
 		default:
 			chats[c.Name] = at

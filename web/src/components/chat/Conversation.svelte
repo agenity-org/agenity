@@ -25,7 +25,13 @@
   import { stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
+  import { inOneLine, takeBack } from '../../lib/home.svelte.js';
+  import { w } from '../../words/index.js';
+  import Button from '../../parts/Button.svelte';
+  import Look from '../home/Look.svelte';
+  import Question from '../home/Question.svelte';
   import Face from './Face.svelte';
+  import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
   let { chat, session, helpers = [], back = false, onback = () => {}, onwork = () => {} } = $props();
@@ -75,18 +81,25 @@
     if (untrack(() => chat.unread)) fetch(at('read'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: last }) }).then(loadChats).catch(() => { told = ''; });
   }
 
+  // What the person writes can be the answer to a question that is open here. The box says so before it is sent,
+  // and one press changes it. While nobody has pressed, it is the only open one, unless they ask something.
+  const open = $derived(chat.open || []);
+  let meant = $state(null); // the ID of the question that they chose, '' for none, null while they chose nothing
+  const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && text.trim() && !text.trim().endsWith('?') ? open[0] : null));
+
   let n = 0;
-  async function send(body, before) {
+  async function send(body, before, to = before?.answers ? [before.answers] : []) {
     if (!body.trim()) return;
-    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
+    const m = { id: `mine-${++n}`, by_person: true, body: body.trim(), answers: to[0], at: new Date().toISOString(), waits: true, before: new Set(rows?.map((r) => r.id)) };
     mine = [...mine.filter((x) => x !== before), m];
     toEnd();
-    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body) }).catch(() => null);
+    const r = await fetch(at('messages'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: asMessage(m.body, to) }).catch(() => null);
     const answer = await r?.json().catch(() => null);
     mine = mine.map((x) => (x.id !== m.id ? x : r?.ok ? { ...x, waits: false, id: answer?.id ?? x.id, missed: answer?.missed } : { ...x, waits: false, unsent: answer?.error || NO_ANSWER }));
     load();
+    if (to.length) loadChats();
   }
-  function write() { const body = text; if (!body.trim()) return; text = ''; send(body); }
+  function write() { const body = text, to = answers ? [answers.id] : []; if (!body.trim()) return; text = ''; meant = null; send(body, undefined, to); }
   $effect(() => { if (text) drafts.set(name, text); else drafts.delete(name); });
 
   function onkeydown(e) {
@@ -122,7 +135,19 @@
     return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   const HELLO = ['How far are my projects?', 'Start a new project: ', 'I want to speak with a lead myself'];
-  const KINDS = { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' };
+  // A message that belongs to an earlier one says to which, unless it stands right under it.
+  const isRow = (m, id) => m.id === id || m.id === `alert:${id}`;
+  function about(m, i) {
+    const to = m.answers && all.findIndex((o) => isRow(o, m.answers));
+    return to >= 0 && to < i - 1 && all[to] || null;
+  }
+  const lookAt = (m) => document.getElementById(`m-${m.id}`)?.scrollIntoView({ block: 'center' });
+  let undone = $state({}); // the decision that they take back → what came of it
+  async function undo(id) {
+    undone = { ...undone, [id]: { goes: true } };
+    undone = { ...undone, [id]: { no: await takeBack(id) } };
+    load();
+  }
 
   const works = $derived(chat.state === 'works' || !!session && !session.exited && session.live !== false && session.idle_seconds < 6 && session.bytes_5m > 0);
   const off = $derived(!!session && isStopped(session));
@@ -166,21 +191,44 @@
       {:else if rows && !all.length}
         <p class="empty">Say what you need. {chat.lead ? 'Your Tech Lead' : title} answers here.</p>
       {/if}
-      {#each shown as m (m.id)}
+      {#each shown as m, i (m.id)}
         {#if m.day}<p class="day">{m.day}</p>{/if}
         {#if m.kind === 'shift'}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
-          <article class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
+          {@const to = about(m, i)}
+          <article id={`m-${m.id}`} class:person={m.by_person} class:first={m.first} class:waits={m.waits || m.says} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             <span class="unseen">{m.by_person ? 'You' : title}:</span>
-            {#if KINDS[m.kind]}<p class="kind {m.kind}">{KINDS[m.kind]}</p>{/if}
+            {#if to}<button type="button" class="about" title={w.chat.goTo} onclick={() => lookAt(to)}>{inOneLine(to.body, 90)}</button>{/if}
+            {#if w.chat.kinds[m.kind]}<p class="kind" data-kind={m.kind}>{w.chat.kinds[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
+            {#if m.item?.kind === 'question' && !m.item.ended}
+              <Question q={m.item} onsent={load} />
+            {:else if m.item?.kind === 'question' && !['answered', 'in the chat'].includes(m.item.how)}
+              <p class="over">{m.item.said || w.chat.over}</p>
+            {:else if m.item?.kind === 'look'}
+              <Look l={m.item} shows={!m.item.ended} onkept={load} />
+            {:else if m.item?.kind === 'decision'}
+              {#if m.item.ended}<p class="over">{w.chat.tookBack}</p>
+              {:else}
+                <div class="undo"><Button busy={undone[m.item.id]?.goes} onclick={() => undo(m.item.id)}>{undone[m.item.id]?.goes ? w.home.takesBack : w.home.takeBack}</Button></div>
+                {#if undone[m.item.id]?.no}<p class="over" role="alert">{undone[m.item.id].no}</p>{/if}
+              {/if}
+            {/if}
             {#if m.unsent}
               <p class="wrong">Not sent. {m.unsent} {#if m.to}<button type="button" onclick={() => aloud.again(said.find((x) => x.id === m.id))}>{m.untried ? 'Send it' : 'Send it again'}</button> <button type="button" onclick={() => aloud.forget(m)}>Delete</button>{:else}<button type="button" onclick={() => send(m.body, mine.find((x) => x.id === m.id))}>Send it again</button>{/if}</p>
             {:else if m.missed && m.later}<p class="later">It gets this message as soon as it runs again.</p>
             {:else if m.missed}<p class="wrong">It did not get this message.</p>
             {:else if m.last}<time datetime={m.at} title={new Date(m.at).toLocaleString()}>{m.time}</time>{/if}
+            {#if m.at_once}
+              <!-- They have asked somebody who is at work: Agenity says at once what it knows, and the answer comes later. -->
+              <div class="at-once" data-testid="at-once">
+                <p class="kind">{w.chat.atOnce}</p>
+                <p>{m.at_once.text}</p>
+                {#if m.at_once.by && !all.some((o) => o.answers === m.id)}<p class="soft">{w.chat.later(title)}</p>{/if}
+              </div>
+            {/if}
           </article>
         {/if}
       {/each}
@@ -215,6 +263,11 @@
     {#each new Set(aloud.said.filter((s) => s.unsent && s.to !== name).map((s) => s.to)) as to (to)}
       <p class="note" role="status" data-testid="talk-line">What you said to {fullTitle(chatOf(to) ?? { name: to })} was not sent. <button type="button" onclick={() => choose(to)}>Look at it</button></p>
     {/each}
+    {#if answers}
+      <p class="answers one" data-testid="chat-answers"><span>{w.chat.answers(inOneLine(answers.text, 80))}</span> <button type="button" aria-label={w.chat.answersNot} title={w.chat.answersNot} onclick={() => { meant = ''; box?.focus(); }}><Icon name="close" size={16} /></button></p>
+    {:else if open.length && text.trim()}
+      <p class="answers" data-testid="chat-answers"><span>{w.chat.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<button type="button" class="which" onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</button>{/each}</p>
+    {/if}
     <div class="box">
       <textarea bind:this={box} bind:value={text} {onkeydown} rows="1" aria-label={`Message to ${title}`} placeholder={(aloud.agent === name && aloud.says) || `Message ${chat.lead ? 'your Tech Lead' : title}`} data-testid="chat-box"></textarea>
       {#if aloud.listens}<TalkButtons {chat} {rows} />{/if}
@@ -258,7 +311,21 @@
   .waits .bubble { opacity: 0.75; }
   time { display: block; margin-top: 0.3rem; font-size: 0.74rem; color: var(--calm-fg-muted); }
   .kind { margin: 0 0 0.2rem; font-size: 0.78rem; font-weight: 650; color: var(--calm-warn-text); }
-  .kind.failure { color: var(--calm-danger-text); }
+  .kind[data-kind=failure] { color: var(--calm-danger-text); }
+  .kind:is([data-kind=finished], [data-kind=look], [data-kind=decision]) { color: var(--calm-fg-muted); }
+  .about { display: block; max-width: min(85%, 36rem); margin: 0; padding: 12px 0; padding-inline-start: 0.7rem; border: 0; border-inline-start: 3px solid var(--edge); background: none; font-size: var(--small); text-align: start; color: var(--soft); overflow-wrap: anywhere; }
+  .about:hover { color: var(--ink); }
+  .at-once { align-self: flex-start; max-width: min(92%, 38rem); margin-top: 0.8rem; padding: var(--s2) var(--s4) var(--s3); border-inline-start: 6px solid var(--sun); background: var(--tint); overflow-wrap: anywhere; }
+  .at-once p { margin: 0 0 0.2rem; }
+  .at-once .soft { margin: var(--s1) 0 0; font-size: var(--small); color: var(--soft); }
+  .over { margin: 0.35rem 0 0; font-size: var(--small); color: var(--soft); }
+  .undo, article > :global(:is([data-testid=question], [data-testid=look])) { margin-top: 0.6rem; }
+  .answers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin: 0 0 0.4rem; padding: 0 0.4rem 0 1.1rem; font-size: var(--small); color: var(--soft); }
+  .answers.one { flex-wrap: nowrap; }
+  .answers span { min-width: 0; overflow-wrap: anywhere; }
+  .answers button { flex: 0 0 auto; display: inline-grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; }
+  .answers button:hover { background: var(--tint); }
+  .answers .which { width: auto; max-width: 100%; padding: 0 0.8rem; font-weight: var(--w-strong); color: var(--ink); border: var(--size-stroke) solid var(--ink); border-radius: 0; }
   .wrong { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-danger-text); }
   .later { margin: 0.35rem 0 0; font-size: 0.84rem; color: var(--calm-fg-muted); }
   .wrong button + button { margin-left: 0.8rem; }
