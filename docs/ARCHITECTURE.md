@@ -243,7 +243,8 @@ More about messages:
   message there goes to this agent alone. The stream of the events says when something is new.
 - **Agenity itself** ([ADR 0019](adr/0019-agenity-itself.md), `internal/runtime/itself.go`, `internal/runtimehttp/itself.go`) is an agent above the
   projects. The daemon starts it and keeps it running, it stands in no list of agents, and nothing of it is stored but its chat. Its mailbox gives it one message at a time,
-  so the daemon knows on whose word it passes something on.
+  so the daemon knows on whose word it passes something on. What the person says for an agent in the middle of a step waits in `<state>/points.json` until the step ends, 15 minutes at
+  most, and arrives as one message (`internal/runtimehttp/points.go`); "stop" goes at once.
 - When Claude Code ends a turn, a hook gives its last text to the tool `agenity.said`. It becomes the answer if the agent owes the person
   one (`internal/runtime/last_words.go`).
 - In the transcript of a team, on the page the Team room, `@<agent>` reaches that agent, `@everyone` the team. A message without a name goes to the one who
