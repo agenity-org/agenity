@@ -11,11 +11,18 @@
 # what was done since the time that comes in, as "touch -t" wants it, in UTC. For each
 # answer a line goes out, "name bytes-that-follow bytes-there-were", and then the bytes. After
 # "tar 0 0" an archive follows, as long as it is.
+#
+# "save" alone sends something: all that is in no commit yet, as a commit on top of the last one, to a
+# branch at the Git server (moves.go). Also then nothing changes here. In come, each in a line, the
+# address, the user, the password, whether nobody else works in this folder, the branches that others
+# have, and then the names of the branches to try.
 
 set -u
 umask 077
 ulimit -f 2097152 2>/dev/null # no file that it writes gets over 1 GB
-for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+	[ "$1 $name" = "save GIT_SSL_CAINFO" ] || unset "$name"
+done
 unset CDPATH TAR_OPTIONS
 # No question, no network: git would fetch a commit that is missing, with a program that the
 # settings name.
@@ -109,6 +116,94 @@ for file in shallow info/exclude info/attributes; do
 done
 hides=$(theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
+
+if [ "$1" = save ]; then
+	IFS= read -r address && IFS= read -r user && IFS= read -r password && IFS= read -r alone && IFS= read -r taken || exit 1
+	cat >"$own/branches"
+	differs --name-only -z --diff-filter=a "$base" -- >"$own/changed" 2>"$own/error" || fail
+	differs --name-only -z --diff-filter=A "$base" -- >"$own/new" 2>"$own/error" || fail
+	ours ls-files --others --exclude-standard -z >>"$own/new" 2>"$own/error" || fail
+	# What the repository does not have yet and looks like a key stays here, and so does what a Git server
+	# would refuse, a repository in this one, and a file that nobody may read.
+	sort_out='own=$1 new=$2 && shift 2
+		for f do
+			to=goes
+			if [ "$new" = new ]; then
+				case ${f##*/} in
+				.env.example | .env.sample | .env.template | .env.dist) ;;
+				"" | .env | .env.* | .netrc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
+					*.pem | *.key | *.p12 | *.pfx | *.jks | *.keystore | *.kdbx | *.tfstate | *.tfstate.* | *.kubeconfig | kubeconfig | \
+					credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) to=left ;;
+				esac
+			fi
+			if [ -f "$f" ] && [ ! -L "$f" ]; then
+				[ -r "$f" ] && [ "$(($(wc -c <"$f")))" -le 50000000 ] || to=left
+			fi
+			printf "%s\0" "$f" >>"$own/$to"
+		done'
+	: >"$own/goes"
+	: >"$own/left"
+	xargs -0 sh -c "$sort_out" sh "$own" changed <"$own/changed" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" new <"$own/new" 2>"$own/error" || fail
+	# A filter (Git LFS) keeps something else in the repository than what lies here, and none runs here.
+	if ours check-attr -z --stdin filter <"$own/goes" 2>/dev/null | tr '\000' '\n' | grep -qx lfs; then
+		ours check-attr -z --stdin filter <"$own/goes" >"$own/filters" 2>"$own/error" || fail
+		: >"$own/goes"
+		xargs -0 -x -n 300 sh -c 'own=$1 && shift
+			while [ $# -ge 3 ]; do
+				case $3 in unspecified | unset) to=goes ;; *) to=left ;; esac
+				printf "%s\0" "$1" >>"$own/$to"
+				shift 3
+			done' sh "$own" <"$own/filters" 2>"$own/error" || fail
+	fi
+	ours read-tree "$base" 2>"$own/error" || fail
+	ours update-index --add --remove --replace -z --stdin <"$own/goes" 2>"$own/error" || fail
+	tree=$(ours write-tree 2>"$own/error") || fail
+	commit=$head
+	if [ -z "$head" ] && [ ! -s "$own/goes" ]; then
+		echo "there is nothing in it yet" >"$own/error" && fail
+	elif [ -z "$head" ] || [ "$tree" != "$(ours rev-parse "$head^{tree}" 2>/dev/null)" ]; then
+		name=$(theirs config --get user.name 2>/dev/null) || name=Agenity
+		email=$(theirs config --get user.email 2>/dev/null) || email=agenity@localhost
+		# With the time of the commit below it: when Agenity ends right after this and does it once more, it is the
+		# same commit, on the same branch.
+		if at=$(ours log -1 --format=%ct "$head" -- 2>/dev/null) && [ -n "$at" ]; then
+			export GIT_AUTHOR_DATE="$at +0000" GIT_COMMITTER_DATE="$at +0000"
+		fi
+		commit=$(ours -c user.name="$name" -c user.email="$email" commit-tree "$tree" ${head:+-p "$head"} \
+			-m "Keep what was in no commit yet" -m "Agenity made this commit when the agent moved to another place." 2>"$own/error" </dev/null) || fail
+	fi
+	push() (
+		AGENITY_SAVE_USER=$user AGENITY_SAVE_PASSWORD=$password
+		export AGENITY_SAVE_USER AGENITY_SAVE_PASSWORD GIT_ALLOW_PROTOCOL=https:http
+		ours -c credential.helper= -c credential.helper='!f() { test "$1" = get && test -n "$AGENITY_SAVE_PASSWORD" && printf "username=%s\npassword=%s\n" "$AGENITY_SAVE_USER" "$AGENITY_SAVE_PASSWORD"; }; f' \
+			push --porcelain --no-progress --no-verify "$address" "$commit:refs/heads/$1"
+	)
+	# The branch in the folder is the agent's when nobody else works there and it is not the one of all.
+	main=$(theirs symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) main=${main#origin/}
+	case " main master ${main:-main} $taken " in *" $branch "*) alone=false ;; esac
+	{
+		[ "$alone" != true ] || [ -z "$branch" ] || printf '%s\n' "$branch"
+		cat "$own/branches"
+	} >"$own/tries"
+	while IFS= read -r to; do
+		if push "$to" >"$own/said" 2>"$own/words" </dev/null; then
+			say "sent $to"
+			ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>/dev/null
+			give facts 9000
+			give left 20000
+			give ignored 20000
+			exit 0
+		fi
+		# Other work is on a branch of that name. Nothing is ever forced.
+		grep -q 'rejected\] (\(non-fast-forward\|fetch first\|needs force\|stale info\))' "$own/said" || break
+	done <"$own/tries"
+	{
+		sed -n 's/^!.*\[/[/p' "$own/said"
+		cat "$own/words"
+	} >"$own/error" 2>/dev/null
+	fail
+fi
 
 if [ "$1" = take ]; then
 	command -v tar >/dev/null || { echo "tar is not installed" >"$own/error" && fail; }

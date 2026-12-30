@@ -89,6 +89,7 @@ type elsewhere struct {
 	host   *line.Host
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
+	ready  map[string]*farRun  // the same, ordered for an agent that is about to move; see moves.go
 	offers map[string]*offer   // by place
 	signs  map[string]*signRun // by its ID, see signs_in_there.go
 	pace   farPace
@@ -102,6 +103,7 @@ type farRun struct {
 	Begun  bool   `json:"begun,omitempty"`  // the program of the agent, after all that comes before it
 	Repo   string `json:"repo,omitempty"`   // the only repository that it reaches with an account
 	Branch string `json:"branch,omitempty"` // the only one that it can push to
+	saves  string // the one instead, while Agenity saves its work, see savesThere
 	// Account is the one at the git server, and NoAccount says that whoever started the agent
 	// has none for this repository either.
 	Account   boundAccount `json:"account,omitzero"`
@@ -110,7 +112,10 @@ type farRun struct {
 	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
+	Moves  bool   `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
 
+	since      time.Time // then: when this Agenity began to wait for it,
+	signed     bool      // and that somebody is signed in there
 	place      FarPlace
 	order      places.Order
 	agent      *desired
@@ -188,6 +193,9 @@ func (r *Runtime) sweep(place string) {
 		}
 	}
 	for _, run := range r.far.runs { // also those that are being stopped
+		known[run.ID], known[run.At] = true, true
+	}
+	for _, run := range r.readyRunsLocked() {
 		known[run.ID], known[run.At] = true, true
 	}
 	for _, sign := range r.far.signs {
@@ -402,6 +410,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		return fail(fmt.Errorf("%w %q: %w", errUnknownAgent, spec.AgentSlug, err))
 	}
 	run, goes := r.farOfBefore(d, place)
+	begins := !goes || run.Moves && !run.Begun // its program is not there yet
 	if !goes {
 		if err := r.signInThere(&spec, place); err != nil {
 			if errors.Is(err, errNoClaudeAccount) {
@@ -411,7 +420,11 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		}
 		run = &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account}
 	}
-	if err := r.willStart(d, talk{}); err != nil {
+	brings := ""
+	if begins {
+		brings = r.bringsTalk(d)
+	}
+	if err := r.willStart(d, talk{id: brings}); err != nil {
 		return fail(err)
 	}
 	run.place, run.agent, run.session, run.begins = place, d, id, make(chan struct{})
@@ -424,29 +437,29 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	}
 	r.mu.Lock()
 	if run.Repo != "" && run.Branch == "" {
-		run.Branch = r.farBranchLocked(run, d.place)
+		run.Branch = cmp.Or(d.moves.Branch, r.farBranchLocked(run, d.place))
 	}
-	d.far, r.far.runs[run.ID] = run, run
+	d.far, r.far.runs[run.ID], d.moves.Branch = run, run, run.Branch
+	delete(r.far.ready, run.ID)
 	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program))
 	d.runsOn = spec.runsOn
 	_ = r.saveLocked(d) // before the order: else nobody knows whose it is when Agenity ends now
 	r.mu.Unlock()
 
 	argv, env := r.farCommand(catalog, program, spec, run)
+	if brings != "" {
+		argv, env = append(argv, "--resume", brings), append(env, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
+	}
 	if run.files, err = r.farFiles(program, spec, run); err != nil {
 		_ = r.endFar(run)
 		return fail(err)
 	}
 	if goes {
-		r.far.host.Admit(run.ID, run.Key)
+		if up, _ := r.far.host.Line(run.ID); !up { // else it is in already
+			r.far.host.Admit(run.ID, run.Key)
+		}
 	} else {
-		order.ID, order.Name, order.Image, order.SignIn = run.ID, r.farName()+farWord(d.place), place.Image, run.SignIn
-		door := line.Door{To: place.Door, As: run.ID, Token: r.far.host.Invite(run.ID, r.far.pace.patience), Key: r.far.host.Fingerprint()}
-		order.Settings = map[string]string{line.Variable: door.String()}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		run.now, err = place.Start(ctx, order)
-		cancel()
-		if err != nil {
+		if err = r.orders(run, order, d.place); err != nil {
 			_ = r.endFar(run)
 			r.mu.Lock()
 			delete(r.far.offers, spec.Where) // it is not as it said
@@ -480,13 +493,13 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
 		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
-		CameBack: spec.cameBack, Resumed: goes, container: spec.place, goesOn: spec.goesOn,
+		CameBack: spec.cameBack, Resumed: !begins || brings != "", container: spec.place, goesOn: spec.goesOn,
 	}
 	info.ClaudeAccount = run.SignIn
 	if !register.IsClaude(spec.AgentSlug) {
 		info.ClaudeTokenID = spec.ClaudeTokenID // the key that somebody picked for its model
 	}
-	if goes {
+	if !begins {
 		info.Note = "It went on while Agenity was away."
 	} else {
 		run.terminal.Say(fmt.Sprintf("This agent runs on %s. Its terminal is here as soon as its computer has called home.", r.placeName(spec.Where)))
@@ -496,6 +509,17 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	}
 	go r.watchFar(run, s)
 	return info, s, nil
+}
+
+// orders sends the order for the container of a run. word is the name of the agent in the name of it.
+func (r *Runtime) orders(run *farRun, order places.Order, word string) (err error) {
+	order.ID, order.Name, order.Image, order.SignIn = run.ID, r.farName()+farWord(word), run.place.Image, run.SignIn
+	door := line.Door{To: run.place.Door, As: run.ID, Token: r.far.host.Invite(run.ID, r.far.pace.patience), Key: r.far.host.Fingerprint()}
+	order.Settings = map[string]string{line.Variable: door.String()}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	run.now, err = run.place.Start(ctx, order)
+	return err
 }
 
 // signInThere chooses the Claude account of an agent whose place has the folders of the accounts,
@@ -618,7 +642,7 @@ const farStart = `
 home=$AGENITY_HOME work=$AGENITY_WORK
 fail() { echo; echo "$1"; exit 1; }
 cd || exit 1
-curl -fsS --retry 3 "$home/start" | tar -xmf - || fail "The briefing of the agent did not arrive."
+curl -fsS --retry 3 "$home/start" | tar -ixmf - || fail "The briefing of the agent did not arrive."
 mkdir -p .local/bin
 touch .local/came
 if [ "$AGENITY_PROGRAM" = claude ]; then
@@ -770,6 +794,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 		case at == "/start" && req.Method == http.MethodGet:
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(run.files)
+			r.sendsTalk(w, run) // a second archive behind the first one
 		case at == "/sign-in" && (req.Method == http.MethodPost || req.Method == http.MethodDelete):
 			r.mu.Lock()
 			run.signIn = req.Method == http.MethodPost
@@ -817,9 +842,13 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 func (r *Runtime) farKey(id, key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if run := r.far.runs[id]; run != nil {
+	run := cmp.Or(r.far.runs[id], r.far.ready[id])
+	if run != nil {
 		run.Key = key
 		_ = r.saveLocked(run.agent)
+		if run.Moves {
+			r.wakeShifts()
+		}
 	}
 }
 

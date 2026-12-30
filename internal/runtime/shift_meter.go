@@ -318,6 +318,10 @@ type shiftBook struct {
 	// it, or it is on hold, or not paid. That does not end by itself, so Agenity itself goes there
 	// only when it has no other one, until it gets an answer there or somebody signs in again.
 	Barred map[string]time.Time `json:"barred,omitempty"`
+	// StayHere: no agent moves into a container of its own by itself. MovesSaid is by project when the
+	// person heard that they do. See moves.go.
+	StayHere  bool                 `json:"stay_here,omitempty"`
+	MovesSaid map[string]time.Time `json:"moves_said,omitempty"`
 }
 
 func shiftBookPath(stateDir string) string { return filepath.Join(stateDir, "shifts.json") }

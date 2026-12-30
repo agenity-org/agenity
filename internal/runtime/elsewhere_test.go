@@ -48,6 +48,9 @@ type computers struct {
 	waits chan struct{}        // until then no computer has room
 	keeps string               // what it answers to an order
 	sees  func(account string) // gives a container the folder of an account
+
+	// guest says how the container of an order is, when each has a home of its own. See moves_linux_test.go.
+	guest func(o places.Order) *line.Guest
 }
 
 func (c *computers) set(s places.Status) {
@@ -102,6 +105,10 @@ func (c *computers) Start(_ context.Context, o places.Order) (places.Status, err
 		}
 		if !c.none {
 			g := &line.Guest{Door: door, At: strings.TrimPrefix(farAddress, "http://")}
+			if c.guest != nil {
+				g = c.guest(o)
+				g.Door = door
+			}
 			if err := g.Run(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, line.ErrRefused) {
 				c.t.Errorf("the container %s ended: %v", o.Name, err)
 			}
@@ -224,6 +231,7 @@ func newAfar(t *testing.T) *afar {
 	text := strings.NewReplacer("/usr/bin/claude", filepath.Join(p.bin, "claude"), "/usr/local/bin/opencode", filepath.Join(p.bin, "opencode")).Replace(string(b))
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "programs.yaml"), text)
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "places.yaml"), "version: agenity.org/v1\nkind: place\nid: iogrid\nname: ioGrid\ntrust: stranger\naccount: iogrid-api\nready: true\n")
+	register.Changed() // an Agenity of the test before may have looked before the files were there
 	if c, _ := register.Current().Program("claude-code"); c.Command.Binary != filepath.Join(p.bin, "claude") {
 		t.Fatalf("the program is %s", c.Command.Binary)
 	}

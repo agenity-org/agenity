@@ -49,6 +49,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
+| The agents that run already move into containers of their own in the cluster, by themselves or when a person says so | `internal/runtime/moves.go`, `changes.sh` (`save`), and the shifts | Built, tested with the stand-in for Claude Code of `internal/e2e` and made-up containers on one computer, not in a real cluster ([ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. A released program contains the built files; `--web-dir` takes others |
@@ -328,7 +329,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Wanted agents, teams, tasks, transcripts, grants made over the API, cards of peers; signing keys for A2A tokens and the key of the host's certificate (table `auth_secrets`) | `chepherd.db` (SQLite, `internal/persistence/sqlite/`) | Yes |
 | Keys and the other accounts | `vault.json`, key in `vault.key` | Encrypted, key beside it |
 | Claude accounts | `claude-accounts/<id>/`: `account.json` is Agenity's note (ID, name, mail address, date), `.claude/` belongs to Claude Code | Yes |
-| How full each subscription is, what it is for, how long the last hand-overs took, and whether agents hand over by themselves | `shifts.json` | Yes |
+| How full each subscription is, what it is for, how long the last hand-overs took, whether agents hand over and move by themselves, and which projects know of it | `shifts.json` | Yes |
 | Git tokens | `git-providers.json`, key made from `.provider-key-seed` | Encrypted, key beside it. The token of an account that the installation brings stays in the installation's file |
 | Projects: address, account and last use of each clone | `projects.json` | Yes |
 | What a person chose in the setup | `setup.json` | Yes |
@@ -602,6 +603,11 @@ When a subscription is nearly used up, other agents on the person's next one go 
 - **When what a person chose does not start,** no other one is tried. The row of the new agent keeps on what the one before ran (`took.back`), its
   conversation too, until its model has answered, or until it has run for a minute where the program has a sign-in of its own. When it ends before that, or the source refuses it
   (`RefusedModel`), one change of the row puts that back, the one before goes on in its conversation, and the person reads why. The old lead leads until the next one has taken over.
+- **The target can be a place** (`moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)): `POST .../continue` with `{place}`, which is `here` or the cluster. The same agent goes on there; as with every hand-over its row is a new one.
+  `movesByItself` gives that target to one agent after the other when it has nothing in work, unless `PUT /api/v1/setup` with `{"moves": false}` turned it off. Its computer is ordered first and waits with `shift.run`; when it has called home, the
+  agent's work goes to the Git server (`saves`), one change of its row says the new place, and the start there finds the computer ready. Claude Code goes on with its conversation (`sendsTalk`, and `fetchesRecord` on the way
+  back). `moves` in the row of an agent says whether it is to stay, how often it could not move, and on which branch its work is. A lead in the cluster hands over in its place and not beside itself, because its work is on a disk that goes away with it.
+- **After a restart all containers of agents are let in before anything listens** (`letsIn`): one that Agenity refuses three times ends, and the last one of many agents comes back later than that.
 
 ## 7. Ports, outside connections, settings
 

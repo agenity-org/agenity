@@ -1009,6 +1009,7 @@ type SpawnSpec struct {
 	Team         string         // default "default"
 	Role         Role           // default worker
 	Cwd          string         // optional working dir
+	Stays        bool           // whoever starts it wants it in this installation, see moves.go
 	ByPerson     bool           // a person starts it; agents may then start others in Cwd too
 	folder       folder         // set when it is not simply Cwd; see settleFolder
 	Member       bool           // it is a member of Team, as Role, from its first start on
@@ -1809,6 +1810,7 @@ func (r *Runtime) markExited(id string) {
 	// Whoever types /exit does not ask to delete the agent. One with arguments that are not
 	// kept is different: it had a task of its own, and is done.
 	stays := code == 0 && d != nil && !again && kept(d.spec.AgentSlug, d.spec.AgentArgs)
+	goesBack := d != nil && d.took != nil && d.took.Back != nil && d.took.Back.Moved // where it was, and says it in a sentence, see moves.go
 	output, container, was := info.LastOutput, info.container, copyOf(info)
 	agentID, hasAgent := r.sessionToAgent[id]
 	r.mu.Unlock()
@@ -1826,7 +1828,7 @@ func (r *Runtime) markExited(id string) {
 	})
 	// Inbox: only for failed exits (clean exits = routine, lives in events
 	// only per v0.6-F refinement)
-	if code != 0 {
+	if code != 0 && !goesBack {
 		r.HumanInbox("runtime", fmt.Sprintf("[failure] agent %q exited (code %d)", name, code))
 	}
 

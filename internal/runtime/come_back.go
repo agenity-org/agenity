@@ -89,6 +89,7 @@ var usualPace = pace{
 // that nobody takes the name of one. When it cannot read all of it, there are none,
 // and this daemon saves nothing: that would take the place of what nobody has read.
 func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
+	defer r.letsIn() // when the lock is open again
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.comeBack = comeBack

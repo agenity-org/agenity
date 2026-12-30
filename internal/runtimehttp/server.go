@@ -1371,6 +1371,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 	if req.Goal = strings.TrimSpace(req.Goal); req.Goal != "" {
 		role = runtime.Role(runtime.RoleMemberOrchestrator)
 	}
+	stays := req.Place == "here" // somebody wants it here, and it does not move by itself
 	if req.Place = s.placeOf(req, role); req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
@@ -1414,6 +1415,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		// from the cwd-encoded path).
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
+		Stays:   stays,
 		Anyway:  req.Anyway,
 		Goal:    req.Goal,
 		Skills:  req.Skills,

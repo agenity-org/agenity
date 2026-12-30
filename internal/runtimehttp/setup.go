@@ -95,6 +95,9 @@ type setupView struct {
 		All  []setupPlace `json:"all"`
 		// SignIns are the accounts that need a sign-in in the cluster too.
 		SignIns []runtime.SignInThere `json:"sign_ins,omitempty"`
+		// Moves is how many agents share the one container of this installation, and whether they get
+		// their own by themselves.
+		Moves *runtime.MovesNow `json:"moves,omitempty"`
 	} `json:"places"`
 	Voice struct {
 		Listen runtime.VoiceNow `json:"listen"`
@@ -152,7 +155,7 @@ func (s *Server) setupNow() (v setupView, err error) {
 		v.Places.All = append(v.Places.All, setupPlace{
 			brought{p.Brought}, p.ID, p.Name, p.About, p.Trust, p.PerHour, p.Ready, p.Account == "" || len(p.Accounts) > 0, p.Ready && chosen.MayRunIn(p.Place)})
 	}
-	v.Places.Done, v.Places.SignIns = len(can.Places) > 0, s.rt.SignInsThere()
+	v.Places.Done, v.Places.SignIns, v.Places.Moves = len(can.Places) > 0, s.rt.SignInsThere(), s.rt.MovesNow()
 
 	for half, now := range map[string]*runtime.VoiceNow{speech.Listens: &v.Voice.Listen, speech.Speaks: &v.Voice.Speak} {
 		voice, _, done := s.rt.Speech(half)
@@ -188,6 +191,7 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		Together   *int      `json:"together"`
 		AskFirst   *bool     `json:"ask_first"`
 		About      *string   `json:"about"`
+		Moves      *bool     `json:"moves"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -196,6 +200,9 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together, req.About)
 	if err == nil && req.AskFirst != nil {
 		err = s.rt.AskFirst(*req.AskFirst)
+	}
+	if err == nil && req.Moves != nil {
+		err = s.rt.MoveByThemselves(*req.Moves)
 	}
 	if refusal := runtime.SetupRefusal(""); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Error()})

@@ -1,0 +1,1424 @@
+package runtime
+
+import (
+	"archive/tar"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/line"
+	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/register"
+)
+
+// An agent moves: from this installation, where all share one container, into a container of its own
+// in the cluster, or back.
+//
+// It is the hand-over of shifts.go with a target that is a place (wanted.Where), as "Continue with
+// ..." is one with a target that is a model. The one after it has the same name, model, account,
+// role, tickets and chat:
+//
+//	the computer  is ordered while the agent goes on (shift.Run). Only when it has called home, and
+//	              Claude Code finds a sign-in there, anything else happens.
+//	the note      is asked only of a program whose conversation cannot go along.
+//	the work      is saved and sent to the Git server, on a branch of the agent (changes.sh, "save").
+//	the change    is one change of the table (nextHelper). Before it the old one is the agent, after
+//	              it the new one, whatever ends Agenity.
+//	it works      or the one before goes on where it was (worksOrGoesBack, goesBack).
+//
+// So a move is a saga whose steps can each be done twice, and what undoes it is kept until it has
+// worked. Nobody is moved in the middle of a turn.
+//
+// Agents move by themselves when they have nothing to do, one after the other, and leads last. A
+// person can switch that off, and can keep one where it is.
+
+// moves is what is known of the moves of one agent. It is saved with it.
+type moves struct {
+	Stays  bool      `json:"stays,omitempty"`  // a person wants it in this installation
+	Failed int       `json:"failed,omitempty"` // so often it did not work by itself, since it worked last
+	Later  time.Time `json:"later,omitzero"`   // it does not move by itself before that
+	Branch string    `json:"branch,omitempty"` // where its work was sent. Elsewhere it goes on there
+}
+
+// moved stands in took: the agent has come from another place.
+type moved struct {
+	ByItself bool     `json:"by_itself,omitempty"`
+	Folder   string   `json:"folder,omitempty"` // in which it worked there
+	Talk     *earlier `json:"talk,omitempty"`   // the record of its conversation here, for the first start there
+	Knows    bool     `json:"knows,omitempty"`  // it has its conversation
+	Left     []string `json:"left,omitempty"`   // files that stayed behind
+	Orders   string   `json:"orders,omitempty"` // the last ones, for one that does not know them
+	Back     bool     `json:"back,omitempty"`   // it did not work there, and this is the one before
+}
+
+const (
+	here = "here" // this installation, as a place
+
+	mostFailed   = 2                // moves by itself that came to nothing; then it is said, and not tried again
+	waitsForRoom = 2 * time.Minute  // for a free computer, until the order is taken back
+	keepsReady   = 10 * time.Minute // a computer for an agent that got something to do meanwhile
+	mostAlong    = 64 << 20         // of a conversation: in the container it lies in memory
+	saveTime     = 3 * time.Minute
+	waitsToSave  = 10 * time.Minute // for the Git server, before a hand-over in the cluster goes on without
+	mostLeft     = 20               // files that are named
+)
+
+func (w *wanted) moves() bool { return w != nil && w.Where != "" }
+
+// movesNow says whether an agent is on its way to another place.
+func (d *desired) movesNow() bool {
+	return d.shift != nil && d.shift.To.moves() && (d.shift.To.ByItself || !d.shift.Asked.IsZero()) || d.took != nil && d.took.Back != nil && d.took.Back.Moved
+}
+
+// givesWay says whether something more urgent can take the place of what an agent is about to do: it
+// goes into the cluster by itself, and nobody has told it anything yet.
+func (s *shift) givesWay() bool {
+	return s != nil && s.To.moves() && s.To.ByItself && s.To.Where != here && s.Asked.IsZero()
+}
+
+// knows says whether an agent that has moved has its conversation.
+func (t *took) knows() bool { return t != nil && t.Moved != nil && t.Moved.Knows }
+
+// notNowError is a reason that goes away by itself. It is tried later, and does not count.
+type notNowError struct{ error }
+
+func (e notNowError) Unwrap() error { return e.error }
+
+// ─── where an agent can go ───────────────────────────────────────
+
+// PlaceOption is a place in which an agent can go on.
+type PlaceOption struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Now   bool   `json:"now,omitempty"`
+	Why   string `json:"why,omitempty"`   // it cannot go there now
+	Stays string `json:"stays,omitempty"` // what does not go along
+}
+
+const (
+	staysHere  = "What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository stay in this installation."
+	staysThere = "What it has changed is saved on its branch first. A program that it has started ends, and files outside of its repository are gone with its container."
+)
+
+// placesFor are the places in which the agent called name can go on: this installation and a container
+// of its own in the cluster. There are none where the installation has no such cluster.
+func (r *Runtime) placesFor(name string) []PlaceOption {
+	cluster, why := r.cannotMove(name)
+	if cluster == "" {
+		return nil
+	}
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	at := ""
+	if d != nil {
+		at = d.spec.Where
+	}
+	r.mu.Unlock()
+	if d == nil || at != "" && at != cluster {
+		return nil
+	}
+	home := PlaceOption{ID: here, Name: "In this installation, with the others", Now: at == "", Stays: staysThere}
+	own := PlaceOption{ID: cluster, Name: "In a container of its own", Now: at == cluster, Stays: staysHere}
+	if home.Now {
+		home.Stays, own.Why = "", why
+	} else {
+		own.Stays, home.Why = "", r.noRoomHere(name)
+	}
+	return []PlaceOption{home, own}
+}
+
+// noRoomHere is why an agent of the cluster cannot come back now.
+func (r *Runtime) noRoomHere(name string) string {
+	m := r.memoryNow()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.wantedLocked(name)
+	if d == nil {
+		return ""
+	}
+	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
+		return no.ForPerson()
+	}
+	return ""
+}
+
+// clusterPlace is the cluster of this installation, when agents may run there and this installation
+// is one container for all others. why says that it takes nobody now.
+func (r *Runtime) clusterPlace() (id, why string) {
+	if !r.sharedHome() {
+		return "", "" // each agent has a container of its own already
+	}
+	c := r.Choices()
+	for _, p := range c.Places {
+		if is, _, _ := r.ownCluster(p.ID); is && c.setup.MayRunIn(p.Place) {
+			return p.ID, p.Missing
+		}
+	}
+	return "", ""
+}
+
+// cannotMove is the cluster in which the agent called name can get a container of its own, and why it
+// cannot now.
+func (r *Runtime) cannotMove(name string) (cluster, why string) {
+	cluster, full := r.clusterPlace()
+	if cluster == "" {
+		return "", ""
+	}
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	if d == nil || d.spec.itself || d.spec.Role == RoleShepherd {
+		r.mu.Unlock()
+		return "", ""
+	}
+	spec, lost := d.spec, d.argsLost
+	r.mu.Unlock()
+	if spec.Where != "" {
+		return cluster, ""
+	}
+	program, _ := register.Current().Program(spec.AgentSlug)
+	_, signIns, _ := r.ownCluster(cluster)
+	switch {
+	case !runsElsewhere(program):
+		return cluster, cmp.Or(program.Name, spec.AgentSlug) + " runs in this installation only."
+	case lost || len(spec.AgentArgs) > 0:
+		return cluster, "It was started with arguments of its own, and they do not go along."
+	case register.IsClaude(spec.AgentSlug) && spec.ClaudeAccount == hostAccount:
+		return cluster, "It works with the sign-in of this computer, and that one goes nowhere else."
+	case register.IsClaude(spec.AgentSlug) && !signIns:
+		return cluster, "The cluster has no place for the sign-in of its account."
+	case r.StartsIn(cluster, &spec) != cluster:
+		return cluster, "Nobody has signed in to its account there yet. Settings, \"Where agents run\", asks for it."
+	}
+	if there := r.specThere(spec, name, cluster); there.RepoURL == "" || there.noAccount || !r.hasLogin(there) {
+		return cluster, "It works in no repository that Agenity can send its work to, and what is not on a Git server would be lost there."
+	}
+	return cluster, full
+}
+
+// specThere is what an agent of here is in the cluster.
+func (r *Runtime) specThere(spec SpawnSpec, name, cluster string) SpawnSpec {
+	spec.Where, spec.Cwd, spec.folder, spec.desired = cluster, "", folder{}, nil
+	spec.RepoURL, spec.GitProvider, spec.noAccount = r.farRepositoryFor(name)
+	if GitServer(spec.RepoURL) == "" {
+		spec.RepoURL = ""
+	}
+	return spec
+}
+
+func (r *Runtime) hasLogin(spec SpawnSpec) bool {
+	_, has := r.farLogin(&farRun{Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount})
+	return has
+}
+
+// MoveTo lets the agent called name go on in another place: "here", or the cluster of this
+// installation. It returns at once, and FollowShifts does the rest. The word of a person counts
+// from then on: whom they keep here does not move by itself.
+func (r *Runtime) MoveTo(name, place string) error {
+	all := r.placesFor(name)
+	i := slices.IndexFunc(all, func(o PlaceOption) bool { return o.ID == place })
+	if i < 0 {
+		return SetupRefusal("This agent cannot run there.")
+	} else if !all[i].Now && all[i].Why != "" {
+		return SetupRefusal("It cannot move now. " + all[i].Why)
+	}
+	defer r.wakeShifts()
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	if d == nil {
+		r.mu.Unlock()
+		return fmt.Errorf("unknown agent %q", name)
+	}
+	wasShift, wasMoves, wasRests, told := d.shift, d.moves, d.rests, false
+	var err error
+	switch {
+	case d.led != "" || d.took != nil && d.took.From != "":
+		err = SetupRefusal("This one is here only while the lead changes. Choose for the lead itself when that is done.")
+	case d.took != nil && d.took.Back != nil:
+		err = SetupRefusal("It has just changed. Choose again in a minute.")
+	case d.shift != nil && !d.shift.To.moves():
+		err = SetupRefusal("It hands its work over now. Choose again when that is done.")
+	case all[i].Now:
+		told = d.shift != nil && !d.shift.Asked.IsZero() && !d.shift.Made
+		d.shift = nil
+	case d.shift != nil && d.shift.To.Where == place: // it is on its way
+		goes := *d.shift.To
+		goes.ByItself = false
+		d.shift.To = &goes
+	case place != here && (d.stopped || d.state == stateOff):
+		err = SetupRefusal("It is stopped. Start it first, then it can move.")
+	default:
+		d.shift = &shift{To: &wanted{Onto: d.runsOnto(), Where: place}}
+		d.rests = nil
+		if d.stopped || d.state == stateOff {
+			d.shift.To.Stood = true
+			d.shift.Note, d.shift.Made, d.shift.Begin, d.shift.Asked = stoodNote, true, true, time.Now()
+		}
+	}
+	if err == nil {
+		d.moves = moves{Stays: place == here, Branch: d.moves.Branch}
+		if err = r.saveLocked(d); err != nil {
+			d.shift, d.moves, d.rests, told = wasShift, wasMoves, wasRests, false
+		}
+	}
+	r.mu.Unlock()
+	if told {
+		r.sayTo(d, staysText)
+	}
+	r.broadcast()
+	return err
+}
+
+// ─── by itself ───────────────────────────────────────────────────
+
+// MovesNow is what the page says about the agents that share one container.
+type MovesNow struct {
+	Place string `json:"place"` // where they can have one of their own
+	On    bool   `json:"on"`    // they go there by themselves
+	Share int    `json:"share"` // so many run in the one container
+}
+
+// MovesNow is nil where agents have no containers of their own to go to, or have one each already.
+func (r *Runtime) MovesNow() *MovesNow {
+	cluster, _ := r.clusterPlace()
+	if cluster == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := &MovesNow{Place: cluster, On: !r.shifts.StayHere}
+	for _, d := range r.desired {
+		if info := r.info[r.byName[d.spec.Name]]; d.spec.Where == "" && !d.spec.itself && info != nil && !info.Exited {
+			now.Share++
+		}
+	}
+	return now
+}
+
+// MoveByThemselves turns that on and off. Who is on the way when it is turned off stays.
+func (r *Runtime) MoveByThemselves(on bool) error {
+	defer r.wakeShifts()
+	if err := r.changeShiftBook(func(b *shiftBook) { b.StayHere = !on }); err != nil || on {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.desired {
+		if d.shift != nil && d.shift.To.moves() && d.shift.To.ByItself && d.shift.Asked.IsZero() {
+			d.shift = nil
+			_ = r.saveLocked(d)
+		}
+	}
+	return nil
+}
+
+// movesByItself chooses the next one, when nobody is on the way: a helper that has nothing to do. A
+// lead goes when none of its agents is left here that could go.
+func (r *Runtime) movesByItself(now time.Time) {
+	r.mu.Lock()
+	cluster := false
+	for _, p := range r.far.places {
+		cluster = cluster || p.Brought && !p.Stranger
+	}
+	if !cluster || r.shifts.StayHere || r.stopping || !r.sharedHome() {
+		r.mu.Unlock()
+		return
+	}
+	var all []*desired
+	for _, d := range r.desired {
+		if d.movesNow() {
+			r.mu.Unlock()
+			return
+		}
+		if d.spec.Where == "" && !d.spec.itself && d.spec.Role != RoleShepherd && !d.moves.Stays && d.moves.Failed < mostFailed && !d.moves.Later.After(now) &&
+			d.state == stateRuns && !d.paused && d.rests == nil && d.halt == nil && d.shift == nil && d.inShift() == "" && (d.took == nil || d.took.Worked) {
+			all = append(all, d)
+		}
+	}
+	slices.SortFunc(all, func(a, b *desired) int {
+		return cmp.Or(cmp.Compare(asNumber(r.leadsNowLocked(a)), asNumber(r.leadsNowLocked(b))), a.created.Compare(b.created))
+	})
+	idle := slices.ContainsFunc(all, func(d *desired) bool { return r.idleLocked(d, now) })
+	r.mu.Unlock()
+	if !idle {
+		return
+	}
+	left := []string{} // the IDs of those that will go, and cannot yet
+	for _, d := range all {
+		r.mu.Lock()
+		name, free := d.spec.Name, r.idleLocked(d, now)
+		waits := slices.ContainsFunc(left, func(id string) bool { return r.desired[id] != nil && slices.Contains(r.desired[id].above(), d.id) })
+		pid := 0
+		if info := r.info[r.byName[name]]; info != nil {
+			pid = info.PID
+		}
+		r.mu.Unlock()
+		cluster, why := r.cannotMove(name)
+		if cluster == "" || why != "" {
+			continue
+		}
+		if waits || !free || runsSomething("/", pid) {
+			left = append(left, d.id)
+			continue
+		}
+		r.saysThatTheyMove(d, now)
+		r.mu.Lock()
+		if r.desired[d.id] == d && d.shift == nil && r.idleLocked(d, now) {
+			d.shift = &shift{To: &wanted{Onto: d.runsOnto(), Where: cluster, ByItself: true}}
+			_ = r.saveLocked(d)
+		}
+		r.mu.Unlock()
+		return
+	}
+}
+
+const movesLine = "Your agents get containers of their own now, one after the other, each when it has nothing to do, so none takes the memory of another. They keep their work and what they know. " +
+	"A program that one of them has started ends, and files outside of its repository stay in this installation. Settings, \"Where agents run\", turns this off."
+
+// saysThatTheyMove is one line in the chat of the project, for all its agents together and before the
+// first one goes.
+func (r *Runtime) saysThatTheyMove(d *desired, now time.Time) {
+	r.mu.Lock()
+	speaker := r.speaksForLocked(d)
+	project := cmp.Or(speaker.spec.Team, speaker.spec.Name)
+	_, known := r.shifts.MovesSaid[project]
+	r.mu.Unlock()
+	if known {
+		return
+	}
+	err := r.changeShiftBook(func(b *shiftBook) {
+		b.MovesSaid = maps.Clone(b.MovesSaid)
+		if b.MovesSaid == nil {
+			b.MovesSaid = map[string]time.Time{}
+		}
+		b.MovesSaid[project] = now
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-moves] that the agents move is not kept: %v\n", err)
+	}
+	r.tellPerson(speaker, movesLine)
+}
+
+// idleLocked says whether an agent has nothing in work: no turn, no message that it has not read, and
+// a quiet screen.
+func (r *Runtime) idleLocked(d *desired, now time.Time) bool {
+	cut := d.work.Cut != nil && r.workHooks.Tell != nil // a restart cut it off, and it is still to hear so
+	return d.work.Turn.IsZero() && len(d.work.Unread) == 0 && !cut && r.quietLocked(d, now) > r.shifts.quiet
+}
+
+// runsSomething says whether something still runs that the program with this process ID has started for
+// its work: a process below it that began some time after it. What it starts together with itself, as
+// its tools, counts for nothing.
+func runsSomething(root string, pid int) bool {
+	type process struct{ above, began int }
+	all := map[int]process{}
+	entries, _ := os.ReadDir(filepath.Join(root, "proc"))
+	for _, e := range entries {
+		id, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(root, "proc", e.Name(), "stat"))
+		_, rest, _ := strings.Cut(string(b), "(") // its name can have any sign in it
+		f := strings.Fields(rest[strings.LastIndexByte(rest, ')')+1:])
+		if len(f) < 20 {
+			continue
+		}
+		above, _ := strconv.Atoi(f[1])
+		began, _ := strconv.Atoi(f[19]) // in hundredths of a second
+		all[id] = process{above, began}
+	}
+	first, is := all[pid]
+	if !is {
+		return false
+	}
+	for id, p := range all {
+		if id == pid || p.began-first.began < 60*100 {
+			continue
+		}
+		for at, n := p.above, 0; at > 1 && n < len(all); at, n = all[at].above, n+1 {
+			if at == pid {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ─── one move ────────────────────────────────────────────────────
+
+const (
+	moveAsks = "You move %s. Your repository goes along, but this conversation cannot. Stop at the next good point, and write into your ticket with `agenity.write_ticket` " + stateIs + ". " +
+		"Then call `agenity.hand_over` with a note of a few lines for yourself: where to begin, and what stands in no ticket and in no file. Then end your turn, and start nothing new. A program that you have started ends."
+)
+
+// toWhere is a place in a sentence.
+func toWhere(place string) string {
+	if place == here {
+		return "back into this installation"
+	}
+	return "into a container of your own"
+}
+
+// readyToMove does what comes before the change, and says whether that can happen now. It is called
+// at each look until then.
+func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
+	r.mu.Lock()
+	sh := d.shift
+	if r.desired[d.id] != d || sh == nil || !sh.To.moves() {
+		r.mu.Unlock()
+		return false
+	}
+	to, idle := *sh.To, d.stands() || r.idleLocked(d, now)
+	runs, failed := r.info[r.byName[d.spec.Name]] != nil, d.state == stateFailed
+	r.mu.Unlock()
+	if !runs && !d.stands() { // it comes back after a restart, and until then nobody knows where its work is
+		if failed {
+			r.doesNotMove(d, notNowError{errors.New("it does not run")}, now)
+		}
+		return false
+	}
+	if to.Where != here {
+		ready, err := r.computerFor(d, sh, now)
+		if err != nil {
+			r.doesNotMove(d, err, now)
+			return false
+		} else if !ready {
+			return false
+		}
+	}
+	knows := runs && register.IsClaude(to.Program)
+	if knows && to.Where != here { // one that is too long stays here. One that got no message yet has none
+		path, is := r.recordOf(d)
+		knows = is || path == ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d.shift != sh || r.desired[d.id] != d {
+		return false
+	}
+	if !idle {
+		if to.ByItself && sh.Asked.IsZero() && sh.Run != nil && now.Sub(sh.Run.since) > keepsReady { // others can use the computer
+			d.shift, d.moves.Later = nil, now.Add(triedAgain)
+			_ = r.saveLocked(d)
+			return false
+		}
+		return sh.Note == "" && !knows && (!to.ByItself || !sh.Asked.IsZero()) // it is told to finish and to write its note
+	}
+	if sh.Note == "" && knows {
+		sh.Note, sh.Made, sh.Begin, sh.Asked = noNote, true, false, now
+		_ = r.saveLocked(d)
+	}
+	return true
+}
+
+// computerFor orders the computer for an agent that moves, and says whether it is there: it has called
+// home, and Claude Code finds a sign-in in it. The agent goes on meanwhile.
+func (r *Runtime) computerFor(d *desired, sh *shift, now time.Time) (ready bool, err error) {
+	r.mu.Lock()
+	run := sh.Run
+	known := run != nil && r.far.ready[run.ID] == run
+	r.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if run != nil && !known { // an Agenity before this one has ordered it
+		if !r.findsAgain(ctx, d, run, now) {
+			r.mu.Lock()
+			sh.Run = nil
+			_ = r.saveLocked(d)
+			r.mu.Unlock()
+			run = nil
+		}
+	}
+	if run == nil {
+		return false, r.ordersFor(ctx, d, sh, now)
+	}
+	if up, _ := r.far.host.Line(run.ID); !up {
+		is, err := run.place.State(ctx, run.At, places.Status{})
+		waited := now.Sub(run.since)
+		switch code := places.CodeOf(err); {
+		case err != nil && code != places.NotThere: // nothing is known
+			return false, nil
+		case err != nil:
+			return false, errors.New("its container went away before it was ready")
+		case is.State.Over():
+			return false, errors.New(strings.TrimSuffix(cmp.Or(is.Reason, "its container ended before it was ready"), "."))
+		case is.State == places.Waiting && waited > waitsForRoom:
+			return false, notNowError{errors.New(strings.TrimSuffix(cmp.Or(is.Reason, "no computer of the cluster has room for it"), "."))}
+		case waited > r.far.pace.patience:
+			return false, errors.New("its container did not call home in time")
+		}
+		return false, nil
+	}
+	if run.SignIn == "" || run.signed {
+		return true, nil
+	}
+	said := &firstBytes{most: 1 << 16}
+	err = r.far.host.Run(ctx, run.ID, line.Command{Argv: []string{"claude", "auth", "status"}, Dir: farHome, Env: []string{"HOME=" + farHome, "DISABLE_AUTOUPDATER=1", signInFolderEnv + "=" + farClaude}}, nil, said)
+	is, understood := answerIn(string(said.kept))
+	if failed := (*line.Failed)(nil); err != nil && !errors.As(err, &failed) {
+		return false, nil // the line went away, and comes back
+	}
+	if !understood || !is.signedIn {
+		if run.place.Apart {
+			r.noteThere(run.SignIn, false) // and the page asks once more
+		}
+		return false, notNowError{errors.New("nobody is signed in to its account in the cluster")}
+	}
+	r.mu.Lock()
+	run.signed = true
+	r.mu.Unlock()
+	return true, nil
+}
+
+// ordersFor orders it. The order is saved before it goes out, so no container is forgotten.
+func (r *Runtime) ordersFor(ctx context.Context, d *desired, sh *shift, now time.Time) error {
+	r.mu.Lock()
+	spec, name, word := d.spec, d.spec.Name, cmp.Or(d.place, d.home, d.spec.Name)
+	r.mu.Unlock()
+	spec = r.specThere(spec, name, sh.To.Where)
+	place, order, err := r.checkFar(ctx, &spec)
+	if err == nil {
+		err = r.signInThere(&spec, place)
+	}
+	if err != nil {
+		return laterOf(err)
+	}
+	run := &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account, Moves: true}
+	run.place, run.agent, run.since = place, d, now
+	r.mu.Lock()
+	if d.shift != sh || r.desired[d.id] != d || r.stopping {
+		r.mu.Unlock()
+		return nil
+	}
+	sh.Run = run
+	r.readyLocked(run)
+	err = r.saveLocked(d)
+	r.mu.Unlock()
+	if err != nil {
+		return notNowError{err}
+	}
+	if err := r.orders(run, order, word); err != nil {
+		return laterOf(err)
+	}
+	r.mu.Lock()
+	run.At, run.Keeps = run.now.ID, run.now.Keeps
+	_ = r.saveLocked(d)
+	r.mu.Unlock()
+	return nil
+}
+
+func laterOf(err error) error {
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later || errors.Is(err, errNoClaudeAccount) {
+		return notNowError{err}
+	}
+	return err
+}
+
+// readyRunsLocked are the computers that were ordered for agents that are about to move, also by an
+// Agenity before this one.
+func (r *Runtime) readyRunsLocked() (all []*farRun) {
+	for _, run := range r.far.ready {
+		all = append(all, run)
+	}
+	for _, d := range r.desired {
+		if d.shift != nil && d.shift.Run != nil {
+			all = append(all, d.shift.Run)
+		}
+	}
+	return all
+}
+
+func (r *Runtime) readyLocked(run *farRun) {
+	if r.far.ready == nil {
+		r.far.ready = map[string]*farRun{}
+	}
+	r.far.ready[run.ID] = run
+}
+
+// letsIn lets the containers of the agents in again that an Agenity before this one has started. It is
+// called before anything listens: a container that is refused some times ends, and the last agent of
+// many comes back much later than that.
+func (r *Runtime) letsIn() {
+	r.mu.Lock()
+	host, keys := r.far.host, map[string]string{}
+	for _, d := range r.desired {
+		if d.state != stateQueued && d.state != stateFailed {
+			continue
+		}
+		if d.far != nil {
+			keys[d.far.ID] = d.far.Key
+		}
+		if d.shift != nil && d.shift.Run != nil {
+			keys[d.shift.Run.ID] = d.shift.Run.Key
+		}
+	}
+	r.mu.Unlock()
+	for id, key := range keys {
+		if host != nil && key != "" {
+			host.Admit(id, key)
+		}
+	}
+}
+
+// findsAgain lets the computer back in that an Agenity before this one has ordered.
+func (r *Runtime) findsAgain(ctx context.Context, d *desired, run *farRun, now time.Time) bool {
+	r.mu.Lock()
+	place, is := r.far.places[d.shift.To.Where]
+	run.place, run.agent, run.since = place, d, now
+	r.mu.Unlock()
+	if !is {
+		return false
+	}
+	if run.At != "" {
+		s, err := place.State(ctx, run.At, places.Status{})
+		if run.Key != "" && err == nil && !s.State.Over() {
+			r.mu.Lock()
+			r.readyLocked(run)
+			r.mu.Unlock()
+			if up, _ := r.far.host.Line(run.ID); !up {
+				r.far.host.Admit(run.ID, run.Key)
+			}
+			return true
+		}
+	}
+	_ = r.stopRun(run) // it never came, and its token is lost
+	return false
+}
+
+// tidiesReady takes the computers away that were ordered for a move that does not happen.
+func (r *Runtime) tidiesReady() {
+	r.mu.Lock()
+	var over []*farRun
+	for id, run := range r.far.ready {
+		d := r.desired[run.agent.id]
+		if d == nil || d.far != run && (d.shift == nil || d.shift.Run != run || !d.shift.To.moves()) {
+			delete(r.far.ready, id)
+			over = append(over, run)
+		}
+	}
+	r.mu.Unlock()
+	for _, run := range over {
+		go func() { _ = r.stopRun(run) }()
+	}
+}
+
+// doesNotMove ends a move that cannot be: the agent goes on where it is. When a person wants it, they
+// read why. By itself it is tried again, once, and then one sentence says why it stays.
+func (r *Runtime) doesNotMove(d *desired, err error, now time.Time) {
+	why := strings.TrimSuffix(err.Error(), ".")
+	r.mu.Lock()
+	sh := d.shift
+	if r.desired[d.id] != d || sh == nil || !sh.To.moves() {
+		r.mu.Unlock()
+		return
+	}
+	name := d.spec.Name
+	if !sh.To.ByItself {
+		r.mu.Unlock()
+		r.staysAsItIs(d, fmt.Sprintf("%s cannot move now: %s.", name, why))
+		return
+	}
+	told := !sh.Asked.IsZero() && !sh.Made
+	d.shift = nil
+	says := r.countsLocked(d, sh.To.Where, err, now)
+	_ = r.saveLocked(d)
+	r.mu.Unlock()
+	if told {
+		r.sayTo(d, staysText)
+	}
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s does not move now: %s", name, why), Meta: map[string]any{"name": name}})
+	if says != "" {
+		r.tellPerson(d, says)
+	}
+	r.broadcast()
+}
+
+// countsLocked notes that a move by itself came to nothing. It returns what the person reads when it
+// is not tried again.
+func (r *Runtime) countsLocked(d *desired, where string, err error, now time.Time) string {
+	d.moves.Later = now.Add(triedAgain)
+	if where == here { // see handsOverLocked
+		if r.shifts.later == nil {
+			r.shifts.later = map[string]time.Time{}
+		}
+		r.shifts.later[d.id] = d.moves.Later
+		return ""
+	}
+	if later := (notNowError{}); errors.As(err, &later) {
+		return ""
+	}
+	if d.moves.Failed++; d.moves.Failed < mostFailed {
+		return ""
+	}
+	return fmt.Sprintf("%s stays in this installation. It did not get a container of its own: %s. Agenity does not try that again by itself.", d.spec.Name, strings.TrimSuffix(err.Error(), "."))
+}
+
+// ─── what goes along ─────────────────────────────────────────────
+
+// carried is what goes along with an agent.
+type carried struct {
+	to   wanted
+	run  *farRun   // into the cluster
+	spec SpawnSpec // as it is there
+	made string    // a clone that was made for it here
+	mv   moved
+	sent string // the branch
+	talk string // the ID of its conversation
+
+	began  time.Time
+	record string // the file of it here, and how long it was
+	size   int64
+}
+
+// recordOf is the conversation of an agent of here, when its program can go on with it elsewhere: the
+// record of Claude Code, a file of its own. All others begin with a note.
+func (r *Runtime) recordOf(d *desired) (path string, is bool) {
+	r.mu.Lock()
+	claude := register.IsClaude(d.spec.AgentSlug) && d.spec.Where == ""
+	r.mu.Unlock()
+	if !claude {
+		return "", false
+	}
+	r.followTalks()
+	r.mu.Lock()
+	e := earlier{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}
+	r.mu.Unlock()
+	path, size := r.recordAt(e)
+	return path, path != "" && size <= mostAlong
+}
+
+func (r *Runtime) recordAt(e earlier) (path string, size int64) {
+	if e.Talk == "" {
+		return "", 0
+	}
+	home := agentHome(e.Home, r.stateDir)
+	if r.sharedHome() {
+		home = ""
+	}
+	path, err := r.transcript(r.claudeHome(&desired{claudeHome: e.ClaudeHome}, home), e.Talk, e.Cwd, folder{at: e.At, real: e.Real})
+	if err != nil || path == "" {
+		return "", 0
+	}
+	f, err := r.Open(path)
+	if err != nil {
+		return "", 0
+	}
+	defer f.Close()
+	is, err := f.Stat()
+	if err != nil {
+		return "", 0
+	}
+	return path, is.Size()
+}
+
+// carries saves the work of an agent and gets all that goes along. Nothing of the agent changes: when
+// this fails it goes on as if nobody had asked.
+func (r *Runtime) carries(d *desired, now time.Time) (*carried, error) {
+	r.mu.Lock()
+	sh := d.shift
+	if sh == nil || !sh.To.moves() {
+		r.mu.Unlock()
+		return nil, notNowError{errors.New("somebody else has it")}
+	}
+	c := &carried{to: *sh.To, run: sh.Run, spec: d.spec, began: now}
+	was, name, before := d.spec, d.spec.Name, d.moves.Branch
+	from := earlier{d.home, d.claudeHome, d.conversation, was.Cwd, was.folder.at, was.folder.real}
+	info := &SessionInfo{Name: name, Cwd: was.Cwd, folder: was.folder, Where: was.Where}
+	if at := r.info[r.byName[name]]; at != nil {
+		info = copyOf(at)
+	}
+	far := d.far
+	alone := !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o != d && o.spec.Where == "" && o.spec.folder.real == was.folder.real })
+	taken := r.othersBranchesLocked(d)
+	word := cmp.Or(d.place, d.home, name)
+	r.mu.Unlock()
+	c.mv = moved{ByItself: c.to.ByItself, Folder: was.Cwd}
+
+	if c.to.Where != here {
+		repo := c.run.Repo
+		c.spec = r.specThere(was, name, c.to.Where)
+		if normalizeRepoURL(withoutPassword(c.spec.RepoURL)) != repo {
+			return nil, notNowError{errors.New("its repository is another one now")}
+		}
+		c.spec.RepoURL = repo
+		login, has := r.farLogin(c.run)
+		if !has {
+			return nil, errors.New("the Git account of its repository is not connected any more")
+		}
+		if err := login.fresh(r.stateDir); err != nil {
+			return nil, notNowError{err}
+		}
+		user, password := login.pair()
+		saved, err := r.saves(info, saveOrder{Address: dotGit(repo), User: user, Password: password, Own: alone, Taken: slices.Sorted(maps.Keys(taken)), Branches: branches("agenity/"+farWord(word), before, taken)})
+		if err != nil {
+			return nil, err
+		}
+		c.sent, c.mv.Left = saved.branch, saved.left
+		if path, knows := r.recordOf(d); knows {
+			r.mu.Lock()
+			from.Talk = d.conversation
+			r.mu.Unlock()
+			c.record, c.size = r.recordAt(from)
+			if c.record == path {
+				c.mv.Talk, c.mv.Knows, c.talk = &from, true, from.Talk
+			}
+		}
+	} else {
+		if no := r.noRoomHere(name); no != "" {
+			return nil, notNowError{errors.New(no)}
+		}
+		c.mv.Folder = farFolder
+		repo, branch, account := was.RepoURL, cmp.Or(before, "agenity/"+farWord(word)), r.farAccount(was)
+		if repo == "" {
+			return nil, errors.New("it has no repository, so nothing of its work can come along")
+		}
+		if far != nil {
+			saved, err := r.savesThere(d, far, info)
+			if err != nil {
+				return nil, err
+			}
+			repo, branch, account, c.mv.Left = far.Repo, saved.branch, far.Account, saved.left
+		}
+		c.run, c.sent = nil, branch
+		c.spec.Where, c.spec.RepoURL = "", repo
+		c.made = r.ownClone(repo, word)
+		f, err := r.cloneFor(c.made, repo, branch, account)
+		if err != nil {
+			c.drops()
+			return nil, err
+		}
+		c.spec.folder, c.spec.Cwd = f, f.at
+		if far != nil && register.IsClaude(was.AgentSlug) {
+			from.ClaudeHome = cmp.Or(from.ClaudeHome, filepath.Join("agents", from.Home, "home"))
+			from.Cwd, from.At, from.Real = f.at, f.at, f.real
+			if from.Talk, err = r.fetchesRecord(far, talkDirs(r.claudeHome(&desired{claudeHome: from.ClaudeHome}, ""), f.at, f)[0]); err != nil {
+				c.drops()
+				return nil, err
+			}
+			if from.Talk != "" {
+				c.mv.Talk, c.mv.Knows, c.talk = &from, true, from.Talk
+			}
+		}
+	}
+	if !c.mv.Knows {
+		c.mv.Orders = r.lastOrders(d)
+	}
+	return c, nil
+}
+
+// drops takes back what was made for a move that does not happen now. Nobody has worked in it.
+func (c *carried) drops() {
+	if c != nil && c.made != "" {
+		_ = os.RemoveAll(c.made)
+	}
+}
+
+// stillLocked says whether the agent did nothing since its work was saved.
+func (c *carried) stillLocked(r *Runtime, d *desired) bool {
+	if c == nil {
+		return true
+	}
+	runs := r.info[r.byName[d.spec.Name]] != nil
+	if !d.work.Turn.IsZero() || len(d.work.Unread) > 0 || runs && r.quietLocked(d, time.Now()) < time.Since(c.began) {
+		return false
+	}
+	if c.record == "" {
+		return true
+	}
+	is, err := os.Stat(c.record)
+	return err == nil && is.Size() == c.size
+}
+
+// branches are the names for the branch of an agent, in the order in which they are tried: a name
+// can be taken at the server by work that is not in this one.
+func branches(first, before string, taken map[string]bool) (all []string) {
+	if before != "" {
+		all = append(all, before)
+	}
+	for n := 1; len(all) < 10; n++ {
+		name := first
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", first, n)
+		}
+		if !taken[name] && name != before {
+			all = append(all, name)
+		}
+	}
+	return all
+}
+
+func (r *Runtime) othersBranchesLocked(d *desired) map[string]bool {
+	taken := map[string]bool{}
+	for _, o := range r.desired {
+		if o != d {
+			taken[o.moves.Branch] = true
+			if o.far != nil {
+				taken[o.far.Branch] = true
+			}
+		}
+	}
+	return taken
+}
+
+// saveOrder is what changes.sh gets to save the work of an agent.
+type saveOrder struct {
+	Address, User, Password string
+	Own                     bool     // nobody else works in this folder, so the branch in it is the agent's
+	Taken                   []string // the branches of others
+	Branches                []string // to try, in this order
+}
+
+type savedWork struct {
+	branch string
+	left   []string
+}
+
+// saves makes a commit of all that lies in the folder of an agent and is not in one yet, on top of its
+// last one, and sends that to a branch. The folder, its index and its branches stay as they are. Files
+// that look like a key are not sent; they are returned, with those that are too big.
+func (r *Runtime) saves(info *SessionInfo, o saveOrder) (savedWork, error) {
+	for _, one := range append([]string{o.Address, o.User, o.Password}, o.Branches...) {
+		if strings.ContainsAny(one, "\n\r") {
+			return savedWork{}, errors.New("the address or the account of its repository cannot be used")
+		}
+	}
+	order := strings.Join(append([]string{o.Address, o.User, o.Password, strconv.FormatBool(o.Own), strings.Join(o.Taken, " ")}, o.Branches...), "\n") + "\n"
+	out := &firstBytes{most: mostAnswer}
+	err := r.inItsPlace(context.Background(), info, "save", order, looks, saveTime, out)
+	var answer map[string]frame
+	if err == nil {
+		answer, err = readAnswer(out.kept)
+	}
+	if err != nil {
+		if o.Password != "" {
+			err = errors.New(strings.ReplaceAll(err.Error(), o.Password, "…"))
+		}
+		return savedWork{}, fmt.Errorf("its work could not be saved: %w", err)
+	}
+	w := savedWork{}
+	for line := range strings.Lines(string(answer["facts"].bytes)) {
+		if word, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); word == "sent" {
+			w.branch = value
+		} else if word == "none" {
+			return w, errors.New("it does not work in a repository")
+		}
+	}
+	if w.branch == "" {
+		return w, errOddAnswer
+	}
+	for _, name := range append(answer["left"].pieces(), answer["ignored"].pieces()...) {
+		if strings.HasPrefix(name, "graphify-out/") || strings.HasPrefix(name, ".agenity/") || filepath.Base(name) == ".mcp.json" {
+			continue // Agenity puts them there
+		}
+		if len(w.left) == mostLeft {
+			w.left = append(w.left, "and more")
+			break
+		}
+		w.left = append(w.left, visible(name))
+	}
+	return w, nil
+}
+
+// fetchesRecord gets the newest conversation of Claude Code out of the container of an agent, into the
+// folder at. The record alone: of the sign-in nothing is in that place. id is "" when there is none that
+// can come along.
+func (r *Runtime) fetchesRecord(run *farRun, at string) (id string, err error) {
+	const newest = `cd "$HOME/.claude/projects" 2>/dev/null || exit 0
+f=$(ls -t ./*/????????-????-????-????-????????????.jsonl 2>/dev/null | head -n 1)
+[ -z "$f" ] || echo "${f##*/} $(($(wc -c <"$f")))"`
+	ctx, cancel := context.WithTimeout(context.Background(), saveTime)
+	defer cancel()
+	in := func(script string, out io.Writer) error {
+		err := r.far.host.Run(ctx, run.ID, line.Command{Argv: []string{"/bin/sh", "-c", script}, Env: []string{"HOME=" + farHome}, Dir: farHome}, nil, out)
+		if err != nil {
+			return fmt.Errorf("its conversation could not be fetched: %w", err)
+		}
+		return nil
+	}
+	said := &firstBytes{most: 200}
+	if err := in(newest, said); err != nil {
+		return "", err
+	}
+	name, long, _ := strings.Cut(strings.TrimSpace(string(said.kept)), " ")
+	size, err := strconv.ParseInt(long, 10, 64)
+	one, err2 := uuid.Parse(strings.TrimSuffix(name, ".jsonl"))
+	if err != nil || err2 != nil || size > mostAlong {
+		return "", nil
+	}
+	folder, path, err := r.within(filepath.Join(at, one.String()+".jsonl"))
+	if err != nil {
+		return "", err
+	}
+	defer folder.Close()
+	if err := folder.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	f, err := openIn(folder, path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	left := &atMost{f, size}
+	if err := in(`exec cat "$HOME"/.claude/projects/*/`+one.String()+`.jsonl`, left); err != nil {
+		return "", err
+	} else if left.left > 0 {
+		return "", errors.New("its conversation came in parts only")
+	}
+	return one.String(), f.Sync()
+}
+
+// atMost takes so many bytes, and drops the rest.
+type atMost struct {
+	to   io.Writer
+	left int64
+}
+
+func (a *atMost) Write(p []byte) (int, error) {
+	some := p[:min(int64(len(p)), a.left)]
+	n, err := a.to.Write(some)
+	if a.left -= int64(n); err != nil {
+		return n, err
+	}
+	return len(p), nil
+}
+
+// lastOrders is what an agent has to do, for one that does not know its conversation, as goes_on.go
+// says it.
+func (r *Runtime) lastOrders(d *desired) string {
+	r.mu.Lock()
+	hooks, team := r.workHooks, d.spec.Team
+	r.mu.Unlock()
+	var talked, told []SentMessage
+	if hooks.Talked != nil {
+		talked = hooks.Talked()
+	}
+	if hooks.Told != nil {
+		told = hooks.Told(d.id, team)
+	}
+	var o open
+	r.mu.Lock()
+	r.readsTalkLocked(&o, d, talked, told)
+	r.mu.Unlock()
+	var b strings.Builder
+	if o.order != nil {
+		fmt.Fprintf(&b, "Your last order:\n\n%s", o.order.quoted(mostOfOrder))
+	}
+	if len(o.earlier) > 0 {
+		b.WriteString("Your orders before that one, the oldest first:\n\n")
+		for _, m := range o.earlier {
+			b.WriteString(m.quoted(mostOfWords))
+		}
+	}
+	if len(o.said) > 0 {
+		b.WriteString("What you said last, the oldest first:\n\n")
+		for _, m := range o.said {
+			b.WriteString(m.said(mostOfWords))
+		}
+	}
+	return b.String()
+}
+
+// ─── the change ──────────────────────────────────────────────────
+
+// movesLocked makes n, which goes on where d stands, the same agent in another place.
+func (n *desired) movesLocked(d *desired, c *carried) {
+	n.spec.Where, n.spec.Cwd, n.spec.folder = c.spec.Where, c.spec.Cwd, c.spec.folder
+	n.spec.RepoURL, n.spec.GitProvider, n.spec.noAccount = c.spec.RepoURL, c.spec.GitProvider, c.spec.noAccount
+	n.moves = d.moves
+	n.moves.Branch = c.sent
+	if n.far = c.run; n.far != nil {
+		n.far.agent, n.far.Branch = n, c.sent
+	}
+	if d.took != nil {
+		n.took.Had, n.took.Stays = maps.Clone(d.took.Had), maps.Clone(d.took.Stays)
+	}
+	n.took.Back.Moved = true
+	n.took.Back.placeOf(d)
+	mv := c.mv
+	n.took.Moved, n.took.Told, n.took.Wrote = &mv, c.to.ByItself, !d.shift.Made
+	n.took.Begin = !mv.Knows && !d.shift.Made && !c.to.ByItself // by itself goes only one that had nothing to do
+	if mv.Knows {                                               // it is its own conversation, and nobody else's
+		n.took.Since = time.Now()
+		n.conversation = c.talk
+		n.before = slices.DeleteFunc(slices.Clone(d.before), func(e earlier) bool { return e.Talk == c.talk })
+		if c.spec.Where == "" {
+			n.claudeHome = mv.Talk.ClaudeHome
+		}
+	}
+}
+
+// undoneLocked takes back what movesLocked changed outside of the new row, which was not saved.
+func (c *carried) undoneLocked(d *desired) {
+	if c != nil && c.run != nil {
+		c.run.agent, c.run.Branch = d, ""
+	}
+}
+
+// placeOf keeps in b where d was.
+func (b *ranOn) placeOf(d *desired) {
+	b.Where, b.Cwd, b.FolderAt, b.FolderReal = d.spec.Where, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real
+	b.Repo, b.GitProvider, b.Branch, b.ClaudeHome = d.spec.RepoURL, d.spec.GitProvider, d.moves.Branch, d.claudeHome
+}
+
+// placeBack puts d back where the one before it was.
+func (d *desired) placeBack(b *ranOn) {
+	d.spec.Where, d.spec.Cwd, d.spec.folder = b.Where, b.Cwd, folder{at: b.FolderAt, real: b.FolderReal}
+	d.spec.RepoURL, d.spec.GitProvider, d.far, d.claudeHome = b.Repo, b.GitProvider, nil, b.ClaudeHome
+}
+
+// moveText is what the briefing says to an agent that has moved.
+func (n *desired) moveText() string {
+	m := n.took.Moved
+	var b strings.Builder
+	b.WriteString("## You have moved\n\n")
+	if n.spec.Where == "" {
+		fmt.Fprintf(&b, "You had a container of your own until now. Now you run in the installation of Agenity again, in the folder `%s`, on the branch `%s`. ", n.spec.Cwd, n.moves.Branch)
+	} else {
+		fmt.Fprintf(&b, "You worked in `%s` until now, in one container with others. Now you have a container of your own, and your repository is in `%s`, on the branch `%s`. ", m.Folder, farFolder, n.moves.Branch)
+	}
+	b.WriteString("All that you had changed is there: what was in no commit yet is the last commit of that branch. Paths that you remember begin with the new folder now. A program that you had started has ended, and files outside of the repository did not come along.\n\n")
+	if len(m.Left) > 0 {
+		b.WriteString("These files of the folder did not come along either, because git leaves them out, they look like a key, or they are too big. Make them again when you need them, and ask the person for a key:\n\n")
+		for _, name := range m.Left {
+			fmt.Fprintf(&b, "- `%s`\n", strings.ReplaceAll(name, "`", "'"))
+		}
+		b.WriteString("\n")
+	}
+	if !m.Knows {
+		b.WriteString("Your conversation could not come along, so you know nothing of what you did before. ")
+		if len(n.tickets) > 0 {
+			b.WriteString("Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`. ")
+		}
+		b.WriteString("This is your note:\n\n" + inQuotes(n.took.Note) + m.Orders)
+		b.WriteString("Do not do again what is done. When nothing of it is open, wait.\n\n")
+	}
+	return b.String()
+}
+
+// movedLine is what the person reads who let an agent move.
+func (d *desired) movedLine() string {
+	line := d.spec.Name + " runs in a container of its own now."
+	if d.spec.Where == "" {
+		line = d.spec.Name + " runs in this installation again."
+	}
+	if left := d.took.Moved.Left; len(left) > 0 {
+		line += " These files did not go along: " + strings.Join(left, ", ") + "."
+	}
+	return line
+}
+
+// movedOrGoesBack looks after an agent that has moved, until it runs in its new place.
+func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
+	r.mu.Lock()
+	if r.desired[d.id] != d || d.took == nil || d.took.Back == nil || d.shift != nil {
+		r.mu.Unlock()
+		return
+	}
+	info, why := r.info[r.byName[d.spec.Name]], r.whyItDoesNot(d, h)
+	begun := d.spec.Where == "" || d.far != nil && d.far.Begun
+	switch {
+	case why != "" || d.state != stateRuns || info == nil:
+	case info.Exited: // markExited notes how a moment after the end, and then the next look sees it
+		why = strings.TrimSuffix(d.ended, ".")
+	case d.far != nil && d.far.signIn:
+		why = "nobody is signed in to its account in the cluster"
+	case !begun && now.Sub(info.CreatedAt) > r.far.pace.patience:
+		why = "its repository did not get there in time"
+	case begun && now.Sub(info.CreatedAt) > time.Minute:
+		if t := d.took.Moved.Talk; t != nil && d.spec.Where != "" { // it can look things up in it when its container goes away
+			d.before = append([]earlier{*t}, d.before[:min(len(d.before), mostBefore-1)]...)
+		}
+		if !d.took.Told {
+			d.took.Says = d.movedLine()
+		}
+		d.took.Worked, d.took.Told, d.took.Back, d.took.Moved.Talk, d.moves.Failed, d.moves.Later = true, true, nil, nil, 0, time.Time{}
+		_ = r.saveLocked(d)
+	}
+	r.mu.Unlock()
+	if why != "" {
+		r.goesBack(d, why, now)
+	} else {
+		r.saysWhy(d)
+	}
+}
+
+// movesBackLocked completes the row of an agent that goes on where it was, because its move did not
+// work. It returns the computer that nobody needs any more.
+func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string, now time.Time) *farRun {
+	if !b.Moved {
+		return nil
+	}
+	mv, name := *was.took.Moved, d.spec.Name
+	d.placeBack(b)
+	d.took.Says = fmt.Sprintf("%s could not move: %s. It goes on where it was.", name, why)
+	if mv.ByItself {
+		d.took.Says = r.countsLocked(d, cmp.Or(was.spec.Where, here), errors.New(why), now)
+	}
+	d.took.Begin, d.took.Text = false, ""
+	d.took.Moved = &moved{Back: true, ByItself: mv.ByItself}
+	d.moves.Branch = b.Branch
+	if b.Where != "" { // its container is gone, but its work and its conversation are here
+		d.took.Moved.Talk, d.took.Moved.Knows, d.took.Moved.Folder = mv.Talk, mv.Knows, mv.Folder
+		d.moves.Branch = was.moves.Branch
+		if mv.Talk != nil {
+			d.conversation = mv.Talk.Talk
+		}
+	}
+	if was.far != nil && was.far.place.Place == nil { // it did not get as far as a start in this Agenity
+		was.far.place = r.far.places[was.spec.Where]
+	}
+	return was.far
+}
+
+// begins is the first word for an agent that has moved, or did not after all. Without anything to do
+// it hears nothing: its briefing says where it is.
+func (m *moved) begins(begin bool, came string) string {
+	switch {
+	case !begin && came == "":
+		return ""
+	case m.Back:
+		return "You were to move to another place, and stay where you were." + came
+	case begin:
+		return "You have moved. Your briefing says to where, and with what you go on. Begin with it now." + came
+	}
+	return "You have moved. Your briefing says to where." + came
+}
+
+// ─── what the computer gets, and what it gives back ──────────────
+
+// talkOf is the record with which the program of an agent that has moved begins there, nil for none.
+func (r *Runtime) talkOf(d *desired) *earlier {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d.spec.Where == "" || d.took == nil || d.took.Worked || d.took.Moved == nil || d.took.Moved.Talk == nil {
+		return nil
+	}
+	e := *d.took.Moved.Talk
+	return &e
+}
+
+func (r *Runtime) bringsTalk(d *desired) string {
+	e := r.talkOf(d)
+	if e == nil {
+		return ""
+	} else if path, size := r.recordAt(*e); path == "" || size > mostAlong {
+		return ""
+	}
+	return e.Talk
+}
+
+// sendsTalk sends that record into the home of the agent there. It is not held in memory.
+func (r *Runtime) sendsTalk(w io.Writer, run *farRun) {
+	e := r.talkOf(run.agent)
+	if e == nil {
+		return
+	}
+	path, size := r.recordAt(*e)
+	if path == "" || size > mostAlong {
+		return
+	}
+	f, err := r.Open(path)
+	if err != nil {
+		return // Claude Code says there that it does not find it, and the agent goes back
+	}
+	defer f.Close()
+	out := tar.NewWriter(w)
+	at := ".claude/projects/" + projectDir(farFolder) + "/" + e.Talk + ".jsonl"
+	if out.WriteHeader(&tar.Header{Name: at, Mode: 0o600, Size: size, ModTime: time.Now()}) == nil {
+		if _, err := io.CopyN(out, f, size); err == nil {
+			_ = out.Close()
+		}
+	}
+}
+
+// savesThere sends the work of an agent in the cluster to its branch, the only one that it can push to.
+// When it has changed what it had sent already (git commit --amend), nothing is forced: its work goes to
+// the next free one, and that is its branch from then on.
+func (r *Runtime) savesThere(d *desired, run *farRun, info *SessionInfo) (saved savedWork, err error) {
+	r.mu.Lock()
+	first, before := "agenity/"+farWord(cmp.Or(d.place, d.home, d.spec.Name)), run.Branch
+	all := branches(first, before, r.othersBranchesLocked(d))
+	r.mu.Unlock()
+	for _, branch := range all {
+		r.mu.Lock()
+		run.saves = branch
+		r.mu.Unlock()
+		if saved, err = r.saves(info, saveOrder{Address: farAddress + farRepository, Branches: []string{branch}}); err == nil || !strings.Contains(err.Error(), "[rejected]") {
+			break
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	run.saves = ""
+	if err == nil && saved.branch != before && r.desired[d.id] == d {
+		run.Branch, d.moves.Branch = saved.branch, saved.branch
+		err = r.saveLocked(d)
+	}
+	return saved, err
+}
+
+func (r *Runtime) pushesTo(run *farRun) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cmp.Or(run.saves, run.Branch)
+}
+
+// savesFar keeps the work of an agent in the cluster before its container goes away: whoever goes on
+// with it begins in a new one, with what is on the branch. It returns false while it is worth to try
+// that again: no answer of the Git server for a moment may not cost the work.
+func (r *Runtime) savesFar(d *desired, now time.Time) bool {
+	r.mu.Lock()
+	run, info, name := d.far, r.info[r.byName[d.spec.Name]], d.spec.Name
+	if run == nil || !run.Begun || run.Repo == "" || info == nil || info.Exited || d.shift == nil {
+		r.mu.Unlock()
+		return true
+	}
+	info = copyOf(info)
+	asked := d.shift.Asked
+	r.mu.Unlock()
+	_, err := r.savesThere(d, run, info)
+	if err == nil {
+		return true
+	}
+	if now.Sub(asked) < waitsToSave {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] %s: %v\n", name, err)
+		return false
+	}
+	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("what %q had in no commit is gone with its container: %v", name, err), Meta: map[string]any{"name": name}})
+	return true
+}
+
+// ─── another subscription, for one in the cluster ────────────────
+
+// roomsFor are the subscriptions that an agent can go on with where it is: in the cluster only those
+// that somebody has signed in to there.
+func (r *Runtime) roomsFor(d *desired, all []room) []room {
+	if d.spec.Where == "" {
+		return all
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(s room) bool {
+		return s.id != d.spec.ClaudeAccount && (s.maker != "" || !r.signedInThere(s.id))
+	})
+}
+
+// handsOverLocked is the beginning of a hand-over because of the subscription. An agent in the cluster
+// comes back into this installation first when nobody is signed in there to one that has room: there it
+// would stand still, and here it goes on.
+func (r *Runtime) handsOverLocked(d *desired, all []room, lead bool) *shift {
+	from := d.spec.ClaudeAccount
+	if d.spec.Where == "" || r.next(all, from, lead, d.took) == "" || r.next(r.roomsFor(d, all), from, lead, d.took) != "" {
+		return &shift{}
+	}
+	return &shift{To: &wanted{Onto: d.runsOnto(), Where: here, ByItself: true}}
+}

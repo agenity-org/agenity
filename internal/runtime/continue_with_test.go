@@ -139,7 +139,7 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 			h.continues("helper", one.to) // a second press
 			h.look(aLook)
 			hears(t, h, "helper", "The person wants this work to go on with "+name)
-			if got := h.shows("helper").Continues; got == nil || *got != (Continues{stepNote, name}) {
+			if got := h.shows("helper").Continues; got == nil || *got != (Continues{Step: stepNote, With: name}) {
 				t.Errorf("while it writes, the page shows %+v", got)
 			}
 			steps := h.goesOn("helper", one.to)

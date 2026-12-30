@@ -90,6 +90,7 @@ type desired struct {
 	rests  *time.Time // it waits until its subscription is fresh again
 	chosen *chosen    // a person chose on what it runs, see continue_with.go
 	volume string     // the one that it works in, "" for its own
+	moves  moves      // from one place to another, see moves.go
 
 	through bool // the person wrote to it last through Agenity itself, so that one hears the answers too
 
@@ -180,6 +181,7 @@ type savedSpec struct {
 	ClaudeHome    string          `json:"claude_home,omitempty"`
 	Method        *method         `json:"method,omitempty"`
 	Wish          *wish           `json:"wish,omitempty"`
+	Moves         *moves          `json:"moves,omitempty"`
 	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 }
 
@@ -251,6 +253,9 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	}
 	if d.wish != (wish{}) {
 		s.Wish = new(d.wish)
+	}
+	if d.moves != (moves{}) {
+		s.Moves = new(d.moves)
 	}
 	if !kept(s.Agent, s.Args) {
 		s.Args, s.ArgsLost = nil, true
@@ -335,6 +340,9 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
+	}
+	if s.Moves != nil {
+		d.moves = *s.Moves
 	}
 	d.limitsOfBefore()
 	return d, nil
@@ -641,7 +649,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			}
 			instead = old
 		}
-		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead}
+		d = &desired{id: uuid.NewString(), spec: spec, created: time.Now().UTC(), instead: instead, moves: moves{Stays: spec.Stays}}
 		if spec.itself {
 			d.id = itselfID
 		}

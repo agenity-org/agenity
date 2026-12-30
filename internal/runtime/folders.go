@@ -125,6 +125,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 		return nil, nil, fmt.Errorf("there is no agent %q any more", by.Name)
 	}
 	spec.Goal = "" // a person gives it
+	spec.Stays = spec.Where == "here"
 	var err error
 	if spec.Where == "" { // nobody named one
 		if spec.Where = cmp.Or(r.PlaceFor(spec.AgentSlug), "here"); spec.Where != "here" && !r.OnlyElsewhere(spec.AgentSlug) {

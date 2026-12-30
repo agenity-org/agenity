@@ -61,7 +61,7 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 		return
 	}
 	t, on, asRole := *d.took, d.runsOnto(), d.chosen == nil
-	tells := t.Back != nil && !t.Told
+	tells := t.Back != nil && !t.Told && t.Moved == nil
 	r.mu.Unlock()
 	if tells { // before its own first sentence, and once also when it is started again
 		r.tellPerson(d, r.begun(on, t.Back.Program, t.Wrote, asRole))
@@ -74,6 +74,8 @@ func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 	}
 	text := ""
 	switch {
+	case t.Moved != nil:
+		text = t.Moved.begins(t.Begin, r.cameSince(info.Name, t.Since, ""))
 	case t.Again:
 		text = againBegins + r.cameSince(info.Name, t.Since, "")
 	case t.From == "":
@@ -111,6 +113,9 @@ const lookBackText = "Its conversation is not yours. When something is missing t
 
 // helperText is what the briefing of a helper says that goes on with the work of another one.
 func (r *Runtime) helperText(n *desired) string {
+	if n.took.Moved != nil {
+		return n.moveText()
+	}
 	first := "Read `git status` and `git log`: they show what is there."
 	if len(n.tickets) > 0 {
 		first = "Read your ticket " + ticketsText(n.tickets) + " with `agenity.ticket`, then `git status` and `git log`."
