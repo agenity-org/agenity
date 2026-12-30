@@ -40,7 +40,7 @@ test('the views stand on the left, for every day first, and the keys go through 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Show the names' })).toBeVisible();
   await view(page, 'Board').click();
-  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.getByTestId('board')).toBeVisible();
 });
 
 test('a view can be added, named, deleted, and the usual ones come back', async ({ page }) => {

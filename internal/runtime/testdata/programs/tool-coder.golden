@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (2219 bytes, 04b024baebc6359d8948ed22371)
+text state/agents/a1/home/.claude/CLAUDE.md (2305 bytes, 58d7d2b097455086c290b28a5d4)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -38,7 +38,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GROQ_API_KEY=value-of-groq-api
-text state/agents/a1/home/.claude/CLAUDE.md (2219 bytes, 04b024baebc6359d8948ed22371)
+text state/agents/a1/home/.claude/CLAUDE.md (2305 bytes, 58d7d2b097455086c290b28a5d4)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json

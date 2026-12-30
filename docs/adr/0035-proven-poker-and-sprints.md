@@ -59,9 +59,13 @@ column: under "Proven" that is their word, and out of it the ticket is open agai
 When a proof fails, the ticket goes back into work with what was seen, and the one who built it hears that.
 
 **10. The board does not wait for the Git server.** The daemon keeps the tickets that it reads for the log, without their texts. A page gets them at once, with the time at which they were read, and once more when
-the server has said something new.
+the server has said something new. An answer that is the same as before has the same tag, and the page draws nothing anew.
 
-**11. The clock of a Git server is not ours.** It counts whole seconds and can be minutes off. So what is done here Agenity says in the log itself, after all that the log has of the ticket, and what
+**11. A ticket is read by the name of its project.** `GET /api/v1/teams/{name}/tickets/{number}` gives the whole sheet, and `.../pictures/{proof}` a picture that was shown. The address of the repository
+comes from the agents of that project, and nobody can name another one. So both are open to a phone, for reading only: a lost phone shows the tickets of the projects that are here, and not each
+repository that the connected account can reach. The page asks the same way. The ticket has an address of its own on the page too, `/app/?project=shop#/ticket/7`.
+
+**12. The clock of a Git server is not ours.** It counts whole seconds and can be minutes off. So what is done here Agenity says in the log itself, after all that the log has of the ticket, and what
 it finds different at the server later stands after that too. Otherwise "it does not work" could sort before the proof that it takes back, and the ticket would stay proven.
 
 ## What we did not take

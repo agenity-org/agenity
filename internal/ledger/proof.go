@@ -102,7 +102,9 @@ type Mark struct {
 
 // The steps of a way that are no place of their own.
 const (
-	Read      = "read" // somebody else has read the change
+	Checked   = "checked"       // its checks are green
+	Failing   = "checks_failed" // How: the one that failed
+	Read      = "read"          // somebody else has read the change
 	Merged    = "merged"
 	RolledOut = "rolled_out"
 	Returned  = "returned" // it did not hold, and went back into work
@@ -136,6 +138,12 @@ func Marks(events []Event, ticket int) (way []Mark) {
 			continue
 		case e.Kind == ReviewPassed:
 			add(Read, e, "")
+			continue
+		case e.Kind == RoundGreen:
+			add(Checked, e, "")
+			continue
+		case e.Kind == RoundRed:
+			add(Failing, e, e.Data.How)
 			continue
 		case t.Back > was.Back:
 			add(Returned, e, string(e.Kind))

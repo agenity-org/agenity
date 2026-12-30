@@ -262,13 +262,19 @@ func TestAProofShowsSomething(t *testing.T) {
 	if e := events[at]; e.By.Agent != "eyes" || e.By.ID == "" || e.Data.Note != 1 || e.Data.Shown != ledger.Picture || e.From != ledger.Own {
 		t.Errorf("the log has %+v", e)
 	}
-	if b, err := p.scribe.Picture(events[at].ID); err != nil || !bytes.Equal(b, aPicture()) {
+	if b, err := p.scribe.Picture(t.Context(), p.h.Repo(), n, events[at].ID); err != nil || !bytes.Equal(b, aPicture()) {
 		t.Errorf("the picture: %d bytes, %v", len(b), err)
 	}
 	for _, id := range []string{"", "..", "../auth.printed", "/etc/passwd", "nothing"} {
-		if _, err := p.scribe.Picture(id); err == nil {
+		if _, err := p.scribe.Picture(t.Context(), p.h.Repo(), n, id); err == nil {
 			t.Errorf("there is a picture %q", id)
 		}
+	}
+	if _, err := p.scribe.Picture(t.Context(), p.h.Repo(), n+1, events[at].ID); err == nil {
+		t.Error("another ticket has the same picture")
+	}
+	if _, err := p.scribe.Picture(t.Context(), "https://git.example.org/ada/other", n, events[at].ID); err == nil {
+		t.Error("another project has the same picture")
 	}
 	try(map[string]any{"passed": true, "seen": saw, "output": "x"}, "is proven already")
 }

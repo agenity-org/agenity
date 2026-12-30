@@ -1,0 +1,202 @@
+<!--
+  TicketSheet: all that there is to say about one ticket: when it is proven, its way with the time of each step, who
+  worked on it with which model and how many tokens, what somebody saw who did not build it, what it changes, and what
+  was said about it. It lies over the page wherever the person is. What nobody knows is not there, or says so.
+
+    project, number, agent   whose ticket, see lib/ticket.svelte.js
+    title                    what whoever opened it knows already
+    onclose
+-->
+<script>
+  import Button from '../../parts/Button.svelte';
+  import Card from '../../parts/Card.svelte';
+  import Menu from '../../parts/Menu.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
+  import Trouble from '../../parts/Trouble.svelte';
+  import Waiting from '../../parts/Waiting.svelte';
+  import Words from '../chat/Words.svelte';
+  import Proof from './Proof.svelte';
+  import { askSheet, followSheet, put, sheetAt, sheetOf, wayOf } from '../../lib/board.svelte.js';
+  import { page } from '../../lib/chats.svelte.js';
+  import { isPast } from '../../lib/moment.svelte.js';
+  import { ask } from '../../lib/setup.js';
+  import { isHere } from '../../lib/work.svelte.js';
+  import w from '../../words/board.js';
+
+  let { project, number, agent = '', title = '', onclose = () => {} } = $props();
+
+  const path = $derived(sheetAt({ project, number, agent }));
+  $effect(() => followSheet(path));
+  const is = $derived(sheetOf(path)), sheet = $derived(is?.value), card = $derived(sheet?.card);
+  const model = (id) => sheet.models?.[id] ?? id ?? '';
+  const by = (b) => w.by(b, model(b.model));
+
+  const way = $derived(sheet ? wayOf(sheet) : []);
+  const mine = $derived(sheet?.asked?.to === 'person');
+  const last = $derived.by(() => {
+    if (card?.column !== 'proven') return '';
+    const mark = sheet.way.findLast((m) => m.step === 'proven');
+    if (!mark) return '';
+    return mark.how === 'closed' ? w.provenClosed(new Date(mark.at)) : w.provenBy(new Date(mark.at), by(mark.by) || w.somebody);
+  });
+  const at = (iso) => w.when(new Date(iso));
+
+  // How often the team room names it. It is no part of the ticket, so it is missing when nobody says it.
+  let named = $state(0);
+  $effect(() => {
+    named = 0;
+    let left = false;
+    if (project !== 'default') ask(`/teams/${encodeURIComponent(project)}/ticket-mentions`).then((all) => { if (!left) named = all[`#${number}`] ?? 0; }, () => {});
+    return () => { left = true; };
+  });
+
+  // ─── what the person does ────────────────────────────────────────
+  let says = $state(false), said = $state(''), sends = $state(''), done = $state(''), refused = $state(''), menu = $state(null), field = $state();
+  const targets = $derived(card ? ['ready', 'work', 'built', 'proven', 'parked'].filter((id) => id !== card.column && !(id === 'ready' && card.column === 'wishes')) : []);
+  async function puts(to, words = '') {
+    sends = to; refused = ''; done = '';
+    try {
+      const answer = await put(sheet.repo, number, to, words);
+      await askSheet(path);
+      says = false; said = '';
+      done = w.moved('', number, to, answer.column, answer.told);
+    } catch (e) { refused = e.message; }
+    sends = '';
+  }
+  async function toRoom() {
+    const of = { repo: sheet.repo, num: number }; // what is known of it goes with the sheet
+    await onclose();
+    page.showsRoom(project, of);
+  }
+  $effect(() => { if (says) field?.focus(); });
+  function moves(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    menu = { x: box.left, y: box.top };
+  }
+</script>
+
+{#snippet actions()}
+  <p class="done" role="status">{done}</p>
+  {#if says}
+    <form class="says" onsubmit={(e) => { e.preventDefault(); if (said.trim()) puts('work', said); }}>
+      <label for="ticket-says">{w.whatNot}</label>
+      <textarea id="ticket-says" bind:this={field} bind:value={said} rows="3" aria-describedby="ticket-says-why"></textarea>
+      <p id="ticket-says-why">{w.whatNotWhy}</p>
+      <div>
+        <Button full type="submit" busy={sends === 'work'} disabled={!said.trim()}>{w.sendNot}</Button>
+        <Button onclick={() => (says = false)}>{w.cancel}</Button>
+      </div>
+    </form>
+  {:else}
+    {#if card.column === 'built' || mine}
+      <Button full busy={sends === 'proven'} onclick={() => puts('proven')}>{w.works}</Button>
+      <Button onclick={() => (says = true)}>{w.worksNot}</Button>
+    {:else if card.column === 'proven'}<Button onclick={() => (says = true)}>{w.worksNot}</Button>{/if}
+    <Button onclick={moves} aria-haspopup="menu" busy={!!sends && sends !== 'proven'}>{w.move}</Button>
+  {/if}
+{/snippet}
+
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, card.type, card.points, card.guessed) : w.ticket(number)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+  {#if !sheet && is?.failed}
+    <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
+  {:else if !sheet}
+    <Waiting what={w.theTicket} rows={5} />
+  {:else}
+    {#if refused}<div class="gap"><Trouble title={w.notMoved(card.title)} why={refused} /></div>{/if}
+    {#if isPast()}<p class="soft gap">{w.asItIsNow}</p>{/if}
+    {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{/if}
+    {#if sheet.error}<p class="soft gap" role="status">{w.wordsMissing(sheet.error)}</p>{/if}
+
+    {#if sheet.proven_when}<p><b>{w.provenWhen}</b> {sheet.proven_when}</p>
+    {:else if !sheet.error}<p><b>{w.notNamed}</b></p>{/if}
+    <p class="soft">{w.rule(card.type, sheet.rule)}</p>
+
+    {#if mine}
+      <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(sheet.asked.by.agent)}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
+    {:else if sheet.asked}<p class="gap-top">{w.asksOther(sheet.asked.to, sheet.asked.by.agent)}</p>{/if}
+
+    <h3>{w.way}</h3>
+    <div class="way" aria-hidden="true">{#each way as s (s.step)}<i class:seen={s.seen} class:now={s.now} title={w.step(s.step)}></i>{/each}</div>
+    <p class="heard">{w.wayHeard(way.filter((s) => s.seen).map((s) => w.step(s.step)), w.step(way.find((s) => s.now)?.step))}</p>
+    <p>{w.stands(card, last, card.agent)}</p>
+    <details>
+      <summary>{w.steps}</summary>
+      <ol>{#each sheet.way as m, i (i)}<li><time datetime={m.at}>{at(m.at)}</time><span>{w.mark(m)}{#if by(m.by)}<span class="soft">, {by(m.by)}</span>{/if}</span></li>{/each}</ol>
+    </details>
+
+    {#if sheet.proofs.length}
+      <h3>{w.proofs}</h3>
+      {#each sheet.proofs as p (p.id)}<Proof proof={p} sheet={path} who={by(p.by)} />{/each}
+    {/if}
+
+    <h3>{w.about_}</h3>
+    {#if !sheet.text}<p class="soft">{sheet.error ? '…' : w.noText}</p>
+    {:else if sheet.text.length < 900}<Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} />
+    {:else}<details class="long"><summary>{sheet.text.slice(0, 160).replace(/\s\S*$/, '')} …</summary><Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} /></details>{/if}
+
+    <h3>{w.work}</h3>
+    {#if sheet.hands.length}
+      <Rows>{#each sheet.hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.agent === h.agent && i === sheet.hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+    {:else}<p class="soft">{w.noHands}</p>{/if}
+
+    {#if sheet.pulls.length || sheet.no_pulls}
+      <h3>{w.pulls}</h3>
+      <Rows>{#each sheet.pulls as p (p.number)}
+        <Row title={p.title || `#${p.number}`} more={w.pull(p)} href={isHere(p.url) ? undefined : p.url} target={isHere(p.url) ? undefined : '_blank'} rel={isHere(p.url) ? undefined : 'noopener noreferrer'}>
+          {#snippet tail()}{#if p.added !== undefined}<span class="lines"><span aria-hidden="true">+{w.say(p.added)} −{w.say(p.removed)}</span><span class="heard">{w.lines(p.added, p.removed)}</span></span>{/if}{/snippet}
+        </Row>
+      {/each}</Rows>
+      {#if sheet.no_pulls}<p class="soft">{w.noPulls(sheet.no_pulls)}</p>{/if}
+    {/if}
+
+    {#if sheet.talk.length || sheet.older}
+      <h3>{w.talk}</h3>
+      {#if sheet.older}<p class="soft">{w.olderWords(sheet.older, sheet.server)}</p>{/if}
+      <ul class="talk" role="list">{#each sheet.talk as r (r.id)}<li><p class="soft"><b>{r.agent || r.author}</b>, <time datetime={r.at}>{at(r.at)}</time></p><Words text={r.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={r.agent || agent || card.agent} /></li>{/each}</ul>
+    {/if}
+
+    {#if named || card.labels?.length || (card.url && !isHere(card.url))}
+      <div class="foot">
+        {#if card.labels?.length}<p class="soft">{w.labels}: {card.labels.map((l) => l.name).join(', ')}</p>{/if}
+        {#if named}<Button sign="room" onclick={toRoom}>{w.inRoom(named)}</Button>{/if}
+        {#if card.url && !isHere(card.url)}<Button href={card.url} target="_blank" rel="noopener noreferrer">{w.atServer(sheet.server)}</Button>{/if}
+      </div>
+    {/if}
+  {/if}
+</Sheet>
+{#if menu}<Menu label={w.moves(card.title)} at={menu} onclose={() => (menu = null)} items={targets.map((id) => ({ label: w.moveTo(id), onpick: () => puts(id) }))} />{/if}
+
+<style>
+  h3 { margin: var(--s4) 0 var(--s1); }
+  .soft { color: var(--soft); font-size: var(--small); }
+  .gap { margin-bottom: var(--s3); }
+  .gap-top, .ask { margin-top: var(--s3); }
+  .way { display: flex; gap: 3px; margin: var(--s2) 0 var(--s1); }
+  /* What nobody saw stays empty, with a border that can be seen; where it is now is on the sun, with one too. */
+  .way i { flex: 1; height: 14px; box-shadow: inset 0 0 0 1px var(--edge); }
+  .way .seen { background: var(--ink); box-shadow: none; }
+  .way .now { background: var(--sun); box-shadow: inset 0 0 0 var(--size-stroke) var(--ink); }
+  details { margin-top: var(--s1); }
+  summary { display: flex; align-items: center; min-height: var(--size-tap); cursor: pointer; font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; }
+  .long summary { font-weight: inherit; }
+  .long[open] summary { color: var(--soft); }
+  ol { margin: 0; padding: 0; list-style: none; }
+  ol li { display: grid; grid-template-columns: 8.5rem 1fr; gap: var(--s2); padding: var(--s1) 0; font-size: var(--small); }
+  time { font-variant-numeric: tabular-nums; }
+  ol time { color: var(--soft); }
+  .lines { font-size: var(--small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .talk { margin: 0; padding: 0; list-style: none; }
+  .talk li { padding: var(--s2) 0; border-top: 1px solid var(--line); }
+  .talk li:first-child { border-top: 0; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
+  .foot p { flex-basis: 100%; }
+  .done { flex: 0 0 100%; font-weight: var(--w-strong); }
+  .done:empty { display: none; }
+  .says { flex: 1; min-width: 0; display: grid; gap: var(--s1); }
+  .says label { font-weight: var(--w-strong); }
+  .says textarea { width: 100%; padding: 10px 12px; border: var(--size-stroke) solid var(--ink); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; resize: vertical; }
+  .says p { color: var(--soft); font-size: var(--small); }
+  .says div { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+</style>

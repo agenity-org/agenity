@@ -16,6 +16,8 @@
   import Icon from '../Icon.svelte';
   import PhoneTabs from './PhoneTabs.svelte';
   import PastBar from '../state/PastBar.svelte';
+  import TicketSheet from '../board/TicketSheet.svelte';
+  import { closeTicket, ticket } from '../../lib/ticket.svelte.js';
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsAloud from './WsAloud.svelte';
@@ -436,6 +438,7 @@
       </div>
     {/if}
 
+    {#if ticket.now}{#key `${ticket.now.project} ${ticket.now.number}`}<TicketSheet {...ticket.now} title={ticket.title} onclose={closeTicket} />{/key}{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
     {#if asksOnto() && live.sessions.some((s) => s.name === asksOnto())}
       <ContinueWith session={live.sessions.find((s) => s.name === asksOnto())} onclose={(words) => { askOnto(); if (words) { flash(words); refresh(); } }} />

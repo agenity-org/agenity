@@ -37,6 +37,7 @@ type Card struct {
 
 // Table is the board of a project.
 type Table struct {
+	Repo    string       `json:"repo"`
 	Server  string       `json:"server"`
 	AsOf    time.Time    `json:"as_of,omitzero"`  // when its Git server showed the tickets last
 	Said    string       `json:"error,omitempty"` // why it did not since then
@@ -66,7 +67,7 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 	case is.AsOf.IsZero() && is.Said != "":
 		return Table{}, Refusal{http.StatusUnprocessableEntity, is.Said}
 	}
-	t := Table{Server: b.Server, AsOf: is.AsOf, Said: is.Said, Cards: []Card{}}
+	t := Table{Repo: runtime.RepoAddress(repo), Server: b.Server, AsOf: is.AsOf, Said: is.Said, Cards: []Card{}}
 	known, holders := s.standing(repo), s.holders(runtime.RepoAddress(repo))
 	tickets := make([]ledger.Ticket, 0, len(is.Issues))
 	for _, i := range is.Issues {

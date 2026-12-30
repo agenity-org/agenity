@@ -10,7 +10,8 @@
   import Raci from './Raci.svelte';
   import Hero from '../state/Hero.svelte';
   import Charts from './Charts.svelte';
-  import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
+  import Board from '../board/Board.svelte';
+  import { openTicket } from '../../lib/ticket.svelte.js';
   import TeamTranscript from '../TeamTranscript.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
@@ -78,7 +79,7 @@
     try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
   }
   const works = $derived(place < 0 ? [] : ticketsAt(course, place).filter((t) => t.place === 'work'));
-  function shows(number) { part = 'board'; want({ agent: first?.name, repo: first?.repo_url, ticket: number }); }
+  function shows(number) { if (!isPast()) return openTicket({ project: team, number }); part = 'board'; want({ agent: first?.name, repo: first?.repo_url, ticket: number }); }
   const busy = $derived(sessions.filter((s) => atWork(s) && who?.who.some((w) => w.name === s.name)).length);
   const lead = $derived(sessions.find((s) => s.name === who?.lead));
   const first = $derived(lead || sessions.find((s) => s.team === team && s.repo_url));
@@ -152,7 +153,7 @@
           {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.</p>{/if}
         {:else if !error}<p role="status">Loading…</p>{/if}
       {:else if part === 'board'}
-        {#if first?.repo_url}<WidgetKanban agent={first} {sessions} {team} titled={false} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
+        {#if first?.repo_url}<Board repo={first.repo_url} project={team} title="" onopen={(card) => openTicket({ project: team, number: card.number }, card.title)} />{:else}<p class="hint pad">This project is not on GitHub, GitLab or another Git server, so it has no board.</p>{/if}
       {:else if part === 'charts'}
         <Charts {team} agents={data?.agents ?? []} />
       {:else if part === 'room'}

@@ -36,13 +36,13 @@
   <div class="board" class:hides={!course} bind:this={board}>
     {#each columns as c (c.name)}
       <section class="col" aria-label={c.name}>
-        <h3>{c.name} <span class="many">{w.number(c.cards.length)}</span></h3>
+        <h3>{c.name} <span class="many">{w.number(c.cards.reduce((sum, t) => sum + t.points, 0))}</span></h3>
         <div class="cards">
           {#each shown(c.cards) as t (t.number)}
             <article class="card" class:meant={t.number === meant} data-ticket={t.number}>
               <h4>{t.title || `Ticket ${t.number}`}</h4>
-              <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'built'}<span class="strong">{w.notProven}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
-              {#if t.place !== 'ready' && t.place !== 'parked'}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
+              <p><span>#{t.number}</span><span>{w.size(t)}</span>{#if t.place === 'review'}<span class="strong">{w.handedIn}</span>{/if}{#if t.back}<span class="strong">{w.cameBack(t.back)}</span>{/if}</p>
+              {#if !['wishes', 'ready', 'parked'].includes(t.place)}<p>{w.since(t.name ? (t.model ? `${t.name}, ${t.model}` : t.name) : '', seen() - sinceWhen(course, t, place))}</p>{/if}
             </article>
           {:else}<p class="none">{w.nothingHere}</p>{/each}
           {#if c.cards.length > MOST}<p class="none">{w.others(c.cards.length - shown(c.cards).length)}</p>{/if}

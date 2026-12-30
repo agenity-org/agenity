@@ -12,7 +12,8 @@ type Hand struct {
 	Built bool      `json:"built,omitempty"` // they, or a part of it: they do not prove it
 	Since time.Time `json:"since"`
 	Until time.Time `json:"until"`
-	Uses  []Use     `json:"uses,omitempty"` // none when nobody knows what they used
+	Uses  []Use     `json:"uses,omitempty"`   // none when nobody knows what they used
+	All   int64     `json:"tokens,omitempty"` // of these, in and out, as the costs count them
 }
 
 // Use is what somebody has used for one activity. Calls, In and Cached are as in Data.
@@ -70,6 +71,7 @@ func Hands(events []Event, ticket int) (all []Hand) {
 			}
 			t, d := &h.Uses[i].Tokens, e.Data
 			*t = Tokens{t.Calls + d.Calls, t.In + d.In, t.Cached + d.Cached, t.Out + d.Out}
+			h.All += d.In + d.Out
 		}
 	}
 	return all

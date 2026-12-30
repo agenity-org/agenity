@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -39,7 +40,7 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, table)
+	writePacked(w, r, table)
 }
 
 // kanbanMove puts a ticket into another column for the person, who has the last word: what they put
@@ -96,19 +97,35 @@ func columnOfLabel(label string) string {
 	return ledger.Ready
 }
 
-// teamTicket answers GET /api/v1/teams/{name}/tickets/{number} with all that there is to say about
-// one ticket, see board.Sheet. It goes by the name of a project that is here, and the address of its
-// repository comes from the agents that work in it. Nobody can name another one: this is open to
-// phones, and whoever finds one must not read all that the connected account can reach.
-func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
+// ticketNamed is the ticket that /api/v1/teams/{name}/tickets/{number} names. It goes by the name of
+// a project that is here, and the address of its repository comes from the agents that work in it;
+// ?agent= says of which one, for agents without a project can have several. Nobody can name another
+// repository: this is open to phones, and whoever finds one must not read all that the connected
+// account can reach.
+func (s *Server) ticketNamed(w http.ResponseWriter, r *http.Request) (repo string, number int) {
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || number < 1 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "A ticket has a number."})
-		return
+		return "", 0
 	}
-	repo, _ := s.repoOf(r.PathValue("name"))
+	repo, names := s.repoOf(r.PathValue("name"))
+	if agent := r.URL.Query().Get("agent"); slices.Contains(names, agent) {
+		is, _ := s.rt.Standing(agent)
+		repo = s.rt.TicketRepo(is)
+	} else if agent != "" {
+		repo = ""
+	}
 	if repo == "" {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no project with this name here, or it is at no Git server."})
+	}
+	return repo, number
+}
+
+// teamTicket answers GET /api/v1/teams/{name}/tickets/{number} with all that there is to say about
+// one ticket, see board.Sheet.
+func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
+	repo, number := s.ticketNamed(w, r)
+	if repo == "" {
 		return
 	}
 	sheet, err := s.Scribe.Sheet(r.Context(), repo, number)
@@ -116,14 +133,34 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 		boardSays(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sheet)
+	answer := struct {
+		board.Sheet
+		Models map[string]string `json:"models"` // what a person reads for each
+	}{sheet, map[string]string{}}
+	name := func(by ledger.By) {
+		if by.Model != "" {
+			answer.Models[by.Model] = runtime.ShownModel(by.Model)
+		}
+	}
+	for _, h := range sheet.Hands {
+		name(h.By)
+	}
+	for _, p := range sheet.Proofs {
+		name(p.By)
+	}
+	writePacked(w, r, answer)
 }
 
-// proofPicture answers GET /api/v1/kanban/picture?id=<proof> with the picture that somebody showed.
-// An agent has made the file, so a browser is told that it is a picture and nothing else.
+// proofPicture answers GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof} with the picture
+// that somebody showed. An agent has made the file, so a browser is told that it is a picture and
+// nothing else.
 func (s *Server) proofPicture(w http.ResponseWriter, r *http.Request) {
-	picture, err := s.Scribe.Picture(r.URL.Query().Get("id"))
-	if r.Method != http.MethodGet || err != nil || !runtime.IsPicture(picture) {
+	repo, number := s.ticketNamed(w, r)
+	if repo == "" {
+		return
+	}
+	picture, err := s.Scribe.Picture(r.Context(), repo, number, r.PathValue("proof"))
+	if err != nil || !runtime.IsPicture(picture) {
 		http.NotFound(w, r)
 		return
 	}

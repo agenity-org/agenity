@@ -131,6 +131,7 @@ func (s *Server) ForPhones() http.Handler {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", s.teamTicket)
+	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	mux.HandleFunc("GET /api/v1/events/stream", s.eventsStream)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)

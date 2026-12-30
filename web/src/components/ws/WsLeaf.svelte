@@ -4,7 +4,9 @@
   collapse, maximize, close), which also opens with a right click on the head.
 -->
 <script>
-  import WidgetKanban from '../v08/widgets/WidgetKanban.svelte';
+  import Board from '../board/Board.svelte';
+  import { nameOf } from '../../lib/board.svelte.js';
+  import { openTicket } from '../../lib/ticket.svelte.js';
   import WidgetMCPLog from '../v08/widgets/WidgetMCPLog.svelte';
   import TeamTranscript from '../TeamTranscript.svelte';
   import Chat from '../chat/Chat.svelte';
@@ -323,7 +325,9 @@
       <div class="full-host"><ProjectPage {sessions} {teams} {onpickagent} /></div>
     {:else if node.widget === 'kanban'}
       {#if hasRepo(kanbanAgent)}
-        <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
+        {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
+        {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
+        <div class="widget-host"><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></div>
       {:else}
         <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}

@@ -339,9 +339,17 @@ func (s *Scribe) hang(id string, picture []byte) error {
 	return os.Rename(at+".new", at)
 }
 
-// Picture is what was seen at a proof, by the ID of its event in the log.
-func (s *Scribe) Picture(id string) ([]byte, error) {
+// Picture is what was seen at a proof of this ticket, by the ID of its event in the log.
+func (s *Scribe) Picture(ctx context.Context, repo string, number int, id string) ([]byte, error) {
 	if s == nil || id == "" || id != filepath.Base(id) || !filepath.IsLocal(id) {
+		return nil, os.ErrNotExist
+	}
+	project := runtime.RepoAddress(repo)
+	log, err := s.events(ctx, project, s.of(project))
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(log, func(e ledger.Event) bool { return e.ID == id && e.Ticket == number }) {
 		return nil, os.ErrNotExist
 	}
 	return os.ReadFile(filepath.Join(s.stateDir, picturesIn, id))
