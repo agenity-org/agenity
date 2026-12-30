@@ -116,6 +116,26 @@ test('on a phone the five places are below, and More holds the others', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('nothing moves in the list at the left when Talk comes and goes, and a choice of a project is as wide as its name', async ({ page }) => {
+  api.sessions.push(agent('cem', { team: 'blog', plan: { goal: 'A blog' } }));
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await open(page);
+  const where = () => page.locator('nav.rail > a').evaluateAll((all) => Object.fromEntries(all.map((a) => [a.textContent!.trim(), a.getBoundingClientRect().top]).filter(([n]) => ['Home', 'State', 'Board', 'Team', 'Library'].includes(n as string))));
+  const before = await where();
+  expect(Object.keys(before)).toHaveLength(5);
+  await expect(place(page, 'Talk')).toHaveCount(0);
+  await go(page, 'Team');
+  await content(page).getByRole('link', { name: 'Side by side' }).click();
+  await expect(place(page, 'Talk')).toBeVisible();
+  expect(await where()).toEqual(before);
+  for (const to of ['#/board', '#/']) {
+    await page.goto(`${api.url}/app/?project=shop${to}`);
+    const choice = content(page).getByRole('combobox', { name: 'Project' });
+    await expect(choice).toBeVisible();
+    expect((await choice.boundingBox())!.width, to).toBeLessThan(110); // "All projects" needs 122
+  }
+});
+
 test('on a phone each of the five is one tap away from anywhere, and shows what it is for', async ({ page }) => {
   api.itself = { state: 'works' };
   api.tells('ann', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop'], at: new Date().toISOString() });

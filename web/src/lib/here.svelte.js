@@ -37,6 +37,9 @@ function look() {
   if (is.place !== 'ticket' || !began) project = of; // what lies below a ticket stays as it was
 }
 
+/** A tap that wants the link here, and not beside or as a file. */
+export const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
+
 /** Goes to a place: go(to('agent', 'tester')). replace: the way back does not lead through where one is now. */
 export function go(address, { replace = false } = {}) {
   if (address === location.hash) return;

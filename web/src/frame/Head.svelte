@@ -42,7 +42,7 @@
   @media (hover: hover) { .back:hover span { text-decoration: underline; text-underline-offset: 3px; } }
   .project { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: min(18rem, 60vw); }
   .project :global(.icon) { position: absolute; inset-inline-end: 10px; pointer-events: none; }
-  select { appearance: none; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 34px 0 12px; border: 1px solid var(--edge); border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--w-strong); text-overflow: ellipsis; cursor: pointer; }
+  select { appearance: none; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 34px 0 12px; border: 1px solid var(--edge); border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--w-strong); text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
   select option { background: var(--ground); color: var(--ink); }
   .only { color: var(--soft); overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: auto; }

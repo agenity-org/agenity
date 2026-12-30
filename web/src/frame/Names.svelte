@@ -11,7 +11,7 @@
 <script>
   import Icon from '../components/Icon.svelte';
   import Badge from '../parts/Badge.svelte';
-  import { here, to } from '../lib/here.svelte.js';
+  import { here, plain, to } from '../lib/here.svelte.js';
   import { choose, project } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import { newWork } from './does.svelte.js';
@@ -26,11 +26,12 @@
     { id: 'home', icon: 'home', to: to('home') },
     ...(phone ? [] : [{ id: 'state', icon: 'state', to: to('state') }]),
     { id: 'board', icon: 'board', to: to('board') },
-    ...(phone || talk || here.lit === 'talk' ? [{ id: 'talk', icon: phone ? 'wave' : 'chat', to: phone && !again.talk ? to('talk', lastTalk()) : to('talk') }] : []),
+    ...(phone ? [{ id: 'talk', icon: 'wave', to: again.talk ? to('talk') : to('talk', lastTalk()) }] : []),
     { id: 'team', icon: 'agents', to: phone && !again.team && lastAgent() ? to('agent', lastAgent()) : to('team') },
     { id: 'library', icon: 'library', to: to('library') },
+    // At the left it comes last: the five stay where they are when it comes and goes.
+    ...(!phone && (talk || here.lit === 'talk') ? [{ id: 'talk', icon: 'chat', to: to('talk') }] : []),
   ]);
-  const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
   // Its address differs behind the "?", and to follow that as a link would load the page again.
   function toProject(e, name) { if (plain(e)) { e.preventDefault(); choose(name); } }
   const ofProject = (name) => { const url = new URL(location.href); url.searchParams.set('project', name); return url.search + (location.hash || '#/'); };

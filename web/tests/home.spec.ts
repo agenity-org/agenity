@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { bar, go, place, show } from './page';
+import { ticket } from './tickets';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -97,7 +98,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     const works = part(page, /^At work/).getByRole('listitem');
     await expect(works).toContainText('bob');
     await expect(works).toContainText('Kimi K3.1 Pro');
-    await expect(works.getByRole('link', { name: '#12 The order page' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/12');
+    await expect(works.getByRole('link', { name: '#12 The order page' })).toHaveAttribute('href', '/app/?project=shop#/ticket/12');
     await expect(works).toContainText('The page is there, and I check it on a small phone. · 4 minutes ago');
     await expect(part(page, /^New since/).getByRole('listitem')).toHaveText([/^\s*Decided: Prices are shown with tax\..*Take back/s, /^\s*Finished: The menu is online\..*#11/s, /^\s*Done: The list of cakes.*#9/s]);
     await expect.poll(() => api.visits).toEqual(['shop']);
@@ -481,6 +482,31 @@ test('Home waits for a slow daemon, and says that', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('slow.png') });
   await expect(cards(page)).toHaveCount(1, { timeout: 10_000 });
   await expect(home(page).getByRole('status')).toHaveCount(0);
+});
+
+test('a ticket on Home opens over it, also over that of all projects, and the way back leads there', async ({ page }) => {
+  api.sessions = [...api.sessions, agent('cem', { team: 'blog', plan: { goal: 'y' } }), agent('dee', { team: '' })].map((s: any) => ({ ...s, repo_url: 'https://git.example.org/ada/shop' }));
+  api.board = { server: 'Gitea', cards: [ticket(12, 'The order page', 'work'), ticket(9, 'The list of cakes', 'proven'), ticket(3, 'A note', 'work')] };
+  api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'ticket', team: 'shop', text: 'The list of cakes', at: ago(200), ticket: { number: 9, title: 'The list of cakes', url: 'https://git.example.org/ada/shop/issues/9' } }];
+  await open(page);
+  await expect(page.getByTestId('home-project')).toHaveCount(2);
+  const says = home(page).getByRole('combobox', { name: 'Project' }), sheet = (name: string) => page.getByRole('dialog', { name });
+  await expect(says).toHaveValue('/');
+  await home(page).getByRole('link', { name: '#12 The order page' }).click();
+  await expect(sheet('The order page')).toBeVisible();
+  await expect(sheet('The order page').getByRole('link', { name: 'Open it at Gitea' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/12');
+  await expect(page).toHaveURL(/\?project=shop#\/ticket\/12$/);
+  await page.keyboard.press('Escape');
+  await expect(sheet('The order page')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/#\/$/);
+  await expect(says, 'it is still the Home of all projects').toHaveValue('/');
+  // What is new without somebody who told it, too; and a project of its own stays as well.
+  await page.goto(api.url + '/app/?project=shop#/');
+  await part(page, /^New since/).getByRole('link', { name: /The list of cakes/ }).click();
+  await expect(sheet('The list of cakes')).toBeVisible();
+  await page.goBack();
+  await expect(sheet('The list of cakes')).toHaveCount(0);
+  await expect(says).toHaveValue('shop');
 });
 
 test('a Git server that is silent and a project without a ticket are said', async ({ page }, info) => {
