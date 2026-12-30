@@ -292,13 +292,18 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 
 // next is the subscription that an agent of from hands over to, "" when none has room. One
 // that is about as full itself is none. One of the same maker comes first: the same model goes
-// on there. At another maker there has to be a model for this work.
+// on there, but for a maker that does not want it (register.Plan.Alone). At another one there has
+// to be a model for this work.
 func (r *Runtime) next(all []room, from string, lead bool) string {
 	if byItself(all, from) {
 		return ""
 	}
 	maker := roomOf(all, from).maker
+	of, _ := register.Current().Provider(maker)
 	for _, same := range []bool{true, false} {
+		if same && of.Plan != nil && of.Plan.Alone {
+			continue
+		}
 		for _, s := range all {
 			if s.id != from && s.works && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) &&
 				(s.maker == maker) == same && (same || s.able.runs(lead).Program != "") {
@@ -358,7 +363,7 @@ func (r *Runtime) otherMaker(d *desired) (PlannedAgent, bool) {
 		}
 		for _, s := range c.Providers {
 			p, _ := register.Current().Provider(s.ID)
-			if c.Programs[i].Providers[s.ID] == register.Own && p.Env == "" && c.Programs[i].takes([]ProviderChoice{s}, a.Model) == nil {
+			if c.Programs[i].Providers[s.ID] == register.Own && p.Env == "" && p.Plan == nil && c.Programs[i].takes([]ProviderChoice{s}, a.Model) == nil {
 				return a, true
 			}
 		}

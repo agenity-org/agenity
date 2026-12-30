@@ -106,7 +106,8 @@ func (s *Server) setupNow() (v setupView, err error) {
 
 	v.Subscriptions.Accounts = []setupModels{}
 	ended := map[string]bool{}
-	for _, a := range s.rt.ClaudeAccounts() {
+	all, _ := s.rt.Subscriptions()
+	for _, a := range all {
 		ended[a.ID] = a.Ended
 	}
 	for _, p := range choices.Providers {

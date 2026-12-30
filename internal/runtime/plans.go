@@ -21,7 +21,7 @@ import (
 // an agent on one has its account where an agent on Claude has it (ClaudeAccount), and each has
 // a meter. Only who reads the meter differs. Claude Code says it to its status line
 // (shift_meter.go); the others Agenity asks, with the key of the plan, at the address that the
-// register names.
+// register names, or the program that signs in to it (codex.go).
 
 const (
 	askEvery = 5 * time.Minute
@@ -65,6 +65,12 @@ func (r *Runtime) planAccounts() (all []planAccount) {
 		if p.Plan == nil {
 			continue
 		}
+		if p.Account == codexSigns.kind {
+			for _, a := range r.chatGPTAccounts() {
+				all = append(all, planAccount{a, p})
+			}
+			continue
+		}
 		if keyOfInstallation(p.Account) != "" {
 			all = append(all, planAccount{ClaudeAccount{ID: ofInstallation(p.Account), Label: p.Name, Plan: p.Name}, p})
 		}
@@ -77,9 +83,15 @@ func (r *Runtime) planAccounts() (all []planAccount) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range all {
-		_, all[i].Ended = r.shifts.plans.refused[all[i].ID]
+		_, refused := r.shifts.plans.refused[all[i].ID]
+		all[i].Ended = all[i].Ended || refused
 	}
 	return all
+}
+
+// planAccountsOf are those of one source.
+func (r *Runtime) planAccountsOf(source string) []planAccount {
+	return slices.DeleteFunc(r.planAccounts(), func(a planAccount) bool { return a.of.ID != source })
 }
 
 func (r *Runtime) planByAccount(account string) (planAccount, bool) {
@@ -103,13 +115,27 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 	if !found || register.IsClaude(spec.AgentSlug) {
 		return nil
 	}
-	s, ok := sourceOf(program, cmp.Or(r.modelOf(program, *spec), r.firstModel(program)))
-	if !ok || s.provider.Plan == nil {
-		return nil
+	source, own := ownPlan(program)
+	if !own {
+		s, ok := sourceOf(program, cmp.Or(r.modelOf(program, *spec), r.firstModel(program)))
+		if source = s.provider; !ok || source.Plan == nil {
+			return nil
+		}
 	}
-	all := slices.DeleteFunc(r.rooms(time.Now()), func(one room) bool { return one.maker != s.provider.ID })
-	if len(all) == 0 {
+	all := slices.DeleteFunc(r.rooms(time.Now()), func(one room) bool { return one.maker != source.ID })
+	if len(all) == 0 && own {
+		return fmt.Errorf("no %s is signed in. Connect it in the settings, under Accounts", source.Name)
+	} else if len(all) == 0 {
 		return nil // its key comes another way, and nobody can ask how full it is
+	}
+	if source.Plan.Alone { // who starts it says on which one, and else it is the first: a full one is no reason for the next
+		r.mu.Lock()
+		one := cmp.Or(spec.storedAccount(), r.accountAboveLocked(spec, signerFor(spec.AgentSlug)))
+		r.mu.Unlock()
+		if !slices.ContainsFunc(all, func(s room) bool { return s.id == one }) {
+			one = r.planAccountsOf(source.ID)[0].ID
+		}
+		all = slices.DeleteFunc(all, func(s room) bool { return s.id != one })
 	}
 	lead := spec.Goal != "" || Leads(spec.Role)
 	i := slices.IndexFunc(all, func(one room) bool { return one.id == spec.storedAccount() })
@@ -121,10 +147,13 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 		if !all[0].reset.IsZero() {
 			when = fmt.Sprintf(". It is fresh again at %s", all[0].reset.UTC().Format(freshAgain))
 		}
-		return fmt.Errorf("%s has no room for another agent now%s. Take a model of another source, or wait. %s", s.provider.Name, when, thenItGoesOn)
+		return fmt.Errorf("%s has no room for another agent now%s. Take a model of another source, or wait. %s", source.Name, when, thenItGoesOn)
 	}
 	spec.plan = all[max(i, 0)].id
 	spec.ClaudeTokenID = spec.plan // the key that the gate takes, see ModelFor
+	if own && !r.signInOf(spec.plan, true).signedIn {
+		return signInNeeded{r.accountName(spec.plan), signerFor(spec.AgentSlug)}
+	}
 	return nil
 }
 
@@ -160,8 +189,9 @@ func (r *Runtime) whoIsAble(plans []planAccount) func(maker string, told bool) a
 			if s.ID != maker && !(claude && s.Account == claudeAccountKind) {
 				continue
 			}
+			_, own := s.Offers[register.Own]
 			for _, p := range set.Programs {
-				if via := register.Fits(p, s); via == "" || p.Hidden || (via == register.Own) != claude || !r.installed(p) {
+				if via := register.Fits(p, s); via == "" || p.Hidden || (via == register.Own) != own || !r.installed(p) {
 					continue
 				}
 				return able{ableOn(p, s, true, told), ableOn(p, s, false, told)}
@@ -269,7 +299,15 @@ func (r *Runtime) PlanIsFull(agent string) {
 	}
 	r.mu.Unlock()
 	if account != "" {
-		r.askPlan(account, time.Now(), true)
+		r.askPlan(account, time.Now(), askSoon/4, true) // many calls can fail at once
+	}
+}
+
+// silent is said of an agent that does not take its messages. Its plan can be full, or its
+// sign-in has ended, and a person should not have to wait for the next look to read that.
+func (r *Runtime) silent(account string) {
+	if account != "" {
+		r.askPlan(account, time.Now(), askSoon, false)
 	}
 }
 
@@ -288,25 +326,22 @@ func (r *Runtime) askPlans(now time.Time, on map[string][]string) {
 	}
 	r.mu.Unlock()
 	for account := range due {
-		r.askPlan(account, now, false)
+		r.askPlan(account, now, askEvery, false)
 	}
 }
 
 // askPlan asks about a plan when it is time for that, and waits for nobody: what the answer
-// brings counts from the next look on. refuses says that its maker has just refused a call.
-func (r *Runtime) askPlan(account string, now time.Time, refuses bool) {
+// brings counts from the next look on. It was not asked for so long then as wait says, or for
+// less when it is nearly full. refuses says that its maker has just refused a call.
+func (r *Runtime) askPlan(account string, now time.Time, wait time.Duration, refuses bool) {
 	a, is := r.planByAccount(account)
 	if !is {
 		return
 	}
 	r.mu.Lock()
 	r.shifts.plans.begin()
-	wait := askEvery
 	if used, _, _ := r.shifts.meterOf(account).used(now); used >= soonFrom {
-		wait = askSoon
-	}
-	if refuses {
-		wait = askSoon / 4 // many calls can fail at once
+		wait = min(wait, askSoon)
 	}
 	due := now.Sub(r.shifts.plans.asked[account]) >= wait
 	if due {
@@ -328,7 +363,13 @@ func (r *Runtime) askNow(a planAccount, now time.Time, refuses bool) {
 	if ask == nil {
 		ask = askMaker
 	}
-	all, err := ask(*a.of.Plan, r.keyFor(a.of.Account, a.ID))
+	var all []limits.Limit
+	var err error
+	if SignsIn(a.of.Account) {
+		all, err = r.limitsOf(a.ID)
+	} else {
+		all, err = ask(*a.of.Plan, r.keyFor(a.of.Account, a.ID))
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.tookLocked(a, now, all, err, refuses)
@@ -392,7 +433,7 @@ func (r *Runtime) TakesPlan(kind, key string) error {
 		ask = askMaker
 	}
 	for _, p := range register.Current().Providers {
-		if p.Account != kind || p.Plan == nil {
+		if p.Account != kind || p.Plan == nil || SignsIn(kind) {
 			continue
 		}
 		if _, err := ask(*p.Plan, strings.TrimSpace(key)); errors.Is(err, limits.ErrRefused) {

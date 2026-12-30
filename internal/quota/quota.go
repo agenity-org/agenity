@@ -38,6 +38,34 @@ const (
 // Forms are all of them.
 var Forms = map[string]func([]byte) ([]Limit, error){GLM: glm, Kimi: kimi}
 
+// OfCodex reads what Codex, the program of OpenAI, says about its ChatGPT subscription. It is
+// asked itself, and not at an address.
+func OfCodex(answer []byte) ([]Limit, error) {
+	type one struct {
+		UsedPercent        float64
+		WindowDurationMins int64
+		ResetsAt           int64 // in seconds
+	}
+	var a struct {
+		RateLimits struct{ Primary, Secondary *one }
+	}
+	if err := json.Unmarshal(answer, &a); err != nil {
+		return nil, errors.New("Codex says how full it is in a form that nobody here knows")
+	}
+	var all []Limit
+	for _, l := range []*one{a.RateLimits.Primary, a.RateLimits.Secondary} {
+		if l == nil || l.WindowDurationMins <= 0 {
+			continue
+		}
+		limit := Limit{Window: time.Duration(l.WindowDurationMins) * time.Minute, Used: min(max(l.UsedPercent, 0), 100)}
+		if l.ResetsAt > 0 {
+			limit.Reset = time.Unix(l.ResetsAt, 0)
+		}
+		all = append(all, limit)
+	}
+	return all, nil
+}
+
 // ErrRefused says that the maker does not accept the key.
 var ErrRefused = errors.New("the maker of the plan does not accept its key")
 

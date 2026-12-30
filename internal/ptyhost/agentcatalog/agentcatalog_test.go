@@ -27,7 +27,7 @@ import (
 // (chepherd-native free-tier MCP mesh agent) and tool-coder (lean-coder's
 // native-function-calling sibling).
 var realAgentSlugs = []string{
-	"aider", "claude-code", "copilot", "cursor-agent",
+	"aider", "claude-code", "codex", "copilot", "cursor-agent",
 	"gemini-cli", "lean-coder", "little-coder", "opencode", "qwen-code",
 	"tool-coder",
 }

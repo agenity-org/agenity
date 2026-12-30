@@ -76,7 +76,8 @@ var answering sync.Map
 type underWay struct {
 	sync.Mutex        // two that answer at a time would press keys for each other
 	gateway    bool   // the agent may use its ANTHROPIC_API_KEY
-	words      string // of a program that asks nothing: what it shows when it takes messages
+	words      string // of another program: what it shows when it takes messages
+	asks       string // what it shows before when it waits for Enter, see register.Program.Asks
 	// begins is closed when the program of the agent starts, after what comes before it in the
 	// same terminal. It is nil when nothing does.
 	begins <-chan struct{}
@@ -102,7 +103,7 @@ func AnswerFirstQuestions(sess *session.Session) bool {
 		}
 	}
 	if one.words != "" {
-		return waitForWords(sess, one.words, longestLoad)
+		return waitForWords(sess, one.words, one.asks, longestLoad)
 	}
 	if !answerFirstQuestions(sess, sess.ID, one.gateway) {
 		return false
@@ -123,14 +124,22 @@ func readyWords(p register.Program, s modelSource) string {
 }
 
 // waitForWords returns true when the words stand on a line of the screen, or after most, and
-// false when the session has ended. The spaces between them do not count.
-func waitForWords(t terminal, words string, most time.Duration) bool {
-	words = squeeze(words)
+// false when the session has ended. The spaces between them do not count. While asks stands
+// there it presses Enter, again when that did nothing: a program may not listen at once.
+func waitForWords(t terminal, words, asks string, most time.Duration) bool {
+	words, asks = squeeze(words), squeeze(asks)
+	var pressed time.Time
 	for end := time.Now().Add(most); ; {
-		if slices.ContainsFunc(screen(t.RingSnapshot(), t.Rows()), func(line string) bool {
-			return strings.Contains(squeeze(line), words)
-		}) || time.Now().After(end) {
+		lines := screen(t.RingSnapshot(), t.Rows())
+		shows := func(what string) bool {
+			return slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(squeeze(line), what) })
+		}
+		if shows(words) || time.Now().After(end) {
 			return true
+		}
+		if asks != "" && time.Since(pressed) > redrawTime && shows(asks) {
+			_, _ = t.Inject([]byte("\r"))
+			pressed = time.Now()
 		}
 		select {
 		case <-t.Done():
@@ -387,10 +396,12 @@ const widest = 2000
 // without colours and without the spaces around them. claude-code draws only what
 // changes: a letter that is already in its place is not printed again. So the text
 // must be put where it belongs before anybody can read it. The codes are the ones
-// that claude-code and OpenCode use.
+// that claude-code, OpenCode and Codex use. Codex keeps its input at the bottom and lets
+// only the lines above it roll.
 func screen(raw []byte, rows int) []string {
 	last := max(rows, 1) - 1
 	lines, row, col := make([][]rune, last+1), 0, 0
+	top, bottom := 0, last // the lines that roll
 	for text := string(raw); text != ""; {
 		if text[0] == 0x1b {
 			m := escape.FindStringSubmatch(text)
@@ -399,11 +410,28 @@ func screen(raw []byte, rows int) []string {
 			}
 			text = text[len(m[0]):]
 			if m[1] == "?1049" && m[2] == "h" { // a program that takes the whole screen begins with an empty one
-				lines, row, col = make([][]rune, last+1), 0, 0
+				lines, row, col, top, bottom = make([][]rune, last+1), 0, 0, 0, last
+				continue
+			}
+			if m[0] == "\x1bM" { // up by one line; at the top the others go down
+				if row == top {
+					copy(lines[top+1:bottom+1], lines[top:bottom])
+					lines[top] = nil
+				} else {
+					row = max(row-1, 0)
+				}
 				continue
 			}
 			first, second, two := strings.Cut(m[1], ";")
 			n, err := strconv.Atoi(first)
+			if m[2] == "r" {
+				to, _ := strconv.Atoi(second)
+				if top, bottom = max(n, 1)-1, min(to, last+1)-1; to == 0 || top >= bottom {
+					top, bottom = 0, last
+				}
+				row, col = 0, 0
+				continue
+			}
 			if err != nil && m[1] != "" || two && m[2] != "H" {
 				continue // a mode, or a colour: nothing moves
 			}
@@ -422,9 +450,12 @@ func screen(raw []byte, rows int) []string {
 			case "H":
 				to, _ := strconv.Atoi(second)
 				row, col = min(by-1, last), min(max(to, 1), widest)-1
-			case "J":
-				if n == 2 {
-					lines = make([][]rune, last+1)
+			case "J": // all from here on, or everything
+				if n == 0 {
+					lines[row] = lines[row][:min(col, len(lines[row]))]
+					clear(lines[row+1:])
+				} else if n == 2 {
+					clear(lines)
 				}
 			case "K": // the line from here on, or all of it
 				if n == 0 {
@@ -440,10 +471,11 @@ func screen(raw []byte, rows int) []string {
 		switch {
 		case c == '\r':
 			col = 0
-		case c == '\n' && row < last:
-			row++
+		case c == '\n' && row == bottom:
+			copy(lines[top:bottom], lines[top+1:bottom+1])
+			lines[bottom] = nil
 		case c == '\n':
-			lines = append(lines[1:], nil)
+			row = min(row+1, last)
 		case c >= ' ' && col < widest:
 			for len(lines[row]) <= col {
 				lines[row] = append(lines[row], ' ')

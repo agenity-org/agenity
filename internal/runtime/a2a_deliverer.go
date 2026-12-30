@@ -205,7 +205,24 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// back begins its rounds then, and they may not type into an open question.
 	send := func() error {
 		sess.Tell()
-		return d.injectKnock(sess, info.AgentSlug, task.ID, from)
+		if err := d.injectKnock(sess, info.AgentSlug, task.ID, from); err != nil {
+			return err
+		}
+		// #79 — re-knock watchdog for non-claude CLIs. opencode/gemini-cli/
+		// qwen-code intermittently swallow a knock without calling get_task:
+		// observed live 2026-06-21 (opencode/Groq) — 5 knocks delivered, only
+		// the first produced a get_task → the model emitted a malformed Groq
+		// tool-call (invalid_request_error, NOT retried by opencode's AI SDK
+		// since 400s are non-retryable) OR stacked the markers in the TUI input
+		// box mid-turn and stalled, leaving the task in "working" forever. A
+		// daemon-side re-knock recovers it: if get_task is still unseen after
+		// the delay AND the task is still "working", re-inject the marker once
+		// (bounded by CHEPHERD_REKNOCK_MAX). claude-code follows the bare marker
+		// reliably (it has the briefing pattern-detector), so it's excluded.
+		if info.AgentSlug != "" && !register.IsClaude(info.AgentSlug) {
+			go d.reKnockWatch(sess, info.AgentSlug, task.ID, from, info.ClaudeAccount)
+		}
+		return nil
 	}
 	waits, err := d.rt.afterStart(sess, task.ID, send, func() { d.neverSent(msg, task.ID) })
 	if err != nil {
@@ -213,20 +230,6 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		failed := d.failedTask(msg, err.Error())
 		d.persistTask(ctx, msg, failed, "message/send")
 		return failed, err
-	}
-	// #79 — re-knock watchdog for non-claude CLIs. opencode/gemini-cli/
-	// qwen-code intermittently swallow a knock without calling get_task:
-	// observed live 2026-06-21 (opencode/Groq) — 5 knocks delivered, only
-	// the first produced a get_task → the model emitted a malformed Groq
-	// tool-call (invalid_request_error, NOT retried by opencode's AI SDK
-	// since 400s are non-retryable) OR stacked the markers in the TUI input
-	// box mid-turn and stalled, leaving the task in "working" forever. A
-	// daemon-side re-knock recovers it: if get_task is still unseen after
-	// the delay AND the task is still "working", re-inject the marker once
-	// (bounded by CHEPHERD_REKNOCK_MAX). claude-code follows the bare marker
-	// reliably (it has the briefing pattern-detector), so it's excluded.
-	if info.AgentSlug != "" && !register.IsClaude(info.AgentSlug) {
-		go d.reKnockWatch(sess, info.AgentSlug, task.ID, from)
 	}
 	if waits { // only the sender hears it: by the time somebody reads the stored task it may be typed
 		task.Status.Message = statusText(waitsText)

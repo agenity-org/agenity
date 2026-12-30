@@ -1,9 +1,11 @@
 package runtime
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -16,8 +18,8 @@ import (
 // maybe on another device.
 const loginLimit = 15 * time.Minute
 
-// ClaudeLogin is a window in which a person signs in to an account: the terminal of Claude
-// Code's own command `claude auth login`. There is no shell behind it. When the command ends,
+// ClaudeLogin is a window in which a person signs in to an account: the terminal of the command
+// with which its program signs in, such as `claude auth login`. There is no shell behind it. When the command ends,
 // the window is over.
 type ClaudeLogin struct {
 	Session *session.Session
@@ -45,15 +47,24 @@ func (l *ClaudeLogin) End() {
 	<-l.over
 }
 
-// StartClaudeLogin opens the window for an account, or for a new one when account is "". A
-// second one for the same account ends the first.
+// StartClaudeLogin opens the window for an account of Claude, or for a new one when account is
+// "". See StartLogin.
 func (r *Runtime) StartClaudeLogin(account string) (*ClaudeLogin, error) {
+	return r.StartLogin(claudeAccountKind, account)
+}
+
+// StartLogin opens the window for an account, or for a new one of a kind of the registers when
+// account is "". A second one for the same account ends the first.
+func (r *Runtime) StartLogin(kind, account string) (*ClaudeLogin, error) {
 	if account != "" && !r.hasAccount(account) {
 		return nil, ErrNoSuchAccount
 	}
-	was := account
+	was, of := account, signerOf(account)
 	if account == "" {
-		account = "claude-" + uuid.NewString()[:8]
+		if of = signerOfKind(cmp.Or(kind, claudeAccountKind)); of == nil {
+			return nil, ErrNoSuchAccount
+		}
+		account = of.prefix + uuid.NewString()[:8]
 	}
 	// From here to the entry in logins one at a time: the next one ends this window first.
 	defer r.claude.window(account)()
@@ -72,8 +83,11 @@ func (r *Runtime) StartClaudeLogin(account string) (*ClaudeLogin, error) {
 	in, remove, err := r.foldersFor(account)
 	var s *session.Session
 	var stop func()
+	if err == nil && of == codexSigns { // it would sign out first what the link leads to
+		err = os.Remove(filepath.Join(in.home, of.folder, of.file))
+	}
 	if err == nil {
-		s, stop, err = r.startClaude(in, "auth", "login")
+		s, stop, err = r.startClaude(in, of.login...)
 	}
 	if err != nil {
 		remove()
@@ -100,17 +114,21 @@ func (r *Runtime) finishLogin(l *ClaudeLogin, in claudeFolders, stop, remove fun
 		ended = true
 	case <-l.stop:
 	case <-time.After(r.loginLimit):
-		fmt.Fprintf(os.Stderr, "[agenity] the window for a Claude sign-in ended: nobody signed in for %s\n", r.loginLimit)
+		fmt.Fprintf(os.Stderr, "[agenity] the window for a sign-in ended: nobody signed in for %s\n", r.loginLimit)
 	}
 	stop()
 	is := signInState{}
 	if ended && l.Session.ExitCode() == 0 {
+		var err error
+		if in.of == codexSigns {
+			err = in.takeSignIn()
+		}
 		done := r.claude.turn(l.Account)
 		r.claude.mu.Lock()
 		delete(r.claude.said, l.Account) // whoever that was
 		r.claude.mu.Unlock()
 		// In the same folders, because the address of the account is with the settings.
-		is = r.askState(l.Account, in, r.signInIsHere(l.Account))
+		is = r.askState(l.Account, in, errors.Join(err, r.signInIsHere(l.Account)))
 		done()
 	}
 	remove()
@@ -197,6 +215,10 @@ func (r *Runtime) signedIn(account string, person bool) {
 		r.claude.said[account] = is
 	}
 	r.claude.mu.Unlock()
+	if signerOf(account) == codexSigns {
+		r.tellCodex(account)
+		r.askPlan(account, time.Now(), askEvery, false)
+	}
 	for info, h := range r.halted() {
 		if info.ClaudeAccount == account && (person || h.Kind == HaltSignIn) {
 			r.typeTo(info.ID, claudeIsBack)

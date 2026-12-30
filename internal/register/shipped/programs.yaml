@@ -14,6 +14,23 @@ prompt_arg: --append-system-prompt
 ---
 version: agenity.org/v1
 kind: program
+id: codex
+name: Codex
+about: OpenAI's coding agent. It needs a ChatGPT subscription.
+adapter: codex
+# In its container, or as the person where there are none, it works without asking, as the
+# others do. The only hook is ours, internal/runtime/codex.go.
+command: {binary: /usr/local/bin/codex, args: [--dangerously-bypass-approvals-and-sandbox, --dangerously-bypass-hook-trust, --no-alt-screen]}
+speaks: [own]
+helpers: true
+sign_in: {from: chatgpt} # Codex keeps it itself
+model: {arg: --model}
+briefing: .codex/AGENTS.md
+asks: "› 1. Open restricted" # it leaves out what a repository would have it run
+ready: "← for agents" # at a restart its first lines have rolled away
+---
+version: agenity.org/v1
+kind: program
 id: opencode
 name: OpenCode
 about: An open coding agent for models of many makers, also with a plan such as those for GLM and Kimi.

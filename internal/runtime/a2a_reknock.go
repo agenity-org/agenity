@@ -102,7 +102,7 @@ func (d *A2ADeliverer) forgetTask(taskID string) {
 // then re-injects the knock if get_task is still unseen AND the task is
 // still "working", up to reKnockMax times. Cheap: one goroutine per
 // non-claude delivery, all blocked on a timer.
-func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from string) {
+func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from, account string) {
 	max := reKnockMax()
 	if max <= 0 {
 		d.forgetTask(taskID)
@@ -126,6 +126,9 @@ func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) 
 
 		fmt.Fprintf(os.Stderr, "[chepherd-reknock] %s: task %s got no get_task within %s — re-injecting knock (attempt %d/%d)\n",
 			agentSlug, taskID, delay, attempt, max)
+		if d.rt != nil {
+			d.rt.silent(account)
+		}
 		if err := d.injectKnock(sess, agentSlug, taskID, from); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-reknock] %s: re-inject failed for task %s: %v\n", agentSlug, taskID, err)
 			return

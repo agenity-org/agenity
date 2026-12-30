@@ -372,6 +372,28 @@ func TestScreenTakesAnotherSize(t *testing.T) {
 }
 
 // An agent can print what it likes, and a browser can send any size.
+// Codex 0.180.0 at its start: it clears the screen, rolls it down, and writes its first lines
+// into the part above its input.
+func TestScreenOfCodex(t *testing.T) {
+	raw := "\x1b[1;1H>_ OpenAI Codex\x1b[3;1H› Ask Codex to do anything\x1b[1;1H\x1b[J\x1b[1;6r\x1b[1;1H\x1bM\x1bM\x1b[r" +
+		"\x1b[1;4r\x1b[1;1H\r\n\x1b[K\r\n\x1b[K >_ OpenAI Codex\r\n\x1b[K /work\r\n\x1b[K  permissions: YOLO mode\x1b[r" +
+		"\x1b[5;1H› Ask Codex to do anything"
+	want := []string{"", ">_ OpenAI Codex", "/work", "permissions: YOLO mode", "› Ask Codex to do anything", ""}
+	if got := screen([]byte(raw), 6); !slices.Equal(got, want) {
+		t.Errorf("the first screen: %q", got)
+	}
+	raw += "\x1b[1;4r\x1b[4;1H\r\nMy answer\x1b[r"
+	want = []string{">_ OpenAI Codex", "/work", "permissions: YOLO mode", "My answer", "› Ask Codex to do anything", ""}
+	if got := screen([]byte(raw), 6); !slices.Equal(got, want) {
+		t.Errorf("after an answer: %q", got)
+	}
+	for _, rows := range []int{0, 1, 2} {
+		if got := screen([]byte(raw+"\x1b[9;3r\x1bM\n\x1b[J\x1b[0;0r\n"), rows); len(got) != max(rows, 1) {
+			t.Errorf("%d rows: %q", rows, got)
+		}
+	}
+}
+
 func TestScreenTakesAnything(t *testing.T) {
 	for _, raw := range []string{"", "\x1b", "\x1b]0;x", "\x1b[9223372036854775807Bx", "\x1b[9223372036854775807Gx\x1b[9223372036854775807Cx",
 		"\x1b[9223372036854775807Hx\x1b[9223372036854775807Ax", "\x1b[99999999999999999999Gx", "\x1b[-1Gx", "\n\n\n\xffx", "x\x1b[5G\x1b[K\x1b[2K\x1b[1K"} {
@@ -424,7 +446,7 @@ func TestAMessageWaitsForTheWordsOfAProgram(t *testing.T) {
 	// What OpenCode 2.6.7 shows: first another model, then only the letters that differ.
 	p.print("\x1b[1;1Hsh$ Build · Big Flash with a very long name\x1b[?1049h\x1b[2;3HAsk anything…\x1b[5;3HBu\x1b[31mild\x1b[0m · Big Pickle OpenCode")
 	got := make(chan bool, 1)
-	go func() { got <- waitForWords(p, words, time.Minute) }()
+	go func() { got <- waitForWords(p, words, "", time.Minute) }()
 	select {
 	case <-got:
 		t.Fatal("it did not wait")
@@ -435,12 +457,12 @@ func TestAMessageWaitsForTheWordsOfAProgram(t *testing.T) {
 		t.Error("it says that the program has ended")
 	}
 	begun := time.Now()
-	if !waitForWords(&loads{done: make(chan struct{})}, "Build ·", 300*time.Millisecond) || time.Since(begun) > 5*time.Second {
+	if !waitForWords(&loads{done: make(chan struct{})}, "Build ·", "", 300*time.Millisecond) || time.Since(begun) > 5*time.Second {
 		t.Error("a program with other words never gets a message")
 	}
 	ended := make(chan struct{})
 	close(ended)
-	if waitForWords(&loads{done: ended}, "Build ·", time.Minute) {
+	if waitForWords(&loads{done: ended}, "Build ·", "", time.Minute) {
 		t.Error("a program that has ended takes messages")
 	}
 }

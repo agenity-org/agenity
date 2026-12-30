@@ -9,8 +9,8 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// The accounts of Claude, and the window in which a person signs in to one. What signs in is
-// Claude Code itself, see claude_accounts.go in the runtime. No request here carries a code, a
+// The subscriptions, and the window in which a person signs in to one. What signs in is Claude
+// Code itself, or Codex, see claude_accounts.go and signers.go in the runtime. No request here carries a code, a
 // key or a sign-in: what a person types goes to the terminal of that program.
 //
 //	GET    /api/v1/claude-accounts                 what is known about each, and how full it is
@@ -18,7 +18,7 @@ import (
 //	PATCH  /api/v1/claude-accounts/{id}            {"name": ...} or {"use": ...}
 //	DELETE /api/v1/claude-accounts/{id}            signs it out and removes it
 //	POST   /api/v1/claude-accounts/{id}/hand-over  its agents hand over now
-//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one
+//	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...}
 //	GET    /api/v1/claude-logins/{id}              whether it is over, and whether it worked
 //	WS     /api/v1/claude-logins/{id}/attach       its terminal, as that of an agent
 //	DELETE /api/v1/claude-logins/{id}              ends it
@@ -72,12 +72,12 @@ func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		var body struct{ Account string }
+		var body struct{ Account, Kind string }
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		l, err := s.rt.StartClaudeLogin(body.Account)
+		l, err := s.rt.StartLogin(body.Kind, body.Account)
 		if err != nil {
 			refuseAccount(w, err)
 			return

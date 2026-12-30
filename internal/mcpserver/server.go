@@ -1074,9 +1074,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.changed(w, "agent_unpaused", "ended the pause of %q", a.Name)
 		}
 		resp.Result = map[string]any{"ok": true}
-	case "said": // no agent calls it: Claude Code does, at the end of each turn
-		var a struct{ Text string }
+	case "said": // no agent calls it: Claude Code and Codex do, at the end of each turn
+		var a struct{ Text, Talk string }
 		_ = json.Unmarshal(args, &a)
+		s.rt.NotesTalk(w.Caller, a.Talk)
 		s.rt.EndsTurn(w.Caller, a.Text)
 		resp.Result = map[string]any{}
 	case "alert_human":

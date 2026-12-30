@@ -19,10 +19,12 @@ import (
 
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	limits "github.com/agenity-org/agenity/internal/quota"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// The accounts of Claude.
+// The accounts of Claude, and with them those of any maker whose own program signs in to them
+// (signers.go).
 //
 // Only Claude Code signs in, and only Claude Code reads and renews a sign-in. Each account
 // has one folder for that, and all agents on the account use it:
@@ -94,21 +96,26 @@ func (c *claudeAccounts) window(id string) (done func()) { return c.turn("window
 type signInState struct {
 	signedIn    bool
 	email, plan string
-	unsure      bool      // it gave no answer that Agenity understands
-	stamp       string    // of the file when it was asked
-	asked       time.Time // when that was
-	since       time.Time // when a person signed in here
+	unsure      bool           // it gave no answer that Agenity understands
+	limits      []limits.Limit // with the answer, only from Codex
+	noLimits    error          // why there are none
+	stamp       string         // of the file when it was asked
+	asked       time.Time      // when that was
+	since       time.Time      // when a person signed in here
 }
 
 var (
 	errNoClaudeAccount = errors.New("no Claude account is signed in. Connect one in the dashboard")
 	// ErrNoSuchAccount and ErrAccountInUse are for the page.
-	ErrNoSuchAccount = errors.New("there is no such Claude account")
+	ErrNoSuchAccount = errors.New("there is no such account")
 	ErrAccountInUse  = errors.New("agents work with this account")
 )
 
 // signInNeeded is the error when an account is here and nobody is signed in to it.
-type signInNeeded struct{ account string }
+type signInNeeded struct {
+	account string
+	of      *signer
+}
 
 func (e signInNeeded) Error() string {
 	return e.account + " needs a new sign-in. Sign in again in the dashboard"
@@ -117,7 +124,10 @@ func (signInNeeded) Is(target error) bool { return target == errNoClaudeAccount 
 
 // NeedsClaudeAccount says that an agent was refused only because no Claude account can take it:
 // a person signs in, and the same start works.
-func NeedsClaudeAccount(err error) bool { return errors.Is(err, errNoClaudeAccount) }
+func NeedsClaudeAccount(err error) bool {
+	other := signInNeeded{of: claudeSigns}
+	return errors.Is(err, errNoClaudeAccount) && (!errors.As(err, &other) || other.of == claudeSigns)
+}
 
 var isAccount = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
@@ -135,7 +145,7 @@ func (r *Runtime) accountFolder(id string) string {
 // signInFolder is where Claude Code keeps the sign-in of an account.
 func (r *Runtime) signInFolder(id string) string {
 	if id != hostAccount {
-		return filepath.Join(r.accountFolder(id), ".claude")
+		return filepath.Join(r.accountFolder(id), signerOf(id).folder)
 	}
 	home, _ := os.UserHomeDir()
 	return cmp.Or(os.Getenv(signInFolderEnv), os.Getenv(configFolderEnv), filepath.Join(home, ".claude"))
@@ -144,7 +154,7 @@ func (r *Runtime) signInFolder(id string) string {
 // signInFileOf looks at the file with the sign-in from outside: when Claude Code wrote it, and
 // a stamp that is another one then. It is "" without a file.
 func (r *Runtime) signInFileOf(id string) (written time.Time, stamp string) {
-	is, err := os.Lstat(filepath.Join(r.signInFolder(id), signInFileName))
+	is, err := os.Lstat(filepath.Join(r.signInFolder(id), signerOf(id).file))
 	if err != nil {
 		return time.Time{}, ""
 	}
@@ -238,6 +248,9 @@ func (r *Runtime) ClaudeAccounts() []ClaudeAccount {
 	all := append([]ClaudeAccount{}, r.earlierAccounts()...)
 	refused := r.refusedAccounts()
 	for _, a := range r.signedInAccounts() {
+		if signerOf(a.ID) != claudeSigns {
+			continue
+		}
 		is, known := r.lastState(a.ID)
 		a.Plan, a.Ended = is.plan, known && !is.signedIn || slices.Contains(refused, a.ID)
 		all = append(all, a)
@@ -284,14 +297,16 @@ var claudeNeeds = []string{
 }
 
 // certificateFiles are paths. In a container they lead somewhere only when the person said so.
-var certificateFiles = []string{"NODE_EXTRA_CA_CERTS", "SSL_CERT_DIR", "SSL_CERT_FILE"}
+var certificateFiles = []string{"CODEX_CA_CERTIFICATE", "NODE_EXTRA_CA_CERTS", "SSL_CERT_DIR", "SSL_CERT_FILE"}
 
 // claudeFolders are what one of Claude Code's own commands has of the disk. The zero value is
 // the sign-in of this computer, which is used where it lies.
 type claudeFolders struct {
-	home   string // its own, with its settings in .claude
-	signIn string // the folder with the sign-in of the account
-	whole  bool   // its settings are in signIn too, see claudeApart
+	of     *signer // nil: Claude Code
+	seen   string  // signIn, as the command sees it
+	home   string  // its own, with its settings in .claude
+	signIn string  // the folder with the sign-in of the account
+	whole  bool    // its settings are in signIn too, see claudeApart
 }
 
 // foldersFor makes the folders for a command on an account, and returns what removes them. The
@@ -305,7 +320,11 @@ func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err erro
 	if err := r.signInIsHere(id); err != nil {
 		return in, done, err
 	}
-	in.signIn, in.whole = r.signInFolder(id), !r.claudeApart()
+	in.of, in.signIn = signerOf(id), r.signInFolder(id)
+	if in.seen = in.signIn; !r.sharedHome() {
+		in.seen = signInAt
+	}
+	in.whole = in.of == claudeSigns && !r.claudeApart()
 	// The dot keeps it apart from the accounts. What a daemon that was killed leaves goes at the
 	// next start, see removeOldSignIns.
 	if in.home, err = os.MkdirTemp(filepath.Join(r.stateDir, accountsFolder), ".run-"); err != nil {
@@ -316,7 +335,11 @@ func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err erro
 			fmt.Fprintf(os.Stderr, "[agenity] the settings of a command of Claude Code are still there: %v\n", err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(in.home, ".claude"), 0o700); err != nil {
+	err = os.Mkdir(filepath.Join(in.home, in.of.folder), 0o700)
+	if err == nil && in.of == codexSigns {
+		err = errors.Join(in.writeQuestionSettings(), in.linkSignIn())
+	}
+	if err != nil {
 		done()
 		return in, func() {}, err
 	}
@@ -329,7 +352,8 @@ func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err erro
 // It is a process of the daemon and no agent: no list, pane, team or tool knows it, and it gets
 // no briefing and no key. What it finds in its environment stands here, and nothing else.
 func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.Session, stop func(), err error) {
-	agent, err := agentcatalog.Lookup(register.ClaudeCode)
+	of := cmp.Or(in.of, claudeSigns)
+	agent, err := agentcatalog.Lookup(of.program)
 	if err == nil {
 		err = r.canStart()
 	}
@@ -339,11 +363,11 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 	argv, _ := r.resolve(agent, nil, nil)
 	argv = append(argv[:1:1], command...)
 
-	bare, settings, signIn := r.sharedHome(), filepath.Join(in.home, ".claude"), in.signIn
+	bare, settings, signIn := r.sharedHome(), filepath.Join(in.home, of.folder), in.signIn
 	gets := slices.Clone(claudeNeeds)
 	var mounts []Mount
 	if !bare {
-		mounts, settings, signIn = []Mount{{in.signIn, signInAt, "rw"}}, "/home/agent/.claude", signInAt
+		mounts, settings, signIn = []Mount{{in.signIn, signInAt, "rw"}}, "/home/agent/"+of.folder, signInAt
 	} else {
 		gets = append(append(gets, "PATH", "HOME", "USER", "LOGNAME", "TMPDIR"), certificateFiles...)
 		if in.home == "" {
@@ -360,6 +384,8 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 	}
 	env = append(env, "DISABLE_AUTOUPDATER=1")
 	switch {
+	case of == codexSigns:
+		env = append(env, codexHomeEnv+"="+settings)
 	case in.home == "":
 	case in.whole:
 		env = append(env, configFolderEnv+"="+signIn)
@@ -491,15 +517,18 @@ func (r *Runtime) signInOf(id string, start bool) signInState {
 func (r *Runtime) askState(id string, in claudeFolders, err error) signInState {
 	was, _ := r.lastState(id)
 	_, stamp := r.signInFileOf(id)
-	said := ""
-	if err == nil {
+	is, understood := signInState{}, false
+	if err == nil && in.of == codexSigns {
+		is, understood, err = r.askCodex(in)
+	} else if err == nil {
+		said := ""
 		said, err = r.askClaude(in, "auth", "status")
+		is, understood = answerIn(said)
 	}
-	is, understood := answerIn(said)
 	if !understood { // the agent will say it when the sign-in does not work
 		is = signInState{signedIn: stamp != "", unsure: true}
 		if err != nil && !was.unsure {
-			fmt.Fprintf(os.Stderr, "[agenity] Claude Code does not say whether somebody is signed in to %s: %v\n", r.accountName(id), err)
+			fmt.Fprintf(os.Stderr, "[agenity] nobody says whether somebody is signed in to %s: %v\n", r.accountName(id), err)
 		}
 	}
 	is.email, is.plan = cmp.Or(is.email, was.email), cmp.Or(is.plan, was.plan)
@@ -526,16 +555,25 @@ func (r *Runtime) signedInSince(id string, at time.Time) bool {
 // sign-in, until ctx ends. So a person who signs in elsewhere, for example in a terminal of
 // this computer, has the agents back that wait for it.
 func (r *Runtime) FollowClaudeAccounts(ctx context.Context) {
-	if program, ok := register.Current().Program(register.ClaudeCode); !ok || !r.installed(program) {
+	here := map[*signer]bool{}
+	for _, s := range signers {
+		program, ok := register.Current().Program(s.program)
+		here[s] = ok && r.installed(program)
+	}
+	if !here[claudeSigns] && !here[codexSigns] {
 		return
 	}
-	r.claudeApart()
+	if here[claudeSigns] {
+		r.claudeApart()
+	}
 	for {
 		var ids []string
 		for _, a := range r.signedInAccounts() {
-			ids = append(ids, a.ID)
+			if here[signerOf(a.ID)] {
+				ids = append(ids, a.ID)
+			}
 		}
-		if r.ownMachine() {
+		if here[claudeSigns] && r.ownMachine() {
 			ids = append(ids, hostAccount)
 		}
 		for _, id := range ids {
@@ -589,7 +627,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	}
 	if want != "" && r.hasAccount(want) {
 		if !r.signInOf(want, true).signedIn {
-			return signInNeeded{r.accountName(want)}
+			return signInNeeded{r.accountName(want), claudeSigns}
 		}
 		spec.account = want
 		return nil
@@ -600,7 +638,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	if r.ownMachine() && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
 		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in
 	}
-	near := r.accountAboveLocked(spec)
+	near := r.accountAboveLocked(spec, claudeSigns)
 	itsOwn, nearsOwn := r.shifts.Use[want] == ForItself, r.shifts.Use[near] == ForItself // it is known of one that is gone too
 	r.mu.Unlock()
 	if !byPerson && itsOwn {
@@ -664,12 +702,12 @@ var (
 
 // accountAboveLocked is the account of the nearest agent above spec that has one. An agent of
 // another program has none.
-func (r *Runtime) accountAboveLocked(spec *SpawnSpec) string {
+func (r *Runtime) accountAboveLocked(spec *SpawnSpec, of *signer) string {
 	if spec.startedBy == "" {
 		return ""
 	}
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {
-		if d := r.desired[id]; d != nil && register.IsClaude(d.spec.AgentSlug) && d.spec.ClaudeAccount != "" {
+		if d := r.desired[id]; d != nil && signerFor(d.spec.AgentSlug) == of && d.spec.ClaudeAccount != "" {
 			return d.spec.ClaudeAccount
 		}
 	}
@@ -680,7 +718,7 @@ func (r *Runtime) accountAboveLocked(spec *SpawnSpec) string {
 // it has to wait.
 func (r *Runtime) staysWith(spec *SpawnSpec, account string, rooms []room) error {
 	if !r.signInOf(account, true).signedIn {
-		return signInNeeded{r.accountName(account)}
+		return signInNeeded{r.accountName(account), claudeSigns}
 	}
 	for _, s := range rooms {
 		if s.id != account || !s.closed || spec.desired != nil {
@@ -811,7 +849,7 @@ func (r *Runtime) agentsOn(id string) (names []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
-		if d.claudeHome == filepath.Join(accountsFolder, id) || d.state == stateRuns && register.IsClaude(d.spec.AgentSlug) && d.spec.ClaudeAccount == id {
+		if d.claudeHome == filepath.Join(accountsFolder, id) || d.state == stateRuns && signerFor(d.spec.AgentSlug) != nil && d.spec.ClaudeAccount == id {
 			names = append(names, d.spec.Name)
 		}
 	}
@@ -834,12 +872,12 @@ func (r *Runtime) RemoveClaudeAccount(id string) error {
 	defer r.claude.window(id)()
 	r.endLoginsOf(id)
 	if _, ok := r.accountNote(id); ok {
-		// Anthropic then knows that nobody uses it any more. Without the network it stays valid
+		// Its maker then knows that nobody uses it any more. Without the network it stays valid
 		// there until it ends, and here it is gone in any case.
 		done := r.claude.turn(id)
 		in, remove, err := r.foldersFor(id)
 		if err == nil {
-			_, err = r.askClaude(in, "auth", "logout")
+			_, err = r.askClaude(in, signerOf(id).logout...)
 		}
 		remove()
 		done()
