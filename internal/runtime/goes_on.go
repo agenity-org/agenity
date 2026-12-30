@@ -454,13 +454,16 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		return
 	}
 	hooks, again := r.workHooks, d.work.Again
-	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed, tickets: slices.Clone(d.tickets)}
+	// In a new container it began anew and has not heard why, also when Agenity was started again
+	// before it could tell it that.
+	anew := d.work.Cut.Why != ""
+	o := open{cut: *d.work.Cut, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
-	if info.Far != nil && info.Resumed {
+	if info.Far != nil && info.Resumed && !anew {
 		r.wentOn(d)
 		r.tellWhatIsOpen(info, before)
 		return
