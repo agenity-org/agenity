@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -29,6 +30,10 @@ class AgenityCoreModule : Module() {
   private inline fun <T> said(what: () -> T): T =
     try { what() } catch (why: Exception) { throw Said(why) }
 
+  /** Has a thread of its own: what waits for the line must not hold up the others. */
+  private fun apart(promise: Promise, what: () -> Any?) =
+    Thread { try { promise.resolve(what()) } catch (why: Exception) { promise.reject(Said(why)) } }.start()
+
   override fun definition() = ModuleDefinition {
     Name("AgenityCore")
     Events("state", "news")
@@ -36,22 +41,15 @@ class AgenityCoreModule : Module() {
     Function("isCode") { link: String -> Core.isCode(link) }
     // The engine of the screens knows no names of languages.
     Function("languageName") { code: String, inThe: String -> Locale.forLanguageTag(code).getDisplayName(Locale.forLanguageTag(inThe)) }
-    AsyncFunction("connect") { link: String, name: String -> said { Core.connect(link, name) } }
+    AsyncFunction("connect") { link: String, name: String, promise: Promise -> apart(promise) { Core.connect(link, name) } }
+    Function("giveUp") { Core.giveUp() }
     Function("open") { connection: String ->
       phone?.close()
       phone = said { Core.open(connection, Ear()) }
     }
-    // Each question has a thread of its own: one that waits for the line must not hold up the others.
-    AsyncFunction("ask") { method: String, path: String, body: String, promise: expo.modules.kotlin.Promise ->
+    AsyncFunction("ask") { method: String, path: String, body: String, promise: Promise ->
       val now = phone ?: return@AsyncFunction promise.reject(Said(IllegalStateException("This phone is not connected.")))
-      Thread {
-        try {
-          val answer = now.ask(method, path, body)
-          promise.resolve(mapOf("status" to answer.status.toInt(), "text" to answer.text()))
-        } catch (why: Exception) {
-          promise.reject(Said(why))
-        }
-      }.start()
+      apart(promise) { now.ask(method, path, body).let { mapOf("status" to it.status.toInt(), "text" to it.text()) } }
     }
     Function("sleep") { newest: String -> phone?.sleep(); Closed.toBack(context, newest) }
     Function("wake") { Closed.toFront(context); phone?.wake() }

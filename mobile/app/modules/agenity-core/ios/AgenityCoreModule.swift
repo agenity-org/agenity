@@ -34,6 +34,7 @@ public final class AgenityCoreModule: Module {
         if let why { promise.reject(Said(why)) } else { promise.resolve(connection) }
       }
     }
+    Function("giveUp") { CoreGiveUp() }
     Function("open") { (connection: String) in
       self.phone?.close()
       var why: NSError?

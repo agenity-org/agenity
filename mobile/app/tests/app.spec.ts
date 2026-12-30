@@ -1,4 +1,5 @@
-import { expect, test } from './agenity';
+import type { Page } from '@playwright/test';
+import { expect, test, type State } from './agenity';
 
 const CODE = 'https://hub.example/phone#' + 'A'.repeat(60);
 const box = 'chat-box';
@@ -23,6 +24,149 @@ test('a code that does not work any more says why, and one can try again', async
   await page.goto(`${agenity.at}/phone#${'A'.repeat(60)}`); // the link was tapped on the phone
   await expect(page.getByRole('alert')).toHaveText(agenity.state.refuses);
   await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
+});
+
+// ---- The connecting has many ends, and after each of them one can go on ----
+
+const connecting = (page: Page) => page.getByRole('status').filter({ hasText: 'Connecting with your Agenity…' });
+const tries = (agenity: { state: State }) => agenity.state.asked.filter((a) => a === 'PUT /api/v1/phone').length;
+/** What the system says when somebody taps the link with which the app has been opened. */
+const tapAgain = (page: Page) => page.evaluate(() => window.postMessage('the link', '*'));
+/** The first page is there, and a good code comes in. */
+async function goesOn(page: Page) {
+  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
+  await page.evaluate((c) => { navigator.clipboard.readText = async () => c; }, CODE);
+  await page.getByRole('button', { name: 'Paste the link' }).click();
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+}
+
+test('the same link tapped again is tried again, and the page says so', async ({ page, agenity }) => {
+  const why = agenity.state.refuses = 'Your Agenity does not answer. Is it running?';
+  await page.goto(`${agenity.at}/phone#${'A'.repeat(60)}`);
+  await expect(page.getByRole('alert')).toHaveText(why);
+  expect(tries(agenity)).toBe(1);
+  await tapAgain(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Trying it again…' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Tried again. ' + why);
+  expect(tries(agenity)).toBe(2);
+  agenity.state.refuses = '';
+  await tapAgain(page);
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  expect(tries(agenity)).toBe(3);
+});
+
+test('a tap that the system tells twice is one try', async ({ page, agenity }) => {
+  agenity.state.held = [];
+  await page.goto(`${agenity.at}/phone#${'A'.repeat(60)}`);
+  await expect(connecting(page)).toBeVisible();
+  await tapAgain(page);
+  await page.waitForTimeout(300);
+  expect(agenity.state.held).toHaveLength(1);
+});
+
+test('when the phone does not let the app read what is copied, the page says that', async ({ page, agenity }) => {
+  await page.goto(agenity.at);
+  const paste = page.getByRole('button', { name: 'Paste the link' });
+  // As an iPhone does it: nothing comes, and that there is a text it says all the same.
+  await page.evaluate(() => { navigator.clipboard.readText = async () => ''; navigator.clipboard.read = async () => [{ types: ['text/plain'], getType: async () => new Blob([]) }] as any; });
+  await paste.click();
+  await expect(page.getByRole('alert')).toHaveText('The phone did not let the app read what you copied. Tap “Paste the link” again and allow it, or scan the code.');
+  await page.evaluate(() => { navigator.clipboard.read = async () => []; });
+  await paste.click();
+  await expect(page.getByRole('alert')).toHaveText('No link is copied. Copy the one below the code first.');
+  // As a browser does it.
+  await page.evaluate(() => { navigator.clipboard.readText = navigator.clipboard.read = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+  await paste.click();
+  await expect(page.getByRole('alert')).toContainText('did not let the app read');
+  expect(tries(agenity)).toBe(0);
+  await goesOn(page);
+});
+
+test('the connecting can be cancelled, and an answer that comes after that changes nothing', async ({ page, agenity }) => {
+  const held: (() => void)[] = agenity.state.held = [];
+  await page.goto(`${agenity.at}/phone#${'A'.repeat(60)}`);
+  await expect(connecting(page)).toBeVisible();
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  held[0]();
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('connection'))).toBeNull();
+  // The same link is as good as before, and the answer to the first try does not end the second one.
+  await tapAgain(page);
+  await expect.poll(() => held.length).toBe(2);
+  await expect(connecting(page)).toBeVisible();
+  held[1]();
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+});
+
+test('a phone that is connected keeps its Agenity when another code is cancelled or does not work', async ({ app, agenity }) => {
+  const page = await app('/phone');
+  const held: (() => void)[] = agenity.state.held = [];
+  await page.evaluate((c) => { navigator.clipboard.readText = async () => c; }, CODE);
+  await page.getByRole('button', { name: 'Paste the link' }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  held[0]();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => localStorage.getItem('connection'))).toBe('{"connected":"test"}');
+  agenity.state.held = null; agenity.state.refuses = 'This code has been used already.';
+  await page.getByRole('button', { name: 'Paste the link' }).click();
+  await expect(page.getByRole('alert')).toHaveText(agenity.state.refuses);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+});
+
+const TAPPED = `/phone#${'A'.repeat(60)}`;
+type Stage = { page: Page; agenity: { at: string; state: State; away(is: boolean): void } };
+const ENDS: Record<string, (on: Stage) => Promise<void>> = {
+  async 'refused'({ page, agenity }) {
+    agenity.state.refuses = 'No.';
+    await page.goto(agenity.at + TAPPED);
+    await expect(page.getByRole('alert')).toHaveText('No.');
+    agenity.state.refuses = '';
+  },
+  async 'no answer'({ page, agenity }) {
+    agenity.state.held = [];
+    await page.goto(agenity.at + TAPPED);
+    await expect(connecting(page)).toBeVisible();
+    agenity.away(true);
+    await expect(page.getByRole('alert')).not.toBeEmpty();
+    agenity.away(false);
+  },
+  async 'a wrong link'({ page, agenity }) {
+    await page.goto(agenity.at + '/phone#abc');
+    await expect(page.getByRole('alert')).toHaveText('This is not a code of Agenity.');
+  },
+  async 'cancelled'({ page, agenity }) {
+    agenity.state.held = [];
+    await page.goto(agenity.at + TAPPED);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  },
+  async 'cancelled after the app was away'({ page, agenity }) {
+    agenity.state.held = [];
+    await page.goto(agenity.at + TAPPED);
+    await expect(connecting(page)).toBeVisible();
+    for (const is of ['hidden', 'visible']) await page.evaluate((is) => { Object.defineProperty(document, 'visibilityState', { value: is, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, is);
+    await expect(connecting(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  },
+};
+for (const [how, ended] of Object.entries(ENDS)) test(`one can go on after the connecting has ended: ${how}`, async ({ page, agenity }) => {
+  await ended({ page, agenity });
+  agenity.state.held = null;
+  await goesOn(page);
+});
+
+test('before the phone is connected a link to another page leads to the first page', async ({ page, agenity }) => {
+  await page.goto(`${agenity.at}/phone`);
+  const first = page.getByRole('heading', { name: 'Your agents, wherever you are' });
+  await expect(first).toBeVisible();
+  await page.evaluate(() => { history.pushState({}, '', '/settings'); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); });
+  await expect(page).toHaveURL(/\/phone$/);
+  await expect(first).toBeVisible();
 });
 
 test('the chats: Agenity itself is the first, and one sees who works and what is new', async ({ app, agenity }) => {

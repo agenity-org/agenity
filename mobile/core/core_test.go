@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/phones"
 	"github.com/agenity-org/agenity/internal/rooms"
 )
@@ -35,6 +37,7 @@ type home struct {
 	breaks func()
 	news   chan string // is sent on the stream of the events
 
+	keeps   atomic.Pointer[chan struct{}] // hears of a phone that says its name and gets no answer
 	chats   atomic.Pointer[string]
 	written chan string // what the person has written into a chat
 }
@@ -82,6 +85,11 @@ func (h *home) starts(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
+		if keeps := h.keeps.Load(); keeps != nil {
+			*keeps <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
 		var a struct{ Name string }
 		is, known := p.Asking(r.Context())
 		if json.NewDecoder(r.Body).Decode(&a) != nil || !known || p.Name(is.ID, a.Name) != nil {
@@ -274,6 +282,107 @@ func TestAWrongCodeIsSaidInWords(t *testing.T) {
 	if _, err := Open("{}", heard{}); err == nil {
 		t.Error("nothing is enough for a connection")
 	}
+}
+
+// codeFor is a code that leads to this address.
+func codeFor(address, token string) string {
+	b, _ := json.Marshal(line.Door{As: "a", Token: token, Key: "SHA256:abc", To: "hub+" + address})
+	return address + "/phone#" + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func TestAnAddressThatIsNoAgenityIsSaidInWords(t *testing.T) {
+	for status, want := range map[int]string{200: "no Agenity. Let Agenity show a new code", 302: "no Agenity. Let", 403: "no Agenity. Let", 404: "no Agenity. Let", 405: "no Agenity. Let", 501: "no Agenity. Let", 500: "in a few minutes", 502: "in a few minutes", 503: "in a few minutes"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", "http://127.0.0.1:1/")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "<h1>A page about books</h1>")
+		}))
+		_, err := Connect(codeFor(srv.URL, "page"), "a")
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), strings.TrimPrefix(srv.URL, "http://")) || strings.Contains(err.Error(), "internet") || strings.Contains(err.Error(), "books") {
+			t.Errorf("%d: %v", status, err)
+		}
+		srv.Close()
+	}
+	if _, err := Connect(codeFor("http://127.0.0.1:1", "nobody"), "a"); err == nil || !strings.Contains(err.Error(), "have the internet") {
+		t.Errorf("nobody there: %v", err)
+	}
+	if one := sentence(&rooms.Refused{Status: http.StatusTooManyRequests, Words: "Too much at once."}); !strings.HasSuffix(one, "says: Too much at once.") {
+		t.Errorf("the no of a hub: %s", one)
+	}
+}
+
+// connects runs Connect while the test does something else.
+func connects(link, name string) chan error {
+	end := make(chan error, 1)
+	go func() { _, err := Connect(link, name); end <- err }()
+	return end
+}
+
+func ends(t *testing.T, end chan error) error {
+	t.Helper()
+	select {
+	case err := <-end:
+		return err
+	case <-time.After(20 * time.Second):
+		t.Fatal("the connecting goes on")
+		return nil
+	}
+}
+
+func TestGivingUpEndsTheConnecting(t *testing.T) {
+	GiveUp() // there is nothing to end
+	asked := make(chan struct{}, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	end := connects(codeFor(srv.URL, "silent"), "a")
+	<-asked
+	GiveUp()
+	if err := ends(t, end); err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Errorf("it was given up: %v", err)
+	}
+	// Another code takes the place of the one that runs.
+	first := connects(codeFor(srv.URL, "first"), "a")
+	<-asked
+	second := connects(codeFor(srv.URL, "second"), "a")
+	if err := ends(t, first); err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Errorf("two at the same time: %v", err)
+	}
+	GiveUp()
+	_ = ends(t, second)
+}
+
+// Agenity knows the phone already when somebody gives up a moment too late.
+func TestACodeWorksAgainAfterGivingUp(t *testing.T) {
+	ways(t, func(t *testing.T, h *home) {
+		link, keeps := h.code(t), make(chan struct{}, 1)
+		h.keeps.Store(&keeps)
+		end := connects(link, "a")
+		<-keeps
+		GiveUp()
+		if err := ends(t, end); err == nil {
+			t.Fatal("it has come in all the same")
+		}
+		h.keeps.Store(nil)
+		if _, err := Connect(link, "b"); err != nil {
+			t.Fatalf("the same code: %v", err)
+		}
+		GiveUp() // the app has heard of it too late
+		connection, err := Connect(link, "c")
+		if err != nil {
+			t.Fatalf("the same code once more: %v", err)
+		}
+		if all := h.List(); len(all) != 1 || all[0].Name != "c" {
+			t.Errorf("the phones are %+v", all)
+		}
+		p, _ := opens(t, connection)
+		asks(t, p, "GET", "/who", "", "c")
+		if _, err := Connect(link, "d"); err == nil {
+			t.Error("the code works after the phone has come in")
+		}
+	})
 }
 
 // Without the hub there is no way, and the phone says so and goes on trying.
