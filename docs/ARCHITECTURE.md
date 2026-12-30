@@ -169,7 +169,7 @@ is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
 **Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
 each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` there (`round.go`), one round at a time. The result
 goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
-ticket. A repository that Agenity makes gets "The line stands" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
+ticket. A repository that Agenity makes gets "Each change is tried out by itself before it counts" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up

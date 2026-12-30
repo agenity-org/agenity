@@ -59,7 +59,7 @@ func TestTheLogKnowsWhoMovedATicketOnTheBoard(t *testing.T) {
 	slices.Sort(got)
 	got = slices.Compact(got) // what is done here says Agenity and says the server
 	want := []string{`proof.passed by "", a person: true closed`, `proof.passed by "", a person: true person`, `ticket.created by "", a person: true `,
-		`ticket.reopened by "", a person: true `, `work.started by "", a person: true `}
+		`ticket.reopened by "", a person: true `, `work.handed_over by "", a person: false `, `work.started by "", a person: true `} // ada has it, so she works at it
 	if !slices.Equal(got, want) {
 		t.Errorf("the log has\n%s\nand not\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
