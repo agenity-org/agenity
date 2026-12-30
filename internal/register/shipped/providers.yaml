@@ -8,8 +8,8 @@ account: claude-oauth
 offers: {own: ""}
 models: # the full names: the API refuses short ones such as claude-opus-4
   - {id: claude-opus-5-6, leads: true}
-  - {id: claude-sonnet-5-6, speaks: true}
-  - {id: claude-haiku-5-5}
+  - {id: claude-sonnet-5-6, speaks: true, tried: true}
+  - {id: claude-haiku-5-5, tried: true}
   - {id: claude-fable-5-2}
   - {id: claude-opus-4-7}
   - {id: claude-sonnet-4-6}

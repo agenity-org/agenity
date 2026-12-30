@@ -248,21 +248,23 @@ func (t *itself) says(why string) {
 	t.why = why
 }
 
-// itselfHasNoRoom says whether its subscription is full and another one is not, of the same maker:
+// itselfHasNoRoom says whether its subscription is full or refused and another one is not, of the same maker:
 // its program runs on no other.
 func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	all := r.rooms(time.Now())
 	r.mu.Lock()
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
-	return roomOf(all, on).closed && itselfCanLeave(all, on)
+	is := roomOf(all, on)
+	return (is.closed || is.barred) && itselfCanLeave(all, on)
 }
 
-// itselfCanLeave says whether Agenity itself can run on another subscription than this one.
+// itselfCanLeave says whether Agenity itself can run on another subscription than this one. From one
+// that Claude does not let it use it goes to no other one of that kind.
 func itselfCanLeave(all []room, on string) bool {
-	maker := roomOf(all, on).maker
+	is := roomOf(all, on)
 	return slices.ContainsFunc(all, func(s room) bool {
-		return s.id != on && s.maker == maker && s.works && !s.closed && s.use == ForAll
+		return s.id != on && s.maker == is.maker && s.works && !s.closed && s.use == ForAll && !(is.barred && s.barred)
 	})
 }
 
@@ -402,7 +404,8 @@ func (r *Runtime) ItselfWorks() bool {
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
 // setup. Until then the page asks for what is missing, and Agenity has nobody to speak with. Where
-// Agenity itself has run once it is in use for good, also when a person deletes the last agent.
+// Agenity itself has run once it is in use for good, also when a person deletes the last agent. An
+// installation that brings a model for it is in use from the beginning: there is somebody to ask.
 func (r *Runtime) inUse() bool {
 	r.mu.Lock()
 	others := len(r.desired)
@@ -410,7 +413,7 @@ func (r *Runtime) inUse() bool {
 		others--
 	}
 	r.mu.Unlock()
-	if others > 0 || r.Setup().Finished {
+	if others > 0 || r.Setup().Finished || r.bringsSpeaker() {
 		return true
 	}
 	_, err := os.Stat(filepath.Join(r.stateDir, "workspaces", itselfFolder))
@@ -649,6 +652,9 @@ func (r *Runtime) itselfSaid(words string, instead bool) (toPerson bool) {
 // ofTheAccount are the reasons of Claude Code for no answer that another subscription does not have.
 var ofTheAccount = []string{"rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found"}
 
+// barsAgenity are those that do not end by themselves, see shiftBook.
+var barsAgenity = []string{"oauth_org_not_allowed", "account_on_hold", "billing_error"}
+
 // NoAnswer takes the reason why the model gave none in a turn of Agenity itself, and what Claude
 // Code shows about it. When that lies in the subscription and there is another one, Agenity begins
 // anew on that and hears the same message once more. Else the person reads the reason at once.
@@ -685,6 +691,11 @@ func (r *Runtime) NoAnswer(by Caller, reason, shown string) {
 		return !t.refused[s.id] && s.maker == maker && s.works && !s.closed && s.use == ForAll
 	})
 	t.mu.Unlock()
+	if slices.Contains(barsAgenity, reason) {
+		r.mu.Lock()
+		r.barLocked(on, time.Now())
+		r.mu.Unlock()
+	}
 	if other && slices.Contains(ofTheAccount, reason) {
 		r.mu.Lock()
 		r.isBadLocked(on, time.Now())
@@ -748,23 +759,29 @@ func (r *Runtime) ItselfOn() (program, model, account string) {
 		s, _ := r.insteadModel()
 		return "", s.shownModel(), cmp.Or(s.provider.Name, s.provider.ID)
 	}
-	r.mu.Lock()
-	d, on := r.desired[itselfID], ""
-	if d != nil {
-		program, model, on = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
-	}
-	r.mu.Unlock()
-	r.itself.mu.Lock()
-	runs, anew := r.itself.hooks.Runs, r.itself.anew
-	r.itself.mu.Unlock()
-	if (d == nil || anew) && runs != nil { // on this it is about to start
-		program, model, _ = runs()
-	}
+	program, model, on := r.itselfRunsOn()
 	if p, ok := register.Current().Program(program); ok {
 		program = cmp.Or(p.Name, program)
 	}
 	if on != "" {
 		account = strings.Trim(strings.TrimPrefix(r.accountName(on), "the account "), `"`)
+	}
+	return program, model, account
+}
+
+// itselfRunsOn is the same as the register has it, for its program: what runs or is about to start.
+func (r *Runtime) itselfRunsOn() (program, model, account string) {
+	r.mu.Lock()
+	d := r.desired[itselfID]
+	if d != nil {
+		program, model, account = d.spec.AgentSlug, d.spec.StatSheet.ModelTier, d.spec.ClaudeAccount
+	}
+	r.mu.Unlock()
+	r.itself.mu.Lock()
+	runs, anew := r.itself.hooks.Runs, r.itself.anew
+	r.itself.mu.Unlock()
+	if (d == nil || anew) && runs != nil {
+		program, model, _ = runs()
 	}
 	return program, model, account
 }

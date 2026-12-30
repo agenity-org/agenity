@@ -5,7 +5,7 @@
   onclose(words)   it is closed; words say what was changed, '' when nothing was
 -->
 <script>
-  import { chooseModel, costOf, readItself } from '../../lib/itself.svelte.js';
+  import { UNTRIED, chooseModel, costOf, readItself } from '../../lib/itself.svelte.js';
 
   let { onclose } = $props();
   let dialog;
@@ -20,13 +20,14 @@
     picked = options.findIndex((o) => o.chosen);
     trouble = why || '';
   });
+  const aboutOf = (o) => [!o.program && o.from, costOf(o.about_usd), o.usual && 'the usual one', o.untried && UNTRIED].filter(Boolean).join(' · ');
   // The models of one source stand together, those of the subscriptions first.
   const groups = $derived([
     ...[...new Set((options ?? []).filter((o) => o.program).map((o) => o.from + '|' + o.runs))].map((of) => ({
       title: `On your ${of.split('|')[0]}, with ${of.split('|')[1]}`, has: (o) => o.program && o.from + '|' + o.runs === of,
     })),
     { title: 'Models that cost per use', note: 'You pay for each answer.', has: (o) => !o.program },
-  ].map((g) => ({ ...g, models: (options ?? []).map((o, i) => ({ ...o, i })).filter(g.has) })).filter((g) => g.models.length));
+  ].map((g) => ({ ...g, models: (options ?? []).map((o, i) => ({ ...o, i, about: aboutOf(o) })).filter(g.has) })).filter((g) => g.models.length));
 
   function close(words = '') { dialog.close(); onclose?.(words); }
   async function choose() {
@@ -56,12 +57,13 @@
           {#each g.models as o (o.i)}
             <label>
               <input type="radio" name="itself-model" value={o.i} bind:group={picked} />
-              <span><b>{o.name}</b>{#if !o.program || o.usual}<small>{[!o.program && o.from, costOf(o.about_usd), o.usual && 'the usual one'].filter(Boolean).join(' · ')}</small>{/if}</span>
+              <span><b>{o.name}</b> {#if o.about}<small>{o.about}</small>{/if}</span>
             </label>
           {/each}
         </fieldset>
       {/each}
     </div>
+    {#if options?.some((o) => o.untried)}<p>“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.</p>{/if}
     <p>To have more to choose from, connect a source of models that cost per use under Settings, Accounts.</p>
     {#if trouble}<p class="trouble" role="alert">{trouble}</p>{/if}
     <div class="row">
@@ -77,6 +79,7 @@
   dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .ask { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 1.1rem 1.2rem 1rem; }
   h2 { font-size: 1rem; margin: 0 0 0.3rem; }
+  p + p { margin-top: 0.4rem; }
   p { margin: 0; font-size: 0.82rem; line-height: 1.45; color: var(--calm-fg-muted); overflow-wrap: anywhere; }
   .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0.8rem -0.4rem 0.8rem; padding: 0 0.4rem; }
   fieldset { min-width: 0; margin: 0 0 0.9rem; padding: 0; border: 0; }

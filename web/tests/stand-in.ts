@@ -111,7 +111,7 @@ export async function standIn() {
       Object.assign(login, { over: true, signed_in: signedIn });
       if (!signedIn) return;
       const before = s.claude.find((a) => a.id === login.account);
-      if (before) delete before.ended;
+      if (before) { delete before.ended; delete before.barred; }
       else s.claude.push({ id: login.account, label: 'work', ...(login.account.startsWith('chatgpt') ? { maker: 'chatgpt', sign_in: true, alone: true, plan: 'ChatGPT Plus' } : {}) });
     },
     /** Keeps files whose name contains `text` back until the returned function is called. */
@@ -270,7 +270,7 @@ export async function standIn() {
       if (s.itselfNo) return json({ error: s.itselfNo }, 422);
       const now = s.itselfOptions.find((o) => o.program === body.program && o.model === body.model);
       s.itselfOptions = s.itselfOptions.map((o) => ({ ...o, chosen: o === now || undefined }));
-      s.itself = now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from };
+      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from }) };
       return json({ itself: seen() });
     }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -29,27 +30,56 @@ type instead struct {
 	missed  bool        // the conversation on the subscription has not heard what was said meanwhile
 	told    bool        // the person knows that this model answers, or that the one they have chosen does not
 	away    time.Time   // until then the chosen one is not asked, because it gave no answer
+	refuses []Choice    // the models whose source refuses the call, see passesBy
 }
 
 // insteadModel is the model that answers without a program: the one that the person has chosen, else
-// the cheapest that its source marks for Agenity itself (speaks).
-func (r *Runtime) insteadModel() (best modelSource, ok bool) {
+// nobodysChoice.
+func (r *Runtime) insteadModel() (modelSource, bool) {
 	chosen, has := r.chosenPaid()
-	if has && r.answersOnChosen() {
+	if !has {
+		return r.nobodysChoice(Choice{})
+	}
+	if r.answersOnChosen() {
 		return chosen, true
 	}
+	return r.nobodysChoice(chosen.choice())
+}
+
+// nobodysChoice is the cheapest model of unasked. When the one that the person has chosen fails, it
+// is another one, and only one that is marked.
+func (r *Runtime) nobodysChoice(fails Choice) (best modelSource, ok bool) {
 	out := func(s modelSource) float64 {
 		if s.model.Price == nil {
 			return 0
 		}
 		return s.model.Price.Out
 	}
-	for _, s := range r.paidSpeakers(func(_ register.Provider, m register.Model) bool { return m.Speaks }) {
-		if (!has || s.choice() != chosen.choice()) && (!ok || out(s) < out(best)) {
+	for _, s := range r.unasked() {
+		if (fails == Choice{} || s.model.Speaks && s.choice() != fails) && (!ok || out(s) < out(best)) {
 			best, ok = s, true
 		}
 	}
 	return best, ok
+}
+
+// unasked are the models that may answer although nobody has chosen them: those that their source
+// marks for Agenity itself (speaks). Where none is marked and no subscription is connected, it is the
+// first one that can be asked, for else the person has nobody to speak with.
+func (r *Runtime) unasked() []modelSource {
+	if all := r.paidSpeakers(func(_ register.Provider, m register.Model) bool { return m.Speaks }); len(all) > 0 {
+		return all
+	}
+	r.itself.mu.Lock()
+	runs, refuses := r.itself.hooks.Runs, slices.Clone(r.itself.instead.refuses)
+	r.itself.mu.Unlock()
+	if _, _, ok := runs(); ok {
+		return nil
+	}
+	all := r.paidSpeakers(func(p register.Provider, m register.Model) bool {
+		return canBeAsked(p, m) && !slices.Contains(refuses, modelSource{provider: p, model: m}.choice())
+	})
+	return all[:min(1, len(all))]
 }
 
 // InsteadCall is the way for one call of it. A turn ends on the model on which it has begun.
@@ -84,6 +114,12 @@ func (r *Runtime) canInstead() bool {
 	}
 	_, ok := r.insteadModel()
 	return ok
+}
+
+// bringsSpeaker says whether the installation itself has such a model, with its key: then it answers
+// before a person has connected anything.
+func (r *Runtime) bringsSpeaker() bool {
+	return r.asksItself() && slices.ContainsFunc(r.unasked(), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
 }
 
 // onInstead says whether that model answers now: the person has chosen it, a subscription has refused
@@ -144,7 +180,11 @@ func (r *Runtime) goesInstead(lost []Heard, what, helps string) bool {
 
 // paidByUse is how the person hears that this model answers.
 func paidByUse(what string, s modelSource, helps string) string {
-	return strings.TrimSpace(fmt.Sprintf("[note] %s For now I answer on %s, which is paid by use. %s", what, s.shownModel(), helps))
+	untried := ""
+	if !s.model.Speaks && !s.model.Tried {
+		untried = " Nobody has tried it for this yet."
+	}
+	return strings.TrimSpace(fmt.Sprintf("[note] %s For now I answer on %s, which is paid by use.%s %s", what, s.shownModel(), untried, helps))
 }
 
 // Refusal is what the source of that model says instead of an answer. Said is for the person alone:
@@ -212,7 +252,7 @@ func (r *Runtime) answersInstead() {
 		}
 		r.ItselfDid("fails", err.Error())
 		fmt.Fprintf(os.Stderr, "[agenity-itself] the model that is paid by use gave no answer: %s\n", faultForLog(err))
-		if chosen && r.leavesChosen(s, err) {
+		if chosen && r.leavesChosen(s, err) || !chosen && r.passesBy(s, err) {
 			return
 		}
 		t.mu.Lock()
@@ -266,6 +306,32 @@ func (r *Runtime) leavesChosen(s modelSource, err error) bool {
 		r.HumanInbox(Itself, fmt.Sprintf("[note] %s, the model that you have chosen for me, gives no answer: %s. For now I answer on %s.", s.shownModel(), strings.TrimSuffix(err.Error(), "."), on))
 	}
 	r.wakeItself()
+	return true
+}
+
+// passesBy lets the next model hear the same when this one was only the first of the list and its
+// source refuses the call itself: some models cannot use tools, and the register does not know which.
+// false when there is no other one. Then the person reads the fault, and the next message begins with
+// the first one again.
+func (r *Runtime) passesBy(s modelSource, err error) bool {
+	var no *Refusal
+	if s.model.Speaks || !errors.As(err, &no) || !slices.Contains([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusNotImplemented}, no.Status) {
+		return false
+	}
+	t := &r.itself
+	t.mu.Lock()
+	t.instead.refuses = append(t.instead.refuses, s.choice())
+	t.mu.Unlock()
+	_, other := r.insteadModel()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !other {
+		t.instead.refuses = nil
+		return false
+	}
+	t.instead.answers, t.instead.told = false, false
+	t.hearsAgainLocked()
+	defer r.wakeItself()
 	return true
 }
 

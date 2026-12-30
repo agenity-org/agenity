@@ -24,9 +24,10 @@ type itselfSeen struct {
 	Program string     `json:"program,omitempty"` // these three as in chat
 	Model   string     `json:"model,omitempty"`
 	Account string     `json:"account,omitempty"`
-	Paid    bool       `json:"paid,omitempty"`  // the model is paid by use, and there is no program
-	Used    *float64   `json:"used,omitempty"`  // per cent of its subscription, nil when nobody knows
-	Reset   *time.Time `json:"reset,omitempty"` // when that is fresh again
+	Untried bool       `json:"untried,omitempty"` // nobody has put this model to the questions of docs/adr/0019 yet
+	Paid    bool       `json:"paid,omitempty"`    // the model is paid by use, and there is no program
+	Used    *float64   `json:"used,omitempty"`    // per cent of its subscription, nil when nobody knows
+	Reset   *time.Time `json:"reset,omitempty"`   // when that is fresh again
 }
 
 func (s *Server) itselfRoutes(mux *http.ServeMux) {
@@ -39,7 +40,7 @@ func (s *Server) seenItself() *itselfSeen {
 	if s.rt == nil || !s.rt.HasItself() {
 		return nil
 	}
-	is := &itselfSeen{Name: runtime.Itself, Itself: true, Paid: s.rt.ItselfPaid()}
+	is := &itselfSeen{Name: runtime.Itself, Itself: true, Paid: s.rt.ItselfPaid(), Untried: s.rt.ItselfUntried()}
 	is.State, is.Why = s.itselfState()
 	is.Program, is.Model, is.Account = s.rt.ItselfOn()
 	if _, info := s.rt.Get(runtime.Itself); info != nil {
@@ -72,7 +73,7 @@ func (s *Server) itselfState() (state, why string) {
 func (s *Server) itselfByName(w http.ResponseWriter, r *http.Request, sub string) {
 	is := s.seenItself()
 	if is == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Agenity itself is not here. It needs a subscription that it can run on."})
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Agenity itself is not here. It needs a subscription or a source of models that it can run on."})
 		return
 	}
 	switch {

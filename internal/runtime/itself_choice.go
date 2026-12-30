@@ -15,12 +15,13 @@ import (
 // ItselfOption is a model that Agenity itself can answer on here.
 type ItselfOption struct {
 	Choice
-	Name   string  `json:"name"`                // of the model, as the register has it
-	Runs   string  `json:"runs,omitempty"`      // the name of the program, "" for one that is paid by use
-	From   string  `json:"from"`                // the name of its source
-	Usual  bool    `json:"usual,omitempty"`     // it answers when nobody has chosen
-	Chosen bool    `json:"chosen,omitempty"`    // by the person, or by nobody and it is the usual one
-	Cost   float64 `json:"about_usd,omitempty"` // of one answer, about. 0: the register has no price, or there is a subscription
+	Name    string  `json:"name"`                // of the model, as the register has it
+	Runs    string  `json:"runs,omitempty"`      // the name of the program, "" for one that is paid by use
+	From    string  `json:"from"`                // the name of its source
+	Usual   bool    `json:"usual,omitempty"`     // it answers when nobody has chosen
+	Chosen  bool    `json:"chosen,omitempty"`    // by the person, or by nobody and it is the usual one
+	Untried bool    `json:"untried,omitempty"`   // nobody has put it to the questions of docs/adr/0019 yet
+	Cost    float64 `json:"about_usd,omitempty"` // of one answer, about. 0: the register has no price, or there is a subscription
 }
 
 // PaidByUse says whether each of its answers costs something.
@@ -40,8 +41,14 @@ func (r *Runtime) ItselfOptions() (all []ItselfOption) {
 		all = append(all, s)
 	}
 	if r.asksItself() {
+		if !has {
+			if s, ok := r.nobodysChoice(Choice{}); ok {
+				usual, has = s.choice(), true
+			}
+		}
 		for _, s := range r.paidSpeakers(canBeAsked) {
-			o := ItselfOption{Choice: s.choice(), Name: s.shownModel(), From: cmp.Or(s.provider.Name, s.provider.ID)}
+			o := ItselfOption{Choice: s.choice(), Name: s.shownModel(), From: cmp.Or(s.provider.Name, s.provider.ID), Untried: !s.model.Tried}
+			o.Usual = has && o.Choice == usual
 			if s.model.Price != nil {
 				o.Cost = s.model.Price.Of(tokensIn, 0, tokensOut, time.Now())
 			}
@@ -69,7 +76,7 @@ func (c Choices) speakers() (all []ItselfOption) {
 				continue
 			}
 			for _, m := range s.Models {
-				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: cmp.Or(m.Name, m.ID), Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID)})
+				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: cmp.Or(m.Name, m.ID), Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID), Untried: !m.Tried})
 			}
 		}
 	}
@@ -174,7 +181,7 @@ func (r *Runtime) RestartItself() error {
 func (r *Runtime) itselfAnew() {
 	t := &r.itself
 	t.mu.Lock()
-	t.refused, t.instead.until, t.instead.away, t.instead.told, t.anew = nil, time.Time{}, time.Time{}, false, true
+	t.refused, t.instead.until, t.instead.away, t.instead.refuses, t.instead.told, t.anew = nil, time.Time{}, time.Time{}, nil, false, true
 	t.mu.Unlock()
 	r.wakeItself()
 }
@@ -192,6 +199,19 @@ func (r *Runtime) ItselfRoom() (used float64, reset time.Time, known bool) {
 		return 0, time.Time{}, false
 	}
 	return r.shifts.meterOf(d.spec.ClaudeAccount).used(time.Now())
+}
+
+// ItselfUntried says whether nobody has put the model on which it runs now to the questions of
+// docs/adr/0019.
+func (r *Runtime) ItselfUntried() bool {
+	if r.onInstead() {
+		s, _ := r.insteadModel()
+		return !s.model.Tried
+	}
+	id, model, _ := r.itselfRunsOn()
+	program, _ := register.Current().Program(id)
+	s, ok := sourceOf(program, model)
+	return ok && !s.model.Tried
 }
 
 // ItselfPaid says whether a model that is paid by use answers now.

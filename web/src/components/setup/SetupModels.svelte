@@ -48,6 +48,8 @@
   const look = () => ask('/claude-accounts').then(take).catch(() => {});
   $effect(() => { const every = setInterval(look, 30000); return () => clearInterval(every); });
 
+  const saysOf = (a) => (a.ended ? 'Sign-in ended' : !a.barred ? 'Connected'
+    : `Claude does not let Agenity use it. Sign in to it again${a.id === 'host' ? '' : ', or take it out'}.`);
   const full = (q, of) => q && `${Math.round(q.used)} % of ${of} used${q.reset ? `, fresh again ${clock(q.reset)}` : ''}.`;
   const linesOf = (a) => [
     [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
@@ -81,7 +83,7 @@
         remove: async () => { await ask(`/vault/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },
       })),
       ...claude.filter((a) => !a.maker || a.sign_in).map((a) => ({
-        id: a.id, name: a.label, again: kind(a), claude: a, lines: linesOf(a), wrong: !!a.ended, says: a.ended ? 'Sign-in ended' : 'Connected',
+        id: a.id, name: a.label, again: kind(a), claude: a, lines: linesOf(a), wrong: !!(a.ended || a.barred), says: saysOf(a),
         about: [a.sign_in ? a.plan : 'Claude', !a.sign_in && a.plan && `${a.plan} plan`, a.email !== a.label && a.email, a.id === 'host' && 'the sign-in of your own Claude Code'].filter(Boolean).join(', '),
         // The one of this computer a person ends in their own terminal.
         remove: a.id === 'host' ? null : async () => { await ask(`/claude-accounts/${encodeURIComponent(a.id)}`, 'DELETE'); await changed(''); },

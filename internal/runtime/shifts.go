@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -48,7 +49,6 @@ type shifts struct {
 	quiet   time.Duration // an agent that printed nothing for this long has ended its turn
 	wake    chan struct{}
 	closing map[string]bool      // the subscriptions that get no new agent
-	bad     map[string]time.Time // where an agent could not start, until it is tried again
 	later   map[string]time.Time // the agents that could not hand over, the same
 	plans   planBook             // what the makers of other plans said, see plans.go
 	saved   time.Time            // when the meters were written
@@ -241,6 +241,7 @@ type room struct {
 	week     time.Time // when its week begins anew, zero when that is not known
 	works    bool      // somebody is signed in
 	closed   bool      // it gets no new agent now
+	barred   bool      // Claude does not let Agenity use it, see shiftBook
 }
 
 func (s room) allows(lead bool) bool {
@@ -285,7 +286,7 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 		}
 		all = append(all, room{week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
 			maker: makers[a.ID], alone: alone[a.ID], first: first[makers[a.ID]] == a.ID, able: able(makers[a.ID], r.shifts.Use[a.ID] == ForLeads),
-			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.bad[a.ID].After(now)})
+			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.Bad[a.ID].After(now), barred: a.Barred})
 	}
 	slices.SortStableFunc(all, func(a, b room) int {
 		ends := func(s room) int64 { // 0 comes first
@@ -647,11 +648,40 @@ func (r *Runtime) settledLocked(d *desired, info *SessionInfo, runs bool, now ti
 	_ = r.saveLocked(d)
 }
 
+// isBadLocked closes a subscription for a while. It is written down: after an update nobody shall
+// pay for the same try once more.
 func (r *Runtime) isBadLocked(account string, now time.Time) {
-	if r.shifts.bad == nil {
-		r.shifts.bad = map[string]time.Time{}
+	maps.DeleteFunc(r.shifts.Bad, func(_ string, until time.Time) bool { return !until.After(now) })
+	r.marksLocked(&r.shifts.Bad, account, now.Add(triedAgain))
+}
+
+// barLocked notes that Claude does not let Agenity use a subscription, see shiftBook.
+func (r *Runtime) barLocked(account string, now time.Time) {
+	r.marksLocked(&r.shifts.Barred, account, now)
+}
+
+func (r *Runtime) marksLocked(all *map[string]time.Time, account string, at time.Time) {
+	if *all == nil {
+		*all = map[string]time.Time{}
 	}
-	r.shifts.bad[account] = now.Add(triedAgain)
+	(*all)[account] = at
+	if err := r.shifts.write(r.stateDir); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] that a subscription was refused is not kept: %v\n", err)
+	}
+}
+
+// isGoodAgain takes both marks away.
+func (r *Runtime) isGoodAgain(account string) {
+	r.mu.Lock()
+	_, bad := r.shifts.Bad[account]
+	_, barred := r.shifts.Barred[account]
+	r.mu.Unlock()
+	if !bad && !barred {
+		return
+	}
+	if err := r.changeShiftBook(func(b *shiftBook) { delete(b.Bad, account); delete(b.Barred, account) }); err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-shifts] that a subscription can be used again is not kept: %v\n", err)
+	}
 }
 
 func (r *Runtime) helpersHandOverLocked(lead *desired) bool {

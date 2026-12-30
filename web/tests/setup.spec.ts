@@ -414,6 +414,27 @@ test('a person signs in to ChatGPT in a window, as to Claude', async ({ page }, 
   expect(api.calls.filter((c) => /^DELETE .*(claude-accounts|vault)/.test(c))).toEqual(['DELETE /api/v1/claude-accounts/chatgpt-1']);
 });
 
+test('a subscription that Claude does not let Agenity use says so, until somebody signs in to it again', async ({ page }, info) => {
+  api.sessions = [agent('one')];
+  api.claude = [CLAUDE, { ...CLAUDE, id: 'work', label: 'work@example.org', barred: true }];
+  api.providers = [ada];
+  await open(page);
+  await openSettings(page, 'Accounts');
+  const row = page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: 'work@example.org' });
+  await expect(row).toContainText('Claude does not let Agenity use it. Sign in to it again, or take it out.');
+  await expect(row).not.toContainText('Connected');
+  await expect(page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: CLAUDE.label })).toContainText('Connected');
+  await page.screenshot({ path: info.outputPath('itself-barred.png') });
+  expect(await paleTexts(page, '[data-testid="setup-models"]'), 'texts that are hard to read').toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('itself-barred-phone.png') });
+  await row.getByRole('button', { name: /^Sign in to work@example.org/ }).click();
+  await expect.poll(() => api.logins.length).toBe(1);
+  api.ends(api.logins[0].id, true);
+  await expect(row).toContainText('Connected');
+});
+
 test('an update never sees the setup', async ({ page }) => {
   isNew();
   api.claude = [CLAUDE];
