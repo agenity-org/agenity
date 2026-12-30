@@ -64,6 +64,8 @@ export default {
   days: (n) => (n === 1 ? '1 day' : `${n} days`),
   helper: 'Agent',
   lead: 'Tech Lead',
+  andMore: (some, n) => `${some} and ${n} more`,
+  itsTicket: 'Ticket',
   subscriptions: 'Subscriptions',
   subscriptionsWhy: 'When one is nearly used up, the work goes over to the next one by itself.',
   subscriptionsAlone: 'When one is nearly used up, its agents pause until it is fresh again.',
@@ -89,7 +91,7 @@ export default {
   goneWhy: 'It was deleted, or it has another name now.',
   asked: 'What other agents wrote to it',
   askedNone: 'No other agent has written to it.',
-  noAnswer: 'No answer yet',
+  unread: 'Not read yet',
   answered: 'Answered',
 
   // Side by side

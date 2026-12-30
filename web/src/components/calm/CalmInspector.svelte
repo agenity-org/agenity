@@ -11,6 +11,12 @@
   import { lifecycle, question, callAgent, isStopped, keyboardTo } from '../../lib/lifecycle.js';
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
+  import { ticketLink } from '../../frame/does.svelte.js';
+  import { forWhat } from '../../lib/agent.js';
+  import { crewOf, followCrew } from '../../lib/crew.svelte.js';
+  import { hostOf, pathOf } from '../../lib/git.js';
+  import { isHere } from '../../lib/work.svelte.js';
+  import { w } from '../../words/index.js';
 
   let { boundSession = null, sessions = [], named = true } = $props(); // named: false where its name stands above it
 
@@ -22,76 +28,13 @@
 
   let s = $derived(boundSession);
 
-  // Repo URL for THIS agent. Prefer an explicit session field; otherwise
-  // decode it from the cwd workspace path.
-  //
-  // chepherd's server.go sanitizeID() builds the workspace dir name from the
-  // clone URL by replacing EVERY non-[A-Za-z0-9-_] rune with a single '-'.
-  // So ':' '/' and '.' all collapse to '-', e.g.
-  //   https://github.com/ping-cash/ping-cash.git
-  //     → https---github-com-ping-cash-ping-cash-git
-  // We recover the scheme + host (host labels are known providers, so the
-  // dots are unambiguous) and rebuild the owner/repo path:
-  //   .../workspaces/https---github-com-ping-cash-ping-cash-git
-  //     → https://github.com/ping-cash/ping-cash
-  // Owner/repo names that themselves contain '-' (e.g. ping-cash) survive
-  // because we split the path into exactly two segments — owner = everything
-  // up to the last path slash, repo = the final segment — using the known
-  // provider host as the anchor. Returns '' when nothing usable can be
-  // derived (caller hides the row rather than show a broken link).
-  const KNOWN_HOSTS = [
-    'github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org',
-    'gitea.com', 'sr.ht', 'dev.azure.com',
-  ];
-  function decodeRepoFromCwd(cwd) {
-    if (!cwd || typeof cwd !== 'string') return '';
-    const seg = cwd.split('/').filter(Boolean).pop() || '';
-    // scheme is the first dash-group; the ':' '/' '/' became '---'.
-    const m = seg.match(/^(https?|git|ssh)---(.+)$/);
-    if (!m) return '';
-    const scheme = m[1] === 'http' ? 'https' : m[1];
-    let rest = m[2].replace(/-git$/, '');   // drop encoded ".git"
-    // Anchor on a known host: its dotted labels are encoded as dash-joined
-    // labels (github.com → github-com), so match that prefix and take the
-    // remainder as the path. This sidesteps the host '.'-vs-'/' ambiguity.
-    for (const host of KNOWN_HOSTS) {
-      const enc = host.replace(/[^A-Za-z0-9-_]/g, '-');   // github.com → github-com
-      const prefix = enc + '-';                            // path begins after host '-'
-      if (rest === enc) return `${scheme}://${host}`;      // host root, no repo → no link
-      if (rest.startsWith(prefix)) {
-        const pathEnc = rest.slice(prefix.length);         // owner/…/repo, '/'→'-'
-        if (!pathEnc) return '';
-        // GitHub-style repos are host/owner/repo. The remaining single '/'
-        // (the owner→repo boundary) was flattened to '-'; reconstruct the
-        // canonical two-segment path by splitting on the LAST '-' only when
-        // that yields two non-empty halves, so dash-bearing names survive.
-        const cut = pathEnc.lastIndexOf('-');
-        if (cut <= 0 || cut >= pathEnc.length - 1) {
-          // Single token (no resolvable owner/repo split) → host/token.
-          return `${scheme}://${host}/${pathEnc}`;
-        }
-        const owner = pathEnc.slice(0, cut);
-        const repo = pathEnc.slice(cut + 1);
-        return `${scheme}://${host}/${owner}/${repo}`;
-      }
-    }
-    return '';
-  }
-
-  let repoUrl = $derived.by(() => {
-    if (!s) return '';
-    // LOSSLESS ONLY: the backend derives repo_url from the cloned repo's real
-    // git remote. We deliberately do NOT fall back to decoding the cwd path —
-    // that mis-splits dashed repos (ping-cash/ping-cash → ping-cash-ping/cash),
-    // and a WRONG link is worse than none. No repo field → hide the row.
-    const direct = s.repo_url || s.clone_url || s.html_url || s.github_url || '';
-    if (!/^(https?|git|ssh):\/\//.test(direct)) return '';
-    return direct.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '').replace(/\/$/, '');
-  });
-  // Compact display label for the repo link (drop scheme + trailing .git).
-  let repoLabel = $derived(
-    repoUrl ? repoUrl.replace(/^[a-z]+:\/\//, '').replace(/\.git$/, '') : ''
-  );
+  // Its repository has a name, and a link only where a person can open it: that of the built-in Git server has an address which only
+  // Agenity and its agents reach. The daemon reads it from the clone; from the name of the folder nobody could tell it for certain.
+  const HTTP = /^https?:\/\//;
+  const repo = $derived((s?.repo_url || s?.github_url || '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\/$|\.git\/?$/, ''));
+  const opens = $derived(HTTP.test(repo) && !isHere(repo) && !/^https?:\/\/(localhost|127\.|\[::1\])/.test(repo));
+  const ticket = $derived(s && crewOf(s.name)?.ticket);
+  $effect(followCrew);
 
   // Scorecard geomean (G,V,F,E,D each 0..5-ish) → single 0..100 figure.
   const SCORE_KEYS = ['G', 'V', 'F', 'E', 'D'];
@@ -153,7 +96,7 @@
       <div class="ident-text">
         {#if named}<div class="ident-name">{s.name}</div>{/if}
         <div class="ident-sub">
-          {[chatOf(s.name)?.lead ? 'Tech Lead' : s.role === 'worker' ? '' : s.role, s.team].filter(Boolean).join(' · ') || 'agent'}
+          {[forWhat(s), s.team].filter(Boolean).join(' · ') || w.frame.helper}
         </div>
       </div>
       <span class="state {s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s) ? 'halted' : s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live'}">
@@ -183,16 +126,17 @@
     {/if}
 
     <div class="facts">
+      {#if ticket}<div class="fact"><span>{w.frame.itsTicket}</span><a class="repo-link" {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></div>{/if}
       {#if modelOf(s)}<div class="fact"><span>Model</span><b>{modelOf(s)}</b></div>{/if}
       {#if s.agent}<div class="fact"><span>Program</span><b>{s.agent}</b></div>{/if}
       <div class="fact"><span>Runs on</span><b>{s.where ? s.far?.place ?? s.where : 'This installation'}</b></div>
       <div class="fact"><span>Last active</span><b>{s.idle_seconds == null || s.idle_seconds < 0 ? 'not yet' : s.idle_seconds < 6 ? 'now' : `${fmtIdle(s.idle_seconds)} ago`}</b></div>
-      {#if !repoUrl && !s.where && s.cwd}<div class="fact"><span>Folder</span><b>{s.cwd}</b></div>{/if}
+      {#if !repo && !s.where && s.cwd}<div class="fact"><span>Folder</span><b>{s.cwd}</b></div>{/if}
       {#if s.branch}<div class="fact"><span>Branch</span><b>{s.branch}</b></div>{/if}
-      {#if repoUrl}
+      {#if repo}
         <div class="fact">
           <span>Repository</span>
-          <a class="repo-link" href={repoUrl} target="_blank" rel="noreferrer noopener" title={repoUrl}>{repoLabel}</a>
+          {#if opens}<a class="repo-link" href={repo} target="_blank" rel="noreferrer noopener" title={repo}>{hostOf(repo)}/{pathOf(repo)}</a>{:else}<b>{pathOf(repo)}</b>{/if}
         </div>
       {/if}
     </div>

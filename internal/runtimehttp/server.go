@@ -3303,6 +3303,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 		To        string    `json:"to,omitempty"`
 		Text      string    `json:"text,omitempty"`
 		Answered  bool      `json:"answered"`
+		Unread    bool      `json:"unread,omitempty"` // it was given that and has not read it yet
 		CreatedAt time.Time `json:"createdAt"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
@@ -3319,6 +3320,10 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	}
 	to := r.URL.Query().Get("to")
 	wrote := map[[2]string]bool{} // who has written to whom after the one that is looked at
+	var unread []string
+	if to != "" && s.rt != nil {
+		unread = s.rt.Unread(to)
+	}
 	for _, task := range tasks {
 		one := taskView{ID: task.ID, RunnerSID: task.RunnerSID, State: task.State, Method: task.Method, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt}
 		var msg a2a.Message
@@ -3328,7 +3333,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 			if cut := []rune(one.Text); len(cut) > letters {
 				one.Text = string(cut[:letters]) + " …"
 			}
-			one.Answered = wrote[[2]string{one.To, one.From}]
+			one.Answered, one.Unread = wrote[[2]string{one.To, one.From}], slices.Contains(unread, one.ID)
 			wrote[[2]string{one.From, one.To}] = true
 		}
 		if to != "" && (one.To != to || one.From == "" || one.From == to || runtime.IsPerson(one.From)) {

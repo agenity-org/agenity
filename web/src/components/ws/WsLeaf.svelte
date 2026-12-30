@@ -15,6 +15,7 @@
   import Home from '../../frame/Home.svelte';
   import State from '../../frame/State.svelte';
   import { faceOf, isWhat, placeOf, statusLabel } from '../../lib/agent.js';
+  import { followCrew } from '../../lib/crew.svelte.js';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import { onDestroy } from 'svelte';
   import Icon from '../Icon.svelte';
@@ -189,7 +190,7 @@
   // Build team → [session] groups (same shape as the former roster).
   let sessionGroups = $derived.by(() => {
     const q = sQuery.trim().toLowerCase();
-    const match = (s) => !q || (s.name || '').toLowerCase().includes(q) || (s.role || '').toLowerCase().includes(q);
+    const match = (s) => !q || (s.name || '').toLowerCase().includes(q) || isWhat(s).toLowerCase().includes(q);
     const byTeam = new Map();
     for (const tn of teams.map((t) => t.name || t)) byTeam.set(tn, []);
     for (const s of sessions) {
@@ -211,6 +212,7 @@
     out.sort((a, b) => a.team.localeCompare(b.team));
     return out;
   });
+  $effect(() => { if (node.widget === 'sessions') return followCrew(); });
   let liveCount = $derived(sessions.filter((s) => ['live', 'paused'].includes(statusLabel(s)) && !s.unknown).length);
 </script>
 
@@ -278,7 +280,7 @@
                   onclick={(e) => { e.stopPropagation(); onpickagent(s.name); }}
                   onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onpickagent(s.name); } }}
                   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onagentctxmenu(s.name, e.clientX, e.clientY); }}
-                  title={`${s.name} — ${s.role || 'agent'}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${stepOf(s) || s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
+                  title={`${s.name} — ${isWhat(s)}${placeOf(s) ? ` on ${placeOf(s)}` : ''} — ${stepOf(s) || s.far?.says || agentHalt(s) || st} · right-click for agent settings`}
                 >
                   <span class="srow-face"><Face chat={faceOf(s)} size={32} /><span class="srow-dot {st}" title={agentHalt(s) || st}></span></span>
                   <span class="srow-text">

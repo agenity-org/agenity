@@ -99,6 +99,7 @@ const (
 func (s *Server) homeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/home", s.home)
 	mux.HandleFunc("POST /api/v1/home/visit", s.visitsHome)
+	mux.HandleFunc("GET /api/v1/crew", s.crew)
 }
 
 // home answers with one project. Where the address names none it is all of them, or the only one.
@@ -321,11 +322,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	if at := slices.IndexFunc(agents, func(a anAgent) bool { return a.Leads() }); p.lead == "" && at >= 0 {
 		p.lead = agents[at].name // it leads without a goal
 	}
-	for _, is := range agents { // the lead has it first, else whoever does
-		if repo := s.rt.TicketRepo(is.Standing); repo != "" && (p.repo == "" || is.name == p.lead) {
-			p.repo = repo
-		}
-	}
+	p.repo = s.repoOfProject(agents, p.lead)
 	var holds map[int]string
 	if p.repo != "" {
 		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock())
@@ -363,13 +360,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 		if !busy[is.name] {
 			continue
 		}
-		one := worksNow{Name: is.name, Team: team, Lead: is.name == p.lead, Model: models[is.name], Step: beginning(step.Text), At: step.At}
-		for _, i := range p.issues {
-			if holds[i.Number] == is.name && !i.Closed && (one.Ticket == nil || i.Column == "in-progress") {
-				one.Ticket = &homeTicket{i.Number, i.Title, i.URL}
-			}
-		}
-		p.work = append(p.work, one)
+		p.work = append(p.work, worksNow{Name: is.name, Team: team, Lead: is.name == p.lead, Model: models[is.name], Ticket: ticketOf(is.name, p.issues, holds), Step: beginning(step.Text), At: step.At})
 	}
 	slices.SortFunc(p.work, func(a, b worksNow) int {
 		if a.Lead != b.Lead {

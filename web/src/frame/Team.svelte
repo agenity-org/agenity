@@ -1,6 +1,6 @@
 <!--
-  Team: who works, on what and whether it goes on; what the subscriptions still give, and where agents run. An agent is one row, and a tap on it
-  leads to its terminal. What can be done with an agent or a team stands in its menu, the same as everywhere. Only where one stands still the way
+  Team: who works, on what and whether it goes on; what the subscriptions still give, and where agents run. An agent is one row: who it is, what
+  it is for in its project, how it stands and the ticket that it is on. A tap on it leads to its terminal, and one on the ticket to its sheet. What can be done with an agent or a team stands in its menu, the same as everywhere. Only where one stands still the way
   on stands in sight: to continue with another model.
 
     nobody, asks, onstarted   as at Home: without agents this page says how to begin
@@ -13,8 +13,9 @@
   import Button from '../parts/Button.svelte';
   import Row from '../parts/Row.svelte';
   import Rows from '../parts/Rows.svelte';
-  import { doesNow, faceOf, isWhat, placeOf } from '../lib/agent.js';
+  import { doesNow, faceOf, forWhat, isWhat, placeOf } from '../lib/agent.js';
   import { agentHalt, clock } from '../lib/agentHalt.js';
+  import { crewOf, followCrew } from '../lib/crew.svelte.js';
   import { askOnto, canContinue } from '../lib/continue.svelte.js';
   import { stays, to } from '../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
@@ -22,17 +23,18 @@
   import { ask } from '../lib/setup.js';
   import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
-  import { agentMenu, addAgent, menuAt, teamMenu } from './does.svelte.js';
+  import { agentMenu, addAgent, menuAt, teamMenu, ticketLink } from './does.svelte.js';
   import Head from './Head.svelte';
   import Later from './Later.svelte';
 
   let { nobody = false, asks = $bindable(false), onstarted = () => {} } = $props();
   const f = w.frame, SOME = 8; // with more agents than these there is a field to find one
 
+  $effect(followCrew);
   let find = $state('');
   const itself = $derived(seenItself());
   const asked = $derived(find.trim().toLowerCase());
-  const fits = (s) => !asked || [s.name, s.role, s.team].some((t) => (t || '').toLowerCase().includes(asked));
+  const fits = (s) => !asked || [s.name, forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
   const groups = $derived.by(() => {
     const by = new Map(live.teams.map((t) => [t.name || t, []]));
     for (const s of live.sessions) { const team = s.team || ''; if (!by.has(team)) by.set(team, []); if (fits(s)) by.get(team).push(s); }
@@ -60,10 +62,14 @@
   const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.join(', ')) : ''].filter(Boolean).join(' · ');
 </script>
 
-{#snippet card(name, face, what, does, needs, menu, onto)}
+{#snippet card(name, face, what, does, needs, menu, onto, ticket, team)}
   <li class="agent" data-testid={name === ITSELF ? 'agent-itself' : 'agent'} data-agent={name}>
     <div class="who">
-      <a href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}><Face chat={face} size={44} /><span class="words"><span><b>{name}</b> <span class="what">{what}</span></span><span class="now" class:needs>{does}</span></span></a>
+      <Face chat={face} size={44} />
+      <div class="words">
+        <p><a class="whole" href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{name}</a> <span class="what">{what}</span></p>
+        <p class="now"><span class:needs>{does}</span>{#if ticket}{' '}<a class="ticket" {...ticketLink(ticket, team, name)} title={ticket.title}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/if}</p>
+      </div>
       <button type="button" class="menu" aria-label={f.moreFor(name)} title={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
     </div>
     {#if onto}<div class="acts"><Button onclick={onto}>{f.continueWith}</Button></div>{/if}
@@ -95,7 +101,7 @@
             <ul>
               {#each g.of as s (s.name)}
                 {@const now = doesNow(s, f)}
-                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, (now.needs || agentHalt(s)) && canContinue(s) ? () => askOnto(s.name) : null)}
+                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, (now.needs || agentHalt(s)) && canContinue(s) ? () => askOnto(s.name) : null, crewOf(s.name)?.ticket, g.team)}
               {:else}<li class="none">{f.nobody}</li>{/each}
             </ul>
           </section>
@@ -143,15 +149,21 @@
   .name h2 { flex: 1; min-width: 0; font-size: var(--name); }
   .agent { padding: var(--s2) 0; border-top: 1px solid var(--line); }
   .agents ul:first-child .agent { border-top: 0; }
-  .who { display: flex; align-items: center; }
-  .who a { flex: 1; min-width: 0; min-height: var(--size-tap); display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
-  @media (hover: hover) { .who a:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-  .words { min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
-  .words b { margin-inline-end: 4px; font-weight: var(--w-strong); }
+  .who { position: relative; display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); }
+  /* The link lies over the whole row, and above it only what leads elsewhere. */
+  .whole { margin-inline-end: 4px; color: inherit; font-weight: var(--w-strong); text-decoration: none; }
+  .whole::after { content: ''; position: absolute; inset: 0; }
+  .whole:focus-visible { outline: 0; }
+  .whole:focus-visible::after { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
+  @media (hover: hover) { .who:hover .whole { text-decoration: underline; text-underline-offset: 3px; } }
+  .words { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; overflow-wrap: anywhere; }
+  .words p { margin: 0; }
+  .now { display: flex; flex-wrap: wrap; column-gap: var(--s3); }
+  .ticket { position: relative; flex: 1 1 8rem; min-width: 0; margin-block: -12px; padding-block: 12px; overflow: hidden; color: inherit; text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; }
   .what, .now { color: var(--soft); font-size: var(--small); }
   .what { display: inline-block; } /* beside the name, or as a whole under it */
-  .now.needs { color: var(--red); font-weight: var(--w-strong); }
-  .menu { flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
+  .needs { color: var(--red); font-weight: var(--w-strong); }
+  .menu { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
   @media (hover: hover) { .menu:hover { background: var(--tint); } }
   .acts { margin: var(--s1) 0 var(--s2) calc(44px + var(--s3)); }
   input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); margin-top: var(--s3); padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }

@@ -18,6 +18,8 @@ export function projectsOf(sessions) {
 const watches = new Set();
 /** There is news of the tickets of some project. */
 export function ticketNews() { for (const soon of watches) soon(); }
+/** Calls it then. Returns what ends that. */
+export function onTicketNews(call) { watches.add(call); return () => watches.delete(call); }
 
 /** One project, or all of them (null), read again whenever something may be new. `tells` gets it, or
  *  null with the reason why there is none; third whether that project is gone. `at` is the moment to

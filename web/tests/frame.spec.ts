@@ -229,14 +229,20 @@ test('the project stands in the address, holds for each place, and the way back 
   await expect(content(page).getByLabel('Project', { exact: true })).toHaveValue('blog');
 });
 
+const LONG = 'Donaudampfschifffahrtsgesellschaftskapitän orders bread for the whole crew';
+const BENS = [{ roles: ['Frontend Developer'], ticket: { number: 12, title: 'The order page' } }, { roles: ['Backend Developer', 'QA Engineer', 'Code Reviewer'], ticket: { number: 13, title: LONG } }] as any[];
 for (const phone of [true, false]) test(`an agent is one row, its terminal one tap away, and what can be done with it in its menu, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
-  api.sessions = [agent('ann', { team: 'shop', role: 'orchestrator', plan: { goal: 'x' }, model_name: 'Opus 5.6', idle_seconds: 400 }), ...Array.from({ length: 8 }, (_, i) => agent(`ben${i}`, { team: 'shop', model_name: 'GPT-6.3 Astra', idle_seconds: 1, bytes_5m: 900 })),
+  api.sessions = [agent('ann', { team: 'shop', role: 'orchestrator', plan: { goal: 'x' }, model_name: 'Opus 5.6', idle_seconds: 400 }), ...Array.from({ length: 8 }, (_, i) => agent(`ben${i}`, { team: 'shop', role: 'qa-engineer', model_name: 'GPT-6.3 Astra', idle_seconds: 1, bytes_5m: 900, crew: BENS[i] })),
     agent('full', { team: 'shop', model_name: 'Opus 5.6', halt: { kind: 'limit', until: new Date(Date.now() + 36e5).toISOString() } })];
   await open(page, { phone, to: '#/team' });
   const one = (name: string) => page.locator(`[data-testid="agent"][data-agent="${name}"]`), menu = page.getByRole('menuitem');
   await expect(one('ann')).toContainText(/ann\s+Tech Lead · Opus 5.6\s*Quiet for 6 minutes/);
-  await expect(one('ben0')).toContainText(/ben0\s+GPT-6.3 Astra\s*Works now/);
-  for (const name of ['ann', 'ben0', 'ben7']) expect((await one(name).boundingBox())!.height, name).toBeLessThan(76);
+  // Each says what it is for in this project and which ticket it is on, as "Who does what" and Home do.
+  await expect(one('ben0')).toHaveText(/ben0\s+Frontend Developer · GPT-6.3 Astra\s*Works now\s*#12 The order page\s*$/);
+  await expect(one('ben1')).toHaveText(/ben1\s+Backend Developer, QA Engineer and 1 more · GPT-6.3 Astra\s*Works now\s*#13 Donau/);
+  await expect(one('ben2')).toHaveText(/ben2\s+GPT-6.3 Astra\s*Works now\s*$/);
+  for (const name of ['ann', 'ben2', 'ben7']) expect((await one(name).boundingBox())!.height, name).toBeLessThan(76);
+  expect((await one('ben0').boundingBox())!.height, 'its role and its model under its name on a phone').toBeLessThan(phone ? 88 : 76);
   // Who can go on stands there with its way on; nobody else has a button beside its menu.
   await expect(one('full').getByRole('button', { name: 'Continue with …' })).toBeVisible();
   await expect(one('ben0').getByRole('button')).toHaveText(['']);
@@ -246,8 +252,24 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await page.keyboard.press('Escape');
   expect(await paleTexts(page, '.team')).toEqual([]);
   await page.screenshot({ path: info.outputPath(`team-${phone ? 'phone' : 'computer'}.png`) });
-  await one('ben0').getByRole('link').click();
-  await expect(page).toHaveURL(/#\/agent\/ben0$/);
+  const ticket = one('ben1').getByRole('link', { name: /^#13/ }), row = (await one('ben1').boundingBox())!, size = (await ticket.boundingBox())!;
+  expect(size.height, 'a finger hits it').toBeGreaterThanOrEqual(43.5);
+  expect(size.x + size.width, 'a long title stays in its row').toBeLessThanOrEqual(row.x + row.width);
+  await ticket.click();
+  await expect(page).toHaveURL(/\?project=shop#\/ticket\/13$/);
+  await page.goBack();
+  // The next ticket shows by itself, and one finds an agent by what it is for and by its ticket.
+  api.sessions[1].crew = { roles: ['Frontend Developer'], ticket: { number: 14, title: 'The menu' } };
+  api.news();
+  await expect(one('ben0')).toContainText('#14 The menu');
+  for (const [words, name] of [['frontend', 'ben0'], ['donau', 'ben1']]) {
+    await page.getByLabel('Find an agent').fill(words);
+    await expect(page.getByTestId('agent')).toHaveCount(1);
+    await expect(one(name)).toBeVisible();
+  }
+  const at = (await one('ben1').boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + 14); // anywhere in the row but on the ticket
+  await expect(page).toHaveURL(/#\/agent\/ben1$/);
 });
 
 for (const theme of ['light', 'dark']) test(`what one presses in the settings of an agent and of a team can be read, ${theme}`, async ({ page }, info) => {
@@ -333,17 +355,31 @@ test('new work lies over the place, and Escape, the way back and its button lead
   await expect(lit(page)).toHaveText('Home');
 });
 
-test('at an agent stands who asked it for what, and what still waits for an answer', async ({ page }) => {
+test('at an agent stands what it is for, who asked it for what, and what it has not read yet', async ({ page }) => {
   const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
   api.tasks = [
-    { id: 't2', from: 'ann', to: 'ben', text: 'Please try the page <b>on a phone</b>.', answered: false, createdAt: at(5) },
+    { id: 't2', from: 'ann', to: 'ben', text: 'Please try the page <b>on a phone</b>.', answered: false, unread: true, createdAt: at(5) },
+    { id: 't3', from: 'ann', to: 'ben', text: 'The menu is yours now.', answered: false, createdAt: at(3 * 1440) },
     { id: 't1', from: 'ann', to: 'ben', text: 'Is the price right?', answered: true, createdAt: at(90) },
     { id: 't0', from: 'ben', to: 'ann', text: 'Not for ben', answered: false, createdAt: at(95) },
   ];
   await open(page, { to: '#/agent/ben/about' });
   const asked = page.getByRole('region', { name: 'What other agents wrote to it' });
-  await expect(asked.locator('details')).toHaveText([/ann.*No answer yet.*Please try the page <b>on a phone<\/b>\./s, /ann.*Answered.*Is the price right\?/s]);
+  await expect(asked.locator('details')).toHaveText([/ann.*Not read yet.*Please try the page <b>on a phone<\/b>\./s, /ann.*The menu is yours now\./s, /ann.*Answered.*Is the price right\?/s]);
+  await expect(asked.locator('details').nth(1), 'nobody knows whether that one needs an answer').not.toContainText(/answer|read/i);
   await expect(asked).not.toContainText('Not for ben');
+  // What it is for, its ticket, and its repository: with a link only where somebody can open it.
+  const about = page.locator('.inspector'), repo = about.locator('.fact').filter({ hasText: 'Repository' });
+  api.git = 'http://127.0.0.1:3000';
+  for (const [address, name, opens] of [[`${api.git}/agenity/bread.git`, 'agenity/bread', false], ['http://127.0.0.1:7777/old/bread', 'old/bread', false], ['https://github.com/ada/bread', 'github.com/ada/bread', true]] as const) {
+    api.sessions = [agent('ann', { team: 'shop' }), agent('ben', { team: 'shop', role: 'qa-engineer', repo_url: address, crew: { roles: ['QA Engineer'], ticket: { number: 7, title: 'The till' } } })];
+    await page.reload();
+    await expect(about).toContainText('QA Engineer · shop');
+    await expect(repo).toHaveText(new RegExp(`^Repository\\s*${name}$`));
+    await expect(repo.getByRole('link')).toHaveCount(opens ? 1 : 0);
+  }
+  await about.getByRole('link', { name: '#7 The till' }).click();
+  await expect(page).toHaveURL(/\?project=shop#\/ticket\/7$/);
 });
 
 test('the messages that name a ticket are one tap from its sheet, wherever it lies', async ({ page }) => {
