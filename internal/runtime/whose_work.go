@@ -71,19 +71,23 @@ func (r *Runtime) SomebodysSubscription() bool {
 	return slices.ContainsFunc(all, func(s Subscription) bool { return !strings.HasPrefix(s.ID, ofInstallation("")) })
 }
 
-// MayRunOn says whether work of this order may run on a subscription or a stored key.
-func (r *Runtime) MayRunOn(account string, by Order) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.mayRunOnLocked(account, by)
+// says makes what is lent known to MayRunOn. Whoever has changed it calls this, with mu.
+func (s *shifts) says() {
+	now := make(map[string][]string, len(s.Lent))
+	for account, teams := range s.Lent {
+		now[account] = slices.Clone(teams)
+	}
+	s.lent.Store(&now)
 }
 
-func (r *Runtime) mayRunOnLocked(account string, by Order) bool {
+// MayRunOn says whether work of this order may run on a subscription or a stored key. It is asked
+// wherever work gets an account, with mu and without it, so it never waits for mu.
+func (r *Runtime) MayRunOn(account string, by Order) bool {
 	if strings.HasPrefix(account, ofInstallation("")) || by.Person != "" && account == firstAccountOf(by.Person) {
 		return true
 	}
 	owner, here := r.ownerOf(account)
-	return here && (owner == by.Person || slices.Contains(r.shifts.Lent[account], by.Team))
+	return here && (owner == by.Person || slices.Contains(r.LentTo()[account], by.Team))
 }
 
 // onlyTheirs takes out of spec what this work may not run on. A new agent for which somebody names
@@ -92,7 +96,7 @@ func (r *Runtime) mayRunOnLocked(account string, by Order) bool {
 func (r *Runtime) onlyTheirs(spec *SpawnSpec) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	no := func(account string) bool { return account != "" && !r.mayRunOnLocked(account, spec.order()) }
+	no := func(account string) bool { return account != "" && !r.MayRunOn(account, spec.order()) }
 	if no(spec.ClaudeTokenID) {
 		if spec.desired == nil {
 			return ErrNotTheirs
@@ -208,15 +212,12 @@ func (r *Runtime) NotLent(account string) {
 	}
 }
 
-// LentTo are the projects to which each subscription is lent.
+// LentTo are the projects to which each subscription is lent. Nobody changes what it answers.
 func (r *Runtime) LentTo() map[string][]string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	all := map[string][]string{}
-	for account, teams := range r.shifts.Lent {
-		all[account] = slices.Clone(teams)
+	if now := r.shifts.lent.Load(); now != nil {
+		return *now
 	}
-	return all
+	return map[string][]string{}
 }
 
 // lentWithTeamLocked keeps what was lent with its project: under its new name, or no more when now is
@@ -236,6 +237,7 @@ func (r *Runtime) lentWithTeamLocked(was, now string) {
 		}
 	}
 	if changed {
+		r.shifts.says()
 		if err := r.shifts.write(r.stateDir); err != nil {
 			fmt.Fprintf(os.Stderr, "[agenity-shifts] to whom a subscription is lent is not kept: %v\n", err)
 		}
@@ -250,7 +252,7 @@ func (r *Runtime) leavesNotTheirs() {
 	var itself *desired
 	var names []string
 	for _, d := range r.desired {
-		may := func(on string) bool { return on == "" || r.mayRunOnLocked(on, d.spec.order()) }
+		may := func(on string) bool { return on == "" || r.MayRunOn(on, d.spec.order()) }
 		if d.state != stateRuns || d.stopped || may(d.spec.ClaudeAccount) && may(d.spec.ClaudeTokenID) {
 			continue
 		}

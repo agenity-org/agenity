@@ -649,7 +649,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	byPerson := spec.asked || spec.startedBy == "" && (want == "" || spec.desired == nil)
 	rooms := slices.DeleteFunc(forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
 	r.mu.Lock()
-	if r.ownMachine() && r.mayRunOnLocked(hostAccount, by) && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
+	if r.ownMachine() && r.MayRunOn(hostAccount, by) && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
 		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in
 	}
 	near := r.accountAboveLocked(spec, claudeSigns)
@@ -729,7 +729,7 @@ func (r *Runtime) accountAboveLocked(spec *SpawnSpec, of *signer) string {
 		return ""
 	}
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {
-		if d := r.desired[id]; d != nil && signerFor(d.spec.AgentSlug) == of && d.spec.ClaudeAccount != "" && r.mayRunOnLocked(d.spec.ClaudeAccount, spec.order()) {
+		if d := r.desired[id]; d != nil && signerFor(d.spec.AgentSlug) == of && d.spec.ClaudeAccount != "" && r.MayRunOn(d.spec.ClaudeAccount, spec.order()) {
 			return d.spec.ClaudeAccount
 		}
 	}

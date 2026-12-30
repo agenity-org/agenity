@@ -944,7 +944,9 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		r.desiredRepo = store.DesiredAgents()
 	}
 	r.cond = sync.NewCond(&r.mu)
-	if r.shifts.shiftBook, err = readShiftBook(stateDir); err != nil {
+	r.shifts.shiftBook, err = readShiftBook(stateDir)
+	r.shifts.says()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] what is known of the subscriptions cannot be read, and begins anew: %v\n", err)
 	}
 	if podman, ok := cr.(*PodmanRuntime); ok {

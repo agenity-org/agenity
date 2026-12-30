@@ -2,10 +2,14 @@ package runtime
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // owned says whose the subscriptions of the house are: "work" is Ada's, the first person's, and
@@ -160,6 +164,47 @@ func TestNothingRunsOnTheSubscriptionOfWhoIsOut(t *testing.T) {
 	p.comesBack("p-1")
 	h.r.TriesWaiting()
 	until(t, "it goes on when she is back", func() bool { is := h.one("hers"); return is.state == stateRuns && is.spec.ClaudeAccount == "newest" })
+}
+
+// Whether work may run on something is asked at every start, also by those that hold the lock of the runtime. If that
+// waited for the lock, no agent could start on another computer, and nothing else would go on either.
+func TestWhoseWorkItIsIsAskedWithTheLockToo(t *testing.T) {
+	h := newShiftHouse(t)
+	h.owned()
+	h.lends(true)
+	eve, elsewhere := Order{Person: "p-2", Team: "crew"}, Order{Person: "p-2", Team: "other"}
+	program, _ := register.Current().Program("opencode")
+	answers := make(chan [2]bool, 1)
+	h.r.mu.Lock()
+	go func() {
+		h.r.firstModel(program, eve)
+		answers <- [2]bool{h.r.MayRunOn("newest", eve), h.r.MayRunOn("newest", elsewhere)}
+	}()
+	select {
+	case got := <-answers:
+		if got != [2]bool{true, false} {
+			t.Errorf("Eve may run on what Grace has lent to the crew: there %v, elsewhere %v", got[0], got[1])
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("it waits for the lock")
+	}
+	h.r.mu.Unlock()
+}
+
+// What cannot be kept does not count: else work would run on somebody's subscription until the next start only.
+func TestWhatCannotBeKeptIsNotLent(t *testing.T) {
+	h := newShiftHouse(t)
+	h.owned()
+	inTheWay := filepath.Join(h.state, "shifts.json.tmp")
+	if err := os.MkdirAll(filepath.Join(inTheWay, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.r.Lend("newest", "crew", true); !errors.Is(err, ErrNotSaved) {
+		t.Fatalf("it was written: %v", err)
+	}
+	if h.r.MayRunOn("newest", Order{Person: "p-2", Team: "crew"}) {
+		t.Error("Eve runs on it")
+	}
 }
 
 // What is lent goes with the project, and not with its name.

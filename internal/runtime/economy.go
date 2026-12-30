@@ -74,7 +74,7 @@ func (r *Runtime) Economy(reach Reach, by *Order) Economy {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, s := range all {
-		if by != nil && !r.mayRunOnLocked(s.ID, *by) {
+		if by != nil && !r.MayRunOn(s.ID, *by) {
 			continue
 		}
 		one := SubscriptionLeft{ID: s.ID, Name: s.Label, For: s.Use, Next: s.Next, Ended: s.Ended}

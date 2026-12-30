@@ -355,6 +355,7 @@ func (b shiftBook) write(stateDir string) error {
 func (r *Runtime) changeShiftBook(change func(b *shiftBook)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	defer r.shifts.says()
 	was := r.shifts.shiftBook
 	was.Use, was.Told, was.Took = maps.Clone(was.Use), maps.Clone(was.Told), slices.Clone(was.Took)
 	was.Bad, was.Barred, was.Lent = maps.Clone(was.Bad), maps.Clone(was.Barred), maps.Clone(was.Lent)

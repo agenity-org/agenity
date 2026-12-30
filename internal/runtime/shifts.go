@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,6 +55,7 @@ type shifts struct {
 	plans   planBook             // what the makers of other plans said, see plans.go
 	saved   time.Time            // when the meters were written
 	sent    func(name string, since time.Time) []SentMessage
+	lent    atomic.Pointer[map[string][]string] // Lent as it is now, for who asks without mu; see says
 }
 
 // SentMessage is one that an agent got or sent.
