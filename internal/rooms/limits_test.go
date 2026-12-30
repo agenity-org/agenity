@@ -348,8 +348,8 @@ func TestTheRelayHearsWhoAsks(t *testing.T) {
 	}
 }
 
-// A phone whose app is closed waits for minutes. Each guest has one such wait, and the next one
-// ends it, so nobody can hold many of them open. The short ones beside it stay as they were.
+// A phone whose app is closed waits for minutes. Each guest has one such wait, and the next question
+// ends it: nobody can hold many of them open, and one that was left takes nothing away.
 func TestAGuestHasOneLongWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := NewHub()
@@ -366,11 +366,16 @@ func TestAGuestHasOneLongWait(t *testing.T) {
 			}()
 			synctest.Wait()
 		}
+		owner, _ := number(1)
 		waits("first", 240)
 		waits("short", 20)
 		time.Sleep(time.Second)
+		if got := signed(h, owner, here, "POST", room, "/frames", frame{To: guest, Talk: "x", Payload: []byte("1")}); got != http.StatusAccepted {
+			t.Fatal(got)
+		}
 		waits("second", 3600)
-		for _, want := range []string{"first 200 1s", "short 200 20s", "second 200 4m1s"} {
+		waits("third", 3600)
+		for _, want := range []string{"first 200 0s", "short 200 1s", "second 200 1s", "third 200 4m1s"} {
 			if got := <-ended; got != want {
 				t.Errorf("%s, want %s", got, want)
 			}

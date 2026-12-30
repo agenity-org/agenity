@@ -59,6 +59,7 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 func (s *Server) RingPhones(ctx context.Context) {
 	news, quiet := s.transcripts.subscribe(allTeams)
 	defer quiet()
+	s.Phones.Ring() // when Agenity ended, the bell for the last message may not have rung yet
 	for last := time.Now(); ; {
 		select {
 		case <-ctx.Done():

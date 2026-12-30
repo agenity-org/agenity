@@ -131,12 +131,13 @@ func TestAClosedPhoneHearsTheBell(t *testing.T) {
 		t.Errorf("it says again: %q", one)
 	}
 
-	// Agenity was away, and the hub has started again: what came meanwhile is found without a bell.
+	// Agenity was away, and the hub has started again: what came meanwhile is found.
 	h.Close()
 	h.hub.Store(rooms.NewHub())
 	h.breaks()
 	h.lists(`{"chats":[{"name":"ann","team":"shop","unread":1,"last":{"text":"Done","at":"` + at(9) + `"}}]}`)
 	h.starts(t)
+	h.Ring() // as Agenity does when it starts: the phone may wait at the new hub already
 	if one := b.next(t); one != "say ann: ann · shop: Done" {
 		t.Errorf("it says %q", one)
 	}

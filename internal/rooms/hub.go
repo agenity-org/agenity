@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"hash/maphash"
 	"io"
 	"net/http"
@@ -469,11 +470,16 @@ func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), min(wait, dozes))
 	defer cancel()
-	if wait > longest {
-		defer h.doze(a, &cancel)()
+	if !a.owns() {
+		defer h.doze(a, &cancel, wait > longest)()
 	}
 	for {
 		h.mu.Lock()
+		if errors.Is(ctx.Err(), context.Canceled) { // nobody hears this answer, so it takes nothing away
+			h.mu.Unlock()
+			say(w, http.StatusOK, frames{[]frame{}})
+			return
+		}
 		in := h.rooms[a.room]
 		if in == nil || !a.owns() && !slices.Contains(in.guests, a.key) {
 			gone := refusal{Error: notHere}
@@ -508,9 +514,10 @@ func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	}
 }
 
-// doze lets a guest have one long wait: the next one ends it, for example that of a phone which
-// came into another network. So nobody can hold many of them open.
-func (h *Hub) doze(a asker, wakes *context.CancelFunc) (over func()) {
+// doze lets a guest have one long wait, and the next question of that guest ends it. So nobody can
+// hold many of them open, and the one that a phone has left behind in another network does not
+// take away what comes for the new one.
+func (h *Hub) doze(a asker, wakes *context.CancelFunc, long bool) (over func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	in := h.rooms[a.room]
@@ -519,6 +526,10 @@ func (h *Hub) doze(a asker, wakes *context.CancelFunc) (over func()) {
 	}
 	if before := in.dozing[a.key]; before != nil {
 		(*before)()
+		delete(in.dozing, a.key)
+	}
+	if !long {
+		return func() {}
 	}
 	in.dozing[a.key] = wakes
 	return func() {

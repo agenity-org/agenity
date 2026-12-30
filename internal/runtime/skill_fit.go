@@ -109,6 +109,11 @@ type trials struct {
 // SkillFit is what is known now.
 func (r *Runtime) SkillFit() SkillFit {
 	f := SkillFit{Skills: []SkillText{}, Models: []ModelFit{}, Checks: !r.Setup().NoSkillChecks}
+	r.trials.mu.Lock() // before the table: when it says that nothing is measured any more, all is in there
+	if r.trials.now != nil {
+		f.Trial = new(*r.trials.now)
+	}
+	r.trials.mu.Unlock()
 	var practices []string
 	if library, err := skills.NewStore(r.stateDir); err == nil {
 		all, _ := library.List(skills.ListOpts{})
@@ -127,11 +132,6 @@ func (r *Runtime) SkillFit() SkillFit {
 			one.Fits[id] = table.For(id, m.program, m.model)
 		}
 		f.Models = append(f.Models, one)
-	}
-	r.trials.mu.Lock()
-	defer r.trials.mu.Unlock()
-	if r.trials.now != nil {
-		f.Trial = new(*r.trials.now)
 	}
 	return f
 }
