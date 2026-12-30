@@ -13,6 +13,10 @@ NODE=22.24.0 NODE_arm64=3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a94255686
 
 case "$*" in '') sdk=iphoneos ;; --simulator) sdk=iphonesimulator ;; *) echo "usage: ios-build.sh [--simulator]" >&2; exit 2 ;; esac
 cd "$(dirname "$0")/.."
+# Each package has a number of its own, the UTC time of its build as <day>.<hour and minute>: 20261230.1405. An iPhone
+# compares it part by part, and takes a package over another one of the same version only when its number is higher.
+now=$(date -u +%Y%m%d%H%M)
+export IOS_BUILD_NUMBER=${now%????}.$((10#${now#????????}))
 # A shell without a login does not find Homebrew, and without UTF-8 CocoaPods stops.
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" LC_ALL=en_US.UTF-8
 
@@ -65,6 +69,9 @@ else
 fi
 id=$(plutil -extract CFBundleIdentifier raw -o - $app/Info.plist)
 [ "$id" = org.agenity.app ] || { echo "ios-build: the app calls itself $id" >&2; exit 1; }
+number=$(plutil -extract CFBundleVersion raw -o - $app/Info.plist)
+[ "$number" = "$IOS_BUILD_NUMBER" ] || { echo "ios-build: the app has the number $number, not $IOS_BUILD_NUMBER" >&2; exit 1; }
+echo "ios-build: version $(plutil -extract CFBundleShortVersionString raw -o - $app/Info.plist), number $number"
 for text in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSCameraUsageDescription NSFaceIDUsageDescription NSLocalNetworkUsageDescription; do
   # iOS ends an app that uses one of these without a text that says what for
   { said=$(plutil -extract $text raw -o - $app/Info.plist) && [ -n "$said" ]; } || { echo "ios-build: $text is missing in the app" >&2; exit 1; }
