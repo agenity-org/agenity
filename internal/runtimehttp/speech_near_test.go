@@ -69,7 +69,7 @@ func TestTheNamesOfThePersonGoWithTheSound(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }()
 		b, _ := io.ReadAll(r.Body)
 		return fmt.Sprintf("%d %s", r.StatusCode, strings.TrimSpace(string(b)))
 	}

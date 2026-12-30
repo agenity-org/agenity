@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -116,20 +117,30 @@ func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (
 		return s.writeDown(ctx, sound, language, "") // it may only refuse the field
 	case err == nil && repeats(said, near):
 		// Whisper can write down what it was given when it hears a noise. Without that it says
-		// whether somebody spoke at all.
-		if alone, err := s.writeDown(ctx, sound, language, ""); err != nil || alone == "" {
-			return "", err
+		// whether somebody spoke at all, and about how much: a name that it does not know becomes
+		// other words, but a whole list does not become one or two.
+		if alone, err := s.writeDown(ctx, sound, language, ""); err != nil || 2*len(words(alone)) < len(words(said)) {
+			return alone, err
 		}
 	}
 	return said, err
 }
 
-// repeats says whether all of a text stands in near, word for word.
+func words(of string) []string {
+	return strings.FieldsFunc(strings.ToLower(of), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+}
+
+// repeats says whether a text may be only what stands in near. The model leaves out some of that,
+// changes the order and says a name twice, so most of the words are enough.
 func repeats(text, near string) bool {
-	words := func(of string) string {
-		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(of), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) }), " ") + " "
+	given, all := words(near), words(text)
+	other := 0
+	for _, w := range all {
+		if !slices.Contains(given, w) {
+			other++
+		}
 	}
-	return text != "" && strings.Contains(words(near), words(text))
+	return len(all) > 0 && 4*other <= len(all)
 }
 
 func (s Service) writeDown(ctx context.Context, sound []byte, language, near string) (string, error) {
