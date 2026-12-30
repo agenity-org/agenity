@@ -237,7 +237,7 @@ func (r *Runtime) answersInstead() {
 	t.instead.answers, t.instead.missed, t.instead.on = true, true, s
 	t.instead.told = t.instead.told || !chosen
 	t.notesLocked("on", s.shownModel())
-	t.notesLocked("hears", heard)
+	t.notesLocked("hears", turnText(t.now, "")) // the projects are for the model alone
 	t.mu.Unlock()
 	if !told { // nobody has refused: there is no subscription, or the program does not run
 		r.HumanInbox(Itself, paidByUse(strings.TrimSuffix(what, ".")+".", s, ""))

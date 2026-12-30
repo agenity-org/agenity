@@ -136,7 +136,11 @@ func TestThePersonChoosesOnWhatAgenityItselfAnswers(t *testing.T) {
 	h := newAboveAll(t, func(s *Server) {
 		s.AnswersInstead = func(_ context.Context, _, heard string) (string, error) {
 			s.rt.ItselfDid("uses", "projects")
-			return "I have heard: " + heard[strings.Index(heard, "]")+2:], nil
+			words, projects, _ := strings.Cut(heard[strings.Index(heard, "]")+2:], "\n\n")
+			if !strings.HasPrefix(projects, "PROJECTS {") {
+				t.Errorf("it hears nothing about the projects: %q", heard)
+			}
+			return "I have heard: " + words, nil
 		}
 	})
 	h.can.Store(true)
