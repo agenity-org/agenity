@@ -17,7 +17,7 @@ import (
 // size is what the cluster keeps for the program of an order, and never more than its most.
 func (s *Settings) size(o places.Order, kind string) (milliCPU, memoryMiB int) {
 	milliCPU, memoryMiB = o.CPUs*250, o.MemoryMiB
-	if kind == "agent" { // the models of another program are in its memory all the time
+	if kind == agent { // the models of another program are in its memory all the time, and a job works all the time
 		if s.AskMilliCPU > 0 {
 			milliCPU = s.AskMilliCPU
 		}
@@ -30,13 +30,28 @@ func (s *Settings) size(o places.Order, kind string) (milliCPU, memoryMiB int) {
 
 // keeps says the size for whoever started the program.
 func (s *Settings) keeps(o places.Order) string {
-	kind := "agent"
-	if o.Image != "" {
-		kind = "program"
-	}
-	cpu, memory := s.size(o, kind)
+	cpu, memory := s.size(o, kindOf(o))
 	return fmt.Sprintf("The cluster keeps %s of memory and %s for it. It can use up to %s and %s.",
 		inWords(fmt.Sprintf("%dMi", memory)), processors(fmt.Sprintf("%dm", cpu)), inWords(fmt.Sprintf("%dMi", o.MemoryMiB)), processors(strconv.Itoa(o.CPUs)))
+}
+
+// most is what one job can have.
+func (s *Settings) most() places.Facts {
+	return places.Facts{Cores: s.CPUs, MemoryMiB: s.MemoryMiB, DiskMiB: mebibytes(s.disk()), Each: true}
+}
+
+// mebibytes reads an amount of bytes as Kubernetes writes it, 0 when it is none or less than one.
+func mebibytes(amount string) int {
+	at := strings.IndexFunc(amount, func(r rune) bool { return r != '.' && (r < '0' || r > '9') })
+	if at < 0 {
+		at = len(amount)
+	}
+	n, err := strconv.ParseFloat(amount[:at], 64)
+	unit, is := map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}[amount[at:]]
+	if err != nil || !is || n*unit > 1<<60 {
+		return 0
+	}
+	return int(n * unit / (1 << 20))
 }
 
 // Millis reads an amount of processors as Kubernetes writes it: 500m, 0.5 or 2.

@@ -5,11 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/delivery"
@@ -17,8 +19,9 @@ import (
 )
 
 // openRounds opens the rounds of the projects. It is nil when they are switched off or their state
-// cannot be read; the agents work without them then. listens are the addresses of Agenity here.
-func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateDir string, listens ...string) *delivery.Rounds {
+// cannot be read; the agents work without them then. tools and more are the addresses of Agenity here,
+// the first of them that of its tools.
+func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateDir, tools string, more ...string) *delivery.Rounds {
 	if os.Getenv("CHEPHERD_ROUNDS") == "off" { // AGENITY_ROUNDS
 		return nil
 	}
@@ -27,20 +30,26 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		self = os.Args[0]
 	}
 	dir := filepath.Join(stateDir, "rounds")
-	boxes, noBox := rt.Boxes()
-	var computer delivery.Computer
-	if boxes != nil {
-		computer = boxes
-	}
+	site, noBox := rt.Boxes(tools)
 	r, err := delivery.New(delivery.Options{
-		Computer: computer, NoComputer: noBox,
+		Site: site, NoSite: noBox,
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
-		Ports: func() []int { return portsHere(append(slices.Clone(listens), rt.BuiltInGit())...) },
+		Ports: func() []int {
+			return portsHere(append([]string{tools, rt.BuiltInGit(), runtime.BoxListen()}, more...)...)
+		},
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: Agenity checks no work of its agents: %v\n", err)
 		return nil
+	}
+	if site.Door != "" {
+		door, err := net.Listen("tcp", runtime.BoxListen())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: no box of a check can call Agenity, so all of them wait: %v\n", err)
+			return r
+		}
+		go func() { _ = (&http.Server{Handler: r.Door(), ReadHeaderTimeout: 10 * time.Second}).Serve(door) }()
 	}
 	return r
 }

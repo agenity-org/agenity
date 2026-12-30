@@ -68,7 +68,7 @@ type Round struct {
 	Where string `json:"where,omitempty"`
 	// Took are its steps, in their order.
 	Took []Took `json:"took,omitempty"`
-	// Limit ended it: "time", "memory", "disk", or "full" for the disk of the computer.
+	// Limit ended it: "time", "memory", "disk", or "full" for the disk of its computer.
 	Limit string `json:"limit,omitempty"`
 	// Refused are the hosts that it wanted and that a box does not reach.
 	Refused []string `json:"refused,omitempty"`
@@ -186,10 +186,10 @@ type Options struct {
 	Limit time.Duration
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
-	// Computer gives each round a container of its own, nil where nothing can.
-	Computer Computer
-	// NoComputer says why there is none, after "because".
-	NoComputer string
+	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
+	// why, after "because".
+	Site   Site
+	NoSite string
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -236,7 +236,7 @@ func New(o Options) (*Rounds, error) {
 	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, reaches: lookOutside,
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
-	if r.Computer != nil {
+	if r.Site.Boxes != nil {
 		var err error
 		if r.boxes, err = newBoxes(); err != nil {
 			return nil, err
@@ -391,8 +391,8 @@ func (r *Rounds) Run(ctx context.Context) {
 func (r *Rounds) clean(ctx context.Context) {
 	left, _ := filepath.Glob(filepath.Join(r.Dir, "*", atWork+"*"))
 	sweep(left...)
-	if r.Computer != nil {
-		if err := r.Computer.Sweep(ctx); err != nil && ctx.Err() == nil {
+	if r.Site.Boxes != nil {
+		if err := r.Site.Sweep(ctx); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(os.Stderr, "delivery: the boxes of an earlier run are not removed: %v\n", err)
 		}
 	}
@@ -629,6 +629,18 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 	}
 }
 
+// says notes what a round that has begun waits for, "" for nothing.
+func (r *Rounds) says(id, words string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running[id] == nil { // a stock, which nobody waits for
+		return
+	}
+	if r.why[id] = words; words == "" {
+		delete(r.why, id)
+	}
+}
+
 // ends notes what came out of a round.
 func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) {
 	r.mu.Lock()
@@ -636,6 +648,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 	defer func() { _ = r.keepLocked() }()
 	delete(r.running, one.ID)
 	delete(r.waits, one.ID)
+	delete(r.why, one.ID)
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
 	one.Limit, one.Refused = did.limit, did.refused
 	wait := func(so time.Duration) {
@@ -662,7 +675,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) 
 	}
 	if one.State == Green {
 		r.projectLocked(one.Repo).Stands = true
-		r.due[one.Repo] = r.Computer != nil
+		r.due[one.Repo] = r.Site.Boxes != nil
 	}
 }
 
@@ -776,6 +789,15 @@ func (r *Rounds) Set(s Settings) error {
 			return fmt.Errorf("A box gets between %s and %s of %s.", places.GB(leastBox), places.GB(mostBox), one.what)
 		}
 	}
+	r.mu.Lock()
+	most := map[string]int{"memory": r.place.Most, "disk": r.place.MostDisk}
+	whose := map[string]string{OnComputer: "This computer has", InCluster: "The cluster gives a box at most"}[r.place.Kind]
+	r.mu.Unlock()
+	for what, mib := range map[string]int{"memory": s.MemoryMiB, "disk": s.DiskMiB} {
+		if whose != "" && most[what] > 0 && mib > most[what] {
+			return fmt.Errorf("%s %s of %s.", whose, places.GB(most[what]), what)
+		}
+	}
 	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
 		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
 	}
@@ -887,6 +909,9 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 	for _, one := range r.kept.Rounds {
 		if one.State == Runs && one.Began != nil {
 			add(one.Repo, time.Since(*one.Began))
+			if why := r.why[one.ID]; why != "" { // it has its turn, and waits for its box
+				all[one.ID] = &Waiting{Why: why}
+			}
 		}
 	}
 	for len(lanes) < max(where.AtOnce, 1) {

@@ -27,9 +27,11 @@ type bench struct {
 	log    *events
 	limit  time.Duration
 	rounds *Rounds
-	// computer gives each round a container, nil for the way beside Agenity.
-	computer Computer
-	mise     string
+	// site gives each round a container, none is the way beside Agenity.
+	site Site
+	door string // where the boxes of a cluster call, see clustered
+	shut func()
+	mise string
 	// alone says that this computer has no network.
 	alone bool
 	stop  func()
@@ -190,12 +192,15 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Computer: b.computer})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site})
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	r.reaches = func(context.Context) bool { return !b.alone } // and nobody asks the internet
 	b.rounds = r
+	if b.door != "" {
+		b.serves()
+	}
 	return r
 }
 

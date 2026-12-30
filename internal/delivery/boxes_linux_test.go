@@ -53,7 +53,7 @@ func podman(t *testing.T, mise string) (engine, *places.Podman) {
 func (b *bench) boxed() engine {
 	b.t.Helper()
 	e, p := podman(b.t, b.mise)
-	b.computer = p
+	b.site = Site{Boxes: p, Kind: OnComputer}
 	was := freeMemory
 	freeMemory = func() (int, bool) { return 64 << 10, true }
 	b.t.Cleanup(func() { freeMemory = was })
@@ -351,7 +351,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 	engine.Put("fault", "it is restarted")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
@@ -359,7 +359,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Errorf("%+v", one.Waiting)
 	}
 	engine.Put("fault", "")
-	b.computer.(*places.Podman).Forget()
+	b.site.Boxes.(*places.Podman).Forget()
 	b.ends(commit, Green)
 }
 

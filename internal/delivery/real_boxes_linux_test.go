@@ -60,7 +60,7 @@ func TestABoxHasLimits(t *testing.T) {
 	b := newBench(t)
 	b.limit = 3 * time.Minute
 	engine := b.boxed()
-	if is, err := b.computer.(*places.Podman).Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
+	if is, err := b.site.Boxes.(*places.Podman).Facts(t.Context()); err != nil || strings.Contains(strings.Join(is.NotLimited, " "), "memory") || strings.Contains(strings.Join(is.NotLimited, " "), "pids") {
 		t.Fatalf("this podman cannot limit, so nothing is proven here: %+v, %v", is, err)
 	}
 	b.run()
@@ -126,7 +126,7 @@ func holdABox() int {
 	b, err := newBoxes()
 	if err == nil {
 		p := &places.Podman{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
-		_, err = b.open(context.Background(), p, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard)
+		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(string) {})
 	}
 	if err != nil {
 		fmt.Println("no box:", err)

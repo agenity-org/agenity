@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/places/podmantest"
+	"github.com/agenity-org/agenity/internal/pods/podstest"
 )
 
 // The test program is the box too, as Agenity is.
@@ -28,6 +29,9 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
 		os.Exit(podmantest.Main(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == podstest.Command {
+		os.Exit(podstest.Main(os.Args[2:]))
 	}
 	os.Exit(m.Run())
 }

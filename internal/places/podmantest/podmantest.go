@@ -223,10 +223,6 @@ func run(dir string, args []string) (int, error) {
 	if err := os.WriteFile(filepath.Join(at, "label"), []byte(strings.Join(got["--label"], "\n")), 0o644); err != nil {
 		return 125, err
 	}
-	// All that it starts ends with it, as with its first process in a container.
-	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
-		return 125, err
-	}
 	me, err := os.Executable()
 	if err != nil {
 		return 125, err
@@ -243,19 +239,32 @@ func run(dir string, args []string) (int, error) {
 		}
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return Contain(cmd, time.Duration(seconds)*time.Second, func() error {
+		return os.WriteFile(filepath.Join(at, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+	})
+}
+
+// Contain runs the first process of a container. All that it starts ends with it, and it ends when
+// this program is asked to, or after lasts. began can be nil.
+func Contain(cmd *exec.Cmd, lasts time.Duration, began func() error) (int, error) {
+	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
+		return 125, err
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 127, err
 	}
-	if err := os.WriteFile(filepath.Join(at, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
-		return 125, err
+	if began != nil {
+		if err := began(); err != nil {
+			return 125, err
+		}
 	}
 	ends := make(chan os.Signal, 1)
 	signal.Notify(ends, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		select {
 		case <-ends:
-		case <-time.After(time.Duration(seconds) * time.Second):
+		case <-time.After(lasts):
 		}
 		_ = cmd.Process.Kill()
 	}()

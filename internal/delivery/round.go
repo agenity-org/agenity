@@ -193,8 +193,10 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	r.mu.Lock()
 	hosts := slices.Clone(r.kept.Settings.Hosts)
 	r.mu.Unlock()
-	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
-	if err != nil {
+	c, err := r.boxes.open(ctx, r.Site, job.ID, where, hosts, log, func(words string) { r.says(job.ID, words) })
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later { // it is full, or does not answer now
+		return nil, waitsFor{no.Message}
+	} else if err != nil {
 		return nil, err
 	}
 	c.locked = locked
@@ -249,7 +251,7 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 		words := fmt.Sprintf("%s wrote more than the %s that a box may write", step, places.GB(where.DiskMiB))
 		return over(Red, words, words)
 	case e.Limit == limitFull:
-		return unsure("the disk of this computer ran full")
+		return unsure(lower(ofKind[where.Kind].disk) + " has no room any more")
 	case e.Code < 0:
 		words := step + " ended the program that runs it, so nobody knows how it went"
 		return over(Red, words, words)
