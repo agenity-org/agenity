@@ -13,7 +13,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Repaired
 
 - **You hear the answer soon also when your room is not quiet.** People in the background, a street or a television kept your sentence open: Agenity listened on, sometimes for a quarter of a minute, and read its answer only then. Now it goes by how loud you speak yourself.
-- **What you say is sent also when it is never quiet around you.** Agenity waited for two seconds of silence, and in a loud room there are none, so your message did not go out. Now it also goes out when about two seconds have brought no new word. If you go on speaking after that, it is your next message.
+- **What you say is sent also when it is never quiet around you.** Agenity waited for two seconds of silence, and in a loud room there are none, so your message did not go out. Now it also goes out when about two seconds have brought no new word. If you go on speaking after that, it is your next message. What a television or other people say in the background is left out, as long as they are clearly quieter than you.
 - **Mute costs no word.** What you had said just before you turned the microphone off was lost. Now it is sent. If you were in the middle of a sentence, you read it and decide whether it goes out.
 - **The log says what became of each spoken sentence:** how many words were understood, that nobody answered, or that the page hung up, and when each answer was heard. No word of it stands there.
 - **The chat with Agenity stays in reach when your only Git account is gone.** A click on "Agents", "Terminal" or "Changes" then showed the setup in place of the whole page, without the views, also after a reload. Now the views stay, and "Chat" leads back.
