@@ -51,6 +51,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | "Continue with ...": a person gives the work of one agent to another model or program | `internal/runtime/continue_with.go`, `internal/runtimehttp/continue_with.go`, and the shifts | Built, tested with stand-ins for Claude Code and OpenCode, not with a real model ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md), point 8) |
 | Tool server (MCP) for the agents | `internal/mcpserver/` | Built and used |
 | Tickets: the issues of a repository, for the Board and for the agents | `internal/board/`, `internal/mcpserver/tickets.go`, `internal/runtime/tickets.go` | Built and used, with GitHub, GitLab, and Gitea or Forgejo. The issues of Bitbucket are not supported |
+| The commands of a project, its first ticket, and the check after each push | `internal/delivery/`, `internal/board/rounds.go`, `internal/runtime/pushed.go`, `cmd/project_line.go`, `cmd/rounds.go` | Built, tried with real tools for web, Go and Python and a stand-in for the Git server ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)) |
 | Dashboard and its API | `web/` (page `web/src/pages/app.astro`), `internal/runtimehttp/` | Built and used. Astro with Svelte. The look is `web/src/lib/look.js`, the parts of every view are `web/src/parts/` (all of them at `/parts/`), the texts `web/src/words/`, see [ADR 0034](adr/0034-one-look-and-one-frame.md). A released program contains the built files; `--web-dir` takes others |
 | A2A messages inside one daemon | `internal/runtime/a2a_deliverer.go`, `internal/a2a/` | Built and used. The daemon's own A2A address `/jsonrpc` answers 410 Gone |
 | Projects of several Agenities | `internal/project/`, the line between two `internal/line/`, `internal/webrtcrtc/`, the rooms on a hub `internal/rooms/` | Built ([ADR 0009](adr/0009-projects-of-several-agenities.md)), tried on one machine, not over the internet. To lead one needs an address of its own (`--direct-address`) or a hub (`--hub-url`) |
@@ -164,6 +165,11 @@ draws burn-down and velocity from the tickets alone (`web/src/lib/progress.js`).
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is
 missing, the agent hears it once: Claude Code, Codex and OpenCode as the answer to their hook or plugin (`agenity.said`), all others in their terminal once their screen is still. What
 is missing after that, `GET /api/v1/teams/<name>/progress` names under `undone`.
+
+**Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
+each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` there (`round.go`), one round at a time. The result
+goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). `agenity.write_ticket` asks `MayClose` before an agent closes a
+ticket. A repository that Agenity makes gets "The line stands" as its first ticket (`first.go`), and `agenity commands` writes the commands (`line.go`).
 
 **One log of what happened** ([ADR 0032](adr/0032-one-log-and-the-rules-of-counting.md)). `internal/ledger` has the events of each project, in a table that is only added
 to. What happens to a ticket is read from its Git server (`internal/board/history.go` for each kind of server, `scribe.go` for the log), whoever did it. Hand-overs, used up
@@ -353,6 +359,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
+| The checks after each push: `rounds.json`, and for each repository its commits, the cache, the tools and the logs of the last 200 rounds; the program mise | `rounds/` | Yes |
 | Clones, one folder per repository; canon of each team; code graphs | `workspaces/`, `teams/`, `graphs/` | Yes |
 | Who listens and who speaks. The key for a service of one's own is in the vault | `voice.json` | Yes |
 | What a program that Agenity starts for itself fetches once, such as the models of the small voice, and its settings | `programs/<name>/` | Yes |
@@ -459,6 +466,9 @@ the live state, such as the terminals, is in the memory of one process. A second
   and a shepherd, see all. Agenity itself passes messages on from one project to another; it has four tools for that and no others (`internal/mcpserver/itself.go`). `agenity.grant_channel` lets one team see another (`read`) or write to it too (`write`, `both`); only a person may.
 - Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
 - **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
+- **The check after a push runs code that an agent wrote**, as the user of the daemon. It runs in a box (`internal/delivery/box_linux.go`): an environment
+  made from nothing, and by Landlock and seccomp no file but its own, no socket file, no port of Agenity. Where agents have containers of their own and the
+  computer cannot do that, no check runs. What stays open says [ADR 0030](adr/0030-each-push-is-checked-in-a-round.md).
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
   API when the browser says that another page asks. No other page may show the dashboard in a frame. A proxy in front must pass on the
   address in the browser, in `Host` or `X-Forwarded-Host`.
@@ -632,6 +642,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | OpenAI, for ChatGPT subscriptions | Codex: in the window of a sign-in, in the agents, and when the daemon has it asked who is signed in and how full the limits are | To sign in, model calls, limits |
 | Anthropic's sign-in | Claude Code, in the window of a sign-in, for `claude auth status` and in the agents | To sign in, renew and sign out |
 | `api.github.com`, `gitlab.com`, `api.bitbucket.org`, other git hosts | The daemon, the agents | Repositories, the Board, the tickets, the sign-in of a person |
+| `github.com` with its store of releases, `nodejs.org`, `dl.google.com`, and the registers of packages of npm, Go and Python | The checks after each push | mise, the tools of the project in the versions of its `mise.lock`, and its packages |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
@@ -642,8 +653,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
-`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer") and
-`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription).
+`CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer"),
+`AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push) and `AGENITY_MISE` (the program mise that is there already).
 
 ## 8. Departures from the engineering standards
 

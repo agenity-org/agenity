@@ -244,6 +244,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.no(403)
 		return
 	}
+	if strings.HasPrefix(rest, "/statuses/") && r.Method == http.MethodPost { // a status at a commit, the same path at all three
+		a.say(201, map[string]any{"id": 1})
+		return
+	}
 	if h.Off {
 		a.no(map[string]int{"github": 410, "gitlab": 403, "gitea": 404}[h.Kind])
 		return

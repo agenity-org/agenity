@@ -218,6 +218,12 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			change.Text = &written
 		}
 	}
+	done := a.Closed != nil && *a.Closed && !issue.Closed || a.Column == board.Done.ID && issue.Column != a.Column
+	if done && w.agent && s.Rounds != nil { // before anything is changed
+		if why := s.Rounds.MayClose(ctx, repo, ticket.Number); why != "" {
+			return nil, &rpcErr{Code: -32000, Message: why}
+		}
+	}
 	free := slices.ContainsFunc(issue.Labels, func(l board.Label) bool { return strings.EqualFold(l.Name, board.Free) })
 	wants := a.Agent == "" && free // whoever gets it, others cannot take it any more
 	if a.Free != nil {
