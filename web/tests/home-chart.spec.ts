@@ -104,6 +104,24 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`Home and State sa
   expect(said.size, 'and each moment says its own').toBe(4);
 });
 
+test('Home and State side by side are at one moment', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const leaf = (id: string, widget: string) => ({ kind: 'leaf', id, widget, config: {} });
+  api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'h', id: 's', ratio: 0.5, a: leaf('a', 'home'), b: leaf('b', 'project') } }] };
+  api.homeThen = () => ({ says: 'It was so.' });
+  await page.addInitScript(() => { if (window === top) localStorage.setItem('ws-default-view-v4', 'mine'); });
+  await open(page, 'light', '/app/?project=shop#/watch/mine');
+  const heads = page.getByTestId('hero').getByRole('heading');
+  await expect(heads).toHaveText(['All 34 points proven', 'All 34 points proven']);
+  const course = courseOf('shop').course, at = (course.from + course.at.slice(0, 41).reduce((a: number, b: number) => a + b, 0)) * 1000;
+  await slider(page).first().fill(String(at));
+  await expect(page.getByTestId('past')).toBeVisible();
+  await expect(heads.first()).not.toHaveText('All 34 points proven');
+  await expect(heads.last()).toHaveText(await heads.first().innerText());
+  await page.getByTestId('past').getByRole('button', { name: 'Back to now' }).click();
+  await expect(heads).toHaveText(['All 34 points proven', 'All 34 points proven']);
+});
+
 test('without a ticket, and above several projects, the sentence says how it stands', async ({ page }) => {
   api.home.shop = { says: 'There is no ticket yet.', lead: 'ann' };
   api.course.shop = { cards: [], course: { at: [], lines: {}, ways: [] } };

@@ -12,7 +12,7 @@
   import Chat from '../chat/Chat.svelte';
   import { agentHalt } from '../../lib/agentHalt.js';
   import WsChanges from './WsChanges.svelte';
-  import HomeView from '../home/HomeView.svelte';
+  import Home from '../../frame/Home.svelte';
   import State from '../../frame/State.svelte';
   import { faceOf, isWhat, placeOf, statusLabel } from '../../lib/agent.js';
   import CalmInspector from '../calm/CalmInspector.svelte';
@@ -304,7 +304,7 @@
         {#if isItself(boundName)}<WsItselfWork {node} {refused} />{:else}<WsAgentWork name={boundName} session={boundSession} {sessions} {node} {refused} />{/if}
       {/key}
     {:else if node.widget === 'home'}
-      <div class="full-host"><HomeView onwork={onpickagent} /></div>
+      <div class="full-host"><Home pane onwork={onpickagent} /></div>
     {:else if node.widget === 'project'}
       <div class="full-host"><State /></div>
     {:else if node.widget === 'kanban'}
