@@ -46,13 +46,17 @@ func (r *Runtime) luggageAt(k *luggage) string {
 
 // staysError is a reason why nothing can be packed that does not go away by itself: the agent has to do
 // something first.
-type staysError struct{ error }
+type staysError struct {
+	error
+	all string // what the person reads once for all to whom that happens, "" for a line about this one
+}
 
 func (e staysError) Unwrap() error { return e.error }
 
 // packOrder is what changes.sh gets to pack.
 type packOrder struct {
 	ends  bool   // the place is gone after that, so all has to come along
+	look  bool   // nothing is packed: files are those that are in no commit
 	alone bool   // nobody else works in this folder
 	most  int64  // KB
 	notes string // the folder of what Claude Code noted for itself, "" when the script finds it
@@ -66,6 +70,7 @@ type packed struct {
 	head       string
 	unfinished bool     // something is in no commit
 	refs       bool     // branches, tags or stashes go along
+	files      []string // of a look
 	left       []string // files that stay
 	made       []string // that programs make again
 }
@@ -81,7 +86,11 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 	if strings.ContainsAny(o.notes, "\n\r") {
 		o.notes = ""
 	}
-	order := strings.Join([]string{word(o.ends, "ends"), word(o.alone, "alone"), strconv.FormatInt(o.most, 10), o.notes}, "\n") + "\n"
+	how := word(o.ends, "ends")
+	if o.look {
+		how = "look"
+	}
+	order := strings.Join([]string{how, word(o.alone, "alone"), strconv.FormatInt(o.most, 10), o.notes}, "\n") + "\n"
 	ctx, cancel := context.WithCancel(context.Background())
 	from, to := io.Pipe()
 	over := make(chan struct{})
@@ -103,7 +112,7 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 	if err != nil {
 		return p, fmt.Errorf("its work could not be packed: %w", err)
 	} else if why, stays := answer["stays"]; stays {
-		return p, staysError{errors.New(visible(string(why.bytes)))}
+		return p, staysError{error: errors.New(visible(string(why.bytes)))}
 	}
 	for line := range strings.Lines(string(answer["facts"].bytes)) {
 		switch word, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); word {
@@ -117,7 +126,7 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 			p.refs = true
 		}
 	}
-	p.left, p.made = namesIn(answer["left"]), namesIn(answer["made"])
+	p.left, p.made, p.files = namesIn(answer["left"]), namesIn(answer["made"]), namesIn(answer["files"])
 	if follows {
 		if p.kept, err = r.keepsLuggage(in); err != nil {
 			return p, fmt.Errorf("its work could not be packed: %w", err)

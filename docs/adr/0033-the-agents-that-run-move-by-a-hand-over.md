@@ -68,7 +68,13 @@ all that came for it, its screen is quiet, and no program runs that it has start
 | Codex, a shell, the shepherd, Agenity itself | they run here only |
 | Whom a person or its lead wanted here, by name | their word counts |
 | Whose sign-in at the Git server has ended | only a person can sign in again. They read it once for all agents, with where to do that. No computer is ordered and no note asked for before, because a note costs a turn each time |
+| Who shares its folder with others while something in it is in no commit | see below |
 | Whose folder has a merge, a rebase or conflicts open | its state is in no commit and in no file, and only the agent can finish it. The person reads that once, and it counts as no try |
+
+**A folder that several share** is what a lead and its helpers have by default. Whose a file is that is in no commit nobody can tell: git does not know, and the time of a file does not say who wrote it. When
+each took all of it along, the half work of everybody was in the branch of each one, and the first merge of the lead was a conflict. When each took a part, a build of two that belong together was torn apart. So by itself
+nobody leaves such a folder before all in it is committed. The person reads once who shares which folder, and which files are open. When it is committed, each goes with the same last commit, on a branch of its own. The
+branches and stashes stay in the folder, and go with the last one who is left there alone. When a person moves one of them before that, all goes along, and the agent reads that some of it can be of others.
 
 While the share of the cluster is used up nobody goes, and that counts as no try. The chat of a project gets one line for all its agents before the first one goes, with what does not come along: a program that
 one of them has started, and files outside of its repository. Settings, "Where agents run", turns it off.

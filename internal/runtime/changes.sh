@@ -17,7 +17,8 @@
 #
 # "pack" and "save" are for an agent that goes on in another place (luggage.go), and change nothing here
 # either. "pack" gives out what no server has: the files that are in no commit, and what else is nowhere
-# but here. In come, each in a line, "ends" when this place is gone after that, "alone" when nobody else
+# but here. In come, each in a line, "ends" when this place is gone after that, or "look" to hear only which
+# files are in no commit, "alone" when nobody else
 # works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
 # when it is the agent's alone. "save" sends the last commit of the agent, and nothing else, to a branch
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
@@ -216,6 +217,14 @@ if [ "$1" = pack ]; then
 			! again "${f%/}" || into=made
 			printf "%s\0" "$f" >>"$own/$into"
 		done' sh "$own" "$ends" <"$own/ignored" 2>"$own/error" || fail
+
+	if [ "$ends" = look ]; then
+		cat "$own/tracked" "$own/loose" >"$own/files"
+		say "head $head"
+		give facts 9000
+		give files 20000
+		exit
+	fi
 
 	# Of a repository in this one git knows here only at which commit it is.
 	ours ls-files --stage 2>"$own/error" >"$own/stage" || fail

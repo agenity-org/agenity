@@ -424,3 +424,61 @@ func TestASignInAtTheGitServerThatHasEnded(t *testing.T) {
 	signIn(GitSignIn{})
 	m.looks("it is asked once more", func() bool { return asked() == 2 })
 }
+
+// A lead and its helpers share a folder, and each has something half done in it. Nobody can tell whose it is, so
+// by itself nobody goes. A person can still move one. When all is committed they go, with the same work.
+func TestAFolderOfSeveral(t *testing.T) {
+	m := newMovers(t)
+	m.lead()
+	m.works("ada", m.folder)
+	m.works("bob", m.folder)
+	for _, name := range []string{"boss", "ada", "bob"} {
+		m.says(name, "remember pear", "noted")
+		write(t, filepath.Join(m.folder, name+".go"), "package "+name+" // half\n")
+	}
+	m.signsIn(m.r, "work", "max")
+	orders := m.ordered()
+	halfAnHour := func() {
+		m.r.mu.Lock()
+		defer m.r.mu.Unlock()
+		for _, d := range m.r.desired {
+			d.moves.Later = time.Time{}
+		}
+	}
+	for range 4 {
+		for range 5 {
+			m.look()
+		}
+		halfAnHour()
+	}
+	for _, name := range []string{"boss", "ada", "bob"} {
+		if d := m.one(name); d.spec.Where != "" || d.shift != nil || d.moves.Failed != 0 {
+			t.Fatalf("%s is in %q, %+v", name, d.spec.Where, d.moves)
+		}
+	}
+	if n := m.chat("ada, bob, boss work in one folder, " + m.folder + ", and this is in no commit there: ada.go, bob.go, boss.go."); n != 1 || m.ordered() != orders {
+		t.Errorf("after %d orders the person has read %q", m.ordered()-orders, m.heard())
+	}
+
+	if err := m.r.MoveTo("ada", "kubernetes"); err != nil {
+		t.Fatal(err)
+	}
+	m.looks("ada has moved", m.settled("ada", "kubernetes"))
+	if got := m.container("ada", "git status --porcelain"); got != "?? ada.go\n?? bob.go\n?? boss.go\n" || !strings.Contains(m.one("ada").took.Text, "some of it can be theirs") {
+		t.Errorf("ada has %s and reads %s", got, m.one("ada").took.Text)
+	}
+
+	m.git1(m.folder, "add", "ada.go", "bob.go", "boss.go")
+	m.git1(m.folder, "commit", "-qm", "all of it")
+	halfAnHour()
+	m.looks("the others have moved", func() bool { return m.settled("bob", "kubernetes")() && m.settled("boss", "kubernetes")() })
+	for _, name := range []string{"bob", "boss"} {
+		if got := m.container(name, "git log -1 --format=%s; git status --porcelain; git branch --show-current"); got != "all of it\nagenity/"+name+"\n" {
+			t.Errorf("%s has %s", name, got)
+		}
+	}
+	m.container("bob", "git config user.name x; git config user.email x@example.org; echo 'package bob // done' > bob.go; git commit -qam 'bob is done'; git push -q origin HEAD")
+	if got := m.container("boss", "git config user.name x; git config user.email x@example.org; git fetch -q; git merge -q origin/agenity/bob 2>&1; cat bob.go"); got != "package bob // done\n" {
+		t.Errorf("the lead takes the work of bob: %s", got)
+	}
+}

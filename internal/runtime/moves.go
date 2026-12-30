@@ -64,6 +64,7 @@ type moved struct {
 	Made     []string `json:"made,omitempty"`   // the same, but programs make them again
 	Orders   string   `json:"orders,omitempty"` // the last ones, for one that does not know them
 	Back     bool     `json:"back,omitempty"`   // it did not work there, and this is the one before
+	Shared   bool     `json:"shared,omitempty"` // others work in that folder too
 }
 
 const (
@@ -230,7 +231,7 @@ func (l *gitLogin) hasEnded(stateDir string) string {
 func (r *Runtime) gitReady(login *gitLogin) error {
 	err := login.fresh(r.stateDir)
 	if err != nil && login.signedIn.SignIn.Ended {
-		return staysError{err}
+		return staysError{error: err}
 	} else if err != nil {
 		return notNowError{err}
 	}
@@ -404,6 +405,16 @@ func (r *Runtime) movesByItself(now time.Time) {
 			left = append(left, d.id)
 			continue
 		}
+		if err := r.othersWorkThere(d); err != nil {
+			r.mu.Lock()
+			says := r.countsLocked(d, cluster, err, now)
+			_ = r.saveLocked(d)
+			r.mu.Unlock()
+			if says != "" {
+				r.tellPerson(d, says)
+			}
+			continue
+		}
 		r.saysThatTheyMove(d, now)
 		r.mu.Lock()
 		if r.desired[d.id] == d && d.shift == nil && r.idleLocked(d, now) {
@@ -440,6 +451,48 @@ func (r *Runtime) saysThatTheyMove(d *desired, now time.Time) {
 		fmt.Fprintf(os.Stderr, "[agenity-moves] that the agents move is not kept: %v\n", err)
 	}
 	r.tellPerson(speaker, movesLine)
+}
+
+// othersLocked are the names of those who work in the same folder of here.
+func (r *Runtime) othersLocked(d *desired) (names []string) {
+	for _, o := range r.everybodyLocked() {
+		if o != d && o.spec.Where == "" && d.spec.Where == "" && o.spec.folder.real == d.spec.folder.real {
+			names = append(names, o.spec.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// othersWorkThere looks into a folder that several agents share. Whose a file is that is in no commit nobody
+// can tell, and each that takes it along brings it back in a merge as its own. So by itself nobody leaves
+// such a folder before all in it is committed.
+func (r *Runtime) othersWorkThere(d *desired) error {
+	r.mu.Lock()
+	others, name, info := r.othersLocked(d), d.spec.Name, r.info[r.byName[d.spec.Name]]
+	if len(others) == 0 || info == nil {
+		r.mu.Unlock()
+		return nil
+	}
+	info = copyOf(info)
+	r.mu.Unlock()
+	p, err := r.packs(info, packOrder{look: true, most: mostLuggage})
+	if err != nil {
+		return err
+	}
+	return unfinishedOfAll(info.Cwd, append(others, name), p.files)
+}
+
+func unfinishedOfAll(folder string, who, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	slices.Sort(who)
+	return staysError{
+		error: fmt.Errorf("several agents work in the folder %s, and not all in it is committed", folder),
+		all: fmt.Sprintf("%s work in one folder, %s, and this is in no commit there: %s. Nobody can tell whose it is, so they stay together for now. When it is committed, each gets a container of its own by itself. \"Continue with ...\" moves one of them before that, with all of it.",
+			strings.Join(who, ", "), folder, strings.Join(files, ", ")),
+	}
 }
 
 // saysThatGitEnded is one line for all agents that stay because their sign-in at the Git server is over: only
@@ -824,10 +877,12 @@ func (r *Runtime) countsLocked(d *desired, where string, err error, now time.Tim
 	}
 	if first := (staysError{}); errors.As(err, &first) { // it can go when that is done, so this is no try
 		why := strings.TrimSuffix(err.Error(), ".")
-		if d.moves.Said == why {
+		known := d.moves.Said == why || first.all != "" && slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.moves.Said == why })
+		if d.moves.Said = why; known {
 			return ""
+		} else if first.all != "" {
+			return first.all
 		}
-		d.moves.Said = why
 		return fmt.Sprintf("%s stays where it is for now: %s. Agenity tries again by itself.", d.spec.Name, why)
 	}
 	if later := (notNowError{}); where == here || errors.As(err, &later) {
@@ -921,11 +976,12 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		info = copyOf(at)
 	}
 	far := d.far
-	alone := !slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o != d && o.spec.Where == "" && o.spec.folder.real == was.folder.real })
+	others := r.othersLocked(d)
+	alone := len(others) == 0
 	taken := r.othersBranchesLocked(d)
 	word := cmp.Or(d.place, d.home, name)
 	r.mu.Unlock()
-	c.mv = moved{ByItself: c.to.ByItself, Folder: was.Cwd}
+	c.mv = moved{ByItself: c.to.ByItself, Folder: was.Cwd, Shared: !alone}
 
 	if c.to.Where != here {
 		repo := c.run.Repo
@@ -945,6 +1001,10 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage, notes: r.notesOf(from)})
 		if c.kept = p.kept; err != nil {
 			return c, err
+		}
+		if p.unfinished && !alone && c.to.ByItself { // since the look before the computer was ordered
+			look, err := r.packs(info, packOrder{look: true, most: mostLuggage})
+			return c, cmp.Or(err, unfinishedOfAll(was.Cwd, append(others, name), look.files), error(errHasGoneOn))
 		}
 		saved, err := r.saves(info, saveOrder{Address: dotGit(repo), User: user, Password: password, Own: alone, Taken: slices.Sorted(maps.Keys(taken)), Branches: branches("agenity/"+farWord(word), before, taken)})
 		if err != nil {
@@ -1301,6 +1361,9 @@ func (n *desired) moveText() string {
 		b.WriteString("what lay beside the repository in your home is in `" + besideHere + "` now. Only settings of programs and `/tmp` did not come along.\n\n")
 	} else {
 		b.WriteString("files outside of the repository did not come along.\n\n")
+	}
+	if m.Shared {
+		b.WriteString("Others work in the folder where you were. What was in no commit there came along as it lay, so some of it can be theirs: commit only what you have changed yourself. The branches and stashes of that folder stayed there.\n\n")
 	}
 	if len(m.Left) > 0 {
 		b.WriteString("These files of the folder did not come along either, because git leaves them out, they look like a key, or they are too big. Make them again when you need them, and ask the person for a key:\n\n")
