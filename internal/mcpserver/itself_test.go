@@ -24,7 +24,7 @@ func (n notes) note(words ...string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 func (n notes) Projects(context.Context) (any, error) { return n.note("projects") }
-func (n notes) PassOn(_ context.Context, to, text string) (any, error) {
+func (n notes) PassOn(_ context.Context, to, text string, _ bool) (any, error) {
 	return n.note("pass_on", to, text)
 }
 func (n notes) NewProject(_ context.Context, name, goal, repository string) (any, error) {

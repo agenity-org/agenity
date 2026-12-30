@@ -26,6 +26,7 @@ import (
 
 // KeepItself lets Agenity itself run from now on, until ctx ends.
 func (s *Server) KeepItself(ctx context.Context) {
+	go s.handsOver(ctx)
 	s.rt.KeepItself(ctx, s.itsHooks(ctx))
 }
 
@@ -54,7 +55,7 @@ Each message begins with who says it, in square brackets, and only the first lin
 You answer the person yourself only when it is
 - a greeting, or a question about who you are and what you can do,
 - something that the tool projects shows at this moment: which projects there are, who works on them, how far they are, what a lead has reported. It changes while you speak: call projects again for each such question, also when you have just looked, and say when it was reported.
-All else is for the lead, also when it sounds easy and also when you believe that you know it: whether something is possible, what it costs, how long it takes, which way is better, why something is as it is, what is in the code, and every wish, correction and decision. Give it to the lead with pass_on, and then say in one sentence what you gave to whom. Do not say what the answer could be, not even with "probably". When the person insists on your own opinion, say that you do not know it and that you have asked. Never promise anything for a lead, and never say that something is done which no lead has reported as done.
+All else is for the lead, also when it sounds easy and also when you believe that you know it: whether something is possible, what it costs, how long it takes, which way is better, why something is as it is, what is in the code, and every wish, correction and decision. Give it to the lead with pass_on, and then say in one sentence what you gave to whom. An agent in the middle of a step gets it when that step ends, together with all else that you pass on until then: the tool tells you when it is so, and you tell the person. Set now to true only when the person wants the agent to stop, or to do something else than it does at this moment. Do not say what the answer could be, not even with "probably". When the person insists on your own opinion, say that you do not know it and that you have asked. Never promise anything for a lead, and never say that something is done which no lead has reported as done.
 
 Which project do they mean? When there is only one, that one. When it is not clear, ask in one short question. A message can be about several projects: then pass each part on to its own lead.
 When they want to speak with an agent themselves, use connect. When they want a new project, use new_project at once: choose a short name yourself when they gave none, and ask only when you do not know what is to be built.
@@ -116,7 +117,7 @@ func ago(at time.Time) string {
 // Above does what Agenity itself asks for with its tools, see mcpserver.Above.
 func (s *Server) Above() interface {
 	Projects(context.Context) (any, error)
-	PassOn(ctx context.Context, to, text string) (any, error)
+	PassOn(ctx context.Context, to, text string, now bool) (any, error)
 	NewProject(ctx context.Context, name, goal, repository string) (any, error)
 	Connect(ctx context.Context, agent string) (any, error)
 } {
@@ -138,6 +139,7 @@ type itsAgent struct {
 	Name  string   `json:"name"`
 	Does  []string `json:"does,omitempty"` // its roles
 	State string   `json:"state"`
+	Waits []string `json:"gets_when_its_step_ends,omitempty"` // what the person said for it
 }
 
 type itsBoard struct {
@@ -154,11 +156,8 @@ type itsWord struct {
 // leaves out the tickets: the person waits for a word.
 func (a above) Projects(ctx context.Context) (any, error) {
 	s, all := a.s, []itsProject{}
-	busy := map[string]bool{}
-	runs, _ := s.rt.Agents()
-	for _, info := range runs {
-		busy[info.Name] = info.IdleSeconds < 6 && info.Bytes5m > 0
-	}
+	busy := s.inAStep()
+	_, waits := s.points.waiting(s.rt.StateDir())
 	teams := map[string]bool{}
 	for _, name := range s.allAgents() {
 		if is, known := s.rt.Standing(name); known && !is.Itself() {
@@ -181,7 +180,7 @@ func (a above) Projects(ctx context.Context) (any, error) {
 			if !known || is.Team != team || is.Led != "" {
 				continue
 			}
-			agent := itsAgent{Name: name, State: "waits for something to do"}
+			agent := itsAgent{Name: name, State: "waits for something to do", Waits: waits[name]}
 			switch {
 			case is.Stopped || is.Off:
 				agent.State = "stopped"
@@ -258,7 +257,7 @@ func inTheirWords(words []string, short string) string {
 // PassOn gives a message to an agent. On whose word that is says the daemon, not the model: it
 // knows what Agenity is answering at this moment. The original words go along, so that a lead sees
 // when Agenity has understood something wrongly.
-func (a above) PassOn(ctx context.Context, to, text string) (any, error) {
+func (a above) PassOn(ctx context.Context, to, text string, now bool) (any, error) {
 	s := a.s
 	is, known := s.rt.Standing(to)
 	switch {
@@ -282,16 +281,23 @@ func (a above) PassOn(ctx context.Context, to, text string) (any, error) {
 		s.rt.PassedOn()
 		return map[string]any{"ok": true, "to": to}, nil
 	}
-	body := inTheirWords(words, text)
-	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
+	one := point{Words: words, Short: text, At: time.Now().UTC()}
+	if !now && s.inAStep()[to] {
+		if err := s.points.add(s.rt.StateDir(), to, one); err != nil {
+			return nil, err
+		}
+		s.rt.PassedOn()
+		return map[string]any{"ok": true, "to": to, "note": to + " is in the middle of a step. It gets this when the step ends, as one message with all that the person says for it until then. Tell the person so."}, nil
+	}
+	// What has waited goes along, before this: it was said before.
+	waited := s.points.take(s.rt.StateDir(), to)
+	said, err := s.fromPerson(ctx, to, oneMessage(append(waited, one)))
 	if err != nil {
+		for _, one := range waited {
+			err = errors.Join(err, s.points.add(s.rt.StateDir(), to, one))
+		}
 		return nil, err
 	}
-	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
-	if err != nil {
-		return nil, err
-	}
-	s.rt.AnswersThroughItself(to)
 	s.rt.PassedOn()
 	out := map[string]any{"ok": true, "to": to}
 	if why := s.rt.WhyNot(to); s.rt.IsStopped(to) {
@@ -300,6 +306,20 @@ func (a above) PassOn(ctx context.Context, to, text string) (any, error) {
 		out["note"] = to + " does not run at this moment. It reads this when it runs again."
 	}
 	return out, nil
+}
+
+// fromPerson is a message of the person to an agent that came through Agenity.
+func (s *Server) fromPerson(ctx context.Context, to, body string) (map[string]any, error) {
+	is, _ := s.rt.Standing(to)
+	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
+	if err != nil {
+		return nil, err
+	}
+	said, err := s.postTo(ctx, ch, is.Team, "operator", body, to)
+	if err == nil {
+		s.rt.AnswersThroughItself(to)
+	}
+	return said, err
 }
 
 // fromItself is a message of Agenity to an agent.
