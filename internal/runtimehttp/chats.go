@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -33,7 +34,10 @@ type chat struct {
 	Team   string    `json:"team"`
 	Lead   bool      `json:"lead,omitempty"`
 	Last   *lastSaid `json:"last,omitempty"`
-	Unread int       `json:"unread"`
+	Unread int       `json:"unread"` // of those that isRead counts. It is not the number of the page, see for_you.go
+
+	Open  []foryou.Item `json:"open,omitempty"`  // its questions that wait for the person
+	Calls *calling      `json:"calls,omitempty"` // for a phone that lies there
 
 	Itself  bool   `json:"itself,omitempty"`  // it is that with Agenity itself, see itself.go
 	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
@@ -57,10 +61,14 @@ type chatRow struct {
 	ByPerson bool      `json:"by_person,omitempty"`
 	Body     string    `json:"body"`
 	At       time.Time `json:"at"`
-	Kind     string    `json:"kind,omitempty"` // "question", "failure" and so on as the agent called it; "shift" is a line of Agenity
+	Kind     string    `json:"kind,omitempty"` // as in foryou.Kinds, or an earlier name; "shift" is a line of Agenity
 	Missed   bool      `json:"missed,omitempty"`
 	Later    bool      `json:"later,omitempty"` // and it goes out by itself when the agent runs again
 	Repo     string    `json:"repo,omitempty"`  // where #12 leads to
+
+	Answers string        `json:"answers,omitempty"` // the message that this one belongs to: of a chat, or the question of an agent
+	Item    *foryou.Item  `json:"item,omitempty"`    // what the daemon knows about a question, a decision and so on
+	First   *foryou.First `json:"at_once,omitempty"` // what the person read at once, because the agent was at work
 }
 
 func (s *Server) chatRoutes(mux *http.ServeMux) {
@@ -77,7 +85,10 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	if s.keepsChats(w) {
 		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
-		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context()), "git": s.rt.BuiltInGit(), "talks": s.talksSince.Load()})
+		all := s.chatList(r.Context())
+		// for_you is the number of the page, of the phone and of the icon: the questions that are open, and nothing else.
+		writeJSON(w, http.StatusOK, map[string]any{"chats": all, "git": s.rt.BuiltInGit(), "talks": s.talksSince.Load(),
+			"for_you": len(s.waiting(foryou.Question, nil)), "to_look_at": len(s.waiting(foryou.Look, nil))})
 	}
 }
 
@@ -92,6 +103,10 @@ func (s *Server) chatList(ctx context.Context) []chat {
 	for _, is := range s.rt.List() {
 		runs[is.Name] = is
 	}
+	asks := map[string][]foryou.Item{}
+	for _, q := range s.waiting(foryou.Question, nil) {
+		asks[q.From] = append(asks[q.From], q)
+	}
 	for _, name := range names {
 		is, known := s.chatPartner(name)
 		if !known {
@@ -102,7 +117,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
 			teams[is.Team] = rows
 		}
-		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name)}
+		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name), Open: asks[name]}
 		if c.Itself {
 			c.Lead = false
 			c.Program, c.Model, c.Account = s.rt.ItselfOn()
@@ -115,13 +130,24 @@ func (s *Server) chatList(ctx context.Context) []chat {
 			c.State = "works"
 		}
 		seen := s.read.until(s.rt.StateDir(), name)
-		for _, m := range chatWith(rows, name, c.Lead) {
+		for _, m := range s.linked(chatWith(rows, name, c.Lead)) {
 			if m.Kind == "shift" {
 				continue
 			}
 			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind}
-			if !m.ByPerson && m.At.After(seen) {
+			if m.ByPerson || !m.At.After(seen) {
+				continue
+			}
+			if isRead(m.Kind) || c.Itself {
 				c.Unread++
+			}
+			if !c.Through && s.answersThem(m, c.Itself) { // else Agenity itself says it, in its own chat
+				c.Calls = &calling{Text: beginning(m.Body), At: m.At}
+			}
+		}
+		for _, q := range c.Open {
+			if c.Calls == nil || !q.Asked.Before(c.Calls.At) {
+				c.Calls = &calling{beginning(q.Text), q.Asked, true, q.Choices}
 			}
 		}
 		all = append(all, c)
@@ -158,7 +184,7 @@ func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
 
 func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
 	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
-	all := chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)
+	all := s.linked(chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name))
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
 			all[i].Later = all[i].Missed && !all[i].At.Before(since)
@@ -183,8 +209,9 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var a struct {
-		Body string
-		Zone *int // how many minutes the clock of the person is ahead of UTC
+		Body    string
+		Zone    *int      // how many minutes the clock of the person is ahead of UTC
+		Answers *[]string // the IDs of the questions that this answers, see answers
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
@@ -193,17 +220,33 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	if a.Zone != nil {
 		s.rt.PersonIsAt(*a.Zone)
 	}
+	body := strings.TrimSpace(a.Body)
+	ended := s.answers(name, a.Answers, body)
+	answered, over := []string{}, ""
+	for _, q := range ended {
+		answered = append(answered, q.ID)
+		over += about("Answers your question", q.Text, "")
+	}
+	if a.Answers != nil && over != "" { // else it is only likely, and the agent sees for itself
+		body = over + "\n" + body
+	}
+	busy := s.isBusy(name)
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(r.Context(), ch, team, "operator", strings.TrimSpace(a.Body), name)
+		said, err = s.postTo(r.Context(), ch, team, "operator", body, name)
 	}
+	id, _ := said["id"].(string)
+	s.belongs(id, ended, err)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chat] a message to %s: %v\n", name, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "The message could not be kept. The log says why."})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name)})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered})
+	if busy && len(ended) == 0 && runtime.IsQuestion(body) {
+		go s.answersFirst(context.WithoutCancel(r.Context()), name, id, body)
+	}
 }
 
 // chatRead notes up to when the person has seen the messages, for every device of theirs.
@@ -281,9 +324,13 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 			}
 			m.Missed = nobody || slices.Contains(row.Undelivered, name) || slices.Contains(row.Failed, name)
 			m.Body = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(m.Body, "@"+name+" ")), viaRule), answerRule)
+			m.Body = itsAnswer.ReplaceAllString(m.Body, "")
 		case row.Author == name && slices.Equal(row.Recipients, []string{"operator"}):
 			if _, kind, is := strings.Cut(row.Kind, "alert:"); is {
 				m.Kind = kind
+			}
+			if m.Kind == string(foryou.Progress) { // it is for the team
+				continue
 			}
 		default:
 			continue
@@ -291,6 +338,24 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 		out = append(out, m)
 	}
 	return out
+}
+
+// linked adds what the daemon knows about the messages of a chat: which one answers which, and what
+// became of a question.
+func (s *Server) linked(all []chatRow) []chatRow {
+	list := s.rt.ForYou()
+	for i := range all {
+		id := strings.TrimPrefix(all[i].ID, "alert:")
+		all[i].Answers = list.To(id)
+		if all[i].ByPerson {
+			all[i].First = list.First(id)
+		}
+		if is, known := list.One(id); known {
+			is = s.asItIsNow(is)
+			all[i].Item = &is
+		}
+	}
+	return all
 }
 
 // signs are those of Markdown: a list that shows one line of a message has no use for them.

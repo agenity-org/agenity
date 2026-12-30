@@ -24,6 +24,7 @@ export async function paleTexts(page: Page, root: string, least = 4.5): Promise<
     const top = document.querySelector(root)!;
     const hidden = (el: Element) => {
       for (let e = el; e !== top; e = e.parentElement!) {
+        if (getComputedStyle(e).display === 'contents') continue; // it has no box, and what is in it can be seen
         const box = e.getBoundingClientRect();
         if (box.width < 2 || box.height < 2) return true; // also what a box of one pixel clips away
       }

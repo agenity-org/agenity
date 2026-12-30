@@ -71,9 +71,24 @@ type Move struct {
 // learned and none before: the past stays as it was drawn. Only what the log learns when it opens
 // stands on the day on which it happened, for nothing had been drawn by then. What is known now is
 // always counted in the order in which it happened, so late news end in the same state as timely ones.
-func Fold(events []Event, until time.Time) State {
-	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}}
+func Fold(events []Event, until time.Time) State { return count(events, until, false) }
+
+// Show is Fold as a person is to see it. While nobody has sized a ticket that counts, "898 points" would be
+// points that nobody gave: then each ticket counts 1, and all lines are tickets.
+func Show(events []Event, until time.Time) State {
+	is := Fold(events, until)
+	if n := len(is.Days); n > 0 && is.Days[n-1].InTickets() {
+		return count(events, until, true)
+	}
+	return is
+}
+
+// InTickets says that nobody has sized any of the tickets that count.
+func (l Lines) InTickets() bool { return l.Tickets > 0 && l.Guessed == l.Scope }
+
+func count(events []Event, until time.Time, tickets bool) State {
+	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) || tickets && e.Kind == TicketSized })
+	f := fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -128,6 +143,7 @@ type fold struct {
 	moves   map[why]int // where they stand in today
 	begun   bool        // somebody works
 	sizes   [MostPoints + 1]int
+	each    bool // is 1, see Show
 }
 
 type why struct {
@@ -326,6 +342,9 @@ func (f *fold) end() {
 // middle is how big a ticket counts that nobody has sized: as the middle one of those that are
 // proven, the higher of two, and as 2 at the beginning.
 func (f *fold) middle() int {
+	if f.each {
+		return 1
+	}
 	all, seen := 0, 0
 	for _, many := range f.sizes {
 		all += many

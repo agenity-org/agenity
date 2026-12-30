@@ -14,6 +14,7 @@
   import TeamTranscript from '../TeamTranscript.svelte';
   import WsCosts from '../ws/WsCosts.svelte';
   import { ask } from '../../lib/setup.js';
+  import { projectsOf } from '../../lib/home.svelte.js';
   import { atWork } from '../../lib/lifecycle.js';
   import { costs } from '../../lib/progress.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
@@ -34,12 +35,7 @@
   let chosen = $state(kept.team || '');
   $effect(() => { try { localStorage.setItem(KEY, JSON.stringify({ part, team: chosen })); } catch {} });
 
-  // The projects are the teams in which somebody works, the ones with a lead first.
-  const all = $derived.by(() => {
-    const by = new Map();
-    for (const s of sessions) if (s.team && s.team !== 'skill-check' && s.role !== 'shepherd') by.set(s.team, (by.get(s.team) || 0) + (s.plan ? 100 : 1));
-    return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-  });
+  const all = $derived(projectsOf(sessions));
   const team = $derived(all.includes(chosen) ? chosen : all[0] || '');
 
   let who = $state(null), data = $state(null), error = $state('');

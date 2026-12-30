@@ -46,6 +46,10 @@ type kept struct {
 	said    string                  // what went wrong the last time
 	folded  map[string]ledger.State // of so many events, by the day and where it ends; see Known
 	of      int
+
+	foretells sync.Mutex
+	end       *ledger.When // see End
+	endOf     [2]int64     // the hour, and how many events
 }
 
 const (

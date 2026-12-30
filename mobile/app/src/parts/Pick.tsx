@@ -1,14 +1,16 @@
 // One of many, with a field to find it.
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
-import { styles } from '../theme';
+import { FlatList, TextInput, View } from 'react-native';
+import { LETTER, SIZE, SPACE, styles } from '../theme';
+import { w } from '../words';
 import { Icon } from './Icon';
+import { Row } from './Row';
+import { Text } from './Text';
 
 const useStyles = styles((c) => ({
-  field: { margin: 16, minHeight: 44, borderRadius: 14, paddingHorizontal: 14, backgroundColor: c.card, color: c.text, fontSize: 16 },
-  row: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.line },
-  name: { color: c.text, fontSize: 16 }, more: { color: c.quiet, fontSize: 13, marginTop: 1 }, none: { color: c.quiet, fontSize: 16, textAlign: 'center', padding: 32 },
+  field: { ...LETTER.text, marginVertical: SPACE[4], minHeight: SIZE.tap, borderWidth: SIZE.stroke, borderColor: c.ink, paddingHorizontal: SPACE[3], paddingVertical: SPACE[2], color: c.ink },
+  all: { paddingHorizontal: SIZE.side, paddingBottom: 110 }, line: { height: 1, backgroundColor: c.line }, none: { paddingVertical: SPACE[5] },
 }));
 export type Choice = { id: string; name: string; more?: string };
 export function Pick({ all, is, onpick, none }: { all: Choice[] | null; is: string; onpick(id: string): void; none: string }) {
@@ -17,14 +19,9 @@ export function Pick({ all, is, onpick, none }: { all: Choice[] | null; is: stri
   const want = find.trim().toLowerCase();
   const shown = (all ?? []).filter((c) => !want || `${c.name} ${c.more ?? ''}`.toLowerCase().includes(want));
   return (
-    <FlatList data={shown} keyExtractor={(c) => c.id} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 110 }}
-      ListHeaderComponent={(all?.length ?? 0) > 12 ? <TextInput style={s.field} value={find} onChangeText={setFind} placeholder="Find" placeholderTextColor={s.c.quiet} aria-label="Find" autoCorrect={false} /> : undefined}
-      ListEmptyComponent={all ? <Text style={s.none}>{want ? 'Nothing has this name.' : none}</Text> : undefined}
-      renderItem={({ item }) => (
-        <Pressable role="radio" aria-checked={item.id === is} style={({ pressed }) => [s.row, pressed && { backgroundColor: s.c.card }]} onPress={() => { onpick(item.id); router.back(); }}>
-          <View style={{ flex: 1 }}><Text style={s.name}>{item.name}</Text>{item.more ? <Text style={s.more}>{item.more}</Text> : null}</View>
-          {item.id === is ? <Icon name="check" size={22} color={s.c.link} /> : null}
-        </Pressable>
-      )} />
+    <FlatList data={shown} keyExtractor={(c) => c.id} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={s.all} ItemSeparatorComponent={() => <View style={s.line} />}
+      ListHeaderComponent={(all?.length ?? 0) > 12 ? <TextInput style={s.field} value={find} onChangeText={setFind} placeholder={w.pick.find} placeholderTextColor={s.c.soft} cursorColor={s.c.ink} selectionColor={s.c.sea} aria-label={w.pick.find} autoCorrect={false} /> : undefined}
+      ListEmptyComponent={all ? <Text soft style={s.none}>{want ? w.pick.nothing : none}</Text> : undefined}
+      renderItem={({ item }) => <Row title={item.name} more={item.more} role="radio" aria-checked={item.id === is} onPress={() => { onpick(item.id); router.back(); }} tail={item.id === is ? <Icon name="check" size={22} color={s.c.ink} /> : undefined} />} />
   );
 }

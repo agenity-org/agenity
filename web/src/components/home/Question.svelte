@@ -1,0 +1,66 @@
+<!--
+  Question: what only the person can answer (docs/adr/0031). It says why, and what goes on until the answer
+  is there, and it has answers to tap. "You decide" is always one of them. It stands on Home, and in the chat
+  under the words of the question.
+
+  Props:
+    q       of GET /api/v1/home, or the item of a message in the chat
+    who     who asks, for the person. "" in the chat, which shows that and the question itself
+    when    when that was, as somebody says it
+    past    it waited at a moment that is over: it can only be read
+    onsent  the answer has gone out
+-->
+<script>
+  import { tick } from 'svelte';
+  import { answerIt } from '../../lib/home.svelte.js';
+  import Button from '../../parts/Button.svelte';
+  import Card from '../../parts/Card.svelte';
+  import SayBox from '../../parts/SayBox.svelte';
+  import { w } from '../../words/index.js';
+  import Words from '../chat/Words.svelte';
+
+  let { q, who = '', when = '', past = false, onsent = () => {} } = $props();
+  const t = w.home, YOURS = t.youDecide;
+  const choices = $derived((q.choices || []).filter((c) => c.toLowerCase() !== YOURS.toLowerCase()));
+
+  let sent = $state(''), wrong = $state(''), writes = $state(false), own = $state(''), field = $state();
+  async function answer(text) {
+    if (sent) return;
+    sent = text.trim(); wrong = '';
+    wrong = await answerIt(q.id, sent);
+    if (!wrong) { onsent(); return; }
+    if (writes) own = sent;
+    sent = '';
+  }
+  async function write() { writes = !writes; await tick(); field?.focus(); }
+</script>
+
+<Card ask data-testid="question">
+  {#if who}
+    <p class="who">{t.of(who, when)}</p>
+    <div class="asks" role="heading" aria-level="3"><Words text={q.text} repo={q.repo} by={q.from} /></div>
+  {/if}
+  {#if q.why}<p>{q.why}</p>{/if}
+  {#if q.meanwhile}<p><b>{t.untilThen}</b> {q.meanwhile}</p>{/if}
+  {#if past}<!-- nothing can be answered there -->
+  {:else if sent}<p class="sent" role="status">{t.answered(sent)}</p>
+  {:else}
+    <div class="answers">
+      {#each choices as c, i (c)}<Button full={i === 0} sun={i === 0} onclick={() => answer(c)}>{c}</Button>{/each}
+      <Button full={!choices.length} sun={!choices.length} aria-expanded={writes} onclick={write}>{choices.length ? t.somethingElse : t.answer}</Button>
+      <Button onclick={() => answer(YOURS)}>{YOURS}</Button>
+    </div>
+    {#if writes}<div class="own"><SayBox bind:value={own} bind:element={field} label={t.yourAnswer} placeholder={t.yourAnswer} onsend={answer} testid="own" /></div>{/if}
+  {/if}
+  {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+</Card>
+
+<style>
+  .who { font-size: var(--small); }
+  .asks { margin: 2px 0 var(--s1); font-size: 1.1875rem; font-weight: var(--w-head); line-height: 1.25; color: var(--ink); }
+  b { color: var(--ink); }
+  .answers { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+  .own { margin-top: var(--s3); color: var(--ink); }
+  .sent { margin-top: var(--s3); font-weight: var(--w-strong); color: var(--ink); }
+  .wrong { margin-top: var(--s3); font-weight: var(--w-strong); color: var(--red); }
+</style>

@@ -32,7 +32,7 @@ const everybody = "worker reviewer tester architect orchestrator shepherd"
 // whoMay is what each tool is for, once more, so that a change of the table is a
 // change here too. The calls below ask for nothing that needs more than the tool.
 var whoMay = map[string]string{
-	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "list": everybody, "get_peer_card": everybody,
+	"get_task": everybody, "send_to_session": everybody, "alert_human": everybody, "close_question": everybody, "list": everybody, "get_peer_card": everybody,
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,

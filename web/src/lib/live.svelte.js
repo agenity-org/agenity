@@ -4,6 +4,7 @@ import './calls.js';
 import { registerRoster } from './agentIdentity.js';
 import { loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
+import { ticketNews } from './home.svelte.js';
 import { setItself } from './itself.svelte.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
@@ -127,7 +128,7 @@ function startEventStream() {
     evStream.onopen = () => { evRetries = 0; loadChats(); courseNews(); }; // what came while it was not there
     evStream.addEventListener('chats', loadChats);
     evStream.addEventListener('connect', (e) => connects(e));
-    evStream.addEventListener('course', courseNews);
+    evStream.addEventListener('course', () => { courseNews(); ticketNews(); });
     evStream.onmessage = (e) => { // each stream begins with the last events again
       try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
     };

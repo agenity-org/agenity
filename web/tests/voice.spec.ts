@@ -49,7 +49,7 @@ async function choice(page: Page) {
 }
 async function opens(page: Page, can = {}) {
   await withVoice(page, can);
-  await page.goto(api.url + "/app/");
+  await page.goto(api.url + "/app/#chat");
 }
 /** What the chosen voice does with a sound and with a sentence. */
 async function chosenOne(page: Page, words: string) {

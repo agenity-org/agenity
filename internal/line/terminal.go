@@ -392,4 +392,11 @@ func (t *Terminal) ExitCode() int {
 	return t.how.Code
 }
 
+// Killed is whether a signal ended the program, and not Agenity: its container was still there and
+// said so. It waits for the end.
+func (t *Terminal) Killed() bool {
+	<-t.done
+	return t.how.Code == -1 && t.how.Error == ""
+}
+
 func (t *Terminal) Close() error { return nil }

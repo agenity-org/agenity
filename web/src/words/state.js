@@ -9,6 +9,8 @@ const DATE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric'
 const HOUR = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric' });
 const DAY_OF_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });
 
 /** How long something is, for a person: "2.5 hours". */
@@ -19,6 +21,20 @@ export function long(ms) {
   const hours = minutes / 60;
   if (hours < 36) return many(hours < 10 ? Math.round(hours * 2) / 2 : Math.round(hours), 'hour');
   return many(Math.round(hours / 24), 'day');
+}
+
+/** How good such dates were until now. */
+function kept({ held, of }) {
+  if (!of) return '';
+  if (of === 1) return held ? ' The last such date held.' : ' The last such date did not hold.';
+  return ` Of the last ${say(of)} such dates ${held === of ? 'all' : held ? say(held) : 'none'} held.`;
+}
+
+/** A time that comes, as one says it: "tomorrow, 05:00", "Friday, 05:00", "Fri 15 Jan". */
+function soon(at, now) {
+  const midnight = (t) => new Date(t).setHours(0, 0, 0, 0), days = Math.round((midnight(at) - midnight(now)) / 86_400_000);
+  if (days > 6) return DAY_AND_MONTH.format(at);
+  return `${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : WEEKDAY.format(at)}, ${HOUR.format(at)}`;
 }
 
 export default {
@@ -42,10 +58,29 @@ export default {
   },
   notSized: (n) => (n === 1 ? '1 of these points is a guess: its ticket has no size yet and counts like the usual one.' : `${say(n)} of these points are a guess: a ticket without a size counts like the usual one.`),
   before: 'The project had not begun.',
+
+  // When it is done
+  /** One or two sentences: the dates and how good such dates were, or what is missing. */
+  done: (e, now) => {
+    switch (e.no) {
+      case 'early': { // only what is missing
+        const all = [e.day && ['a day of work', many(e.hours, 'hour')], e.need && [many(e.need, 'proven ticket'), many(e.done, 'proven ticket')]].filter(Boolean);
+        return `When it is done can be said after ${all.map(([is]) => is).join(' and ')}. So far: ${all.map(([, is]) => is).join(', ')}.`;
+      }
+      case 'quiet': return `Nothing was proven${e.since ? ` since ${DATE.format(e.since)}` : ' yet'}, so nobody can say when it is done.`;
+      case 'untested': return `There is a date once ${say(e.need)} earlier ones could be compared with what really happened. So far: ${say(e.of)}.`;
+      case 'uneven': return `Nobody can say when it is done: of the last ${many(e.of, 'date')} only ${say(e.held)} held.`;
+    }
+    const likely = soon(e.likely, now), safe = soon(e.safe, now), oneDay = new Date(e.likely).toDateString() === new Date(e.safe).toDateString();
+    return `Likely done ${likely}, safely ${likely === safe ? 'at that time too' : oneDay ? `by ${HOUR.format(e.safe)} that day` : `by ${safe}`}.${kept(e)}`;
+  },
+  fromNow: 'When it is done is counted from now, and not from an earlier moment.',
+  likely: 'likely',
+  safe: 'safe',
   inAll: (n, unit) => `${many(n, unit)} in all`,
   isLeft: (n) => `${say(n)} left`,
   waits: (n) => `${say(n)} ${n === 1 ? 'waits' : 'wait'} for proof`,
-  burn: (l, unit, from) => `Burn-down since ${DATE.format(from)}: ${many(l.left, unit)} left of ${say(l.scope)}, ${say(l.built)} of them built and not proven yet.`,
+  burn: (l, unit, from, end) => `Burn-down since ${DATE.format(from)}: ${many(l.left, unit)} left of ${say(l.scope)}, ${say(l.built)} of them built and not proven yet.${end ? ` Likely done on ${DATE.format(end.likely)}, safely by ${DATE.format(end.safe)}.` : ''}`,
   slider: 'Go to a moment of the project',
   atMoment: (at, l, unit) => `${at ? DATE.format(at) : 'Now'}: ${say(l.proven)} of ${many(l.scope, unit)} proven, ${say(l.left)} left`,
   drag: 'Drag the point: the whole app goes back to that moment.',
