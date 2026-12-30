@@ -45,7 +45,17 @@ type stepEnd struct {
 	Files  int  // that are in no commit
 	Unsent int  // commits
 	Remote bool // there is a place to send them to
+	Copy   bool // the folder is a copy that belongs to another one (git worktree)
 	Ticket bool // one belongs to the work, or there can be none
+}
+
+// of is the same for one that leads or a helper: the commits of a helper in a copy of its lead's
+// repository are there already, and the lead puts them together and sends them.
+func (s stepEnd) of(leads bool) stepEnd {
+	if s.Copy && !leads {
+		s.Remote, s.Unsent = false, 0
+	}
+	return s
 }
 
 func (s stepEnd) lacks() (all []string) {
@@ -113,10 +123,10 @@ func manyOf(n int, one, more string) string {
 	return fmt.Sprintf("%d %s", n, more)
 }
 
-// isQuestion says whether the person is asked something in a message.
+// isQuestion says whether an agent waits for the person after a message.
 func isQuestion(body string) bool {
 	body = strings.TrimRight(body, " \t\r\n*_`\"')»”")
-	return strings.HasPrefix(body, "[question]") || strings.HasSuffix(body, "?") || strings.HasSuffix(body, "؟") || strings.HasSuffix(body, "？")
+	return strings.HasPrefix(body, "[question]") || strings.HasPrefix(body, "[stuck]") || strings.HasSuffix(body, "?") || strings.HasSuffix(body, "؟") || strings.HasSuffix(body, "？")
 }
 
 // Covers says whether a ticket of a repository belongs to work that began at a time. ours are the
@@ -325,7 +335,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		return ""
 	}
 
-	since, now, leads := m.At, time.Now(), is.Leads() || is.Answers("scrum-master", "product-owner")
+	since, now, leads := m.At, time.Now(), makesTickets(is)
 	if since.IsZero() {
 		since = info.CreatedAt
 	}
@@ -333,6 +343,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	if err != nil {
 		return ""
 	}
+	s = s.of(leads)
 	switch {
 	case m.Told != nil: // what it did not do is still missing
 		s.Worked = true
@@ -384,11 +395,16 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	return s.says(tell)
 }
 
+// makesTickets is whether an agent may make tickets, as the tool for them sees it (mayWrite).
+func makesTickets(is Standing) bool {
+	return is.Leads() || is.Answers("scrum-master", "product-owner")
+}
+
 // whoMakesTicketsLocked is the next one above d that may make a ticket. The caller holds mu.
 func (r *Runtime) whoMakesTicketsLocked(d *desired) *desired {
 	for _, id := range d.above() {
 		if up := r.desired[id]; up != nil {
-			if is, _ := r.standingLocked(up.spec.Name); is.Leads() || is.Answers("scrum-master", "product-owner") {
+			if is, _ := r.standingLocked(up.spec.Name); makesTickets(is) {
 				return up
 			}
 		}
@@ -437,6 +453,7 @@ func (r *Runtime) Undone(ctx context.Context, names []string) []string {
 		lacks := m.Lacks
 		if info != nil {
 			if s, err := r.workSince(ctx, info, m.At); err == nil {
+				s = s.of(makesTickets(is))
 				s.Worked = true
 				s.Ticket = !slices.Contains(lacks, LacksTicket) || r.hasTicket(ctx, d, is, m.At)
 				lacks = slices.DeleteFunc(s.lacks(), func(l string) bool { return !slices.Contains(m.Lacks, l) })
@@ -484,6 +501,8 @@ func (r *Runtime) workSince(ctx context.Context, info *SessionInfo, since time.T
 			s.Files = max(n, 0)
 		case "touched":
 			s.Worked = n > 0
+		case "copy":
+			s.Copy = true
 		}
 	}
 	for _, move := range ownMove.FindAllStringSubmatch(string(answer["moves"].bytes), -1) {

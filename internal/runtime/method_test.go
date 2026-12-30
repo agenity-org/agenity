@@ -308,6 +308,17 @@ func TestWhenNobodyIsReminded(t *testing.T) {
 	}
 }
 
+func TestWhatWaitsForThePerson(t *testing.T) {
+	for body, want := range map[string]bool{
+		"Shall it be blue?": true, "**Shall it be blue?**\n": true, "[question] Say which colour.": true, "[stuck] I need a key.": true, "هل أبدأ؟": true,
+		"The page is there.": false, "What you asked for (blue?) is there.": false, "[accomplishment] It is there.": false, "": false,
+	} {
+		if got := isQuestion(body); got != want {
+			t.Errorf("%q: %v", body, got)
+		}
+	}
+}
+
 // Without a server there are no tickets, and where the server does not answer nobody knows.
 func TestWhereThereIsNoTicketNobodyIsAskedForOne(t *testing.T) {
 	r, dir, tickets := methodHouse(t)
@@ -328,14 +339,19 @@ func TestWhereThereIsNoTicketNobodyIsAskedForOne(t *testing.T) {
 // A helper makes no tickets: whoever may hears it at the end of its own next step.
 func TestTheWorkOfAHelper(t *testing.T) {
 	r, dir, _ := methodHouse(t)
+	hasRemote(t, dir)
 	own := filepath.Join(t.TempDir(), "own")
 	git(t, dir, "worktree", "add", "-q", own)
 	own, _ = filepath.EvalSymlinks(own)
 	joins(t, r, "helper", RoleWorker, own, "mine")
 	write(t, filepath.Join(own, "index.html"), "x")
 	said := r.StepEnds(t.Context(), the("helper"))
-	if wants(t, "the helper", said, "1 file is in no commit"); strings.Contains(said, "write_ticket") {
-		t.Errorf("a helper is told to make a ticket: %q", said)
+	if wants(t, "the helper", said, "1 file is in no commit"); strings.Contains(said, "write_ticket") || strings.Contains(said, "push") {
+		t.Errorf("a helper is told to make a ticket, or to send what its lead puts together: %q", said)
+	}
+	wants(t, "the helper did nothing", r.StepEnds(t.Context(), the("helper")))
+	if left := r.Undone(t.Context(), []string{"mine", "helper"}); !slices.Equal(left, []string{LacksSaved}) {
+		t.Errorf("the helper saved nothing, and the project shows %v", left)
 	}
 	git(t, own, "add", ".")
 	git(t, own, "commit", "-q", "-m", "x")

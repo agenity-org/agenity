@@ -158,6 +158,7 @@ if [ "$1" = work ]; then
 		done' sh "$own/since" >"$own/there" 2>"$own/error" || fail
 	say "left $(grep -c left "$own/there")"
 	say "touched $(grep -c touched "$own/there")"
+	case $dir in */worktrees/*) say copy ;; esac
 	# Git notes each move of the branch here, and when: what was committed and what only fetched.
 	tail -n 200 "$dir/logs/HEAD" 2>/dev/null | cut -c 1-400 >"$own/moves"
 else

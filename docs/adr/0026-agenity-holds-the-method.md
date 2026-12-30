@@ -39,8 +39,9 @@ again, so it goes when a person does it. The chat shows nothing of all this.
 **6. Nobody is told** who asks the person something or waits for their yes to a plan; who is stopped, paused, at its limit or without its sign-in; who hands
 over, or was the lead before; whose money is used up; and Agenity itself. A person who stopped a program with a key in its terminal is left alone too.
 
-**7. Who answers for what.** Only a lead, a Scrum Master and a Product Owner make tickets. A helper hears of its files and commits only. When it worked in
-a folder of its own and no ticket belongs to that, the one that started it hears it at the end of its own next step. In one folder nobody can say whose the
+**7. Who answers for what.** Only a lead, a Scrum Master and a Product Owner make tickets. A helper hears of its files and commits only, and in a copy of its
+lead's repository of its files alone: the lead puts the commits together and sends them. When a helper worked in a folder of its own and no ticket belongs to
+that, the one that started it hears it at the end of its own next step. In one folder nobody can say whose the
 files are: whoever started the others answers for all of them, once they are still.
 
 ## What we did not take
