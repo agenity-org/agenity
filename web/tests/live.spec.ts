@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
-import { breaths, sentences, wav } from "../src/lib/speech.js";
+import { breaths, louder, sentences, wav } from "../src/lib/speech.js";
 
 let api: StandIn;
 let sent: string[];
@@ -425,6 +425,16 @@ test("a browser that makes no sound is not said to speak", async ({ page }) => {
   await page.waitForTimeout(500);
   await expect(state(page)).toHaveText(WAITS);
   await expect(state(page)).toHaveText(`Your browser could not read that out. ${LISTENS}`, { timeout: 8000 });
+});
+
+test("a voice that comes too quietly is played louder, and none too loud", () => {
+  const voice = (loud: number, peak = loud * 3) => Float32Array.from({ length: 16000 }, (_, i) => (i > 8000 ? 0 : i === 5 ? peak : loud * (i % 2 ? 1 : -1)));
+  expect(louder(voice(0.02)), "13 dB too quiet").toBeCloseTo(5, 1);
+  expect(louder(voice(0.1)), "as it should be").toBeCloseTo(1, 1);
+  expect(louder(voice(0.3)), "a loud one stays as it is").toBe(1);
+  expect(louder(voice(0.02, 0.5)), "nothing is cut off").toBeCloseTo(1.9, 1);
+  expect(louder(voice(0.004)), "a whisper of a voice has a limit").toBe(8);
+  expect(louder(new Float32Array(100)), "silence").toBe(1);
 });
 
 test("a long sentence is cut where one breathes, the first one early", () => {

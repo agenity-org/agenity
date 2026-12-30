@@ -272,12 +272,29 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   } });
 }
 
+/**
+ * How much louder a voice is played, so that each is as loud as people expect one, whatever its
+ * service sends: 1 to 8 times. The loudest moment stays below the most that a speaker can do.
+ */
+export function louder(samples) {
+  let peak = 0, sum = 0, n = 0;
+  for (const v of samples) {
+    const a = Math.abs(v);
+    if (a > peak) peak = a;
+    if (a > 0.003) { sum += v * v; n++; } // the pauses say nothing about the voice
+  }
+  return n ? Math.max(1, Math.min(8, 0.1 / Math.sqrt(sum / n), 0.95 / peak)) : 1;
+}
+
 /** A sound that can be played once in this context: begin(ended) and stop(). */
 async function playable(c, bytes, speed) {
   const same = speed === 1 ? null : new Blob([bytes]); // decodeAudioData takes the bytes away
   const from = c.createBufferSource();
   from.buffer = await c.decodeAudioData(bytes);
-  from.connect(c.destination);
+  const out = c.createGain();
+  out.gain.value = louder(from.buffer.getChannelData(0));
+  out.connect(c.destination);
+  from.connect(out);
   const plain = { begin: (ended) => { from.onended = ended; from.start(); }, stop: () => from.stop() };
   if (!same) return plain;
   // An element keeps the pitch of a voice that speaks faster, a buffer does not. Some phones let an
@@ -287,7 +304,7 @@ async function playable(c, bytes, speed) {
   return {
     begin(ended) {
       e = new Audio(URL.createObjectURL(same));
-      c.createMediaElementSource(e).connect(c.destination);
+      c.createMediaElementSource(e).connect(out);
       e.preservesPitch = true;
       e.playbackRate = speed;
       e.onended = () => { free(); ended(); };
