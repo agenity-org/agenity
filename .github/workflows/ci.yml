@@ -61,6 +61,27 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
+  git-server:
+    # The tests of the job above have no containers. This has: podman without root, as a person
+    # has it who starts Agenity with scripts/start.sh.
+    name: built-in Git server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Take the work of Agenity 0.35.2 to the version of today, and back
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/runtime/embedded_gitea.go internal/runtime/gitea_program.go scripts/git-server-move.sh; then
+            echo "Not run: this pull request does not change the built-in Git server." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/git-server-move.sh
+
   relay:
     runs-on: ubuntu-latest
     defaults:
