@@ -301,7 +301,8 @@ func TestAContainerThatEndsAllNight(t *testing.T) {
 }
 
 // Who gets no new container by itself: an agent in a place that costs money, and one that a person
-// stopped. When a person starts it again, it hears what was cut off.
+// stopped. When a person starts it again, it hears what was cut off, each time: Start is a word of theirs,
+// as a message is.
 func TestWhoGetsNoNewContainer(t *testing.T) {
 	h := newPodHouse(t)
 	h.r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api", Label: "grid"}, value: "the-key"}}})
@@ -330,9 +331,21 @@ func TestWhoGetsNoNewContainer(t *testing.T) {
 		t.Errorf("ada reads %s", text)
 	}
 
+	for n := range 4 {
+		time.Sleep(100 * time.Millisecond)
+		h.moves()
+		h.there.over(run.At, places.Gone, "The computer went away.")
+		until(t, "the list says that it ended", func() bool { info := infoOf(h.r, "ada"); return info != nil && info.Exited })
+		if _, err := h.r.Start("ada"); err != nil {
+			t.Fatal(err)
+		}
+		run, _ = h.back(n + 3)
+		h.reads(int32(n + 2))
+	}
+
 	ok(t, h.r.StopAndKeep("operator", "ada"))
 	time.Sleep(300 * time.Millisecond)
-	if n := h.orders(); n != 2 || len(h.there.runs()) != 0 || run == nil {
+	if n := h.orders(); n != 6 || len(h.there.runs()) != 0 || run == nil {
 		t.Errorf("after the stop %d were ordered, and %v run", n, h.there.runs())
 	}
 }

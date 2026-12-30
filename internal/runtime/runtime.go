@@ -3213,12 +3213,13 @@ func (r *Runtime) restart(name string, goesOn, anyway bool) (*SessionInfo, error
 		return nil, err
 	}
 	time.Sleep(500 * time.Millisecond)
+	r.mu.Lock()
+	r.goesOnForPersonLocked(spec.desired) // as when they write to it
 	if !goesOn {
-		r.mu.Lock()
 		spec.desired.conversation, spec.desired.start = "", "" // else a next try goes on with it
 		spec.desired.work.Cut, spec.desired.work.Turn = nil, time.Time{}
-		r.mu.Unlock()
 	}
+	r.mu.Unlock()
 	newInfo, _, err := r.Spawn(spec)
 	if err != nil {
 		r.notStarted(spec.desired, err)
