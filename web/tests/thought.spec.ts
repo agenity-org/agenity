@@ -54,8 +54,7 @@ test("an answer that waits does not cut off who has begun the next sentence", as
   await page.goto(api.url + "/app/");
   await page.getByTestId("talk-aloud").click(); // here a pause of 1.3 seconds ends a sentence
   await expect.poll(() => asked, { timeout: 10_000, intervals: [20] }).toBe(1);
-  const state = page.getByTestId("talk-aloud-state").getByRole("status");
-  await expect(state).toHaveText("You are speaking.");
+  await expect(page.locator("[data-hears]")).toHaveCount(1);
   const comes = page.waitForResponse((r) => r.url().endsWith("/chats/lead/messages"));
   api.messages.push({ id: "a1", author: "lead", body: "The shop is ready.", created_at: new Date().toISOString() } as any); api.news();
   await comes;
@@ -214,6 +213,34 @@ test.describe("without a browser", () => {
     expect(await how(voice(1.75), silence(0.2)), "between two words").toEqual([["Ask the lead.", true, "aside"]]);
   });
 
+  // People in the next room, a street, a television: louder and quieter all the time, and far below who speaks here.
+  const room = (seconds: number, loud: number) => voice(seconds, loud).map((v, i) => v * (1 + 0.6 * Math.sin(i / 3000)) + loud * 0.2 * Math.sin(i / 5));
+
+  test("a room that is never even does not hold a sentence open, and no answer waits for it", async () => {
+    const states: string[] = [], one = await speaks({ onState: (s: string) => states.push(s) }), beside = room(2, 0.02);
+    await one.hears(beside, voice(2).map((v, i) => v + beside[i]));
+    expect(states.at(-1)).toBe("hears");
+    await one.hears(room(2.5, 0.02));
+    for (let i = 0; i < 3; i++) await one.answers("Ask the lead.");
+    expect(one.said, "two seconds after the last word").toEqual(["Ask the lead."]);
+    states.length = 0;
+    await one.hears(room(10, 0.02));
+    expect(states, "nobody here speaks").not.toContain("hears");
+    await one.hears(voice(2));
+    expect(states.at(-1), "and now somebody does").toBe("hears");
+    one.ends();
+  });
+
+  test("who goes on more quietly is still heard", async () => {
+    const one = await speaks();
+    await one.hears(silence(1), voice(2), silence(2.5));
+    await one.answers("Ask the lead.");
+    await one.hears(silence(3), voice(2, 0.3 / 5), silence(2.5));
+    await one.answers("And the shop.");
+    expect(one.said).toEqual(["Ask the lead.", "And the shop."]);
+    one.ends();
+  });
+
   test("a minute without a word ends nothing while something is read", async () => {
     const minutes: (() => void)[] = [], was = globalThis.setTimeout;
     let reads = true, quiet = 0;
@@ -248,7 +275,7 @@ test.describe("without a browser", () => {
 test("a sound so far comes once for each pause", () => {
   const far: number[] = [], all: number[] = [];
   const take = sentences({ pause: 2, onStart() {}, onSoFar: (s: Float32Array) => far.push(s.length), onSentence: (s: Float32Array | null) => all.push(s!.length) });
-  const x = joined(silence(1), voice(1), silence(1.2), voice(1), silence(0.5), voice(1), silence(2.5));
+  const x = joined(silence(1), voice(1), silence(1.2), voice(1), silence(0.4), voice(1), silence(2.5));
   for (let i = 0; i + 1024 <= x.length; i += 1024) take(x.slice(i, i + 1024));
   expect(far.length).toBe(2);
   expect(all, "the whole is what was there after the last pause").toEqual([far[1]]);

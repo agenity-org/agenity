@@ -389,23 +389,25 @@ test("while the chosen voice starts the browser does it, and the page says so on
   api.voice = { ...api.voice, chosen: true, listen: starting, speak: starting };
   const said = await chosenOne(page, "The coffee is hot.");
   const comes = (body: string) => { api.messages.push({ id: "t" + body, author: "lead", body, created_at: new Date().toISOString() }); api.news(); };
-  const line = page.getByTestId("talk-aloud-state").getByRole("status"), LISTENS = "Listening. A short pause sends what you said.";
+  const line = page.getByTestId("talk-state"), note = page.getByTestId("talk-line"), LISTENS = "Listening";
   const read = () => page.evaluate(() => (window as any).read), ends = () => page.evaluate(() => (window as any).speechSynthesis.ends());
   await opens(page);
   await page.getByRole("tab", { name: "Chat" }).click();
   await page.getByTestId("talk-aloud").click();
-  await expect(line).toHaveText("Private voice is still starting, so your browser listens meanwhile. " + LISTENS);
-  await page.evaluate(() => (window as any).ears.at(-1).hears("Good morning"));
+  await expect(note).toHaveText("Private voice is still starting, so your browser listens meanwhile.");
   await expect(line).toHaveText(LISTENS);
+  await page.evaluate(() => (window as any).ears.at(-1).hears("Good morning"));
+  await expect(note, "it is over").toHaveCount(0);
   comes("Good morning to you.");
   await expect.poll(read).toEqual(["Good morning to you."]);
   await ends();
-  await expect(line, "it was said already").toHaveText(LISTENS);
+  await expect(line).toHaveText(LISTENS);
+  await expect(note, "it was said already").toHaveCount(0);
 
   api.voice.listen = api.voice.speak = { ...starting, state: "ready", reason: undefined };
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByTestId("talk-aloud").click();
-  await expect(page.getByTestId("talk-aloud-state")).toContainText("Private voice turns your speech into text.");
+  await page.getByTestId("talk-aloud").click();
+  await expect.poll(() => page.evaluate(() => (window as any).ears.filter((e: any) => e.on).length), "the private voice listens").toBe(0);
   comes("Now I sound better.");
   await expect.poll(() => said).toEqual(["Now I sound better."]);
   expect(await read()).toEqual(["Good morning to you."]);
@@ -428,7 +430,7 @@ test("who switches it off in the middle of a conversation is not listened to any
   await expect.poll(ears).toBe(1);
   await choice(page);
   await pick(page, NONE);
-  await expect(page.getByTestId("talk-aloud-state")).toHaveCount(0);
+  await expect(page.getByTestId("talk-state")).toHaveText("");
   expect(await ears()).toBe(0);
 });
 

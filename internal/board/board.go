@@ -4,11 +4,13 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,6 +29,9 @@ var Columns = []Column{
 	{"completed", "status/completed", "5cd57f"},
 	{"parked", "status/parked", "888888"},
 }
+
+// Done is the column of what is finished.
+var Done = Columns[3]
 
 // Label is one of an issue.
 type Label struct {
@@ -98,18 +103,57 @@ type Board struct {
 	issues
 }
 
+// Shown is the column in which a person sees the issue. Closed means done, and only that
+// (docs/adr/0015): so the Board counts what the page of the project counts. What an agent calls
+// done and nobody has closed still waits for the one who looks at it.
+func (i Issue) Shown() string {
+	switch {
+	case i.Closed:
+		return Done.ID
+	case i.Column == Done.ID:
+		return Columns[2].ID
+	}
+	return i.Column
+}
+
 // List returns the issues that are "open", "closed" or both ("all"), the newest first.
 // more says that there are others than these.
 func (b *Board) List(ctx context.Context, state string) (found []Issue, more bool, err error) {
 	switch state {
 	case "":
 		state = "open"
-	case "open", "closed", "all":
+	case "open", "closed":
+	case "all":
+		found, more, err = b.both(ctx)
+		return found, more, b.explain(ctx, err, 0, false)
 	default:
 		return nil, false, Refusal{http.StatusBadRequest, "The issues are “open”, “closed” or “all”."}
 	}
 	found, more, err = b.list(ctx, state)
 	return found, more, b.explain(ctx, err, 0, false)
+}
+
+// both lists what is open and what is closed, each for itself: so no old open issue is missing
+// where many newer ones are closed.
+func (b *Board) both(ctx context.Context) ([]Issue, bool, error) {
+	var closed []Issue
+	var older bool
+	var no error
+	var under sync.WaitGroup
+	under.Go(func() { closed, older, no = b.list(ctx, "closed") })
+	open, more, err := b.list(ctx, "open")
+	under.Wait()
+	if err = cmp.Or(err, no); err != nil {
+		return nil, false, err
+	}
+	is := map[int]bool{}
+	for _, i := range closed {
+		is[i.Number] = true
+	}
+	open = slices.DeleteFunc(open, func(i Issue) bool { return is[i.Number] }) // closed at this moment
+	all := append(open, closed...)
+	slices.SortFunc(all, func(a, b Issue) int { return b.Number - a.Number })
+	return all, more || older, nil
 }
 
 // Read returns an issue.

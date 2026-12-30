@@ -98,7 +98,7 @@
   </div>
 
   <div class="buttons">
-    <button class="link" type="button" aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>Another repository, by its address</button>
+    <button class="link" type="button" aria-expanded={byAddress} onclick={() => { byAddress = !byAddress; typed = null; }}>Another project, by its address</button>
     <button class="link" type="button" aria-expanded={accounts} onclick={() => (accounts = !accounts)}>Git accounts</button>
   </div>
   {#if byAddress}<div class="more"><RepoByAddress bind:selectedRepo={typed} needsAccount /></div>{/if}

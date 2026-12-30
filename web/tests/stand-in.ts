@@ -56,7 +56,8 @@ export async function standIn() {
       }
     },
     views: {} as Record<string, unknown>, // the saved ones, by name
-    changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string> }>, // by the name of the agent; the others do not run
+    git: '', // the address of the built-in Git server
+    changes: {} as Record<string, { list: any; files?: Record<string, any>; whole?: Record<string, any>; saved?: Record<string, string | Buffer> }>, // by the name of the agent; the others do not run
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
     // What the setup says. An installation has all that a lead needs, unless it is a new one.
     isNew: false,
@@ -299,7 +300,7 @@ export async function standIn() {
       return json(says, says.error ? 422 : 200);
     }
     if (path === '/api/v1/kanban/move') { s.moved.push(body); return s.boardError ? json({ error: s.boardError }, 422) : json({ ok: true }); }
-    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json(s.board);
+    if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : json({ ...s.board, issues: s.board.issues.filter((i) => query.get('state') === 'all' || !i.closed) });
     if (path === '/api/v1/register') { // what the daemon says (web/tests/register.json), with the accounts of the test
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
@@ -316,7 +317,7 @@ export async function standIn() {
       return json({ chats: [...(s.itself ? [{ name: 'Agenity', team: 'Agenity' }] : []), ...s.sessions].map((x) => {
         const all = s.chat(x.name).filter((m) => m.kind !== 'shift'), last = all.at(-1);
         return { ...(x.name === 'Agenity' ? { itself: true, ...s.itself } : (x as any).chat), name: x.name, team: x.team, lead: x.name === leadOf(x.team), last: last && { by_person: last.by_person, text: last.body, at: last.at }, unread: all.filter((m) => !m.by_person && m.at > (s.seen[x.name] ?? '')).length };
-      }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')) });
+      }).sort((a, b) => (b.last?.at ?? '').localeCompare(a.last?.at ?? '')), git: s.git });
     }
     const [, talker, asked] = path.match(/^\/api\/v1\/chats\/([^/]+)\/(messages|read)$/) ?? [];
     if (talker) {
@@ -373,7 +374,7 @@ export async function standIn() {
     if (held && name.includes(held.text)) await held.until;
     try {
       const content = await readFile(name);
-      res.writeHead(200, { 'content-type': TYPES[extname(name)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': TYPES[extname(name)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; frame-src about:" }); // as the daemon
       res.end(content);
     } catch { res.writeHead(404); res.end(); }
   }

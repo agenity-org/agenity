@@ -424,8 +424,8 @@ An agent of a program that takes any source of models (`any_source` in its regis
 ### Tickets
 
 The Board and the tools `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` show the same issues. `internal/board` has one interface
-and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is. No agent needs a token for it: the
-daemon asks with the account that the person has connected, and a token goes to its own server only.
+and an adapter for each kind of server; labels (`status/uat` and so on) say in which column an issue is, and a closed one stands under Done.
+No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
   now, for a server whose login the agents of that clone get anyway (`TicketRepo` in `internal/runtime/tickets.go`).

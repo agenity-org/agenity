@@ -298,6 +298,21 @@ func TestAllIssuesAreListed(t *testing.T) {
 	})
 }
 
+// However many are closed, the old ones that are still open are there with them.
+func TestOldOpenIssuesAreListedBesideManyClosedOnes(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		h.Add(boardtest.Issue{Title: "Old, and still open"})
+		for range 501 {
+			h.Add(boardtest.Issue{Title: "Done", Closed: true})
+		}
+		h.Add(boardtest.Issue{Title: "New"})
+		list, more, err := open(t, h, h.Token).List(context.Background(), "all")
+		if err != nil || !more || len(list) != 502 || list[0].Title != "New" || list[1].Title != "Done" || list[501].Title != "Old, and still open" {
+			t.Errorf("%d issues, more %v, %v", len(list), more, err)
+		}
+	})
+}
+
 func TestTheNewestCommentsAreRead(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		i := h.Add(boardtest.Issue{Title: "A long talk"})

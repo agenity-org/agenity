@@ -318,7 +318,7 @@
       {#if hasRepo(kanbanAgent)}
         <div class="widget-host"><WidgetKanban agent={kanbanAgent} {sessions} team={kanbanAgent?.team} /></div>
       {:else}
-        <div class="hollow">No agent works in a repository on GitHub, GitLab or Gitea yet. Start one there to see its issues here.</div>
+        <div class="hollow">There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.</div>
       {/if}
     {:else if node.widget === 'events'}
       <div class="events">
@@ -347,7 +347,7 @@
            (the "all" aggregate was removed from the picker, 991e700). -->
       <div class="full-host"><TeamTranscript known={teams} {sessions} /></div>
     {:else if node.widget === 'changes'}
-      <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} anyone={sessions.length > 0} /></div>
+      <div class="full-host"><WsChanges agent={boundName} running={!!boundSession && !boundSession.exited && boundSession.live !== false} {sessions} onpick={onsetagent} /></div>
     {:else if node.widget === 'inspector'}
       <CalmInspector boundSession={boundSession || focusedSession} {sessions} />
     {:else if node.widget === 'mesh'}

@@ -55,8 +55,8 @@ for (const theme of ['dark', 'light']) {
     api.sessions = [agent('one')];
     api.changes.one = { list: busy, files };
     await open(page, theme);
-    await shows(page, '4 files changed since the last commit.', 'Ask the agent to commit and push, so that nothing is lost.', '2 commits are not sent yet.', 'the first');
-    await expect(pane(page).locator('li')).toHaveText([/^changed\s*src\/a long name/, /^new\s*<img/, /^gone\s*old\.txt/, /^new\s*other\/.*a folder with a repository of its own/, /^the second <img/, /^the first/]);
+    await shows(page, '4 files changed since the last saved version.', 'Ask the agent to save and send its work, so that nothing is lost.', '2 saved versions are not sent yet.', 'the first');
+    await expect(pane(page).locator('li')).toHaveText([/^changed\s*src\/a long name/, /^new\s*<img/, /^gone\s*old\.txt/, /^new\s*other\/.*another project in a folder of its own/, /^the second <img/, /^the first/]);
     await shows(page, 'Choose a file to see what changed in it.');
 
     await page.getByRole('button', { name: CHANGED.path }).click();
@@ -111,20 +111,20 @@ test('it says in plain words how it stands, and asks again with the button', asy
   };
   api.changes.one = { list: clean };
   await open(page);
-  await shows(page, 'Nothing changed since the last commit.', 'Every commit is sent.', 'As of ');
+  await shows(page, 'Nothing changed since the last saved version.', 'Every saved version is sent.', 'As of ');
   await expect(pane(page)).not.toContainText('Ask the agent');
   const before = asked();
-  await stands({ unsent: 1, commits: [busy.commits[1]] }, ['Nothing changed', '1 commit is not sent yet. Ask the agent to push, so that nothing is lost.']);
+  await stands({ unsent: 1, commits: [busy.commits[1]] }, ['Nothing changed', '1 saved version is not sent yet. Ask the agent to send its work, so that nothing is lost.']);
   expect(asked(), 'one call for one press').toBe(before + 1);
-  await stands({ unsent: 1001, commits: busy.commits }, ['More than 1000 commits are not sent yet.', 'And older ones that this list leaves out.']);
-  await stands({ unsent: 3, not_noted: true, branch: 'a-task' }, ['3 commits may not be sent yet.', 'no note of what was sent for “a-task”', 'Ask the agent whether it pushed.'], ['Ask the agent to push']);
-  await stands({ remote: false, files: [CHANGED] }, ['1 file changed since the last commit.', 'Ask the agent to commit, so that nothing is lost.', 'The commits are only here.'], ['push']);
-  await stands({ files: [CHANGED], more_files: 1200 }, ['1201 files changed since the last commit.', 'And 1200 more files that this list leaves out.']);
-  await stands({ no_commit: true, files: [ODD] }, ['There is no commit yet. Everything here is new.'], ['Every commit is sent.']);
-  await stands({ no_commit: true }, ['There is no commit yet, and nothing to commit.']);
-  await stands({ not_counted: true }, ['Git could not say which commits are not sent yet.'], ['Every commit is sent.']);
+  await stands({ unsent: 1001, commits: busy.commits }, ['More than 1000 saved versions are not sent yet.', 'And older ones that this list leaves out.']);
+  await stands({ unsent: 3, not_noted: true, branch: 'a-task' }, ['3 saved versions may not be sent yet.', 'no note of what was sent for “a-task”', 'Ask the agent whether it sent them.'], ['Ask the agent to send']);
+  await stands({ remote: false, files: [CHANGED] }, ['1 file changed since the last saved version.', 'Ask the agent to save its work, so that nothing is lost.', 'The saved versions are only here.'], ['send its work']);
+  await stands({ files: [CHANGED], more_files: 1200 }, ['1201 files changed since the last saved version.', 'And 1200 more files that this list leaves out.']);
+  await stands({ no_commit: true, files: [ODD] }, ['There is no saved version yet. Everything here is new.'], ['Every saved version is sent.']);
+  await stands({ no_commit: true }, ['There is no saved version yet, and nothing to save.']);
+  await stands({ not_counted: true }, ['It could not be found out which saved versions are not sent yet.'], ['Every saved version is sent.']);
   await stands({ agents: ['one', 'two', 'three'] }, ['one, two and three work in this folder. The list shows what they all changed.']);
-  await stands({ repository: false }, ['This agent works in a folder without a repository, so there is no list of its changes.']);
+  await stands({ repository: false }, ['The folder of this agent keeps no versions, so there is no list of its changes.']);
 });
 
 test('a file that is as before when the list is made again is not shown any more', async ({ page }) => {
@@ -168,7 +168,7 @@ test('it says when there is no answer', async ({ page }) => {
   api.changes.one = { list: busy };
   await open(page);
   await shows(page, '4 files changed');
-  const answers = [[504, {}, 'Git took too long and was stopped. Try again.'], [404, {}, 'This agent is not there any more.'], [500, { error: 'fatal: bad object' }, 'The changes cannot be shown: fatal: bad object']] as const;
+  const answers = [[504, {}, 'This took too long and was stopped. Try again.'], [404, {}, 'This agent is not there any more.'], [500, { error: 'fatal: bad object' }, 'The changes cannot be shown: fatal: bad object']] as const;
   for (const [status, json, text] of answers) {
     await page.route('**/changes', (r) => r.fulfill({ status, json }));
     await refresh(page);
@@ -205,9 +205,10 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
   api.sessions = [agent('one')];
   api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big' } };
   await open(page);
-  await shows(page, 'Nothing changed since the last commit.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
+  await shows(page, 'Nothing changed since the last saved version.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
   const file1 = page.getByRole('region', { name: 'What stands in the file' });
   await page.getByRole('button', { name: REPORT.path }).click();
+  await file1.getByRole('button', { name: 'Code' }).click(); // it opens with its preview: preview.spec.ts
   await expect(file1.locator('.line')).toHaveText(['# The report ' + HTML, ''], { useInnerText: false });
   await expect(file1.locator('.sign')).toHaveCount(0);
   expect(await paleTexts(page, '.changes')).toEqual([]);
@@ -255,12 +256,12 @@ test('the real program shows what is in the folder of an agent', async ({ page }
   git('commit', '-qm', 'the shop');
   await dashboard(page, a, `http://localhost:${a.port}`);
   await page.getByRole('tab', { name: 'Changes' }).click();
-  await expect(pane(page)).toContainText('Nothing changed since the last commit.', soon);
-  await shows(page, 'The commits are only here.', '“Download all” saves the files on your computer.');
+  await expect(pane(page)).toContainText('Nothing changed since the last saved version.', soon);
+  await shows(page, 'The saved versions are only here.', '“Download all” saves the files on your computer.');
   write('shop.txt', 'open\nfrom ten\n');
   write(HTML, 'new\n');
   await refresh(page);
-  await shows(page, '2 files changed since the last commit.');
+  await shows(page, '2 files changed since the last saved version.');
   await page.getByRole('button', { name: 'shop.txt' }).click();
   await expect(one(page).locator('.line')).toHaveText([' open', '-from nine', '+from ten'], { useInnerText: false });
   const [got] = await Promise.all([page.waitForEvent('download'), one(page).getByRole('button', { name: 'Download' }).click()]);
@@ -268,7 +269,7 @@ test('the real program shows what is in the folder of an agent', async ({ page }
   git('add', 'shop.txt', HTML);
   git('commit', '-qm', 'all of it');
   await refresh(page);
-  await shows(page, 'Nothing changed since the last commit.', 'All 3 files in this folder');
+  await shows(page, 'Nothing changed since the last saved version.', 'All 3 files in this folder');
   await page.getByRole('button', { name: 'shop.txt' }).click();
   await expect(page.getByRole('region', { name: 'What stands in the file' }).locator('.line')).toHaveText(['open', 'from ten'], { useInnerText: false });
   const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all' }).click()]);

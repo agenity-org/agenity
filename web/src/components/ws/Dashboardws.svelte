@@ -32,6 +32,7 @@
   import { lifecycle, question, callAgent, doing, done, keyboardTo, isStopped } from '../../lib/lifecycle.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { choose, itself, loadChats, openChat, page, unread, watchChats } from '../../lib/chats.svelte.js';
+  import { theseAreHere, want } from '../../lib/work.svelte.js';
 
   let version = $state(''); // of the daemon
 
@@ -202,6 +203,12 @@
       const renamed = T.newNames(sessions, s.sessions);
       const first = noneSince === null;
       sessions = s.sessions || [];
+      if (opensOn) {
+        // The Chat is where a person goes on when there is nothing in the view of last time.
+        const chat = activeId === opensOn && nothingIn(phoneLeaf) && workspaces.find((w) => T.hasPane(w, 'chat'));
+        opensOn = '';
+        if (chat) selectWorkspace(chat.id);
+      }
       if (sessions.length) noneSince = 0;
       else if (!noneSince) noneSince = first ? 1 : Date.now();
       none = noneSince > 0 && Date.now() - noneSince > 15000;
@@ -642,6 +649,9 @@
     setCurLayout(T.collapseLeaf(layout, leafId, !isCollapsed));
   }
 
+  // What was said aloud and did not go out waits in the Chat too.
+  const news = $derived(unread() + (aloud.boxes ? 0 : aloud.lines.filter((l) => l.close).length));
+
   let focusedSession = $derived(shown.find((s) => s.name === selectedAgent) || null);
 
   // ---------------- workspace operations ----------------
@@ -650,7 +660,20 @@
     const view = workspaces.find((w) => T.hasPane(w, 'chat'));
     if (view) selectWorkspace(view.id);
     choose(name);
+    aloud.opens(name);
   };
+  // A link in a message leads to a file or a ticket of a repository that an agent works in.
+  page.showsWork = (work) => {
+    const pane = work.ticket ? 'kanban' : 'changes';
+    if (!workspaces.some((w) => T.hasPane(w, pane))) workspaces = [...workspaces, T.seedWorkspaces().find((w) => T.hasPane(w, pane))]; // the person has deleted it
+    const view = workspaces.filter((w) => T.hasPane(w, pane)).sort((a, b) => T.countLeaves(a.layout) - T.countLeaves(b.layout))[0];
+    selectedAgent = work.agent;
+    pushMRU(work.agent);
+    want(work);
+    selectWorkspace(view.id);
+    if (tight) phonePane(T.leaves(view.layout).find((l) => l.widget === pane).id);
+  };
+  $effect(() => theseAreHere(sessions));
   function selectWorkspaceByIndex(i) { if (i >= 0 && i < workspaces.length) activeId = workspaces[i].id; }
   function cycleWorkspace(delta) {
     if (workspaces.length < 2) return;
@@ -1050,6 +1073,7 @@
     if (showSettings) { showSettings = ''; return; }
     if (savingView) { cancelSaveView(); return; }
     if (menuOpen) { closeAllMenus(); return; }
+    if (aloud.speaks) { aloud.quiet(); return; }
     if (renamingId) { cancelRename(); return; }
     if (maximizedLeafId) { setMaxLeaf(''); return; }
   }
@@ -1164,6 +1188,18 @@
     && T.leaves(activeWs.layout).some((l) => ['chat', 'terminal', 'transcript', 'changes'].includes(l.widget)));
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (sessions.length && !nobody && stepOfAddress()) showStart = true; });
+  let opensOn = ''; // the view with which a phone opens, until it is known which agents there are
+  // nothingIn says that a pane would be empty, for want of the agents that it needs.
+  function nothingIn(pane) {
+    const here = sessions.filter((s) => !s.exited);
+    switch (pane?.widget) {
+      case 'terminal': case 'changes': return !T.paneAgents(sessions).length;
+      case 'project': return !here.some((s) => s.team && s.team !== 'skill-check' && s.role !== 'shepherd');
+      case 'kanban': return !here.some((s) => s.repo_url || s.github_url);
+      case 'sessions': case 'inspector': case 'transcript': return !sessions.length;
+    }
+    return false;
+  }
   function phonePane(id) {
     phoneChose = { ...phoneChose, [activeWs.id]: true };
     showPane(id);
@@ -1298,6 +1334,7 @@
     }
 
     applyResponsive();
+    if (tight && !named && !stepOfAddress()) opensOn = activeId; // who has asked for a view gets it
     window.addEventListener('resize', applyResponsive);
     window.visualViewport?.addEventListener('resize', fitPhone);
     window.visualViewport?.addEventListener('scroll', fitPhone);
@@ -1393,7 +1430,7 @@
     {#snippet rail()}
       <WsRail
         {workspaces}
-        news={unread() ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, unread()])) : {}}
+        news={news ? Object.fromEntries(workspaces.filter((w) => T.hasPane(w, 'chat')).map((w) => [w.id, news])) : {}}
         {activeId} {renamingId} bind:renameVal
         phone={tight} small={!tight && (narrow || smallRail)} canGrow={!narrow}
         bare={nobody && setsUp && !itself()} {menuOpen} {menu}
@@ -1474,7 +1511,7 @@
         {/if}
       </div>
     </main>
-    <WsAloud onsettings={() => (showSettings = 'voice')} />
+    <WsAloud />
     </div>
     {#if tight}{@render rail()}{/if}
 

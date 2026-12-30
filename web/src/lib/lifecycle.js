@@ -6,6 +6,9 @@ const API = '/api/v1/sessions/';
 
 export const isStopped = (s) => s?.coming_back?.state === 'stopped';
 
+// atWork is an agent whose screen has just moved, as the daemon says it to the chats too (chats.go).
+export const atWork = (s) => !!s && !s.exited && s.live !== false && s.idle_seconds < 6 && s.bytes_5m > 0;
+
 // lifecycle lists what can be done with the agent now: [{ kind, label, danger?, disabled? }].
 export function lifecycle(s) {
   const state = s?.coming_back?.state;

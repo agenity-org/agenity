@@ -2,19 +2,24 @@
   WsChanges: what an agent changed in its folder since the last commit, which commits are not
   sent yet, and what is different in one file, line by line. Below stand all files that lie
   there, also those that are committed: a person can read them and download one, or all in a
-  zip. It is for a person who does not know git. It only shows: the agent commits and pushes.
+  zip. It is for a person who does not know git, so a commit is a saved version here, and to push is
+  to send. It only shows: the agent does both.
 
   It asks when it is opened, when another agent is chosen or the agent starts or stops, and
   with the button. The names and the lines are written by an agent: they are shown as text,
-  never as HTML.
+  never as HTML. How a web page, a picture or Markdown looks shows WsPreview, which can do nothing here.
 -->
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
+  import { looksLike } from '../../lib/preview.js';
+  import { want, wanted } from '../../lib/work.svelte.js';
+  import WsPreview from './WsPreview.svelte';
 
   let {
     agent = '',      // the name
     running = true,
-    anyone = true,   // there is an agent at all
+    sessions = [],   // all agents
+    onpick = () => {}, // the person wants to see the changes of this one
   } = $props();
 
   const API = '/api/v1';
@@ -27,6 +32,8 @@
   let chosen = $state.raw(null);  // one of list.files, or with whole: true one of list.lying
   let difference = $state.raw(null);
   let noDifference = $state('');  // why there is none
+  let asLines = $state(false);    // the lines of a file that has a preview
+  let missing = $state.raw(null); // what a link leads to, and it does not lie here
 
   let loading = $state(false);    // a download is on its way
   let noDownload = $state('');    // why there was none
@@ -46,7 +53,7 @@
       if (r.ok && answer) return { answer };
       if (r.status === 410) return { trouble: 'Start the agent to see its changes.' };
       if (r.status === 404) return { trouble: file ? 'This file is not there any more. Refresh the list.' : 'This agent is not there any more.' };
-      if (r.status === 504) return { trouble: 'Git took too long and was stopped. Try again.' };
+      if (r.status === 504) return { trouble: 'This took too long and was stopped. Try again.' };
       return { trouble: answer?.error ? `The changes cannot be shown: ${answer.error}` : 'The changes cannot be shown. Try again.' };
     } catch {
       if (!call.signal.aborted) return { trouble: 'Agenity does not answer. Try again.' };
@@ -64,14 +71,30 @@
     trouble = got.trouble || '';
     list = got.answer || null;
     at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if (toWanted()) return;
     const still = chosen && (chosen.whole ? list?.lying : list?.files)?.find((f) => f.id === chosen.id);
     if (still) show(chosen.whole ? { ...still, whole: true } : still); else leave();
+  }
+
+  // A link in a message leads to a file of this agent, or to its folder.
+  function toWanted() {
+    const work = wanted()?.files ? wanted() : missing;
+    if (!list || work?.agent !== agent) return false;
+    if (work !== missing) want(null);
+    const file = work.files.map((path) => list.lying?.find((f) => f.path === path)).find(Boolean);
+    missing = file || !work.files.length ? null : work;
+    if (file) open({ ...file, whole: true });
+    return !!file;
   }
 
   async function show(file) {
     fileCall?.abort();
     const call = (fileCall = new AbortController());
-    if (chosen?.id !== file.id || !chosen.whole !== !file.whole) { difference = null; noDifference = noDownload = ''; }
+    if (chosen?.id !== file.id || !chosen.whole !== !file.whole) {
+      difference = null;
+      noDifference = noDownload = '';
+      asLines = !file.whole && file.is === 'changed'; // there the question is what is different
+    }
     chosen = file;
     const got = await ask(file, call);
     if (!got) return;
@@ -115,6 +138,7 @@
   // In a narrow pane the file stands in the place of the list. Who works with the keyboard
   // goes on from there, and later from the file in the list.
   async function open(file) {
+    missing = null;
     show(file);
     await tick();
     if (back?.offsetParent) back.focus();
@@ -130,39 +154,55 @@
     void agent; void running;
     untrack(() => {
       leave();
+      missing = null;
       download?.abort();
       loading = false;
       list = null; trouble = ''; at = '';
       refresh();
     });
   });
+  $effect(() => { if (wanted()?.agent === agent && untrack(() => !looking)) untrack(refresh); });
   onDestroy(() => { listCall?.abort(); fileCall?.abort(); download?.abort(); });
 
   let files = $derived((list?.files?.length || 0) + (list?.more_files || 0));
   let lying = $derived((list?.lying?.length || 0) + (list?.more_lying || 0));
 
   let filesLine = $derived.by(() => {
-    if (list?.no_commit) return files ? 'There is no commit yet. Everything here is new.' : 'There is no commit yet, and nothing to commit.';
-    return files ? `${count(files, 'file', 'files')} changed since the last commit.` : 'Nothing changed since the last commit.';
+    if (list?.no_commit) return files ? 'There is no saved version yet. Everything here is new.' : 'There is no saved version yet, and nothing to save.';
+    return files ? `${count(files, 'file', 'files')} changed since the last saved version.` : 'Nothing changed since the last saved version.';
   });
 
   let commitsLine = $derived.by(() => {
     if (!list || list.no_commit) return '';
-    if (!list.remote) return 'The commits are only here. This folder has no place to send them to.';
-    if (list.not_counted) return 'Git could not say which commits are not sent yet.';
-    if (!list.unsent) return 'Every commit is sent.';
-    const n = list.unsent > 1000 ? 'More than 1000 commits' : count(list.unsent, 'commit', 'commits');
-    if (list.not_noted) return `${n} may not be sent yet. This folder keeps no note of what was sent${list.branch ? ` for “${list.branch}”` : ''}. Ask the agent whether it pushed.`;
+    if (!list.remote) return 'The saved versions are only here. This folder has no place to send them to.';
+    if (list.not_counted) return 'It could not be found out which saved versions are not sent yet.';
+    if (!list.unsent) return 'Every saved version is sent.';
+    const n = list.unsent > 1000 ? 'More than 1000 saved versions' : count(list.unsent, 'saved version', 'saved versions');
+    if (list.not_noted) return `${n} may not be sent yet. This folder keeps no note of what was sent${list.branch ? ` for “${list.branch}”` : ''}. Ask the agent whether it sent them.`;
     return `${n} ${list.unsent === 1 ? 'is' : 'are'} not sent yet.`;
   });
 
-  let filesHint = $derived(files ? `Ask the agent to commit${list.remote ? ' and push' : ''}, so that nothing is lost.` : '');
-  let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to push, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
+  let filesHint = $derived(files ? `Ask the agent to save${list.remote ? ' and send' : ''} its work, so that nothing is lost.` : '');
+  let commitsHint = $derived(list && !list.remote && lying ? '“Download all” saves the files on your computer.' : !files && list?.unsent && !list.not_noted ? 'Ask the agent to send its work, so that nothing is lost. If you connected the account after the agent had started, restart the agent first.' : '');
 
   let who = $derived.by(() => {
     const names = list?.agents || [];
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} work in this folder. The list shows what they all changed.` : '';
   });
+
+  // The others of this project whose folder is another one: what they made can lie only there.
+  let elsewhere = $derived.by(() => {
+    const mine = sessions.find((s) => s.name === agent);
+    return !mine?.repo_url || !list?.agents ? [] : sessions.filter((s) => s.team === mine.team && s.repo_url === mine.repo_url && !s.exited && s.live !== false && !list.agents.includes(s.name)).map((s) => s.name);
+  });
+  function lookAt(name) {
+    if (missing) want({ ...missing, agent: name });
+    onpick(name);
+  }
+
+  // What there is to look at in the chosen file. A link leads elsewhere, and what is gone has nothing.
+  let looks = $derived(chosen && chosen.is !== 'gone' && difference && !difference.link ? looksLike(chosen.path) : '');
+  let hasLines = $derived(!(looks === 'picture' && difference?.binary));
 
   // What is to say about the chosen file, beside its lines.
   let notes = $derived.by(() => {
@@ -175,7 +215,7 @@
     if (d.empty) said.push('This file is empty.');
     if (d.cut) said.push('Only a part is shown. The rest is too long for this page.');
     if (chosen?.whole) return said;
-    if (!said.length && !d.parts?.length) said.push('This file is as in the last commit now. Refresh the list.');
+    if (!said.length && !d.parts?.length) said.push('This file is as in the last saved version now. Refresh the list.');
     return said;
   });
 
@@ -184,7 +224,7 @@
 
 <div class="changes" class:with-file={chosen} bind:this={root}>
   {#if !agent}
-    <p class="hollow">{anyone ? 'Choose an agent above to see its changes.' : 'No agent yet. Start one to see its changes here.'}</p>
+    <p class="hollow">{sessions.length ? 'Choose an agent above to see its changes.' : 'No agent yet. Start one to see its changes here.'}</p>
   {:else}
     <div class="bar">
       {#if chosen}<button class="btn back" bind:this={back} onclick={close}>‹ All files</button>{/if}
@@ -193,11 +233,12 @@
       <button class="btn" onclick={refresh}>Refresh</button>
     </div>
     {#if noDownload}<p class="no-download" role="alert">{noDownload}</p>{/if}
+    {#if missing && !trouble}<p class="no-download" role="alert">“{missing.name}” does not lie in the folder of {agent}{elsewhere.length ? '. It can still lie with somebody else of this project' : ' any more, or not yet'}.</p>{/if}
 
     {#if trouble}
       <p class="hollow" role="alert">{trouble}</p>
     {:else if list && !list.repository}
-      <p class="hollow">This agent works in a folder without a repository, so there is no list of its changes.</p>
+      <p class="hollow">The folder of this agent keeps no versions, so there is no list of its changes.</p>
     {:else if list}
       <div class="both">
         <div class="list">
@@ -205,12 +246,13 @@
             <h3>{filesLine}</h3>
             {#if filesHint}<p>{filesHint}</p>{/if}
             {#if who}<p>{who}</p>{/if}
+            {#if elsewhere.length}<p>What others of this project make lies in a copy of their own until they hand it over: {#each elsewhere as name, i (name)}{i ? ', ' : ''}<button class="to" onclick={() => lookAt(name)}>{name}</button>{/each}</p>{/if}
             {#if files}
               <ul>
                 {#each list.files as f (f.id)}
                   <li>
                     {#if f.folder}
-                      <div class="file"><span class="is new">new</span><span class="path">{f.path}<small>a folder with a repository of its own</small></span></div>
+                      <div class="file"><span class="is new">new</span><span class="path">{f.path}<small>another project in a folder of its own</small></span></div>
                     {:else}
                       <button class="file" data-file={f.id} aria-current={chosen?.id === f.id && !chosen.whole ? 'true' : undefined} onclick={() => open(f)}>
                         <span class="is {f.is}">{f.is}</span><span class="path">{f.path}</span>
@@ -223,7 +265,7 @@
             {/if}
           </section>
           {#if commitsLine}
-            <section aria-label="Commits that are not sent">
+            <section aria-label="Saved versions that are not sent">
               <h3>{commitsLine}</h3>
               {#if commitsHint}<p>{commitsHint}</p>{/if}
               {#if list.commits?.length}
@@ -251,15 +293,22 @@
         </div>
 
         {#if chosen}
-          <section class="one" class:whole={chosen.whole} aria-label={chosen.whole ? 'What stands in the file' : 'What changed in the file'}>
+          <section class="one" class:whole={chosen.whole} class:seen={looks && !(asLines && hasLines)} aria-label={chosen.whole ? 'What stands in the file' : 'What changed in the file'}>
             <h3>
               {#if !chosen.whole}<span class="is {chosen.is}">{chosen.is}</span>{/if}<span class="path">{chosen.path}</span>
+              {#if looks && hasLines}
+                <span class="ways" role="group" aria-label="How to see this file">
+                  <button class="btn" aria-pressed={!asLines} onclick={() => (asLines = false)}>Preview</button><button class="btn" aria-pressed={asLines} onclick={() => (asLines = true)}>{chosen.whole || chosen.is === 'new' ? 'Code' : 'What changed'}</button>
+                </span>
+              {/if}
               {#if chosen.is !== 'gone' && difference && !difference.link}<button class="btn" onclick={() => save(chosen)} disabled={loading}>Download</button>{/if}
             </h3>
             {#if noDifference}
               <p role="alert">{noDifference}</p>
             {:else if !difference}
               <p>Looking…</p>
+            {:else if looks && !(asLines && hasLines)}
+              {#key chosen.id}<WsPreview {agent} file={chosen} lying={list.lying} />{/key}
             {:else}
               {#each notes as note}<p>{note}</p>{/each}
               {#each difference.parts || [] as part}
@@ -316,9 +365,15 @@
   .is.gone { color: var(--calm-danger-text); }
   .commit { padding: 0.35rem 0.45rem; border-left: 2px solid var(--calm-border-strong); margin-bottom: 0.35rem; }
 
-  .one h3 { display: flex; gap: 0.55rem; align-items: baseline; }
+  .one h3 { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: baseline; }
   .one .is { flex-basis: auto; }
-  .one h3 .path { flex: 1; }
+  .one h3 .path { flex: 1 1 8rem; }
+  .one.seen { display: flex; flex-direction: column; }
+  .ways { display: inline-flex; }
+  .ways .btn:first-child { border-radius: 6px 0 0 6px; }
+  .ways .btn:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .ways .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--calm-accent) 22%, var(--calm-surface)); font-weight: 600; }
+  .to { padding: 0; border: 0; background: none; color: var(--calm-accent-2-text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
   .whole .line { padding-left: 0.6rem; }
   .whole .line.plus { background: none; }
   .part { border: 1px solid var(--calm-border); border-radius: 6px; overflow: hidden; margin-bottom: 0.7rem; background: var(--calm-surface); }

@@ -148,7 +148,7 @@ export type Agenity = Awaited<ReturnType<typeof agenity>>;
 
 /** Opens the dashboard at this address, with the terminal of "mine". */
 export async function dashboard(page: Page, a: Agenity, address: string) {
-  await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token || 'x');
+  await page.addInitScript((t) => { if (window === top) localStorage.setItem('chepherd-token', t); }, a.token || 'x');
   await page.goto(address + '/app/#agents');
   await expect(page.locator('.xterm-rows')).toBeVisible(soon);
 }
