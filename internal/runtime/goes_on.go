@@ -44,6 +44,7 @@ type cut struct {
 	Unread []string  `json:"unread,omitempty"`
 	Own    bool      `json:"own,omitempty"`   // only its own program had ended
 	Older  bool      `json:"older,omitempty"` // an Agenity that ran before did not note what it did
+	Stays  bool      `json:"stays,omitempty"` // it was to be replaced, and is not
 }
 
 const (
@@ -527,6 +528,24 @@ func (r *Runtime) isToldToGoOn(d *desired) bool {
 	return r.saveLocked(d) == nil
 }
 
+// saysItStays tells d that nobody takes its place after all. When it has not heard of a restart
+// yet, it reads that there: both say that it goes on.
+func (r *Runtime) saysItStays(d *desired) {
+	r.mu.Lock()
+	later := d.work.Cut != nil && r.workHooks.Tell != nil
+	if later {
+		c := *d.work.Cut
+		c.Mid, c.Stays = true, true
+		d.work.Cut = &c
+		r.goesOnForPersonLocked(d) // they had chosen another model for it
+		_ = r.saveLocked(d)
+	}
+	r.mu.Unlock()
+	if !later {
+		r.sayTo(d, staysText)
+	}
+}
+
 // isQuiet notes why an agent is not told now. It is looked at again in a while.
 func (r *Runtime) isQuiet(d *desired, why string) {
 	r.mu.Lock()
@@ -747,6 +766,9 @@ func (o open) text() string {
 		b.WriteString("You were in the middle of nothing, but the work of your project is not done. See to it that it goes on.")
 	default:
 		b.WriteString("Your ticket is open. Go on where you stopped.")
+	}
+	if o.cut.Stays {
+		b.WriteString(" The change to another model does not happen, and you stay.")
 	}
 	b.WriteString("\n\n")
 	if !o.knows {

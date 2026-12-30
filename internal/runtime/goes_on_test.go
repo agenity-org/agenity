@@ -577,6 +577,36 @@ func TestWithoutAnAnswerOfTheBoard(t *testing.T) {
 	}
 }
 
+// A person had chosen another model for an agent, then Agenity was started again, and the change
+// cannot be. The agent reads both in one message.
+func TestWhoStaysAfterARestartHearsItOnce(t *testing.T) {
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{})
+	h.says("lead", "ann", "Measure the page.", true)
+	h.ends("ann")
+	h.says("ann", "lead", "It is the pictures.", true) // nothing of it is open, but it has heard that another one comes
+	h.change("ann", func(d *desired) { d.shift = &shift{To: &wanted{Onto: onto("opencode", "glm-plan/glm-5.4", "glm")}} })
+	h.again("told to stop")
+	h.settled("ann")
+	if got := h.hears("ann"); len(got) != 0 {
+		t.Fatalf("while somebody is to take its place it hears %q", got)
+	}
+	h.r.mu.Lock()
+	d := h.r.wantedLocked("ann")
+	h.r.mu.Unlock()
+	h.r.staysAsItIs(d, "GLM-5.4 is not here any more.")
+	h.settled()
+	got := h.hears("ann")
+	if len(got) != 1 {
+		t.Fatalf("it is told %d times", len(got))
+	}
+	has(t, "it", got[0], "Go on where you stopped. The change to another model does not happen, and you stay.")
+	time.Sleep(100 * time.Millisecond)
+	if all := strings.Join(h.heard("ann"), "\n"); strings.Contains(all, staysText) {
+		t.Errorf("it reads it twice: %s", all)
+	}
+}
+
 // The program of an agent ends by itself soon after it was told, for example because the memory
 // is short. The next one hears it once more, and who had nothing to do hears nothing.
 func TestAProgramThatEndsWhileItGoesOn(t *testing.T) {
