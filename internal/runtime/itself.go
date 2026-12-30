@@ -184,14 +184,17 @@ func (t *itself) says(why string) {
 	t.why = why
 }
 
-// itselfHasNoRoom says whether its subscription is full and another one is not.
+// itselfHasNoRoom says whether its subscription is full and another one is not, of the same maker:
+// its program runs on no other.
 func (r *Runtime) itselfHasNoRoom(d *desired) bool {
 	all := r.rooms(time.Now())
 	r.mu.Lock()
 	on := d.spec.ClaudeAccount
 	r.mu.Unlock()
-	full := slices.ContainsFunc(all, func(s room) bool { return s.id == on && s.closed })
-	return full && slices.ContainsFunc(all, func(s room) bool { return s.id != on && s.works && !s.closed && s.use == ForAll })
+	is := roomOf(all, on)
+	return is.closed && slices.ContainsFunc(all, func(s room) bool {
+		return s.id != on && s.maker == is.maker && s.works && !s.closed && s.use == ForAll
+	})
 }
 
 // beginItselfAnew ends it. The next look starts it, on the subscription with the most room.

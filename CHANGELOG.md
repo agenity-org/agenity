@@ -17,6 +17,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 ### Repaired
 
 - In the first seconds after its first start, the page could not list the repositories of the Git server that comes with Agenity ("This address does not answer"). It waits for its start now.
+- When the Claude subscription was nearly used up and one of another maker was not, Agenity itself began its conversation anew every few seconds.
 - A message for an agent that is still starting was typed twice when the start took longer than half a minute.
 
 ### Not yet

@@ -300,6 +300,21 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 	}
 }
 
+// Agenity itself runs on Claude. When that is full, it does not begin anew for a ChatGPT subscription.
+func TestAgenityItselfLooksForItsOwnMaker(t *testing.T) {
+	h := newShiftHouse(t)
+	h.useFor("newest", ForItself)
+	chatGPT(t, h.r, standInCodex(t), "", "bob@example.org")
+	h.r.mu.Lock()
+	h.r.shifts.closing = map[string]bool{"work": true}
+	h.r.mu.Unlock()
+	if itself := (&desired{spec: SpawnSpec{ClaudeAccount: "work"}}); h.r.itselfHasNoRoom(itself) {
+		t.Error("it would begin anew, again and again")
+	} else if h.useFor("newest", ForAll); !h.r.itselfHasNoRoom(itself) {
+		t.Error("it does not go to the other subscription of Claude")
+	}
+}
+
 // Codex looks for the entry of a folder under its real path, and asks when there is none.
 func TestCodexFindsTheEntryOfItsFolder(t *testing.T) {
 	real, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
