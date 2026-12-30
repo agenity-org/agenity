@@ -211,7 +211,7 @@ func TestAPersonsLinksGoOnWorkingWithoutContainers(t *testing.T) {
 	for _, slug := range agentcatalog.AllSlugs() {
 		spec := SpawnSpec{Name: "b", AgentSlug: slug, Team: "crew", Role: RoleWorker}
 		if slug == register.Codex {
-			spec.claudeHome = home // see settleCodex
+			spec.claudeHome = t.TempDir() // see settleCodex
 		}
 		r.writeBriefing(withSkills(r, spec), home, nil)
 		r.writeFlavorMCPConfig(spec, home)

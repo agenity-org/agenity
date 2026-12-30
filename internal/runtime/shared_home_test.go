@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 const ownText = "# My own instructions\n\nWritten by hand. Agenity and chepherd are named here.\n"
@@ -70,6 +71,9 @@ func TestSharedHomeKeepsEveryOwnFile(t *testing.T) {
 				write(t, filepath.Join(home, rel), body)
 			}
 			spec := SpawnSpec{Name: "a1", AgentSlug: slug, Team: "team-x", Role: "worker"}
+			if slug == register.Codex {
+				spec.claudeHome = t.TempDir() // see settleCodex
+			}
 			for range 2 { // the start, and a change in the team
 				r.writeBriefing(spec, home, nil)
 				r.writeFlavorMCPConfig(spec, home)
