@@ -378,8 +378,9 @@ type Runtime struct {
 	// vault has the keys of the person, see SetVault. nil: there are none.
 	vault VaultProvider
 
-	claude claudeAccounts // see claude_accounts.go
-	hooks  claudeHooks    // see last_words.go
+	claude   claudeAccounts  // see claude_accounts.go
+	hooks    claudeHooks     // see last_words.go
+	versions programVersions // see itself_programs.go
 
 	itself      itself                             // see itself.go
 	itselfWakes chan struct{}                      // KeepItself looks again
@@ -1216,7 +1217,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	systemPrompt := spec.SystemPrompt
 	about := r.asItIs(spec)
 	if spec.itself {
-		extraArgs = append(extraArgs, r.itselfArgs()...)
+		extraArgs = append(extraArgs, r.itselfFlags(spec.AgentSlug)...)
 	} else if register.IsClaude(spec.AgentSlug) && r.sharedHome() {
 		// Its briefing goes on the command line, not into the person's own
 		// ~/.claude/CLAUDE.md (shared_home.go).
@@ -1287,16 +1288,19 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		// gets the question.
 		envWithMCP = append(envWithMCP, "CLAUDE_CODE_RESUME_THRESHOLD_MINUTES=5000000")
 	}
-	if spec.itself { // a person waits for each answer: rather soon the reason why there is none
-		envWithMCP = append(envWithMCP, "CLAUDE_CODE_MAX_RETRIES=2")
+	if spec.itself {
+		envWithMCP = append(envWithMCP, r.itselfEnv(spec)...)
 	}
 
 	set := envSliceToMap(envWithMCP)
 	argv, env := r.resolve(agent, extraArgs, set)
 	if spec.itself {
-		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll })
+		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll || a == mayAllOfCodex })
 	}
 	env = r.inherited(env, set)
+	if spec.itself {
+		env = onlyOurs(env, set)
+	}
 	if register.IsClaude(spec.AgentSlug) {
 		var says string
 		if env, spec.key, says = r.keepSignIn(env, set, r.sharedHome() && spec.claudeHome == agentHomeDir); says != "" {
@@ -1339,6 +1343,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// untouched here. Done after agentHomeDir + the HTTP MCP URL are
 	// resolved so the HTTP transport stanza points at the real endpoint.
 	r.writeFlavorMCPConfig(spec, agentHomeDir)
+	if spec.itself {
+		if err := r.isHeld(spec, agentHomeDir); err != nil {
+			return nil, nil, fmt.Errorf("runtime.Spawn: %w", err)
+		}
+	}
 	// #172 — mint the Agent UUID BEFORE the spawner runs so its PVC
 	// handle can be threaded into the container env. The container
 	// runtime sees CHEPHERD_PVC_HANDLE and provisions /workspace from
@@ -1391,7 +1400,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	// Noted here and not in the goroutine: a message can come before that runs.
 	if register.IsClaude(spec.AgentSlug) || program.Ready != "" {
 		source, _ := sourceOf(program, r.modelOf(program, spec))
-		answering.Store(s, &underWay{gateway: spec.key.use, words: readyWords(program, source), asks: program.Asks})
+		words := readyWords(program, source)
+		if spec.itself { // OpenCode shows there which of its agents hears
+			words = strings.Replace(words, "Build ", "Itself ", 1)
+		}
+		answering.Store(s, &underWay{gateway: spec.key.use, words: words, asks: program.Asks})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -3597,6 +3610,14 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 			gate = r.gateURL()
 		}
 		cfg = openCodeSettings(spec.Name, model, source, gate, chepEntry)
+		if spec.itself {
+			says, err := r.givesOpenCodeSays(spec, agentHomeDir)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[chepherd-mcp-flavor] %s: %v\n", spec.Name, err)
+			}
+			openCodeItself(cfg, r.itself.hooks.Briefing(), says)
+			break
+		}
 		if !source.lowLimit() {
 			withExtraServers(cfg, "mcp", flavor)
 		}
@@ -3607,6 +3628,13 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		one := map[string]any{"command": chepBin, "args": stdioArgs, "env": map[string]any{"CHEPHERD_AGENT_NAME": spec.Name, "CHEPHERD_TOKEN": own}}
 		if httpURL != "" {
 			one = map[string]any{"url": httpURL, "headers": headers}
+		}
+		if spec.itself {
+			r.giveFiles("chepherd-mcp-flavor", spec.Name, spec.claudeHome, map[string]string{
+				filepath.Join(codexSigns.folder, "config.toml"): codexItself(spec.Cwd, one),
+				filepath.Join(codexSigns.folder, codexBriefing): r.itself.hooks.Briefing() + codexNotes,
+			})
+			return
 		}
 		servers := map[string]any{"agenity": codexServer(one)}
 		withExtraServers(map[string]any{"mcp_servers": servers}, "mcp_servers", flavor)

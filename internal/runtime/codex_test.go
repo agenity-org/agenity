@@ -19,6 +19,7 @@ import (
 // agent it waits for Enter. A person types the address into the file typed, and how full an
 // account is stands in the file used-<address>; "ended" there is a sign-in that has ended.
 const asCodex = `#!/bin/sh
+[ "$1" = --version ] && { echo "${CODEX_SAYS:-codex-cli 0.180.0}"; exit 0; }
 link="$CODEX_HOME/auth.json"
 file=$(readlink "$link")
 case "$file" in /run/claude-login/*) file="$STAND_IN_LOGIN/auth.json" ;; esac

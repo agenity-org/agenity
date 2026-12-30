@@ -168,6 +168,35 @@ test('the model is chosen from what is connected, and says what an answer costs'
   await expect(page.getByTestId('itself-details')).toContainText('not tried yet for this');
 });
 
+test('from Claude to GPT and to Kimi: each subscription brings its program', async ({ page }, info) => {
+  api.itselfOptions.splice(3, 0,
+    { program: 'codex', model: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', runs: 'Codex', from: 'ChatGPT subscription', account: 'bob@example.org', untried: true },
+    { program: 'opencode', model: 'glm-plan/glm-5.4', name: 'GLM-5.4', runs: 'OpenCode', from: 'GLM Coding Plan', untried: true },
+    { program: 'opencode', model: 'kimi-plan/k3.1-pro', name: 'Kimi K3.1 Pro', runs: 'OpenCode', from: 'Kimi Code', account: 'my Kimi', untried: true });
+  await open(page);
+  await card(page).click();
+  const to = async (group: string, name: string) => {
+    await work(page).getByRole('button', { name: 'Change the model' }).click();
+    await question(page).getByRole('group', { name: group }).getByRole('radio', { name }).check();
+    if (name === 'GPT-6.3 Astra') await page.screenshot({ path: info.outputPath('itself-programs.png') });
+    await question(page).getByRole('button', { name: 'Use this model' }).click();
+    await expect(page.getByText(`Agenity answers on ${name} from your next message on.`)).toBeVisible();
+  };
+  await to('On your ChatGPT subscription, with Codex', 'GPT-6.3 Astra');
+  await expect(card(page)).toContainText('Codex · GPT-6.3 Astra · on bob@example.org');
+  await to('On your Kimi Code, with OpenCode', 'Kimi K3.1 Pro');
+  await expect(work(page)).toContainText('OpenCode · Kimi K3.1 Pro · on my Kimi · not tried yet for this');
+  await page.screenshot({ path: info.outputPath('itself-on-kimi.png') });
+  expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
+  await work(page).getByRole('button', { name: 'Change the model' }).click();
+  await expect(question(page).getByRole('radio')).toHaveCount(8);
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = (await question(page).boundingBox())!;
+  expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
+  await page.screenshot({ path: info.outputPath('itself-programs-phone.png') });
+});
+
 test('on a model that costs per use there is no program: what it does stands there as text', async ({ page }, info) => {
   await open(page);
   await card(page).click({ button: 'right' });

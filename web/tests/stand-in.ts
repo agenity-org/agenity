@@ -270,7 +270,7 @@ export async function standIn() {
       if (s.itselfNo) return json({ error: s.itselfNo }, 422);
       const now = s.itselfOptions.find((o) => o.program === body.program && o.model === body.model);
       s.itselfOptions = s.itselfOptions.map((o) => ({ ...o, chosen: o === now || undefined }));
-      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.model, account: 'my plan' } : { paid: true, model: now.name, account: now.from }) };
+      s.itself = { untried: now.untried, ...(now.program ? { program: now.runs, model: now.name, account: now.account ?? 'my plan' } : { paid: true, model: now.name, account: now.from }) };
       return json({ itself: seen() });
     }
     if (call === 'stop') { now({ live: false, coming_back: { state: 'stopped' } }); return json({ stopped: one }); }

@@ -33,10 +33,7 @@ func (s *Server) KeepItself(ctx context.Context) {
 
 func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 	hooks := runtime.ItselfHooks{
-		Runs: func() (string, string, bool) {
-			c, ok := s.rt.Choices().WhoSpeaks()
-			return c.Program, c.Model, ok
-		},
+		Runs:     s.rt.ItselfRuns,
 		Briefing: func() string { return whatItIs + s.whatWasSaid(ctx) },
 		Projects: func() string { return s.projectsInShort(ctx) },
 		Answer: func(agent, text string) {

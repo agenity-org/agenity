@@ -15,6 +15,7 @@ An agent that answers at once is a small, quick model. It must not be taken for 
 
 **1. Agenity itself is an agent.** The program starts it, not a person. It belongs to no project and counts for no team. No other agent has it in a list: they reach it
 only by their tools. A person sees it above their agents (point 10). It is the first conversation in the Chat, and there is one for each installation (`internal/runtime/itself.go`).
+Its program is Claude Code, Codex or OpenCode, as the person's subscriptions want it (point 12).
 
 **2. It does no work.** It has no files, no shell, no web and no tool but four: look at the projects, pass something on, begin a new project, open the person's own chat with an agent
 (`internal/mcpserver/itself.go`). Everybody else is told that these tools do not exist. Other agents may do everything in their container without a question; this one runs in the mode of Claude Code that refuses everything but these four. So it cannot do what it should not, whatever a model makes of its instructions.
@@ -47,7 +48,7 @@ Every agent on Claude Code has the same hook, for a lead reads the message of th
 writes down which servers still connect before the hook runs, so the first request can still say that ours does. The search that it asks for then finds the tools at once.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It answers as long as the person has chosen no other one (point 11). It needs a Claude Code that hands over the end of a turn
-([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
+([0018](0018-a-conversation-with-one-agent.md)). Without a Claude subscription and without a marked model, the first model of another subscription answers. Where nothing is connected there is no Agenity itself, and the page begins with a lead, as before.
 
 **9. When no subscription answers, another model does.** A subscription can end, be unpaid or be full, and then the person sat in front of three dots. Claude Code reports that by a hook of its own
 (`StopFailure`). First Agenity begins anew on another subscription of the person and hears the same message once more, as in point 7. What was refused stays closed for half an hour, also over a restart of the daemon. When Claude does not let
@@ -65,11 +66,26 @@ Its terminal is the real one, and only its size goes the other way. The program 
 answered would be done on the word of that agent, and Escape would end a turn that the program still waits for. So what the person types goes into a line below the terminal and comes to it as a message of the chat, in its turn and as the word
 of the person. The program holds to that itself, whatever a page sends (`typeInto` in `internal/runtimehttp/attach.go`). Agents have no way to it: they cannot read its screen, write into it, stop it or pause it.
 
-**11. The person chooses its model.** The choice is what is connected, as the register names it: the models of the Claude subscription, with Claude Code, and those that are paid by use, each with what an answer costs, about
-(9,000 tokens in and 300 out, `internal/runtime/itself_choice.go`). A plan that its maker sells only for some programs is not among them. The choice is stored with the setup, the last one counts. An answer that is on its way ends
+**11. The person chooses its model.** The choice is what is connected, as the register names it: the models of each subscription, with the program that its maker names for it, and those that are paid by use, each with what an answer costs, about
+(9,000 tokens in and 300 out, `internal/runtime/itself_choice.go`). The choice is stored with the setup, the last one counts. An answer that is on its way ends
 on the model on which it began. The next message begins a new conversation on the new one, with the last messages, as in point 7. A model that is paid by use answers as in point 9, without a program. So there is no terminal, and what it hears,
 uses and says stands in that pane as text: the last 200 steps, stored nowhere. When a chosen one gives no answer, the subscription, or else another model as in point 9, answers for ten minutes, and the person reads which one and why.
+When the chosen one runs on the plan of another maker and that is full or lets nobody in, the usual model of another subscription answers until there is room again. From one ChatGPT account it goes to no other one ([0021](0021-codex-signs-in-to-chatgpt-itself.md)).
 We have put the questions below to two models only (`tried: true` in the register). No other one is forbidden, but the page says "not tried yet for this" beside each of them.
+
+**12. A program is offered only when it is held to the four tools.** A program for work on code brings a shell, files and the web, and the instructions of a model are no limit. So the limit is in the program (`internal/runtime/itself_programs.go`):
+
+| Program | What holds it | What is left beside the four tools |
+|---|---|---|
+| Claude Code | Its arguments: no tools of its own, no settings of the person, and a mode that refuses the rest | nothing |
+| Codex 0.180 | Its settings: the shell, the web, pictures, other agents and the rest are switched off, its sandbox only reads, and `--strict-config` refuses a switch that it does not know | The time, the lists of what our tool server has, and words that it shows on its own screen. It still knows a tool that writes patches, and its sandbox refuses each |
+| OpenCode 2.6.7 and later ones of version 2 | A rule that refuses every tool but the four, for an agent of our own. Its other agents are switched off | nothing |
+
+Nothing that the person, a repository or a variable says about Codex or OpenCode counts there, and what was said before is only words, also when it looks like a place in the settings of OpenCode (`{file:…}`). It does not start when the settings are not in their place. On a computer of a person the version has to be one that we have tried, and a
+computer on which a company has settings for everybody (`/etc/codex`, `/etc/opencode`) gets no offer. Other programs of the register are not offered: they cannot run on a subscription, or nobody has tried to hold them.
+`TestTheRealProgramsAreHeld` (`internal/e2e/itself_programs_test.go`) runs the real programs with a stand-in for the model that calls everything they have, offered or not: 39 calls in Codex, 16 of them from a script, and 25 in OpenCode. Nothing was
+read, written, run or fetched. With the settings of other agents the same test reads the file, writes and opens the page. Whoever takes a new version into the image runs it first (`AGENITY_REAL_PROGRAMS`).
+Codex and OpenCode have no hook for a turn that fails. Agenity reads the end of Codex's own file of the conversation, and OpenCode gets a small plugin that says how each turn has ended.
 
 ## What we measured
 
@@ -93,6 +109,7 @@ shows that the rules hold for such questions, not that they hold for every one.
 ## What follows
 
 - What the person says passes through one more model. That is why their own words always go along, and why the chat with each lead stays one click away.
+- Codex and OpenCode were tried with made-up subscriptions and a stand-in for their models, not yet with real ones, and not in a container.
 - One more agent runs, and it uses some of the subscription. `AGENITY_ITSELF=false` (or `--itself=false`) switches it off.
 - The live conversation is with it: it is the one that answers at once (see below).
 

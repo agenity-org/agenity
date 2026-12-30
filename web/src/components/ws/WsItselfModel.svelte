@@ -64,7 +64,7 @@
       {/each}
     </div>
     {#if options?.some((o) => o.untried)}<p>“Not tried yet” means: we have not tested how well this model passes on what you say. You can use it.</p>{/if}
-    <p>To have more to choose from, connect a source of models that cost per use under Settings, Accounts.</p>
+    <p>To have more to choose from, connect another subscription, or a source of models that cost per use, under Settings, Accounts.</p>
     {#if trouble}<p class="trouble" role="alert">{trouble}</p>{/if}
     <div class="row">
       <button type="button" onclick={() => close()}>Cancel</button>
