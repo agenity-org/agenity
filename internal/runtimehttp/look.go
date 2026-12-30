@@ -153,6 +153,10 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, refused.Status, map[string]any{"error": refused.Words})
 			return
 		}
+		if closed := new(own.Closed); errors.As(err, &closed) {
+			s.noMine(w, err)
+			return
+		}
 		fmt.Fprintf(os.Stderr, "[for-you] something to look at could not be kept: %v\n", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
 		return

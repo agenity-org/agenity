@@ -16,7 +16,12 @@ import (
 )
 
 // told is an agent that calls a tool and reads all that comes back: the answer, and the card beside it.
-func told(t *testing.T, base, dir string) func(tool string, args map[string]any) (answer, card string) {
+func told(t *testing.T, rt *runtime.Runtime, base, name string, role runtime.Role, dir string) func(tool string, args map[string]any) (answer, card string) {
+	t.Helper()
+	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: name, AgentSlug: "telling", Team: "crew", Role: role, Cwd: dir, ByPerson: true}); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	t.Cleanup(func() { _ = rt.Stop(name) })
 	credential := credentialIn(t, dir)
 	return func(tool string, args map[string]any) (string, string) {
 		t.Helper()
@@ -58,10 +63,7 @@ func TestWhatThePersonWantsGoesAlong(t *testing.T) {
 	base := serve(t, s)
 	const shop, bank = "https://git.example.org/ada/shop", "https://git.example.org/bob/bank"
 	inShop, inBank, nowhere := inRepo(t, shop+".git"), inRepo(t, bank), t.TempDir()
-	_ = at(t, rt, base, "ada", "worker", inShop)
-	_ = at(t, rt, base, "bob", "tech-lead", inBank)
-	_ = at(t, rt, base, "lost", "worker", nowhere)
-	ada, bob, lost := told(t, base, inShop), told(t, base, inBank), told(t, base, nowhere)
+	ada, bob, lost := told(t, rt, base, "ada", "worker", inShop), told(t, rt, base, "bob", "tech-lead", inBank), told(t, rt, base, "lost", "worker", nowhere)
 	refused := func(call func(string, map[string]any) (string, string), quote, why string) {
 		t.Helper()
 		if said, _ := call("remember", map[string]any{"quote": quote}); !strings.Contains(said, `"error"`) || !strings.Contains(said, why) {
@@ -137,8 +139,7 @@ func TestWhatThePersonWantsGoesAlong(t *testing.T) {
 	if err := rt.Stop("bob"); err != nil {
 		t.Fatal(err)
 	}
-	_ = at(t, rt, base, "carol", "tech-lead", inBank)
-	carol := told(t, base, inBank)
+	carol := told(t, rt, base, "carol", "tech-lead", inBank)
 	if _, again := carol("list", nil); !strings.Contains(again, "short answers") || !strings.Contains(again, "in the bank, never!") {
 		t.Errorf("who comes after him: %q", again)
 	}
@@ -225,8 +226,7 @@ func TestTheCardLiesNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt.KeepOwn(mine)
-	_ = at(t, rt, base, "ada", "worker", dir)
-	ada := told(t, base, dir)
+	ada := told(t, rt, base, "ada", "worker", dir)
 	if _, card := ada("list", nil); !strings.Contains(card, "heliotrope") {
 		t.Fatalf("she reads %q", card)
 	}
@@ -248,8 +248,7 @@ func TestTheCardLiesNowhere(t *testing.T) {
 	if err := rt.Stop("ada"); err != nil {
 		t.Fatal(err)
 	}
-	_ = at(t, rt, base, "eve", "worker", dir)
-	eve := told(t, base, dir)
+	eve := told(t, rt, base, "eve", "worker", dir)
 	if said, card := eve("list", nil); card != "" || strings.Contains(said, `"error"`) {
 		t.Errorf("with a shut place: %s, %q", said, card)
 	}

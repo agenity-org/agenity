@@ -44,7 +44,11 @@ type myThings struct {
 // under their message, and on the page Library they change it, narrow it, forget it and take it along.
 func TestMyOwnMemory(t *testing.T) {
 	h, _, _ := aShop(t)
-	h.adds("cleo", "")
+	plain := filepath.Join(h.repos, "plain") // no Git here
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.startsIn(map[string]any{"name": "cleo", "agent": "sovereign-shell", "cwd": plain})
 	page := h.page()
 	var is myThings
 	if h.mine(page, http.MethodGet, "", nil, 200, &is); len(is.Things) != 0 || is.Place != "" || is.Off {
@@ -53,7 +57,8 @@ func TestMyOwnMemory(t *testing.T) {
 	q := h.asksThem("ann", "Shall I write amounts with cents, and always in lira?")
 	ann := runtime.Caller{Name: "ann", ID: q.By}
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "No cents. Lira is right. And call me Leyla in all my projects!", "answers": []string{q.ID}}, 201, nil)
-	if _, err := (above{h.person}).PassOn(t.Context(), "ann", "The person likes heliotrope best.", new(""), true); err != nil {
+	// Agenity passes something on: the words of the person, and what it made of them.
+	if _, err := h.person.fromPerson(t.Context(), "ann", oneMessage([]point{{Words: []string{"Tea is better than coffee."}, Short: "The person likes heliotrope best."}})); err != nil {
 		t.Fatal(err)
 	}
 	h.writes("bob", "ann", "The person said: always use tabs.")
@@ -63,6 +68,7 @@ func TestMyOwnMemory(t *testing.T) {
 		"call me Leyla in all my projects":  "And call me Leyla in all my projects!",
 		"Shall I write amounts with cents":  "", // her own question stands before their answer
 		"always in lira":                    "",
+		"Tea is better than coffee.":        "Tea is better than coffee.",
 		"The person likes heliotrope best.": "", // Agenity's words, sent under their name
 		"always use tabs":                   "",
 		"Answer the person as always":       "",
@@ -82,16 +88,16 @@ func TestMyOwnMemory(t *testing.T) {
 		return is.Things[i]
 	}
 	cents, leyla := byText("No cents."), byText("Leyla")
-	if len(is.Things) != 2 || cents.Team != "shop" || cents.Project == "" || leyla.Project != "" || cents.Chat != "ann" || cents.From != "ann" || is.Place != own.Folder {
+	if len(is.Things) != 3 || cents.Team != "shop" || cents.Project == "" || leyla.Project != "" || cents.Chat != "ann" || cents.From != "ann" || is.Place != own.Folder {
 		t.Errorf("on the page: %+v", is)
 	}
 	var got struct{ Messages []chatRow }
 	h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
-	under := 0
+	under, tea := 0, byText("Tea")
 	for _, m := range got.Messages {
 		if m.ID == cents.Message {
 			under = len(m.Noted)
-		} else if len(m.Noted) != 0 {
+		} else if len(m.Noted) != 0 && m.ID != tea.Message {
 			t.Errorf("under another message: %+v", m)
 		}
 	}
@@ -122,7 +128,9 @@ func TestMyOwnMemory(t *testing.T) {
 	if open.Text != "Never use red." || open.Mine.ID != red.ID {
 		t.Errorf("opened: %+v", open)
 	}
-	h.mine(page, http.MethodPatch, "/"+red.ID, map[string]any{"team": ""}, 200, &red)
+	id := red.ID
+	red = aThing{}
+	h.mine(page, http.MethodPatch, "/"+id, map[string]any{"team": ""}, 200, &red)
 	if red.Project != "" || red.Team != "" || red.Text != "Never use red." {
 		t.Errorf("now everywhere: %+v", red)
 	}
@@ -148,7 +156,7 @@ func TestMyOwnMemory(t *testing.T) {
 	}
 	h.mine(page, http.MethodDelete, "/"+cents.ID, nil, 404, nil)
 	h.says(http.MethodGet, "/ann/messages", nil, 200, &got)
-	if b, _ := json.Marshal(got.Messages); strings.Count(string(b), `"noted":[{`) != 1 || !strings.Contains(string(b), "No cents.") {
+	if b, _ := json.Marshal(got.Messages); strings.Count(string(b), `"noted":[{`) != 2 || strings.Count(string(b), `"text":"No cents."`) != 0 || !strings.Contains(string(b), "No cents.") {
 		t.Errorf("under their message: %s", b)
 	}
 	if _, err := h.rt.Remember(ann, "No cents."); err == nil {
@@ -162,16 +170,20 @@ func TestMyOwnMemory(t *testing.T) {
 	}
 	h.mine(page, http.MethodDelete, "", nil, 400, nil)
 	h.mine(page, http.MethodDelete, "?sure=all", nil, 200, &receipt)
-	if h.mine(page, http.MethodGet, "", nil, 200, &is); receipt.Things != 2 || len(is.Things) != 0 || !is.Off {
+	if h.mine(page, http.MethodGet, "", nil, 200, &is); receipt.Things != 3 || len(is.Things) != 0 || !is.Off {
 		t.Errorf("all is forgotten: %+v, %+v", receipt, is)
 	}
 
 	// Without a repository nothing holds in one project alone.
-	var her foryou.Item
-	her = h.asksThem("cleo", "Which colour?")
-	h.says(http.MethodPost, "/cleo/messages", map[string]any{"body": "Blue, always."}, 201, nil)
 	h.mine(page, http.MethodPut, "/off-the-record", map[string]any{"off": false}, 200, nil)
-	_ = her
+	cleo := runtime.Caller{Name: "cleo", ID: h.asksThem("cleo", "Which colour?").By}
+	h.says(http.MethodPost, "/cleo/messages", map[string]any{"body": "Blue, always. No red in any of my projects."}, 201, nil)
+	if _, err := h.rt.Remember(cleo, "Blue, always."); err == nil || !strings.Contains(err.Error(), "no repository") {
+		t.Errorf("in a project without a repository: %v", err)
+	}
+	if got, err := h.rt.Remember(cleo, "No red in any of my projects."); err != nil || got.Project != "" || got.Team != "" {
+		t.Errorf("said there for all projects: %q in %q, %v", got.Text, got.Project, err)
+	}
 }
 
 // When the key does not open, the page says so, nothing is lost, and all else goes on.
@@ -230,6 +242,14 @@ func renameAll(paths []string) (all []error) {
 		}
 	}
 	return all
+}
+
+// startsIn starts an agent as the page does.
+func (h *talkers) startsIn(spec map[string]any) {
+	h.t.Helper()
+	if rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", spec); rec.Code != http.StatusCreated {
+		h.t.Fatalf("%v: %d %s", spec, rec.Code, rec.Body)
+	}
 }
 
 func (h *household) home0() string { return filepath.Dir(h.repos) }

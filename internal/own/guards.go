@@ -17,7 +17,7 @@ var secrets = []*regexp.Regexp{
 	regexp.MustCompile(`\p{Nd}(?:[ -]?\p{Nd}){10,}`),          // of a card, an account or a telephone
 	regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,}`), // an IBAN
 	regexp.MustCompile(`(?i)(?:account|konto|hesap|حساب)\P{Nd}{0,20}\p{Nd}{6,}`),
-	regexp.MustCompile(`(?i)(?:passwor[dt]|passwort|passphrase|\bpin\b|parola|şifre|كلمة السر|كلمة المرور|الرقم السري)\S*(?:\s+(?:is|ist))?\s*[:=]?\s*\S*[\p{Nd}!@#$%^&*]\S*`),
+	regexp.MustCompile(`(?i)(?:passwor[dt]|passwort|passphrase|\bpin\b|parola|şifre|كلمة السر|كلمة المرور|الرقم السري)\S*(?:\s+\pL{2,4})?\s*[:=]?\s+\S*[\p{Nd}!@#$%^&*]\S*`),
 }
 
 var long = regexp.MustCompile(`[A-Za-z0-9+/_=-]{20,}`)
