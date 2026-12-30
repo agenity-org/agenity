@@ -9,7 +9,7 @@ export default function Language() {
   const [all, setAll] = useState<Choice[] | null>(null);
   useEffect(() => {
     phoneEar.languages().then((codes) => setAll([{ id: '', name: 'As this phone', more: languageName(phoneLanguage()) },
-      ...codes.map((c) => ({ id: c, name: languageName(c), more: c })).sort((a, b) => a.name.localeCompare(b.name))]));
+      ...codes.map((c) => ({ id: c, name: languageName(c), more: languageName(c, phoneLanguage()) })).sort((a, b) => a.name.localeCompare(b.name))]));
   }, []);
   return <Pick all={all} is={is.language} none="" onpick={(language) => liked.set({ language, ...(language !== is.language ? { voice: '' } : {}) })} />;
 }

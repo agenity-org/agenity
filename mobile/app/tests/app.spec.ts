@@ -180,6 +180,7 @@ test('the settings: language, speed, and out again', async ({ app }) => {
   const page = await app('/settings');
   await expect(page.getByText('Connected')).toBeVisible();
   await page.getByRole('button', { name: /^Language/ }).click();
+  await expect(page.getByRole('radio', { name: /Deutsch \(Deutschland\)\s*German \(Germany\)/ })).toBeVisible();
   await page.getByRole('radio', { name: /Türkçe/ }).click();
   await expect(page.getByRole('button', { name: /^Language.*Türkçe/ })).toBeVisible();
   await page.getByRole('radio', { name: 'Fast' }).click();

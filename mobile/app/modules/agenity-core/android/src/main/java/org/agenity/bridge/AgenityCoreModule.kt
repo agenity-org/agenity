@@ -3,6 +3,7 @@ package org.agenity.bridge
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.Locale
 import org.agenity.core.Core
 import org.agenity.core.News
 import org.agenity.core.Phone
@@ -27,6 +28,8 @@ class AgenityCoreModule : Module() {
     Events("state", "news")
 
     Function("isCode") { link: String -> Core.isCode(link) }
+    // The engine of the screens knows no names of languages.
+    Function("languageName") { code: String, inThe: String -> Locale.forLanguageTag(code).getDisplayName(Locale.forLanguageTag(inThe)) }
     AsyncFunction("connect") { link: String, name: String -> said { Core.connect(link, name) } }
     Function("open") { connection: String ->
       phone?.close()

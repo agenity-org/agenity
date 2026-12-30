@@ -12,6 +12,9 @@ const WHY: Record<string, string> = {
   network: 'This phone needs the internet to turn speech into text.',
 };
 
+// Bells, bubbles, and the robots of the nineties.
+const TOYS = 'com.apple.speech.synthesis.voice.';
+
 export const phoneEar: Ear = {
   /** With the echo taken out, the phone hears the person while it speaks itself. */
   whileSpeaking: Platform.OS === 'ios',
@@ -41,7 +44,17 @@ export const phoneEar: Ear = {
 };
 
 export const phoneVoice: Voice = {
-  async voices() { try { return (await Speech.getAvailableVoicesAsync()).map((v) => ({ id: v.identifier, name: v.name, language: v.language, good: v.quality === 'Enhanced' })); } catch { return []; } },
+  async voices() {
+    let all: Speech.Voice[] = [];
+    try { all = await Speech.getAvailableVoicesAsync(); } catch { /* it has none */ }
+    const one = (v: Speech.Voice, name = v.name) => ({ id: v.identifier, name, language: v.language, good: v.quality === 'Enhanced' });
+    if (Platform.OS === 'ios') return all.filter((v) => !v.identifier.startsWith(TOYS)).map((v) => one(v));
+    // Android calls them en-us-x-tpf-local, and the same one once more with -network.
+    const has = new Set(all.map((v) => v.identifier)), count: Record<string, number> = {};
+    const twice = (id: string) => id.endsWith('-language') || id.endsWith('-network') && has.has(id.replace(/network$/, 'local'));
+    return all.filter((v) => !twice(v.identifier))
+      .sort((a, b) => a.identifier.localeCompare(b.identifier)).map((v) => one(v, `Voice ${count[v.language] = (count[v.language] ?? 0) + 1}`));
+  },
   say(text, { language, voice, rate, deeper }) {
     let stop = () => {};
     const done = new Promise<void>((resolve) => {

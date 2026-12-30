@@ -25,6 +25,8 @@ public final class AgenityCoreModule: Module {
     Events("state", "news")
 
     Function("isCode") { (link: String) -> Bool in CoreIsCode(link) }
+    // The engine of the screens knows no names of languages.
+    Function("languageName") { (code: String, inThe: String) -> String in Locale(identifier: inThe).localizedString(forIdentifier: code) ?? code }
     AsyncFunction("connect") { (link: String, name: String, promise: Promise) in
       questions.async {
         var why: NSError?

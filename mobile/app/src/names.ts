@@ -1,8 +1,10 @@
+import { called } from './tongue';
+
 // "Deutsch (Österreich)" for "de-AT", in the language itself, so that everybody finds their own.
-export function languageName(code: string) {
+export function languageName(code: string, inThe = code) {
   try {
-    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code);
-    if (name && name !== code) return name[0].toLocaleUpperCase(code) + name.slice(1);
+    const name = called(code, inThe);
+    if (name && name !== code) return name[0].toLocaleUpperCase(inThe) + name.slice(1);
   } catch { /* this phone knows no names */ }
   return code;
 }
