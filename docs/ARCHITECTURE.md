@@ -255,7 +255,7 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 **On Kubernetes** there are two ways.
 - **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
-  program creates the Pods, with five rights for Pods in one namespace, three for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
+  program creates the Pods, with five rights for Pods in one namespace, two for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
   With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
