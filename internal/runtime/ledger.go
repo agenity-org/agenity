@@ -142,7 +142,7 @@ func (r *Runtime) By(name string) ledger.By {
 }
 
 func byOf(d *desired) ledger.By {
-	return ledger.By{Agent: d.spec.Name, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)}
+	return ledger.By{Agent: d.spec.Name, ID: d.id, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)}
 }
 
 // ─── who goes on ─────────────────────────────────────────────────
@@ -321,7 +321,7 @@ func (r *Runtime) bookUse(of *desired) {
 		r.mu.Lock()
 		name := u.agent.spec.Name
 		r.mu.Unlock()
-		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: ledger.By{Agent: name, Model: u.model}, Kind: ledger.TokensUsed,
+		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: ledger.By{Agent: name, ID: u.agent.id, Model: u.model}, Kind: ledger.TokensUsed,
 			Data: ledger.Data{Activity: u.activity, Calls: t.Calls, In: t.In, Cached: t.Cached, Out: t.Out}})
 	}
 	if r.logs(events...) == nil {

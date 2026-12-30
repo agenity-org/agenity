@@ -92,26 +92,25 @@ func Built(who []By, agent By) bool {
 	})
 }
 
-// Step is when a ticket has reached a part of its way, and by whom.
-type Step struct {
+// Mark is when a ticket has reached a part of its way, and by whom.
+type Mark struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`
 	By   By        `json:"by"`
 	How  string    `json:"how,omitempty"`
 }
 
-// The steps of a way that are no column.
+// The steps of a way that are no place of their own.
 const (
-	Submitted = "submitted" // handed in: somebody has to look at it
-	Read      = "read"      // somebody else has read the change
+	Read      = "read" // somebody else has read the change
 	Merged    = "merged"
 	RolledOut = "rolled_out"
 	Returned  = "returned" // it did not hold, and went back into work
 )
 
-// Way is what happened to a ticket, the oldest first: each step at the time of it, and each time
+// Marks are what happened to a ticket, the oldest first: each step at the time of it, and each time
 // again when it came back. What nobody has seen happen is not there.
-func Way(events []Event, ticket int) (way []Step) {
+func Marks(events []Event, ticket int) (way []Mark) {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool {
 		return e.Ticket != ticket && e.Kind != ProofsBegan && !(e.Kind == DeployDone && slices.Contains(e.Data.Tickets, ticket))
 	})
@@ -122,7 +121,7 @@ func Way(events []Event, ticket int) (way []Step) {
 		if n := len(way); n > 0 && way[n-1].Step == step {
 			return
 		}
-		way = append(way, Step{step, e.At, e.By, how})
+		way = append(way, Mark{step, e.At, e.By, how})
 	}
 	for _, e := range all {
 		was := t
@@ -130,25 +129,26 @@ func Way(events []Event, ticket int) (way []Step) {
 		if t.Come && !was.Come {
 			add(Wishes, e, t.Cause)
 		}
-		switch now := t.Stands(); {
+		now := t.Place()
+		switch {
 		case e.Kind == DeployDone:
 			add(RolledOut, e, "")
 			continue
 		case e.Kind == ReviewPassed:
 			add(Read, e, "")
 			continue
-		case t.Returned > was.Returned:
+		case t.Back > was.Back:
 			add(Returned, e, string(e.Kind))
 			stood = now
 			continue
 		case e.Kind == WorkBuilt && t.merged:
+			if n := len(way); n > 0 && way[n-1].Step == Unproven && way[n-1].At.Equal(e.At) { // the merge has closed it
+				way = slices.Insert(way, n-1, Mark{Merged, e.At, e.By, ""})
+				break
+			}
 			add(Merged, e, "")
-		case e.Kind == WorkSubmitted && now == InWork:
-			add(Submitted, e, "")
-			stood = now
-			continue
 		}
-		if now := t.Stands(); now != stood && t.Come {
+		if now != stood && t.Come {
 			if stood = now; now != Wishes && now != "" {
 				add(now, e, e.Data.How)
 			}
@@ -164,8 +164,16 @@ type Sum struct {
 	Points  int    `json:"points"`
 }
 
-// Columns are those of the board, from the left.
-var Columns = []string{Wishes, Ready, InWork, Waits, Proven, Parked}
+// Columns are those of the board, from the left. What is handed in is still in work there.
+var Columns = []string{Wishes, Ready, InWork, Unproven, Proven, Parked}
+
+// Column is the one in which a ticket lies, "" when it is on no board.
+func (t *Ticket) Column() string {
+	if place := t.Place(); place != InReview {
+		return place
+	}
+	return InWork
+}
 
 // Size is how many points a ticket counts, and whether nobody has said so.
 func (t Ticket) Size() (points int, guessed bool) { return cmp.Or(t.Points, t.Guess, 2), t.Points == 0 }
@@ -177,7 +185,7 @@ func Sums(tickets []Ticket) []Sum {
 		sums[i].ID = id
 	}
 	for _, t := range tickets {
-		if at := slices.Index(Columns, t.Stands()); at >= 0 {
+		if at := slices.Index(Columns, t.Column()); at >= 0 {
 			size, _ := t.Size()
 			sums[at].Tickets++
 			sums[at].Points += size

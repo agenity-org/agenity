@@ -47,6 +47,8 @@ func did(e ledger.Event) string {
 	switch e.Kind {
 	case ledger.TicketSized:
 		said += fmt.Sprintf(": %d", d.Points)
+	case ledger.ProofPassed, ledger.WorkLaidDown:
+		said += ": " + d.How
 	case ledger.TokensUsed:
 		said += fmt.Sprintf(": %s %d %d %d %d", d.Activity, d.Calls, d.In, d.Cached, d.Out)
 	}
@@ -64,9 +66,10 @@ func TestTheLogIsTheSameForEachProgram(t *testing.T) {
 				all[program] = oneTicketDone(t, kind, program)
 			}
 			want := []string{
-				"#1 proof.passed by lead", "#1 ticket.created by lead", "#1 ticket.sized by lead: 5",
+				"#0 proofs.began by ", "#1 proof.passed by lead: closed", "#1 proof.passed by lead: seen", "#1 ticket.created by lead", "#1 ticket.sized by lead: 5",
 				"#1 tokens by hand: build 1 1000 400 50", "#1 tokens by hand: rework 1 1000 400 50",
-				"#1 work.built by ", "#1 work.started by hand", "#1 work.started by hand",
+				"#1 work.built by ", "#1 work.laid_down by : uat", "#1 work.laid_down by : uat", "#1 work.laid_down by : work", "#1 work.laid_down by : work",
+				"#1 work.started by hand", "#1 work.started by hand",
 				"#1 work.submitted by hand", "#1 work.submitted by hand", "#1 work.submitted by hand",
 			}
 			for program, got := range all {
@@ -139,7 +142,7 @@ func oneTicketDone(t *testing.T, kind, program string) []string {
 	}
 
 	write := func(who agent, args map[string]any) { t.Helper(); ok(t, who, "write_ticket", args, nil) }
-	write(lead, map[string]any{"title": "Oil the door", "text": "The check: it opens.", "points": 5, "agent": "hand"})
+	write(lead, map[string]any{"title": "Oil the door", "text": "The door.", "proven_when": "it opens", "points": 5, "agent": "hand"})
 	write(hand, map[string]any{"number": 1, "column": "in-progress"})
 	works()
 	write(hand, map[string]any{"number": 1, "column": "uat"})
@@ -163,7 +166,7 @@ func oneTicketDone(t *testing.T, kind, program string) []string {
 		t.Fatal(err)
 	}
 	write(hand, map[string]any{"number": 1, "column": "uat"})
-	write(lead, map[string]any{"number": 1, "closed": true})
+	ok(t, lead, "prove", map[string]any{"number": 1, "passed": true, "seen": "I pressed the handle on the first page and stood in the next room.", "output": "open"}, nil)
 
 	for range 2 { // the second time adds nothing
 		if err := m.door.Scribe.Read(ctx, h.Repo()); err != nil {

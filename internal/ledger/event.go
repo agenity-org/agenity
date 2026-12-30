@@ -69,7 +69,7 @@ const (
 	ProofsBegan    Kind = "proofs.began" // from here on closing a ticket does not prove it (docs/adr/0035)
 	ProofAsked     Kind = "proof.asked"  // To, or How: Person
 	ProofPassed    Kind = "proof.passed" // How, see Closed; Note
-	ProofFailed    Kind = "proof.failed" // Note
+	ProofFailed    Kind = "proof.failed" // Note; Back when it was proven until then
 
 	SprintOpened  Kind = "sprint.opened"
 	SprintAdded   Kind = "sprint.added"
@@ -116,9 +116,10 @@ type Data struct {
 	Out      int64     `json:"out,omitempty"`
 	Until    time.Time `json:"until,omitzero"`
 
-	Note      int64 `json:"note,omitempty"`      // the comment at the ticket that says it in words
-	Nr        int64 `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
-	Estimated bool  `json:"estimated,omitempty"` // the server has no history of it: this is what was found
+	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
+	Note      int64  `json:"note,omitempty"`      // the comment at the ticket that says it in words
+	Nr        int64  `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
+	Estimated bool   `json:"estimated,omitempty"` // the server has no history of it: this is what was found
 }
 
 // How a proof passed.
@@ -127,6 +128,13 @@ const (
 	Person = "person" // by the person
 	Checks = "check"  // by a program
 	Closed = "closed" // by nobody: the ticket was closed. That counts until ProofsBegan, see apply
+)
+
+// What a proof shows.
+const (
+	Picture = "picture" // it is in Agenity, by the ID of the event
+	Link    = "link"
+	Output  = "output"
 )
 
 // The labels of a column as the log names them, and Back for a card that somebody has put back.
@@ -185,7 +193,7 @@ func Check(e Event) error {
 		return fmt.Errorf("there is no type of ticket %q", d.Type)
 	case !slices.Contains([]string{"", Plan, Found, Wish, Split}, d.Cause):
 		return fmt.Errorf("a ticket comes from %s, %s, %s or %s, and not from %q", Plan, Found, Wish, Split, d.Cause)
-	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType):
+	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType), !aWord.MatchString(d.Shown):
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
 	case e.Kind == TokensUsed && !slices.Contains(activities, d.Activity):
 		return fmt.Errorf("tokens are used for %s, and not for %q", strings.Join(activities, ", "), d.Activity)

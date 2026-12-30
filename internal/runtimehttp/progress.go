@@ -60,8 +60,8 @@ func (s *Server) teamProgress(w http.ResponseWriter, r *http.Request, team strin
 			writeJSON(w, http.StatusOK, answer)
 		}()
 		both.Go(func() {
-			if is, err := s.Scribe.State(r.Context(), repo, time.Now().In(zone(r))); err == nil && len(is.Days) > 0 {
-				answer.Series = &is
+			if is, err := s.Scribe.Known(r.Context(), repo, false, time.Now().In(zone(r))); err == nil && len(is.Days) > 0 {
+				answer.Series = &is.State
 			}
 		})
 		b, err := board.Open(s.rt.StateDir(), repo)

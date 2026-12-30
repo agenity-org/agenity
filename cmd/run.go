@@ -421,8 +421,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	rt.KeepLog(ledger.Open(store.Ledger())) // before anybody works
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.TicketHolders)
+	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
@@ -744,6 +744,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		above.AnswersInstead = mcpSrv.AnswersInstead
 		go above.KeepItself(shepCtx)
 	}
+	rt.KeepProofs(scribe.Unproven)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)

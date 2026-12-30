@@ -26,8 +26,8 @@ func someLog(t *testing.T) ledger.Log {
 	return ledger.Open(store.Ledger())
 }
 
-// On the Board a person moves the tickets, also those that an agent has. Under Done one is handed in
-// and closed.
+// On the board a person moves the tickets, also those that an agent has. What they put under Proven
+// is proven by them and closed, and what they take from there is open again.
 func TestTheLogKnowsWhoMovedATicketOnTheBoard(t *testing.T) {
 	s, _, state := bareServer(t)
 	h := boardtest.New(t, "gitea")
@@ -38,9 +38,9 @@ func TestTheLogKnowsWhoMovedATicketOnTheBoard(t *testing.T) {
 	}
 	log := someLog(t)
 	s.Scribe = board.NewScribe(state, log, func(string) map[int]string { return map[int]string{1: "ada"} })
-	for _, label := range []string{board.Columns[1].Label, board.Done.Label, board.Columns[1].Label} {
-		if rec := call(t, s, http.MethodPost, "/api/v1/kanban/move", fmt.Sprintf(`{"repo":%q,"issue_number":1,"status_label":%q}`, h.Repo(), label)); rec.Code != http.StatusOK {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
+	for _, to := range []string{ledger.InWork, ledger.Proven, ledger.InWork} {
+		if rec := call(t, s, http.MethodPost, "/api/v1/kanban/move", fmt.Sprintf(`{"repo":%q,"number":1,"to":%q}`, h.Repo(), to)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"column":"`+to+`"`) {
+			t.Fatalf("to %s: %d %s", to, rec.Code, rec.Body)
 		}
 	}
 	if err := s.Scribe.Read(t.Context(), h.Repo()); err != nil {
@@ -52,11 +52,14 @@ func TestTheLogKnowsWhoMovedATicketOnTheBoard(t *testing.T) {
 	}
 	var got []string
 	for _, e := range events {
-		got = append(got, fmt.Sprintf("%s by %q, a person: %v", e.Kind, e.By.Agent, e.By.Person))
+		if e.Ticket > 0 && e.Kind != ledger.WorkLaidDown {
+			got = append(got, fmt.Sprintf("%s by %q, a person: %v %s", e.Kind, e.By.Agent, e.By.Person, e.Data.How))
+		}
 	}
 	slices.Sort(got)
-	want := []string{`proof.passed by "", a person: true`, `ticket.created by "", a person: true`, `ticket.reopened by "", a person: true`,
-		`work.started by "", a person: true`, `work.started by "", a person: true`, `work.submitted by "", a person: true`}
+	got = slices.Compact(got) // what is done here says Agenity and says the server
+	want := []string{`proof.passed by "", a person: true closed`, `proof.passed by "", a person: true person`, `ticket.created by "", a person: true `,
+		`ticket.reopened by "", a person: true `, `work.started by "", a person: true `}
 	if !slices.Equal(got, want) {
 		t.Errorf("the log has\n%s\nand not\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

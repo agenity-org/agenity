@@ -198,7 +198,7 @@ func renderAgentClaudeMD(spec SpawnSpec, peers []PeerBrief) string {
 	b.WriteString("The names that begin with `agenity.` are tools (MCP), not commands of a shell. When you do not have them, say so in your terminal and stop: without them nobody hears you. The most important ones:\n\n")
 	b.WriteString("- `agenity.send_to_session` with a name and a text reaches another agent, and with the name `operator` the person. What you only write in your terminal reaches nobody. Each message costs the other one a whole turn: send none that only thanks, greets or confirms.\n")
 	b.WriteString("- `agenity.list` says who is there and what each one answers for, `agenity.peer_status` what one does at this moment, `agenity.read_pane` what stands in its terminal.\n")
-	b.WriteString("- `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` are the work and its state. Each piece has its ticket.\n")
+	b.WriteString("- `agenity.tickets`, `agenity.ticket` and `agenity.write_ticket` are the work and its state. Each piece has its ticket, and `agenity.prove` is its last step: somebody who did not build it has seen it work.\n")
 	b.WriteString("- `agenity.read_canon` is what the team has agreed on.\n")
 	b.WriteString("- `agenity.alert_human` calls the person when nobody else can help: for a sign-in, a payment, something that cannot be undone.\n\n")
 	b.WriteString("When this line appears in your terminal, somebody has written to you:\n\n")

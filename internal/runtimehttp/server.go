@@ -332,8 +332,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/repo-address", s.repoByAddress)
 	s.setupRoutes(mux)
 	mux.HandleFunc("/api/v1/teams/saved", s.savedTeamsHandler)
-	mux.HandleFunc("/api/v1/kanban", few(s.kanbanIssues))
+	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
+	mux.HandleFunc("/api/v1/kanban/ticket", few(s.kanbanTicket))
+	mux.HandleFunc("/api/v1/kanban/picture", s.proofPicture)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
 

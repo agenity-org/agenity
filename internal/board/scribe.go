@@ -25,21 +25,28 @@ type Scribe struct {
 
 	mu    sync.Mutex
 	repos map[string]*kept
+	news  func(project string)
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
 type kept struct {
-	reading sync.Mutex // held while the server is asked
-	asked   time.Time  // when that was the last time
+	reading sync.Mutex    // held while the server is asked
+	asked   time.Time     // when that was the last time
+	answers chan struct{} // closed when the one that a page began is over, see Known
 	did     []ledger.Event
 	soon    *time.Timer
 	whole   time.Time // when each ticket was looked at; reading guards it
-	said    string    // what went wrong
 
-	book   sync.Mutex
-	events []ledger.Event // the log
-	has    map[string]bool
-	newest time.Time // learned
+	book    sync.Mutex
+	events  []ledger.Event // the log
+	has     map[string]bool
+	newest  time.Time               // learned
+	tickets map[int]Issue           // as the server showed them last, without their text
+	asOf    time.Time               // when that was
+	said    string                  // what went wrong the last time
+	folded  map[string]ledger.State // of so many events, by the day and where it ends; see Known
+	of      int
+	stood   *standing // see Table
 }
 
 const (
@@ -62,9 +69,46 @@ func (s *Scribe) of(project string) *kept {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.repos[project] == nil {
-		s.repos[project] = &kept{has: map[string]bool{}}
+		s.repos[project] = &kept{has: map[string]bool{}, tickets: map[int]Issue{}}
 	}
 	return s.repos[project]
+}
+
+// OnNews says who hears it when something is new in a project: in its log, whoever wrote it there, or
+// in what its Git server shows. There is one, and it must not wait for anybody.
+func (s *Scribe) OnNews(hears func(project string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.news = hears
+}
+
+func (s *Scribe) tells(project string) {
+	s.mu.Lock()
+	hears := s.news
+	s.mu.Unlock()
+	if hears != nil {
+		hears(project)
+	}
+}
+
+// Log is the log for all others who write into it, so that what they write is news too.
+func (s *Scribe) Log() ledger.Log { return overheard{s.log, s} }
+
+type overheard struct {
+	ledger.Log
+	by *Scribe
+}
+
+func (o overheard) Append(ctx context.Context, events ...ledger.Event) error {
+	err := o.Log.Append(ctx, events...)
+	told := map[string]bool{}
+	for _, e := range events {
+		if err == nil && !told[e.Project] {
+			told[e.Project] = true
+			o.by.tells(e.Project)
+		}
+	}
+	return err
 }
 
 // Did says who does something to a ticket here at this moment: at the Git server all of them
@@ -90,6 +134,9 @@ func (s *Scribe) Did(repo string, e ledger.Event) {
 // Moves is Did for an issue that gets the label of a column.
 func (s *Scribe) Moves(repo string, number int, label string, by ledger.By) {
 	kind, d := labelled(label, false)
+	if kind == "" {
+		kind = ledger.WorkLaidDown
+	}
 	s.Did(repo, ledger.Event{Ticket: number, Kind: kind, By: by, Data: d})
 }
 
@@ -162,26 +209,55 @@ func (s *Scribe) Read(ctx context.Context, repo string) error {
 	did := slices.Clone(k.did)
 	s.mu.Unlock()
 
-	err := s.read(ctx, project, k, did)
+	news, err := s.read(ctx, project, k, did)
 	said := ""
 	if err != nil {
 		said = err.Error()
 	}
-	if said != "" && said != k.said {
+	k.book.Lock()
+	was := k.said
+	k.said = said
+	k.book.Unlock()
+	if said != "" && said != was {
 		fmt.Fprintf(os.Stderr, "ledger: what happened in %s could not be read: %v\n", project, err)
 	}
-	k.said = said
+	if news || said != was {
+		s.tells(project)
+	}
 	return err
 }
 
-func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger.Event) error {
+// shows takes in what the server shows of its tickets, and says whether something of it is new. When
+// all of them were read, what is not among them is gone.
+func (k *kept) shows(issues []Issue, all bool) (news bool) {
+	k.book.Lock()
+	defer k.book.Unlock()
+	news = k.asOf.IsZero()
+	k.asOf = time.Now()
+	before := k.tickets
+	if all {
+		k.tickets = make(map[int]Issue, len(issues))
+		news = news || len(issues) != len(before)
+	}
+	for _, i := range issues {
+		i.Text = "" // nobody needs it here, and it can be long
+		was, there := before[i.Number]
+		news = news || !there || was.Title != i.Title || was.Column != i.Column || was.Closed != i.Closed || was.Points != i.Points ||
+			was.Type != i.Type || was.Proven != i.Proven || was.Comments != i.Comments || len(was.Labels) != len(i.Labels) || !slices.Equal(was.Assignees, i.Assignees)
+		k.tickets[i.Number] = i
+	}
+	return news
+}
+
+// read says whether there is news.
+func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger.Event) (bool, error) {
 	b, err := Open(s.stateDir, project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	log, err := s.events(ctx, project, k)
 	if err != nil {
-		return err
+		return false, err
 	}
 	at, from, now := b.issues.(history), string(b.at.kind), time.Now()
 
@@ -189,7 +265,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	var since time.Time
 	last := map[int]time.Time{} // when something was done to a ticket itself
 	note := func(e ledger.Event) {
-		if e.Data.Pull == 0 {
+		if e.Data.Pull == 0 && e.From == from {
 			last[e.Ticket] = later(last[e.Ticket], e.At)
 		}
 	}
@@ -198,8 +274,8 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		has[e.ID] = true
 		if e.From == from {
 			since = later(since, e.At)
-			note(e)
 		}
+		note(e)
 	}
 	if !since.IsZero() {
 		since = since.Add(-overlap)
@@ -210,7 +286,12 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	}
 	issues, err := at.changed(ctx, asks)
 	if err != nil {
-		return b.explain(ctx, err, 0, false)
+		return false, b.explain(ctx, err, 0, false)
+	}
+	issues = b.asWritten(ctx, issues)
+	shown := k.shows(issues, whole)
+	if shown { // the history can take its time
+		s.tells(project)
 	}
 
 	var news []ledger.Event
@@ -220,7 +301,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 			return
 		}
 		has[id] = true
-		e.ID, e.Project, e.From = id, project, from
+		e.ID, e.Project, e.From = id, project, cmp.Or(e.From, from)
 		attribute(&e, did, holders)
 		news = append(news, e)
 		note(e)
@@ -239,7 +320,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 
 	happened, err := at.happened(ctx, issues, since)
 	if err != nil {
-		return b.explain(ctx, err, 0, false)
+		return shown, b.explain(ctx, err, 0, false)
 	}
 	for _, e := range happened {
 		if isTicket(e.Ticket) {
@@ -265,6 +346,12 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 
 	tickets = ledger.Tickets(slices.Concat(log, news))
 	before := ledger.Tickets(log)
+	newest := map[int]time.Time{}
+	for _, all := range [][]ledger.Event{log, news} {
+		for _, e := range all {
+			newest[e.Ticket] = later(newest[e.Ticket], e.At)
+		}
+	}
 	for _, i := range issues {
 		is := tickets[i.Number]
 		is.Come = before[i.Number].Come
@@ -274,7 +361,14 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 		}
 		for _, e := range i.differs(is) {
 			d := e.Data
-			add(e, ledger.ServerID(project, "seen", i.Number, e.Kind, d.Points, d.Type, d.Back, e.At.UnixMilli()))
+			id := ledger.ServerID(project, "seen", i.Number, e.Kind, d.Points, d.Type, d.Back, d.How, e.At.UnixMilli())
+			// It is different from all that the log has, so it came after that, whatever the clock of the
+			// server says. The time is ours then, and no word of the server about how new its list is.
+			if last := newest[i.Number]; is.Come && !e.At.After(last) {
+				e.At, e.From = last.Add(time.Millisecond), ledger.Own
+				newest[i.Number] = e.At
+			}
+			add(e, id)
 		}
 	}
 	if whole {
@@ -290,13 +384,34 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 			add(ledger.Event{Ticket: n, At: now, Kind: ledger.TicketDropped, Data: ledger.Data{Why: "gone", Estimated: true}}, ledger.ServerID(project, "gone", n, last[n].UnixMilli()))
 		}
 	}
+	// What is closed from now on is built, and proven when somebody has seen it work.
+	if id := ledger.ServerID(project, "proofs"); !has[id] {
+		news = append(news, ledger.Event{ID: id, At: now, Project: project, Kind: ledger.ProofsBegan, From: ledger.Own})
+	}
 	if err := s.log.Append(ctx, news...); err != nil {
-		return err
+		return shown, err
 	}
 	if whole {
 		k.whole = now
 	}
-	return nil
+	return shown || len(news) > 0, nil
+}
+
+// asWritten is a list with the tickets as they are that were changed here a moment ago: the list of
+// GitHub shows for a while what was before.
+func (b *Board) asWritten(ctx context.Context, issues []Issue) []Issue {
+	for _, number := range justWritten(b.at.api) {
+		is, err := b.read(ctx, number)
+		if err != nil {
+			continue // the list has what there is to say about it
+		}
+		if at := slices.IndexFunc(issues, func(i Issue) bool { return i.Number == number }); at >= 0 {
+			issues[at] = is
+		} else {
+			issues = append(issues, is)
+		}
+	}
+	return issues
 }
 
 // attribute says who did what a server tells: whoever did it here at that time, and of work the

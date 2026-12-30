@@ -1343,6 +1343,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
 	case "tickets", "ticket", "write_ticket":
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
+	case "prove":
+		resp.Result, resp.Error = s.proveCall(args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
 	case "hand_over", "take_over", "look_back":

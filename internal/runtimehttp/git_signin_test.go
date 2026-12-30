@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/discovery/signintest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -148,6 +149,7 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 	if rec := call(t, s, http.MethodPost, "/api/v1/repositories", `{"account":"`+a.ID+`","name":"new"}`); rec.Code != http.StatusCreated {
 		t.Errorf("a new repository: %d %s", rec.Code, rec.Body)
 	}
+	s.Scribe = board.NewScribe(state, someLog(t), func(string) map[int]string { return nil })
 	if rec := call(t, s, http.MethodGet, "/api/v1/kanban?repo="+url.QueryEscape(h.Repository()), ""); rec.Code != http.StatusOK || h.Renewals() != 1 {
 		t.Errorf("the Board: %d %s after %d renewals", rec.Code, rec.Body, h.Renewals())
 	}
@@ -162,6 +164,7 @@ func TestAPersonSignsInAtTheirGitServer(t *testing.T) {
 	if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{a}); err != nil {
 		t.Fatal(err)
 	}
+	s.Scribe = board.NewScribe(state, someLog(t), func(string) map[int]string { return nil }) // one that knows nothing yet
 	for _, path := range []string{"/api/v1/kanban?repo=" + url.QueryEscape(h.Repository()), "/api/v1/discovery/?token-id=" + url.QueryEscape(a.ID)} {
 		if rec := call(t, s, http.MethodGet, path, ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Sign in there again") {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)

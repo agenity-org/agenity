@@ -65,6 +65,9 @@ func (h *Host) remember(was []Issue) {
 		did := func(what, label string) {
 			h.happened = append(h.happened, happening{len(h.happened) + 1, i.Number, what, label, i.Reason, at})
 		}
+		for len(i.said) < len(i.Comments) {
+			i.said = append(i.said, at)
+		}
 		before := len(h.happened)
 		for _, l := range i.Labels {
 			if !slices.Contains(old.Labels, l) {

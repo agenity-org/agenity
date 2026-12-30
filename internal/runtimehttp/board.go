@@ -3,12 +3,14 @@ package runtimehttp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // boardSays answers with the sentence of a refusal. It is never a 401: at that the page
@@ -19,11 +21,10 @@ func boardSays(w http.ResponseWriter, err error) {
 	writeJSON(w, refusal.Status, map[string]any{"error": refusal.Words})
 }
 
-// kanbanIssues answers GET /api/v1/kanban?repo=<address>&state=all with the issues of a
-// repository on GitHub, GitLab or Gitea, in one form for all: {server, issues, more}.
-// more says that there are others than these, which are the newest. What was closed because
-// nobody wants it any more is not on the Board.
-func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
+// kanbanTable answers GET /api/v1/kanban?repo=<address> with the board of a repository on GitHub,
+// GitLab or Gitea, in one form for all, see board.Table. all=1 is with every proven card. What was
+// closed because nobody wants it any more is not on the board.
+func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -33,60 +34,100 @@ func (s *Server) kanbanIssues(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo required"})
 		return
 	}
-	b, err := board.Open(s.rt.StateDir(), address)
+	table, err := s.Scribe.Table(r.Context(), address, r.URL.Query().Get("all") != "")
 	if err != nil {
 		boardSays(w, err)
 		return
 	}
-	issues, more, err := b.List(r.Context(), r.URL.Query().Get("state"))
-	if err != nil {
-		boardSays(w, err)
-		return
-	}
-	issues = slices.DeleteFunc(issues, func(i board.Issue) bool { return i.Dropped })
-	for i := range issues {
-		issues[i].Text = "" // the cards do not show it, and it can be long
-		issues[i].Column = issues[i].Shown()
-	}
-	if issues == nil {
-		issues = []board.Issue{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"server": b.Server, "issues": issues, "more": more})
+	writeJSON(w, http.StatusOK, table)
 }
 
-// kanbanMove puts an issue into another column. The person has the last word: what they put under
-// Done is closed, and what they take from there is open again.
-// POST /api/v1/kanban/move  body: {repo, issue_number, status_label}
+// kanbanMove puts a ticket into another column for the person, who has the last word: what they put
+// under Proven is proven, and what they take from there is open again. With said they say what they
+// saw. A page from before the update names a label instead of a column.
+// POST /api/v1/kanban/move  body: {repo, number, to, said}
 func (s *Server) kanbanMove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
-		Repo        string `json:"repo"`
-		IssueNumber int    `json:"issue_number"`
-		StatusLabel string `json:"status_label"` // "" = backlog (no status label)
+		Repo, To, Said string
+		Number         int
+		IssueNumber    int    `json:"issue_number"`
+		StatusLabel    string `json:"status_label"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	b, err := board.Open(s.rt.StateDir(), req.Repo)
-	if err == nil {
-		s.Scribe.Moves(req.Repo, req.IssueNumber, req.StatusLabel, ledger.By{Person: true})
-		err = b.Move(r.Context(), req.IssueNumber, req.StatusLabel)
+	if req.To == "" {
+		req.Number, req.To = req.IssueNumber, columnOfLabel(req.StatusLabel)
 	}
-	if err == nil {
-		var is board.Issue
-		done := strings.EqualFold(req.StatusLabel, board.Done.Label)
-		if is, err = b.Read(r.Context(), req.IssueNumber); err == nil && is.Closed != done {
-			s.Scribe.Closes(req.Repo, req.IssueNumber, done, ledger.By{Person: true})
-			err = b.Change(r.Context(), req.IssueNumber, board.Change{Closed: &done})
-		}
-	}
+	put, err := s.Scribe.Puts(r.Context(), req.Repo, req.Number, req.To, req.Said)
 	if err != nil {
 		boardSays(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	answer := map[string]any{"ok": true, "column": put.Column}
+	if put.Failed {
+		if name := s.rt.Repairs(put.Builders, put.Holder.Agent, ""); name != "" {
+			s.rt.WorksAt(name, req.Number, true)
+			_, info := s.rt.Get(name)
+			if there, err := s.tell(r.Context(), info.Team, name, fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", req.Number, put.Issue.Title, strings.TrimSpace(req.Said))); err == nil && there {
+				answer["told"] = name
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func columnOfLabel(label string) string {
+	switch strings.ToLower(label) {
+	case board.Columns[1].Label:
+		return ledger.InWork
+	case board.Columns[2].Label:
+		return ledger.Unproven
+	case board.Done.Label:
+		return ledger.Proven
+	case board.Columns[4].Label:
+		return ledger.Parked
+	}
+	return ledger.Ready
+}
+
+// kanbanTicket answers GET /api/v1/kanban/ticket?repo=<address>&number=7 with all that there is to
+// say about one ticket, see board.Sheet.
+func (s *Server) kanbanTicket(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	number, err := strconv.Atoi(r.URL.Query().Get("number"))
+	if address := r.URL.Query().Get("repo"); err != nil || number < 1 || address == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo and number required"})
+		return
+	}
+	sheet, err := s.Scribe.Sheet(r.Context(), r.URL.Query().Get("repo"), number)
+	if err != nil {
+		boardSays(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sheet)
+}
+
+// proofPicture answers GET /api/v1/kanban/picture?id=<proof> with the picture that somebody showed.
+// An agent has made the file, so a browser is told that it is a picture and nothing else.
+func (s *Server) proofPicture(w http.ResponseWriter, r *http.Request) {
+	picture, err := s.Scribe.Picture(r.URL.Query().Get("id"))
+	if r.Method != http.MethodGet || err != nil || !runtime.IsPicture(picture) {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", http.DetectContentType(picture))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	_, _ = w.Write(picture)
 }

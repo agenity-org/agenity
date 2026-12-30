@@ -32,22 +32,22 @@ func TestWhereATicketStands(t *testing.T) {
 		"begun":                                      {[]did{made, sized, named, works}, InWork},
 		"begun without all that":                     {[]did{made, works}, InWork},
 		"put back":                                   {[]did{made, sized, named, works, {WorkLaidDown, Data{How: InWork}}}, Ready},
-		"handed in, the old label goes after":        {[]did{made, works, {WorkSubmitted, Data{How: Uat}}, {WorkLaidDown, Data{How: InWork}}}, Waits},
-		"handed in, its pull request is open":        {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}, {WorkSubmitted, Data{How: Uat}}}, InWork},
-		"handed in, and offered after that":          {[]did{made, works, {WorkSubmitted, Data{How: Uat}}, {WorkSubmitted, Data{Pull: 9}}}, InWork},
-		"offered, handed in and merged":              {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}, {WorkSubmitted, Data{How: Uat}}, merged}, Waits},
+		"handed in, the old label goes after":        {[]did{made, works, {WorkSubmitted, Data{How: Uat}}, {WorkLaidDown, Data{How: InWork}}}, Unproven},
+		"handed in, its pull request is open":        {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}, {WorkSubmitted, Data{How: Uat}}}, InReview},
+		"handed in, and offered after that":          {[]did{made, works, {WorkSubmitted, Data{How: Uat}}, {WorkSubmitted, Data{Pull: 9}}}, InReview},
+		"offered, handed in and merged":              {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}, {WorkSubmitted, Data{How: Uat}}, merged}, Unproven},
 		"handed in, and begun again":                 {[]did{made, works, {WorkSubmitted, Data{How: Uat}}, works}, InWork},
-		"closed, and begun without opening it":       {[]did{made, works, shut, works}, Waits},
-		"closed, and its label is taken away":        {[]did{made, works, shut, {WorkLaidDown, Data{How: InWork}}}, Waits},
-		"a pull request is open":                     {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}}, InWork},
-		"merged":                                     {[]did{made, works, merged}, Waits},
-		"merged, and its label is taken away":        {[]did{made, works, merged, {WorkLaidDown, Data{How: InWork}}}, Waits},
+		"closed, and begun without opening it":       {[]did{made, works, shut, works}, Unproven},
+		"closed, and its label is taken away":        {[]did{made, works, shut, {WorkLaidDown, Data{How: InWork}}}, Unproven},
+		"a pull request is open":                     {[]did{made, works, {WorkSubmitted, Data{Pull: 9}}}, InReview},
+		"merged":                                     {[]did{made, works, merged}, Unproven},
+		"merged, and its label is taken away":        {[]did{made, works, merged, {WorkLaidDown, Data{How: InWork}}}, Unproven},
 		"merged, and a person has put it back":       {[]did{made, sized, named, works, merged, {WorkLaidDown, Data{How: Back}}}, Ready},
 		"merged, and begun again":                    {[]did{made, works, merged, works}, InWork},
-		"somebody says that it is in":                {[]did{made, works, {WorkSubmitted, Data{How: Completed}}, {WorkLaidDown, Data{How: InWork}}}, Waits},
+		"somebody says that it is in":                {[]did{made, works, {WorkSubmitted, Data{How: Completed}}, {WorkLaidDown, Data{How: InWork}}}, Unproven},
 		"and takes that back":                        {[]did{made, sized, named, {WorkSubmitted, Data{How: Completed}}, {WorkLaidDown, Data{How: Completed}}}, Ready},
-		"closed":                                     {[]did{made, works, shut}, Waits},
-		"closed and never begun":                     {[]did{made, shut}, Waits},
+		"closed":                                     {[]did{made, works, shut}, Unproven},
+		"closed and never begun":                     {[]did{made, shut}, Unproven},
 		"seen":                                       {[]did{made, works, merged, seen}, Proven},
 		"seen, and then closed":                      {[]did{made, works, seen, shut}, Proven},
 		"closed, and then seen":                      {[]did{made, works, shut, seen}, Proven},
@@ -65,8 +65,8 @@ func TestWhereATicketStands(t *testing.T) {
 		for i, e := range c.all {
 			events = append(events, event(fmt.Sprint(i), 1, e.kind, noon.Add(time.Duration(i)*time.Minute), e.d))
 		}
-		if got := Tickets(events)[1].Stands(); got != c.want {
-			t.Errorf("%s: it stands in %q, and not in %q", what, got, c.want)
+		if is := Tickets(events)[1]; is.Place() != c.want {
+			t.Errorf("%s: it stands in %q, and not in %q", what, is.Place(), c.want)
 		}
 		s := Fold(events, noon.Add(time.Hour))
 		if len(s.Days) == 0 {
@@ -184,14 +184,14 @@ func TestTheWayOfATicket(t *testing.T) {
 	add(ProofPassed, "eli", Data{How: Seen})
 	add(ProofPassed, "eli", Data{How: Closed})
 	var got []string
-	for _, s := range Way(events, 1) {
+	for _, s := range Marks(events, 1) {
 		got = append(got, strings.TrimSpace(s.Step+" "+s.By.Agent))
 	}
-	want := []string{"wishes lea", "ready lea", "work ada", "submitted ada", "read ben", "merged", "proof", "returned eli", "merged", "proof", "rolled_out", "proven eli"}
+	want := []string{"wishes lea", "ready lea", "work ada", "review ada", "read ben", "merged", "built", "returned eli", "merged", "built", "rolled_out", "proven eli"}
 	if !slices.Equal(got, want) {
 		t.Errorf("its way is %q, and not %q", got, want)
 	}
-	if way := Way(events, 2); way != nil {
+	if way := Marks(events, 2); way != nil {
 		t.Errorf("nobody knows of the other one: %+v", way)
 	}
 }

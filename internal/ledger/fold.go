@@ -219,7 +219,7 @@ func (f *fold) move(e *Event, k *known, was Ticket, on time.Time) {
 		cause = Dropped
 	case e.Kind == TicketSplit:
 		cause = Split
-	case e.Kind == TicketReopened:
+	case e.Kind == TicketReopened, e.Kind == ProofFailed:
 		cause = Reopened
 	case e.Kind == ProofPassed:
 		cause = Proven

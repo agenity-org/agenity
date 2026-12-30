@@ -399,9 +399,9 @@ type Runtime struct {
 
 	// How work goes on after a restart, see goes_on.go.
 	workHooks  WorkHooks
-	loaded     time.Time  // when this Agenity read its agents
-	lastEnd    string     // what is known of the end of the one before, for the person
-	saidAlive  time.Time  // when it said last that it runs, and how
+	loaded     time.Time // when this Agenity read its agents
+	lastEnd    string    // what is known of the end of the one before, for the person
+	saidAlive  time.Time // when it said last that it runs, and how
 	saidHow    string
 	saidGoesOn []*desired // in whose name the person has read that the work goes on
 	// accountsEvery is how often the daemon looks whether Claude Code wrote a sign-in, and
@@ -437,6 +437,7 @@ type Runtime struct {
 	told       func(team string)          // see OnTold
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	covers     Covers                     // see HoldMethod
+	unproven   func(repo string) []int    // see KeepProofs
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond

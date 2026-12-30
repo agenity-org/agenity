@@ -40,8 +40,8 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		projectTool(),
-		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
+		projectTool(), proveTool(),
+		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"state": map[string]any{"type": "string", "enum": []string{"open", "closed", "all"}}, "column": column, "text": text,
@@ -51,11 +51,12 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), comment (adds one), column, points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (true closes the ticket, false opens it again; close it only when its check has passed, because then it counts as done), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it and without points a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
-				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text,
+				"closed": map[string]any{"type": "boolean"}, "agent": text, "assignee": text, "proven_when": text, "dropped": text,
+				"type": map[string]any{"type": "string", "enum": ledger.Types},
 				"free": map[string]any{"type": "boolean"}, "hours": map[string]any{"type": "integer"},
 				"points": map[string]any{"type": "integer", "minimum": 0, "maximum": board.MostPoints},
 			},
@@ -81,6 +82,8 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 		return no{why: names(leading) + " says who has a ticket"}
 	case a.Points != nil:
 		return no{why: names(leading) + " says how many points a ticket has. Tell it when the ticket is bigger or smaller than that"}
+	case a.ProvenWhen != nil || a.Type != "" || a.Dropped != "":
+		return no{why: names(leading) + " says what a ticket is, when it is proven and whether anybody still wants it"}
 	case !slices.Contains(me.Tickets, runtime.Ticket{Repo: s.rt.TicketRepo(me), Number: a.Number}):
 		return no{why: fmt.Sprintf("ticket #%d was not given to it. %s can do that", a.Number, capital(names(leading)))}
 	}
@@ -96,6 +99,8 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		Points                                          *int
 		Closed, Free                                    *bool
 		Assignee                                        *string
+		Type, Dropped                                   string
+		ProvenWhen                                      *string `json:"proven_when"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
@@ -112,19 +117,16 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return nil, &rpcErr{Code: -32602, Message: fmt.Sprintf("points is a number from 1 to %d, or 0 for none", board.MostPoints)}
 	case a.Why != "" && a.Points == nil:
 		return nil, &rpcErr{Code: -32602, Message: "why says for what reason a ticket has other points now, so it needs points"}
+	case a.Type != "" && ledger.Colour(a.Type) == "":
+		return nil, &rpcErr{Code: -32602, Message: "type is one of " + strings.Join(ledger.Types, ", ")}
+	case a.Dropped != "" && (a.Number < 1 || a.Closed != nil || a.Column != ""):
+		return nil, &rpcErr{Code: -32602, Message: "dropped says why nobody wants a ticket any more: give its number, and no closed and no column"}
 	case a.Agent != "" && a.Free != nil && *a.Free:
 		return nil, &rpcErr{Code: -32602, Message: "a ticket is either free to take or an agent of yours has it"}
 	}
-	me, runs := s.rt.Standing(w.Name)
-	if w.agent {
-		me, runs = s.rt.StandingOf(w.Caller)
-	}
-	if !runs {
-		return nil, &rpcErr{Code: -32000, Message: "these are the tickets of the repository that the calling agent works in, and the caller is no agent"}
-	}
-	repo := s.rt.TicketRepo(me)
-	if repo == "" {
-		return nil, &rpcErr{Code: -32000, Message: "the folder that you work in has no repository at a Git server, or had none when a person started an agent there, so there are no tickets. Keep the state of the work in the file .agenity/state.md"}
+	_, repo, no := s.ticketsOf(w)
+	if no != nil {
+		return nil, no
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -172,6 +174,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		}
 	}
 	text := func(old string) (string, error) { // with the time, and the name at the end
+		if a.ProvenWhen != nil {
+			old = board.WithProvenWhen(old, *a.ProvenWhen)
+		}
 		if a.Hours == 0 {
 			return signed(old, w), nil
 		}
@@ -196,6 +201,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return &rpcErr{Code: -32000, Message: words}
 	}
 	var issue board.Issue
+	var notes []string
 	change := board.Change{Assignee: a.Assignee}
 	if a.Number == 0 {
 		if issue, err = b.Create(ctx, a.Title, written); err == nil {
@@ -211,10 +217,24 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if a.Title != "" {
 			change.Title = &a.Title
 		}
-		if a.Text == "" && a.Hours != 0 {
-			written, _ = text(issue.Text)
+		if w.agent && s.Scribe != nil {
+			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.ProvenWhen, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)
+			if no != nil {
+				return nil, no
+			}
+			if keep != "" { // the text is new, and this line of it stays
+				a.ProvenWhen = &keep
+				written, _ = text(a.Text)
+				notes = append(notes, "Its line “Proven when” stays as it was: you build this ticket, and the work has begun.")
+			}
 		}
-		if a.Text != "" || a.Hours != 0 {
+		if a.Text == "" && (a.Hours != 0 || a.ProvenWhen != nil) {
+			written, _ = text(issue.Text)
+		} else if a.Text != "" && a.ProvenWhen == nil && issue.Proven != "" && board.ProvenWhen(a.Text) == "" { // nobody meant to take it away
+			a.ProvenWhen = &issue.Proven
+			written, _ = text(a.Text)
+		}
+		if a.Text != "" || a.Hours != 0 || a.ProvenWhen != nil {
 			change.Text = &written
 		}
 	}
@@ -255,7 +275,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketSized, By: by, Data: d})
 		err := b.Estimate(ctx, ticket.Number, *a.Points)
 		if err == nil && a.Why != "" {
-			err = b.Comment(ctx, ticket.Number, signed(fmt.Sprintf("%d points now, and not %d: %s", *a.Points, issue.Points, a.Why), w))
+			_, err = b.Comment(ctx, ticket.Number, signed(fmt.Sprintf("%d points now, and not %d: %s", *a.Points, issue.Points, a.Why), w))
 		}
 		return err
 	}
@@ -269,6 +289,20 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			return err
 		}
 	}
+	drop := func() error {
+		if _, err := b.Comment(ctx, ticket.Number, signed("**Dropped.** "+a.Dropped, w)); err != nil {
+			return err
+		}
+		if yes := true; !issue.Closed {
+			if err := b.Change(ctx, ticket.Number, board.Change{Closed: &yes, Dropped: true}); err != nil {
+				return err
+			}
+		}
+		if s.Scribe == nil {
+			return nil
+		}
+		return s.Scribe.Says(ctx, repo, ledger.Event{Ticket: ticket.Number, By: by, Kind: ledger.TicketDropped})
+	}
 	type step struct {
 		what string
 		is   bool
@@ -278,7 +312,15 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		{"changed", change != board.Change{}, func() error { return b.Change(ctx, ticket.Number, change) }},
 		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
 		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
-		{"a comment added", a.Comment != "", func() error { return b.Comment(ctx, ticket.Number, signed(a.Comment, w)) }},
+		{"now of the type " + a.Type, a.Type != "" && a.Type != issue.Type, func() error {
+			s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketTyped, By: by})
+			return b.Type(ctx, ticket.Number, a.Type)
+		}},
+		{"a comment added", a.Comment != "", func() error {
+			_, err := b.Comment(ctx, ticket.Number, signed(a.Comment, w))
+			return err
+		}},
+		{"dropped", a.Dropped != "", drop},
 		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, shut(true)},
 		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, shut(false)},
 		{"given to " + a.Agent, a.Agent != "", func() error { return s.giveTicket(a.Agent, ticket) }},
@@ -296,7 +338,54 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		return map[string]any{"number": ticket.Number, "url": issue.URL, "did": "nothing, it is like that already"}, nil
 	}
 	s.changed(w, "ticket_changed", "%s: ticket #%d in %s", strings.Join(did, ", "), ticket.Number, repo)
-	return map[string]any{"number": ticket.Number, "url": issue.URL, "did": did}, nil
+	answer := map[string]any{"number": ticket.Number, "url": issue.URL, "did": did}
+	if a.Number == 0 {
+		notes = append(notes, isAWish(written, a.Points != nil && *a.Points > 0)...)
+	}
+	if a.Column == board.Columns[2].ID && s.Scribe != nil {
+		notes = append(notes, "It is handed in, and not done yet: when it is in, somebody who did not build it has to see it work. Whoever leads asks them with agenity.prove (number, by).")
+	}
+	if len(notes) > 0 {
+		answer["note"] = strings.Join(notes, " ")
+	}
+	return answer, nil
+}
+
+// isAWish says what a new ticket lacks before somebody can begin with it.
+func isAWish(text string, sized bool) []string {
+	named := board.ProvenWhen(text) != ""
+	lacks := "It does not say yet when it is proven (proven_when), and how big it is (points)"
+	switch {
+	case named && sized:
+		return nil
+	case named:
+		lacks = "It does not say yet how big it is (points)"
+	case sized:
+		lacks = "It does not say yet when it is proven (proven_when)"
+	}
+	return []string{lacks + ". Until then it is a wish and not ready."}
+}
+
+// beforeItIsProven is why an agent may not close a ticket, or change what proves it. keep is the
+// line about the proof that a new text has to have.
+func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.Issue, w who, names *string, newText, closes bool) (keep string, no *rpcErr) {
+	is, log, err := s.Scribe.Standing(ctx, repo, issue)
+	if err != nil {
+		return "", &rpcErr{Code: -32000, Message: err.Error()}
+	}
+	if closes && !is.Proven {
+		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("Ticket #%d is not proven, so nobody calls it done yet: somebody who did not build it has to see it work. Hand it in with the column uat. When it is in, ask somebody with agenity.prove (number, by), and when they have seen it work it is closed by itself. If nobody wants it any more, say why with dropped. Nothing was changed.", issue.Number)}
+	}
+	builds := issue.Proven != "" && is.Started && (ledger.Built(ledger.Builders(log, issue.Number), s.rt.By(w.Name)) || s.rt.TicketHolders(repo)[issue.Number] == w.Name)
+	switch {
+	case !builds:
+		return "", nil
+	case names != nil && strings.TrimSpace(*names) != issue.Proven:
+		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("You build ticket #%d, and the work has begun, so you do not change when it is proven: it says “%s”. If that is wrong, ask the person or another one who leads. Nothing was changed.", issue.Number, issue.Proven)}
+	case newText:
+		return issue.Proven, nil
+	}
+	return "", nil
 }
 
 // notNow is the error where there may be no tickets at all.
@@ -314,7 +403,9 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 		Number    int      `json:"number"`
 		Title     string   `json:"title"`
 		Column    string   `json:"column"`
+		Type      string   `json:"type,omitempty"`
 		Points    int      `json:"points,omitempty"`
+		State     string   `json:"state,omitempty"` // see ledger.Ticket.Place
 		Closed    bool     `json:"closed,omitempty"`
 		Agent     string   `json:"agent,omitempty"`
 		Assignees []string `json:"assignees,omitempty"`
@@ -329,9 +420,9 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 		if match++; match > mostTickets {
 			continue
 		}
-		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Points: i.Points, Closed: i.Closed, Agent: holders[i.Number], Assignees: i.Assignees, Comments: i.Comments}
+		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Type: i.Type, Points: i.Points, State: s.Scribe.Place(repo, i), Closed: i.Closed, Agent: holders[i.Number], Assignees: i.Assignees, Comments: i.Comments}
 		for _, l := range i.Labels {
-			if !strings.HasPrefix(l.Name, "status/") && !strings.HasPrefix(l.Name, "points/") {
+			if !strings.HasPrefix(l.Name, "status/") && !strings.HasPrefix(l.Name, "points/") && !strings.HasPrefix(l.Name, "type/") {
 				r.Labels = append(r.Labels, l.Name)
 			}
 		}

@@ -59,7 +59,10 @@ func (s scribed) read() (news []string) {
 		return slices.ContainsFunc(before, func(b ledger.Event) bool { return b.ID == e.ID })
 	})
 	for _, e := range all {
-		if e.From != s.h.Kind {
+		if e.Kind == ledger.ProofsBegan { // see TestFromWhenOnClosingProvesNothing
+			continue
+		}
+		if e.From != s.h.Kind && !e.Data.Estimated { // a time that is ours, see read
 			s.t.Errorf("the event comes from %q", e.From)
 		}
 		news = append(news, inWords(e))
@@ -136,7 +139,7 @@ func TestTheLogOfAProjectThatWasThereBefore(t *testing.T) {
 			"github": {
 				"#1 10 09:00 ticket.created by lea", "#1 10 10:00 ticket.sized 3", "#1 11 10:00 work.started by ada",
 				"#1 11 11:00 ticket.sized 5", "#1 11 11:00 ticket.sized was 3", "#1 12 09:00 work.submitted by a pull request by ada",
-				"#1 12 10:00 work.submitted by ada", "#1 13 09:00 work.built by a pull request", "#1 13 10:00 proof.passed closed",
+				"#1 12 10:00 work.submitted uat by ada", "#1 12 10:00 work.laid_down work", "#1 13 09:00 work.built by a pull request", "#1 13 10:00 proof.passed closed",
 				"#2 11 09:00 ticket.created by a person", "#2 11 09:00 ticket.parked", "#2 11 09:00 ticket.typed task", "#2 14 09:00 ticket.dropped because not_planned",
 			},
 			"gitlab": { // only what is there now, and its times
@@ -146,7 +149,7 @@ func TestTheLogOfAProjectThatWasThereBefore(t *testing.T) {
 			},
 		}
 		want["gitea"] = slices.Clone(want["github"])
-		want["gitea"][12] = "#2 14 09:00 proof.passed closed" // it knows no reason
+		want["gitea"][13] = "#2 14 09:00 proof.passed closed" // it knows no reason
 		same(t, "the first time", s.read(), want[h.Kind])
 		same(t, "a second time", s.read(), nil)
 		again := NewScribe(s.stateDir, s.log, s.holders) // after a restart
@@ -160,7 +163,7 @@ func TestTheLogOfAProjectThatWasThereBefore(t *testing.T) {
 		do(b.Estimate(ctx, door.Number, 8))
 		sized := []string{"#1 15 09:00 ticket.reopened", "#1 15 10:00 ticket.sized 8", "#1 15 10:00 ticket.sized was 5"}
 		if h.Kind == "gitlab" {
-			sized = []string{"#1 15 09:00 ticket.reopened estimated", "#1 15 09:00 ticket.sized 8 was 5 estimated"}
+			sized = []string{"#1 15 09:00 ticket.reopened estimated", "#1 15 09:00 ticket.sized 8 was 5 estimated", "#1 15 09:00 work.submitted uat by ada estimated"}
 		}
 		same(t, "two days later", s.read(), sized)
 		if is := ledger.Tickets(s.all())[1]; is.Label != 8 || is.Points != 8 || is.Shut || is.Proven {
@@ -194,7 +197,7 @@ func TestWhatTheHistoryOfAServerDoesNotSay(t *testing.T) {
 		h.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"status/parked"} })
 		h.Forget()
 		same(t, kind+", a day later", s.read(), []string{
-			"#1 11 09:00 ticket.sized was 5 estimated", "#1 11 09:00 ticket.typed estimated", "#1 11 09:00 ticket.parked estimated",
+			"#1 11 09:00 ticket.sized was 5 estimated", "#1 11 09:00 ticket.typed estimated", "#1 11 09:00 ticket.parked estimated", "#1 11 09:00 work.laid_down work estimated",
 		})
 		same(t, kind+", and then", s.read(), nil)
 
@@ -337,7 +340,7 @@ func aStory(t *testing.T, state, repo string) {
 		got = append(got, fmt.Sprintf("%s %d %d %s", e.Kind, e.Data.Points, e.Data.Was, e.By.Agent))
 	}
 	slices.Sort(got)
-	want := []string{"proof.passed 0 0 ", "ticket.created 0 0 lea", "ticket.reopened 0 0 ", "ticket.sized 0 3 ", "ticket.sized 3 0 ", "ticket.sized 5 0 ", "work.started 0 0 ada", "work.submitted 0 0 ada"}
+	want := []string{"proof.passed 0 0 ", "ticket.created 0 0 lea", "ticket.reopened 0 0 ", "ticket.sized 0 3 ", "ticket.sized 3 0 ", "ticket.sized 5 0 ", "work.laid_down 0 0 ", "work.started 0 0 ada", "work.submitted 0 0 ada"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the log says\n%s\nand not\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

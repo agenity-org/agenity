@@ -23,7 +23,7 @@ our own 4,047 of 4,988 points were merged and 16 had been seen to work: what is 
 | Proven | somebody has |
 | Set aside | it is parked. The column is there only while something lies in it |
 
-`ledger.Ticket.Stands` says that for each moment, out of the events alone. The board, its sums, the sheet of a ticket and the charts ask it, and nobody else decides it.
+`ledger.Ticket.Place` says that for each moment, out of the events alone. The board, its sums, the sheet of a ticket and the charts ask it, and nobody else decides it.
 
 **2. The daemon refuses the word of the one who built it.** Who built a ticket stands in the log: who began it, had it, handed it in, or used tokens to build it, by its
 lasting ID and by its name, so another name helps nobody. The ways past that are closed:
@@ -52,13 +52,17 @@ of the comment that the log names, and none that only looks like it. A picture s
 before", as it did. What is closed after it is built and waits for its proof. No event is changed, so no day of the past changes. Without a log, closing is the proof as before.
 
 **8. What only the person can see they are asked.** `agenity.prove` with `by: "operator"` and a reason. The ticket stands out on the board, and its sheet has two buttons, "It works" and "It does not work".
-Their word counts also when they have built it themselves. Nothing waits for them but that ticket, and it never burns because time has passed.
+Their word counts also when they have built it themselves. Nothing waits for them but that ticket, and it never burns because time has passed. They can also put the card into another
+column: under "Proven" that is their word, and out of it the ticket is open again. A wish does not become ready by that, because what it lacks is still missing.
 
 **9. A proof does not have to be thought of.** At the end of a step of the one who leads, Agenity names the tickets that wait for proof and that nobody has been asked to look at, each of them once.
 When a proof fails, the ticket goes back into work with what was seen, and the one who built it hears that.
 
 **10. The board does not wait for the Git server.** The daemon keeps the tickets that it reads for the log, without their texts. A page gets them at once, with the time at which they were read, and once more when
 the server has said something new.
+
+**11. The clock of a Git server is not ours.** It counts whole seconds and can be minutes off. So what is done here Agenity says in the log itself, after all that the log has of the ticket, and what
+it finds different at the server later stands after that too. Otherwise "it does not work" could sort before the proof that it takes back, and the ticket would stay proven.
 
 ## What we did not take
 

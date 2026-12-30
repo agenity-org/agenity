@@ -70,16 +70,32 @@ func labelled(label string, lost bool) (ledger.Kind, ledger.Data) {
 		}
 		return ledger.TicketTyped, ledger.Data{Type: name}
 	}
-	switch column := columnOf([]Label{{Name: label}}); {
+	column := columnOf([]Label{{Name: label}})
+	switch lies := lying(column); {
 	case column == Columns[4].ID:
 		return ledger.TicketParked, ledger.Data{Back: lost}
+	case lies == "":
 	case lost:
-	case column == Columns[1].ID:
+		return ledger.WorkLaidDown, ledger.Data{How: lies}
+	case lies == ledger.InWork:
 		return ledger.WorkStarted, ledger.Data{}
-	case column == Columns[2].ID, column == Columns[3].ID: // an agent says that it is done
-		return ledger.WorkSubmitted, ledger.Data{}
+	default: // whoever built it says that it is done
+		return ledger.WorkSubmitted, ledger.Data{How: lies}
 	}
 	return "", ledger.Data{}
+}
+
+// lying is how the log names the column with this ID, "" for one without work.
+func lying(column string) string {
+	switch column {
+	case Columns[1].ID:
+		return ledger.InWork
+	case Columns[2].ID:
+		return ledger.Uat
+	case Columns[3].ID:
+		return ledger.Completed
+	}
+	return ""
 }
 
 // closed is what it means that a ticket was closed. Why is that of GitHub.
@@ -106,8 +122,12 @@ func (i Issue) differs(is ledger.Ticket) (events []ledger.Event) {
 	if i.Points != is.Label {
 		add(begin, ledger.TicketSized, ledger.Data{Points: i.Points, Was: is.Label})
 	}
-	if now := typeIn(i.Labels); now != is.Type {
-		add(begin, ledger.TicketTyped, ledger.Data{Type: now, WasType: is.Type})
+	if i.Type != is.Type {
+		add(begin, ledger.TicketTyped, ledger.Data{Type: i.Type, WasType: is.Type})
+	}
+	if (i.Proven != "") != is.Named {
+		add(begin, ledger.TicketReady, ledger.Data{Back: is.Named})
+		events[len(events)-1].Data.Estimated = false // it is as near as anybody needs it
 	}
 	ended := i.Updated
 	if i.Ended != nil {
@@ -126,11 +146,14 @@ func (i Issue) differs(is ledger.Ticket) (events []ledger.Event) {
 	if parked := i.Column == Columns[4].ID; parked != is.Parked {
 		add(i.Updated, ledger.TicketParked, ledger.Data{Back: !parked})
 	}
-	switch {
-	case i.Column == Columns[1].ID && !is.Started:
+	switch lies := lying(i.Column); {
+	case lies == is.Lies:
+	case lies == "":
+		add(i.Updated, ledger.WorkLaidDown, ledger.Data{How: is.Lies})
+	case lies == ledger.InWork:
 		add(i.Updated, ledger.WorkStarted, ledger.Data{})
-	case (i.Column == Columns[2].ID || i.Column == Done.ID) && !is.Again:
-		add(i.Updated, ledger.WorkSubmitted, ledger.Data{})
+	default:
+		add(i.Updated, ledger.WorkSubmitted, ledger.Data{How: lies})
 	}
 	return events
 }
