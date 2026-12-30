@@ -24,6 +24,7 @@
   const here = $derived(all.people.filter((p) => !p.out));
   const gone = $derived(all.people.filter((p) => p.out));
   const others = $derived(all.links.filter((l) => l.id !== link?.id));
+  const browsers = $derived(all.browsers ?? []);
   const who = (id) => all.people.find((p) => p.id === id);
 
   async function load() {
@@ -51,6 +52,7 @@
   const takeBack = (id) => set(async () => { await ask(`/people/links/${encodeURIComponent(id)}`, 'DELETE'); if (link?.id === id) link = null; });
   const rename = () => set(async () => { await ask('/people/me', 'PATCH', { name }); saved = true; });
   const takeOut = (p) => set(async () => { leaving = ''; await ask(`/people/${encodeURIComponent(p.id)}`, 'DELETE'); });
+  const signOutThere = (b) => set(() => ask(`/people/browsers/${encodeURIComponent(b.id)}`, 'DELETE'));
   const letBack = (p) => set(async () => {
     await ask(`/people/${encodeURIComponent(p.id)}/back`, 'POST', {});
     if (!company) await linkTo(p); // the ways in that they had are gone
@@ -125,6 +127,16 @@
   </div>
 {:else if me?.first && !company}
   <p><button class="btn primary" disabled={busy} onclick={() => makeLink()}>Let somebody in</button></p>
+{/if}
+
+{#if browsers.length}
+  <h3>Where you are signed in</h3>
+  <ul aria-label="Where you are signed in">
+    {#each browsers as b (b.id)}
+      <li><span class="who"><b>{b.what || 'A browser'}</b><span>{[b.me && 'This is the one that you use now', `Came in on ${until(b.since)}`, b.by && `with a link that ${b.by} has made`].filter(Boolean).join(' · ')}</span></span>
+        {#if !b.me}<button class="btn" disabled={busy} aria-label="Sign out in {b.what || 'this browser'}" onclick={() => signOutThere(b)}>Sign out there</button>{/if}</li>
+    {/each}
+  </ul>
 {/if}
 
 {#if others.length}

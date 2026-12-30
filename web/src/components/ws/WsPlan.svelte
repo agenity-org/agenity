@@ -52,6 +52,11 @@
   // The daemon says it until they have read it, on whatever device.
   async function hasReadIt() { try { await ask('/people/me', 'PATCH', { read: true }); } finally { await loadPeople().catch(() => {}); } }
 
+  // Another browser has come in as them. Each of their own says so, until it is read there.
+  const came = $derived((people().browsers ?? []).filter((b) => b.new));
+  const cameIn = (b) => `${b.what || 'A browser'} on ${new Date(b.since).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}${b.by ? `, with a link that ${b.by} has made` : ''}`;
+  async function itWasMe() { try { await ask('/people/me', 'PATCH', { browsers: true }); } finally { await loadPeople().catch(() => {}); } }
+
   function open(s) {
     lead = s.name;
     shown = $state.snapshot(s.plan);
@@ -77,6 +82,13 @@
   <div class="plan-line" role="status" data-testid="found-line">
     <span>You are the first who signed in here, so all from before is yours: the conversation with Agenity, the phones and the subscriptions. If that is wrong, tell whoever runs this Agenity before you go on.</span>
     <button type="button" onclick={hasReadIt}>I have read it</button>
+  </div>
+{/if}
+
+{#if came.length}
+  <div class="plan-line" role="status" data-testid="browser-line">
+    <span>Somebody has signed in here as you: {came.map(cameIn).join('; ')}. If that was not you, sign it out in the settings, under People.</span>
+    <button type="button" onclick={itWasMe}>It was me</button>
   </div>
 {/if}
 

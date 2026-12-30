@@ -5,6 +5,7 @@ import { paleTexts } from './contrast';
 import { menu, openSettings } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
+import { addAgent, sheet } from './start';
 
 const person = (id: string, name: string, more: object = {}) => ({ id, name, shown: name, first: false, me: false, out: false, seen: new Date().toISOString(), ...more });
 const list = (page: Page, name = 'Who is here') => page.getByRole('list', { name }).getByRole('listitem');
@@ -136,7 +137,7 @@ test.describe('what each of them sees', () => {
   const ada = person('p-1', 'Ada', { first: true, me: true, mail: 'ada@example.org' }), grace = person('p-2', 'Grace');
   test.beforeEach(async ({ page }) => {
     api = await standIn();
-    api.sessions = [agent('lead', { team: 'shop', plan: { goal: 'A shop', state: 'approved', by: 'p-2', at: '2026-03-10T12:30:00Z' } })];
+    api.sessions = [agent('lead', { team: 'shop', plan: { goal: 'A shop', state: 'approved', yes: true, by: 'p-2', at: '2026-03-10T12:30:00Z' } })];
     api.people = { how: 'link', me: ada, people: [ada, grace], links: [], address: '', found: false, token: true };
     page.on('pageerror', (e) => pageErrors.push(e.message));
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
@@ -147,7 +148,7 @@ test.describe('what each of them sees', () => {
   test('a message has the name of the other person, and one of mine has none', async ({ page }) => {
     const says = (id: string, body: string, more: object = {}) => ({ id, author: 'operator', body, created_at: at(9), delivered: ['lead'], ...more });
     api.messages = [says('a', 'Sell socks.'), says('b', 'And hats.', { by: 'Grace' }), says('c', 'Not hats.')];
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#chat');
     const messages = page.getByTestId('message');
     await expect(messages).toHaveText([/^You:\s+Sell socks\./, /^Grace\s+And hats\./, /^You:\s+Not hats\./]);
     await expect(messages.nth(1).locator('.by')).toBeVisible();
@@ -167,20 +168,162 @@ test.describe('what each of them sees', () => {
     await expect(yes).toContainText('You said yes to the plan on', { timeout: 6000 });
   });
 
-  test('a subscription says who has connected it', async ({ page }) => {
-    api.claude = [{ id: 'work', label: 'work' }, { id: 'hers', label: 'hers' }];
+  const entry = (page: Page, name: string) => page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
+  test('nobody can do anything with the subscription of somebody else', async ({ page }) => {
+    api.claude = [{ id: 'work', label: 'work' }, { id: 'home', label: 'home' }, { id: 'hers', label: 'hers', ended: true, agents: ['ben'] }];
+    api.vault = [{ id: 'k1', label: 'My key', provider: 'openrouter' }, { id: 'k2', label: 'Her key', provider: 'openrouter', owner: 'Grace' }];
     api.owners = { hers: 'Grace' };
+    api.lent = { work: ['shop'], hers: ['shop', 'blog'] };
+    api.rules = false;
+    api.people = { ...api.people, people: [{ ...ada, me: false }, person('p-3', 'Tim', { me: true })] };
     await page.goto(api.url + '/app/');
     await openSettings(page, 'Accounts');
-    const entries = page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem');
-    await expect(entries.filter({ hasText: 'hers' })).toContainText('connected by Grace');
-    await expect(entries.filter({ hasText: 'work' })).not.toContainText('connected by');
+    await expect(entry(page, 'hers')).toContainText('connected by Grace');
+    await expect(entry(page, 'hers')).toContainText('Only the work that Grace has ordered runs on it, and all work of the projects shop, blog.');
+    await expect(entry(page, 'Her key')).toContainText('connected by Grace');
+    for (const name of ['hers', 'Her key']) await expect(entry(page, name).locator('button, select, input'), `there is nothing to press on ${name}`).toHaveCount(0);
+    await expect(entry(page, 'work')).not.toContainText('connected by');
+    await expect(entry(page, 'work').getByRole('button')).toHaveText(['Sign in again', 'Take back from shop', 'Remove']);
+    await expect(entry(page, 'My key').getByRole('button')).toHaveText(['Remove']);
+    await expect(entry(page, 'home').getByRole('combobox')).toHaveCount(1);
+    await expect(page.getByText('Ada has chosen that for everybody here')).toBeVisible(); // it is her Agenity
+    await expect(page.getByTestId('setup-models').getByRole('checkbox')).toHaveCount(0);
+    expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
+
+    await entry(page, 'work').getByRole('button', { name: 'Take work back from shop' }).click();
+    await expect(page.getByText('work is not lent to shop any more.')).toBeVisible();
+    expect(api.lends).toEqual(['DELETE work shop']);
+    // What somebody has left who was taken out, the first person takes away. Nobody else could.
+    api.rules = true; api.left = ['hers']; api.lent = {};
+    await page.reload();
+    await openSettings(page, 'Accounts');
+    await expect(entry(page, 'hers')).toContainText('Grace is not here any more');
+    await expect(entry(page, 'hers').getByRole('button')).toHaveText(['Remove']);
+    await expect(page.getByTestId('setup-models').getByRole('checkbox')).toHaveCount(1);
+  });
+
+  test('who is alone here reads nothing of other people at the subscriptions', async ({ page }) => {
+    api.people = { how: 'alone', people: [ada], me: ada };
+    api.claude = [{ id: 'work', label: 'work' }, { id: 'home', label: 'home' }];
+    api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
+    await page.goto(api.url + '/app/#project');
+    await expect(page.getByTestId('project-page')).toContainText('A shop');
+    await expect(page.getByTestId('lent')).toHaveCount(0);
+    await openSettings(page, 'Accounts');
+    await expect(entry(page, 'work')).toBeVisible();
+    await expect(page.getByTestId('setup-models')).not.toContainText(/lend|lent|same person/);
+  });
+
+  test('somebody lends their subscription to a project, and takes it back', async ({ page }) => {
+    api.claude = [{ id: 'work', label: 'work' }, { id: 'hers', label: 'hers' }];
+    api.owners = { hers: 'Grace' };
+    api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
+    await page.goto(api.url + '/app/#project');
+    const lent = page.getByTestId('lent');
+    await expect(lent).toContainText('Each piece of work runs on a subscription of the person who has ordered it.');
+    await lent.getByRole('button', { name: 'Lend one of yours to this project' }).click();
+    await expect(lent).toContainText('All work of shop may run on it then, whoever has ordered it.');
+    await lent.getByRole('button', { name: 'Keep it to myself' }).click();
+    expect(api.lends).toEqual([]);
+    await lent.getByRole('button', { name: 'Lend one of yours to this project' }).click();
+    await lent.getByRole('button', { name: 'Lend work' }).click();
+    await expect(lent.getByRole('listitem')).toHaveText(/work lent by you/);
+    await expect(lent.getByRole('status')).toHaveText('work is lent to shop.');
+    await expect(lent.getByRole('button', { name: 'Lend one of yours' }), 'there is no other one').toHaveCount(0);
+    expect(await paleTexts(page, '[data-testid="lent"]')).toEqual([]);
+    await lent.getByRole('button', { name: 'Take work back' }).click();
+    await expect(lent.getByRole('listitem')).toHaveCount(0);
+    expect(api.lends).toEqual(['PUT work shop', 'DELETE work shop']);
+    // Grace lends hers: everybody sees that, and only she takes it back.
+    api.lent = { hers: ['shop'] };
+    await page.reload();
+    await expect(lent.getByRole('listitem')).toHaveText(/^hers lent by Grace\s*$/);
+    await expect(lent.getByRole('listitem').getByRole('button')).toHaveCount(0);
+  });
+
+  test('one more agent runs on mine, or on what was lent to its project', async ({ page }) => {
+    api.sessions[0] = { ...api.sessions[0], repo_url: 'https://git.example/shop.git', cwd: '/work/shop' };
+    api.claude = [{ id: 'hers', label: 'hers' }, { id: 'other', label: 'other' }, { id: 'work', label: 'work' }];
+    api.owners = { hers: 'Grace', other: 'Grace' };
+    api.lent = { hers: ['shop'] };
+    await page.goto(api.url + '/app/#agents');
+    await addAgent(page, 'shop');
+    await sheet(page).getByRole('button', { name: 'Change the program and the model' }).click();
+    const accounts = sheet(page).getByLabel('Account for this agent').locator('option');
+    await expect(accounts.filter({ hasText: 'work' })).toHaveCount(1);
+    await expect(accounts.filter({ hasText: 'hers' })).toHaveCount(1);
+    await expect(accounts.filter({ hasText: 'other' }), 'she has not lent it').toHaveCount(0);
+  });
+
+  test('a question to somebody else is one line, and a phone of theirs reads no more of it', async ({ page }) => {
+    const says = (id: string, body: string, more: object = {}) => ({ id, author: 'lead', body, created_at: at(9), ...more });
+    api.messages = [says('a', 'The menu is online.'), says('b', 'A question to Grace. Nobody else reads it.', { kind: 'theirs' })];
+    await page.goto(api.url + '/app/#chat');
+    const line = page.getByTestId('conversation').getByText('A question to Grace. Nobody else reads it.');
+    await expect(line).toBeVisible();
+    await expect(page.getByTestId('message')).toHaveCount(1);
+    await page.getByRole('tablist').getByText('Team room').click();
+    await expect(page.getByTestId('shift-line')).toHaveText('A question to Grace. Nobody else reads it.');
+  });
+
+  test('another browser has come in as me', async ({ page }) => {
+    const b = (id: string, what: string, more: object = {}) => ({ id, what, since: at(60), seen: at(1), ...more });
+    api.people.browsers = [b('two', 'Chrome on Windows', { by: 'Ada', new: true, since: at(3) }), b('one', 'Firefox on Linux', { me: true })];
+    api.people.people = [person('p-1', 'Ada', { first: true }), person('p-2', 'Grace', { me: true })];
+    api.people.me = api.people.people[1];
+    await page.goto(api.url + '/app/');
+    const line = page.getByTestId('browser-line');
+    await expect(line).toContainText('Somebody has signed in here as you: Chrome on Windows on');
+    await expect(line).toContainText('with a link that Ada has made');
+    expect(await paleTexts(page, '[data-testid="browser-line"]')).toEqual([]);
+    await openSettings(page, 'People');
+    const here = list(page, 'Where you are signed in');
+    await expect(here).toHaveText([/^Chrome on Windows.*with a link that Ada has made\s+Sign out there$/, /^Firefox on Linux\s*This is the one that you use now · Came in on [^·]*$/]);
+    await here.first().getByRole('button', { name: 'Sign out in Chrome on Windows' }).click();
+    await expect(here).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(line).toHaveCount(0);
+    api.people.browsers.unshift(b('three', 'Safari on an iPhone', { new: true, since: at(1) }));
+    await page.reload();
+    await expect(line).not.toContainText('with a link');
+    await line.getByRole('button', { name: 'It was me' }).click();
+    await expect(line).toHaveCount(0);
+  });
+
+  test('Agenity says to somebody without a subscription what they need', async ({ page }) => {
+    api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one in the settings, under Accounts, and I answer what you have written.' };
+    await page.goto(api.url + '/app/#chat');
+    await page.getByRole('button', { name: /Agenity.*cannot answer now/ }).click();
+    await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one in the settings, under Accounts');
+  });
+
+  const NOBODY = 'This Agenity was used before, and nobody has said yet whose it is. So it lets nobody in. Whoever runs it has to set AGENITY_FIRST_PERSON to the address of that person, or to the name that the sign-in service of your company has for them, and start it again.';
+  for (const theme of ['light', 'dark'] as const) test(`a closed door says why, shows nothing of before, and opens by itself (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('chepherd-theme', t), theme);
+    api.auth = 'oidc';
+    api.messages = [{ id: 'a', author: 'operator', body: 'My secret plan.', created_at: at(9), delivered: ['lead'] }];
+    await page.goto(api.url + '/app/#chat');
+    await expect(page.getByTestId('conversation')).toContainText('My secret plan.');
+    api.closed = { error: 'You were taken out of this Agenity. The person who runs it can let you in again.', out: true };
+    const door = page.getByTestId('closed');
+    await expect(door.getByRole('heading')).toHaveText('You are not in this Agenity any more', { timeout: 8000 });
+    await expect(door.getByRole('alert')).toContainText('can let you in again');
+    await expect(page.locator('body')).not.toContainText('My secret plan.');
+    api.closed = { error: NOBODY, out: false };
+    await page.reload();
+    await expect(door.getByRole('heading')).toHaveText('Nobody has said yet whose Agenity this is');
+    await expect(door.getByRole('alert')).toContainText('AGENITY_FIRST_PERSON');
+    await expect(page.locator('body')).not.toContainText('My secret plan.');
+    expect(await paleTexts(page, '[data-testid="closed"]')).toEqual([]);
+    expect((await door.getByRole('button', { name: 'Load again' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    api.closed = null;
+    await expect(page.getByTestId('conversation')).toContainText('My secret plan.', { timeout: 8000 });
   });
 
   test('where a company signs people in, the page asks for nothing and makes no links', async ({ page }) => {
     api.auth = 'oidc';
     api.people = { ...api.people, how: 'company', found: true, token: false };
-    await page.goto(api.url + '/app/');
+    await page.goto(api.url + '/app/#chat');
     const found = page.getByTestId('found-line');
     await expect(found).toContainText('all from before is yours');
     expect(api.tokens, 'the page has no token there').toEqual([]);
@@ -201,6 +344,27 @@ test.describe('what each of them sees', () => {
 
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    test('the closed door, the subscriptions and what is lent fit', async ({ page }) => {
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      const long = 'grace.with.a.long.address@example.org';
+      api.claude = [{ id: 'work', label: 'work' }, { id: 'hers', label: long }];
+      api.owners = { hers: 'Grace' };
+      api.lent = { work: ['shop'], hers: ['shop'] };
+      api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
+      await page.goto(api.url + '/app/#project');
+      const lent = page.getByTestId('lent');
+      await expect(lent.getByRole('listitem')).toHaveCount(2);
+      expect(await fits()).toBe(true);
+      for (const button of await lent.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await openSettings(page, 'Accounts');
+      await expect(entry(page, long.replaceAll('.', '\\.'))).toBeVisible();
+      expect(await fits()).toBe(true);
+      api.closed = { error: NOBODY, out: false };
+      await page.reload();
+      await expect(page.getByTestId('closed')).toBeVisible();
+      expect(await fits()).toBe(true);
+    });
+
     test('the list of people fits', async ({ page }) => {
       api.people.people = [ada, person('p-2', 'Grace with quite a long name that she wants the others to see', { mail: 'grace.with.a.long.address@example.org' })];
       await page.goto(api.url + '/app/');

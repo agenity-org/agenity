@@ -3,7 +3,7 @@
 // sign-in of a "company". The daemon says all of it; nothing of it is kept in this browser.
 import { ask } from './setup.js';
 
-const NOBODY = { how: '', me: null, people: [], links: [], address: '', found: false, token: false };
+const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false };
 let all = $state.raw(NOBODY);
 
 export const people = () => all;

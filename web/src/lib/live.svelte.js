@@ -6,7 +6,7 @@ import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
 import { ticketNews } from './home.svelte.js';
 import { setItself } from './itself.svelte.js';
-import { clearLink, forgetPeople, linkHere, loadPeople, people } from './people.svelte.js';
+import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
 
@@ -23,6 +23,7 @@ let takesToken = $state(null);
 let waits = $state(''); // why the page has not begun yet
 let needLogin = $state(false), loginError = $state('');
 let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
+let closed = $state.raw(null); // { why, out }: the daemon itself does not let this person in
 let refused = $state(''); // what to do when a gate in front refuses, in the middle
 let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
 // Two questions in a row without an answer: then what the page shows is no longer known.
@@ -43,7 +44,7 @@ export const live = {
   get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
   get memoryLow() { return memoryLow; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
-  get comesIn() { return comesIn; },
+  get comesIn() { return comesIn; }, get closed() { return closed; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
   /** Nobody is there, and it is not only for a moment. */
   get none() { return none; },
@@ -75,8 +76,9 @@ export async function refresh() {
     };
     const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
     misses = 0; answered = Date.now();
-    if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
-      refused = '';
+    if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
+      if (closed) loadPeople().catch(() => {});
+      refused = ''; closed = null;
       rebuilds += 1;
       startEventStream();
     }
@@ -107,8 +109,14 @@ export async function refresh() {
     misses = 0;
     if (tok !== getToken()) return;
     if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
-    refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
+    const no = e.status === 403 ? await e.json?.().catch(() => null) : null;
     stopEventStream();
+    if (no?.closed) { // it says why, and nothing of before stays on the page
+      closed = { why: no.error, out: !!no.out };
+      forgetPeople(); forgetChats(); sessions = []; teams = []; memberships = []; events = [];
+      return;
+    }
+    refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
   } finally { clearTimeout(timer); }
 }
 
@@ -122,7 +130,7 @@ function startEventStream() {
   // No-op while signed out: a queued retry must NOT revive the stream after
   // sign-out/unmount (its `if (evStream) return` guard is null then, so it
   // would re-open and reflood). needLogin / no-token short-circuits that.
-  if (needLogin || refused || !signedIn()) return;
+  if (needLogin || refused || closed || !signedIn()) return;
   if (evStream) return;
   const tok = getToken();
   const q = tok ? '?token=' + encodeURIComponent(tok) : '';
@@ -152,17 +160,20 @@ function startEventStream() {
 // token login starts the polling without a hard reload. Idempotent.
 let pollIv = null;
 let endChats = () => {};
+let endPeople = null;
 function startLiveLoop() {
   if (pollIv) return;
   refresh();
   startEventStream();
   endChats = watchChats();
   loadPeople().catch(() => {}); // the settings say why
+  endPeople = setInterval(() => { if (tellsApart()) loadPeople().catch(() => {}); }, 60_000); // somebody comes, or a browser of mine
   pollIv = setInterval(refresh, 2500);
 }
 function stopLiveLoop() {
   if (pollIv) { clearInterval(pollIv); pollIv = null; }
   endChats();
+  clearInterval(endPeople);
   stopEventStream();
 }
 function stopEventStream() {

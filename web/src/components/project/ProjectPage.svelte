@@ -7,6 +7,7 @@
     onpickagent(name) show this agent
 -->
 <script>
+  import Lent from './Lent.svelte';
   import Raci from './Raci.svelte';
   import Hero from '../state/Hero.svelte';
   import Charts from './Charts.svelte';
@@ -123,6 +124,7 @@
             <div><dt>Agents at work</dt><dd>{busy} of {who.who.length - 1}</dd></div>
             <div><dt>Paid so far</dt><dd>{c ? `$${c.paid.toFixed(2)}` : '…'}</dd></div>
           </dl>
+          {#if several()}{#key team}<Lent {team} />{/key}{/if}
           {#if undone}<p class="undone">{undone}</p>{/if}
           {#if works.length}
             <h3>{w.inWorkNow}</h3>

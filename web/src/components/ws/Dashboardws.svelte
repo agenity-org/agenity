@@ -19,6 +19,7 @@
   import WsTopLine from './WsTopLine.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsComeIn from './WsComeIn.svelte';
+  import WsClosed from './WsClosed.svelte';
   import WsAloud from './WsAloud.svelte';
   import WsItself from './WsItself.svelte';
   import WsItselfModel from './WsItselfModel.svelte';
@@ -301,6 +302,8 @@
     </div>
   {:else if live.comesIn}
     <WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
+  {:else if live.closed}
+    <WsClosed {...live.closed} />
   {:else if live.needLogin}
     <div class="login">
       <div class="login-card">
