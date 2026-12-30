@@ -698,6 +698,7 @@ const (
 var (
 	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, in the settings under Accounts")
 	errItsOwnIsGone = errors.New("its subscription was only for what a person starts on it, and is not here any more. It gets no other one by itself. Start it to give it another one")
+	errGetsNoOther  = errors.New("it gets no other one by itself. Start it to give it another one")
 )
 
 // accountAboveLocked is the account of the nearest agent above spec that has one. An agent of

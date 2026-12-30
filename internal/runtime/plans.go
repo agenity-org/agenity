@@ -130,9 +130,13 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 	}
 	if source.Plan.Alone { // who starts it says on which one, and else it is the first: a full one is no reason for the next
 		r.mu.Lock()
-		one := cmp.Or(spec.storedAccount(), r.accountAboveLocked(spec, signerFor(spec.AgentSlug)))
+		had := spec.storedAccount()
+		one := cmp.Or(had, r.accountAboveLocked(spec, signerFor(spec.AgentSlug)))
 		r.mu.Unlock()
 		if !slices.ContainsFunc(all, func(s room) bool { return s.id == one }) {
+			if had != "" && spec.desired != nil && !spec.asked {
+				return fmt.Errorf("its %s is not here any more, and %w", source.Name, errGetsNoOther)
+			}
 			one = r.planAccountsOf(source.ID)[0].ID
 		}
 		all = slices.DeleteFunc(all, func(s room) bool { return s.id != one })
@@ -237,13 +241,20 @@ func ableOn(p register.Program, s register.Provider, lead, told bool) worker {
 // moveTo puts n on the subscription of a room, in the place of d on one of the maker from. At
 // another maker it gets the program and the model that it had there before, else those that fit
 // its work, and with its start its skills in the size for that model (skill_fit.go).
-func (n *desired) moveTo(to room, d *desired, from string, lead bool) {
+func (n *desired) moveTo(to room, d *desired, was room, lead bool) {
+	from := was.maker
 	n.spec.ClaudeTokenID, n.spec.ClaudeAccount = "", to.id
 	if to.maker != "" {
 		n.spec.ClaudeTokenID = to.id
 	}
 	if d.took != nil {
-		n.took.Had = maps.Clone(d.took.Had)
+		n.took.Had, n.took.Stays = maps.Clone(d.took.Had), maps.Clone(d.took.Stays)
+	}
+	if was.alone {
+		if n.took.Stays == nil {
+			n.took.Stays = map[string]string{}
+		}
+		n.took.Stays[from] = was.id
 	}
 	if to.maker == from && (from != "" || register.IsClaude(d.spec.AgentSlug)) || to.id == "" {
 		return

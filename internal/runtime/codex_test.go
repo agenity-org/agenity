@@ -235,7 +235,7 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 			all[i].closed = true
 		}
 	}
-	if next := h.r.next(all, one, true); next != "" {
+	if next := h.r.next(all, one, true, nil); next != "" {
 		t.Errorf("the lead would go on on %s", next)
 	}
 	write(t, filepath.Join(place, "used-bob@example.org"), "97")
@@ -246,6 +246,27 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 	}
 	if h.r.subscription(two).Agents != nil {
 		t.Errorf("agents came to the second one: %+v", h.r.subscription(two))
+	}
+	// Claude is full before the first one is fresh again, and the work was on that one.
+	all = h.r.rooms(h.now)
+	for i := range all {
+		all[i].closed = all[i].id == one
+	}
+	for _, name := range []string{"lead", "helper"} {
+		if next := h.r.next(all, "work", name == "lead", h.one(name).took); next != "" {
+			t.Errorf("over Claude the %s would get to %s", name, next)
+		}
+	}
+	if next := h.r.next(all, "work", true, nil); next != "" {
+		t.Errorf("work that was on none of them gets the second one, because the first one is full: %s", next)
+	}
+	all = h.r.rooms(h.now)
+	for i := range all {
+		all[i].closed, all[i].used = false, 1
+	}
+	past := &took{Stays: map[string]string{"chatgpt": two}} // a person had started it there
+	if next := h.r.next(all, "work", true, past); next != two {
+		t.Errorf("work of the second one comes back to %q", next)
 	}
 
 	// A new agent does not get the second one either, but one that a person puts there stays.
@@ -258,6 +279,38 @@ func TestChatGPTTakesPartInTheShifts(t *testing.T) {
 	h.start(h.r, SpawnSpec{Name: "there", Team: "crew", AgentSlug: "codex", ByPerson: true, ClaudeTokenID: two})
 	if h.one("free").spec.ClaudeAccount != one || h.one("there").spec.ClaudeAccount != two {
 		t.Errorf("they run on %s and %s", h.one("free").spec.ClaudeAccount, h.one("there").spec.ClaudeAccount)
+	}
+
+	// Its account is removed while it is stopped. By itself it gets no other one, and a person hears of it.
+	if err := h.r.StopAndKeep("operator", "there"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.r.RemoveClaudeAccount(two); err != nil {
+		t.Fatal(err)
+	}
+	there := h.one("there")
+	spec := there.spec
+	spec.desired = &there
+	if err := h.r.choosePlan(&spec); !errors.Is(err, errGetsNoOther) {
+		t.Errorf("it goes on by itself on %s: %v", spec.plan, err)
+	}
+	info, err := h.r.Start("there")
+	if err != nil || info.ClaudeAccount != one || !strings.Contains(info.Note, "is not here any more") {
+		t.Errorf("a person starts it: %+v, %v", info, err)
+	}
+}
+
+// Codex looks for the entry of a folder under its real path, and asks when there is none.
+func TestCodexFindsTheEntryOfItsFolder(t *testing.T) {
+	real, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	real, _ = filepath.EvalSymlinks(real)
+	for _, cwd := range []string{real, real + "/", link} {
+		if got := codexSettings(cwd, nil); strings.Count(got, "[projects."+inTOML(real)+"]\ntrust_level = \"untrusted\"") != 1 {
+			t.Errorf("%s: %s", cwd, got)
+		}
 	}
 }
 
