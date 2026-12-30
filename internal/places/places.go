@@ -73,6 +73,11 @@ type Order struct {
 	// SignIn is the account whose folder with the sign-in the program gets, at SignInAt. Only a
 	// place that has these folders itself takes it. It is the name of a folder and no secret.
 	SignIn string `json:"sign_in,omitempty"`
+	// Job: it begins, ends by itself and has a result, as a round of checks does. It has the image
+	// of agents and nothing else of an agent. A place that does not know jobs refuses it.
+	Job bool `json:"job,omitempty"`
+	// DiskMiB is how much a job may write.
+	DiskMiB int `json:"disk_mib,omitempty"`
 }
 
 // SignInAt is where a program finds the folder of Order.SignIn.
@@ -199,6 +204,8 @@ func (o Order) check() error {
 		return bad("stays", "A program stays, or it has a time after which it ends.")
 	case o.SignIn != "" && !IsSignIn(o.SignIn):
 		return bad("sign_in", "This is no account.")
+	case o.Job && (o.Stays || o.SignIn != "" || o.Port > 0 || o.Image != "" || o.DiskMiB < 1):
+		return bad("job", "A job ends by itself, may write so much and no more, and has no port, no sign-in and no image of its own.")
 	case !slices.Contains(levels, o.Level.or()):
 		return bad("level", fmt.Sprintf("Nobody knows the level %q.", o.Level))
 	}
