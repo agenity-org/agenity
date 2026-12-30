@@ -1,6 +1,7 @@
 """The system and the tools of the workspace image are an image of their own, so that a new version of Agenity costs
 whoever fetches it only the program. That base changes when the lower part of the recipe does, or BASE_OF in the workflow
-(for the updates of the system).
+(for the updates of the system). What stands there between "# own layer: <name>" and "# end of the layer" is built upon it,
+as a base of its own, so that a new part costs only itself.
 
 base.py use <Containerfile>      finds the base in the registry, or makes it; the recipe then begins FROM it
 base.py cost <image> <before>    what <image> brings to a place that has <before>
@@ -8,6 +9,7 @@ base.py cost <image> <before>    what <image> brings to a place that has <before
 Environment: IMAGE (the package), BASE_OF, CLAUDE (its version), SEED (optional: an image whose lower layers become the base)."""
 import hashlib, json, os, re, shutil, subprocess, sys
 
+OWN = re.compile(r'(?s)# own layer: ([a-z]+)\n.*?# end of the layer\n')
 FIRST, NEXT, LAST = 'FROM ubuntu:22.04\n', 'COPY --from=go-builder  /usr/local/bin/chepherd', 'useradd -m -u 1000'
 
 def run(*a, may_fail=False):
@@ -44,18 +46,27 @@ def cut(seed, tag):
     run('skopeo', 'copy', '-q', '--preserve-digests', 'dir:' + d, 'docker://' + tag); shutil.rmtree(d)
     print(f'the base is {n} layers of the seed')
 
+def there(tag, recipe, text, seed=None):
+    """the digest of the image under tag, which is made from text when it is not there"""
+    if not run('skopeo', 'inspect', '--raw', 'docker://' + tag, may_fail=True):
+        if seed: cut(seed, tag)
+        else:
+            open('Containerfile.base', 'w').write(text); print('built:', tag.split(':')[-1])
+            run('docker', 'build', '-q', '-t', tag, '-f', 'Containerfile.base', os.path.dirname(recipe) or '.'); run('docker', 'push', '-q', tag)
+    run('docker', 'pull', '-q', tag); digest = json.loads(run('docker', 'image', 'inspect', tag))[0]['RepoDigests'][0].split('@')[1]
+    print('base:', tag.split(':')[-1], 'is', digest)
+    return digest
+
 def use(recipe):
     image, s = os.environ['IMAGE'], open(recipe).read()
     assert s.count(FIRST) == 1 and s.count(NEXT) == 1, 'the platform changed the recipe: look by hand'
     i, j = s.index(FIRST), s.index(NEXT); low, n = re.subn(r'(?m)^(ARG CLAUDE_CODE_VERSION=).*$', r'\g<1>' + os.environ['CLAUDE'], s[i:j]); assert n == 1
-    tag = f"{image}:openova-base-{os.environ['BASE_OF']}-{hashlib.sha256(low.encode()).hexdigest()[:12]}"
-    if not run('skopeo', 'inspect', '--raw', 'docker://' + tag, may_fail=True):
-        if os.environ.get('SEED'): cut(os.environ['SEED'], tag)
-        else:
-            open('Containerfile.base', 'w').write(low); print('a new base is built')
-            run('docker', 'build', '-q', '-t', tag, '-f', 'Containerfile.base', os.path.dirname(recipe) or '.'); run('docker', 'push', '-q', tag)
-    run('docker', 'pull', '-q', tag); digest = json.loads(run('docker', 'image', 'inspect', tag))[0]['RepoDigests'][0].split('@')[1]
-    open(recipe, 'w').write(f'{s[:i]}FROM {image}@{digest}\n\n{s[j:]}'); print('base:', tag.split(':')[-1], 'is', digest)
+    own, low = [(m[1], m[0]) for m in OWN.finditer(low)], OWN.sub('', low)
+    of = lambda kind, text: f"{image}:openova-{kind}-{os.environ['BASE_OF']}-{hashlib.sha256(text.encode()).hexdigest()[:12]}"
+    digest = there(of('base', low), recipe, low, os.environ.get('SEED'))
+    for name, part in own:
+        text = f'FROM {image}@{digest}\n{part}'; digest = there(of(name, text), recipe, text)
+    open(recipe, 'w').write(f'{s[:i]}FROM {image}@{digest}\n\n{s[j:]}')
 
 def cost(new, before):
     mib = lambda layers: f'{sum(x["size"] for x in layers) / 2**20:.0f} MiB in {len(layers)} layers'
