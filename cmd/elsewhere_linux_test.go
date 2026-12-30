@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -29,6 +30,8 @@ const asContainer, asFirst = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS"
 
 func TestMain(m *testing.M) {
 	switch {
+	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go
+		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stderr))
 	case len(os.Args) == 2 && os.Args[1] == runtime.GitLoginCommand:
 		if err := Execute(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

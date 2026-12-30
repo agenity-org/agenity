@@ -3,8 +3,6 @@ package delivery
 import (
 	"context"
 	"fmt"
-	"os"
-	"time"
 )
 
 // Server is the Git server of a repository, as far as this package needs it.
@@ -37,15 +35,6 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 		return 0, err
 	}
 	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), linePoints)
-}
-
-// FirstTicket is firstTicket for somebody who waits for it, but not long.
-func FirstTicket(ctx context.Context, at Server, repo string) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if _, err := firstTicket(ctx, at, repo); err != nil {
-		fmt.Fprintf(os.Stderr, "delivery: a new project has no first ticket: %v\n", err)
-	}
 }
 
 func isGitLab(server string) bool { return len(server) >= 6 && server[:6] == "GitLab" }

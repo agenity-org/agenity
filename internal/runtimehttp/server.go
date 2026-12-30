@@ -109,6 +109,8 @@ type Server struct {
 	// review catch).
 	HubURL string
 
+	// Rounds are the checks after each push, nil when they are off.
+	Rounds Rounds
 	// NewProject is told the address of each repository that Agenity has made, before an agent
 	// works there: it gets its first ticket (internal/delivery). Nil for none.
 	NewProject func(ctx context.Context, address string)
@@ -340,6 +342,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.rt.Choices()) })
+	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
+	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
