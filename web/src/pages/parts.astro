@@ -1,0 +1,11 @@
+---
+// /parts/: every part of the page in every state, for whoever builds a view (docs/adr/0034).
+import Look from '../layouts/Look.astro';
+import Parts from '../parts/Parts.svelte';
+import { dir, lang } from '../words/index.js';
+---
+<!DOCTYPE html>
+<html lang={lang} dir={dir}>
+  <head><Look title="Agenity, its parts" /><meta name="robots" content="noindex" /></head>
+  <body><Parts client:load /></body>
+</html>

@@ -1,0 +1,7 @@
+archivo-latin.woff2 and archivo-latin-ext.woff2 are Archivo, by The Archivo Project Authors
+(https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License 1.1, see LICENSE. They are
+the files archivo-latin-wght-normal.woff2 and archivo-latin-ext-wght-normal.woff2 of the package
+@fontsource-variable/archivo 6.0.2, unchanged:
+
+sha256 fe06a07fa5d6ad1ab36d05f53a9eea94ef00b4f8e936a56e8f8e1556c00e6c31 archivo-latin.woff2
+sha256 2e37a3f0fcd60c4007cd9bd5ed8ab5383e118d54335e0822fd8931f1941861d2 archivo-latin-ext.woff2
