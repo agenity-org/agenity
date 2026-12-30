@@ -27,7 +27,13 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, stateD
 		self = os.Args[0]
 	}
 	dir := filepath.Join(stateDir, "rounds")
+	boxes, noBox := rt.Boxes()
+	var computer delivery.Computer
+	if boxes != nil {
+		computer = boxes
+	}
 	r, err := delivery.New(delivery.Options{
+		Computer: computer, NoComputer: noBox,
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt},
 		Ports: func() []int { return portsHere(append(slices.Clone(listens), rt.BuiltInGit())...) },

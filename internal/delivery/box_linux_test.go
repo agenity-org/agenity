@@ -14,12 +14,20 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places/podmantest"
 )
 
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
-		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stderr))
+		os.Exit(ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == holdsABox {
+		os.Exit(holdABox())
+	}
+	if len(os.Args) > 1 && os.Args[1] == podmantest.Command {
+		os.Exit(podmantest.Main(os.Args[2:]))
 	}
 	os.Exit(m.Run())
 }
@@ -41,8 +49,8 @@ func boxed(t *testing.T, ctx context.Context, own, script string, more func(*Spe
 	if more != nil {
 		more(&spec)
 	}
-	code, err := runBox(ctx, self(t), spec, &out)
-	return out.String(), code, err
+	e, err := runBox(ctx, self(t), spec, &out)
+	return out.String(), e.Code, err
 }
 
 func TestABoxHidesWhatIsNotItsOwn(t *testing.T) {
@@ -191,6 +199,26 @@ func TestNothingOfABoxStays(t *testing.T) {
 			t.Errorf("it waited %s for what was left behind", d)
 		}
 		goesAway(t, pidIn(t, filepath.Join(own, "pid")))
+	})
+	// A box may have 2,048 (places.jobPids), and a check that starts as many as it can leaves them all.
+	t.Run("almost as many as a box can have", func(t *testing.T) {
+		var over time.Time
+		many := "i=0; while [ $i -lt 1800 ]; do sleep 300 >/dev/null 2>&1 & i=$((i+1)); done\ntouch over\nexit 3"
+		own := t.TempDir()
+		_, code, err := boxed(t, t.Context(), own, many, nil)
+		if is, e := os.Stat(filepath.Join(own, "over")); e != nil {
+			t.Fatal(e)
+		} else {
+			over = is.ModTime()
+		}
+		if err != nil || code != 3 {
+			t.Errorf("exit %d, %v", code, err)
+		}
+		d := time.Since(over)
+		t.Logf("what it left behind was gone after %s", d)
+		if d > 5*time.Second {
+			t.Errorf("it took %s to end what was left behind", d)
+		}
 	})
 	t.Run("at the limit", func(t *testing.T) {
 		own := t.TempDir()

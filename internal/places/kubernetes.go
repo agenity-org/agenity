@@ -2,6 +2,7 @@ package places
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,6 +43,8 @@ func (k *Kubernetes) Offers(ctx context.Context, o Order) error {
 // would be gone without a word, and the program runs where it should not.
 func OnKubernetes(o Order) error {
 	switch {
+	case o.Job:
+		return &Refusal{Code: NotPossible, Field: "job", Message: "Agenity cannot run checks on Kubernetes yet."}
 	case o.CardMemoryMiB > 0:
 		return &Refusal{Code: NotPossible, Field: "card_memory_mib", Message: fmt.Sprintf(
 			"This program needs a graphics card with %d MB of memory, and Agenity gives a program on Kubernetes processors, memory and disk space, but no graphics card.", o.CardMemoryMiB)}
@@ -53,7 +56,7 @@ func OnKubernetes(o Order) error {
 }
 
 func (k *Kubernetes) Start(ctx context.Context, o Order) (s Status, err error) {
-	if err := o.check(); err != nil {
+	if err := cmp.Or(o.check(), OnKubernetes(o)); err != nil { // the program there can be older and not know what it leaves out
 		return s, err
 	}
 	return s, k.ask(ctx, http.MethodPost, "", o, &s)

@@ -18,14 +18,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // A round runs the commands of a project on what an agent has pushed, on the merge with the main
 // branch, and says at the Git server, at the ticket and to that agent what came out.
 //
-// Patterns: one consumer of a queue that lies on the disk; at least once for the run of a round
-// (it changes nothing outside, so a second time does no harm), at most once for the message to an
-// agent. docs/adr/0030.
+// Patterns: one consumer of a queue that lies on the disk, which starts as many rounds at once as
+// have room; at least once for the run of a round (it changes nothing outside, so a second time does
+// no harm), at most once for the message to an agent. docs/adr/0030 and 0039.
 
 // How a round stands.
 const (
@@ -61,6 +63,35 @@ type Round struct {
 	Tries int      `json:"tries,omitempty"`
 	Last  []string `json:"last,omitempty"` // lines of the log
 	Told  bool     `json:"told,omitempty"` // to its agent, the ticket and the Git server
+
+	// Where is one sentence: where it ran and why there.
+	Where string `json:"where,omitempty"`
+	// Took are its steps, in their order.
+	Took []Took `json:"took,omitempty"`
+	// Limit ended it: "time", "memory", "disk", or "full" for the disk of the computer.
+	Limit string `json:"limit,omitempty"`
+	// Refused are the hosts that it wanted and that a box does not reach.
+	Refused []string `json:"refused,omitempty"`
+	// Excused: it was tried again once, because it might not be to blame.
+	Excused bool `json:"excused,omitempty"`
+
+	// Waiting is there while it waits, and is not kept.
+	Waiting *Waiting `json:"waiting,omitempty"`
+}
+
+// Took is how long a step took.
+type Took struct {
+	Step    string  `json:"step"`
+	Seconds float64 `json:"seconds"`
+}
+
+// Waiting is what a round waits for.
+type Waiting struct {
+	Before int    `json:"before"`        // so many go first
+	Why    string `json:"why,omitempty"` // a sentence
+	// Soon is in how many seconds it begins, by how long the last ones of those projects took. It is
+	// not there where that is not known.
+	Soon *int `json:"soon,omitempty"`
 }
 
 // Ticket is the one that a round is most about, 0 for none.
@@ -82,9 +113,11 @@ type project struct {
 	Main   string            `json:"main,omitempty"`   // the name of the main one
 	Stands bool              `json:"stands,omitempty"` // a round was green once
 	Mute   string            `json:"mute,omitempty"`   // why no status stands at the commits
+	Stock  string            `json:"stock,omitempty"`  // of what its stock is, see stock.go
 }
 
 type kept struct {
+	Settings Settings            `json:"settings"`
 	Next     int                 `json:"next"`
 	Rounds   []*Round            `json:"rounds"`
 	Projects map[string]*project `json:"projects"`
@@ -153,21 +186,33 @@ type Options struct {
 	Limit time.Duration
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
+	// Computer gives each round a container of its own, nil where nothing can.
+	Computer Computer
+	// NoComputer says why there is none, after "because".
+	NoComputer string
 }
 
-// Rounds are those of an installation: a queue, and one of them runs.
+// Rounds are those of an installation: a queue, and some of them run.
 type Rounds struct {
 	Options
+	boxes   *boxes
+	reaches func(ctx context.Context) bool // tests change it
 
 	mu      sync.Mutex
 	kept    kept
-	running string // the ID
-	stop    context.CancelCauseFunc
+	running map[string]context.CancelCauseFunc // by the ID
+	stock   map[string]context.CancelCauseFunc // the stocks that are made now, by the repository
+	due     map[string]bool                    // repositories whose stock may be old
 	work    chan struct{}
 	looks   sync.Map   // repository → *looking
 	fetches sync.Mutex // one at a time writes into a mirror
 	waits   map[string]time.Time
-	noWalls string
+	why     map[string]string // a round waits for a reason of its own
+	full    string            // why no other round begins now
+
+	place   Where
+	placed  time.Time
+	placing bool
 }
 
 // looking lets one at a time look at a repository.
@@ -188,8 +233,15 @@ var (
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
-	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}}
+	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]string{}, reaches: lookOutside,
+		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]bool{}}
 	r.kept.Projects = map[string]*project{}
+	if r.Computer != nil {
+		var err error
+		if r.boxes, err = newBoxes(); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -317,9 +369,11 @@ func (r *Rounds) Run(ctx context.Context) {
 		}
 	})
 	both.Go(func() {
+		r.clean(ctx)
 		for {
 			r.tellAll(ctx)
-			if r.take(ctx) {
+			if run := r.next(ctx); run != nil {
+				both.Go(func() { run(); r.wake() })
 				continue
 			}
 			select {
@@ -331,6 +385,17 @@ func (r *Rounds) Run(ctx context.Context) {
 		}
 	})
 	both.Wait()
+}
+
+// clean removes what an earlier Agenity has left when it was ended in the middle of a round.
+func (r *Rounds) clean(ctx context.Context) {
+	left, _ := filepath.Glob(filepath.Join(r.Dir, "*", atWork+"*"))
+	sweep(left...)
+	if r.Computer != nil {
+		if err := r.Computer.Sweep(ctx); err != nil && ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "delivery: the boxes of an earlier run are not removed: %v\n", err)
+		}
+	}
 }
 
 // ─── new commits ─────────────────────────────────────────────────
@@ -363,8 +428,9 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
+	off := r.off(r.now(ctx)) != ""
 	r.mu.Lock()
-	p, off := *r.projectLocked(repo), r.apart() != ""
+	p := *r.projectLocked(repo)
 	r.mu.Unlock()
 	if p.New && p.Line == 0 && at.asked < 5 {
 		at.asked++
@@ -434,6 +500,10 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 func (r *Rounds) ask(one *Round) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.askLocked(one)
+}
+
+func (r *Rounds) askLocked(one *Round) {
 	r.endOlderLocked(one.Repo, one.Branch, errNewer.Error())
 	r.kept.Next++
 	one.ID, one.State, one.Asked = "r"+strconv.Itoa(r.kept.Next), Waits, time.Now()
@@ -455,8 +525,8 @@ func (r *Rounds) endOlderLocked(repo, branch, why string) {
 		if old.Repo != repo || old.Branch != branch || old.over() {
 			continue
 		}
-		if old.State == Runs && old.ID == r.running {
-			r.stop(errNewer) // it notes its end itself
+		if stop := r.running[old.ID]; old.State == Runs && stop != nil {
+			stop(errNewer) // it notes its end itself
 			continue
 		}
 		r.overLocked(old, Ended, capital(why)+".")
@@ -486,71 +556,278 @@ func (r *Rounds) overLocked(one *Round, state, words string) {
 
 // ─── the queue ───────────────────────────────────────────────────
 
-// take runs the next round. It is false when none waits.
+// take runs the next round, to its end. It is false when none can begin.
 func (r *Rounds) take(ctx context.Context) bool {
-	r.mu.Lock()
-	at := slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.State == Waits && !time.Now().Before(r.waits[one.ID]) })
-	if at < 0 || ctx.Err() != nil {
-		r.mu.Unlock()
+	run := r.next(ctx)
+	if run == nil {
 		return false
 	}
-	one := r.kept.Rounds[at]
-	if r.noWalls = r.apart(); r.noWalls != "" {
-		r.overLocked(one, Broke, r.noWalls)
-		_ = r.keepLocked()
-		r.mu.Unlock()
-		return true
-	}
-	now := time.Now()
-	one.State, one.Began, one.Tries = Runs, &now, one.Tries+1
-	own, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	r.running, r.stop = one.ID, stop
-	p := *r.projectLocked(one.Repo)
-	_ = r.keepLocked()
-	job := *one
+	run()
+	return ctx.Err() == nil
+}
+
+func (r *Rounds) dueLocked() int {
+	return slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.State == Waits && !time.Now().Before(r.waits[one.ID]) })
+}
+
+// next takes the next round out of the queue and returns what runs it, nil when none can begin now.
+func (r *Rounds) next(ctx context.Context) (run func()) {
+	r.mu.Lock()
+	none := r.dueLocked() < 0
 	r.mu.Unlock()
-
-	did := r.runs(own, &job, p, func(step string) {
-		r.mu.Lock()
-		one.Step = step
-		r.mu.Unlock()
-	})
-
+	if ctx.Err() != nil {
+		return nil
+	}
+	if none {
+		return r.nextStock(ctx)
+	}
+	where := r.findPlace(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.running = ""
+	at := r.dueLocked()
+	if at < 0 {
+		return nil
+	}
+	one := r.kept.Rounds[at]
+	if off := r.off(where); off != "" {
+		r.overLocked(one, Broke, off)
+		_ = r.keepLocked()
+		return func() {}
+	}
+	if r.full = where.room(len(r.running)); r.full != "" || where.Place == Beside && len(r.stock) > 0 {
+		return nil
+	}
+	if len(r.stock) > 0 && len(r.running)+len(r.stock) >= where.AtOnce {
+		for _, stop := range r.stock { // a round goes first
+			stop(errGivesWay)
+		}
+		return nil
+	}
+	now := time.Now()
+	one.State, one.Began, one.Tries, one.Where, one.Took = Runs, &now, one.Tries+1, where.Ran, nil
+	own, stop := context.WithCancelCause(ctx)
+	r.running[one.ID] = stop
+	delete(r.why, one.ID)
+	p := *r.projectLocked(one.Repo)
+	p.Heads = maps.Clone(p.Heads)
+	_ = r.keepLocked()
+	job := *one
+	return func() {
+		defer stop(nil)
+		step, began := "", time.Now()
+		at := func(next string) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if step != "" {
+				one.Took = append(one.Took, Took{Step: step, Seconds: time.Since(began).Round(time.Second / 10).Seconds()})
+			}
+			step, began, one.Step = next, time.Now(), next
+		}
+		did := r.runs(own, &job, p, where, at)
+		at("")
+		r.ends(ctx, own, one, job, did)
+	}
+}
+
+// ends notes what came out of a round.
+func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	defer func() { _ = r.keepLocked() }()
+	delete(r.running, one.ID)
+	delete(r.waits, one.ID)
 	one.Tickets, one.Step, one.First, one.Last, one.NoWalk = job.Tickets, did.step, did.first, did.last, did.noWalk
+	one.Limit, one.Refused = did.limit, did.refused
+	wait := func(so time.Duration) {
+		one.State, one.Step, one.Began, one.Took, one.Limit = Waits, "", nil, nil, ""
+		r.waits[one.ID] = time.Now().Add(so)
+	}
 	switch {
 	case ctx.Err() != nil: // it stays at Runs, and goes on after the next start
-		return false
+		return
 	case errors.Is(context.Cause(own), errNewer):
 		r.overLocked(one, Ended, "A newer push took its place.")
-	case did.state == Broke && one.Tries < 2: // once more, in a while
-		one.State, one.Step = Waits, ""
-		r.waits[one.ID] = time.Now().Add(r.Look * 3)
-		_ = r.keepLocked()
-		return true
+	case did.state == Waits: // it had no room after all
+		one.Tries--
+		wait(time.Minute)
+		r.why[one.ID] = did.words
+		return
+	case did.state == Broke && (one.Tries < 2 || did.excused): // once more, in a while
+		one.Excused = one.Excused || did.excused
+		wait(r.Look * 3)
+		r.why[one.ID] = did.words + " It is tried once more."
+		return
 	default:
 		r.overLocked(one, did.state, did.words)
 	}
 	if one.State == Green {
 		r.projectLocked(one.Repo).Stands = true
+		r.due[one.Repo] = r.Computer != nil
 	}
-	delete(r.waits, one.ID)
-	_ = r.keepLocked()
-	return true
 }
 
-// apart says why no round may run here, "" when they may. An agent in a container must not get
-// out of it by the code that it pushes. One that runs as the person themself has all that a round
-// has, so there a round goes on with fewer walls, and the page says so.
-func (r *Rounds) apart() string {
+// nextStock returns what makes the stock of a project new, nil when there is nothing to do. It only
+// begins when nobody waits, and gives way to a round.
+func (r *Rounds) nextStock(ctx context.Context) func() {
+	r.mu.Lock()
+	repo, main, was := "", "", ""
+	if len(r.stock) == 0 {
+		for at, due := range r.due {
+			if delete(r.due, at); due {
+				p := r.projectLocked(at)
+				repo, main, was = at, p.Main, p.Stock
+				break
+			}
+		}
+	}
+	r.mu.Unlock()
+	if repo == "" {
+		return nil
+	}
+	key := r.stockKey(ctx, repo, main)
+	where := r.findPlace(ctx)
+	if key == "" || key == was || where.Place != InBox {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if where.room(len(r.running)) != "" {
+		return nil // after the next green round
+	}
+	own, stop := context.WithCancelCause(ctx)
+	r.stock[repo] = stop
+	return func() {
+		defer stop(nil)
+		err := r.makesStock(own, repo, main, key, where)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.stock, repo)
+		if err == nil {
+			r.projectLocked(repo).Stock = key
+			_ = r.keepLocked()
+		} else if ctx.Err() == nil && !errors.Is(err, errGivesWay) {
+			fmt.Fprintf(os.Stderr, "delivery: the tools and packages of %s are not kept, so each round fetches them: %v\n", main, err)
+		}
+	}
+}
+
+// ─── where ───────────────────────────────────────────────────────
+
+// findPlace finds out where the rounds run now, and remembers it for the page.
+func (r *Rounds) findPlace(ctx context.Context) Where {
+	w := r.where(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ctx.Err() == nil {
+		r.place, r.placed = w, time.Now()
+	}
+	return w
+}
+
+const placeHolds = 30 * time.Second
+
+// now is findPlace for a page: it gets what is known, and somebody looks again after that.
+func (r *Rounds) now(ctx context.Context) Where {
+	r.mu.Lock()
+	w, first, old := r.place, r.placed.IsZero(), time.Since(r.placed) > placeHolds && !r.placing
+	r.placing = r.placing || !first && old
+	r.mu.Unlock()
+	switch {
+	case first:
+		return r.findPlace(ctx)
+	case old:
+		go func() {
+			r.findPlace(context.Background())
+			r.mu.Lock()
+			r.placing = false
+			r.mu.Unlock()
+		}()
+	}
+	return w
+}
+
+// off says why no round may run here, "" when they may. An agent in a container must not get out of
+// it by the code that it pushes. One that runs as the person themself has all that a round has, so
+// there a round goes on with fewer walls, and the page says so. A box has walls of its own.
+func (r *Rounds) off(w Where) string {
 	walls := WallsHere()
-	if r.Agents.Contained() && !(walls.Files && walls.Sockets) {
+	if w.Place == Beside && r.Agents.Contained() && !(walls.Files && walls.Sockets) {
 		return capital(ErrNoWalls.Error()) + ". Your agents have containers of their own, so no round runs here."
 	}
 	return ""
+}
+
+// ─── what a person sets ──────────────────────────────────────────
+
+// The most and the least that a person can set.
+const (
+	leastBox, mostBox = 1 << 10, 256 << 10 // MB
+	mostHosts         = 50
+	mostBoxes         = 16
+)
+
+// Set takes the settings of the person. The error is a sentence.
+func (r *Rounds) Set(s Settings) error {
+	for _, one := range []struct {
+		what string
+		mib  int
+	}{{"memory", s.MemoryMiB}, {"disk", s.DiskMiB}} {
+		if one.mib != 0 && (one.mib < leastBox || one.mib > mostBox) {
+			return fmt.Errorf("A box gets between %s and %s of %s.", places.GB(leastBox), places.GB(mostBox), one.what)
+		}
+	}
+	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
+		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
+	}
+	var hosts []string
+	for _, typed := range s.Hosts {
+		host, err := asHost(typed)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(hosts, host) && !slices.Contains(usualHosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) > mostHosts {
+		return fmt.Errorf("A box reaches at most %d hosts besides the usual ones.", mostHosts)
+	}
+	s.Hosts = hosts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kept.Settings, r.placed = s, time.Time{} // the sizes are part of where
+	if err := r.keepLocked(); err != nil {
+		return errors.New("The settings could not be written to the disk.")
+	}
+	r.wake()
+	return nil
+}
+
+// ErrNoRound: there is none with that ID.
+var ErrNoRound = errors.New("There is no such check.")
+
+// Again puts a round that is over into the queue once more, for the same commit.
+func (r *Rounds) Again(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at := slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.ID == id })
+	if at < 0 {
+		return ErrNoRound
+	}
+	old := r.kept.Rounds[at]
+	for _, one := range r.kept.Rounds[at+1:] {
+		if one.Repo == old.Repo && one.Branch == old.Branch {
+			return errors.New("There is a newer check of this branch.")
+		}
+	}
+	switch {
+	case !old.over():
+		return errors.New("This check is not over yet.")
+	case r.projectLocked(old.Repo).Heads[old.Branch] != old.Commit:
+		return errors.New("The branch has another commit by now, or is gone.")
+	}
+	r.askLocked(&Round{Repo: old.Repo, Branch: old.Branch, From: old.From, Commit: old.Commit, Agent: old.Agent, Tickets: slices.Clone(old.Tickets)})
+	return nil
 }
 
 // ─── for the page and for the tools ──────────────────────────────
@@ -558,6 +835,11 @@ func (r *Rounds) apart() string {
 // Shown is all that a person sees.
 type Shown struct {
 	Rounds []Round `json:"rounds"` // the newest first
+	// Where is where the rounds run now, and why there.
+	Where Where `json:"where"`
+	// Settings are those that the person has made, and Usual are the hosts that each box reaches.
+	Settings Settings `json:"settings"`
+	Usual    []string `json:"usual_hosts,omitempty"`
 	// Open names what the code of a round can reach on this computer, nil for nothing.
 	Open []string `json:"open,omitempty"`
 	// Off says why no round runs.
@@ -568,12 +850,19 @@ type Shown struct {
 
 // Show is what a person sees of a repository, or of all when it is "".
 func (r *Rounds) Show(repo string) Shown {
+	where := r.now(context.Background())
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := Shown{Rounds: []Round{}, Open: WallsHere().Open(), Off: r.apart(), Mute: map[string]string{}}
+	s := Shown{Rounds: []Round{}, Where: where, Settings: r.kept.Settings, Open: where.open, Off: r.off(where), Mute: map[string]string{}}
+	if where.Place == InBox {
+		s.Usual = usualHosts
+	}
+	before := r.waitingLocked(where)
 	for _, one := range slices.Backward(r.kept.Rounds) {
 		if repo == "" || one.Repo == repo {
-			s.Rounds = append(s.Rounds, *one)
+			it := *one
+			it.Waiting, it.Took = before[one.ID], slices.Clone(one.Took)
+			s.Rounds = append(s.Rounds, it)
 		}
 	}
 	for at, p := range r.kept.Projects {
@@ -582,6 +871,68 @@ func (r *Rounds) Show(repo string) Shown {
 		}
 	}
 	return s
+}
+
+// waitingLocked says for each round that waits what it waits for, and for how long. The rounds of a
+// project take about as long as its last ones did.
+func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
+	all := map[string]*Waiting{}
+	var lanes []float64 // the seconds until each place is free, 0 for one that is
+	known := true
+	add := func(repo string, gone time.Duration) {
+		usual := r.usualLocked(repo)
+		known = known && usual > 0
+		lanes = append(lanes, max(usual-gone, 0).Seconds())
+	}
+	for _, one := range r.kept.Rounds {
+		if one.State == Runs && one.Began != nil {
+			add(one.Repo, time.Since(*one.Began))
+		}
+	}
+	for len(lanes) < max(where.AtOnce, 1) {
+		lanes = append(lanes, 0)
+	}
+	before := 0
+	for _, one := range r.kept.Rounds {
+		if one.State != Waits {
+			continue
+		}
+		w := &Waiting{Before: before, Why: cmp.Or(r.why[one.ID], r.full)}
+		all[one.ID] = w
+		before++
+		slices.Sort(lanes)
+		soon := lanes[0]
+		if own := time.Until(r.waits[one.ID]).Seconds(); own > soon {
+			soon = own
+		}
+		// A place that is free, and still it waits: for memory or the disk, and nobody knows how long.
+		if known && soon > 0 {
+			seconds := int(soon + 0.5)
+			w.Soon = &seconds
+		}
+		usual := r.usualLocked(one.Repo)
+		known = known && usual > 0
+		lanes[0] = soon + usual.Seconds()
+	}
+	return all
+}
+
+// usualLocked is how long a round of a project takes: the middle one of its last five, 0 when there
+// was none.
+func (r *Rounds) usualLocked(repo string) time.Duration {
+	var last []time.Duration
+	for _, one := range slices.Backward(r.kept.Rounds) {
+		if one.Repo == repo && (one.State == Green || one.State == Red) && one.Began != nil && one.Over != nil {
+			if last = append(last, one.Over.Sub(*one.Began)); len(last) == 5 {
+				break
+			}
+		}
+	}
+	if len(last) == 0 {
+		return 0
+	}
+	slices.Sort(last)
+	return max(last[len(last)/2], time.Second)
 }
 
 // LogFile is where the log of a round lies, "" when there is no such round.
@@ -599,10 +950,7 @@ func (r *Rounds) LogFile(id string) string {
 // MayClose says in one line why a ticket is not done yet, "" when nothing speaks against it. It
 // looks for new commits first: an agent can push and close in one breath.
 func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
-	r.mu.Lock()
-	off := r.apart() != ""
-	r.mu.Unlock()
-	if off {
+	if r.off(r.now(ctx)) != "" {
 		return ""
 	}
 	r.look(ctx, repo)

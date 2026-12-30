@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -52,6 +53,18 @@ type Mise struct {
 	mu   sync.Mutex
 	from string // another address, for tests
 	sum  string
+}
+
+// miseEnv are the settings with which mise runs in a round.
+func miseEnv(tree, home, cache, tools string, locked bool) []string {
+	env := []string{
+		"MISE_DATA_DIR=" + tools, "MISE_CACHE_DIR=" + cache + "/mise", "MISE_STATE_DIR=" + home + "/mise-state", "MISE_CONFIG_DIR=" + home + "/mise",
+		"MISE_TRUSTED_CONFIG_PATHS=" + tree, "MISE_CEILING_PATHS=" + path.Dir(tree), "MISE_YES=1", "MISE_HIDE_UPDATE_WARNING=1",
+	}
+	if locked {
+		env = append(env, "MISE_LOCKED=1")
+	}
+	return env
 }
 
 // miseLimit is how long it may take to fetch it.
