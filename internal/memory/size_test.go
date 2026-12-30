@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,6 +83,9 @@ func many(t *testing.T, store persistence.Store, documents int) {
 				}
 				text.WriteString("\n\n")
 			}
+			if who[i%len(who)] == "bob" {
+				text.WriteString("Only bob reads that the codeword is heliotrope.\n")
+			}
 			s, _ := file(p, name(i), "v", time.Date(2027, 1, 1, 0, i, 0, 0, time.UTC), text.String())
 			s.Readers = who[i%len(who)]
 			for n := range each {
@@ -96,6 +100,15 @@ func many(t *testing.T, store persistence.Store, documents int) {
 			t.Fatal(err)
 		}
 		steps = append(steps, time.Since(one))
+	}
+	var his []persistence.MemorySource // tickets that only bob reads, see hidden
+	for i := range 1000 {
+		s := talkSource(p, Talk{Kind: Ticket, Number: i, Title: "The vault", Text: "See " + name(i%documents) + ".", Changed: begin})
+		s.Readers = "bob"
+		his = append(his, s)
+	}
+	if err := store.Memory().Put(t.Context(), shop, his); err != nil {
+		t.Fatal(err)
 	}
 	sets, err := store.Memory().Sets(t.Context(), shop)
 	if err != nil {
@@ -138,7 +151,9 @@ func many(t *testing.T, store persistence.Store, documents int) {
 			}
 			return strings.Join(all, " ")
 		})},
-		{"four of the most frequent words", search(func(i int) string { return word(uint64(i%5)) + " " + word(uint64(5+i%7)) + " " + word(uint64(i%3+13)) + " " + word(uint64(i%11+17)) })},
+		{"four of the most frequent words", search(func(i int) string {
+			return word(uint64(i%5)) + " " + word(uint64(5+i%7)) + " " + word(uint64(i%3+13)) + " " + word(uint64(i%11+17))
+		})},
 		{"words that stand nowhere", search(func(i int) string { return fmt.Sprintf("xylo%dphon refund%d", i, i) })},
 		{"what is about a file", question(func(ctx context.Context, i int) error {
 			_, err := k.Search(ctx, ada, Question{About: []string{name(i)}})
@@ -166,8 +181,95 @@ func many(t *testing.T, store persistence.Store, documents int) {
 			t.Errorf("%s: 95 of 100 take up to %v, and a view has 300 ms", c.name, took[times*95/100])
 		}
 	}
+	hidden(t, k)
+	besides(t, store, k, ada, func(i int) string { return strings.Join(titles[i%documents], " ") })
 	t.Logf("%d of 200 documents are found by their title, or hidden from who asks", found)
 	if found < 190 {
 		t.Errorf("only %d of 200 documents are found by the words of their title", found)
 	}
+}
+
+// hidden: the time of an answer says nothing about what somebody may not see. A tenth of the documents
+// are for bob alone. Ada asks for what stands there and for what stands nowhere, by turns.
+func hidden(t *testing.T, k *Keeper) {
+	ada, bob := Reader{shop, "ada"}, Reader{shop, "bob"}
+	if a, err := k.Search(t.Context(), bob, Question{Words: "heliotrope codeword"}); err != nil || len(a.Results) == 0 {
+		t.Fatalf("bob does not find his own: %v", err)
+	}
+	search := func(words string) func() error {
+		return func() error { _, err := k.Search(t.Context(), ada, Question{Words: words}); return err }
+	}
+	const times = 1000
+	for _, c := range []struct {
+		name     string
+		is, isNo func(i int) func() error
+	}{
+		{"words", func(int) func() error { return search("heliotrope codeword") }, func(int) func() error { return search("xylophone lanternfish") }},
+		{"an address", func(i int) func() error {
+			return func() error { _, err := k.Open(t.Context(), ada, "ticket:"+strconv.Itoa(i)); _ = err; return nil }
+		}, func(i int) func() error {
+			return func() error {
+				_, err := k.Open(t.Context(), ada, "ticket:"+strconv.Itoa(900000+i))
+				_ = err
+				return nil
+			}
+		}},
+		{"relations", func(i int) func() error {
+			return func() error {
+				_, err := k.Related(t.Context(), ada, "ticket:"+strconv.Itoa(i), nil, 0)
+				_ = err
+				return nil
+			}
+		}, func(i int) func() error {
+			return func() error {
+				_, err := k.Related(t.Context(), ada, "ticket:"+strconv.Itoa(900000+i), nil, 0)
+				_ = err
+				return nil
+			}
+		}},
+	} {
+		var took [2][]time.Duration
+		for i := range times {
+			for n, do := range []func() error{c.is(i), c.isNo(i)} {
+				begin := time.Now()
+				if err := do(); err != nil {
+					t.Fatal(err)
+				}
+				took[n] = append(took[n], time.Since(begin))
+			}
+		}
+		slices.Sort(took[0])
+		slices.Sort(took[1])
+		is, no := took[0][times/2], took[1][times/2]
+		t.Logf("hidden, %-12s there and hidden %v, nowhere %v (middle of %d)", c.name, is, no, times)
+		if d := (is - no).Abs(); d > 50*time.Microsecond && d > no/4 {
+			t.Errorf("%s: what is hidden takes %v and what is not there %v", c.name, is, no)
+		}
+	}
+}
+
+// besides: how long somebody else waits for the database while four persons ask without a pause.
+func besides(t *testing.T, store persistence.Store, k *Keeper, who Reader, words func(int) string) {
+	ctx, end := context.WithCancel(t.Context())
+	var all sync.WaitGroup
+	for n := range 4 {
+		all.Go(func() {
+			for i := n; ctx.Err() == nil; i += 4 {
+				_, _ = k.Search(ctx, who, Question{Words: words(i)})
+			}
+		})
+	}
+	var took []time.Duration
+	for range 100 {
+		begin := time.Now()
+		if err := store.Memory().SetOrigin(t.Context(), shop, persistence.MemoryOrigin{Origin: Repository, Version: "1:x", Learned: begin}); err != nil {
+			t.Fatal(err)
+		}
+		took = append(took, time.Since(begin))
+		time.Sleep(20 * time.Millisecond)
+	}
+	end()
+	all.Wait()
+	slices.Sort(took)
+	t.Logf("a small write while four ask: middle %v, 95th of 100 %v, longest %v", took[50].Round(100*time.Microsecond), took[95].Round(100*time.Microsecond), took[99].Round(100*time.Microsecond))
 }

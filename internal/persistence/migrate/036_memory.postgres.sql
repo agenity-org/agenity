@@ -40,7 +40,14 @@ CREATE TABLE memory_passages (
 );
 CREATE INDEX idx_memory_passages_source ON memory_passages (source, nr);
 -- The words come ready, so nothing of PostgreSQL's own takes them apart.
-CREATE INDEX idx_memory_index ON memory_passages USING GIN (array_to_tsvector(string_to_array(terms, ' ')));
+-- The cost says what it is to take the words of a text apart: without it PostgreSQL thinks that this is as cheap as
+-- to compare two numbers, and reads all texts instead of the index. It is no SQL function, because of such a one
+-- PostgreSQL takes the body and forgets the cost.
+CREATE FUNCTION memory_terms(terms TEXT) RETURNS tsvector LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE COST 200 AS $$
+BEGIN
+    RETURN array_to_tsvector(string_to_array(terms, ' '));
+END $$;
+CREATE INDEX idx_memory_index ON memory_passages USING GIN (memory_terms(terms));
 
 CREATE TABLE memory_words (
     readers   BIGINT NOT NULL,
@@ -63,7 +70,7 @@ CREATE TABLE memory_relations (
     made_by      TEXT NOT NULL,
     state        TEXT NOT NULL
 );
-CREATE INDEX idx_memory_relations_source ON memory_relations (source);
+CREATE INDEX idx_memory_relations_source ON memory_relations (source, readers);
 CREATE INDEX idx_memory_relations_target ON memory_relations (target, readers, kind);
 
 CREATE TABLE memory_origins (

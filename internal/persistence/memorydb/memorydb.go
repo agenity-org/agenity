@@ -68,11 +68,8 @@ func (d *DB) in(a *args, list []string) string {
 	return "(" + strings.Join(marks, ", ") + ")"
 }
 
-// these is a list of IDs for IN.
+// these is a list of IDs for IN. An empty one is no SQL: it fails and does not find all.
 func these(ids []int64) string {
-	if len(ids) == 0 {
-		return "(NULL)"
-	}
 	all := make([]string, len(ids))
 	for i, id := range ids {
 		all[i] = strconv.FormatInt(id, 10)
@@ -418,18 +415,37 @@ func (d *DB) match(sets []int64, groups [][]string) string {
 	return strings.Join(all, and)
 }
 
+// newest ends a statement that begins with "found", the IDs of all that fits: it takes the newest of
+// them, and only then the rows themselves. Said in one, PostgreSQL has to guess what is quicker: the
+// index, or to go through the whole table from its end until there are enough. It makes one plan for
+// all uses of a prepared statement, so it guesses without the words and without the number, and a
+// wrong guess stays: then each question took five seconds.
+func (d *DB) newest(a *args, atMost int) string {
+	all := `SELECT id FROM found ORDER BY id DESC` + limit(a, atMost)
+	if d.postgres {
+		return ` = ANY (ARRAY(` + all + `))`
+	}
+	return ` IN (` + all + `)`
+}
+
+func (d *DB) find(match string, sets []int64, atMost int) (string, args) {
+	a := args{match}
+	const columns = `SELECT p.id, p.source, p.place, p.head, p.terms, p.size FROM `
+	if d.postgres {
+		return `WITH found AS MATERIALIZED (SELECT id FROM memory_passages WHERE memory_terms(terms) @@ $1::tsquery AND readers IN ` + these(sets) + `) ` +
+			columns + `memory_passages p WHERE p.id` + d.newest(&a, atMost) + ` ORDER BY p.id DESC`, a
+	}
+	return columns + `memory_index JOIN memory_passages p ON p.id = memory_index.rowid WHERE memory_index MATCH $1 AND p.readers IN ` + these(sets) +
+		` ORDER BY memory_index.rowid DESC` + limit(&a, atMost), a
+}
+
 func (d *DB) Find(ctx context.Context, sets []int64, groups [][]string, atMost int) (found []persistence.MemoryPassage, err error) {
 	match := d.match(sets, groups)
 	if len(sets) == 0 || len(groups) == 0 || match == "" {
 		return nil, nil
 	}
-	a := args{match}
-	from, order := `memory_index JOIN memory_passages p ON p.id = memory_index.rowid WHERE memory_index MATCH $1`, `memory_index.rowid`
-	if d.postgres {
-		from, order = `memory_passages p WHERE array_to_tsvector(string_to_array(p.terms, ' ')) @@ $1::tsquery`, `p.id`
-	}
-	q := `SELECT p.id, p.source, p.place, p.head, p.terms, p.size FROM ` + from + ` AND p.readers IN ` + these(sets) + ` ORDER BY ` + order + ` DESC`
-	err = read(ctx, d.db, q+limit(&a, atMost), a, func(scan func(...any) error) error {
+	q, a := d.find(match, sets, atMost)
+	err = read(ctx, d.db, q, a, func(scan func(...any) error) error {
 		var p persistence.MemoryPassage
 		err := scan(&p.ID, &p.Source, &p.Place, &p.Head, &p.Terms, &p.Size)
 		p.Terms = without(p.Terms)
@@ -472,22 +488,28 @@ func (d *DB) Passages(ctx context.Context, sets, ids []int64, source int64) (fou
 	return found, nil
 }
 
+func (d *DB) relations(sets []int64, q persistence.MemoryRelationQuery) (string, args) {
+	a := args{}
+	where := `readers IN ` + these(sets)
+	if len(q.Of) > 0 {
+		where += ` AND source IN ` + these(q.Of)
+	} else {
+		where += ` AND target IN ` + d.in(&a, q.To)
+	}
+	if len(q.Kinds) > 0 {
+		where += ` AND kind IN ` + d.in(&a, q.Kinds)
+	}
+	return `WITH found AS MATERIALIZED (SELECT id FROM memory_relations WHERE ` + where + `)
+		SELECT r.id, r.source, s.address, r.kind, r.place, r.quote, r.target, r.target_place, r.holds_from, r.holds_until, r.made_by, r.state
+		FROM memory_relations r JOIN memory_sources s ON s.id = r.source WHERE r.id` + d.newest(&a, q.Limit) + ` ORDER BY r.id DESC`, a
+}
+
 func (d *DB) Relations(ctx context.Context, sets []int64, q persistence.MemoryRelationQuery) (found []persistence.MemoryRelation, err error) {
 	if len(sets) == 0 || len(q.Of) == 0 && len(q.To) == 0 {
 		return nil, nil
 	}
-	a := args{}
-	where := `r.readers IN ` + these(sets)
-	if len(q.Of) > 0 {
-		where += ` AND r.source IN ` + these(q.Of)
-	} else {
-		where += ` AND r.target IN ` + d.in(&a, q.To)
-	}
-	if len(q.Kinds) > 0 {
-		where += ` AND r.kind IN ` + d.in(&a, q.Kinds)
-	}
-	err = read(ctx, d.db, `SELECT r.id, r.source, s.address, r.kind, r.place, r.quote, r.target, r.target_place, r.holds_from, r.holds_until, r.made_by, r.state
-		FROM memory_relations r JOIN memory_sources s ON s.id = r.source WHERE `+where+` ORDER BY r.id DESC`+limit(&a, q.Limit), a, func(scan func(...any) error) error {
+	text, a := d.relations(sets, q)
+	err = read(ctx, d.db, text, a, func(scan func(...any) error) error {
 		var r persistence.MemoryRelation
 		err := scan(&r.ID, &r.Source, &r.From, &r.Kind, &r.Place, &r.Quote, &r.Target, &r.TargetPlace, &r.HoldsFrom, &r.HoldsUntil, &r.MadeBy, &r.State)
 		found = append(found, r)

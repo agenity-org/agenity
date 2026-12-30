@@ -52,16 +52,20 @@ of names in code. A number of a ticket, a path or the number of a decision goes 
 up, and a decision that was replaced comes with the one that holds now before it.
 
 **6. "I find nothing about this" is an answer.** Each word of the question weighs more the rarer it is here, and most when no text has it. A source is an answer only
-when it has more than half of that weight. When there is none, the answer says which words stand nowhere, and what was not read.
+when its best three passages together have at least half of that weight. When there is none, the answer says which words stand nowhere, and what was not read. What comes near is
+shown only to who wants it, and says that it is no answer.
 
 **7. Age.** Every hit says when its text was last changed and at which commit it was read. A text that quotes lines of another file (`fold.go#L10-L24`) is marked
 when these lines are not in that file any more. A replaced decision says by what. An answer names what could not be asked, such as a Git server that is silent.
 
 **8. How it stays new.** The daemon keeps a bare copy of each project's repository that no agent can write to. It asks the Git server every five minutes whether something
-has changed and reads only what has. The tickets come from the reader of the log (0032), which asks for them anyway, so the server is not asked twice.
+has changed and reads only what has. The tickets come from the reader of the log (0032), which asks for them anyway, so the server is not asked twice
+(`internal/board/librarian.go`). The log never waits for the memory. GitLab counts tickets and merge requests apart, the others together; the address of each follows its server.
 
 **9. For agents** three tools: `agenity.search`, `agenity.fetch`, `agenity.related`, with the names and fields that others use for the same. The code graph
-(`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library.
+(`graph_explain`, `graph_path`) stays; it knows calls, and this knows reasons. **For persons** the page Library: one asks, sees the places that say it with
+the words marked, and opens a source at its place. The map shows one thing with what it names above it and what speaks of it below it, at most three each, and all others in a list.
+The stand-in of its tests answers with a file that the program itself writes, so the page and the program cannot part.
 
 ## What we did not take
 
@@ -75,11 +79,46 @@ has changed and reads only what has. The tickets come from the reader of the log
 
 ## What follows
 
-- The copy of a repository needs its size on the disk again, with its history.
+- The copy of a repository needs its size on the disk again, with its history. The copy of a project in which nobody works any more stays for now.
 - What an agent has written and not merged is not found. It is in its folder, and in the pull request when there is one.
 - A project without a Git server has no memory yet, and the page says so.
 - Words find words. Who asks in other words, or in another language than the text, can get "nothing" although it is there. That needs meaning, see below.
 
 ## Measured
 
-To be written with the numbers of the build host.
+On the build host (Xeon Platinum 8488C, 16 processors), 31 December 2026, by tests that anybody can run again.
+
+**Does it find the right place?** 47 questions with one right source each and 16 whose answer stands nowhere, over the 35 decisions of this repository
+(`exam_test.go`). Both databases answer the same.
+
+| Questions | The right one first | Among the first five |
+|---|---|---|
+| 15 in words of the text, used while building | 14 | 15 |
+| 16 in other words | 11 | 13 |
+| 16 written last, nothing was changed after them | 12 | 16 |
+| 16 without an answer | "nothing" for all 16 | |
+
+**How long does it take?** 5,000 documents with 50,000 passages, 6.6 million words and 1,000,000 relations (`AGENITY_MEMORY_SIZE=5000`, `size_test.go`). Time in the middle
+and at the 95th of 100, in milliseconds:
+
+| | SQLite | PostgreSQL |
+|---|---|---|
+| A question for a document | 62, 69 | 39, 51 |
+| Six words of any kind | 73, 80 | 49, 61 |
+| The four most frequent words | 62, 63 | 129, 236 |
+| Words that stand nowhere | 0.1, 0.1 | 0.4, 1.4 |
+| How a thing belongs to the rest | 11, 12 | 9, 12 |
+| The page Library | 1.4, 1.5 | 1.7, 2.4 |
+| A small write of somebody else while four ask without a pause | 16, 67 | 5, 13 |
+
+SQLite has one connection, so filling must not hold it: a step of 40 documents with 8,000 relations takes it for 1.3 s in the middle and 1.7 s at most, and an ordinary change is one or two documents.
+The file has 317 MB.
+
+**Does the time betray what is hidden?** 1,000 questions each for something that only another person may read, and for something that is not there, by turns: 85.4 and 85.2
+millionths of a second for words, 1.089 and 1.089 ms for an address, 1.287 and 1.287 ms for relations (SQLite). PostgreSQL differs by at most 1.4 in 100.
+
+**Two causes that only this measurement showed.** The driver of SQLite compares each name of a parameter with each value, so a statement with thousands of them held the database
+for up to 8.8 s: long lists go in as one value now. PostgreSQL makes one plan for all uses of a prepared statement, without the words and the limit, and then went through the whole
+table: 1 s for each lookup, five for a question. The statements leave it no such choice now, and a test reads the plans (`memorydb/plan_test.go`).
+
+**Meaning** is not measured yet, so nothing is decided about it.

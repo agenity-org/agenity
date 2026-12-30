@@ -72,7 +72,7 @@ CREATE TABLE memory_relations (
     made_by      TEXT NOT NULL,           -- the rule, the model or the person
     state        TEXT NOT NULL
 );
-CREATE INDEX idx_memory_relations_source ON memory_relations (source);
+CREATE INDEX idx_memory_relations_source ON memory_relations (source, readers);
 CREATE INDEX idx_memory_relations_target ON memory_relations (target, readers, kind);
 
 CREATE TABLE memory_origins (             -- where the sources of a project come from, and how far they were read
