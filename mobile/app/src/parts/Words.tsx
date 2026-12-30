@@ -24,8 +24,8 @@ const useStyles = styles((c) => ({
   cell: { width: 150, paddingVertical: SPACE[2], paddingEnd: SPACE[3] }, th: { fontFamily: FONT.strong, color: c.soft },
 }));
 
-export const Words = memo(function Words({ text, repo = '' }: { text: string; repo?: string }) {
-  const s = useStyles();
+export const Words = memo(function Words({ text, repo = '', big }: { text: string; repo?: string; big?: boolean }) {
+  const own = useStyles(), s = big ? { ...own, text: { ...LETTER.name, color: own.c.ink } } : own; // big: a question
   const parts = useMemo<Token[]>(() => { try { return marked.lexer(text, { gfm: true, breaks: true }); } catch { return [{ type: 'text', raw: text, text } as Token]; } }, [text]);
   const tickets = /^https?:\/\/[^\s"'<>`\\]+$/.test(repo.replace(/\/+$/, '')) ? repo.replace(/\/+$/, '') : '';
 

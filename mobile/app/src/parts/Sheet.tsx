@@ -15,7 +15,7 @@ import { w } from '../words';
 import { Button } from './Button';
 import { Text } from './Text';
 
-export const SHEET = { presentation: 'formSheet', headerShown: false, sheetGrabberVisible: true, sheetAllowedDetents: [0.6, 1], sheetExpandsWhenScrolledToEdge: true } as const;
+export const SHEET = { presentation: 'formSheet' as const, headerShown: false, sheetGrabberVisible: true, sheetAllowedDetents: [0.6, 1], sheetExpandsWhenScrolledToEdge: true };
 
 const useStyles = styles((c) => ({
   all: { flex: 1, backgroundColor: c.ground }, head: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACE[3], paddingTop: SPACE[4], paddingBottom: SPACE[2], paddingStart: SIZE.side, paddingEnd: SPACE[2] },

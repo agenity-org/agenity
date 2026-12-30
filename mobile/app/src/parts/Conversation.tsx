@@ -1,0 +1,137 @@
+// What the person and one agent wrote each other, and the box to write in.
+import { setStringAsync } from 'expo-clipboard';
+import { useRouter } from 'expo-router';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Platform, Pressable, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { feel } from '../feel';
+import { Button } from './Button';
+import { Dots } from './Dots';
+import { Face } from './Face';
+import { Head } from './Head';
+import { Icon } from './Icon';
+import { LineNote } from './LineNote';
+import { SayBox, type Field } from './SayBox';
+import { B, Text } from './Text';
+import { Waiting } from './Waiting';
+import { Words } from './Words';
+import { chatOf, itself, look, send, titleOf, useApp, type Message } from '../store';
+import { SIZE, SPACE, styles } from '../theme';
+import { talkWith } from '../voice/talk';
+import { clock, dayOf } from '../when';
+import { w } from '../words';
+
+const useStyles = styles((c) => ({
+  paper: { flex: 1, backgroundColor: c.ground }, list: { paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] },
+  day: { alignSelf: 'center', marginTop: SPACE[4], marginBottom: SPACE[2] }, shift: { alignSelf: 'center', textAlign: 'center', maxWidth: 320, marginVertical: SPACE[2] },
+  one: { marginTop: 6 }, first: { marginTop: SPACE[4] }, mine: { alignItems: 'flex-end' },
+  bubble: { maxWidth: '86%', backgroundColor: c.tint, borderRadius: 18, borderEndEndRadius: 4, paddingHorizontal: 14, paddingVertical: 10 }, pale: { opacity: 0.65 },
+  under: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginTop: SPACE[1] }, red: { color: c.red }, again: { textDecorationLine: 'underline' },
+  quick: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3] },
+  empty: { flex: 1, justifyContent: 'center', gap: SPACE[3], paddingHorizontal: SIZE.side }, middle: { alignSelf: 'center' }, center: { textAlign: 'center' },
+  foot: { backgroundColor: c.ground, paddingHorizontal: SPACE[2], paddingTop: SPACE[2] }, note: { paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
+  newer: { position: 'absolute', bottom: SPACE[3], alignSelf: 'center', backgroundColor: c.ground },
+}));
+
+const drafts = new Map<string, string>();
+const AT_ONCE = 5 * 60 * 1000;
+type Shown = Message & { day: string; first: boolean; last: boolean };
+const none: Message[] = [];
+
+/** tab: it is the place Talk, so there is no way back, and the way to the other chats stands in its head. */
+export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
+  const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
+  const chat = useApp((a) => chatOf(a.chats, name));
+  const said = useApp((a) => a.said[name]), mine = useApp((a) => a.mine[name] ?? none), up = useApp((a) => a.line.state === 'up');
+  const above = useApp((a) => itself(a.chats)?.name), others = useApp((a) => (a.chats ?? []).reduce((n, c) => n + (c.name === name ? 0 : c.unread), 0));
+  const [text, write] = useState(drafts.get(name) ?? '');
+  const [away, setAway] = useState(false); // the newest message is not in sight
+  const list = useRef<FlatList<Shown>>(null), field = useRef<Field>(null);
+  useEffect(() => look(name), [name]);
+  useEffect(() => { if (text) drafts.set(name, text); else drafts.delete(name); }, [text]);
+
+  const title = titleOf(chat) || name, low = tab && Platform.OS !== 'ios' ? 10 : Math.max(edge.bottom, 10); // over the bar of the places
+  const rows = useMemo(() => {
+    const all = [...(said ?? []), ...mine];
+    return all.map((m, i): Shown => {
+      const same = (o?: Message) => !!o && o.kind !== 'shift' && !!o.by_person === !!m.by_person && Math.abs(+new Date(o.at) - +new Date(m.at)) < AT_ONCE;
+      const day = dayOf(m.at), p = all[i - 1];
+      return { ...m, day: !p || dayOf(p.at) !== day ? day : '', first: !same(p), last: !same(all[i + 1]) };
+    }).reverse();
+  }, [said, mine]);
+  const newest = rows[0];
+  const asks = newest && !newest.by_person && newest.kind === 'question';
+
+  function go(body: string, instead?: Message) {
+    feel.tap();
+    send(name, body, instead).catch(() => feel.wrong());
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+  }
+  const talk = (agent: string, live: boolean) => { talkWith(agent, live); router.push('/live'); };
+  const note = chat?.state === 'starts' ? w.chat.starts : chat?.state === 'off' ? w.chat.off(chat.why) : chat?.state === 'stopped' ? w.chat.stopped(title) : '';
+
+  return (
+    <View style={s.paper}>
+      <Head title={title} noback={tab} more={chat?.itself ? w.chat.above : chat?.team} face={chat ? <Face of={chat} size={40} /> : null}
+        onPress={chat && !chat.itself && chat.team ? () => router.push({ pathname: '/project/[name]', params: { name: chat.team } }) : undefined}
+        right={tab ? <Button sign="chat" onPress={() => router.push('/chats')}>{w.chats.others(others)}</Button> : above && above !== name ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(above, true)} /> : null} />
+      <LineNote />
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={8 - low} style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+          {rows.length ? (
+            <FlatList ref={list} inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log"
+              keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" scrollEventThrottle={100}
+              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
+              onScroll={(e) => setAway(e.nativeEvent.contentOffset.y > 240)}
+              ListHeaderComponent={<View>
+                {asks ? <View style={s.quick}><Button full onPress={() => go(w.chat.saysYes)}>{w.chat.yes}</Button><Button onPress={() => go(w.chat.saysNo)}>{w.chat.no}</Button></View> : null}
+                {chat?.state === 'works' ? <Dots label={chat.itself ? w.chat.writes : w.chat.works} /> : null}
+              </View>}
+              renderItem={({ item }) => <One m={item} title={title} onagain={() => go(item.body, item)} />} />
+          ) : !said ? <View style={s.empty}>{up ? <Waiting what={w.chat.what} /> : null}</View> : (
+            <View style={s.empty}>
+              {chat?.itself ? (
+                <>
+                  <View style={s.middle}><Face of={chat} size={72} /></View>
+                  <Text of="title" role="heading" style={s.center}>{w.chat.hello}</Text>
+                  <Text soft style={s.center}>{w.chat.helloWhy}</Text>
+                  {w.chat.ideas.map((words) => <Button key={words} wide onPress={() => { write(words); field.current?.focus(); }}>{words.trim()}</Button>)}
+                </>
+              ) : <Text soft style={s.center}>{w.chat.begin(chat?.lead ? w.chat.yourLead : title)}</Text>}
+            </View>
+          )}
+          {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
+        </View>
+        <View style={[s.foot, { paddingBottom: low }]}>
+          {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
+          <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={chat?.lead ? w.chat.messageLead : w.chat.message(title)}
+            voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; onagain(): void }) {
+  const s = useStyles();
+  const copy = () => { setStringAsync(m.body).then(feel.good, () => {}); };
+  if (m.kind === 'shift') return <View><Day day={m.day} /><Text of="tiny" soft style={s.shift}>{m.body}</Text></View>;
+  const kind = m.kind && w.chat.kinds[m.kind];
+  return (
+    <View>
+      <Day day={m.day} />
+      <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
+        {kind ? <Text of="small" style={s.red}><B>{kind}</B></Text> : m.first && !m.by_person ? <Text of="small" aria-hidden><B>{title}</B></Text> : null}
+        <Pressable onLongPress={copy} delayLongPress={350} aria-label={w.chat.said(m.by_person ? w.chat.you : title, m.body)} accessibilityHint={w.chat.copy} style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && s.pale] : undefined}>
+          {m.by_person ? <Text>{m.body}</Text> : <Words text={m.body} repo={m.repo} />}
+        </Pressable>
+        {m.unsent && m.waits ? <View style={s.under}><Icon name="clock" size={14} color={s.c.soft} /><Text of="tiny" soft>{m.unsent}</Text></View>
+          : m.unsent ? <View style={[s.under, { flexWrap: 'wrap' }]}><Text of="small" style={s.red}>{w.chat.unsent(m.unsent)}</Text><Button onPress={onagain}>{w.chat.again}</Button></View>
+          : m.missed ? <Text of="small" style={s.red}>{w.chat.missed}</Text>
+          : m.last && !m.says ? <View style={s.under}><Text of="tiny" soft>{clock(m.at)}</Text></View> : null}
+      </View>
+    </View>
+  );
+});
+function Day({ day }: { day: string }) { const s = useStyles(); return day ? <Text of="tiny" soft style={s.day}><B>{day}</B></Text> : null; }
