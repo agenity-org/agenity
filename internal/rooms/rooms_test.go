@@ -133,7 +133,7 @@ func TestAListThatTheHubMissedIsSaidAgain(t *testing.T) {
 	says(t, Room{Hub: hub.URL, Name: name, Key: first, ICE: nowhere}, "hello again") // the owner does not wait longest for it
 	in := Room{Hub: hub.URL, Name: name, Key: second, ICE: nowhere}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := in.ice(t.Context()); err == nil {
+		if _, _, err := in.ice(t.Context()); err == nil {
 			break
 		} else if time.Now().After(end) {
 			t.Fatalf("the hub never hears of the second one: %v", err)
@@ -336,7 +336,7 @@ func TestAnotherServerInThePlaceOfAHub(t *testing.T) {
 		srv.Close()
 	}
 	err := Room{Hub: "http://127.0.0.1:1", Name: name, Key: k}.ask(t.Context(), "GET", "/frames", nil, nil)
-	if err == nil || strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "the hub 127.0.0.1:1 does not answer") || !strings.Contains(err.Error(), "has to add this one") {
+	if err == nil || strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "127.0.0.1:1 does not answer") || !strings.Contains(err.Error(), "has to add this one") {
 		t.Errorf("nobody there: %v", err)
 	}
 	for _, bad := range []string{"", "hub.example.org", "file:///etc/passwd", "https://", "https://a@b", "https://hub?x", "ftp://hub"} {

@@ -12,7 +12,7 @@ import (
 func TestTheVoicesThatAreShipped(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()
-	want := map[string]string{"browser": "browser", "small": "here kubernetes", "better": "iogrid", "card": "iogrid", "own": "service"}
+	want := map[string]string{"browser": "browser", "device": "device", "small": "here kubernetes", "better": "iogrid", "card": "iogrid", "own": "service"}
 	if len(s.Voices) != len(want) {
 		t.Errorf("%d voices", len(s.Voices))
 	}
@@ -22,6 +22,9 @@ func TestTheVoicesThatAreShipped(t *testing.T) {
 			at = append(at, p.Place)
 			if p.About == "" {
 				t.Errorf("%s at %s does not say who gets the sound", v.ID, p.Place)
+			}
+			if len(p.Files) > 0 && (!regexp.MustCompile(`^https://\S+/resolve/[0-9a-f]{40}/\S+/$`).MatchString(p.From) || len(p.Files) != 17) {
+				t.Errorf("%s: %d files from %s, which can be others tomorrow", v.ID, len(p.Files), p.From)
 			}
 			if p.Program == nil {
 				continue
@@ -39,7 +42,7 @@ func TestTheVoicesThatAreShipped(t *testing.T) {
 				t.Errorf("%s: %d models", v.ID, len(urls))
 			}
 		}
-		if got := strings.Join(at, " "); got != want[v.ID] || v.Listens == nil || v.Speaks == nil {
+		if got := strings.Join(at, " "); got != want[v.ID] || v.Listens == nil || (v.Speaks == nil) != (v.ID == "device") {
 			t.Errorf("%s runs at %q, want %q", v.ID, got, want[v.ID])
 		}
 		if strings.Contains(v.About+v.Needs+v.Costs, "—") {
@@ -61,6 +64,8 @@ at:
 `
 	program := `at: [{place: here, program: {image: "voice:1", key_env: KEY, memory_mib: 1, cores: 1, keeps: /models, settings: {at: /a.ini}}}]`
 	rented := `at: [{place: iogrid, address: "http://x", account: a, listens: {image: "ear:1", memory_mib: 1, cores: 2}, speaks: {image: "mouth:1", memory_mib: 1, cores: 1, ready: /health, card_memory_mib: 1}}]`
+	device := `at: [{place: device, from: "https://x/y/", files: [{name: a.gz, sha256: "` + strings.Repeat("0a", 32) + `", bytes: 9, languages: [en]}]}]`
+	speaks := "speaks: {model: mouth, voices: [anna]}\n"
 	at := "at:\n  - {place: here, address: \"http://127.0.0.1:8790/v1\"}\n"
 	dir := t.TempDir()
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
@@ -81,6 +86,16 @@ at:
 		{at, strings.Replace(rented, "image: \"ear:1\"", "image: \"ear:1\", keeps: /models", 1), "keeps nothing"},
 		{at, strings.Replace(rented, "cores: 2", "cores: 0", 1), "its limits"},
 		{at, strings.Replace(rented, "ready: /health", "ready: health", 1), "a path such as"},
+		{speaks + at, device, ""},
+		{at, device, "listens only"},
+		{speaks + at, strings.Replace(device, "https://x/y/", "https://x/y", 1), "address of a folder"},
+		{speaks + at, strings.Replace(device, "https://x/y/", "/etc/", 1), "address of a folder"},
+		{speaks + at, strings.Replace(device, "a.gz", "../a.gz", 1), "want its name"},
+		{speaks + at, strings.Replace(device, "0a0a", "0A0A", 1), "its sha256"},
+		{speaks + at, strings.Replace(device, "bytes: 9", "bytes: 999999999", 1), "its bytes"},
+		{speaks + at, strings.Replace(device, "languages: [en]", "languages: [tr]", 1), "no file is for the language en"},
+		{speaks + at, strings.Replace(device, "place: device", "place: service", 1), "only on the device"},
+		{speaks + at, strings.Replace(device, "place: device", "place: device, address: \"http://x\"", 1), "no address"},
 		{"listens: {model: ear, languages: [en]}\n", "", ""},
 		{"about: Good.\n", "", "both are needed"},
 		{"id: ours", "id: Ours", "small letters"},

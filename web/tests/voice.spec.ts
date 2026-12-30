@@ -59,16 +59,16 @@ async function chosenOne(page: Page, words: string) {
   return said;
 }
 
-test("one question with three answers, and the first voice is there already", async ({ page }) => {
+test("one question with four answers, and the first voice is there already", async ({ page }) => {
   await opens(page);
   await choice(page);
-  await expect(box(page).getByRole("radio")).toHaveCount(3);
+  await expect(box(page).getByRole("radio")).toHaveCount(4);
   await expect(radio(page, BROWSERS)).toBeChecked();
   await expect(press(page, "Try it")).toBeVisible();
   for (const word of ["key", "Address", "Model", "apart"]) await expect(box(page), "nothing that a person has to know first").not.toContainText(word);
   await expect(box(page).locator("input:not([type=radio])")).toHaveCount(0);
   await more(page);
-  await expect(box(page).getByRole("radio")).toHaveCount(6);
+  await expect(box(page).getByRole("radio")).toHaveCount(7);
   expect(api.voices).toEqual([]);
   expect(await pale(page)).toEqual([]);
 });
@@ -203,7 +203,7 @@ test("an installation that brings a voice asks nobody for an account", async ({ 
   api.voice.listen = api.voice.speak = ours;
   await opens(page);
   await choice(page);
-  await expect(box(page).getByRole("radio")).toHaveCount(3);
+  await expect(box(page).getByRole("radio")).toHaveCount(4);
   await expect(radio(page, "Our voice")).toBeChecked();
   await expect(state(page)).toHaveText("It is ready.");
   await more(page);
@@ -457,7 +457,7 @@ at: [{place: iogrid, address: "http://127.0.0.1:1", account: iogrid-api}]
     page.on("response", async (r) => { if (/json|script|html/.test(r.headers()["content-type"] || "")) seen.push(await r.text().catch(() => "")); });
     await dashboard(page, a, `http://127.0.0.1:${a.port}`);
     await choice(page);
-    await expect(box(page).getByRole("radio")).toHaveCount(3);
+    await expect(box(page).getByRole("radio")).toHaveCount(4);
     await expect(card(page, NATURAL)).toContainText("Not possible here yet: ioGrid does not answer.");
     await more(page);
     await expect(card(page, PRIVATE), "agents run without containers here").toContainText("Not possible here yet: ");

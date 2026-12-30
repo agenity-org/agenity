@@ -4,7 +4,43 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-30
+
+**What to do:** nothing for the program, unless you come from 0.33.0 and want to use ChatGPT: see 0.34.0. On an Android phone put the new app over the old one; it stays connected.
+
+### Added
+
+- **The phone app for Android tells you when an agent writes, also while it is closed.** It asks once whether it should. You can answer right in the note, and a question with Yes or No. No push service of Google or anybody else hears of it: the phone waits at the hub for a bell that says nothing, and then asks your Agenity itself ([ADR 0022](docs/adr/0022-a-closed-phone-waits-for-a-bell.md)). When the app is locked, a note says who has written and not what.
+- **Phones come straight to an Agenity that has an address of its own**, such as a workspace on a platform. No hub and no relay is in between, and everything goes over HTTPS. Start it with `--direct-listen` and `--direct-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)). The proxy in front lets `/v2/rooms/`, `/phone` and `/join` through without a sign-in.
+- **Hire the Agenity of somebody else, without a hub.** At the same address an invitation to a project leads straight to you. You send one link to one person. Their Agenity needs nothing: no address, no hub, no open port. Their agents see this one project, take the tickets that your lead has marked as free, and their work comes back as a pull request that your lead checks ([ADR 0024](docs/adr/0024-others-come-straight-to-a-project.md)). The page says beside an invitation what the other person can see and do. When nobody can reach your Agenity, it says so, and what to do.
+- **Your own device can listen now.** Choose "This device" under "Settings", "Voice". What you say is turned into words in your browser, on the normal processor: no graphics card, no container, and the sound goes nowhere. The words stand there while you speak. It knows 25 languages. We tried it in Chromium only. Agenity fetches about 35 MB for your language, once ([ADR 0025](docs/adr/0025-an-ear-in-the-page.md)). Nothing changes for whoever does not choose it.
+- **A limit for the day** for a source of models that costs per use: `usd_per_day` in its entry of the register, for all agents together.
+- When a maker of models does not accept its key, you read it in the chat of the lead, with what to do.
+- When you have asked a lead through Agenity, the phone rings once, for the short word of Agenity, and not for the answer of the lead too.
+
+### Changed
+
+- Who came into a project over a hub stays in it, also after your Agenity has got an address. New invitations name the address.
+- **Every skill is measured now.** There were exercises for reviews, safety and finding a cause; now there are also some for tests, plans, writing down what is wanted, interfaces and trying a page as a user. Agenity measures by itself only what the agents on a new model work with, one skill after the other, for at most ten cents each.
+- The lead sees for DeepSeek how well it did at analysis, architecture and planning.
+
+### Repaired
+
+- On Android the app could end by itself on its first page after it was connected.
+- Two agents on OpenCode that started at the same moment in a new home: the second one ended. They start one after the other now.
+- What a member of a project sends has limits everywhere now, and a ticket whose work was merged before is closed only when its lead says so.
+- The page with the skills could show the last skill of a measurement as not measured, until it was opened again.
+
+### Not yet
+
+- The hub `signal.openova.io` lets in only whom its operator knows at present. At home, phones and other Agenities need a hub of your own.
+- When the address of your Agenity changes, those who came straight have to be connected or invited again.
+- Everybody in a project needs an account at its Git server, and that server has to be one that all of them can reach.
+- An iPhone tells you nothing while the app is closed. Apple wakes an app only through its own service, and that needs the app in Apple's store.
+
 ## [0.34.0] — 2026-12-30
+
+It has images but no packages: a test of it was wrong and stopped them. What it brings is in the packages of 0.35.0.
 
 **What to do:** to use ChatGPT, build the image of the agents again with `make agent-image`, or without containers install Codex (`npm install -g @openai/codex`). Then press "ChatGPT" in the settings, under "Accounts". For everything else it can stay the one that you have.
 

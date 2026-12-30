@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,6 +76,9 @@ func TestAModelIsMeasured(t *testing.T) {
 	}
 	want := map[string]fit.Level{"code-review": fit.Light, "security-review": fit.None, "debugging": fit.Full}
 	for _, e := range fit.Exercises() {
+		if want[e.Skill] == "" {
+			want[e.Skill] = fit.None
+		}
 		found := map[fit.Level]map[fit.Level]int{
 			fit.None: {fit.None: 9, fit.Light: 9, fit.Full: 9}, fit.Light: {fit.None: 8, fit.Light: 9, fit.Full: 9}, fit.Full: {fit.None: 2, fit.Light: 8, fit.Full: 9}, // in each round: one fault less in both is a difference
 		}[want[e.Skill]]
@@ -137,11 +141,43 @@ func TestAMeasurementWithoutAnAnswerChangesNothing(t *testing.T) {
 	}
 }
 
+// By itself Agenity measures one skill at a time, and only those that somebody works with.
+func TestByItselfItMeasuresWhatIsUsed(t *testing.T) {
+	r, dir := examHouse(t)
+	if _, _, err := r.Spawn(SpawnSpec{Name: "one", AgentSlug: "coder", Cwd: t.TempDir(), ByPerson: true, Skills: []string{"debugging", "tdd"}, StatSheet: AgentStatSheet{ModelTier: "house/tiny"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Stop("one") })
+	for _, e := range fit.Exercises() {
+		for _, l := range fit.Levels {
+			finds(t, dir, e, l, 9)
+		}
+	}
+	known := func() (all []string) {
+		f := measured(t, r)
+		if f.Trial != nil {
+			t.Fatal(f.Trial.Failed)
+		}
+		for skill, e := range f.Models[0].Fits {
+			if e.Known() {
+				all = append(all, skill)
+			}
+		}
+		slices.Sort(all)
+		return all
+	}
+	for i, want := range [][]string{{"debugging"}, {"debugging", "tdd"}, {"debugging", "tdd"}} {
+		if r.measureNext(); !slices.Equal(known(), want) {
+			t.Errorf("after %d times it knows %v, want %v", i+1, known(), want)
+		}
+	}
+}
+
 // By itself Agenity measures only what costs little, and nothing when a person does not want it.
 func TestWhatIsMeasuredByItself(t *testing.T) {
 	r, _ := examHouse(t)
 	r.trials.wait = 50 * time.Millisecond
-	for _, model := range []string{"big"} { // 9 agents with it cost more than a quarter of a dollar
+	for _, model := range []string{"big"} { // the agents for one skill cost more than ten cents
 		if r.cheapNow(usedModel{program: "coder", model: "house/" + model}) {
 			t.Errorf("%s is cheap", model)
 		}

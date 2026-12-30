@@ -10,7 +10,8 @@ export interface Line {
   connect(link: string, name: string): Promise<string>;
   open(connection: string, heard: Heard): void;
   ask(method: string, path: string, body: string): Promise<Answer>;
-  sleep(): void;
+  /** newest is when the newest message was written that the person has seen in the list. */
+  sleep(newest: string): void;
   wake(): void;
   close(): void;
 }

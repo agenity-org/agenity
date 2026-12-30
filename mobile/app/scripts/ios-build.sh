@@ -65,5 +65,9 @@ else
 fi
 id=$(plutil -extract CFBundleIdentifier raw -o - $app/Info.plist)
 [ "$id" = org.agenity.app ] || { echo "ios-build: the app calls itself $id" >&2; exit 1; }
+for text in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSCameraUsageDescription NSFaceIDUsageDescription NSLocalNetworkUsageDescription; do
+  # iOS ends an app that uses one of these without a text that says what for
+  { said=$(plutil -extract $text raw -o - $app/Info.plist) && [ -n "$said" ]; } || { echo "ios-build: $text is missing in the app" >&2; exit 1; }
+done
 if [ $sdk = iphoneos ]; then (cd out && ditto -c -k --keepParent Payload Agenity.ipa && rm -rf Payload); fi
 du -sh out/*

@@ -46,6 +46,7 @@ type ModelCall struct {
 	Via     string // the interface, see register.Fits
 	Key     string
 	Model   register.Model
+	source  string // the ID of its provider
 	agent   string
 	above   []string // the agents above it. They pay for the call, also when the agent is gone at its end
 }
@@ -73,8 +74,11 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 	if key == "" {
 		return ModelCall{}, fmt.Errorf("%w for %s any more. Add one under Accounts", ErrNoKey, s.provider.Name)
 	}
+	if err := r.today.spent(s.provider); err != nil {
+		return ModelCall{}, err
+	}
 	_, address := s.kit()
-	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, agent: by.ID, above: above}, nil
+	return ModelCall{Address: address, Via: s.via, Key: key, Model: s.model, source: provider, agent: by.ID, above: above}, nil
 }
 
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
@@ -127,6 +131,7 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	} else {
 		used.NoPrice = 1
 	}
+	r.today.add(c.source, used.USD)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var rows []*desired
@@ -145,6 +150,28 @@ func (r *Runtime) CountModel(c ModelCall, used Spent) {
 		}
 	}
 	_ = r.changeLocked(changed{agents: rows}) // what is not saved is saved with the next change
+}
+
+// KeyRefused tells the person that a source does not take its key any more: the programs of the
+// agents say it only in their own terminals, and then stand still. Once an hour is enough.
+func (r *Runtime) KeyRefused(c ModelCall, status int) {
+	p, ok := register.Current().Provider(c.source)
+	r.mu.Lock()
+	id := c.agent
+	if len(c.above) > 0 { // the person talks with the first one
+		id = c.above[len(c.above)-1]
+	}
+	d := r.desired[id]
+	if !ok || d == nil || time.Since(r.refused[c.source]) < time.Hour {
+		r.mu.Unlock()
+		return
+	}
+	if r.refused == nil {
+		r.refused = map[string]time.Time{}
+	}
+	r.refused[c.source] = time.Now()
+	r.mu.Unlock()
+	r.tellPerson(d, fmt.Sprintf("%s does not accept its key (it answered %d), so agents on its models cannot go on. Put a new key under Accounts, or ask whoever set up this Agenity to renew it. Then write to the agent again.", p.Name, status))
 }
 
 // gateURL is where an agent reaches the way to its model: beside the tools of Agenity.

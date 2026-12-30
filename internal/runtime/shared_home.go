@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -34,6 +35,41 @@ var homeFiles sync.Mutex
 // sharedHome says whether agents run in the daemon's own home.
 func (r *Runtime) sharedHome() bool {
 	return r.containerRuntime != nil && r.containerRuntime.Name() == "bare"
+}
+
+// beforeOpenCode lets one OpenCode at a time make the database of a home: of two that begin at the
+// same moment in a new one, the second ends with "Standalone server exited before reporting
+// readiness" (OpenCode 2.6.7). Once it is there they start side by side. What it returns is called
+// with the session, or with nil when none has begun.
+func (r *Runtime) beforeOpenCode(slug string, env []string) func(*session.Session) {
+	nothing := func(*session.Session) {}
+	if p, _ := register.Current().Program(slug); !r.sharedHome() || register.Adapter(slug) != "opencode" || p.Ready == "" {
+		return nothing
+	}
+	home, _ := os.UserHomeDir()
+	data := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			home = v
+		} else if v, ok := strings.CutPrefix(kv, "XDG_DATA_HOME="); ok {
+			data = v
+		}
+	}
+	r.firstOpenCode.Lock()
+	if _, err := os.Stat(filepath.Join(cmp.Or(data, filepath.Join(home, ".local", "share")), "opencode", "opencode.db")); err == nil {
+		r.firstOpenCode.Unlock()
+		return nothing
+	}
+	return func(s *session.Session) {
+		if s == nil {
+			r.firstOpenCode.Unlock()
+			return
+		}
+		go func() {
+			defer r.firstOpenCode.Unlock()
+			AnswerFirstQuestions(s) // it returns when the agent takes messages, has ended, or is very slow
+		}()
+	}
 }
 
 // writeBriefing gives the agent its briefing as files in its home.

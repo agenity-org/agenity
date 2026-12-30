@@ -17,7 +17,7 @@
 - **Talks with you.** Agenity itself is the agent that you speak with about all your projects. It answers at once, says how far each one is, passes your words on to the lead and tells you the answer, begins a new project when you ask for one, and connects you with any agent. It decides nothing and guesses nothing: that is for the leads. The Chat has a conversation with it and with each agent, one at a time, and says what is new. You write or speak. Your browser writes down what you say and reads the answers out, or a voice that you choose: small models on your own machine, better ones at ioGrid, as a service or on a graphics card that you rent, or a service of your own.
 - **Keeps the work in your tickets.** The lead makes an issue for each piece in your repository, gives it to a helper, and both keep it up to date, on GitHub, GitLab or Gitea (also Forgejo). The agents need no token for it: Agenity uses the account that you connected. Issues of Bitbucket are not supported.
 - **Shows it to you.** Beside the Chat, the dashboard has the terminals, a room where you read what the agents of a team write each other, settings, and a board with those issues, where you move them yourself. Agents can ask for a person when they are stuck.
-- **Works on one project with other people.** Each of you has an Agenity, agents and subscriptions of your own. You invite somebody with a link that is good once and for a day. Your lead says which tickets are free, theirs takes one and hands in a pull request, yours checks and merges it. The agents write to each other. Who has no Agenity yet starts one with the link, `agenity run --invitation '<link>'`, connects a subscription and a Git account, and is asked whether they want to join. No port has to be open: they find each other through a hub, which cannot read what they say.
+- **Works on one project with other people.** Each of you has an Agenity, agents and subscriptions of your own. You invite somebody with a link that is good once and for a day. Your lead says which tickets are free, theirs takes one and hands in a pull request, yours checks and merges it. The agents write to each other. Who has no Agenity yet starts one with the link, `agenity run --invitation '<link>'`, connects a subscription and a Git account, and is asked whether they want to join. Where your Agenity has an address with HTTPS, theirs comes straight there, and theirs needs no open port. Else the two find each other through a hub, which cannot read what they say.
 
 Agents that completed a full message round trip in the last test (June 2026): Claude Code, GitHub Copilot CLI, Gemini CLI, opencode, and `lean-coder`, a small agent of our own for free model tiers. See the [capability matrix](docs/AGENT-CAPABILITY-MATRIX.md) and [free agents](docs/FREE-AGENTS.md).
 
@@ -36,6 +36,7 @@ account: house-api
 key_file: /etc/agenity/keys/house # or each person connects a key of their own
 offers: {openai-chat: "https://models.example.com/v1"}
 env: HOUSE_API_KEY
+usd_per_day: 20 # all agents together; without it only the sum of each agent counts
 models:
   - {id: big-coder, leads: true, context: 128000, price: {in: 0.40, out: 1.20}}
 ```
@@ -51,6 +52,7 @@ You can talk instead of typing. The microphone in the message box speaks with th
 | Voice | What it is good for | Where it runs |
 |---|---|---|
 | Your browser's voice | It is free and ready at once. Some browsers cannot listen, and some send what you say to their maker | In your browser |
+| This device | Nobody else hears you, and it needs no container and no graphics card. It understands 25 languages and only listens: who reads out stays as it was | In your browser. Agenity fetches the model of your language once, about 35 MB |
 | Private voice | Nobody else hears you. It understands 14 languages and speaks English | In a container on your machine, with up to 2 GB of memory. What you say stays there. On Kubernetes in a Pod, when `voice.small.enabled` is set in the Helm chart |
 | Natural voice | It sounds like a person. It understands 14 languages and speaks English | At ioGrid, for credit that you have there. You connect your account with a click, as soon as ioGrid offers that. When no computer there has the voice, the choice says so |
 | Natural voice on a rented card | The same, and nobody else uses it | On computers of ioGrid, a card for listening and one for reading out. ioGrid takes it from your credit for every minute that it is switched on, also when nobody talks. Agenity ends it when you choose another voice and when Agenity itself ends |
@@ -59,6 +61,8 @@ You can talk instead of typing. The microphone in the message box speaks with th
 When the voice that you chose does not answer, your browser takes over. Agenity keeps neither the sound nor the words; what you say to an agent stands in the Chat like a message that you type.
 
 The private voice is the [server of llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the models Cohere Transcribe 2.0 Nano and Kokoro 82M (both Apache-2.0). Agenity fetches it when somebody chooses it, about 1 GB, and stops it when nobody wants it any more. [Why this one](docs/adr/0006-voices-to-choose-from.md).
+
+What listens on this device is [TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0). We counted about 9 wrong words in 100, in English and in Turkish. [How it works, and what we measured](docs/adr/0025-an-ear-in-the-page.md).
 
 Where Agenity runs without containers it cannot start the private voice. Start such a service beside it yourself, and say where it is, for example in `/etc/agenity/register/voice.yaml`:
 
@@ -213,9 +217,9 @@ Good for demos and internal use. Known limits:
 - The built-in Git server has no page of its own that you can open: you see its tickets on the Board and the code under Changes.
 - Signing in at a Git server instead of making a token is new. It was tried with real Gitea servers (1.21 and 28.5), not yet with a GitLab.
 - Private channels are not built ([#661](https://github.com/agenity-org/agenity/issues/661)).
-- Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. They find each other over the hub `signal.openova.io`, which sees that two of them talk, not what they say; `--hub-url` names another one, such as your own (`cmd/chepherd-hub`).
+- Projects with other people are new. They were tried with several Agenities and a hub on one machine, not yet over the internet and not with a real model. To invite others, start Agenity with `--direct-listen` and `--direct-address` where it has an address with HTTPS ([ADR 0024](docs/adr/0024-others-come-straight-to-a-project.md)). At home it needs a hub, which sees that two of them talk, not what they say. The one that Agenity names by itself, `signal.openova.io`, lets in only whom its operator knows at present; run your own (`cmd/chepherd-hub`) and name it with `--hub-url`. Everybody in a project needs an account at its Git server.
 - Messages between agents carry text only.
-- The phone app is new and in no app store yet. For Android each release has it as `Agenity-android.apk`; for the iPhone you build it yourself on a Mac ([mobile/app](mobile/app/README.md)). It cannot tell you anything while it is closed. The hub `signal.openova.io` has to run this version too before phones find their Agenity over it; until then name one of your own with `--hub-url`.
+- The phone app is new and in no app store yet. For Android each release has it as `Agenity-android.apk`; for the iPhone you build it yourself on a Mac ([mobile/app](mobile/app/README.md)). On Android it tells you of new messages while it is closed, and you can answer in the note; on an iPhone you see them when you open it. Where Agenity has an address with HTTPS, phones come straight there: `--direct-listen` and `--direct-address` ([ADR 0023](docs/adr/0023-phones-come-straight-to-an-agenity-with-an-address.md)). At home they need a hub, and as long as `signal.openova.io` lets in only whom its operator knows, that is one of your own.
 
 [OpenOva](https://github.com/openova-io/openova/tree/main/products/agenity) packages Agenity for its platform and puts its own sign-in in front.
 

@@ -331,6 +331,15 @@ func (r *Runtime) AnswersThroughItself(agent string) {
 	}
 }
 
+// ToldThroughItself says whether Agenity itself tells the person what this agent writes to them.
+func (r *Runtime) ToldThroughItself(agent string) bool {
+	_, runs, _ := r.ItselfState()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.wantedLocked(agent)
+	return runs && d != nil && d.through
+}
+
 // typeToItself types the next message when the turn before is over.
 func (r *Runtime) typeToItself() {
 	r.mu.Lock()

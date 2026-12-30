@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
 )
@@ -36,12 +37,12 @@ func (s *Server) speechWay(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"listen": listen, "speak": speak})
 }
 
-// speechOf is who does one half now. ok is false when the browser does it, or nobody, and then
-// the page has been told.
+// speechOf is who does one half now. ok is false when the page does it itself, or nobody, and
+// then the page has been told.
 func (s *Server) speechOf(w http.ResponseWriter, half string) (now runtime.VoiceNow, v speech.Service, done func(), ok bool) {
 	now, v, done = s.rt.Speech(half)
 	switch {
-	case now.Name == "":
+	case now.Name == "" || now.Place == register.OnDevice:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Nothing here listens or speaks for the page."})
 	case now.State != runtime.VoiceReady:
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": now.Name + " is not ready. " + now.Reason})
@@ -50,6 +51,26 @@ func (s *Server) speechOf(w http.ResponseWriter, half string) (now runtime.Voice
 	}
 	done()
 	return now, v, nil, false
+}
+
+// speechFile hands the page a file of the model with which it listens itself. The daemon fetches
+// it when it is asked for the first time, so that answer can take a while.
+func (s *Server) speechFile(w http.ResponseWriter, r *http.Request) {
+	path, err := s.rt.VoiceFile(r.Context(), r.PathValue("sum"))
+	switch {
+	case r.Context().Err() != nil:
+		return // the page has gone away
+	case errors.Is(err, runtime.ErrNoVoiceFile):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": sentence(err)})
+		return
+	case err != nil:
+		fmt.Printf("speech: %s\n", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": sentence(err)})
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // its address is its sum
+	http.ServeFile(w, r, path)
 }
 
 // speechListen takes a sound (WAV) and answers with the words in it.

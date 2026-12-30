@@ -344,13 +344,18 @@ type Runtime struct {
 
 	// configuration
 	stateDir         string           // ~/.local/state/chepherd, without any link
+	today            *modelDay        // what the models cost today
 	stateName        string           // the same as the person named it
 	stateLinks       []string         // the links on the way from there, as they were at the start
 	containerRuntime ContainerRuntime // podman | docker | bare
 	spawner          AgentSpawner
 
+	refused       map[string]time.Time // when the person was told that a source refuses its key, by its ID
+	firstOpenCode sync.Mutex           // held while OpenCode makes its database in a shared home
+
 	programs map[string]programStarter // by the place, see programs.go
 	voice    voices
+	ear      voiceFiles // see voice_files.go
 
 	// mcpListenAddr is the host:port the chepherd MCP server is bound on.
 	// Set via SetMCPListenAddr from cmd/run.go after the MCP server boots.
@@ -865,6 +870,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		byName:           make(map[string]string),
 		info:             make(map[string]*SessionInfo),
 		stateDir:         stateDir,
+		today:            newModelDay(stateDir),
 		stateName:        name,
 		stateLinks:       links,
 		activity:         make(map[string]*sessionActivity),
@@ -1362,6 +1368,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
 	}
+	made := r.beforeOpenCode(spec.AgentSlug, spawnEnv)
 	s, err := session.New(id, session.Spec{
 		Command:   spawnArgv,
 		Env:       spawnEnv,
@@ -1369,6 +1376,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		RingBytes: spec.RingBytes,
 	})
 	if err != nil {
+		made(nil)
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: session.New FAILED: %v\n", spec.Name, err)
 		return nil, nil, fmt.Errorf("runtime.Spawn: ptyhost: %w", err)
 	}
@@ -1381,6 +1389,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
+	made(s)
 
 	// Resolve the effective stat sheet — operator override falls back to
 	// the per-role default when fields are zero-valued.

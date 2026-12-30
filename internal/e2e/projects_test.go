@@ -91,14 +91,19 @@ func (o *owner) does(name string, args map[string]any) string {
 	return text
 }
 
-func (o *owner) project() (one project.Shown) {
+func (o *owner) projects() []project.Shown {
 	o.t.Helper()
 	var all struct{ Projects []project.Shown }
 	if err := json.Unmarshal([]byte(o.get("/api/v1/projects")), &all); err != nil {
 		o.t.Fatal(err)
 	}
-	if len(all.Projects) > 0 {
-		one = all.Projects[0]
+	return all.Projects
+}
+
+func (o *owner) project() (one project.Shown) {
+	o.t.Helper()
+	if all := o.projects(); len(all) > 0 {
+		one = all[0]
 	}
 	return one
 }

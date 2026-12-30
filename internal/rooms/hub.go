@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"hash/maphash"
 	"io"
 	"net/http"
@@ -36,6 +37,7 @@ const (
 	keepsShort = 45 * time.Second // the same when no room is left; an owner speaks every 25 seconds
 	keepsFrame = 90 * time.Second // that nobody fetches; who sent it has given up by then
 	longest    = 25 * time.Second // that a question waits for an answer
+	dozes      = 4 * time.Minute  // that a guest waits for the bell; many ways through the internet end after five
 )
 
 // What things cost beside the bytes in them, as measured and a little more.
@@ -81,7 +83,8 @@ type Hub struct {
 	// caller keep all others out.
 	From func(r *http.Request) netip.Addr
 
-	most    int // rooms
+	front   *Front // whose hub this is, when it is for the rooms of one Agenity alone
+	most    int    // rooms
 	mu      sync.Mutex
 	rooms   map[string]*room
 	callers map[netip.Addr]*caller
@@ -96,7 +99,8 @@ type room struct {
 	heard   time.Time // of the owner
 	from    *caller   // who made it, where the hub knows that
 	waiting map[string][]frame
-	bells   map[string]chan struct{} // rings when something comes for a key
+	dozing  map[string]*context.CancelFunc // the one long wait of a guest
+	bells   map[string]chan struct{}       // rings when something comes for a key
 	keys    map[string]*known
 	bytes   int
 }
@@ -127,6 +131,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("GET /v2/rooms/{room}/frames", h.as(h.take))
 	mux.HandleFunc("POST /v2/rooms/{room}/frames", h.as(h.post))
 	mux.HandleFunc("GET /v2/rooms/{room}/relay", h.as(h.relay))
+	if h.front != nil {
+		mux.HandleFunc("GET /v2/rooms/{room}/line", h.as(h.front.line))
+	}
 	w.Header().Set(speaks, version)
 	w.Header().Set("Cache-Control", "no-store")
 	mux.ServeHTTP(w, r)
@@ -154,6 +161,10 @@ func (a asker) owns() bool { return a.room == a.key }
 // as finds out who asks, and whether that one may.
 func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if h.front != nil && !h.front.knows(r) {
+			no(w, http.StatusNotFound, notHere)
+			return
+		}
 		from := h.caller(r)
 		if from != nil && !from.asks.Allow() {
 			no(w, http.StatusTooManyRequests, tooMuch)
@@ -162,11 +173,11 @@ func (h *Hub) as(do func(http.ResponseWriter, *http.Request, asker)) http.Handle
 		slow := http.NewResponseController(w)
 		_ = slow.SetReadDeadline(time.Now().Add(20 * time.Second)) // not every writer knows it
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostBody))
-		_ = slow.SetReadDeadline(time.Time{})
-		if err != nil {
+		if err != nil { // the time stays: the rest of the body may never come
 			no(w, http.StatusRequestEntityTooLarge, "This is too long for a hub.")
 			return
 		}
+		_ = slow.SetReadDeadline(time.Time{})
 		key, once, at, err := signer(r, body)
 		if err != nil {
 			no(w, http.StatusUnauthorized, "The hub does not take it: "+err.Error())
@@ -224,7 +235,7 @@ func (h *Hub) letIn(a asker, from *caller, this request, makes bool) (int, refus
 		if len(h.rooms) >= h.most {
 			return http.StatusServiceUnavailable, refusal{Error: "This hub is full. Try again later."}
 		}
-		in = &room{heard: time.Now(), from: from, waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, keys: map[string]*known{}}
+		in = &room{heard: time.Now(), from: from, waiting: map[string][]frame{}, bells: map[string]chan struct{}{}, dozing: map[string]*context.CancelFunc{}, keys: map[string]*known{}}
 		h.rooms[a.room] = in
 		if from != nil {
 			from.rooms++
@@ -430,6 +441,10 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 	}
 	f.From, f.at = a.key, time.Now()
 	if !a.owns() {
+		if h.front != nil { // its guests come straight. Only one that does not know how has something to offer
+			no(w, http.StatusUpgradeRequired, straightOnly)
+			return
+		}
 		f.To = a.room // guests do not see each other
 	}
 	h.mu.Lock()
@@ -461,10 +476,22 @@ func (h *Hub) post(w http.ResponseWriter, _ *http.Request, a asker) {
 // take gives a key what came for it, and waits a while when that is nothing.
 func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	seconds, _ := strconv.Atoi(r.URL.Query().Get("wait"))
-	ctx, cancel := context.WithTimeout(r.Context(), min(time.Duration(max(seconds, 0))*time.Second, longest))
+	wait := time.Duration(max(seconds, 0)) * time.Second
+	if a.owns() { // it has to be heard, or its room goes
+		wait = min(wait, longest)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), min(wait, dozes))
 	defer cancel()
+	if !a.owns() {
+		defer h.doze(a, &cancel, wait > longest)()
+	}
 	for {
 		h.mu.Lock()
+		if errors.Is(ctx.Err(), context.Canceled) { // nobody hears this answer, so it takes nothing away
+			h.mu.Unlock()
+			say(w, http.StatusOK, frames{[]frame{}})
+			return
+		}
 		in := h.rooms[a.room]
 		if in == nil || !a.owns() && !slices.Contains(in.guests, a.key) {
 			gone := refusal{Error: notHere}
@@ -499,8 +526,39 @@ func (h *Hub) take(w http.ResponseWriter, r *http.Request, a asker) {
 	}
 }
 
+// doze lets a guest have one long wait, and the next question of that guest ends it. So nobody can
+// hold many of them open, and the one that a phone has left behind in another network does not
+// take away what comes for the new one.
+func (h *Hub) doze(a asker, wakes *context.CancelFunc, long bool) (over func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	in := h.rooms[a.room]
+	if in == nil {
+		return func() {}
+	}
+	if before := in.dozing[a.key]; before != nil {
+		(*before)()
+		delete(in.dozing, a.key)
+	}
+	if !long {
+		return func() {}
+	}
+	in.dozing[a.key] = wakes
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if in.dozing[a.key] == wakes {
+			delete(in.dozing, a.key)
+		}
+	}
+}
+
 // relay gives what the relay of the hub wants from somebody who is in a room.
 func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, a asker) {
+	if h.front != nil {
+		say(w, http.StatusOK, way{Straight: true})
+		return
+	}
 	if h.Relay == nil {
 		no(w, http.StatusServiceUnavailable, "This hub has no relay.")
 		return

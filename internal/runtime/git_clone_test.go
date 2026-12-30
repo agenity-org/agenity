@@ -20,7 +20,7 @@ func gitSays(t *testing.T, script string) {
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	was := gitStall
-	gitStall = 600 * time.Millisecond
+	gitStall = 2 * time.Second // eight times the pauses below: a busy machine stretches them
 	t.Cleanup(func() { gitStall = was })
 }
 
@@ -47,13 +47,13 @@ func TestAClonesLimitIsTimeWithoutProgress(t *testing.T) {
 		}
 	})
 	t.Run("one that says something now and then", func(t *testing.T) {
-		gitSays(t, "for i in 1 2 3 4 5 6 7; do printf \"Receiving objects: $i%%\\r\" >&2; sleep 0.25; done\n"+settings)
+		gitSays(t, "for i in 1 2 3 4 5 6 7 8 9 10; do printf \"Receiving objects: $i%%\\r\" >&2; sleep 0.25; done\n"+settings)
 		if dir, err, took := clone(t); err != nil || !exists(filepath.Join(dir, ".git")) || took < gitStall {
 			t.Errorf("after %v: %v", took, err)
 		}
 	})
 	t.Run("one that sends without a word", func(t *testing.T) {
-		gitSays(t, settings+"for i in 1 2 3 4 5 6 7; do echo more >> \"$last/pack\"; sleep 0.25; done\n")
+		gitSays(t, settings+"for i in 1 2 3 4 5 6 7 8 9 10; do echo more >> \"$last/pack\"; sleep 0.25; done\n")
 		if dir, err, took := clone(t); err != nil || !exists(filepath.Join(dir, "pack")) || took < gitStall {
 			t.Errorf("after %v: %v", took, err)
 		}

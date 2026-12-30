@@ -8,9 +8,14 @@ declare class AgenityCore extends NativeModule<Heard> {
   connect(link: string, name: string): Promise<string>;
   open(connection: string): void;
   ask(method: string, path: string, body: string): Promise<{ status: number; text: string }>;
-  sleep(): void;
+  /** newest is when the newest message was written that the person has seen in the list. */
+  sleep(newest: string): void;
   wake(): void;
   close(): void;
+  // Only on Android, see closed.native.ts.
+  tell(connection: string, quiet: boolean): void;
+  tellNoMore(): void;
+  askToStayAwake(): void;
 }
 
 export default requireNativeModule<AgenityCore>('AgenityCore');

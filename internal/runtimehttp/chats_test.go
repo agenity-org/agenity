@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/mobile/core"
 )
 
 // says asks one of the addresses of the chats, as the page does it.
@@ -259,3 +262,64 @@ func TestTheListShowsAMessageWithoutTheSignsOfMarkdown(t *testing.T) {
 		t.Errorf("%d letters", len(got))
 	}
 }
+
+// The phones with a closed app hear of what an agent writes to the person, unless the person reads
+// it on the page at once.
+func TestAnAgentThatWritesRingsThePhones(t *testing.T) {
+	reads = 300 * time.Millisecond
+	h := newTalkers(t)
+	h.asked("ann", "one", "tech-lead")
+	hub := rooms.NewHub()
+	srv := httptest.NewServer(hub)
+	defer srv.Close()
+	h.person.Phones = phonesOf(t, srv.URL)
+	link, _, _, err := h.person.Phones.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	go h.person.Phones.Serve(h.person.ForPhones())
+	connection, err := core.Connect(link, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go h.person.RingPhones(ctx)
+
+	b := bells{make(chan string, 100)}
+	w, err := core.Listen(connection, "", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for one := ""; one != "looked"; one = <-b.heard { // the first look, without a bell
+	}
+	h.person.Phones.Ring() // nobody has asked for it
+	if err := h.person.Phones.Rings(h.person.Phones.List()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.HumanInbox("ann", "[question] Shall I go on?")
+	for late := time.After(20 * time.Second); ; {
+		select {
+		case one := <-b.heard:
+			if strings.HasPrefix(one, "ann") {
+				if one != "ann: Shall I go on? true" {
+					t.Errorf("the phone shows %q", one)
+				}
+				return
+			}
+		case <-late:
+			t.Fatal("the bell did not ring")
+		}
+	}
+}
+
+type bells struct{ heard chan string }
+
+func (b bells) Say(chat, _, text string, asks bool) {
+	b.heard <- fmt.Sprint(chat, ": ", text, " ", asks)
+}
+func (b bells) Read(string)     {}
+func (b bells) Works(bool)      {}
+func (b bells) Keep(string)     { b.heard <- "looked" }
+func (b bells) Over(why string) { b.heard <- "over " + why }

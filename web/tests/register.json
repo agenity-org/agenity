@@ -393,9 +393,12 @@
       "together": 2500
      },
      "measured": {
+      "analysis": 1,
+      "architecture": 1,
       "feature": 1,
       "fix": 1,
       "lead": 1,
+      "planning": 0.93,
       "review": 0.96
      }
     },
@@ -420,9 +423,12 @@
       "together": 500
      },
      "measured": {
+      "analysis": 1,
+      "architecture": 1,
       "feature": 1,
       "fix": 1,
       "lead": 0.95,
+      "planning": 1,
       "review": 0.96
      }
     }

@@ -534,7 +534,7 @@ func (p *Projects) stay(j *joined) {
 		case errors.Is(err, line.ErrSomebody):
 			j.now.trouble = fmt.Sprintf("Somebody else answers in the place of the Agenity of “%s”. Nothing is sent to them.", j.View.Lead)
 		default:
-			j.now.trouble = sentence(err)
+			j.now.trouble = fmt.Sprintf("The Agenity of “%s” cannot be reached at the moment. What you write waits here until it can. %s", j.View.Lead, sentence(err))
 		}
 		p.mu.Unlock()
 		for wait := time.After(pause); wait != nil; {
@@ -580,7 +580,8 @@ func (p *Projects) talk(j *joined, visit *line.Visit, client *http.Client) error
 	}
 	first := <-ends
 	both.Wait()
-	if second := <-ends; errors.Is(first, line.ErrBroken) || errors.Is(first, context.Canceled) {
+	second := <-ends
+	if (errors.Is(first, line.ErrBroken) || errors.Is(first, context.Canceled)) && !errors.Is(second, context.Canceled) { // that is only the end of the first
 		return second
 	}
 	return first

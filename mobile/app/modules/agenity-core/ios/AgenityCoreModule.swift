@@ -52,7 +52,7 @@ public final class AgenityCoreModule: Module {
         }
       }
     }
-    Function("sleep") { self.phone?.sleep() }
+    Function("sleep") { (_: String) in self.phone?.sleep() }
     Function("wake") { self.phone?.wake() }
     Function("close") { self.phone?.close(); self.phone = nil }
     OnDestroy { self.phone?.close(); self.phone = nil }

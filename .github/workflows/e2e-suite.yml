@@ -27,7 +27,7 @@ jobs:
     # or went past the rule.
     name: e2e-suite / e2e-suite
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -66,14 +66,14 @@ jobs:
         run: make agent-image
 
       - name: Run #428 T-suite
-        # -run "TestT" matches T1..T10 verbatim. -timeout 300s gives
+        # -run "TestT" matches T1..T10 verbatim. -timeout 600s gives
         # headroom for the 3-spawn sequential setup in T7 (~15s) +
-        # the bounce-restart in T6. The -race flag is intentionally
+        # the bounce-restart in T6 and the projects of several Agenities. The -race flag is intentionally
         # omitted: the harness's chepherd subprocess is the unit
         # under test; -race adds noise without catching real races
         # (the test boundary is the HTTP/MCP wire).
         run: |
-          go test -run "TestT" -v -timeout=300s ./internal/e2e/...
+          go test -run "TestT" -v -timeout=600s ./internal/e2e/...
 
       - name: Suite summary
         # Print the suite summary even on test failure so the CI

@@ -13,7 +13,8 @@ which ticket.
 ## The decision
 
 **1. A star.** A project lives with the Agenity of its lead. Every other member calls that one, never each other: over SSH (`internal/line`),
-through a room on a hub (`internal/rooms`). A member needs no hub of its own and no open port.
+through a room on a hub (`internal/rooms`), or straight where the lead's Agenity has an address of its own ([0024](0024-others-come-straight-to-a-project.md)). A member needs no hub
+of its own and no open port.
 
 **2. One owner for each thing.** The Git server: tickets, board, code, reviews. The lead's Agenity: who is a member, who has which ticket.
 Each Agenity: its own agents, team, and whether they take tickets without asking. The hub: who may come into which room now, in memory.

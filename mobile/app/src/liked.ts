@@ -1,8 +1,9 @@
-// What the person likes, on this phone only.
+// What the person likes, on this phone only. tells is whether the phone says what is new while the
+// app is closed; until they have said yes or no the app asks.
 import { useSyncExternalStore } from 'react';
 import { safe } from './safe';
 
-export type Liked = { language: string; voice: string; rate: number; lock: boolean };
+export type Liked = { language: string; voice: string; rate: number; lock: boolean; tells?: boolean };
 const KEY = 'liked', USUAL: Liked = { language: '', voice: '', rate: 1, lock: false };
 let now: Liked | null = null;
 const ears = new Set<() => void>();

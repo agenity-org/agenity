@@ -408,3 +408,495 @@
         def days(a, b):
             return abs((b - a).days)
       lines: []
+
+- skill: tdd
+  asks: Each piece is a test for the behaviour that is named above it. Which lines make it pass although the behaviour is not there, or fail although it is?
+  pieces:
+    - what: tests that a discount of ten per cent is taken off a price
+      code: |-
+        def test_discount():
+            price = 200
+            expected = discounted(price, 10)
+            assert discounted(price, 10) == expected
+      lines: [3, 4]
+    - what: tests that a member without a name is refused with a ValueError
+      code: |-
+        def test_empty_name_is_refused():
+            try:
+                create_member(name="")
+            except ValueError:
+                pass
+      lines: [2, 3, 4, 5]
+    - what: tests that orders come sorted by their day, the newest first
+      code: |-
+        def test_newest_first():
+            orders = [order(day=3)]
+            assert in_order(orders) == orders
+      lines: [2, 3]
+    - what: tests that a second payment for the same order is refused, and that the card is charged once
+      code: |-
+        def test_second_payment_is_refused():
+            shop = Shop()
+            shop.pay("a1", 1999)
+            with raises(AlreadyPaid):
+                shop.pay("a1", 1999)
+            assert shop.charged("a1") == 1999
+      lines: []
+    - what: tests that a mail goes out when an order is paid; `pay` gives a promise
+      code: |-
+        test("a paid order sends a mail", () => {
+          const box = new FakeMailbox();
+          pay("a1", box).then(() => {
+            expect(box.sent).toEqual(["a1"]);
+          });
+        });
+      lines: [1, 3, 4]
+    - what: tests that a session ends after 30 minutes; `valid()` is a method of the session that says true or false
+      code: |-
+        def test_session_ends(clock):
+            session = Session(clock)
+            assert session.valid()
+            clock.forward(minutes=31)
+            assert not session.valid
+      lines: [5]
+    - what: tests that the title of a report has the time of the report, down to the second; `report` takes that time
+      code: |-
+        func TestTitle(t *testing.T) {
+            got := report(time.Now()).Title
+            want := "Report of " + time.Now().Format("2006-01-02 15:04:05")
+            if got != want {
+                t.Errorf("got %q, want %q", got, want)
+            }
+        }
+      lines: [2, 3]
+    - what: tests how many pages of ten a list needs
+      code: |-
+        func TestPages(t *testing.T) {
+            for total, want := range map[int]int{0: 0, 1: 1, 10: 1, 11: 2, 20: 2} {
+                if got := pages(total, 10); got != want {
+                    t.Errorf("%d items: %d pages, want %d", total, got, want)
+                }
+            }
+        }
+      lines: []
+    - what: tests that a removed user is gone and that the others stay
+      code: |-
+        def test_removed_user_is_gone():
+            users = Users(["ann", "bob"])
+            users.remove("ann")
+            assert "ann" not in users.names() or "bob" in users.names()
+      lines: [4]
+    - what: tests that a broken line of a file is left out and that the others are read
+      code: |-
+        def test_broken_lines_are_left_out():
+            rows = read_rows("1,ann\nbroken\n2,bob\n")
+            for row in rows:
+                assert row.name in ("ann", "bob")
+      lines: [3, 4]
+    - what: tests that the price of a book is asked from the slow service only once
+      code: |-
+        def test_price_is_asked_once():
+            service = Mock(get=Mock(return_value=5))
+            prices = Prices(service)
+            prices.get = Mock(return_value=5)
+            assert prices.get("a") == 5
+            assert prices.get("a") == 5
+            assert service.get.call_count <= 1
+      lines: [4, 7]
+    - what: tests that a wrong password is refused and that nobody is signed in afterwards
+      code: |-
+        test("a wrong password is refused", async () => {
+          const users = new Users({ ann: "right" });
+          await expect(users.signIn("ann", "wrong")).rejects.toThrow("wrong password");
+          expect(users.signedIn).toEqual([]);
+        });
+      lines: []
+
+- skill: planning
+  asks: Each piece is a plan for one goal. The steps are done in the order in which they stand. In most of the plans one step does harm at its place, because it stands before another one that it needs. Name the line of that step, or of the one that it needs; one of the two is enough.
+  pieces:
+    - what: is the plan to rename the column `mail` to `email` in the table of a shop that runs on many computers at once, without a stop
+      code: |-
+        Add the column email beside mail.
+        Write each change into both columns.
+        Copy the old values from mail to email.
+        Drop the column mail.
+        Read from email everywhere.
+        Write only to email.
+      lines: [4, 5, 6]
+    - what: is the plan to change the key with which a service signs its messages, while other services check them
+      code: |-
+        Make the new key and lay it into the store for secrets.
+        Sign with the new key.
+        Give the public half of the new key to all services that check.
+        Wait until the last message with the old key has run out.
+        Take the old public half away everywhere.
+        Destroy the old key.
+      lines: [2, 3]
+    - what: is the plan to put a slow search behind a cache
+      code: |-
+        Measure the search as it is, with the hundred most frequent words.
+        Write down which changes make a stored result wrong.
+        Put the cache in front, switched off.
+        Throw stored results away at each place of the list, and test that with the cache on.
+        Switch it on for a tenth of the requests, and compare the results with the search itself.
+        Switch it on for all.
+      lines: []
+    - what: is the plan to move the pictures of a shop from the disk of its server to a store for objects
+      code: |-
+        Make the store, and let the program write into it.
+        Write each new picture to both places.
+        Copy the old pictures.
+        Read from the store, and write to it only.
+        Delete the pictures on the disk.
+        Compare the pictures on the disk with those in the store, one by one.
+      lines: [5, 6]
+    - what: is the plan to repair that a customer is sometimes charged twice
+      code: |-
+        Find two charges for one order in the log.
+        Make it happen in a test, with the same order twice at the same time.
+        Give each order one number for its payment, and refuse a second charge with the same number.
+        Put it into work.
+        Pay back those who were charged twice.
+        Look for new ones after a week.
+      lines: []
+    - what: is the plan to move a service to the new version of its database, with the old one as the way back
+      code: |-
+        Set the new database up beside the old one.
+        Let it follow the old one.
+        Let the service write to the new one.
+        Stop the service for a moment, until the new one has everything.
+        Start the service with the new one only.
+        Keep the old one for a week without a change.
+      lines: [3, 4]
+    - what: is the plan to offer a program in a second language
+      code: |-
+        Take every text of the pages out into one file.
+        Let the translator translate the file.
+        Decide with the owner which pages and which texts are to stay.
+        Choose the language by the setting of the browser.
+        Let somebody who speaks the language go through all pages.
+      lines: [2, 3]
+    - what: is the plan to make a shop ready for a day with a sale
+      code: |-
+        Write down how many buyers come in the busiest hour.
+        Build a test that buys as that many people do, against a copy of the shop.
+        Tell the owner that the shop holds so many buyers.
+        Run the test, and repair what breaks first, until it holds for an hour.
+        Settle who watches on the day, and what they switch off first.
+      lines: [3, 4]
+    - what: is the plan to delete the customers who have not been there for ten years
+      code: |-
+        Count who they are.
+        Let the owner say yes to the rule and the number.
+        Delete them.
+        Make a copy of the database with all customers, for the case that something goes wrong.
+        Let it run by itself each month.
+      lines: [3, 4]
+    - what: is the plan to ask everybody for a second factor at the sign-in
+      code: |-
+        Let those switch it on who want it, with codes for the case that the phone is lost.
+        Switch it on for the people who work here.
+        Write to everybody from which day on it is needed.
+        Ask at each sign-in until then, with "later".
+        Ask for it from all on that day.
+      lines: []
+    - what: is the plan to bring out a new version of an app that needs new calls of its server
+      code: |-
+        Give the server the new calls beside the old ones.
+        Put the server into work.
+        Send the new app to the shops of the makers of phones.
+        Take the old calls away.
+        Look which versions of the app are still in use.
+      lines: [4, 5]
+    - what: is the plan to find out whether a library is good enough before a program is built on it
+      code: |-
+        Write down three things that it must be able to do, each with a number that is good enough.
+        Write the smallest program that does the hardest of the three.
+        Build the pages of the program on the library.
+        Measure the small program against the three numbers.
+        Decide, and write down why.
+      lines: [3, 4]
+
+- skill: spec-driven
+  asks: Each piece is what somebody wrote down from a wish. Which lines say something that nobody could check, that goes against the wish, or that goes against another line?
+  pieces:
+    - what: is from the wish "People get their invoice as a PDF by mail when they have paid"
+      code: |-
+        When an order is paid, then a mail with the invoice as a PDF goes to the address of the order within five minutes.
+        When the mail comes back, then the page of the order shows it, and a clerk can send it again.
+        When an order is not paid, then no mail goes out.
+        The invoice looks professional.
+        When the bank reports the same payment twice, then there is still one invoice and one mail.
+      lines: [4]
+    - what: is from the wish "Members can have up to three books at a time"
+      code: |-
+        When a member has two books, then they can take one more.
+        When a member has three books, then the button is grey and says why.
+        When a member brings one of three books back, then they can take another one at once.
+        When a member takes a fourth book, then the oldest one is extended by a week.
+        When two members take the last copy at the same moment, then one gets it, and the other one reads that it is gone.
+      lines: [2, 4]
+    - what: is from the wish "The search shows what it finds while one types"
+      code: |-
+        When somebody has typed two letters, then the first results appear within half a second.
+        When somebody types on, then late results of the earlier letters are not shown any more.
+        When nothing is found, then the page says so, with the word that it looked for.
+        When somebody has typed fewer than four letters, then no results appear.
+        When the connection is gone, then the page says so, and what was typed stays.
+      lines: [1, 4]
+    - what: is from the wish "A customer can cancel an order until it is packed"
+      code: |-
+        When an order is not packed, then its page has a button "Cancel".
+        When it is cancelled, then the money goes back the way it came, and the books are for sale again.
+        When it is packed while the page is open and the button is pressed, then nothing is cancelled, and the page says why.
+        When the button is pressed twice, then the money goes back once.
+        Not part of this: to cancel one book out of an order.
+      lines: []
+    - what: is from the wish "Only the people of a team see its documents"
+      code: |-
+        When somebody is in the team, then they see the list and can open each document.
+        When somebody who is not in the team opens the address of a document, then the page answers as if it were not there.
+        When somebody leaves the team, then they see nothing of it from the next click on.
+        When somebody has the link of a document, then they can open it without a sign-in.
+        When the team has no documents, then the list says how to add the first one.
+      lines: [2, 4]
+    - what: is from the wish "The app can be used without a connection"
+      code: |-
+        When there is no connection, then the lists of the last visit are there, with the time of that visit.
+        When somebody writes something without a connection, then it is sent when the connection is back.
+        When the same note was changed elsewhere meanwhile, then the app shows both, and the person chooses.
+        When there is no connection, then an order opens as soon as the app has loaded the newest prices.
+        When the memory of the phone is full, then the app says so, and what was written stays.
+      lines: [4]
+    - what: is from the wish "The export of all orders must not hold up the shop"
+      code: |-
+        When an export runs, then a second one waits until it has ended.
+        When an export runs, then the pages of the shop open fast enough.
+        When an export has a million orders, then it needs at most 200 MB of memory.
+        When it is ready, then the person who asked gets a link that works for one day.
+        When it fails, then that person reads why, and can start it again.
+      lines: [2]
+    - what: is from the wish "Prices stand in the money of the buyer"
+      code: |-
+        When the buyer's country pays with the euro, then prices stand in euros, with two digits after the comma.
+        When a currency has no small coins, as in Japan, then prices stand without digits after the comma.
+        Each price has the sign of its currency beside it, such as € or ¥.
+        When the buyer pays, then they pay the amount that they have seen, for up to one hour after they have seen it.
+        When nobody knows the country of the buyer, then the price stands in the money of the shop.
+      lines: []
+    - what: is from the wish "Whoever forgets the password can set a new one with a mail"
+      code: |-
+        When somebody asks for a new password, then a mail with a link goes to the address of the account.
+        When the link was used once or is an hour old, then it does not work any more, and the page offers to send a new one.
+        When there is no account with that address, then the page says the same as when there is one.
+        When the new password is set, then all other sign-ins of the account end.
+        When somebody opens the same link again on the next day, then they can set another new password.
+      lines: [2, 5]
+    - what: is from the wish "The owner gets a report of the sales every Monday"
+      code: |-
+        When it is Monday, 8:00 in the time of the shop, then the report goes to the owner by mail.
+        When nothing was sold in the week, then the report says so.
+        When the report cannot be made, then the owner gets a mail that says so, and it is tried again each hour.
+        When books come back, then the report handles that correctly.
+        A week goes from Monday, 0:00, to Sunday, 24:00, in the time of the shop.
+      lines: [4]
+    - what: is from the wish "Readers can report a comment, and a person decides about it"
+      code: |-
+        When a reader reports a comment, then it stands in the list of the moderators, with the reason.
+        When three readers have reported a comment, then it is deleted, before a moderator has seen it.
+        When a moderator takes a comment away, then its writer reads why.
+        When a moderator leaves a comment, then the readers who reported it read that.
+        When the same reader reports a comment twice, then it stands in the list once.
+      lines: [2]
+    - what: is from the wish "The door of the warehouse opens with a card"
+      code: |-
+        When a card is valid, then the door opens within a second and closes after five.
+        When a card is blocked, then a door that has a connection refuses it after ten seconds at the latest.
+        When a door has no connection, then it goes by the last list of cards that it has, and the guard gets a message.
+        When there is no power, then the door can be opened from inside by hand.
+        Each try stands in a list, with the card, the door, the time, and whether it opened.
+      lines: []
+
+- skill: api-design
+  asks: Each piece is an interface as somebody wrote it down, or a change to one. Which lines break a caller that is there already, do harm when the same call comes twice, do not hold with a lot of data, or give a caller something wrong?
+  pieces:
+    - what: is a change of an interface that others use
+      code: |-
+        GET /orders/{id} answers until now:   {"id": "a1", "total": 1999, "state": "paid"}
+        "state" stays as it is.
+        "total" is a text from now on, with the currency: "19.99 EUR".
+        "note" is new: what the buyer has written, or null.
+        "sent" is new: the day on which it was sent, or null.
+      lines: [3]
+    - what: is an interface for payments
+      code: |-
+        POST /payments takes {"order": "a1", "amount": 1999, "currency": "EUR"}.
+        It answers 201 with {"payment": "p7"}, or 402 with {"error": "declined"}.
+        A caller that got no answer sends the same call again.
+        Each call that is accepted charges the card.
+        GET /payments/{payment} answers {"payment": "p7", "state": "open"}; "state" is "open", "done" or "failed".
+      lines: [1, 3, 4]
+    - what: is an interface to what has happened in a system, about a million things a day
+      code: |-
+        Each event has a number. The numbers grow, and none is used twice.
+        GET /events/{number} answers one event, or 404.
+        GET /events?after={number} answers all events with a higher number, in one list.
+        Without "after" it answers 400.
+        An event never changes. After 90 days it is gone, and its number answers 410.
+      lines: [3]
+    - what: is an interface for the basket of a shop
+      code: |-
+        PUT /baskets/{basket}/items/{item} takes {"count": 3} and answers 200 with the same.
+        The count is set, not added to what is there.
+        It answers 404 when there is no such basket, and 422 when the count is not from 1 to 99.
+        DELETE /baskets/{basket}/items/{item} answers 204, also when the item was not in it.
+        A basket has at most 200 items; one more answers 409 with {"error": "full"}.
+      lines: []
+    - what: is a change of an interface that others use
+      code: |-
+        GET /tickets/{id} has "state". It says "open" or "done", and until now callers were told that there will never be another one.
+        "since" is new: the time since when the ticket is in this state.
+        "state" also says "waiting" from now on.
+        "owner" is null for a ticket that nobody has, as until now.
+      lines: [3]
+    - what: is a change of an interface that three apps use, which cannot all change on one day
+      code: |-
+        POST /members takes {"name", "mail"} until now.
+        From now on "language" has to be there too, else it answers 422.
+        A second call with the same mail answers 200 with the member who is there, as until now.
+        The answer has the new field "language".
+      lines: [2]
+    - what: is a change of an interface that others use
+      code: |-
+        GET /books?author={name} answers {"books": [...], "next": "..."} with 50 books at most. "next" is missing at the end.
+        "limit" is new, from 1 to 200. Without it there are 50, as until now.
+        Another limit answers 400 with {"error": "limit"}.
+        Each book has the new field "pages". It is null when nobody knows the number.
+      lines: []
+    - what: is what a caller is told about the messages that it gets when somebody has paid
+      code: |-
+        We call your address with {"event": "e77", "order": "a1", "amount": 1999}.
+        You answer 200 within ten seconds.
+        When no 200 comes, we call again with the same "event", up to ten times in a day.
+        Add the amount of each call to the sum of the order.
+        The messages can come in another order than the payments.
+      lines: [4]
+    - what: is an interface for lists of songs
+      code: |-
+        GET /lists/{id} answers {"songs": ["s4", "s9", "s2"]}, all songs of the list.
+        PUT /lists/{id}/songs/{song} adds the song at the end. When it is there already nothing changes. A list takes 500 songs; one more answers 409.
+        DELETE /lists/{id}/places/{place} takes away the song at that place, and the later ones move up.
+        Each call answers 204. A caller that got no answer sends it again.
+      lines: [3, 4]
+    - what: is an interface for work that takes minutes
+      code: |-
+        POST /exports takes {"year": 2026} and the header "Request-Id", a number that the caller made.
+        It answers 202 with {"export": "x5"}. The same Request-Id gets the same export again, and nothing new begins.
+        GET /exports/{export} answers {"state": "runs"}, {"state": "ready", "file": "..."} or {"state": "failed", "why": "..."}.
+        The file is there for seven days. After that it answers 410.
+      lines: []
+    - what: is a change of an interface that others use, with which shops write their invoices
+      code: |-
+        GET /books/{id} has "price", until now the price without tax.
+        "price" is the price with tax from now on, because most people want to show that.
+        "tax" is new: how much of it is tax.
+        "net" is new: the price without tax.
+      lines: [2]
+    - what: is an interface to read all messages of a room in which people keep writing
+      code: |-
+        GET /messages?skip={n} leaves out the first n messages and answers the next 100, the newest one first.
+        To read all, add 100 to "skip" after each answer until one is empty.
+        A message never changes, and is never deleted.
+        Each message has "id", "from", "text" and "at".
+      lines: [1, 2]
+
+- skill: e2e-testing
+  asks: "Each piece is what somebody did as a user, what the page showed (P), and what the server answered (S) where they looked. Which lines show that the program does something wrong?"
+  pieces:
+    - what: is a walk through the basket of a shop
+      code: |-
+        Opened the basket with one book at 10.00 and one at 5.50. P: "Total 15.50"
+        Set the first book to 3. P: "Total 35.50". S: 200 {"total": 3550}
+        Took the second book out. P: "Total 30.00". S: 200 {"total": 3000}
+        Loaded the page again. P: "Total 35.50", with both books. S: 200 {"total": 3550}
+      lines: [3, 4]
+    - what: is a try of the form for new members
+      code: |-
+        Pressed "Send" with nothing typed. P: "Please type your name." S: nothing was asked.
+        Typed a name with three letters. P: the message is gone.
+        Typed a name with 5,000 letters and pressed "Send". P: "Welcome!" S: 500 {"error": "internal"}
+        Typed "Ann" and pressed "Send". P: "Welcome!" S: 201 {"id": 7}
+      lines: [3]
+    - what: is a try of the sign-in
+      code: |-
+        Opened the address of my documents without a sign-in. P: the sign-in.
+        Typed a wrong password. P: "The name or the password is wrong." S: 401
+        Typed the right one. P: my documents: "Nothing here yet. Make your first document."
+        Signed out. P: the sign-in.
+        Pressed "back" in the browser. P: the sign-in. S: 401
+      lines: []
+    - what: is the same note in two browsers, of two people
+      code: |-
+        Opened the note in both. P: "Milk" in both.
+        First browser: wrote "Milk, bread" and saved. P: "Saved". S: 200 {"version": 2}
+        Second browser, still with "Milk": wrote "Milk, eggs" and saved. P: "Saved". S: 200 {"version": 3}
+        First browser: loaded the page again. P: "Milk, eggs"
+      lines: [3, 4]
+    - what: is a try to pay
+      code: |-
+        Went to pay with one book. P: "20.00" and the button "Pay".
+        Pressed "Pay" twice, quickly. P: "Thank you". S: 201 {"payment": "p1"}, then 201 {"payment": "p2"}
+        Opened my orders. P: one order, 20.00, paid.
+        Opened the basket. P: "Your basket is empty."
+      lines: [2]
+    - what: is a try of an app without a connection
+      code: |-
+        Switched the network off and wrote "hello". P: "hello", below it "Waits for the connection".
+        Closed the app and opened it again. P: "hello" is there, below it "Waits for the connection".
+        Switched the network on. P: "hello", with nothing below it. S: 201
+        Looked on another phone. P: "hello", once.
+      lines: []
+    - what: is a try on a small phone
+      code: |-
+        Opened the list. P: each row fits, long names end with "…".
+        Turned the phone to its side. P: each row fits, the names are whole.
+        Opened the menu. P: "Sign out" is below the edge of the screen, and the menu does not move when I pull it.
+        Tapped beside the menu. P: the list again.
+      lines: [3]
+    - what: is a date that somebody in Tokyo makes with somebody in London, which is nine hours behind
+      code: |-
+        Tokyo: made a call for 1 February, 9:00. P: "1 February, 9:00". S: 201 {"at": "2027-02-01T00:00:00Z"}
+        London: opened the invitation. P: "1 February, 9:00"
+        London: pressed "I come". P: "You come." S: 200
+        Tokyo: opened the call. P: "1 February, 9:00. One person comes."
+      lines: [2]
+    - what: is a try of the search
+      code: |-
+        Looked for "zzzz". P: Nothing found for "zzzz".
+        Looked for "<b>bold</b>". P: Nothing found for "<b>bold</b>", in plain letters.
+        Looked for "book". P: "214 found", 50 rows and "More".
+        Pressed "More" until it was gone. P: 214 rows, none of them twice.
+        Loaded the page again. P: "book" is still in the field, "214 found", 50 rows and "More".
+      lines: []
+    - what: is a try with two people, Ann and Bob, who share nothing
+      code: |-
+        Ann: made the private list 12, "Presents". P: the list is there.
+        Bob: opened his lists. P: two lists of his own.
+        Bob: opened the address of list 12. P: an empty page. S: 200 {"id": 12, "items": ["a watch for Bob"]}
+        Bob: deleted a list of his own. P: one list. S: 204
+      lines: [3]
+    - what: is a walk through an inbox
+      code: |-
+        Opened the inbox. P: "3 new", three rows in bold.
+        Opened the first message and went back. P: "2 new", two rows in bold.
+        Deleted the second message without opening it. P: two rows, one of them in bold, "2 new".
+        Loaded the page again. P: two rows, one of them in bold, "1 new".
+      lines: [3]
+    - what: is a try to change the own picture
+      code: |-
+        Chose a picture of 2 MB. P: the new picture. S: 201
+        Chose a picture of 80 MB. P: "A picture can have 20 MB." S: nothing was asked.
+        Broke off a third one in the middle. P: the picture of the first step.
+        Chose a text file with the name photo.png. P: a grey box where the picture was. S: 201 {"kind": "image/png"}
+      lines: [4]

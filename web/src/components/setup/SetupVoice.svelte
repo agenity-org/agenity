@@ -12,6 +12,7 @@
   import { onDestroy, onMount } from "svelte";
   import { askWays, waysNow } from "../../lib/aloud.svelte.js";
   import { NO_ANSWER } from "../../lib/answer.js";
+  import { bring } from "../../lib/ear/ear.js";
   import { spokenLanguage } from "../../lib/talk.js";
   import { browserCan, listenerSays } from "../../lib/voice.js";
   import MicLevel from "../ws/MicLevel.svelte";
@@ -53,11 +54,13 @@
   const active = $derived.by(() => {
     if (!now) return null;
     const { listen: { voice: l }, speak: { voice: s } } = now;
+    if (listensOnly(voiceOf(l))) return l; // whoever reads out beside it
     return l === s ? l : l === "browser" && s ? s : s === "browser" && l ? l : null;
   });
   const shown = $derived(picked ?? active);
   const voiceOf = (id) => voices.find((v) => v.id === id);
   const placeOf = (v) => v.at.find((p) => HALVES.some((h) => now[h].voice === v.id && now[h].place === p.place)) ?? v.at.find(open) ?? v.at[0];
+  const listensOnly = (v) => !!v?.listens && !v.speaks;
   const does = (v, half) => v.id === "own" ? !!own[half].trim() : !!(half === "listen" ? v.listens : v.speaks);
   const changed = $derived(!!now?.own && (!!own.key || ["address", "listen", "speak", "voice"].some((f) => own[f].trim() !== (now.own[f] ?? ""))));
 
@@ -121,7 +124,11 @@
     if (busy || !complete(id)) return;
     busy = true; error = ""; quiet(); rest();
     try {
-      const p = v && placeOf(v), half = (h) => (!v ? NOBODY : does(v, h) ? { voice: id, place: p.place } : BROWSER);
+      // Who reads out goes on beside a voice that only listens.
+      const speaks = listensOnly(v) && now.speak.voice && now.speak.state !== "failed" ? { voice: now.speak.voice, place: now.speak.place } : BROWSER;
+      const p = v && placeOf(v), half = (h) => (!v ? NOBODY : does(v, h) ? { voice: id, place: p.place } : h === "speak" ? speaks : BROWSER);
+      // It counts only once this browser has what it needs. Until then all is as before.
+      if (p?.files) await bring(p.files, spokenLanguage().now);
       if (p?.needs_key) await call("/vault", json("POST", { provider: p.needs_key, label: p.key_for, value: key.trim() }));
       shows(await call("/voice", json("PUT", { listen: half("listen"), speak: half("speak"), ...(id === "own" ? { own } : {}) })));
       key = own.key = "";
@@ -260,6 +267,7 @@
             {#if p.get_key}<a href={p.get_key} target="_blank" rel="noopener noreferrer">Get one at {p.key_for}</a>{/if}
           </div>
         {/if}
+        {#if busy && p.files}<p role="status">It is being fetched. That can take a moment, and is only once.</p>{/if}
         {#if error}<p class="bad" role="alert">{error}</p>{/if}
         {#if p.connect}
           {#if !p.connect.url}<button class="go" type="button" disabled={asks} onclick={() => connect(id, p)}>{asks ? "One moment…" : `Connect ${p.key_for}`}</button>{/if}

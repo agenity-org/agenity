@@ -121,6 +121,9 @@ func TestTheExercises(t *testing.T) {
 				t.Errorf("%s: a piece is not in the text: %s", e.Skill, p.What)
 			}
 		}
+		if e.Asks != "" && !strings.HasPrefix(e.Text(), e.Asks+"\n") {
+			t.Errorf("%s: the text does not begin with what is asked", e.Skill)
+		}
 		if len(e.Pieces) != 12 || planted != 9 {
 			t.Errorf("%s has %d pieces, %d with a fault", e.Skill, len(e.Pieces), planted)
 		}

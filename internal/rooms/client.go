@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
@@ -51,10 +52,12 @@ type Room struct {
 	// ICE are the servers that help two computers to find a way to each other, those of
 	// webrtcrtc when there are none.
 	ICE []webrtc.ICEServer
+	// Front is where an owner has the room when that is not a hub of others. Hub is then the
+	// address under which guests reach it.
+	Front *Front
 }
 
 var asks = &http.Client{
-	Timeout: longest + 20*time.Second,
 	// Nobody but the hub that the person named is asked.
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -69,6 +72,17 @@ func CheckHub(address string) error {
 }
 
 func (r Room) ask(ctx context.Context, method, path string, send, out any) error {
+	return r.askFor(ctx, longest, method, path, send, out)
+}
+
+// Fresh lets go of the connections to the hub. After a change of the network they are dead, and
+// nobody would say so for minutes.
+func Fresh() { asks.CloseIdleConnections() }
+
+// askFor is ask for a question that the hub may leave open so long.
+func (r Room) askFor(parent context.Context, open time.Duration, method, path string, send, out any) error {
+	ctx, cancel := context.WithTimeout(parent, open+20*time.Second)
+	defer cancel()
 	var body []byte
 	if send != nil {
 		var err error
@@ -76,28 +90,20 @@ func (r Room) ask(ctx context.Context, method, path string, send, out any) error
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.Hub, "/")+"/v2/rooms/"+r.Name+path, bytes.NewReader(body))
+	req, err := r.request(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
-	if r.Home != "" {
-		req.Header.Set("X-Chepherd-Org", r.Home)
+	client := asks
+	if r.Front != nil {
+		client = &http.Client{Transport: inside{r.Front}}
 	}
-	// A hub can be in a folder of its address, and does not know that. So its part is not signed.
-	seen := req.Clone(ctx)
-	seen.URL.Path, seen.URL.RawPath = "/v2/rooms/"+r.Name+strings.SplitN(path, "?", 2)[0], ""
-	sign(seen, r.Key, body)
-	req.Header = seen.Header
-	resp, err := asks.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if parent.Err() != nil {
+			return parent.Err()
 		}
-		var why *url.Error // it has the whole address, with the name of the room
-		if errors.As(err, &why) {
-			err = why.Err
-		}
-		return fmt.Errorf("the hub %s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), err)
+		return fmt.Errorf("%s does not answer (%w). When this installation may call only named addresses, whoever runs it has to add this one", host(r.Hub), short(err))
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get(speaks) == "" {
@@ -105,7 +111,7 @@ func (r Room) ask(ctx context.Context, method, path string, send, out any) error
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
 			return ErrOldHub
 		}
-		return fmt.Errorf("there is no hub at %s, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
+		return fmt.Errorf("there is no hub at %s and no Agenity, or it does not work at the moment (it answers with status %d)", host(r.Hub), resp.StatusCode)
 	}
 	text, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -117,15 +123,46 @@ func (r Room) ask(ctx context.Context, method, path string, send, out any) error
 		}
 		return json.Unmarshal(text, out)
 	}
+	return r.no(resp.StatusCode, text)
+}
+
+// no is what an answer means that is not a yes.
+func (r Room) no(status int, text []byte) error {
 	var said refusal
 	_ = json.Unmarshal(text, &said)
 	switch {
-	case resp.StatusCode == http.StatusNotFound:
+	case status == http.StatusNotFound:
 		return ErrNotThere
-	case resp.StatusCode == http.StatusGone && isFarewell(said.Note, r.Name, Name(r.Key.Public().(ed25519.PublicKey))):
+	case status == http.StatusGone && isFarewell(said.Note, r.Name, Name(r.Key.Public().(ed25519.PublicKey))):
 		return ErrFarewell
 	}
-	return &Refused{resp.StatusCode, cmp.Or(said.Error, http.StatusText(resp.StatusCode))}
+	return &Refused{status, cmp.Or(said.Error, http.StatusText(status))}
+}
+
+// request is one that the key of the room has signed.
+func (r Room) request(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.Hub, "/")+"/v2/rooms/"+r.Name+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if r.Home != "" {
+		req.Header.Set("X-Chepherd-Org", r.Home)
+	}
+	// A hub can be in a folder of its address, and does not know that. So its part is not signed.
+	seen := req.Clone(ctx)
+	seen.URL.Path, seen.URL.RawPath = "/v2/rooms/"+r.Name+strings.SplitN(path, "?", 2)[0], ""
+	sign(seen, r.Key, body)
+	req.Header = seen.Header
+	return req, nil
+}
+
+// short is an error without the whole address, which has the name of the room.
+func short(err error) error {
+	var why *url.Error
+	if errors.As(err, &why) {
+		return why.Err
+	}
+	return err
 }
 
 func host(address string) string {
@@ -137,32 +174,68 @@ func host(address string) string {
 
 // ice are the servers with which two computers find each other, and the relay of the hub
 // when it has one. The error is that this key may not come into the room: looking for the own
-// addresses takes seconds, and is not needed then.
-func (r Room) ice(ctx context.Context) (webrtcrtc.Config, error) {
-	cfg := webrtcrtc.Config{ICEServers: r.ICE}
-	var relay webrtcrtc.HubTURNCredentials
-	err := r.ask(ctx, http.MethodGet, "/relay", nil, &relay)
+// addresses takes seconds, and is not needed then. straight says that none of it is needed: the
+// owner is right there.
+func (r Room) ice(ctx context.Context) (cfg webrtcrtc.Config, straight bool, err error) {
+	cfg = webrtcrtc.Config{ICEServers: r.ICE}
+	var by way
+	err = r.ask(ctx, http.MethodGet, "/relay", nil, &by)
 	switch {
 	case err == nil:
-		cfg = webrtcrtc.MergeTURN(cfg, relay)
+		cfg = webrtcrtc.MergeTURN(cfg, by.HubTURNCredentials)
 	case errors.Is(err, ErrNotThere), errors.Is(err, ErrFarewell):
-		return cfg, err
+		return cfg, false, err
 	}
-	return cfg, nil
+	return cfg, by.Straight, nil
+}
+
+// way is how a guest gets to the owner.
+type way struct {
+	webrtcrtc.HubTURNCredentials
+	Straight bool `json:"straight,omitempty"` // over /line of the same address, without anybody in between
+}
+
+func (r Room) straight(ctx context.Context) (net.Conn, error) {
+	req, err := r.request(ctx, http.MethodGet, "/line", nil)
+	if err != nil {
+		return nil, err
+	}
+	c, resp, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: asks, HTTPHeader: req.Header, CompressionMode: websocket.CompressionDisabled})
+	if resp != nil && resp.Header.Get(speaks) != "" && resp.StatusCode/100 == 4 { // its owner has changed the list since the question before
+		text, _ := io.ReadAll(resp.Body)
+		return nil, r.no(resp.StatusCode, text)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the way to %s broke off: %w", host(r.Hub), short(err))
+	}
+	return netConn(c), nil
 }
 
 func (r Room) frames(ctx context.Context, wait time.Duration) ([]frame, error) {
 	var got frames
-	err := r.ask(ctx, http.MethodGet, fmt.Sprintf("/frames?wait=%d", int(wait.Seconds())), nil, &got)
+	err := r.askFor(ctx, wait, http.MethodGet, fmt.Sprintf("/frames?wait=%d", int(wait.Seconds())), nil, &got)
 	return got.Frames, err
 }
 
+// bell is the talk of a frame that says nothing but: come and look.
+const bell = "bell"
+
+// Rung waits until the owner rings, and says whether it did: after some minutes the hub answers
+// that nobody has. A guest that looks for the owner at the same time takes the bell away.
+func (r Room) Rung(ctx context.Context) (bool, error) {
+	got, err := r.frames(ctx, dozes)
+	return slices.ContainsFunc(got, func(f frame) bool { return f.Talk == bell }), err
+}
+
 // Dial opens a connection to the owner of the room. It goes from computer to computer, or
-// over the relay of the hub.
+// over the relay of the hub, or straight to an owner that has an address of its own.
 func (r Room) Dial(ctx context.Context) (net.Conn, error) {
-	cfg, err := r.ice(ctx)
+	cfg, straight, err := r.ice(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if straight {
+		return r.straight(ctx)
 	}
 	return webrtcrtc.DialStream(ctx, cfg, offers{r}, "")
 }
@@ -232,6 +305,9 @@ type Owner struct {
 // opens, and returns when it has ended.
 func NewOwner(room Room, serve func(net.Conn)) *Owner {
 	room.Name = Name(room.Key.Public().(ed25519.PublicKey))
+	if room.Front != nil {
+		room.Front.has(room.Name, serve)
+	}
 	return &Owner{room: room, serve: serve, opening: map[string]*webrtcrtc.PeerConnection{}}
 }
 
@@ -266,6 +342,12 @@ func (o *Owner) put(ctx context.Context) error {
 	defer o.mu.Unlock()
 	o.heard = now
 	return nil
+}
+
+// Ring tells a guest that there is something new for it. The hub sees that and nothing else. For a
+// guest that does not wait now the bell lies there for a minute and a half.
+func (o *Owner) Ring(ctx context.Context, guest string) error {
+	return o.room.ask(ctx, http.MethodPost, "/frames", frame{To: guest, Talk: bell, Payload: []byte("1")}, nil)
 }
 
 // told says whether the hub has heard the newest list.
@@ -339,7 +421,7 @@ func (o *Owner) answer(ctx context.Context, f frame) {
 	if json.Unmarshal(f.Payload, &offer) != nil || offer.Type != webrtc.SDPTypeOffer {
 		return
 	}
-	cfg, err := o.room.ice(ctx)
+	cfg, _, err := o.room.ice(ctx)
 	if err != nil {
 		return
 	}

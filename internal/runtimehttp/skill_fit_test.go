@@ -46,7 +46,7 @@ func TestThePageWithTheSkills(t *testing.T) {
 			exercises++
 		}
 	}
-	if practices != 8 || exercises != 3 || !f.Checks || f.Trial != nil || f.Models == nil {
+	if practices != 8 || exercises != practices || !f.Checks || f.Trial != nil || f.Models == nil {
 		t.Errorf("%d practices, %d with an exercise, checks %v, trial %v, models %v", practices, exercises, f.Checks, f.Trial, f.Models)
 	}
 

@@ -106,7 +106,7 @@
 {:else if !loading && hub}
   <p><button class="btn primary" onclick={connect} disabled={making}>{making ? 'One moment…' : 'Connect a phone'}</button></p>
 {:else if !loading && !error}
-  <p class="aaa">A phone finds this Agenity over a hub, and it has none. Start it with <code>--hub-url</code> and the address of one.</p>
+  <p class="aaa">A phone finds this Agenity over a hub, and it has none. Start it with <code>--hub-url</code> and the address of one, or with <code>--direct-address</code> when phones reach it itself.</p>
 {/if}
 
 {#if phones.length}

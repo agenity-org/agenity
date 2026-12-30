@@ -35,15 +35,17 @@ type chat struct {
 	Last   *lastSaid `json:"last,omitempty"`
 	Unread int       `json:"unread"`
 
-	Itself bool   `json:"itself,omitempty"` // it is that with Agenity itself, see itself.go
-	State  string `json:"state,omitempty"`  // "works" while it is at work, "stopped"; and of Agenity itself also "starts" and "off"
-	Why    string `json:"why,omitempty"`    // why it is off
+	Itself  bool   `json:"itself,omitempty"`  // it is that with Agenity itself, see itself.go
+	Through bool   `json:"through,omitempty"` // Agenity itself tells the person in short what this one writes
+	State   string `json:"state,omitempty"`   // "works" while it is at work, "stopped"; and of Agenity itself also "starts" and "off"
+	Why     string `json:"why,omitempty"`     // why it is off
 }
 
 type lastSaid struct {
 	ByPerson bool      `json:"by_person,omitempty"`
 	Text     string    `json:"text"`
 	At       time.Time `json:"at"`
+	Kind     string    `json:"kind,omitempty"` // as in chatRow
 }
 
 // chatRow is a message of a chat, the oldest one first.
@@ -69,10 +71,13 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 
 // chats are those with every agent that there is, the one with the newest message first.
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
-	if !s.keepsChats(w) {
-		return
+	if s.keepsChats(w) {
+		writeJSON(w, http.StatusOK, map[string]any{"chats": s.chatList(r.Context())})
 	}
-	ctx, tasks := r.Context(), s.readSent(r.Context())
+}
+
+func (s *Server) chatList(ctx context.Context) []chat {
+	tasks := s.readSent(ctx)
 	teams := map[string][]transcriptRow{}
 	all, names := []chat{}, s.allAgents()
 	if s.rt.HasItself() {
@@ -92,7 +97,7 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
 			teams[is.Team] = rows
 		}
-		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself}
+		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name)}
 		if c.Itself {
 			c.Lead = false
 			switch _, up, why := s.rt.ItselfState(); {
@@ -113,7 +118,7 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 			if m.Kind == "shift" {
 				continue
 			}
-			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At}
+			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind}
 			if !m.ByPerson && m.At.After(seen) {
 				c.Unread++
 			}
@@ -129,7 +134,7 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 		}
 		return cmp.Or(at(b).Compare(at(a)), cmp.Compare(a.Name, b.Name))
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"chats": all})
+	return all
 }
 
 // atWork is an agent whose screen has just moved. The page draws the line at the same place.

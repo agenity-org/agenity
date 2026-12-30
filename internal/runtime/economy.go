@@ -15,6 +15,8 @@ type Economy struct {
 	Now           time.Time          `json:"now"`
 	Subscriptions []SubscriptionLeft `json:"subscriptions"`
 	Agents        []AgentCost        `json:"agents"`
+	// Sources are those of models that cost by use and have a limit for the day, from 00:00 UTC.
+	Sources []SourceDay `json:"sources,omitempty"`
 	// HandsOver says that agents on a nearly full subscription hand over by themselves.
 	HandsOver bool `json:"hands_over_by_itself"`
 }
@@ -64,7 +66,7 @@ func cents(usd float64) float64 { return math.Round(usd*100) / 100 }
 
 // Economy is that of everything a caller may see.
 func (r *Runtime) Economy(reach Reach) Economy {
-	e := Economy{Now: time.Now().UTC().Truncate(time.Second), Subscriptions: []SubscriptionLeft{}, Agents: []AgentCost{}}
+	e := Economy{Now: time.Now().UTC().Truncate(time.Second), Subscriptions: []SubscriptionLeft{}, Agents: []AgentCost{}, Sources: r.today.all()}
 	all, handsOver := r.Subscriptions()
 	e.HandsOver = handsOver
 	carried := r.Carried()

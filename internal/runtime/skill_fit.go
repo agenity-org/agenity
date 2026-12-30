@@ -109,6 +109,11 @@ type trials struct {
 // SkillFit is what is known now.
 func (r *Runtime) SkillFit() SkillFit {
 	f := SkillFit{Skills: []SkillText{}, Models: []ModelFit{}, Checks: !r.Setup().NoSkillChecks}
+	r.trials.mu.Lock() // before the table: when it says that nothing is measured any more, all is in there
+	if r.trials.now != nil {
+		f.Trial = new(*r.trials.now)
+	}
+	r.trials.mu.Unlock()
 	var practices []string
 	if library, err := skills.NewStore(r.stateDir); err == nil {
 		all, _ := library.List(skills.ListOpts{})
@@ -128,15 +133,13 @@ func (r *Runtime) SkillFit() SkillFit {
 		}
 		f.Models = append(f.Models, one)
 	}
-	r.trials.mu.Lock()
-	defer r.trials.mu.Unlock()
-	if r.trials.now != nil {
-		f.Trial = new(*r.trials.now)
-	}
 	return f
 }
 
-type usedModel struct{ program, model, account string }
+type usedModel struct {
+	program, model, account string
+	skills                  []string // of the agents that work on it
+}
 
 // modelsInUse are the models of the agents that there are, each once for each program.
 func (r *Runtime) modelsInUse() (all []usedModel) {
@@ -151,8 +154,13 @@ func (r *Runtime) modelsInUse() (all []usedModel) {
 	}
 	r.mu.Unlock()
 	for _, spec := range specs {
-		one := usedModel{spec.AgentSlug, r.modelNow(spec), cmp.Or(spec.ClaudeTokenID, spec.ClaudeAccount)}
-		if one.model != "" && !slices.ContainsFunc(all, func(is usedModel) bool { return is.program == one.program && fit.Name(is.model) == fit.Name(one.model) }) {
+		one := usedModel{spec.AgentSlug, r.modelNow(spec), cmp.Or(spec.ClaudeTokenID, spec.ClaudeAccount), slices.Clone(spec.Skills)}
+		if one.model == "" {
+			continue
+		}
+		if i := slices.IndexFunc(all, func(is usedModel) bool { return is.program == one.program && fit.Name(is.model) == fit.Name(one.model) }); i >= 0 {
+			all[i].skills = append(all[i].skills, one.skills...)
+		} else {
 			all = append(all, one)
 		}
 	}
@@ -188,13 +196,16 @@ func (r *Runtime) MeasureSkills(program, model string, all bool) error {
 	if i < 0 {
 		return ErrTrial("No agent here uses this model with this program.")
 	}
-	m := used[i]
-	if r.PlaceFor(program) != "" && r.PlaceFor(program) != "here" {
-		return ErrTrial("This program runs only on other machines here, and Agenity measures on its own.")
-	}
-	todo := r.unmeasured(m, all)
+	todo := r.unmeasured(used[i], all)
 	if len(todo) == 0 {
 		return ErrTrial("All of it is measured.")
+	}
+	return r.begin(used[i], todo)
+}
+
+func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
+	if place := r.PlaceFor(m.program); place != "" && place != "here" {
+		return ErrTrial("This program runs only on other machines here, and Agenity measures on its own.")
 	}
 	r.trials.mu.Lock()
 	defer r.trials.mu.Unlock()
@@ -348,16 +359,17 @@ func (r *Runtime) readIn(path string) ([]byte, error) {
 const (
 	rounds     = 2                   // of each exercise: one alone is too much chance
 	trialUSD   = 0.50                // at most for one agent
-	cheapUSD   = 0.25                // for a whole measurement that nobody asked for
-	trialIn    = 9 * rounds * 40_000 // tokens, about: nine agents in a round
-	trialOut   = 9 * rounds * 8_000  //
+	cheapUSD   = 0.10                // for a skill that nobody asked to measure
+	trialIn    = 3 * rounds * 40_000 // tokens for it, about: three agents in a round
+	trialOut   = 3 * rounds * 8_000  //
 	quietFive  = 50.0                // per cent: a subscription that is fuller is for the work
 	quietWeek  = 70.0                //
 	trialEvery = time.Minute * 10
 )
 
 // KeepSkillsMeasured measures each model that comes into use and that nobody has measured,
-// and again when that was long ago. It ends with the daemon.
+// and again when that was long ago: one skill after the other, and only those that an agent on
+// this model works with. It ends with the daemon.
 func (r *Runtime) KeepSkillsMeasured() {
 	r.endOldTrials()
 	go func() {
@@ -405,15 +417,16 @@ func (r *Runtime) measureNext() {
 		if last != nil && (last.Failed == "" || last.Model == m.model && last.Program == m.program) {
 			continue // it runs, or it has just failed: only a person tries that again
 		}
-		if len(r.unmeasured(m, false)) > 0 && r.cheapNow(m) {
-			_ = r.MeasureSkills(m.program, m.model, false)
+		todo := slices.DeleteFunc(r.unmeasured(m, false), func(e fit.Exercise) bool { return !slices.Contains(m.skills, e.Skill) })
+		if len(todo) > 0 && r.cheapNow(m) {
+			_ = r.begin(m, todo[:1])
 			return
 		}
 	}
 }
 
-// cheapNow says whether a measurement costs so little that nobody has to be asked: less than a
-// quarter of a dollar, or on a subscription that has room.
+// cheapNow says whether measuring one skill costs so little that nobody has to be asked: less
+// than ten cents, or on a subscription that has room.
 func (r *Runtime) cheapNow(m usedModel) bool {
 	program, ok := register.Current().Program(m.program)
 	if !ok {

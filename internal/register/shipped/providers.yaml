@@ -69,14 +69,14 @@ models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0
     context: 1000000
     answer: 384000
     price: {in: 0.15, cached: 0.003, out: 0.60, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
-    measured: {feature: 1, fix: 1, review: 0.96, lead: 1}
+    measured: {feature: 1, fix: 1, review: 0.96, lead: 1, analysis: 1, architecture: 1, planning: 0.93}
     limits: {together: 2500}
   - id: deepseek-v4-pro
     name: DeepSeek V4 Pro
     context: 1000000
     answer: 384000
     price: {in: 0.66, cached: 0.022, out: 1.98, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
-    measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95}
+    measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95, analysis: 1, architecture: 1, planning: 1}
     limits: {together: 500}
 ---
 # Plans: a subscription with a key of its own. Read on the makers' pages on 29 December 2026,

@@ -4,7 +4,8 @@
 // of a platform. So neither side opens a port. Agenity keeps a room of its own for phones on a
 // hub, a phone calls there, and the line between the two is SSH: the hub carries bytes that it
 // cannot read. A phone comes in once with a code that the page shows, and from then on with a key
-// that it has made itself. See docs/adr/0020.
+// that it has made itself. See docs/adr/0020. An Agenity that has an address of its own, as on a
+// platform, is that hub itself, for its own phones alone (docs/adr/0023).
 package phones
 
 import (
@@ -46,9 +47,13 @@ const (
 // Options are what New needs.
 type Options struct {
 	Dir  string // where it is kept
-	Hub  string // "" when this Agenity has none: then no phone finds it
+	Hub  string // "" when this Agenity has none: then no phone finds it, or only under Address
 	Home string // how a hub knows this Agenity that lets only some of them in
 	ICE  []webrtc.ICEServer
+	// Address is where phones reach what Door answers. With it the hub is not asked.
+	Address string
+	// Front is what answers there when others have their rooms in it too, and nil for one of its own.
+	Front *rooms.Front
 }
 
 // Phone is a phone as the page shows it.
@@ -66,6 +71,7 @@ type phone struct {
 	Key   string    `json:"key,omitempty"` // "" while the code waits
 	Added time.Time `json:"added,omitzero"`
 	Seen  time.Time `json:"seen,omitzero"`
+	Rings bool      `json:"rings,omitempty"` // it wants to hear of new messages while its app is closed
 
 	knock string // the name in the room of whoever has the code
 	until time.Time
@@ -79,6 +85,7 @@ type Phones struct {
 	ctx  context.Context
 	stop context.CancelFunc
 	host *line.Host
+	door *rooms.Front // nil without an address of its own
 
 	letting sync.Mutex // the newest list goes last
 
@@ -93,20 +100,24 @@ type Phones struct {
 }
 
 // ErrNoHub: no phone can find this Agenity.
-var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one.")
+var ErrNoHub = errors.New("This Agenity has no hub, and a phone finds it there. Start it with --hub-url and the address of one, or with --direct-address when phones reach it itself.")
 
 // ErrMost: there are too many.
 var ErrMost = fmt.Errorf("There are %d phones, and there can be no more. Remove one that you do not use.", most)
 
 // New reads who is known, and begins to wait for them.
 func New(o Options) (*Phones, error) {
+	p := &Phones{}
+	if o.Address != "" {
+		o.Hub, p.door = o.Address, cmp.Or(o.Front, rooms.NewFront())
+	}
 	o.Hub = strings.TrimRight(o.Hub, "/")
 	if o.Hub != "" {
 		if err := rooms.CheckHub(o.Hub); err != nil {
 			return nil, err
 		}
 	}
-	p := &Phones{o: o}
+	p.o = o
 	b, err := os.ReadFile(filepath.Join(o.Dir, file))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -155,6 +166,17 @@ func (p *Phones) Serve(handler http.Handler) {
 	}))
 }
 
+// Door answers the phones under Options.Address, and nobody else. It is nil without one.
+func (p *Phones) Door() http.Handler {
+	if p.door == nil {
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/v2/rooms/", p.door)
+	mux.HandleFunc("GET /phone", rooms.PhonePage)
+	return mux
+}
+
 // Close ends all lines. The phones look for Agenity until it is back.
 func (p *Phones) Close() { p.stop() }
 
@@ -170,7 +192,7 @@ func (p *Phones) openLocked() {
 	if p.owner != nil || p.o.Hub == "" {
 		return
 	}
-	owner := rooms.NewOwner(rooms.Room{Hub: p.o.Hub, Key: p.key(), Home: p.o.Home, ICE: p.o.ICE}, func(c net.Conn) { _ = p.host.Serve(c) })
+	owner := rooms.NewOwner(rooms.Room{Hub: p.o.Hub, Key: p.key(), Home: p.o.Home, ICE: p.o.ICE, Front: p.door}, func(c net.Conn) { _ = p.host.Serve(c) })
 	p.owner = owner
 	go func() {
 		_ = p.let(p.ctx) // Keep says what is wrong
@@ -191,7 +213,9 @@ func (p *Phones) let(ctx context.Context) error {
 	p.mu.Lock()
 	owner, list := p.owner, rooms.List{Gone: map[string]string{}}
 	for _, one := range p.kept.Phones {
-		list.Guests = append(list.Guests, one.room())
+		if one.Key != "" || time.Now().Before(one.until) {
+			list.Guests = append(list.Guests, one.room())
+		}
 	}
 	for name, at := range p.kept.Gone {
 		if time.Since(at) > keeps {
@@ -242,6 +266,7 @@ func (p *Phones) Invite(ctx context.Context) (link, id string, until time.Time, 
 		p.mu.Unlock()
 		return "", "", until, fmt.Errorf("There is no code now: %w", err)
 	}
+	time.AfterFunc(time.Until(one.until), p.letSoon) // a code that nobody has used is gone then
 	door := line.Door{To: "hub+" + p.o.Hub, As: one.ID, Token: token, Key: p.host.Fingerprint()}
 	return p.o.Hub + "/phone#" + base64.RawURLEncoding.EncodeToString([]byte(door.String())), one.ID, one.until, nil
 }
@@ -343,6 +368,46 @@ func (p *Phones) Name(id, name string) error {
 		}
 	}
 	return nil
+}
+
+// ring tries it again for some minutes: a hub that starts anew, or a way that is gone for a moment.
+func (p *Phones) ring(owner *rooms.Owner, guest string) {
+	for _, pause := range []time.Duration{0, 5 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute} {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-time.After(pause):
+		}
+		err := owner.Ring(p.ctx, guest)
+		if err == nil || errors.Is(err, rooms.ErrFarewell) {
+			return
+		}
+	}
+}
+
+// Rings says whether a phone waits for the bell while its app is closed.
+func (p *Phones) Rings(id string, on bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, one := range p.kept.Phones {
+		if one.ID == id && one.Rings != on {
+			one.Rings = on
+			return p.saveLocked()
+		}
+	}
+	return nil
+}
+
+// Ring rings the phones that want it. What there is they ask for themselves, over their line. One
+// that does not hear it, because it is off or without a network, looks when it is back.
+func (p *Phones) Ring() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, one := range p.kept.Phones {
+		if one.Rings && one.Key != "" && p.owner != nil {
+			go p.ring(p.owner, one.room())
+		}
+	}
 }
 
 // Remove lets a phone in no more, from this moment on. It says whether there was one.
