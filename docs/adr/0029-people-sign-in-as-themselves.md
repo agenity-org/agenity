@@ -152,8 +152,8 @@ are a weekend and a day; shorter would stop phones of people who do not open the
   there the first person lets in only whom they trust with their computer, and the page says so. In a container an agent does not have that folder.
 - A program inside a cluster that called Agenity past the gate is refused from then on.
 - To go back, set `AGENITY_AUTH_MODE=none`, or start the version before: it reads everything, knows one person again, and leaves the list as it is.
-  **In the version before every connected phone speaks as the owner, also that of somebody else, and all subscriptions are in one pool again.** So take the phones and the
-  subscriptions of the others out first. What each of them was asked and has kept stands in one list there too.
+  **In the version before every connected phone speaks as the owner, also that of somebody else, and all subscriptions are in one pool again.** So take the others
+  out first, which ends their phones too, and then remove their subscriptions: only of somebody who is out the first person can do that. Let back in later, they connect both again. What each of them was asked and has kept stands in one list there too.
 - At the update from a version that had all subscriptions in one pool nobody has said yet who connected which, so all are the first person's.
 - Somebody who came in by a link and later signs in with a company gets a new ID: Agenity cannot know that it is the same person. Their phones, their subscriptions and their
   conversation stay with the old one. They connect them once more, and the first person takes the old one out.
