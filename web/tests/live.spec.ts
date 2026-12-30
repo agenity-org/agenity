@@ -343,6 +343,128 @@ test("an answer that waits for the person is read also when nobody could write d
   expect(await read(page)).toEqual([]);
 });
 
+// A sentence that somebody finished is sent to whom it was said, whatever happens to the microphone afterwards.
+const SAYS = "You are speaking.", WRITES = "Writing down what you said.";
+/** Our voice listens. What it hears stays unanswered until answers() is called, then it is "Sentence 1." and so on. */
+async function ourEar(page: Page, status = 200) {
+  api.voice.listen = { ...OURS };
+  const ear = { asked: 0, answers: () => {} }, told = new Promise<void>((done) => { ear.answers = done; });
+  await page.route("**/api/v1/speech/listen*", async (route) => {
+    const text = `Sentence ${++ear.asked}.`;
+    await told;
+    await route.fulfill(status === 200 ? { json: { text } } : { status, json: { error: "Our voice does not answer." } }).catch(() => {});
+  });
+  return ear;
+}
+const wantsToHold = async (page: Page) => {
+  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  await page.getByTestId("voice-rows").getByText("Hold to record").click();
+};
+const afterwards: [string, (page: Page) => Promise<void>][] = [
+  ["turns the microphone off", async (page) => { await page.getByTestId("talk-mute").click(); await expect(state(page)).toHaveText("Your microphone is off."); }],
+  ["ends the conversation", (page) => line(page).getByRole("button", { name: "Stop", exact: true }).click()],
+  ["goes on with the lead", async (page) => { await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click(); await page.getByTestId("talk-aloud").click(); }],
+  ["chooses another way to speak", wantsToHold],
+];
+for (const [what, does] of afterwards) {
+  test(`who has finished a sentence and ${what} has said it`, async ({ page }) => {
+    const ear = await ourEar(page);
+    await opens(page, { hears: false, speaks: false });
+    await wave(page).click();
+    await expect(state(page)).toHaveText(WRITES);
+    await does(page);
+    ear.answers();
+    await expect.poll(() => sent[0]).toBe("Agenity: Sentence 1.");
+  });
+}
+
+for (const when of ["speaks", "waits for the words"]) {
+  test(`with the microphone button an answer that comes while the person ${when} costs no sentence`, async ({ page }) => {
+    const ear = await ourEar(page), calls = await ourVoice(page, () => 100);
+    await opens(page, { hears: false, speaks: false });
+    await page.getByTestId("talk-aloud").click();
+    await expect(state(page)).toHaveText(when === "speaks" ? SAYS : WRITES);
+    comes(from("lead", "The shop is ready."));
+    await expect(state(page)).toHaveText(when === "speaks" ? WRITES : "Reading what the lead of shop wrote.");
+    ear.answers();
+    await expect.poll(() => sent[0]).toBe("lead: Sentence 1.");
+    await expect.poll(() => calls.asked).toEqual(["The shop is ready."]);
+  });
+}
+
+test("a sentence that nobody could write down is told also when the microphone is off", async ({ page }) => {
+  const ear = await ourEar(page, 502);
+  await opens(page, { hears: false, speaks: false });
+  await wave(page).click();
+  await expect(state(page)).toHaveText(WRITES);
+  await page.getByTestId("talk-mute").click();
+  ear.answers();
+  await expect(state(page)).toHaveText("Our voice does not answer. Please say that again. Your microphone is off.");
+});
+
+test("when the voice that listens fails while an answer is read, the browser does not write down what Agenity says", async ({ page }) => {
+  const ear = await ourEar(page, 502);
+  await ourVoice(page, () => 100, 6);
+  await opens(page);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(WRITES);
+  comes(from("Agenity", "The shop is ready."));
+  await expect(state(page)).toHaveText(SPEAKS);
+  ear.answers();
+  await expect(line(page)).toContainText("Your browser turns your speech into text.");
+  await expect(state(page)).toHaveText(SPEAKS);
+  expect(await listening(page)).toBe(0);
+  // The page itself notices who interrupts: its microphone hears somebody after a second.
+  await expect(state(page)).toHaveText(`Our voice does not answer, so your browser listens now. Please say that again. ${LISTENS}`);
+  expect(await listening(page)).toBe(1);
+  expect(sent).toEqual([]);
+});
+
+test("what the lead writes during the last words of Agenity is read when it goes on with the lead", async ({ page }) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  api.opensChat("lead");
+  comes(from("Agenity", "Here is the lead of shop."));
+  await expect.poll(() => read(page)).toHaveLength(1);
+  comes(from("lead", "It is blue already."));
+  await expect(page.getByTestId("chat-row").filter({ hasText: "It is blue already." })).toBeVisible();
+  await ends(page);
+  await expect(line(page)).toContainText("Speaking with the lead of shop");
+  await expect.poll(() => read(page)).toEqual(["Here is the lead of shop.", "It is blue already."]);
+});
+
+test("who speaks while Agenity connects them is not cut off", async ({ page }) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  api.opensChat("lead");
+  await page.waitForTimeout(4500);
+  for (let i = 0; i < 6; i++) { await hears(page, "Tell the lead"); await page.waitForTimeout(200); } // it connects after five seconds
+  await hears(page, "Tell the lead that it is urgent");
+  await expect.poll(() => sent).toEqual(["Agenity: Tell the lead that it is urgent"]);
+  await expect(line(page)).toContainText("Speaking with the lead of shop");
+});
+
+test("an answer that waits for the person is read when they choose another way to speak", async ({ page }) => {
+  await nobodySpeaks(page);
+  await opens(page);
+  await wave(page).click();
+  await expect(state(page)).toHaveText(LISTENS);
+  await line(page).getByRole("button", { name: "Voice settings" }).click();
+  const hold = page.getByTestId("voice-rows").getByText("Hold to record");
+  await expect(hold).toBeVisible();
+  await hears(page, "Half a sen");
+  const comesIn = page.waitForResponse((r) => r.url().endsWith("/chats/Agenity/messages"));
+  comes(from("Agenity", "The shop is ready."));
+  await comesIn;
+  for (let i = 0; i < 3; i++) { await page.waitForTimeout(200); await hears(page, "Half a sen"); } // all is read of the chat by now
+  await hold.click();
+  await expect.poll(() => read(page)).toEqual(["The shop is ready."]);
+});
+
 test("while something is read the microphone can be turned off and on", async ({ page }) => {
   await nobodySpeaks(page);
   await page.addInitScript(() => {

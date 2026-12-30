@@ -202,12 +202,14 @@ function serviceFor(language, signal) {
     const end = (samples) => {
       if (newest?.length === samples.length) return text; // nobody has said more
       newest = samples;
-      return text = line = line.then(async () => {
+      text = line = line.catch(() => {}).then(async () => {
         if (samples !== newest) return ""; // there is more by now, the next one hears this too
         if (heard.to - from >= ENOUGH * RATE) { settled = both(); from = heard.to; heard.text = ""; }
         heard = { to: samples.length, text: await write(samples.subarray(from), settled) };
         return both();
       });
+      text.catch(() => { if (newest === samples) newest = null; }); // it failed too early: at the end of the thought it is tried once more
+      return text;
     };
     return { add() {}, drop() {}, soFar: (samples) => void end(samples).catch(() => {}), end };
   } };
@@ -220,6 +222,8 @@ function serviceFor(language, signal) {
  * onMicrophone gets the name of the microphone and onLevel how loud it is there, 0 to 1.
  * whole: all until finish() is one sentence. That is a function of the returned one; it lets go of
  * the microphone, and what it returns ends when everything that was said has been written down.
+ * leave() is another: it lets go of the microphone too, and what somebody is still saying is dropped,
+ * but what they had finished is still written down. Then only onSaid comes, with true, or onGone.
  * live: the answer has to come soon. The service writes down what there is after a short pause, and
  * who goes on speaking adds to the same sentence; another writer ends it after that short pause.
  * over is that of sentences(). writer is who writes it down, else the service; one that can (earFor)
@@ -230,8 +234,9 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   writer ??= serviceFor(language, over.signal);
   let stream, from, ear, take, line = Promise.resolve(), waiting = 0, speaks = false, quiet;
   let now = null; // the sentence that somebody speaks
-  const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting) end(onQuiet); else still(); }, QUIET); };
-  const state = () => { if (!over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
+  let left = false; // see leave()
+  const still = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!speaks && !waiting && !reads?.()) end(onQuiet); else still(); }, QUIET); };
+  const state = () => { if (!left && !over.signal.aborted) onState(speaks ? "hears" : waiting ? "writes" : "listens"); };
   function end(why, ...words) {
     if (over.signal.aborted) return;
     over.abort(); clearTimeout(quiet);
@@ -244,9 +249,20 @@ export function listenHere({ language, whole = false, live = false, over: reads,
   async function writes(it) {
     try {
       const text = await it;
-      waiting--; state();
-      if (text && !over.signal.aborted) onSaid(text);
+      waiting--;
+      if (text && !over.signal.aborted) onSaid(text, left);
+      state();
     } catch (e) { if (!over.signal.aborted) end(onGone, e); }
+  }
+  /** Lets go of the microphone. It is over when all that was finished has been written down. */
+  async function letsGo(last) {
+    if (ear) ear.port.onmessage = null;
+    const track = stream?.getAudioTracks()[0];
+    if (track) track.onended = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    last();
+    if (ear) await line;
+    end();
   }
   writer.ready?.catch((e) => end(onGone, e));
   (async () => {
@@ -287,15 +303,10 @@ export function listenHere({ language, whole = false, live = false, over: reads,
       end(onTrouble, noMicrophone(e));
     }
   })();
-  return Object.assign(() => end(), { async finish() {
-    if (ear) ear.port.onmessage = null;
-    const track = stream?.getAudioTracks()[0];
-    if (track) track.onended = null;
-    stream?.getTracks().forEach((t) => t.stop());
-    take?.finish();
-    if (ear) await line;
-    end();
-  } });
+  return Object.assign(() => end(), {
+    finish: () => letsGo(() => take?.finish()),
+    leave: () => letsGo(() => { left = true; now?.drop(); now = null; speaks = false; }),
+  });
 }
 
 /**
