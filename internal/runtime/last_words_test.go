@@ -72,6 +72,20 @@ func TestAgenityItselfHearsThatItsModelGaveNoAnswer(t *testing.T) {
 	}
 }
 
+// Claude Code asks its model whether its tool servers are connected or not. Only a hook that calls a tool
+// lets it wait for them, so Agenity itself has one before each message, on every start.
+func TestAgenityItselfHearsNothingBeforeItHasItsTools(t *testing.T) {
+	r := &Runtime{stateDir: t.TempDir()}
+	for _, itself := range []bool{true, false} {
+		d := &desired{id: "a", start: "b", spec: SpawnSpec{itself: itself}}
+		r.hooks = claudeHooks{can: true}
+		args := strings.Join(r.notesTalk(d, talk{start: d.start}, t.TempDir()), " ")
+		if has := strings.Contains(args, `"UserPromptSubmit":[{"hooks":[{"input":{"turn":"begins"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]`); has != itself {
+			t.Errorf("itself %v: %s", itself, args)
+		}
+	}
+}
+
 // While the lead changes, the person hears neither the one before it nor the next one this way.
 func TestOnlyTheLeadEndsATurnWithAnAnswer(t *testing.T) {
 	before, next := &desired{id: "before", owes: true, led: "next"}, &desired{id: "next", owes: true, took: &took{From: "before"}}

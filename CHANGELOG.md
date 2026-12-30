@@ -18,6 +18,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **A microphone that you turn off while something is read is off.** It stayed open until the end, in case you interrupted.
 - When only the voice that reads out does not answer, the one that listens goes on.
 - **Agenity itself hears each message once, and each gets its own answer below it.** What you wrote while Agenity itself was starting could reach it twice. Then the first answer stood in the chat twice, and the one to your last message was missing.
+- **Agenity itself has its tools before it hears your first question.** Right after its start, or after it had begun anew on another subscription, a question could reach its model before the tools with which it looks at your projects. Then it answered without looking. It waits for them now, 20 seconds at most.
 - **Agenity itself comes back when its program ends by itself**, and answers what you had said last. Until now it stayed away until the next start of Agenity, and the chat showed three dots.
 - **Names that you say are written as they are.** The best models that listen take no names with the sound, and wrote "Igenity", or "talent mesh" for a project TalentMesh. Agenity puts that right where it can be nothing else.
 - **Silence is no message any more.** The model that listens writes down a sound without words as "[BLANK_AUDIO]", and the page sent that to Agenity as if you had said it.

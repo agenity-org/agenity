@@ -34,6 +34,8 @@ Once the person writes to the lead directly, the two are among themselves.
 **7. Its conversation is short.** It is never continued after a restart. It begins anew with the last thirty messages, also when it has become long, or when its subscription is full and another
 one has room. What matters stands in the projects, not in its memory. When its program ends by itself the daemon starts it again. What had no answer in the conversation before, it hears once more in the new one,
 and that is put back in the same step in which the new session becomes known: whoever types looks for the session, so a message is never typed twice.
+Claude Code connects its tool servers beside its start and asks its model whether they are there or not; its setting `alwaysLoad` does not change that in a terminal. So a hook that calls a tool of
+Agenity runs before each message (`UserPromptSubmit`, `hearsHook` in `internal/runtime/last_words.go`): Claude Code waits until the server is connected and its tools are known, 20 seconds at most, and only then asks.
 
 **8. Its model is marked in the register** (`speaks: true`), as `leads: true` marks the models for a lead. Today that is Claude Sonnet 5.6. It needs a Claude Code that hands over the end of a turn
 ([0018](0018-a-conversation-with-one-agent.md)). Without a connected Claude subscription there is no Agenity itself, unless point 9 applies: the page begins with a lead, as before.
