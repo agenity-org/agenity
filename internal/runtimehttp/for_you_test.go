@@ -664,7 +664,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		h.waits(when, "1 0")
 		return id
 	}
-	gone := func(when, column string) {
+	gone := func(when, column, how, said string) {
 		t.Helper()
 		began := time.Now()
 		for h.home(h.firstPage(), "").ForYou != 0 {
@@ -679,6 +679,17 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		}
 		if table, err := h.person.Scribe.Table(t.Context(), git.Repo(), true); err != nil || len(table.Cards) != 1 || table.Cards[0].Column != column {
 			t.Errorf("%s: the ticket is not in %s: %+v %v", when, column, table.Cards, err)
+		}
+		var chat struct{ Messages []chatRow } // the same question says there what became of it
+		h.says(http.MethodGet, "/ann/messages", nil, 200, &chat)
+		var last *foryou.Item
+		for _, m := range chat.Messages {
+			if m.Item != nil && m.Item.Kind == foryou.Question {
+				last = m.Item
+			}
+		}
+		if last == nil || last.Open() || string(last.How) != how || !strings.Contains(last.Said, said) {
+			t.Errorf("%s: in the chat it is %+v, and not %q with %q", when, last, how, said)
 		}
 	}
 	says := func(way http.Handler, path string, body map[string]any, code int) {
@@ -702,21 +713,21 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 
 	id := asks("the first time")
 	says(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
-	gone("when they have said on the phone that it does not work", ledger.InWork)
+	gone("when they have said on the phone that it does not work", ledger.InWork, "answered", "It does not work: the yellow is too pale.")
 
 	again()
 	asks("when it is repaired")
 	if said, refused := h.call("ann", "write_ticket", map[string]any{"number": 1, "column": "in-progress"}); refused {
 		t.Fatal(said)
 	}
-	gone("when its lead takes it back", ledger.InWork)
+	gone("when its lead takes it back", ledger.InWork, "closed", "does not wait for its proof any more")
 
 	again()
 	asks("when it is in again")
 	if said, refused := h.call("eve", "prove", map[string]any{"number": 1, "passed": false, "seen": "On a small phone the button for the order lies under the clock."}); refused {
 		t.Fatal(said)
 	}
-	gone("when somebody else has seen that it does not work", ledger.InWork)
+	gone("when somebody else has seen that it does not work", ledger.InWork, "closed", "does not wait for its proof any more")
 
 	again()
 	asks("after that")
@@ -724,12 +735,12 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 	if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
 		t.Fatal(err)
 	}
-	gone("when somebody takes it back at the Git server", ledger.InWork)
+	gone("when somebody takes it back at the Git server", ledger.InWork, "closed", "does not wait for its proof any more")
 
 	again()
 	asks("once more")
 	says(page, "/api/v1/kanban/move", map[string]any{"repo": git.Repo(), "number": 1, "to": ledger.Proven}, 200)
-	gone("when they have said in its sheet that it works", ledger.Proven)
+	gone("when they have said in its sheet that it works", ledger.Proven, "answered", "It works")
 	if is := git.See(1); !is.Closed {
 		t.Errorf("it is proven, and still open: %+v", is)
 	}

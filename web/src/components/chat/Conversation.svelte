@@ -209,8 +209,10 @@
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
             {#if m.item?.kind === 'question' && !m.item.ended}
               <Question q={m.item} onsent={load} />
-            {:else if m.item?.kind === 'question' && !['answered', 'in the chat'].includes(m.item.how)}
-              <p class="over">{m.item.said || w.chat.over}</p>
+            {:else if m.item?.kind === 'question'}
+              <!-- Wherever it was answered, it says so itself, unless the answer stands right under it. -->
+              {#if !['answered', 'in the chat'].includes(m.item.how)}<p class="over">{m.item.said || w.chat.over}</p>
+              {:else if !(shown[i + 1]?.answers && isRow(m, shown[i + 1].answers))}<p class="over" data-testid="answered">{w.home.answered(inOneLine(m.item.said || '', 200))}</p>{/if}
             {:else if m.item?.kind === 'look'}
               <Look l={m.item} shows={!m.item.ended} onkept={load} />
             {:else if m.item?.kind === 'decision'}
