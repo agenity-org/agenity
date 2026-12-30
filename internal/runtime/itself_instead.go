@@ -44,13 +44,15 @@ func (r *Runtime) insteadModel() (best modelSource, ok bool) {
 		}
 		return s.model.Price.Out
 	}
-	for _, s := range r.paidSpeakers(func(_ register.Provider, m register.Model) bool { return m.Speaks }) {
+	for _, s := range r.paidSpeakers(marked) {
 		if (!has || s.choice() != chosen.choice()) && (!ok || out(s) < out(best)) {
 			best, ok = s, true
 		}
 	}
 	return best, ok
 }
+
+func marked(_ register.Provider, m register.Model) bool { return m.Speaks }
 
 // InsteadCall is the way for one call of it. A turn ends on the model on which it has begun.
 func (r *Runtime) InsteadCall() (ModelCall, error) {
@@ -84,6 +86,12 @@ func (r *Runtime) canInstead() bool {
 	}
 	_, ok := r.insteadModel()
 	return ok
+}
+
+// bringsSpeaker says whether the installation itself has such a model, with its key: then it answers
+// before a person has connected anything.
+func (r *Runtime) bringsSpeaker() bool {
+	return r.asksItself() && slices.ContainsFunc(r.paidSpeakers(marked), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
 }
 
 // onInstead says whether that model answers now: the person has chosen it, a subscription has refused

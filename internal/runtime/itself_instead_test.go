@@ -201,18 +201,19 @@ func TestTheOtherModelAnswersWhenTheNextStartFails(t *testing.T) {
 }
 
 // Without a subscription at all Agenity itself is here on the other model, but only on one that is
-// marked for it.
+// marked for it. When the installation brings that model, nobody has to go through the setup first: a
+// Git account can be missing for long, and the person has somebody to ask all the same.
 func TestAgenityItselfWithoutASubscription(t *testing.T) {
 	for name, c := range map[string]struct {
-		speaks string
-		here   bool
-	}{"a model is marked": {", speaks: true", true}, "none is": {"", false}} {
+		speaks         string
+		finished, here bool
+	}{"a model is marked": {", speaks: true", true, true}, "none is": {"", true, false},
+		"a model is marked and the setup is open": {", speaks: true", false, true}, "none is and the setup is open": {"", false, false}} {
 		t.Run(name, func(t *testing.T) {
 			openModels(t, c.speaks)
 			r := newPlace(t).daemon()
 			loop(t, r)
-			finished := true
-			if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			r.itself.hooks = ItselfHooks{Runs: func() (string, string, bool) { return "", "", false }, Briefing: func() string { return "x" }, Answer: func(string, string) {},

@@ -402,7 +402,8 @@ func (r *Runtime) ItselfWorks() bool {
 
 // inUse is an installation that a person has set up, or that has agents from before there was a
 // setup. Until then the page asks for what is missing, and Agenity has nobody to speak with. Where
-// Agenity itself has run once it is in use for good, also when a person deletes the last agent.
+// Agenity itself has run once it is in use for good, also when a person deletes the last agent. An
+// installation that brings a model for it is in use from the beginning: there is somebody to ask.
 func (r *Runtime) inUse() bool {
 	r.mu.Lock()
 	others := len(r.desired)
@@ -410,7 +411,7 @@ func (r *Runtime) inUse() bool {
 		others--
 	}
 	r.mu.Unlock()
-	if others > 0 || r.Setup().Finished {
+	if others > 0 || r.Setup().Finished || r.bringsSpeaker() {
 		return true
 	}
 	_, err := os.Stat(filepath.Join(r.stateDir, "workspaces", itselfFolder))

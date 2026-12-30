@@ -49,7 +49,7 @@ writes down which servers still connect before the hook runs, so the first reque
 source marks it (`speaks: true`). No second program runs for that: the daemon asks the model itself, with the same instructions, the same four tools and one message at a time
 (`internal/runtime/itself_instead.go`, `internal/mcpserver/itself_instead.go`). So all limits of this decision hold there too, and the word on which something is passed on still comes from the daemon.
 The person reads once why, and the head of the chat names the model. What it costs counts against the limit of its source for the day. After ten minutes the subscription is asked again. When nothing answers, the person reads the reason
-within seconds. We have not yet put the questions below to a model of this kind.
+within seconds. An installation can bring such a model with its key. Then Agenity itself is there from the first look on, also while the setup still asks for something else, such as a Git account. We have not yet put the questions below to a model of this kind.
 
 **10. A person sees its work, and types nothing into its terminal.** It stands first among the agents, with what it runs on, what it does and how much of its subscription is used, and with a menu like theirs:
 terminal, chat, another model, start again (`internal/runtimehttp/itself_seen.go`). It cannot be stopped or deleted there, for the page would have nobody left to speak with and no way back.
