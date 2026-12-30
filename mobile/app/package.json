@@ -27,6 +27,7 @@
     "expo-speech-recognition": "~58.2.0",
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
+    "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "marked": "^18.4.5",
     "react": "19.3.0",

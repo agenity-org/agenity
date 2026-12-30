@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 abi=${ANDROID_ABI:-arm64-v8a}
 case $abi in arm64-v8a) go=android/arm64 ;; x86_64) go=android/amd64 ;; *) echo "android-build: ANDROID_ABI is arm64-v8a or x86_64" >&2; exit 2 ;; esac
-[ -d node_modules ] || npm ci --no-audit --no-fund
+[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund
 ANDROID_TARGETS=$go bash scripts/core.sh android
 CI=1 npx expo prebuild --platform android --no-install
 (cd android && ./gradlew assembleRelease "-PreactNativeArchitectures=$abi" --console=plain)
